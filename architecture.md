@@ -418,6 +418,17 @@ Each domain below is a `src/modules/<name>/` core (types · pure · store · ser
 - The authoring console is the **Notifications dashboard** at `/notifications` (root/admin): Rules · Deliveries · Levels & caps · AI assist. Rules filter by position and live/paused with a per-position summary, every audience selector is the shared searchable `SearchSelect` (never chips), and Test/Run sit under the SQL editor so a dry run returns the query's rows before a rule goes live.
 - Guards: `notifications` · `notifications-dashboard`.
 
+### 5.8 Stock — Product Line inventory
+
+- **Identity is the variant, not the SKU row**: `StockItem` carries `productItemId` (a `ProductItem` from the live KYP catalogue), `attrValues` (one JSON column validated by `validateSpecsFor`), a canonical `specKey`, `specLabel`, `missingSpecs` and a partial unique index on `(productItemId, specKey)` where `productItemId <> ''`. Duplicate creates answer `this product + specs already exists as <sku>`. `StockItemSpec` mirrors every answer (indexed `(attrKey, valueNum)` / `(attrKey, valueText)`) so `?spec=brand:PIX&spec=width_mm:>=1000` rides an index instead of a JSON scan; the grammar is `shared/spec-filter.ts`, the same one vendor rates use.
+- **The catalogue is the only spec truth**: `GET /api/stock/catalog` serves the slim live catalogue (props/required/enums/defaults). Creating a variant enforces the product's required specs and `UNIT_ENUM`; unknown keys are rejected except `EXTRA_SPEC_KEYS`. Once any movement exists, `attrValues` and `unit` are locked ("create a new variant instead") because the ledger points at that identity.
+- **Balances vs caches**: `StockBalance(itemId, locationId)` is the per-location truth; `StockItem.onHand/reserved/avgCost/lastMoveDay` are rollups, and `POST /api/stock/recalc` (admin) rebuilds all of them from the ledger (`avgCost = Σ qty×rate / Σ qty` over receipts). Every write invalidates the `stock:` KV prefix; the overview is cached 60 s and the ABC map 10 min.
+- **Movements**: one dated posting with 1..N lines (≤200). `movementSign` owns the direction — receipts (`opening`, `purchase-in`, `return-in`) add, issues (`sales-out`, `scrap-out`) subtract, `transfer` moves between two locations as two legs inside one posting, and `adjustment` is signed and approval-gated (`status = pending`, no balance until `POST /api/stock/movements/:id/approve`). Only pending rows can be voided. WAC is applied on receipts only.
+- **Reservations** live on `StockReservation`; `reserved` is summed from open rows and `available = onHand − reserved`. `POST /api/stock/reserve` opens one, `POST /api/stock/reserve/:id/released|consumed` closes it.
+- **Scale**: every list is SQL-paged (50/page, ≤100) with server totals, server search and filters (`category`, `product`, `status=out|low|ok|reorder`, `location`, `sort`, repeatable `spec`, `incomplete`, `inactive`). `GET /api/stock/export` streams CSV capped at 5,000 rows. The frontend never slices an array to fake a page.
+- **Gate**: `/api/stock/*` requires a viewer; writes need root/admin or the `stock` scope. The legacy hardcoded dashboard and its `fetch`-based payload are gone — the workspace entry is `workspaces/registry.tsx` → `StockDashboard`.
+- Guards: `stock-queue` · `d1-parity` · `list-paging`.
+
 ---
 
 ## 6. Scheduled Execution & GitHub Actions Runners
@@ -594,6 +605,7 @@ One ingestion job rides this dispatch: `ingestion-batch` in the 5-minute workflo
 | `sales-range` | Custom range validation and the resolved-period cache token. |
 | `sales-redaction` | Sales never receives vendor or margin fields. |
 | `sales-staff-single-master` | The HR employee row is the sales profile; `Telecaller` is a view. |
+| `stock-queue` | Backend ↔ frontend stock predicates (status, reorder, MOQ suggestions) agree on a shared fixture corpus. |
 | `view-as` | Root-only, never root→root/self, read-only, single overlay point, audit row. |
 | `view-wiring` | Every `NAV_ITEMS` view has a mounted branch with a default export. |
 | `workspace-catalog` | Catalog, aliases and derived slugs match the frontend mirror. |

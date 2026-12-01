@@ -13,8 +13,19 @@
 //   GROUP BY rateId HAVING COUNT(DISTINCT attrKey) = 2;
 //
 // Writes are synced in ONE D1 batch with the quote row (see rate-specs.ts).
+// The `?spec=` vocabulary itself lives in shared/spec-filter.ts (2026-12-01) so
+// Stock speaks the same language against StockItemSpec.
 import { prisma } from '../../shared/prisma-d1';
 import { specIndexRows } from './kyp-schema';
+import {
+  parseSpecFilters,
+  specFilterSubquery as sharedSpecSubquery,
+  type SpecFilter,
+  type SpecOp,
+} from '../../shared/spec-filter';
+
+export { parseSpecFilters };
+export type { SpecFilter, SpecOp };
 
 const TABLE = 'VendorRateSpec';
 
@@ -46,70 +57,9 @@ export async function clearSpecIndex(rateId: string): Promise<void> {
   await (prisma as any).$executeRawUnsafe(`DELETE FROM ${TABLE} WHERE rateId = ?`, rateId);
 }
 
-export type SpecOp = 'eq' | 'in' | 'gte' | 'lte' | 'between';
-
-export interface SpecFilter {
-  key: string;
-  op: SpecOp;
-  values: string[];
-  nums: number[];
-}
-
-const KEY_RE = /^[a-z0-9_]{1,64}$/;
-const num = (v: string): number => Number(v);
-
-/**
- * `?spec=brand:PIX&spec=width_mm:>=1000&spec=material:in:ss,gi&spec=thickness_mm:2..5`
- * (repeatable; every filter must match → AND across keys).
- */
-export function parseSpecFilters(raw: unknown): SpecFilter[] {
-  const list = Array.isArray(raw) ? raw : raw == null || raw === '' ? [] : [raw];
-  const out: SpecFilter[] = [];
-  for (const entry of list.slice(0, 12)) {
-    const text = String(entry);
-    const i = text.indexOf(':');
-    if (i <= 0) continue;
-    const key = text.slice(0, i).trim().toLowerCase();
-    if (!KEY_RE.test(key)) continue;
-    const expr = text.slice(i + 1).trim();
-    if (!expr) continue;
-    if (expr.startsWith('>=')) out.push({ key, op: 'gte', values: [expr.slice(2)], nums: [num(expr.slice(2))] });
-    else if (expr.startsWith('<=')) out.push({ key, op: 'lte', values: [expr.slice(2)], nums: [num(expr.slice(2))] });
-    else if (expr.includes('..')) {
-      const [a, b] = expr.split('..');
-      out.push({ key, op: 'between', values: [a, b], nums: [num(a), num(b)] });
-    } else if (expr.toLowerCase().startsWith('in:')) {
-      const vals = expr.slice(3).split(',').map((v) => v.trim()).filter(Boolean);
-      if (vals.length) out.push({ key, op: 'in', values: vals, nums: vals.map(num) });
-    } else out.push({ key, op: 'eq', values: [expr], nums: [num(expr)] });
-  }
-  return out.filter((f) => (f.op === 'eq' || f.op === 'in' ? f.values.every((v) => v !== '') : f.nums.every((n) => Number.isFinite(n))));
-}
-
 /** `(rateId IN (…))` fragment for the rates list; null when there are no filters. */
 export function specFilterSubquery(filters: SpecFilter[]): { sql: string; params: unknown[] } | null {
-  if (!filters.length) return null;
-  const alts: string[] = [];
-  const params: unknown[] = [];
-  for (const f of filters) {
-    if (f.op === 'eq') {
-      alts.push('(attrKey = ? AND valueText = ?)');
-      params.push(f.key, f.values[0]);
-    } else if (f.op === 'in') {
-      alts.push(`(attrKey = ? AND valueText IN (${f.values.map(() => '?').join(',')}))`);
-      params.push(f.key, ...f.values);
-    } else if (f.op === 'between') {
-      alts.push('(attrKey = ? AND valueNum BETWEEN ? AND ?)');
-      params.push(f.key, f.nums[0], f.nums[1]);
-    } else {
-      alts.push(`(attrKey = ? AND valueNum ${f.op === 'gte' ? '>=' : '<='} ?)`);
-      params.push(f.key, f.nums[0]);
-    }
-  }
-  return {
-    sql: `SELECT rateId FROM ${TABLE} WHERE ${alts.join(' OR ')} GROUP BY rateId HAVING COUNT(DISTINCT attrKey) = ${filters.length}`,
-    params,
-  };
+  return sharedSpecSubquery(filters, TABLE, 'rateId');
 }
 
 /** Quote ids matching every filter (used by the rates list + ad-hoc lookups). */

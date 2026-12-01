@@ -496,7 +496,7 @@ const FLOAT_FIELDS: Record<string, string[]> = {
   HumanResourcesLeave: ['days'],
   HumanResourcesSalarySlip: ['workingDays', 'eligibleDays', 'payableDays', 'presentDays', 'halfDays', 'absentDays', 'paidLeaveDays', 'unpaidLeaveDays', 'holidayDays', 'unmarkedDays', 'perDay', 'monthlyGross', 'earnedGross', 'absenceDeduction', 'componentDeductions', 'manualDeductions', 'totalDeductions', 'netPay'],
   HumanResourcesMember: ['salaryInputAmount'],
-  StockItem: ['reorderLevel', 'minLevel', 'maxLevel', 'unitFactor', 'purchaseRate', 'saleRate', 'avgDailyConsumption', 'leadTimeDays', 'safetyFactor', 'moq'],
+  StockItem: ['reorderLevel', 'minLevel', 'maxLevel', 'unitFactor', 'purchaseRate', 'saleRate', 'avgDailyConsumption', 'leadTimeDays', 'safetyFactor', 'moq', 'onHand', 'reserved', 'avgCost'],
   StockMovement: ['qty', 'rate'],
   StockReservation: ['qty'],
   HumanResourcesInventoryItem: ['reorderLevel', 'unitCost'],

@@ -22,19 +22,19 @@ enum TaskStatus {
 }
 
 model Contact {
-  id              String     @id @default(uuid())
-  chatId          String     @unique
+  id              String    @id @default(uuid())
+  chatId          String    @unique
   name            String
   pushName        String?
   phoneNumber     String
-  isGroup         Boolean    @default(false)
+  isGroup         Boolean   @default(false)
   picture         String?
   lastMessageAt   DateTime?
   lastMessageBody String?
-  unreadCount     Int        @default(0)
-  hasInbound      Boolean    @default(false)
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
+  unreadCount     Int       @default(0)
+  hasInbound      Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@index([name])
   @@index([lastMessageAt])
@@ -83,12 +83,12 @@ model OutboundIntent {
 }
 
 model Email {
-  id          String   @id @default(uuid())
-  subject     String
-  sender      String
-  body        String
-  processed   Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  id        String   @id @default(uuid())
+  subject   String
+  sender    String
+  body      String
+  processed Boolean  @default(false)
+  createdAt DateTime @default(now())
 
   @@index([processed])
 }
@@ -109,14 +109,14 @@ model Digest {
 }
 
 model Task {
-  id          String     @id @default(uuid())
-  title       String
-  owner       String
-  status      TaskStatus @default(PENDING)
-  deadline    DateTime?
-  source      String     // "WHATSAPP" | "EMAIL" | "MANUAL"
-  sourceId    String?
-  createdAt   DateTime   @default(now())
+  id        String     @id @default(uuid())
+  title     String
+  owner     String
+  status    TaskStatus @default(PENDING)
+  deadline  DateTime?
+  source    String // "WHATSAPP" | "EMAIL" | "MANUAL"
+  sourceId  String?
+  createdAt DateTime   @default(now())
 }
 
 // Per-chat "Pending From Me" ledger. One row per open item the founder owes in a
@@ -133,7 +133,7 @@ model ChatPendingItem {
   status          String    @default("OPEN") // OPEN | DONE | CANCELLED
   dueDate         DateTime?
   sourceMessageId String?
-  resolvedBy      String?   // "SEND" | "MANUAL" | "AI"
+  resolvedBy      String? // "SEND" | "MANUAL" | "AI"
   createdAt       DateTime  @default(now())
   resolvedAt      DateTime?
 
@@ -159,88 +159,88 @@ model FounderNote {
 }
 
 model Estimate {
-  estimateId            String          @id
-  estimateNumber        String
-  customerName          String
-  total                 Float
-  date                  String
-  status                String
-  lastSyncTime          DateTime        @default(now())
-  skipMatching          Boolean         @default(false)
-  assignedTelecallerId  String?
+  estimateId           String               @id
+  estimateNumber       String
+  customerName         String
+  total                Float
+  date                 String
+  status               String
+  lastSyncTime         DateTime             @default(now())
+  skipMatching         Boolean              @default(false)
+  assignedTelecallerId String?
   // Zoho Books organization this estimate belongs to (multi-org sync:
   // BUI + DPG share one login; see scripts/zoho-sync/orgs.js). '' = legacy
   // rows backfilled by migration 0043. Non-primary org rows use a namespaced
   // estimateId (`<org>:<zohoId>`) so per-org ids can never collide.
-  organizationId        String          @default("")
+  organizationId       String               @default("")
   // Telecaller who originated this estimate = the agent who created the
   // mapping B2B enquiry (Enquiry.estNumber = Estimate.estimateNumber).
   // Synced on enquiry save + claim button (first-Zoho-comment inference is
   // fallback only for unmapped rows). Generator credit on close = 20% of the
   // slab; the other 80% is credited by sales-head closer pick.
-  createdBy             String?
+  createdBy            String?
   // Sales region owning this estimate (R1–R4; '' = Unmapped). Stamped from
   // the creating staff's roster region via the mapping enquiry. Estimates with
   // createdBy but '' region land in the Unmapped bucket until MIS/root/
   // sales-head links them (region-set endpoint).
-  region                String          @default("")
+  region               String               @default("")
   // IST day (YYYY-MM-DD) this estimate BECAME accepted/confirmed — the
   // leaderboard's authoritative "won on" date (migration 0082). Stamped by
   // modules/estimates/status-sync.ts on every accepting transition, cleared
   // when the estimate leaves a close status, never overwritten otherwise.
   // Backfill: first close-credit day, else `date`. Period filters read THIS,
   // not `date`, so a July estimate accepted in October stays July business.
-  acceptedAt            String?
+  acceptedAt           String?
   // IST day (YYYY-MM-DD) this estimate BECAME declined — the mirror of
   // acceptedAt (migration 0086). Stamped by modules/estimates/status-sync.ts
   // on entry into `declined`, cleared when the estimate leaves that status.
   // Backfill: `date` (no status-history table exists). The leaderboard's
   // Declined figure filters on THIS, so a July quote declined in October
   // counts in October once tracking is live.
-  declinedAt            String?
+  declinedAt           String?
   // MIS override: estimate is ALWAYS held by this one agent, never re-poached
   // at EOD even when red/zombie.
-  lockedTelecallerId    String?
+  lockedTelecallerId   String?
   // MIS override: never assign this estimate to any agent (stays unassigned,
   // excluded from the assignment engine entirely).
-  skipAssignment        Boolean         @default(false)
+  skipAssignment       Boolean              @default(false)
   // Lead-details block extracted from the first Zoho comments by the GH runner
   // (Enquiry Number / Source Lead / Location / Contact / Mobile). Surfaces as
   // chips on the Telecalling follow-ups and the ZohoEstimates view.
-  enquiryNumber         String?
-  sourceLead            String?
-  location              String?
-  contactName           String?
-  contactPhone          String?
-  contactEmail          String?
+  enquiryNumber        String?
+  sourceLead           String?
+  location             String?
+  contactName          String?
+  contactPhone         String?
+  contactEmail         String?
   // 0 until the GH runner has captured even ONE lead-detail field from the
   // first Zoho comments; while 0 the 15-min capture loop keeps re-processing
   // the estimate (agents can take ~40 min to post the lead block).
-  detailsCaptured       Boolean         @default(false)
+  detailsCaptured      Boolean              @default(false)
   // Bounded AI retry budget: each 15-min pass that extracts <3 fields consumes
   // one attempt. At MAX_DETAILS_ATTEMPTS (10, worker route) detailsFailed flips
   // to true and the estimate leaves the capture loop for good (UI shows
   // "Details unavailable"). A later >=3-field capture still stores + resets.
-  detailsAttempts       Int             @default(0)
-  detailsFailed         Boolean         @default(false)
+  detailsAttempts      Int                  @default(0)
+  detailsFailed        Boolean              @default(false)
   // Sales-agent call disposition on a conversion follow-up (set from the
   // Lead Conversion view, NOT by any engine): NO_ANSWER (client not picking
   // up), BUSY (client busy), CALLBACK (follow up on callbackDate, max +10d).
   // Sticky until the agent changes/clears it; engines never write or clear it.
-  callTag               String?
-  callbackDate          String?
-  callTagBy             String?
-  callTagAt             String?
+  callTag              String?
+  callbackDate         String?
+  callTagBy            String?
+  callTagAt            String?
   // Dated next step (set by the holder or MIS from the follow-up view):
   // a concrete customer commitment with a date ("client confirms on 15th").
   // While nextStepDate is today or future the estimate is protected from the
   // red-risk/EOD penalty no matter the AI verdict; once past, the missed
   // commitment reads red until chased. Engines never write or clear these.
-  nextStep              String?
-  nextStepDate          String?
-  comments              Comment[]
-  classification        Classification?
-  assignments           EstimateAssignment[]
+  nextStep             String?
+  nextStepDate         String?
+  comments             Comment[]
+  classification       Classification?
+  assignments          EstimateAssignment[]
 
   @@index([organizationId])
 }
@@ -277,7 +277,7 @@ model Classification {
 // the leaderboard, drills, risk, dialer, field visits and notification SQL.
 // Never write through this model: create/update/delete fail at the DB.
 model Telecaller {
-  id                      String   @id @default(uuid())
+  id                      String                 @id @default(uuid())
   name                    String
   email                   String?
   // Contact details — used to reach the agent and map incentives/payouts.
@@ -286,34 +286,34 @@ model Telecaller {
   // Lead-conversion specialist flag: only telecallers with this ON are
   // eligible as a CLOSER (the 80% share of a close, picked by sales-head).
   // Off = the telecaller still generates leads (NeoDove) but can never close.
-  assignEstimateFollowUps Boolean  @default(true)
+  assignEstimateFollowUps Boolean                @default(true)
   // Staff type: 'telecaller' (dashboard-using sales agent) | 'field_staff'
   // (never operates the dashboard; sales agents log their enquiries for them,
   // and the enquiry/region/20% generator credit belongs to the field staff).
-  type               String   @default("telecaller")
+  type                    String                 @default("telecaller")
   // Sales hierarchy (founder table, 2026-10-22): 'TL1' | 'TL2' — '' = unset.
-  tlLevel            String   @default("")
+  tlLevel                 String                 @default("")
   // Region this staff member works ('R1'–'R4'; '' = unmapped staff, shown
   // highlighted in the dashboard but gets no region data).
-  region             String   @default("")
+  region                  String                 @default("")
   // Second region for TL1s (founder rule 2026-11-05: one TL1 handles TWO
   // regions at once, pair decided by the sales-head). TL2s keep this ''.
-  region2            String   @default("")
-  order                   Int      @default(0)
+  region2                 String                 @default("")
+  order                   Int                    @default(0)
   // Soft delete: hidden from the roster/leaderboard/assignment engine but kept
   // for history; restorable from the MIS Controller.
-  deleted          Boolean  @default(false)
+  deleted                 Boolean                @default(false)
   // Optional link to the telecaller's NeoDove agent identity so Lead Generation
   // (calls connected / leads generated) can be merged with Lead Conversion.
-  neodoveUserId    String?
-  neodoveUserName  String?
-  createdAt        DateTime @default(now())
+  neodoveUserId           String?
+  neodoveUserName         String?
+  createdAt               DateTime               @default(now())
   // Absentee flag (MIS Controller): when set, the agent holds no pipeline — her
   // open estimates are dealt as temp covers to the active specialists (see
   // EstimateAssignment.tempForTelecallerId) and return on "mark present".
-  absentSince      DateTime?
-  assignments      EstimateAssignment[]
-  scoreEvents      TelecallerScoreEvent[]
+  absentSince             DateTime?
+  assignments             EstimateAssignment[]
+  scoreEvents             TelecallerScoreEvent[]
 }
 
 // History of which estimate was assigned to which telecaller, and when. The
@@ -321,23 +321,23 @@ model Telecaller {
 // reassignment of "unsatisfactory" estimates appends a new row (reassignedFromId
 // links to the previous one) and flips the previous row to status 'reassigned'.
 model EstimateAssignment {
-  id                String     @id @default(uuid())
-  estimateId        String
-  telecallerId      String
-  assignedAt        DateTime   @default(now())
-  day               String // YYYY-MM-DD the assignment was made
-  reassignedFromId  String? // previous EstimateAssignment id (reassignment chain)
-  status            String     @default("assigned") // assigned | reassigned | resolved
+  id                  String     @id @default(uuid())
+  estimateId          String
+  telecallerId        String
+  assignedAt          DateTime   @default(now())
+  day                 String // YYYY-MM-DD the assignment was made
+  reassignedFromId    String? // previous EstimateAssignment id (reassignment chain)
+  status              String     @default("assigned") // assigned | reassigned | resolved
   // Why the previous holder lost this estimate at EOD (e.g. "unsatisfactory
   // remark: customer not answering"). Shown to the losing agent so the
   // snatch mechanic teaches what loses a deal.
-  snatchReason      String?
+  snatchReason        String?
   // Absentee cover provenance: when this row is a TEMP cover (the holder is
   // covering for an absent agent), this is the ABSENT agent's id the estimate
   // returns to when MIS marks her present. Null = a normal assignment.
   tempForTelecallerId String?
-  estimate          Estimate   @relation(fields: [estimateId], references: [estimateId], onDelete: Cascade)
-  telecaller        Telecaller @relation(fields: [telecallerId], references: [id], onDelete: Cascade)
+  estimate            Estimate   @relation(fields: [estimateId], references: [estimateId], onDelete: Cascade)
+  telecaller          Telecaller @relation(fields: [telecallerId], references: [id], onDelete: Cascade)
 
   @@index([estimateId])
   @@index([telecallerId])
@@ -405,11 +405,11 @@ model DepartmentScoreEvent {
 // computing pendingStep(), so the snapshot reflects the manual change and the
 // diff logic scores points automatically.
 model CrmOrderAction {
-  id            String   @id @default(uuid())
-  soNumber      String
-  action        String // confirm | invoice | ship | payment | cancel | void
-  fromStage     String? // stage the order was in before this action
-  toStage       String // stage after this action
+  id        String   @id @default(uuid())
+  soNumber  String
+  action    String // confirm | invoice | ship | payment | cancel | void
+  fromStage String? // stage the order was in before this action
+  toStage   String // stage after this action
   reason    String?
   actor     String // who performed the action (MIS user name)
   day       String // YYYY-MM-DD (IST)
@@ -439,14 +439,13 @@ model SoAttachment {
   @@index([soNumber])
 }
 
-
 model AuditLog {
-  id          String   @id @default(uuid())
-  action      String   // e.g. "MESSAGE_RECEIVED", "MESSAGE_CLASSIFIED", "MESSAGE_SENT", "SLA_BREACHED", "WAHA_RECONNECT"
-  entityType  String   // e.g. "MESSAGE", "CONTACT", "SESSION"
-  entityId    String?
-  metadata    String?  // JSON string with context (chatId, sender, result, etc.)
-  createdAt   DateTime @default(now())
+  id         String   @id @default(uuid())
+  action     String // e.g. "MESSAGE_RECEIVED", "MESSAGE_CLASSIFIED", "MESSAGE_SENT", "SLA_BREACHED", "WAHA_RECONNECT"
+  entityType String // e.g. "MESSAGE", "CONTACT", "SESSION"
+  entityId   String?
+  metadata   String? // JSON string with context (chatId, sender, result, etc.)
+  createdAt  DateTime @default(now())
 
   @@index([action])
   @@index([entityType])
@@ -457,44 +456,44 @@ model AuditLog {
 // BrainContext: Normalized, searchable index of all company context
 // Powers the Company Brain (Pillar 1) — unified search across all data sources
 model BrainContext {
-  id          String   @id @default(uuid())
-  source      String   // "WHATSAPP" | "EMAIL" | "DIGEST" | "ESTIMATE" | "TASK" | "COMMENT"
-  sourceId    String   // Foreign key reference to original record
-  entityName  String?  // Customer, person, or company this relates to (for filtering)
-  content     String   // Full normalized text content for search
-  metadata    String?  // JSON string: extra context (e.g. subject, chatName, estimateNo, score)
-  indexedAt   DateTime @default(now())
-  eventDate   DateTime // When the original event occurred (for timeline ordering)
+  id         String   @id @default(uuid())
+  source     String // "WHATSAPP" | "EMAIL" | "DIGEST" | "ESTIMATE" | "TASK" | "COMMENT"
+  sourceId   String // Foreign key reference to original record
+  entityName String? // Customer, person, or company this relates to (for filtering)
+  content    String // Full normalized text content for search
+  metadata   String? // JSON string: extra context (e.g. subject, chatName, estimateNo, score)
+  indexedAt  DateTime @default(now())
+  eventDate  DateTime // When the original event occurred (for timeline ordering)
 
+  @@unique([source, sourceId]) // Prevent duplicate indexing
   @@index([source])
   @@index([entityName])
   @@index([eventDate])
-  @@unique([source, sourceId]) // Prevent duplicate indexing
 }
 
 // Automation framework: one row per automation folder in src/automations/.
 // rule.json is the template; runtime-editable fields (enabled, cooldownMs,
 // configJson) persist across redeploys. The Json fields are JSON-encoded strings.
 model Automation {
-  id            String   @id @default(uuid())
-  slug          String   @unique // folder name in src/automations/
+  id            String    @id @default(uuid())
+  slug          String    @unique // folder name in src/automations/
   name          String
   description   String?
-  type          String   @default("rule") // "rule" | "handler"
+  type          String    @default("rule") // "rule" | "handler"
   triggerJson   String
   conditionJson String?
   actionsJson   String?
   configJson    String?
   dedupField    String?
-  enabled       Boolean  @default(true)
-  cooldownMs    Int      @default(0)
+  enabled       Boolean   @default(true)
+  cooldownMs    Int       @default(0)
   lastRunAt     DateTime?
-  runCount      Int      @default(0)
+  runCount      Int       @default(0)
   readmePath    String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  runs          AutomationRun[]
+  runs AutomationRun[]
 
   @@index([enabled])
 }
@@ -519,15 +518,15 @@ model AutomationRun {
 // Parsed DPP price-quote lines (dpp-prices-dashboard automation). One row per
 // item parsed from a DPP price message; KPI aggregates are computed from these.
 model PriceQuote {
-  id         String   @id @default(uuid())
-  messageId  String   @unique
-  dppChatId  String
-  itemName   String
-  unitPrice  Float?
-  currency   String   @default("INR")
-  rawLine    String
-  quotedAt   DateTime
-  createdAt  DateTime @default(now())
+  id        String   @id @default(uuid())
+  messageId String   @unique
+  dppChatId String
+  itemName  String
+  unitPrice Float?
+  currency  String   @default("INR")
+  rawLine   String
+  quotedAt  DateTime
+  createdAt DateTime @default(now())
 
   @@index([dppChatId])
   @@index([quotedAt])
@@ -545,12 +544,12 @@ model Setting {
 // Token storage for web authentication tokens (NeoDove, Zoho, etc.)
 // One row per token source. Updated via webhook POST.
 model Token {
-  id           String   @id @default(uuid())
-  source       String   @unique // e.g. "neodove", "zoho", "google"
-  token        String   // the actual token value
-  metadata     String?  // JSON string: extra context (expires_at, user_id, etc.)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id        String   @id @default(uuid())
+  source    String   @unique // e.g. "neodove", "zoho", "google"
+  token     String // the actual token value
+  metadata  String? // JSON string: extra context (expires_at, user_id, etc.)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([source])
 }
@@ -560,33 +559,33 @@ model Token {
 // trigger time (one-shot scheduledAt, or a recurring cron) through a provider
 // (WABA Meta Cloud API, or an AiSensy-style campaign service).
 model MarketingCampaign {
-  id                  String   @id @default(uuid())
+  id                  String    @id @default(uuid())
   name                String
   description         String?
-  type                String   @default("promotional") // promotional | reengagement | invoice | seasonal | custom
-  provider            String   @default("waba") // waba | aisensy
-  status              String   @default("draft") // draft | active | paused | completed | archived
-  scheduleType        String   @default("one_shot") // one_shot | recurring
+  type                String    @default("promotional") // promotional | reengagement | invoice | seasonal | custom
+  provider            String    @default("waba") // waba | aisensy
+  status              String    @default("draft") // draft | active | paused | completed | archived
+  scheduleType        String    @default("one_shot") // one_shot | recurring
   scheduledAt         DateTime? // one-shot fire time (Asia/Kolkata)
   cron                String? // recurring schedule, e.g. "0 9 * * MON"
-  timezone            String   @default("Asia/Kolkata")
+  timezone            String    @default("Asia/Kolkata")
   templateName        String? // WABA approved template name
-  templateLanguage    String   @default("en")
+  templateLanguage    String    @default("en")
   templateParams      String? // JSON array of static param values (or lead field mappings)
   messageBody         String? // free-text body (session sends) or {{lead.<field>}} templated
   mediaUrl            String? // optional media attached to the message (e.g. invoice PDF)
   mediaFilename       String?
   senderPhoneNumberId String? // WABA: phone number ID to send from
   aisensyCampaignName String? // AiSensy: name of the live API campaign
-  enabled             Boolean  @default(true)
+  enabled             Boolean   @default(true)
   lastRunAt           DateTime?
-  runCount            Int      @default(0)
+  runCount            Int       @default(0)
   statsJson           String? // cached aggregates: { total, sent, delivered, read, failed }
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   leads MarketingLead[]
-  runs   MarketingCampaignRun[]
+  runs  MarketingCampaignRun[]
 
   @@index([enabled, status])
   @@index([provider])
@@ -594,19 +593,19 @@ model MarketingCampaign {
 
 // One target lead inside a marketing campaign. Deduped per (campaign, phone).
 model MarketingLead {
-  id            String   @id @default(uuid())
-  campaignId    String
-  campaign      MarketingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  phoneNumber   String // E.164, e.g. 919876543210
-  name          String?
-  attributes    String? // JSON object: lead-specific values used to fill {{lead.<key>}}
-  status        String   @default("pending") // pending | sent | delivered | read | failed | optout
-  messageId     String?
-  error         String?
-  sentAt        DateTime?
-  deliveredAt   DateTime?
-  readAt        DateTime?
-  createdAt     DateTime @default(now())
+  id          String            @id @default(uuid())
+  campaignId  String
+  campaign    MarketingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  phoneNumber String // E.164, e.g. 919876543210
+  name        String?
+  attributes  String? // JSON object: lead-specific values used to fill {{lead.<key>}}
+  status      String            @default("pending") // pending | sent | delivered | read | failed | optout
+  messageId   String?
+  error       String?
+  sentAt      DateTime?
+  deliveredAt DateTime?
+  readAt      DateTime?
+  createdAt   DateTime          @default(now())
 
   @@unique([campaignId, phoneNumber])
   @@index([campaignId, status])
@@ -614,17 +613,17 @@ model MarketingLead {
 
 // One execution of a campaign: a run iterates the pending leads and sends.
 model MarketingCampaignRun {
-  id          String   @id @default(uuid())
-  campaignId  String
-  campaign    MarketingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  status      String   @default("running") // running | completed | failed | partial
-  total       Int      @default(0)
-  sent        Int      @default(0)
-  failed      Int      @default(0)
-  skipped     Int      @default(0)
-  error       String?
-  startedAt   DateTime @default(now())
-  finishedAt  DateTime?
+  id         String            @id @default(uuid())
+  campaignId String
+  campaign   MarketingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  status     String            @default("running") // running | completed | failed | partial
+  total      Int               @default(0)
+  sent       Int               @default(0)
+  failed     Int               @default(0)
+  skipped    Int               @default(0)
+  error      String?
+  startedAt  DateTime          @default(now())
+  finishedAt DateTime?
 
   @@index([campaignId, startedAt])
 }
@@ -633,22 +632,22 @@ model MarketingCampaignRun {
 // striversahil@gmail.com is root (isRoot). Root can create scopes (categories)
 // and grant them to users; each dashboard view requires a scope.
 model AuthUser {
-  id         String          @id @default(uuid())
-  email      String          @unique
-  name       String
-  picture    String?
-  isRoot     Boolean         @default(false)
-  createdAt  DateTime        @default(now())
+  id               String          @id @default(uuid())
+  email            String          @unique
+  name             String
+  picture          String?
+  isRoot           Boolean         @default(false)
+  createdAt        DateTime        @default(now())
   // Users portal overrides (migration 0124): manager-set display name +
   // position override. Null = Google name / auto-resolved position.
   displayName      String?
   positionOverride String?
-  sessions   AuthSession[]
-  userScopes AuthUserScope[]
-  userRoles  AuthUserRole[]
-  chatMessages ChatMessage[]
-  chatMembers   ChatMember[]
-  chatReadStates ChatReadState[]
+  sessions         AuthSession[]
+  userScopes       AuthUserScope[]
+  userRoles        AuthUserRole[]
+  chatMessages     ChatMessage[]
+  chatMembers      ChatMember[]
+  chatReadStates   ChatReadState[]
 }
 
 model AuthSession {
@@ -662,18 +661,18 @@ model AuthSession {
 }
 
 model AuthScope {
-  key        String          @id
-  label      String
+  key         String          @id
+  label       String
   description String?
-  userScopes AuthUserScope[]
-  roleScopes AuthRoleScope[]
+  userScopes  AuthUserScope[]
+  roleScopes  AuthRoleScope[]
 }
 
 model AuthUserScope {
-  userId    String
-  user      AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
-  scopeKey  String
-  scope     AuthScope @relation(fields: [scopeKey], references: [key], onDelete: Cascade)
+  userId   String
+  user     AuthUser  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scopeKey String
+  scope    AuthScope @relation(fields: [scopeKey], references: [key], onDelete: Cascade)
 
   @@id([userId, scopeKey])
 }
@@ -692,19 +691,19 @@ model AuthRole {
 }
 
 model AuthRoleScope {
-  roleKey   String
-  role      AuthRole @relation(fields: [roleKey], references: [key], onDelete: Cascade)
-  scopeKey  String
-  scope     AuthScope @relation(fields: [scopeKey], references: [key], onDelete: Cascade)
+  roleKey  String
+  role     AuthRole  @relation(fields: [roleKey], references: [key], onDelete: Cascade)
+  scopeKey String
+  scope    AuthScope @relation(fields: [scopeKey], references: [key], onDelete: Cascade)
 
   @@id([roleKey, scopeKey])
 }
 
 model AuthUserRole {
-  userId   String
-  user     AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
-  roleKey  String
-  role     AuthRole @relation(fields: [roleKey], references: [key], onDelete: Cascade)
+  userId  String
+  user    AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleKey String
+  role    AuthRole @relation(fields: [roleKey], references: [key], onDelete: Cascade)
 
   @@id([userId, roleKey])
 }
@@ -713,42 +712,42 @@ model AuthUserRole {
 // Channels are visible to every approved member; message ids are sequential
 // Ints for cheap "load older" pagination (id < before).
 model ChatChannel {
-  id          String  @id @default(uuid())
+  id          String          @id @default(uuid())
   name        String
   description String?
   category    String?
-  type        String  @default("channel") // "channel" (public) | "dm" (two users)
+  type        String          @default("channel") // "channel" (public) | "dm" (two users)
   createdBy   String
-  createdAt   DateTime @default(now())
+  createdAt   DateTime        @default(now())
   messages    ChatMessage[]
   members     ChatMember[]
   readStates  ChatReadState[]
 }
 
 model ChatMessage {
-  id          Int      @id @default(autoincrement())
+  id          Int           @id @default(autoincrement())
   channelId   String
-  channel     ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  channel     ChatChannel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
   senderId    String
-  sender      AuthUser @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  sender      AuthUser      @relation(fields: [senderId], references: [id], onDelete: Cascade)
   body        String
-  createdAt   DateTime @default(now())
+  createdAt   DateTime      @default(now())
   editedAt    DateTime?
   deletedAt   DateTime?
   attachments String?
   replyToId   Int?
-  replyTo     ChatMessage? @relation("ChatReply", fields: [replyToId], references: [id])
+  replyTo     ChatMessage?  @relation("ChatReply", fields: [replyToId], references: [id])
   replies     ChatMessage[] @relation("ChatReply")
 
   @@index([channelId, id])
 }
 
 model ChatReadState {
-  userId    String
-  user      AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
-  channelId String
-  channel   ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  lastReadId Int @default(0)
+  userId     String
+  user       AuthUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channelId  String
+  channel    ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  lastReadId Int         @default(0)
 
   @@id([userId, channelId])
 }
@@ -757,85 +756,85 @@ model ChatMember {
   channelId String
   channel   ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
   userId    String
-  user      AuthUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      AuthUser    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([channelId, userId])
 }
 
 // ── Enquiry Tracker (live sales pipeline) ────────────────────────────────────
 model Enquiry {
-  id             String  @id @default(uuid())
-  estNumber      String
+  id                     String           @id @default(uuid())
+  estNumber              String
   // Zoho Books organization the linked estimate belongs to (multi-org:
   // BUI + DPG share EST number series — see scripts/zoho-sync/orgs.js).
   // Resolved from the linked estimate on save/claim (unique match auto-tags;
   // on a cross-org number clash the agent picks at Check & Assign time).
   // '' = untagged/legacy, read as the primary (BUI) org.
-  organizationId String  @default("")
+  organizationId         String           @default("")
   // Daily enquiry number: Enquiry No {dailyNo} - {DD} {MON} {source}.
   // Auto-assigned at creation, counter resets every IST day.
-  dailyNo        Int?
+  dailyNo                Int?
   // Enquiry source: TL | AI | Incoming | B2B (default TL).
-  source         String  @default("TL")
+  source                 String           @default("TL")
   // Sales-agent lead details (parsed by AI from the first 1–2 comments).
-  enquiryNumber  String
-  sourceLead     String
-  location       String
-  clientCompany  String
-  contactName    String
-  contactEmail   String
-  contactPhone   String
-  title          String
-  description    String
-  priority       String  @default("medium")
-  status         String  @default("new")
-  assignedAgentId String
+  enquiryNumber          String
+  sourceLead             String
+  location               String
+  clientCompany          String
+  contactName            String
+  contactEmail           String
+  contactPhone           String
+  title                  String
+  description            String
+  priority               String           @default("medium")
+  status                 String           @default("new")
+  assignedAgentId        String
   // Field-staff referral: the field staff whose lead this is (source
   // "Field Staff"). Immutable origin — survives a later lead reassignment.
   // assignedAgentId is set to the same staff id at creation.
-  fieldStaffId     String @default("")
+  fieldStaffId           String           @default("")
   // The sales agent who actually typed/logged the enquiry (audit only);
   // '' for pre-existing rows and root test rows.
-  loggedByAgentId  String @default("")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-  imageUrls      String?
-  activities     String?
+  loggedByAgentId        String           @default("")
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+  imageUrls              String?
+  activities             String?
   additionalRequirements String?
   // Procurement workflow stage: '' (legacy) | rate_pending | rates_received | finalized.
-  rateStatus       String   @default("")
+  rateStatus             String           @default("")
   // Explicit procurement handoff: ISO instant of "Submit to Management".
-  procurementSubmittedAt String @default("")
+  procurementSubmittedAt String           @default("")
   // Sent-revision marker: ISO instant when management reopened a `sent`
   // enquiry for additional scope (revise flow). While set, the Zoho
   // non-draft status does NOT auto-promote/conclude the row, so the new
   // items loop through procurement → management → sent again. Cleared on
   // the next mark-as-sent. '' = no open revision.
-  sentRevisionAt   String   @default("")
+  sentRevisionAt         String           @default("")
   // Manual line items (JSON array text): [{ name, qty, spec, media, rates, markup... }].
   // [{ name, qty, spec }] — one entry per purchasable item in the enquiry.
-  items          String?
+  items                  String?
   // Write-maintained search identity (migration 0058): lowercased scalars +
   // item names/specs/vendors. The search path LIKEs this tight column instead
   // of sweeping the items blob. Never served to clients.
-  searchText     String   @default("")
-  comments       EnquiryComment[]
+  searchText             String           @default("")
+  comments               EnquiryComment[]
 
   @@index([organizationId])
   @@index([fieldStaffId])
 }
 
 model EnquiryComment {
-  id        String   @id @default(uuid())
-  enquiryId String
-  enquiry   Enquiry  @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
-  agentId   Int
-  content   String
-  createdAt DateTime @default(now())
-  parentId  String?
-  imageUrl  String?
+  id         String   @id @default(uuid())
+  enquiryId  String
+  enquiry    Enquiry  @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  agentId    Int
+  content    String
+  createdAt  DateTime @default(now())
+  parentId   String?
+  imageUrl   String?
   // Discussion scope: 'sales' (private) or 'procurement' (shared ops thread).
-  visibility String  @default("sales")
+  visibility String   @default("sales")
 
   @@index([enquiryId, createdAt])
 }
@@ -845,13 +844,13 @@ model EnquiryComment {
 // Seeded once from data/know_your_product_v2.json (migration 0046 + seed).
 // Identity only — the checklist lives in KypGuide (one question per row).
 model ProductItem {
-  id        String   @id @default(uuid())
+  id        String       @id @default(uuid())
   category  String
-  name      String   @unique
-  aliases   String?  // JSON array text
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  name      String       @unique
+  aliases   String? // JSON array text
+  active    Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
   guide     KypGuide[]
   rates     VendorRate[]
 
@@ -869,7 +868,7 @@ model KypGuide {
   guideNote  String?
   sortOrder  Int         @default(0)
   isRequired Boolean     @default(true)
-  condition  String?     // JSON text, nullable
+  condition  String? // JSON text, nullable
   active     Boolean     @default(true)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
@@ -880,18 +879,18 @@ model KypGuide {
 
 // Vendor master: one row per supplier (dropdown source, no free text).
 model Vendor {
-  id              String   @id @default(uuid())
-  name            String   @unique
+  id              String       @id @default(uuid())
+  name            String       @unique
   contactPerson   String?
   contactPhone1   String?
   contactPhone2   String?
   location        String?
   address         String?
   yearEstablished Int?
-  vendorType      String   @default("") // Manufacturer | Distributor | Trader
-  active          Boolean  @default(true)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  vendorType      String       @default("") // Manufacturer | Distributor | Trader
+  active          Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
   rates           VendorRate[]
 }
 
@@ -904,7 +903,7 @@ model VendorRate {
   vendor          Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   productId       String?
   product         ProductItem? @relation(fields: [productId], references: [id], onDelete: SetNull)
-  attrValues      String?      // JSON text {attrKey: value as quoted}
+  attrValues      String? // JSON text {attrKey: value as quoted}
   attrKey         String       @default("")
   pricePerUnit    Float?
   unit            String       @default("")
@@ -918,16 +917,16 @@ model VendorRate {
   /// Schema v2 `delivery_time_max_days` (mig 0155): upper bound when a vendor
   /// quotes a lead-time range (1–2 days → deliveryDays 1, deliveryMaxDays 2).
   deliveryMaxDays Int?
-  imageUrl        String?  // vendor-quoted item photo (uploaded KV path or https URL)
-  videoUrl        String?  // vendor manufacturing video (https URL)
+  imageUrl        String? // vendor-quoted item photo (uploaded KV path or https URL)
+  videoUrl        String? // vendor manufacturing video (https URL)
   quotedAt        DateTime     @default(now())
   enquiryRef      String?
-  notes           String?      // vendor extras matching no KYP key (delivery notes, stray details) — never spec keys
-  missingSpecs    String?      // JSON text: required checklist questions unanswered at filing
+  notes           String? // vendor extras matching no KYP key (delivery notes, stray details) — never spec keys
+  missingSpecs    String? // JSON text: required checklist questions unanswered at filing
   /// Bulk import trace: the RateBatch this quote arrived in (null = entered one
   /// at a time). Deleting the batch deletes its quotes (mig 0160).
   batchId         String?
-  sourceRef       String?      // free provenance (sheet name, enquiry, agent)
+  sourceRef       String? // free provenance (sheet name, enquiry, agent)
   active          Boolean      @default(true)
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
@@ -963,14 +962,14 @@ model RateBatch {
 // Roster of accountants. MIS maps each person to senior|junior (role field);
 // the dashboard splits the taskbar into Senior / Junior sections by it.
 model Accountant {
-  id        String    @id @default(uuid())
+  id        String            @id @default(uuid())
   name      String
   email     String?
   phone     String?
-  role      String    @default("junior") // senior | junior
-  order     Int       @default(0)
-  deleted   Boolean   @default(false)
-  createdAt DateTime  @default(now())
+  role      String            @default("junior") // senior | junior
+  order     Int               @default(0)
+  deleted   Boolean           @default(false)
+  createdAt DateTime          @default(now())
   logs      AccountsTaskLog[]
 
   @@index([deleted, order])
@@ -982,51 +981,51 @@ model Accountant {
 // kind='payment' rows are recurring bills (Payment dues tab) — task rows
 // ignore the payment-only columns below.
 model AccountsTaskTemplate {
-  id          String   @id @default(uuid())
-  title       String
-  description String?
-  frequency   String   @default("daily") // daily | weekly | monthly | quarterly | yearly
-  ownerRole   String   @default("either") // senior | junior | either
-  dueDay      Int? // legacy/simple rule: monthly day, yearly day, weekly weekday (0-6 Sun=0)
-  dueMonth    Int? // legacy/simple rule: yearly month (1-12)
+  id           String            @id @default(uuid())
+  title        String
+  description  String?
+  frequency    String            @default("daily") // daily | weekly | monthly | quarterly | yearly
+  ownerRole    String            @default("either") // senior | junior | either
+  dueDay       Int? // legacy/simple rule: monthly day, yearly day, weekly weekday (0-6 Sun=0)
+  dueMonth     Int? // legacy/simple rule: yearly month (1-12)
   // Rich schedule grammar (see data/accounts_follow_up.json legend):
   // not_applicable | fixed_day | day_range | multiple_days | weekday |
   // week_of_month | month_day_range | multi_occurrence |
   // variable_per_item | to_be_decided. Engine evaluates ruleJson; the
   // legacy dueDay/dueMonth path covers simple MIS-created tasks (ruleType null).
-  ruleType    String?
-  ruleJson    String?
-  rawText     String?
+  ruleType     String?
+  ruleJson     String?
+  rawText      String?
   // Clock time the task is expected by (HH:mm IST), e.g. bank recon at 13:00.
   // One task may repeat more than once a day — the time orders its entries.
-  dueTime     String?
+  dueTime      String?
   // Readable list label; the sheet's long parenthetical stays in title/rawText.
-  shortTitle  String?
+  shortTitle   String?
   // Verbatim sheet-fidelity columns (data/accounts_follow_up.json per-task fields).
-  isShared    Boolean  @default(false)
-  employeeRaw String?
-  department  String?
-  sheetStatus String?
-  active      Boolean  @default(true)
-  order       Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  logs        AccountsTaskLog[]
+  isShared     Boolean           @default(false)
+  employeeRaw  String?
+  department   String?
+  sheetStatus  String?
+  active       Boolean           @default(true)
+  order        Int               @default(0)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  logs         AccountsTaskLog[]
   // ── Payment dues (kind='payment' templates; task rows ignore these) ──────
-  kind        String   @default("task") // task | payment
-  biller      String?
-  category    String?
-  amount      Float?
-  remindDays  String   @default("7,3,1") // CSV days-before-due, e.g. "7,3,1"
+  kind         String            @default("task") // task | payment
+  biller       String?
+  category     String?
+  amount       Float?
+  remindDays   String            @default("7,3,1") // CSV days-before-due, e.g. "7,3,1"
   // Optional bill number: card number, mobile number, loan/account no.,
   // policy no. … (label chosen per category in the UI; task rows ignore it).
-  identifier  String?
+  identifier   String?
   statementDay Int? // credit cards: statement day of month (1-31); amount is known only from here
   // Credit-card billing model: 'fixed' = due on dueDay each month;
   // 'after_statement' = due graceDays after the statement (statementDay +
   // graceDays, may spill into the next month). Task rows ignore both.
-  dueMode     String @default("fixed")
-  graceDays   Int?
+  dueMode      String            @default("fixed")
+  graceDays    Int?
 
   @@index([active, frequency])
   @@index([kind, active])
@@ -1039,16 +1038,16 @@ model AccountsTaskTemplate {
 // lane ('senior' + 'junior') so each lane completes its own copy — a Done in
 // one lane must never flip the other lane's card.
 model AccountsTaskLog {
-  id           String               @id @default(uuid())
+  id           String                   @id @default(uuid())
   templateId   String
-  template     AccountsTaskTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  template     AccountsTaskTemplate     @relation(fields: [templateId], references: [id], onDelete: Cascade)
   dueDate      String // YYYY-MM-DD (IST)
-  slot         String   @default("main") // main | senior | junior (lane copy for shared templates)
-  status       String   @default("pending") // pending | done | not_done | skipped | overdue (legacy) | inprogress (legacy)
+  slot         String                   @default("main") // main | senior | junior (lane copy for shared templates)
+  status       String                   @default("pending") // pending | done | not_done | skipped | overdue (legacy) | inprogress (legacy)
   // One task is a THREAD of entries (migration 0166). 'instance' = a real due
   // occurrence; 'auto_miss' = written for a past due day nobody logged, which
   // renders "Task not done on <DATE>" and counts as not done until resolved.
-  entryKind    String   @default("instance") // instance | auto_miss
+  entryKind    String                   @default("instance") // instance | auto_miss
   // Resolution of a missed day: the description of the late work. The day
   // stays not_done (founder rule 2026-11-25) — this is the audit trail only.
   lateNote     String?
@@ -1060,33 +1059,33 @@ model AccountsTaskLog {
   // as integer minutes. NULL = not recorded (optional, never blocks Done).
   timeSpentMin Int?
   accountantId String?
-  accountant   Accountant? @relation(fields: [accountantId], references: [id], onDelete: SetNull)
+  accountant   Accountant?              @relation(fields: [accountantId], references: [id], onDelete: SetNull)
   updatedBy    String?
   // ── Payment proof (kind='payment' cycles only; task rows ignore these) ───
-  paidAmount Float?
-  paidRef    String?
-  updatedAt    DateTime @updatedAt
-  createdAt    DateTime @default(now())
+  paidAmount   Float?
+  paidRef      String?
+  updatedAt    DateTime                 @updatedAt
+  createdAt    DateTime                 @default(now())
+  attachments  AccountsTaskAttachment[]
 
   @@unique([templateId, dueDate, slot])
   @@index([dueDate, status])
   @@index([accountantId])
-  attachments      AccountsTaskAttachment[]
 }
 
 // Proof files attached to a task log (bank reco PDFs, challans, screenshots).
 // Metadata is durable in D1; bytes live in Workers KV (CHAT_FILES, same locker
 // as team-chat + SO files). Listed on the taskbar next to the remark.
 model AccountsTaskAttachment {
-  id         String   @id @default(uuid())
+  id         String          @id @default(uuid())
   logId      String
   log        AccountsTaskLog @relation(fields: [logId], references: [id], onDelete: Cascade)
   fileName   String
-  mime       String   @default("application/octet-stream")
-  size       Int      @default(0)
-  kvKey      String   @unique
-  uploadedBy String   @default("")
-  createdAt  DateTime @default(now())
+  mime       String          @default("application/octet-stream")
+  size       Int             @default(0)
+  kvKey      String          @unique
+  uploadedBy String          @default("")
+  createdAt  DateTime        @default(now())
 
   @@index([logId])
 }
@@ -1106,11 +1105,11 @@ model WaTask {
   chatId         String
   chatName       String
   taskType       String    @default("general") // price_enquiry | order | complaint | support | general | ...
-  item           String?   // the concrete subject (e.g. "Item B, size 6 inch")
+  item           String? // the concrete subject (e.g. "Item B, size 6 inch")
   status         String    @default("open") // open | waiting | needs_clarification | needs_review | completed | cancelled
   priority       String?
   assignedTo     String?
-  rootMessageId  String?   // wa_message_id that opened this task (lineage root)
+  rootMessageId  String? // wa_message_id that opened this task (lineage root)
   summary        String?
   // Optimistic concurrency (§4.10): every transition write is conditioned on
   // version; a conflicting writer re-reads and re-runs against fresh state.
@@ -1124,8 +1123,8 @@ model WaTask {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  history  WaTaskHistory[]
-  actions  WaAction[]
+  history   WaTaskHistory[]
+  actions   WaAction[]
   overrides OverrideLog[]
 
   @@index([chatId, status])
@@ -1138,14 +1137,14 @@ model WaTask {
 // message → parent → root lineage + task association per message. Keyed by the
 // WhatsApp message id (stable across environments), unique for idempotency.
 model MessageLineage {
-  id                String  @id @default(uuid())
-  waMessageId       String  @unique
+  id                String   @id @default(uuid())
+  waMessageId       String   @unique
   parentWaMessageId String?
   rootWaMessageId   String?
   taskId            String?
-  associationMethod String  @default("llm") // deterministic | llm | human
+  associationMethod String   @default("llm") // deterministic | llm | human
   confidence        Float?
-  resolutionStatus  String  @default("resolved") // resolved | pending (parent not yet seen)
+  resolutionStatus  String   @default("resolved") // resolved | pending (parent not yet seen)
   createdAt         DateTime @default(now())
 
   @@index([taskId])
@@ -1158,11 +1157,11 @@ model WaTaskHistory {
   id          String   @id @default(uuid())
   taskId      String
   task        WaTask   @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  transition  String   // create | update | complete | reopen | wait | clarify | review | action
+  transition  String // create | update | complete | reopen | wait | clarify | review | action
   triggeredBy String   @default("llm") // llm | human | system
-  messageId   String?  // triggering WhatsApp message id
+  messageId   String? // triggering WhatsApp message id
   notes       String?
-  confidence  Float?   // transition-confidence at decision time
+  confidence  Float? // transition-confidence at decision time
   occurredAt  DateTime @default(now())
 
   @@index([taskId, occurredAt])
@@ -1171,17 +1170,17 @@ model WaTaskHistory {
 // Proposed/executed business actions (tools). In shadow mode every row stays
 // `pending` — nothing is ever sent; the review UI approves/rejects them.
 model WaAction {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   taskId      String?
-  task        WaTask?  @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  toolName    String   // send_reply | forward_message | check_inventory | schedule_follow_up | escalate_to_human | request_clarification | broadcast_to_vendors
-  inputJson   String?  // JSON args the LLM proposed
-  outputJson  String?  // JSON result (null in shadow mode)
-  status      String   @default("pending") // pending | approved | rejected | executed_manual | success | failed
-  requestedBy String   @default("llm") // llm | human | system
+  task        WaTask?   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  toolName    String // send_reply | forward_message | check_inventory | schedule_follow_up | escalate_to_human | request_clarification | broadcast_to_vendors
+  inputJson   String? // JSON args the LLM proposed
+  outputJson  String? // JSON result (null in shadow mode)
+  status      String    @default("pending") // pending | approved | rejected | executed_manual | success | failed
+  requestedBy String    @default("llm") // llm | human | system
   reason      String?
   error       String?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
   executedAt  DateTime?
 
   @@index([taskId])
@@ -1196,7 +1195,7 @@ model OverrideLog {
   taskId           String?
   task             WaTask?  @relation(fields: [taskId], references: [id], onDelete: SetNull)
   messageId        String?
-  decisionType     String   // association | transition
+  decisionType     String // association | transition
   systemDecision   String?
   systemConfidence Float?
   humanDecision    String
@@ -1209,51 +1208,51 @@ model OverrideLog {
 
 // ── Digital Marketing (single manager taskbar, daily metrics + weekly posts) ──
 model DigitalMarketingManager {
-  id        String   @id @default(uuid())
+  id        String                    @id @default(uuid())
   name      String
   email     String?
   phone     String?
-  role      String   @default("manager") // manager only today, but keep role for lane parity
-  order     Int      @default(0)
-  deleted   Boolean  @default(false)
-  createdAt DateTime @default(now())
+  role      String                    @default("manager") // manager only today, but keep role for lane parity
+  order     Int                       @default(0)
+  deleted   Boolean                   @default(false)
+  createdAt DateTime                  @default(now())
   logs      DigitalMarketingTaskLog[]
 
   @@index([deleted, order])
 }
 
 model DigitalMarketingTaskTemplate {
-  id          String   @id @default(uuid())
-  title       String
-  description String?
-  frequency   String   @default("daily") // daily | weekly | monthly | quarterly | yearly
-  ownerRole   String   @default("manager") // manager | either
-  dueDay      Int?
-  dueMonth    Int?
-  ruleType    String?
-  ruleJson    String?
-  rawText     String?
-  isShared    Boolean  @default(false)
-  employeeRaw String?
-  department  String?
-  sheetStatus String?
+  id            String                    @id @default(uuid())
+  title         String
+  description   String?
+  frequency     String                    @default("daily") // daily | weekly | monthly | quarterly | yearly
+  ownerRole     String                    @default("manager") // manager | either
+  dueDay        Int?
+  dueMonth      Int?
+  ruleType      String?
+  ruleJson      String?
+  rawText       String?
+  isShared      Boolean                   @default(false)
+  employeeRaw   String?
+  department    String?
+  sheetStatus   String?
   // Metrics schema for daily numeric tasks (Meta/B2B/Whatsapp/Email). JSON array of {key,label,type} stored as string.
   metricsSchema String?
-  active      Boolean  @default(true)
-  order       Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  logs        DigitalMarketingTaskLog[]
+  active        Boolean                   @default(true)
+  order         Int                       @default(0)
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+  logs          DigitalMarketingTaskLog[]
 
   @@index([active, frequency])
 }
 
 model DigitalMarketingTaskLog {
-  id           String                       @id @default(uuid())
+  id           String                           @id @default(uuid())
   templateId   String
-  template     DigitalMarketingTaskTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  template     DigitalMarketingTaskTemplate     @relation(fields: [templateId], references: [id], onDelete: Cascade)
   dueDate      String // YYYY-MM-DD IST
-  status       String   @default("pending") // pending | inprogress (legacy) | done | not_done | skipped | overdue (legacy)
+  status       String                           @default("pending") // pending | inprogress (legacy) | done | not_done | skipped | overdue (legacy)
   remark       String?
   doneBy       String?
   // Structured metrics for the 4 daily numeric tasks (stored as JSON string).
@@ -1261,10 +1260,10 @@ model DigitalMarketingTaskLog {
   // Legacy timeSpent kept for parity.
   timeSpentMin Int?
   accountantId String?
-  accountant   DigitalMarketingManager? @relation(fields: [accountantId], references: [id], onDelete: SetNull)
+  accountant   DigitalMarketingManager?         @relation(fields: [accountantId], references: [id], onDelete: SetNull)
   updatedBy    String?
-  updatedAt    DateTime @updatedAt
-  createdAt    DateTime @default(now())
+  updatedAt    DateTime                         @updatedAt
+  createdAt    DateTime                         @default(now())
   attachments  DigitalMarketingTaskAttachment[]
 
   @@unique([templateId, dueDate])
@@ -1273,34 +1272,34 @@ model DigitalMarketingTaskLog {
 }
 
 model DigitalMarketingTaskAttachment {
-  id         String                @id @default(uuid())
+  id         String                  @id @default(uuid())
   logId      String
   log        DigitalMarketingTaskLog @relation(fields: [logId], references: [id], onDelete: Cascade)
   fileName   String
-  mime       String   @default("application/octet-stream")
-  size       Int      @default(0)
-  kvKey      String   @unique
-  uploadedBy String   @default("")
-  createdAt  DateTime @default(now())
+  mime       String                  @default("application/octet-stream")
+  size       Int                     @default(0)
+  kvKey      String                  @unique
+  uploadedBy String                  @default("")
+  createdAt  DateTime                @default(now())
 
   @@index([logId])
 }
 
 // ── Digital Marketing ADS registry (migration 0113, manual ad runs) ──
 model DigitalMarketingAd {
-  id              String   @id @default(uuid())
-  type            String   @default("meta") // google | meta | whatsapp | email | twitter | other
-  title           String   @default("")
+  id              String                         @id @default(uuid())
+  type            String                         @default("meta") // google | meta | whatsapp | email | twitter | other
+  title           String                         @default("")
   startDate       String // YYYY-MM-DD (mandatory)
   endDate         String // YYYY-MM-DD (mandatory, >= startDate)
-  amountSpent     Float    @default(0)
-  leads           Int      @default(0)
-  enquiries       Int      @default(0)
-  dataDescription String   @default("")
-  status          String   @default("planned") // planned | live | completed
+  amountSpent     Float                          @default(0)
+  leads           Int                            @default(0)
+  enquiries       Int                            @default(0)
+  dataDescription String                         @default("")
+  status          String                         @default("planned") // planned | live | completed
   createdBy       String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime                       @default(now())
+  updatedAt       DateTime                       @updatedAt
   attachments     DigitalMarketingAdAttachment[]
 
   @@index([startDate])
@@ -1312,27 +1311,27 @@ model DigitalMarketingAdAttachment {
   adId       String
   ad         DigitalMarketingAd @relation(fields: [adId], references: [id], onDelete: Cascade)
   fileName   String
-  mime       String   @default("application/octet-stream")
-  size       Int      @default(0)
-  kvKey      String   @unique
-  uploadedBy String   @default("")
-  createdAt  DateTime @default(now())
+  mime       String             @default("application/octet-stream")
+  size       Int                @default(0)
+  kvKey      String             @unique
+  uploadedBy String             @default("")
+  createdAt  DateTime           @default(now())
 
   @@index([adId])
 }
 
 // ── Digital Marketing Open Tasks (migration 0120, free-form tasks + daily progress) ──
 model DigitalMarketingOpenTask {
-  id          String   @id @default(uuid())
-  title       String   @default("")
-  description String   @default("")
+  id          String                               @id @default(uuid())
+  title       String                               @default("")
+  description String                               @default("")
   startDate   String // YYYY-MM-DD (mandatory)
   endDate     String // YYYY-MM-DD (mandatory, >= startDate)
-  status      String   @default("open") // open | done (manual tick, dates display-only)
+  status      String                               @default("open") // open | done (manual tick, dates display-only)
   doneAt      String?
   createdBy   String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime                             @default(now())
+  updatedAt   DateTime                             @updatedAt
   entries     DigitalMarketingOpenTaskEntry[]
   attachments DigitalMarketingOpenTaskAttachment[]
 
@@ -1341,14 +1340,14 @@ model DigitalMarketingOpenTask {
 }
 
 model DigitalMarketingOpenTaskEntry {
-  id        String   @id @default(uuid())
-  taskId    String
-  task      DigitalMarketingOpenTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  date      String // YYYY-MM-DD, one editable note per day
-  note      String   @default("")
-  updatedBy String   @default("")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String                               @id @default(uuid())
+  taskId      String
+  task        DigitalMarketingOpenTask             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  date        String // YYYY-MM-DD, one editable note per day
+  note        String                               @default("")
+  updatedBy   String                               @default("")
+  createdAt   DateTime                             @default(now())
+  updatedAt   DateTime                             @updatedAt
   attachments DigitalMarketingOpenTaskAttachment[]
 
   @@unique([taskId, date])
@@ -1356,17 +1355,17 @@ model DigitalMarketingOpenTaskEntry {
 }
 
 model DigitalMarketingOpenTaskAttachment {
-  id         String   @id @default(uuid())
+  id         String                         @id @default(uuid())
   taskId     String
-  task       DigitalMarketingOpenTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task       DigitalMarketingOpenTask       @relation(fields: [taskId], references: [id], onDelete: Cascade)
   entryId    String?
   entry      DigitalMarketingOpenTaskEntry? @relation(fields: [entryId], references: [id], onDelete: Cascade)
   fileName   String
-  mime       String   @default("application/octet-stream")
-  size       Int      @default(0)
-  kvKey      String   @unique
-  uploadedBy String   @default("")
-  createdAt  DateTime @default(now())
+  mime       String                         @default("application/octet-stream")
+  size       Int                            @default(0)
+  kvKey      String                         @unique
+  uploadedBy String                         @default("")
+  createdAt  DateTime                       @default(now())
 
   @@index([taskId])
   @@index([entryId])
@@ -1377,103 +1376,103 @@ model DigitalMarketingOpenTaskAttachment {
 // company default; an employee may be assigned any shift, and the most specific
 // active shift for their employment type is the fallback when shiftId is NULL.
 model HumanResourcesShift {
-  id             String   @id @default(uuid())
+  id             String                 @id @default(uuid())
   name           String
   employmentType String?
-  startTime      String   // HH:mm IST
-  endTime        String   // HH:mm IST (<= startTime means overnight)
-  graceMinutes   Int      @default(10)
-  active         Boolean  @default(true)
-  order          Int      @default(0)
+  startTime      String // HH:mm IST
+  endTime        String // HH:mm IST (<= startTime means overnight)
+  graceMinutes   Int                    @default(10)
+  active         Boolean                @default(true)
+  order          Int                    @default(0)
   members        HumanResourcesMember[]
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
 
   @@index([active, order])
 }
 
 model HumanResourcesMember {
-  id                    String   @id @default(uuid())
-  name                  String
+  id                      String                          @id @default(uuid())
+  name                    String
   // Optional character/working name. `name` stays the legal name; when
   // useCharacterName is on, display surfaces render "Character (Legal)".
-  characterName         String?
-  useCharacterName      Boolean  @default(false)
-  email                 String?
+  characterName           String?
+  useCharacterName        Boolean                         @default(false)
+  email                   String?
   // Explicit platform-login link (may differ from the contact email). Falls
   // back to `email` when empty — see resolveSelfHumanResourcesMember.
-  loginEmail            String?
-  phone                 String?
-  designation           String?
-  employeeCode          String?  @unique
-  photoUrl              String?
-  department            String?
-  joiningDate           String?
-  exitDate              String?
-  employmentType        String?  @default("full_time")
+  loginEmail              String?
+  phone                   String?
+  designation             String?
+  employeeCode            String?                         @unique
+  photoUrl                String?
+  department              String?
+  joiningDate             String?
+  exitDate                String?
+  employmentType          String?                         @default("full_time")
   // Assigned shift (migration 0186); NULL falls back to the employment-type
   // default shift, then the company default (employmentType NULL).
-  shiftId               String?
-  shift                 HumanResourcesShift? @relation(fields: [shiftId], references: [id], onDelete: SetNull)
-  active                Boolean  @default(true)
-  dateOfBirth           String?
-  address               String?
+  shiftId                 String?
+  shift                   HumanResourcesShift?            @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  active                  Boolean                         @default(true)
+  dateOfBirth             String?
+  address                 String?
   // Contact split: phone/email = OFFICE; the emergency* pair is now shown as
   // PERSONAL CONTACT / PERSONAL EMAIL (labels only — columns are kept for the
   // API contract); personalPhone is the new PERSONAL PHONE.
-  emergencyContactName  String?
-  emergencyContactPhone String?
-  personalPhone         String?
-  pan                   String?
-  aadhaarLast4          String?
-  bankName              String?
-  bankAccountNumber     String?
-  bankIfsc              String?
-  pfNumber              String?
-  esiNumber             String?
-  notes                 String?
-  salaryTemplateId      String?
-  salaryTemplate        HumanResourcesSalaryTemplate? @relation(fields: [salaryTemplateId], references: [id], onDelete: SetNull)
-  salaryInputMode       String?  // gross | basic
-  salaryInputAmount     Float?
+  emergencyContactName    String?
+  emergencyContactPhone   String?
+  personalPhone           String?
+  pan                     String?
+  aadhaarLast4            String?
+  bankName                String?
+  bankAccountNumber       String?
+  bankIfsc                String?
+  pfNumber                String?
+  esiNumber               String?
+  notes                   String?
+  salaryTemplateId        String?
+  salaryTemplate          HumanResourcesSalaryTemplate?   @relation(fields: [salaryTemplateId], references: [id], onDelete: SetNull)
+  salaryInputMode         String? // gross | basic
+  salaryInputAmount       Float?
   salaryTemplateAppliedAt DateTime?
-  order                 Int      @default(0)
-  deleted               Boolean  @default(false)
-  createdAt             DateTime @default(now())
+  order                   Int                             @default(0)
+  deleted                 Boolean                         @default(false)
+  createdAt               DateTime                        @default(now())
   // ── Sales profile (mig 0177): the employee IS the sales row ────────────
   // The `Telecaller` model below is now a read-only VIEW over these columns.
   // salesType: '' | 'telecaller' | 'field_staff' | 'team_lead' (empty = not
   // on the sales board). salesRegions: JSON array of R1..R4, 0..N regions,
   // validated against the region catalog + chart-seat allotment.
-  salesType             String   @default("")
-  salesRegions          String   @default("[]")
+  salesType               String                          @default("")
+  salesRegions            String                          @default("[]")
   // The person this agent reports to (an active team_lead member).
-  salesTeamLeadId       String?
-  salesAssignFollowUps  Boolean  @default(true)
-  salesOrder            Int      @default(0)
-  salesAbsentSince      DateTime?
-  neodoveUserId         String?
-  neodoveUserName       String?
-  whatsapp              String?
-  tasks                 HumanResourcesTask[]
-  salaryComponents      HumanResourcesSalaryComponent[]
-  attendance            HumanResourcesAttendance[]
-  leaves                HumanResourcesLeave[]
-  salarySlips           HumanResourcesSalarySlip[]
-  memberDocuments       HumanResourcesMemberDocument[]
-  assets                HumanResourcesAsset[]
+  salesTeamLeadId         String?
+  salesAssignFollowUps    Boolean                         @default(true)
+  salesOrder              Int                             @default(0)
+  salesAbsentSince        DateTime?
+  neodoveUserId           String?
+  neodoveUserName         String?
+  whatsapp                String?
+  tasks                   HumanResourcesTask[]
+  salaryComponents        HumanResourcesSalaryComponent[]
+  attendance              HumanResourcesAttendance[]
+  leaves                  HumanResourcesLeave[]
+  salarySlips             HumanResourcesSalarySlip[]
+  memberDocuments         HumanResourcesMemberDocument[]
+  assets                  HumanResourcesAsset[]
 
   @@index([deleted, order])
   @@index([deleted, active, order])
 }
 
 model HumanResourcesSalaryComponent {
-  id            String                @id @default(uuid())
+  id            String                        @id @default(uuid())
   memberId      String
-  member        HumanResourcesMember  @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  member        HumanResourcesMember          @relation(fields: [memberId], references: [id], onDelete: Cascade)
   name          String
-  componentType String                // earning | deduction
-  calcType      String                @default("fixed") // fixed | percent_basic | percent_gross | formula | balance
+  componentType String // earning | deduction
+  calcType      String                        @default("fixed") // fixed | percent_basic | percent_gross | formula | balance
   value         Float
   formula       String?
   code          String?
@@ -1481,27 +1480,27 @@ model HumanResourcesSalaryComponent {
   floor         Float?
   templateId    String?
   template      HumanResourcesSalaryTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
-  isBasic       Boolean               @default(false)
-  order         Int                   @default(0)
-  deleted       Boolean               @default(false)
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+  isBasic       Boolean                       @default(false)
+  order         Int                           @default(0)
+  deleted       Boolean                       @default(false)
+  createdAt     DateTime                      @default(now())
+  updatedAt     DateTime                      @updatedAt
 
   @@index([memberId, deleted, order])
   @@index([templateId])
 }
 
 model HumanResourcesSalaryTemplate {
-  id          String   @id @default(uuid())
+  id          String                                  @id @default(uuid())
   name        String
   description String?
-  inputMode   String   @default("gross") // gross | basic
-  isDefault   Boolean  @default(false)
-  deleted     Boolean  @default(false)
+  inputMode   String                                  @default("gross") // gross | basic
+  isDefault   Boolean                                 @default(false)
+  deleted     Boolean                                 @default(false)
   createdBy   String?
   updatedBy   String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime                                @default(now())
+  updatedAt   DateTime                                @updatedAt
   components  HumanResourcesSalaryTemplateComponent[]
   snapshots   HumanResourcesSalaryComponent[]
   employees   HumanResourcesMember[]
@@ -1510,22 +1509,22 @@ model HumanResourcesSalaryTemplate {
 }
 
 model HumanResourcesSalaryTemplateComponent {
-  id            String   @id @default(uuid())
+  id            String                       @id @default(uuid())
   templateId    String
   template      HumanResourcesSalaryTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
   name          String
   code          String?
-  componentType String   @default("earning") // earning | deduction
-  calcType      String   @default("fixed") // fixed | percent_basic | percent_gross | formula | balance
-  value         Float    @default(0)
+  componentType String                       @default("earning") // earning | deduction
+  calcType      String                       @default("fixed") // fixed | percent_basic | percent_gross | formula | balance
+  value         Float                        @default(0)
   formula       String?
   cap           Float?
   floor         Float?
-  isBasic       Boolean  @default(false)
-  order         Int      @default(0)
-  deleted       Boolean  @default(false)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  isBasic       Boolean                      @default(false)
+  order         Int                          @default(0)
+  deleted       Boolean                      @default(false)
+  createdAt     DateTime                     @default(now())
+  updatedAt     DateTime                     @updatedAt
 
   @@index([templateId, deleted, order])
 }
@@ -1534,9 +1533,9 @@ model HumanResourcesAttendance {
   id        String               @id @default(uuid())
   memberId  String
   member    HumanResourcesMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  date      String               // YYYY-MM-DD IST
-  inTime    String?              // HH:mm IST
-  outTime   String?              // HH:mm IST
+  date      String // YYYY-MM-DD IST
+  inTime    String? // HH:mm IST
+  outTime   String? // HH:mm IST
   status    String               @default("present") // present | late | half_day | short_leave | absent
   notes     String?
   createdBy String?
@@ -1550,35 +1549,39 @@ model HumanResourcesAttendance {
 }
 
 model HumanResourcesLeave {
-  id        String               @id @default(uuid())
-  memberId  String
-  member    HumanResourcesMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  leaveType String               // casual | sick | earned | unpaid | other
-  paid      Boolean              @default(true)
-  startDate String               // YYYY-MM-DD IST
-  endDate   String               // YYYY-MM-DD IST
-  days      Float                @default(0)
-  reason    String?
+  id           String               @id @default(uuid())
+  memberId     String
+  member       HumanResourcesMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  leaveType    String // casual | sick | earned | unpaid | other
+  paid         Boolean              @default(true)
+  startDate    String // YYYY-MM-DD IST
+  endDate      String // YYYY-MM-DD IST
+  days         Float                @default(0)
+  reason       String?
   // Employee application lifecycle (migration 0152). 'approved' default keeps
   // every pre-existing HR-recorded leave exactly as it behaved before.
-  status       String  @default("approved") // pending | approved | rejected
-  durationType String  @default("full_day") // full_day | half_day | short
-  /** Login label of the employee who applied (NULL for HR-recorded leaves). */
+  status       String               @default("approved") // pending | approved | rejected
+  durationType String               @default("full_day") // full_day | half_day | short
+  /**
+   * Login label of the employee who applied (NULL for HR-recorded leaves).
+   */
   requestedBy  String?
   fromTime     String? // HH:mm IST — short leave / half day window
   toTime       String? // HH:mm IST
   decidedBy    String?
   decidedAt    DateTime?
-  /** Mandatory reason when a request is rejected. */
+  /**
+   * Mandatory reason when a request is rejected.
+   */
   decisionNote String?
   /// Paid portion of `days` computed from the policy allowance at decision
   /// time (migration 0188). NULL = legacy row, the `paid` flag decides.
-  paidDays Float?
-  createdBy String?
-  updatedBy String?
-  deleted   Boolean              @default(false)
-  createdAt DateTime             @default(now())
-  updatedAt DateTime             @updatedAt
+  paidDays     Float?
+  createdBy    String?
+  updatedBy    String?
+  deleted      Boolean              @default(false)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
 
   @@index([memberId, startDate])
   @@index([startDate, endDate, deleted])
@@ -1592,9 +1595,9 @@ model HumanResourcesHoliday {
   id        String   @id @default(uuid())
   /// Legacy single-date pointer (kind='single'); null for ranges/weekdays.
   date      String?  @unique
-  startDate String   // YYYY-MM-DD IST
-  endDate   String   // YYYY-MM-DD IST
-  weekday   Int?     // 0 = Sunday … 6 = Saturday, weekday rules only
+  startDate String // YYYY-MM-DD IST
+  endDate   String // YYYY-MM-DD IST
+  weekday   Int? // 0 = Sunday … 6 = Saturday, weekday rules only
   kind      String   @default("single") // single | range | weekday
   name      String
   createdAt DateTime @default(now())
@@ -1628,67 +1631,67 @@ model SalesHoliday {
 }
 
 model HumanResourcesSalarySlip {
-  id                 String               @id @default(uuid())
-  memberId           String
-  member             HumanResourcesMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  month              String               // YYYY-MM IST
-  status             String               @default("draft") // draft | finalized | paid
-  employeeName       String
-  employeeCode       String?
-  designation        String?
-  department         String?
-  workingDays        Float                @default(0)
-  eligibleDays       Float                @default(0)
-  payableDays        Float                @default(0)
-  presentDays        Float                @default(0)
-  halfDays           Float                @default(0)
-  absentDays         Float                @default(0)
-  paidLeaveDays      Float                @default(0)
-  unpaidLeaveDays    Float                @default(0)
-  holidayDays        Float                @default(0)
-  unmarkedDays       Float                @default(0)
-  perDay             Float                @default(0)
-  monthlyGross       Float                @default(0)
-  earnedGross        Float                @default(0)
-  absenceDeduction   Float                @default(0)
-  componentDeductions Float               @default(0)
-  manualDeductions   Float                @default(0)
-  totalDeductions    Float                @default(0)
-  netPay             Float                @default(0)
-  snapshot           String               @default("{}")
-  notes              String?
-  finalizedAt        DateTime?
-  paidAt             DateTime?
-  createdBy          String?
-  updatedBy          String?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
+  id                  String               @id @default(uuid())
+  memberId            String
+  member              HumanResourcesMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  month               String // YYYY-MM IST
+  status              String               @default("draft") // draft | finalized | paid
+  employeeName        String
+  employeeCode        String?
+  designation         String?
+  department          String?
+  workingDays         Float                @default(0)
+  eligibleDays        Float                @default(0)
+  payableDays         Float                @default(0)
+  presentDays         Float                @default(0)
+  halfDays            Float                @default(0)
+  absentDays          Float                @default(0)
+  paidLeaveDays       Float                @default(0)
+  unpaidLeaveDays     Float                @default(0)
+  holidayDays         Float                @default(0)
+  unmarkedDays        Float                @default(0)
+  perDay              Float                @default(0)
+  monthlyGross        Float                @default(0)
+  earnedGross         Float                @default(0)
+  absenceDeduction    Float                @default(0)
+  componentDeductions Float                @default(0)
+  manualDeductions    Float                @default(0)
+  totalDeductions     Float                @default(0)
+  netPay              Float                @default(0)
+  snapshot            String               @default("{}")
+  notes               String?
+  finalizedAt         DateTime?
+  paidAt              DateTime?
+  createdBy           String?
+  updatedBy           String?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
 
   @@unique([memberId, month])
   @@index([month, status])
 }
 
 model HumanResourcesTask {
-  id           String                 @id @default(uuid())
-  title        String
-  description  String?
-  assignedToId String?
-  assignedTo   HumanResourcesMember?  @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
-  dueDate      String // YYYY-MM-DD IST
-  dueTime      String? // HH:mm IST
-  priority     String   @default("normal") // low | normal | high | urgent
-  status       String   @default("pending") // pending | in_progress | done
-  remark       String?
+  id                String                  @id @default(uuid())
+  title             String
+  description       String?
+  assignedToId      String?
+  assignedTo        HumanResourcesMember?   @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  dueDate           String // YYYY-MM-DD IST
+  dueTime           String? // HH:mm IST
+  priority          String                  @default("normal") // low | normal | high | urgent
+  status            String                  @default("pending") // pending | in_progress | done
+  remark            String?
   // hr = delegated by an HR/MIS user; self = created by the employee.
-  origin       String   @default("hr")
+  origin            String                  @default("hr")
   // Roster member who created a self task (null for HR-assigned tasks).
   createdByMemberId String?
-  createdBy    String?
-  updatedBy    String?
-  deleted      Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  logs         HumanResourcesTaskLog[]
+  createdBy         String?
+  updatedBy         String?
+  deleted           Boolean                 @default(false)
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  logs              HumanResourcesTaskLog[]
 
   @@index([deleted, status, dueDate])
   @@index([assignedToId, dueDate])
@@ -1699,17 +1702,17 @@ model HumanResourcesTask {
 // remark becomes one row, tagged with the IST day it was written. The task row
 // keeps a mirror of the latest status/remark so older views stay correct.
 model HumanResourcesTaskLog {
-  id             String              @id @default(uuid())
+  id             String             @id @default(uuid())
   taskId         String
-  task           HumanResourcesTask  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task           HumanResourcesTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
   memberId       String? // assignee at the time of writing (per-employee reporting)
   logDate        String // YYYY-MM-DD IST
-  kind           String   @default("remark") // remark | status
+  kind           String             @default("remark") // remark | status
   status         String? // status after the change (kind=status)
   remark         String?
   authorName     String?
   authorMemberId String?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime           @default(now())
 
   @@index([taskId, createdAt])
   @@index([memberId, logDate])
@@ -1717,7 +1720,7 @@ model HumanResourcesTaskLog {
 }
 
 model HumanResourcesExpense {
-  id           String   @id @default(uuid())
+  id           String                         @id @default(uuid())
   title        String
   expenseType  String // fixed | variable | field_staff
   category     String?
@@ -1730,9 +1733,9 @@ model HumanResourcesExpense {
   notes        String?
   createdBy    String?
   updatedBy    String?
-  deleted      Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  deleted      Boolean                        @default(false)
+  createdAt    DateTime                       @default(now())
+  updatedAt    DateTime                       @updatedAt
 
   @@index([deleted, expenseMonth, expenseType])
   @@index([expenseDate])
@@ -1771,7 +1774,7 @@ model HumanResourcesInventoryItem {
 }
 
 model HumanResourcesInventoryTxn {
-  id        String                     @id @default(uuid())
+  id        String                      @id @default(uuid())
   itemId    String
   item      HumanResourcesInventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
   txnType   String // opening | purchase | consumption | adjustment
@@ -1781,8 +1784,8 @@ model HumanResourcesInventoryTxn {
   notes     String?
   expenseId String? // optional expense created with a stock-in
   createdBy String?
-  deleted   Boolean                    @default(false)
-  createdAt DateTime                   @default(now())
+  deleted   Boolean                     @default(false)
+  createdAt DateTime                    @default(now())
 
   @@index([itemId, txnDate])
   @@index([txnMonth, txnType])
@@ -1793,105 +1796,104 @@ model HumanResourcesInventoryTxn {
 // questionnaire PDFs plus one video walkthrough link. PDF bytes live in
 // CHAT_FILES KV; rows here hold metadata only.
 model HumanResourcesHiringPosition {
-  id        String   @id @default(uuid())
+  id        String                      @id @default(uuid())
   name      String
-  nameKey   String   @unique // normalised name — prevents "Sales Exec" duplicates
+  nameKey   String                      @unique // normalised name — prevents "Sales Exec" duplicates
   videoUrl  String? // walkthrough recording (http/https), one per position
-  createdBy String   @default("")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now())
+  createdBy String                      @default("")
+  createdAt DateTime                    @default(now())
+  updatedAt DateTime                    @default(now())
   docs      HumanResourcesPositionDoc[]
 
   @@index([nameKey])
 }
 
 model HumanResourcesPositionDoc {
-  id         String   @id @default(uuid())
+  id         String                       @id @default(uuid())
   positionId String
   position   HumanResourcesHiringPosition @relation(fields: [positionId], references: [id], onDelete: Cascade)
-  kind       String   @default("jd") // jd | sop | questionnaire
-  title      String   @default("")
+  kind       String                       @default("jd") // jd | sop | questionnaire
+  title      String                       @default("")
   fileName   String
-  mime       String   @default("application/pdf")
-  size       Int      @default(0)
-  kvKey      String   @unique
-  uploadedBy String   @default("")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @default(now())
+  mime       String                       @default("application/pdf")
+  size       Int                          @default(0)
+  kvKey      String                       @unique
+  uploadedBy String                       @default("")
+  createdAt  DateTime                     @default(now())
+  updatedAt  DateTime                     @default(now())
 
   @@index([positionId])
   @@index([positionId, kind])
 }
 
-
 model HumanResourcesDocumentType {
-  id          String   @id @default(uuid())
+  id          String                         @id @default(uuid())
   name        String
-  nameKey     String   @unique
+  nameKey     String                         @unique
   description String?
-  required    Boolean  @default(false)
-  order       Int      @default(0)
-  active      Boolean  @default(true)
+  required    Boolean                        @default(false)
+  order       Int                            @default(0)
+  active      Boolean                        @default(true)
   createdBy   String?
   updatedBy   String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime                       @default(now())
+  updatedAt   DateTime                       @updatedAt
   documents   HumanResourcesMemberDocument[]
 
   @@index([active, order])
 }
 
 model HumanResourcesMemberDocument {
-  id             String   @id @default(uuid())
+  id             String                     @id @default(uuid())
   memberId       String
-  member         HumanResourcesMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  member         HumanResourcesMember       @relation(fields: [memberId], references: [id], onDelete: Cascade)
   documentTypeId String
   documentType   HumanResourcesDocumentType @relation(fields: [documentTypeId], references: [id], onDelete: Restrict)
-  title          String   @default("")
+  title          String                     @default("")
   fileName       String
-  mime           String   @default("application/pdf")
-  size           Int      @default(0)
-  kvKey          String   @unique
-  uploadedBy     String   @default("")
-  deleted        Boolean  @default(false)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  mime           String                     @default("application/pdf")
+  size           Int                        @default(0)
+  kvKey          String                     @unique
+  uploadedBy     String                     @default("")
+  deleted        Boolean                    @default(false)
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @updatedAt
 
   @@index([memberId, deleted])
   @@index([documentTypeId])
 }
 
 model HumanResourcesExpenseCategory {
-  id        String   @id @default(uuid())
+  id        String                  @id @default(uuid())
   name      String
-  nameKey   String   @unique
-  order     Int      @default(0)
-  active    Boolean  @default(true)
+  nameKey   String                  @unique
+  order     Int                     @default(0)
+  active    Boolean                 @default(true)
   createdBy String?
   updatedBy String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime                @default(now())
+  updatedAt DateTime                @updatedAt
   expenses  HumanResourcesExpense[]
 
   @@index([active, order])
 }
 
 model OrgChartPosition {
-  id             String   @id @default(uuid())
+  id             String                        @id @default(uuid())
   title          String
-  titleKey       String   @unique
+  titleKey       String                        @unique
   department     String?
-  wing           String   @default("Operations")
+  wing           String                        @default("Operations")
   reportsToId    String?
-  reportsTo      OrgChartPosition? @relation("OrgChartReportsTo", fields: [reportsToId], references: [id], onDelete: SetNull)
-  reports        OrgChartPosition[] @relation("OrgChartReportsTo")
-  isTop          Boolean  @default(false)
-  isHead         Boolean  @default(false)
+  reportsTo      OrgChartPosition?             @relation("OrgChartReportsTo", fields: [reportsToId], references: [id], onDelete: SetNull)
+  reports        OrgChartPosition[]            @relation("OrgChartReportsTo")
+  isTop          Boolean                       @default(false)
+  isHead         Boolean                       @default(false)
   loginPosition  String?
-  order          Int      @default(0)
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  order          Int                           @default(0)
+  active         Boolean                       @default(true)
+  createdAt      DateTime                      @default(now())
+  updatedAt      DateTime                      @updatedAt
   positionAssets HumanResourcesPositionAsset[]
 
   @@index([reportsToId])
@@ -1899,16 +1901,16 @@ model OrgChartPosition {
 }
 
 model HumanResourcesAssetType {
-  id             String   @id @default(uuid())
+  id             String                        @id @default(uuid())
   name           String
-  nameKey        String   @unique
+  nameKey        String                        @unique
   defaultSpecs   String?
-  order          Int      @default(0)
-  active         Boolean  @default(true)
+  order          Int                           @default(0)
+  active         Boolean                       @default(true)
   createdBy      String?
   updatedBy      String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime                      @default(now())
+  updatedAt      DateTime                      @updatedAt
   assets         HumanResourcesAsset[]
   positionAssets HumanResourcesPositionAsset[]
 
@@ -1916,39 +1918,39 @@ model HumanResourcesAssetType {
 }
 
 model HumanResourcesAsset {
-  id          String   @id @default(uuid())
+  id          String                  @id @default(uuid())
   memberId    String
-  member      HumanResourcesMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  member      HumanResourcesMember    @relation(fields: [memberId], references: [id], onDelete: Cascade)
   assetTypeId String
   assetType   HumanResourcesAssetType @relation(fields: [assetTypeId], references: [id], onDelete: Restrict)
-  label       String   @default("")
+  label       String                  @default("")
   identifier  String?
   specs       String?
-  status      String   @default("assigned") // assigned | in_repair | returned | lost
+  status      String                  @default("assigned") // assigned | in_repair | returned | lost
   assignedOn  String // YYYY-MM-DD IST
   returnedOn  String? // YYYY-MM-DD IST
   notes       String?
-  deleted     Boolean  @default(false)
+  deleted     Boolean                 @default(false)
   createdBy   String?
   updatedBy   String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @updatedAt
 
   @@index([memberId, deleted])
   @@index([assetTypeId, status])
 }
 
 model HumanResourcesPositionAsset {
-  id            String   @id @default(uuid())
+  id            String                  @id @default(uuid())
   orgPositionId String
-  orgPosition   OrgChartPosition @relation(fields: [orgPositionId], references: [id], onDelete: Cascade)
+  orgPosition   OrgChartPosition        @relation(fields: [orgPositionId], references: [id], onDelete: Cascade)
   assetTypeId   String
   assetType     HumanResourcesAssetType @relation(fields: [assetTypeId], references: [id], onDelete: Restrict)
-  quantity      Int      @default(1)
+  quantity      Int                     @default(1)
   specNote      String?
-  required      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  required      Boolean                 @default(true)
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
 
   @@unique([orgPositionId, assetTypeId])
   @@index([assetTypeId])
@@ -1973,23 +1975,23 @@ model HumanResourcesRegion {
 }
 
 model LinkedinPost {
-  id            String   @id @default(uuid())
+  id            String    @id @default(uuid())
   batchDate     String
   topic         String
-  pillar        String   @default("")
-  format        String   @default("")
-  researchBrief String   @default("")
-  postDraft     String   @default("")
-  postFinal     String   @default("")
-  hashtags      String   @default("")
-  visualBrief   String   @default("")
-  imagePrompt   String   @default("")
-  hasImage      Boolean  @default(false)
-  status        String   @default("draft")
-  picked        Boolean  @default(false)
+  pillar        String    @default("")
+  format        String    @default("")
+  researchBrief String    @default("")
+  postDraft     String    @default("")
+  postFinal     String    @default("")
+  hashtags      String    @default("")
+  visualBrief   String    @default("")
+  imagePrompt   String    @default("")
+  hasImage      Boolean   @default(false)
+  status        String    @default("draft")
+  picked        Boolean   @default(false)
   postedAt      DateTime?
-  linkedinUrn   String   @default("")
-  createdAt     DateTime @default(now())
+  linkedinUrn   String    @default("")
+  createdAt     DateTime  @default(now())
 
   @@unique([batchDate, topic])
   @@index([batchDate])
@@ -2026,8 +2028,10 @@ model DebtorInvoice {
   importedBy        String   @default("")
   lastImportAt      String?
   deleted           Boolean  @default(false)
-  /** IST day of the soft delete (migration 0161) — as-of views keep the row
-   *  visible before this day and hide it from then on. Null on live rows. */
+  /**
+   * IST day of the soft delete (migration 0161) — as-of views keep the row
+   * visible before this day and hide it from then on. Null on live rows.
+   */
   deletedAt         String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @default(now())
@@ -2104,7 +2108,9 @@ model PaymentCollection {
   dedupKey          String   @unique
   importedBy        String   @default("")
   deleted           Boolean  @default(false)
-  /** IST day of the soft delete (migration 0161). Null = live / legacy. */
+  /**
+   * IST day of the soft delete (migration 0161). Null = live / legacy.
+   */
   deletedAt         String?
   createdAt         DateTime @default(now())
 
@@ -2119,10 +2125,14 @@ model PaymentCollection {
 model DebtorInvoiceReceivedEvent {
   id          String   @id @default(uuid())
   invoiceId   String
-  /** IST day the figure became known (the import day). */
+  /**
+   * IST day the figure became known (the import day).
+   */
   day         String
   amountDelta Float    @default(0)
-  /** import | backfill | manual */
+  /**
+   * import | backfill | manual
+   */
   source      String   @default("import")
   importedBy  String   @default("")
   createdAt   DateTime @default(now())
@@ -2134,33 +2144,37 @@ model DebtorInvoiceReceivedEvent {
 // customer name because the pasted accounting sheets carry no customer code.
 // Phone/email drive the daily WhatsApp reminder (accounts-only editing).
 model PaymentCustomer {
-  id           String   @id @default(uuid())
-  customerKey  String   @unique
-  customerName String
-  phone        String   @default("")
-  email        String   @default("")
-  /** Sales region (R1–R4); '' = unassigned. Mirrored onto invoice rows. */
-  region       String   @default("")
-  whatsappOptIn Boolean @default(false)
-  optInAt      String?
-  notes        String   @default("")
-  /** CRM follow-up state ('' = unset) + remarks. Sales + accounts editable. */
-  situation           String  @default("")
-  situationRemarks    String  @default("")
-  situationUpdatedAt  String?
-  situationUpdatedBy  String  @default("")
+  id                 String   @id @default(uuid())
+  customerKey        String   @unique
+  customerName       String
+  phone              String   @default("")
+  email              String   @default("")
+  /**
+   * Sales region (R1–R4); '' = unassigned. Mirrored onto invoice rows.
+   */
+  region             String   @default("")
+  whatsappOptIn      Boolean  @default(false)
+  optInAt            String?
+  notes              String   @default("")
+  /**
+   * CRM follow-up state ('' = unset) + remarks. Sales + accounts editable.
+   */
+  situation          String   @default("")
+  situationRemarks   String   @default("")
+  situationUpdatedAt String?
+  situationUpdatedBy String   @default("")
   /**
    * Current promised-to-pay date (IST YYYY-MM-DD + the day count the agent
    * picked). Persists when the situation moves to Not answering / Busy / etc.
    * Cleared on Paid / Closed; a newer promise replaces it.
    */
-  promisedDate        String?
-  promisedDays        Int?
-  promisedAt          String?
-  promisedBy          String  @default("")
-  updatedBy    String   @default("")
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @default(now())
+  promisedDate       String?
+  promisedDays       Int?
+  promisedAt         String?
+  promisedBy         String   @default("")
+  updatedBy          String   @default("")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @default(now())
 
   @@index([customerName])
 }
@@ -2168,17 +2182,19 @@ model PaymentCustomer {
 // Dated, append-only CRM remark log for a customer (one row per call/day note).
 // PaymentCustomer.situationRemarks mirrors the latest row for compact previews.
 model PaymentCustomerRemark {
-  id           String   @id @default(uuid())
+  id           String    @id @default(uuid())
   customerKey  String
-  customerName String   @default("")
-  /** IST date of the call (YYYY-MM-DD). */
+  customerName String    @default("")
+  /**
+   * IST date of the call (YYYY-MM-DD).
+   */
   day          String
   remark       String
-  actor        String   @default("")
-  deleted      Boolean  @default(false)
+  actor        String    @default("")
+  deleted      Boolean   @default(false)
   deletedAt    DateTime?
-  deletedBy    String   @default("")
-  createdAt    DateTime @default(now())
+  deletedBy    String    @default("")
+  createdAt    DateTime  @default(now())
 
   @@index([customerKey, createdAt])
   @@index([createdAt])
@@ -2242,53 +2258,53 @@ model DebtorsTopPick {
 // tentative dispatch date, and every promise/slip is appended to the audit.
 // Zoho Books stays read-only — nothing here writes back.
 model CrmSalesOrder {
-  id              String   @id @default(uuid())
-  org             String   @default("")
-  soNumber        String
-  zohoId          String   @default("")
-  customerName    String   @default("")
-  customerId      String   @default("")
-  value           Float    @default(0)
-  currency        String   @default("INR")
-  orderStatus     String   @default("")
-  invoicedStatus  String   @default("")
-  shippedStatus   String   @default("")
-  paidStatus      String   @default("")
-  status          String   @default("open") // open | closed | cancelled | void
-  salesperson     String   @default("")
-  referenceNumber String   @default("") // the Zoho reference — carries the EST number (EST-024014)
+  id                      String    @id @default(uuid())
+  org                     String    @default("")
+  soNumber                String
+  zohoId                  String    @default("")
+  customerName            String    @default("")
+  customerId              String    @default("")
+  value                   Float     @default(0)
+  currency                String    @default("INR")
+  orderStatus             String    @default("")
+  invoicedStatus          String    @default("")
+  shippedStatus           String    @default("")
+  paidStatus              String    @default("")
+  status                  String    @default("open") // open | closed | cancelled | void
+  salesperson             String    @default("")
+  referenceNumber         String    @default("") // the Zoho reference — carries the EST number (EST-024014)
   // Sales region owning this order (R1–R4; '' = unmapped). DERIVED on every
   // sync tick from referenceNumber → Estimate.region (org-preferring), so the
   // Controller's re-home propagates automatically. Never hand-edited.
-  region          String   @default("")
+  region                  String    @default("")
   // Client addresses come from the Zoho detail call (list responses omit them).
   // A human edit sets the matching EditedAt/By marker — the sync never
   // overwrites a locally edited address (local wins permanently).
-  billingAddress  String   @default("")
-  shippingAddress String   @default("")
-  billingAddressEditedAt DateTime?
-  billingAddressEditedBy String?
+  billingAddress          String    @default("")
+  shippingAddress         String    @default("")
+  billingAddressEditedAt  DateTime?
+  billingAddressEditedBy  String?
   shippingAddressEditedAt DateTime?
   shippingAddressEditedBy String?
   // Payment line extracted from Zoho's free-text `terms` block
   // ("**Payment**: Advance 100% received"). Source-owned, display-only.
-  paymentTerms    String   @default("")
-  createdDate     String   @default("") // YYYY-MM-DD IST
+  paymentTerms            String    @default("")
+  createdDate             String    @default("") // YYYY-MM-DD IST
   // unscheduled | partially_scheduled | scheduled | partially_dispatched | dispatched | cancelled
-  lifecycle       String   @default("unscheduled")
-  sourceState     String   @default("active") // active | deleted_source
-  soDelayReason   String?
-  fingerprint     String   @default("")
-  missCount       Int      @default(0)
-  firstSeenAt     DateTime @default(now())
-  lastSeenAt      DateTime @default(now())
-  deletedDetectedAt DateTime?
+  lifecycle               String    @default("unscheduled")
+  sourceState             String    @default("active") // active | deleted_source
+  soDelayReason           String?
+  fingerprint             String    @default("")
+  missCount               Int       @default(0)
+  firstSeenAt             DateTime  @default(now())
+  lastSeenAt              DateTime  @default(now())
+  deletedDetectedAt       DateTime?
   // Full-SO floor cancel (client-confirmed). Distinct from Zoho status=cancelled.
-  localCancelledAt DateTime?
-  localCancelledBy String?
-  localCancelReason String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  localCancelledAt        DateTime?
+  localCancelledBy        String?
+  localCancelReason       String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   @@unique([org, soNumber])
   @@index([lifecycle])
@@ -2297,20 +2313,20 @@ model CrmSalesOrder {
 }
 
 model CrmSoItem {
-  id                    String   @id @default(uuid())
+  id                    String    @id @default(uuid())
   soId                  String
   lineKey               String
-  name                  String   @default("")
-  sku                   String   @default("")
-  description           String   @default("")
-  qty                   Float    @default(0)
-  unit                  String   @default("")
-  rate                  Float    @default(0)
-  itemTotal             Float    @default(0)
-  dispatchState         String   @default("unscheduled") // unscheduled | scheduled | dispatched
+  name                  String    @default("")
+  sku                   String    @default("")
+  description           String    @default("")
+  qty                   Float     @default(0)
+  unit                  String    @default("")
+  rate                  Float     @default(0)
+  itemTotal             Float     @default(0)
+  dispatchState         String    @default("unscheduled") // unscheduled | scheduled | dispatched
   tentativeDispatchDate String? // YYYY-MM-DD
   delayReason           String?
-  dispatchedQty         Float    @default(0)
+  dispatchedQty         Float     @default(0)
   dispatchedAt          DateTime?
   scheduledBy           String?
   scheduledAt           DateTime?
@@ -2322,9 +2338,9 @@ model CrmSoItem {
   removedAt             DateTime?
   removedBy             String?
   // True for lines added by the floor (no Zoho lineKey; the sync ignores them).
-  isLocalAdded          Boolean  @default(false)
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  isLocalAdded          Boolean   @default(false)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   @@unique([soId, lineKey])
   @@index([dispatchState])
@@ -2359,17 +2375,16 @@ model CrmDispatchProof {
   id            String   @id @default(uuid())
   soId          String   @default("")
   soNumber      String   @default("")
-  invoiceId     String  @unique @default("")
-  beforeId      String? @unique
-  afterId       String? @unique
-  transportId   String? @unique
-  courierId     String? @unique
-  packingListId String? @unique
+  invoiceId     String   @unique @default("")
+  beforeId      String?  @unique
+  afterId       String?  @unique
+  transportId   String?  @unique
+  courierId     String?  @unique
+  packingListId String?  @unique
   items         String   @default("[]")
   actor         String   @default("")
   day           String   @default("")
   createdAt     DateTime @default(now())
-
 
   @@index([soId])
   @@index([soNumber])
@@ -2380,19 +2395,19 @@ model CrmDispatchProof {
 // hand-counted connected calls + screenshot proof in CHAT_FILES KV. Remove
 // this model + routes + tab when NeoDove is trusted again.
 model ManualCallLog {
-  id               String   @id @default(uuid())
-  telecallerId     String
-  day              String // YYYY-MM-DD IST
-  connectedCalls   Int      @default(0)
-  note             String   @default("")
-  screenshotKvKey  String   @default("")
-  screenshotName   String   @default("")
-  screenshotMime   String   @default("")
-  screenshotSize   Int      @default(0)
-  createdBy        String   @default("")
-  createdByName    String   @default("")
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id              String   @id @default(uuid())
+  telecallerId    String
+  day             String // YYYY-MM-DD IST
+  connectedCalls  Int      @default(0)
+  note            String   @default("")
+  screenshotKvKey String   @default("")
+  screenshotName  String   @default("")
+  screenshotMime  String   @default("")
+  screenshotSize  Int      @default(0)
+  createdBy       String   @default("")
+  createdByName   String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@unique([telecallerId, day])
   @@index([day])
@@ -2472,21 +2487,21 @@ model DeviceCall {
 // (machine profile + requirement → auto Field-Staff enquiry), per-visit
 // expenses + per-visit follow-ups. Raw D1 via modules/field-visits/store.ts.
 model FieldVisit {
-  id            String   @id @default(uuid())
+  id            String    @id @default(uuid())
   telecallerId  String
   day           String // YYYY-MM-DD IST
-  city          String   @default("")
-  address       String   @default("")
+  city          String    @default("")
+  address       String    @default("")
   lat           Float?
   lng           Float?
-  note          String   @default("")
+  note          String    @default("")
   checkInAt     DateTime
   lastPingAt    DateTime?
   checkOutAt    DateTime?
-  createdBy     String   @default("")
-  createdByName String   @default("")
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdBy     String    @default("")
+  createdByName String    @default("")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@index([day])
   @@index([telecallerId])
@@ -2494,28 +2509,28 @@ model FieldVisit {
 }
 
 model FieldMillVisit {
-  id              String  @id @default(uuid())
+  id              String   @id @default(uuid())
   visitId         String
-  millName        String  @default("")
-  keyContact      String  @default("")
-  designation     String  @default("")
-  phone           String  @default("")
-  rollerPlantNos  String  @default("")
-  attaChakkiNos   String  @default("")
-  chakkiSize      String  @default("")
-  runningTime     String  @default("")
-  products        String  @default("")
-  millAgeYrs      String  @default("")
-  machineBrand    String  @default("")
-  requirement     String  @default("")
-  isNewSuggested  Boolean @default(true)
+  millName        String   @default("")
+  keyContact      String   @default("")
+  designation     String   @default("")
+  phone           String   @default("")
+  rollerPlantNos  String   @default("")
+  attaChakkiNos   String   @default("")
+  chakkiSize      String   @default("")
+  runningTime     String   @default("")
+  products        String   @default("")
+  millAgeYrs      String   @default("")
+  machineBrand    String   @default("")
+  requirement     String   @default("")
+  isNewSuggested  Boolean  @default(true)
   isNewManual     Boolean?
-  matchMasterId   String  @default("")
-  matchMasterName String  @default("")
-  enquiryId       String  @default("")
-  followUpNeeded  Boolean @default(false)
-  createdBy       String  @default("")
-  createdByName   String  @default("")
+  matchMasterId   String   @default("")
+  matchMasterName String   @default("")
+  enquiryId       String   @default("")
+  followUpNeeded  Boolean  @default(false)
+  createdBy       String   @default("")
+  createdByName   String   @default("")
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -2551,44 +2566,65 @@ model FieldFollowup {
   @@index([status])
 }
 
-// -- Stock (manual inventory: auto-SKU catalogue + dated movements) --
-// Closing stock is derived (sum of movements <= day), never stored. SKU is
-// system-generated (CAT-0007), never typed. Multi-location with transfer;
-// available = on-hand minus reserved (open SO reservations).
+// -- Stock (2026-12-01): every item is a Product Line variant (mig 0193) ----
+// One StockItem = one ProductItem + validated attrValues, one unit of measure.
+// 'specKey' is the canonical digest of attrValues; the DB enforces uniqueness
+// with a PARTIAL unique index ux_StockItem_variant(productItemId, specKey)
+// WHERE productItemId <> '' (Prisma cannot express partial indexes).
+// onHand/reserved/avgCost/lastMoveDay are transactional caches rebuilt from the
+// movement ledger; StockBalance is the per-location split. SKU is system
+// generated (MIL-0007) from the product key, never typed.
 model StockItem {
-  id           String   @id @default(uuid())
-  sku          String   @unique
-  productName  String
-  category     String   @default("")
-  brand        String   @default("")
-  barcode      String   @default("")
-  unit         String   @default("pcs")
-  unitPurchase String   @default("")
-  unitFactor   Float    @default(1)
-  purchaseRate Float    @default(0)
-  saleRate     Float    @default(0)
-  supplier     String   @default("")
-  reorderLevel Float    @default(0)
-  minLevel     Float    @default(0)
-  maxLevel     Float    @default(0)
-  avgDailyConsumption Float @default(0)
-  leadTimeDays Float @default(0)
-  safetyFactor Float @default(0)
-  moq          Float    @default(0)
-  imageUrl     String   @default("")
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  movements    StockMovement[]
-  reservations StockReservation[]
+  id                  String             @id @default(uuid())
+  sku                 String             @unique
+  productItemId       String             @default("")
+  productKey          String             @default("")
+  productName         String
+  category            String             @default("")
+  brand               String             @default("")
+  barcode             String             @default("")
+  unit                String             @default("pcs")
+  unitPurchase        String             @default("")
+  unitFactor          Float              @default(1)
+  attrValues          String             @default("{}")
+  specKey             String             @default("")
+  specLabel           String             @default("")
+  missingSpecs        String             @default("[]")
+  purchaseRate        Float              @default(0)
+  saleRate            Float              @default(0)
+  supplier            String             @default("")
+  reorderLevel        Float              @default(0)
+  minLevel            Float              @default(0)
+  maxLevel            Float              @default(0)
+  avgDailyConsumption Float              @default(0)
+  leadTimeDays        Float              @default(0)
+  safetyFactor        Float              @default(0)
+  moq                 Float              @default(0)
+  onHand              Float              @default(0)
+  reserved            Float              @default(0)
+  avgCost             Float              @default(0)
+  lastMoveDay         String             @default("")
+  imageUrl            String             @default("")
+  notes               String             @default("")
+  active              Boolean            @default(true)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  movements           StockMovement[]
+  reservations        StockReservation[]
 
   @@index([active, sku])
   @@index([category, active])
+  @@index([productItemId, specKey])
+  @@index([productItemId, active])
+  @@index([active, onHand])
 }
 
 model StockLocation {
   id        String   @id @default(uuid())
   name      String   @unique
+  code      String   @default("")
+  kind      String   @default("warehouse")
+  notes     String   @default("")
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
 }
@@ -2600,19 +2636,49 @@ model StockMovement {
   day          String
   kind         String
   qty          Float
+  uom          String    @default("")
   locationId   String    @default("")
   toLocationId String    @default("")
   rate         Float     @default(0)
   status       String    @default("approved")
   refType      String    @default("")
   refId        String    @default("")
+  batchNo      String    @default("")
   note         String    @default("")
   createdBy    String    @default("")
+  createdById  String    @default("")
   createdAt    DateTime  @default(now())
 
   @@index([itemId, day])
   @@index([day, kind])
   @@index([locationId, day])
+  @@index([kind, day])
+  @@index([status, day])
+}
+
+// Raw-SQL tables (automations/stock/spec-index.ts + recalc.ts own every read/
+// write). Composite primary keys, so the D1 shim deliberately has no registry
+// entry for them (allowlisted in scripts/guards/d1-parity.test.mjs).
+model StockItemSpec {
+  itemId    String
+  attrKey   String
+  valueText String   @default("")
+  valueNum  Float?
+  updatedAt DateTime @default(now())
+
+  @@id([itemId, attrKey])
+  @@index([attrKey, valueText])
+  @@index([attrKey, valueNum])
+}
+
+model StockBalance {
+  itemId     String
+  locationId String
+  qty        Float    @default(0)
+  updatedAt  DateTime @default(now())
+
+  @@id([itemId, locationId])
+  @@index([locationId])
 }
 
 model StockReservation {
@@ -2631,21 +2697,22 @@ model StockReservation {
   @@index([itemId, status])
   @@index([refId, status])
 }
+
 // ── Unified integrations & ingestion (mig 0183) ─────────────────────────────
 // Raw-SQL tables (modules/integrations/gateway/store.ts + modules/ingestion/store.ts
 // own every read/write). Models exist so the D1 shim parity guard and schema
 // readers see the shape; secrets stay AES-GCM ciphertext in encryptedSecrets.
 model HlpIntegrationInstance {
-  id               String  @id @default(uuid())
+  id               String   @id @default(uuid())
   provider         String
   instanceKey      String
   label            String
-  isDefault        Boolean @default(false)
-  enabled          Boolean @default(true)
-  deliveryMode     String  @default("batch")
-  baseUrl          String  @default("")
-  encryptedSecrets String  @default("")
-  configJson       String  @default("{}")
+  isDefault        Boolean  @default(false)
+  enabled          Boolean  @default(true)
+  deliveryMode     String   @default("batch")
+  baseUrl          String   @default("")
+  encryptedSecrets String   @default("")
+  configJson       String   @default("{}")
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -2654,24 +2721,23 @@ model HlpIntegrationInstance {
 }
 
 model HlpIngestedData {
-  id              String   @id @default(uuid())
+  id              String    @id @default(uuid())
   source          String
-  instanceKey     String   @default("default")
-  eventType       String   @default("")
+  instanceKey     String    @default("default")
+  eventType       String    @default("")
   externalEventId String?
-  deliveryMode    String   @default("batch")
-  status          String   @default("pending")
+  deliveryMode    String    @default("batch")
+  status          String    @default("pending")
   rawPayload      String
-  headersJson     String   @default("{}")
-  normalizedJson  String   @default("")
-  coreRefId       String   @default("")
-  retryCount      Int      @default(0)
-  errorLog        String   @default("")
-  receivedAt      DateTime @default(now())
+  headersJson     String    @default("{}")
+  normalizedJson  String    @default("")
+  coreRefId       String    @default("")
+  retryCount      Int       @default(0)
+  errorLog        String    @default("")
+  receivedAt      DateTime  @default(now())
   processedAt     DateTime?
 
   @@index([source, externalEventId])
   @@index([status, deliveryMode, receivedAt])
   @@index([source, status, receivedAt])
 }
-

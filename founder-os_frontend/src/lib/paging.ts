@@ -27,11 +27,16 @@ export function pageWindow(current: number, total: number): Array<number | "…"
   return out;
 }
 
-/** `base?page=&limit=&q=&…` — blank/undefined params are dropped. */
-export function pagedUrl(base: string, params: Record<string, string | number | undefined | null>): string {
+/** `base?page=&limit=&q=&…` — blank/undefined params are dropped; an array is
+ *  repeated (`spec=a&spec=b`), which is how the typed spec filters travel. */
+export function pagedUrl(base: string, params: Record<string, string | number | string[] | undefined | null>): string {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === null || v === "") continue;
+    if (Array.isArray(v)) {
+      for (const item of v) if (item !== "") sp.append(k, String(item));
+      continue;
+    }
     sp.set(k, String(v));
   }
   const qs = sp.toString();

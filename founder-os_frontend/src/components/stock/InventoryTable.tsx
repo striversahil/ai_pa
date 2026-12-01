@@ -1,35 +1,95 @@
 "use client";
-import React from "react";
-import type { StockLine } from "./shared";
-import { statusPill, abcBadge, inr } from "./shared";
 
-export default function InventoryTable({ rows, closings, days, onPick }: {
-  rows: StockLine[]; closings: Record<string, Record<string, number>>; days: string[]; onPick: (id: string) => void;
+// InventoryTable.tsx — one row per Product Line variant (server-paged).
+import React from "react";
+import { ArrowRightLeft, ChevronRight } from "lucide-react";
+import { Empty, Pill, Qty, SpecChips } from "./shared";
+import { iconBtn } from "@/components/ui/tokens";
+import { money, STATUS_LABEL, statusClass } from "@/stock/format";
+import type { CatalogProduct, StockLine } from "@/stock/types";
+
+const COLS = "minmax(180px,1.4fr) minmax(150px,1.2fr) 78px 78px 84px 84px 92px 92px 64px 92px 56px";
+const cell = "px-2.5 py-2 text-[11px] text-[var(--text-secondary)] truncate";
+const num = "px-2.5 py-2 text-[11px] text-right tabular-nums text-[var(--text-primary)] whitespace-nowrap";
+
+export function InventoryTable({
+  rows, loading, catalog, onOpen, onMove, canEdit, reorder = false,
+}: {
+  rows: StockLine[];
+  loading: boolean;
+  catalog: CatalogProduct[];
+  onOpen: (id: string) => void;
+  onMove: (item: StockLine) => void;
+  canEdit: boolean;
+  reorder?: boolean;
 }) {
+  const productById = React.useMemo(() => new Map(catalog.map((p) => [p.id, p])), [catalog]);
+
+  if (loading && !rows.length) {
+    return <div className="space-y-1.5 py-3">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="h-9 animate-pulse rounded-lg bg-[var(--bg-input)]" />)}</div>;
+  }
+  if (!rows.length) {
+    return <Empty title="No variants match" hint="Change the filters, or add a variant from a Product Line product." />;
+  }
+
   return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl overflow-x-auto">
-      <table className="w-full text-sm min-w-[1100px]">
-        <thead><tr className="text-left text-[11px] uppercase tracking-wider opacity-60">
-          <th className="p-3">SKU (auto)</th><th className="p-3">Product</th><th className="p-3">Avail / On-hand</th><th className="p-3">Cons/d</th><th className="p-3">Max</th><th className="p-3">To order</th><th className="p-3">Value</th><th className="p-3">Status</th><th className="p-3">ABC</th><th className="p-3">Closing ({days.slice(-5).join(" · ")})</th>
-        </tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id} className="border-t border-[var(--border-card)] hover:bg-[var(--bg-input)] cursor-pointer" onClick={() => onPick(r.id)}>
-              <td className="p-3 font-mono font-bold">{r.sku}<div className="text-[10px] font-sans font-normal opacity-50">{r.category} {r.brand}</div></td>
-              <td className="p-3">{r.productName}<div className="opacity-50 text-xs">{r.unit} · {r.supplier}</div></td>
-              <td className="p-3 font-bold">{r.available}<span className="font-normal opacity-50 text-xs"> / {r.onHand}{r.reserved > 0 ? ` (−${r.reserved} res)` : ""}</span></td>
-              <td className="p-3 font-mono">{r.avgDailyConsumption > 0 ? r.avgDailyConsumption.toFixed(2) : "—"}</td>
-              <td className="p-3 font-mono">{r.maxLevel > 0 ? r.maxLevel : "—"}</td>
-              <td className="p-3 font-bold">{r.pendingToOrder > 0 ? r.pendingToOrder : "—"}</td>
-              <td className="p-3">{inr(r.stockValue)}<div className="opacity-50 text-xs">@ {inr(r.avgRate)}</div></td>
-              <td className="p-3">{statusPill(r.status)}</td>
-              <td className="p-3">{abcBadge(r.abc)}</td>
-              <td className="p-3 font-mono text-xs opacity-80">{days.slice(-5).map((d) => closings?.[r.id]?.[d] ?? 0).join(" → ")}</td>
-            </tr>
+    <div className="overflow-x-auto">
+      <div className="min-w-[1080px]">
+        <div className="grid items-center border-b border-[var(--border-card)] bg-[var(--surface-sunken)]" style={{ gridTemplateColumns: COLS }}>
+          {["Variant", "Specs", "On hand", "Reserved", "Available", "Reorder", reorder ? "To order" : "Value", "Avg cost", "Status", "Last move", ""].map((h, i) => (
+            <div key={`${h}-${i}`} className={`${i >= 2 && i <= 9 ? "px-2.5 py-1.5 text-right" : "px-2.5 py-1.5"} text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]`}>{h}</div>
           ))}
-          {rows.length === 0 && <tr><td colSpan={10} className="p-6 text-center opacity-60 text-sm">No SKUs match — add the first item below.</td></tr>}
-        </tbody>
-      </table>
+        </div>
+        {rows.map((r) => {
+          const product = productById.get(r.productItemId) ?? null;
+          return (
+            <div
+              key={r.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => onOpen(r.id)}
+              onKeyDown={(e) => { if (e.key === "Enter") onOpen(r.id); }}
+              className="grid cursor-pointer items-center border-b border-[var(--border-card)] last:border-0 hover:bg-[var(--surface-sunken)]/60"
+              style={{ gridTemplateColumns: COLS }}
+            >
+              <div className={`${cell} min-w-0`}>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-bold text-[var(--color-brand-indigo)]">{r.sku}</span>
+                  {r.active ? null : <Pill>inactive</Pill>}
+                </div>
+                <div className="truncate font-semibold text-[var(--text-primary)]" title={r.productName}>{r.productName}</div>
+                <div className="truncate text-[10px] text-[var(--text-tertiary)]">{r.category}{r.brand ? ` · ${r.brand}` : ""}</div>
+              </div>
+              <div className={`${cell} min-w-0`}><SpecChips values={r.attrValues} product={product} max={3} /></div>
+              <div className={num}><Qty n={r.onHand} unit={r.unit} /></div>
+              <div className={`${num} opacity-70`}>{r.reserved ? <Qty n={r.reserved} /> : "—"}</div>
+              <div className={`${num} font-semibold`}><Qty n={r.available} /></div>
+              <div className={num}>{r.reorderLevel || "—"}</div>
+              {reorder ? (
+                <div className={`${num} font-bold text-[var(--color-warning)]`}>{r.pendingToOrder || "—"}</div>
+              ) : (
+                <div className={num}>{money(r.stockValue)}</div>
+              )}
+              <div className={num}>{money(r.avgCost)}</div>
+              <div className="px-2.5 py-2"><span className={`inline-flex rounded-md px-1.5 py-0.5 text-[10px] font-bold ${statusClass(r.status)}`}>{STATUS_LABEL[r.status]}</span></div>
+              <div className={`${cell} whitespace-nowrap`}>{r.lastMoveDay || "never"}</div>
+              <div className="flex items-center justify-end gap-1 pr-2">
+                {canEdit ? (
+                  <button
+                    type="button"
+                    className={iconBtn}
+                    title="Post a movement for this variant"
+                    onClick={(e) => { e.stopPropagation(); onMove(r); }}
+                  >
+                    <ArrowRightLeft size={13} />
+                  </button>
+                ) : null}
+                <ChevronRight size={14} className="text-[var(--text-tertiary)]" />
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -18,7 +18,8 @@ export interface UsePagedQueryOptions {
   /** Live event types that mean this list changed (counted for the banner). */
   events: string[];
   /** Extra server filters; changing one jumps back to page 1. */
-  filters?: Record<string, string | number | undefined | null>;
+  /** A `string[]` value is repeated as its own query param (e.g. `spec=`). */
+  filters?: Record<string, string | number | string[] | undefined | null>;
   limit?: number;
   /** Seed the server search on mount (e.g. a provider-scoped view). */
   initialQ?: string;

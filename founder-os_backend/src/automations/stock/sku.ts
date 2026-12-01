@@ -1,14 +1,15 @@
-// sku.ts — system-generated SKUs (CAT-0007). Never typed by the user.
+// sku.ts — system-generated stock SKUs (`MIL-0007`). Never typed by the user.
+// The prefix comes from the Product Line product key, so a SEFAR-style
+// hand-maintained naming never returns.
 import { prisma } from '../../shared/prisma-d1';
 
-function prefixFor(category: string, productName: string): string {
-  const src = String(category || '').trim() || String(productName || '').trim() || 'GEN';
-  const letters = src.toUpperCase().replace(/[^A-Z]/g, '') || 'GEN';
+export function skuPrefix(productKey: string): string {
+  const letters = String(productKey || 'GEN').toUpperCase().replace(/[^A-Z]/g, '') || 'GEN';
   return letters.slice(0, 3).padEnd(3, 'X');
 }
 
-export async function generateSku(category: string, productName: string): Promise<string> {
-  const prefix = prefixFor(category, productName);
+export async function generateSku(productKey: string): Promise<string> {
+  const prefix = skuPrefix(productKey);
   for (let attempt = 0; attempt < 25; attempt++) {
     const key = `stock:seq:${prefix}`;
     const cur = await (prisma as any).setting.findUnique({ where: { key } }).catch(() => null);

@@ -36,6 +36,8 @@ const ALLOWLIST = new Map([
   ['ChatMember', 'raw-SQL chat store (chat_member table)'],
   ['RateBatch', 'raw-SQL product-line batch store (RateBatch table)'],
   ['CorePositionRole', 'core_* join table, read only by raw core SQL'],
+  ['StockItemSpec', 'raw-SQL stock spec index (composite itemId+attrKey)'],
+  ['StockBalance', 'raw-SQL per-location stock balance (composite itemId+locationId)'],
 ]);
 
 const REGISTRIES = ['BOOL_FIELDS', 'DATE_FIELDS', 'ID_FIELDS', 'UNIQUE_FIELDS', 'FLOAT_FIELDS', 'RELATIONS'];

@@ -1,197 +1,237 @@
-// service.ts — KV-cached stock payload: multi-location closings, moving-average
-// valuation, ABC classes, dead-stock ageing, SO reservations + planning params
-// (avg daily consumption / MOQ-rounded pending to order from stock_update.json).
-import { prisma } from '../../shared/prisma-d1';
-import { cached, cacheDel } from '../../shared/cache';
-import { stockStatus, suggestedOrderWithMoq } from './queues';
-import type { StockLine, StockPayload, StockPlanning } from './types';
+// service.ts — reads: paged inventory, one variant, movements ledger, overview.
+// All filtering/sorting/paging is SQL (never a capped in-memory slice), so the
+// sheet stays honest at thousands of variants.
+import { cached } from '../../shared/cache';
+import { getD1Database } from '../../shared/prisma-d1';
+import { pageResult, parsePageQuery, pagedQuery, searchClause, type Paged } from '../../shared/paging';
+import { getLiveCatalog } from '../product-line/catalog-live';
+import { validateSpecsFor } from '../product-line/kyp-schema';
+import { STOCK_ABC_KEY, STOCK_OVERVIEW_KEY } from './cache';
+import { ITEM_COLUMNS, loadItemRow } from './items';
+import { abcClass, deadDays, pendingToOrder, stockStatus } from './pure';
+import { mapItemRow, mapMovementRow } from './rows';
+import { parseSpecFilters, specFilterSubquery, type SpecFilter } from './spec-index';
+import type { StockBalanceRow, StockItemDetail, StockItemRow, StockLine, StockMovementRow, StockOverview } from './types';
 
-export const STOCK_CACHE_KEY = 'stock:data:v2';
-const STOCK_TTL_MS = 5 * 60 * 1000;
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const PLANNING_KEY = 'stock:planning';
-const DEFAULT_PLANNING: StockPlanning = { leadTimeDays: 60, safetyFactor: 5, moq: 25, source: 'default' };
+const ALIASED = ITEM_COLUMNS.split(',').map((c) => `i.${c.trim()}`).join(', ');
+const AV = '(i.onHand - i.reserved)';
+// Public sort keys are the sheet's headers; the extras keep the older names working.
+const TARGET = 'CASE WHEN i.maxLevel > 0 THEN i.maxLevel ELSE i.reorderLevel * 2 END';
+const PENDING = `CASE WHEN ${TARGET} > 0 AND ${AV} < ${TARGET} THEN ${TARGET} - ${AV} ELSE 0 END`;
+const SORTS: Record<string, string> = {
+  sku: 'i.sku ASC',
+  product: 'i.productName ASC, i.specLabel ASC, i.sku ASC',
+  name: 'i.productName ASC, i.specLabel ASC, i.sku ASC',
+  onhand: `${AV} DESC, i.sku ASC`,
+  urgency: `${AV} ASC, i.sku ASC`,
+  value: '(i.onHand * i.avgCost) DESC, i.sku ASC',
+  moved: 'i.lastMoveDay DESC, i.sku ASC',
+  lastMove: "CASE WHEN i.lastMoveDay = '' THEN '' ELSE i.lastMoveDay END ASC, i.sku ASC",
+  pending: `${PENDING} DESC, i.sku ASC`,
+  status: `CASE WHEN ${AV} <= 0 THEN 0 WHEN ${AV} <= i.reorderLevel THEN 1 ELSE 2 END ASC, ${AV} ASC, i.sku ASC`,
+};
 
-export function istDay(offset = 0): string {
-  const now = new Date(Date.now() + offset * 86400000);
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+export interface ItemQuery {
+  page: number; limit: number; offset: number; q: string;
+  category: string; productKey: string; status: string; sort: string;
+  incomplete: boolean; includeInactive: boolean; locationId: string;
+  specFilters: SpecFilter[];
 }
 
-function lastDays(n: number): string[] {
-  const out: string[] = [];
-  for (let i = n - 1; i >= 0; i--) out.push(istDay(-i));
-  return out;
+export function parseItemQuery(url: URL): ItemQuery {
+  const p = parsePageQuery((k) => url.searchParams.get(k) ?? undefined);
+  return {
+    ...p,
+    category: String(url.searchParams.get('category') ?? '').trim().slice(0, 80),
+    productKey: String(url.searchParams.get('product') ?? '').trim().slice(0, 80),
+    status: String(url.searchParams.get('status') ?? '').trim().toLowerCase(),
+    sort: SORTS[String(url.searchParams.get('sort') ?? 'sku')] ? String(url.searchParams.get('sort')) : 'sku',
+    incomplete: url.searchParams.get('incomplete') === '1',
+    includeInactive: url.searchParams.get('inactive') === '1',
+    locationId: String(url.searchParams.get('location') ?? '').trim().slice(0, 80),
+    specFilters: parseSpecFilters(url.searchParams.getAll('spec')),
+  };
 }
 
-export async function getStockPlanning(): Promise<StockPlanning> {
-  try {
-    const row = await (prisma as any).setting.findUnique({ where: { key: PLANNING_KEY } }).catch(() => null);
-    if (row?.value) {
-      const p = JSON.parse(String(row.value));
-      return {
-        leadTimeDays: Number(p.leadTimeDays) || DEFAULT_PLANNING.leadTimeDays,
-        safetyFactor: Number(p.safetyFactor) || DEFAULT_PLANNING.safetyFactor,
-        moq: Number(p.moq) || DEFAULT_PLANNING.moq,
-        source: String(p.source ?? 'setting'),
-      };
-    }
-  } catch { /* fall through */ }
-  return { ...DEFAULT_PLANNING };
+function itemWhere(q: ItemQuery): { where: string[]; binds: unknown[] } {
+  const where: string[] = [];
+  const binds: unknown[] = [];
+  if (!q.includeInactive) where.push('i.active = 1');
+  if (q.category) { where.push('i.category = ?'); binds.push(q.category); }
+  if (q.productKey) { where.push('i.productKey = ?'); binds.push(q.productKey); }
+  if (q.locationId) {
+    where.push('i.id IN (SELECT itemId FROM StockBalance WHERE locationId = ? AND qty <> 0)');
+    binds.push(q.locationId);
+  }
+  if (q.incomplete) where.push("i.missingSpecs <> '[]'");
+  if (q.status === 'out') where.push(`${AV} <= 0`);
+  else if (q.status === 'low') where.push(`${AV} > 0 AND ${AV} <= i.reorderLevel`);
+  else if (q.status === 'ok') where.push(`${AV} > i.reorderLevel`);
+  else if (q.status === 'reorder' || q.status === 'attention') where.push(`${AV} <= i.reorderLevel`);
+  const search = searchClause(['i.sku', 'i.productName', 'i.specLabel', 'i.brand', 'i.supplier', 'i.barcode'], q.q);
+  if (search.sql) { where.push(search.sql); binds.push(...search.binds); }
+  const sub = specFilterSubquery(q.specFilters);
+  if (sub) { where.push(`i.id IN (${sub.sql})`); binds.push(...sub.params); }
+  return { where, binds };
 }
 
-export async function getStockData(days = 14): Promise<StockPayload> {
-  const span = Math.min(Math.max(Number(days) || 14, 1), 31);
-  const payload = await cached<StockPayload>(`${STOCK_CACHE_KEY}:${span}`, STOCK_TTL_MS, async () => {
-    const [items, movesRaw, locs, resRaw, planning] = await Promise.all([
-      (prisma as any).stockItem.findMany({ orderBy: [{ sku: 'asc' }] }),
-      (prisma as any).stockMovement.findMany({ orderBy: [{ day: 'asc' }] }),
-      (prisma as any).stockLocation.findMany({ orderBy: [{ name: 'asc' }] }).catch(() => []),
-      (prisma as any).stockReservation.findMany({ where: { status: 'open' } }).catch(() => []),
-      getStockPlanning(),
-    ]);
-    const moves = ((movesRaw as any[]) ?? []).filter((m) => String(m.status ?? 'approved') === 'approved');
-    const dayList = lastDays(span);
-    const today = dayList[dayList.length - 1];
-    const onHand = new Map<string, number>();
-    const avgRate = new Map<string, number>();
-    const avgQty = new Map<string, number>();
-    const lastMove = new Map<string, string>();
-    // Moving average: receipts/openings/positive adjustments re-average.
-    for (const m of moves) {
-      const id = String(m.itemId);
-      const q = Number(m.qty ?? 0);
-      onHand.set(id, (onHand.get(id) ?? 0) + q);
-      lastMove.set(id, String(m.day) > String(lastMove.get(id) ?? '') ? String(m.day) : String(lastMove.get(id) ?? ''));
-      if (q > 0) {
-        const rate = Number(m.rate ?? 0);
-        const eff = rate > 0 ? rate : (avgRate.get(id) ?? 0);
-        if (eff > 0) {
-          const prevQ = Math.max(0, avgQty.get(id) ?? 0);
-          const prevR = avgRate.get(id) ?? 0;
-          avgQty.set(id, prevQ + q);
-          avgRate.set(id, (prevQ * prevR + q * eff) / (prevQ + q));
-        } else {
-          avgQty.set(id, (avgQty.get(id) ?? 0) + q);
-        }
-      }
-    }
-    // Fallback to master purchase rate when no receipted rate exists.
-    for (const it of (items as any[]) ?? []) {
-      const id = String(it.id);
-      if (!avgRate.get(id) && Number(it.purchaseRate ?? 0) > 0) avgRate.set(id, Number(it.purchaseRate));
-    }
-    const reserved = new Map<string, number>();
-    for (const r of (resRaw as any[]) ?? []) {
-      reserved.set(String(r.itemId), (reserved.get(String(r.itemId)) ?? 0) + Number(r.qty ?? 0));
-    }
-    // ABC by stock value (A = top 80% cumulative).
-    const values = ((items as any[]) ?? []).map((it) => {
-      const id = String(it.id);
-      return { id, v: (onHand.get(id) ?? 0) * (avgRate.get(id) ?? Number(it.purchaseRate ?? 0) ?? 0) };
-    }).sort((a, b) => b.v - a.v);
-    const totalV = values.reduce((s, x) => s + Math.max(0, x.v), 0) || 1;
+export async function getAbcMap(): Promise<Record<string, 'A' | 'B' | 'C'>> {
+  return cached<Record<string, 'A' | 'B' | 'C'>>(STOCK_ABC_KEY, 10 * 60_000, async () => {
+    const db = getD1Database();
+    const res = await db.prepare(
+      'SELECT id, (onHand * avgCost) AS value FROM StockItem WHERE active = 1 AND onHand > 0 AND avgCost > 0',
+    ).all();
+    const list = ((res?.results ?? []) as any[]).map((r) => ({ id: String(r.id), value: Number(r.value) || 0 }));
+    list.sort((a, b) => b.value - a.value);
+    const total = list.reduce((s, r) => s + r.value, 0);
+    const out: Record<string, 'A' | 'B' | 'C'> = {};
     let cum = 0;
-    const abc = new Map<string, 'A' | 'B' | 'C'>();
-    for (const x of values) {
-      cum += Math.max(0, x.v) / totalV;
-      abc.set(x.id, cum <= 0.8 ? 'A' : cum <= 0.95 ? 'B' : 'C');
+    for (const r of list) {
+      cum += r.value;
+      out[r.id] = total > 0 ? abcClass(cum / total) : 'C';
     }
-    // Day-wise closings (all locations summed).
-    const sorted = [...moves].sort((a, b) => String(a.day).localeCompare(String(b.day)));
-    const closings: Record<string, Record<string, number>> = {};
-    const running = new Map<string, number>();
-    let mi = 0;
-    for (const d of dayList) {
-      while (mi < sorted.length && String(sorted[mi].day) <= d) {
-        const m = sorted[mi++];
-        running.set(String(m.itemId), (running.get(String(m.itemId)) ?? 0) + Number(m.qty ?? 0));
-      }
-      for (const it of (items as any[]) ?? []) {
-        const id = String(it.id);
-        (closings[id] ??= {})[d] = running.get(id) ?? 0;
-      }
-    }
-    const dayNum = (d: string) => Date.parse(d + 'T00:00:00+05:30');
-    const lines: StockLine[] = ((items as any[]) ?? []).map((it) => {
-      const id = String(it.id);
-      const oh = onHand.get(id) ?? 0;
-      const rs = reserved.get(id) ?? 0;
-      const avail = oh - rs;
-      const reorderLevel = Number(it.reorderLevel ?? 0);
-      const maxLevel = Number(it.maxLevel ?? 0);
-      const moq = Number(it.moq ?? 0) || planning.moq;
-      const rate = avgRate.get(id) ?? 0;
-      const lm = lastMove.get(id) ?? '';
-      const deadDays = lm ? Math.max(0, Math.floor((dayNum(today) - dayNum(lm)) / 86400000)) : 999;
-      return {
-        id, sku: String(it.sku ?? ''), productName: String(it.productName ?? ''),
-        category: String(it.category ?? ''), brand: String(it.brand ?? ''), barcode: String(it.barcode ?? ''),
-        unit: String(it.unit ?? 'pcs'), unitPurchase: String(it.unitPurchase ?? ''),
-        unitFactor: Number(it.unitFactor ?? 1) || 1,
-        purchaseRate: Number(it.purchaseRate ?? 0), saleRate: Number(it.saleRate ?? 0),
-        supplier: String(it.supplier ?? ''), reorderLevel,
-        minLevel: Number(it.minLevel ?? 0), maxLevel,
-        avgDailyConsumption: Number(it.avgDailyConsumption ?? 0),
-        leadTimeDays: Number(it.leadTimeDays ?? 0) || planning.leadTimeDays,
-        safetyFactor: Number(it.safetyFactor ?? 0) || planning.safetyFactor,
-        moq,
-        imageUrl: String(it.imageUrl ?? ''),
-        active: it.active !== false && it.active !== 0,
-        onHand: oh, reserved: rs, available: avail, avgRate: rate, stockValue: oh * rate,
-        pendingToOrder: suggestedOrderWithMoq(avail, maxLevel, reorderLevel, moq),
-        status: stockStatus(avail, reorderLevel), abc: abc.get(id) ?? 'C',
-        lastMoveDay: lm, deadDays,
-      };
-    });
-    const active = lines.filter((l) => l.active);
-    const pendingAdjust = ((movesRaw as any[]) ?? []).filter((m) => String(m.status) === 'pending').length;
+    return out;
+  });
+}
+
+export function toLine(item: StockItemRow, abc: 'A' | 'B' | 'C', today: string): StockLine {
+  const available = Math.round((item.onHand - item.reserved) * 1e6) / 1e6;
+  return {
+    ...item,
+    available,
+    stockValue: Math.round(item.onHand * item.avgCost * 100) / 100,
+    pendingToOrder: pendingToOrder(available, item.maxLevel, item.reorderLevel, item.moq),
+    status: stockStatus(available, item.reorderLevel),
+    abc,
+    deadDays: deadDays(item.lastMoveDay, today),
+  };
+}
+
+export async function listItems(q: ItemQuery): Promise<Paged<StockLine>> {
+  const { where, binds } = itemWhere(q);
+  const page = await pagedQuery<any>(getD1Database(), {
+    select: ALIASED,
+    from: 'StockItem i',
+    where,
+    binds,
+    orderBy: SORTS[q.sort] ?? SORTS.sku,
+  }, q);
+  const [abc, today] = [await getAbcMap(), new Date().toISOString().slice(0, 10)];
+  return pageResult(page.rows.map((r) => toLine(mapItemRow(r), abc[String(r.id)] ?? 'C', today)), page.total, page);
+}
+
+/** CSV export of the SAME filter set (no page, hard cap 5,000 rows). */
+export async function exportItems(q: ItemQuery): Promise<StockLine[]> {
+  const { where, binds } = itemWhere(q);
+  const db = getD1Database();
+  const conds = where.filter(Boolean);
+  const res = await db.prepare(
+    `SELECT ${ALIASED} FROM StockItem i${conds.length ? ` WHERE ${conds.join(' AND ')}` : ''} ORDER BY ${SORTS[q.sort] ?? SORTS.sku} LIMIT 5000`,
+  ).bind(...binds).all();
+  const abc = await getAbcMap();
+  const today = new Date().toISOString().slice(0, 10);
+  return ((res?.results ?? []) as any[]).map((r) => toLine(mapItemRow(r), abc[String(r.id)] ?? 'C', today));
+}
+
+export async function getItemDetail(id: string): Promise<StockItemDetail> {
+  const item = await loadItemRow(id);
+  if (!item) throw new Error('stock item not found');
+  const catalog = await getLiveCatalog();
+  const product = catalog.products.find((p) => p.id === item.productItemId || p.key === item.productKey) ?? null;
+  const missing = product
+    ? validateSpecsFor(product, item.attrValues).missing.map((k) => product.props[k]?.label ?? k)
+    : item.missingSpecs;
+  const db = getD1Database();
+  const [balanceRes, moveRes, rsvRes, abc] = await Promise.all([
+    db.prepare('SELECT b.locationId, l.name AS locationName, b.qty FROM StockBalance b LEFT JOIN StockLocation l ON l.id = b.locationId WHERE b.itemId = ? ORDER BY l.name').bind(item.id).all(),
+    db.prepare('SELECT m.*, i.sku, i.productName, i.specLabel, l.name AS locationName FROM StockMovement m LEFT JOIN StockItem i ON i.id = m.itemId LEFT JOIN StockLocation l ON l.id = m.locationId WHERE m.itemId = ? ORDER BY m.day DESC, m.createdAt DESC LIMIT 50').bind(item.id).all(),
+    db.prepare("SELECT id, qty, refType, refId, status, day, createdBy FROM StockReservation WHERE itemId = ? AND status = 'open' ORDER BY day DESC LIMIT 30").bind(item.id).all(),
+    getAbcMap(),
+  ]);
+  const balances: StockBalanceRow[] = ((balanceRes?.results ?? []) as any[]).map((r) => ({
+    locationId: String(r.locationId), locationName: String(r.locationName ?? r.locationId), qty: Number(r.qty) || 0,
+  }));
+  const movements = ((moveRes?.results ?? []) as any[]).map(mapMovementRow);
+  const reservations = ((rsvRes?.results ?? []) as any[]).map((r) => ({
+    id: String(r.id), qty: Number(r.qty) || 0, refType: String(r.refType ?? ''), refId: String(r.refId ?? ''),
+    status: String(r.status ?? ''), day: String(r.day ?? ''), createdBy: String(r.createdBy ?? ''),
+  }));
+  return {
+    item: toLine(item, abc[item.id] ?? 'C', new Date().toISOString().slice(0, 10)),
+    product: product ? { id: product.id, key: product.key, label: product.label, category: product.category, props: product.props as any, required: product.required } : null,
+    missing, balances, movements, reservations,
+  };
+}
+
+export interface MovementQuery { page: number; limit: number; offset: number; q: string; kind: string; itemId: string; locationId: string; status: string; from: string; to: string }
+
+export function parseMovementQuery(url: URL): MovementQuery {
+  const p = parsePageQuery((k) => url.searchParams.get(k) ?? undefined);
+  return {
+    ...p,
+    kind: String(url.searchParams.get('kind') ?? '').trim(),
+    itemId: String(url.searchParams.get('itemId') ?? '').trim(),
+    locationId: String(url.searchParams.get('location') ?? '').trim(),
+    status: String(url.searchParams.get('status') ?? '').trim(),
+    from: String(url.searchParams.get('from') ?? '').trim(),
+    to: String(url.searchParams.get('to') ?? '').trim(),
+  };
+}
+
+export async function listMovements(q: MovementQuery): Promise<Paged<StockMovementRow>> {
+  const where: string[] = [];
+  const binds: unknown[] = [];
+  if (q.kind) { where.push('m.kind = ?'); binds.push(q.kind); }
+  if (q.itemId) { where.push('m.itemId = ?'); binds.push(q.itemId); }
+  if (q.locationId) { where.push('(m.locationId = ? OR m.toLocationId = ?)'); binds.push(q.locationId, q.locationId); }
+  if (q.status) { where.push('m.status = ?'); binds.push(q.status); }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(q.from)) { where.push('m.day >= ?'); binds.push(q.from); }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(q.to)) { where.push('m.day <= ?'); binds.push(q.to); }
+  const search = searchClause(['i.sku', 'i.productName', 'i.specLabel', 'm.note', 'm.refId', 'm.batchNo'], q.q);
+  if (search.sql) { where.push(search.sql); binds.push(...search.binds); }
+  const page = await pagedQuery<any>(getD1Database(), {
+    select: 'm.*, i.sku, i.productName, i.specLabel, l.name AS locationName',
+    from: 'StockMovement m LEFT JOIN StockItem i ON i.id = m.itemId LEFT JOIN StockLocation l ON l.id = m.locationId',
+    where, binds,
+    orderBy: 'm.day DESC, m.createdAt DESC, m.id DESC',
+  }, q);
+  return pageResult(page.rows.map(mapMovementRow), page.total, page);
+}
+
+export async function getOverview(): Promise<StockOverview> {
+  return cached<StockOverview>(STOCK_OVERVIEW_KEY, 60_000, async () => {
+    const db = getD1Database();
+    const [agg, extra] = await Promise.all([
+      db.prepare(
+        'WITH p AS (SELECT onHand, reserved, avgCost, maxLevel, reorderLevel, moq, lastMoveDay, missingSpecs, ' +
+          'CASE WHEN maxLevel > 0 THEN maxLevel ELSE reorderLevel * 2 END AS target FROM StockItem WHERE active = 1) ' +
+        'SELECT COUNT(*) AS items, COALESCE(SUM(onHand), 0) AS units, COALESCE(SUM(onHand * avgCost), 0) AS value, ' +
+          'COALESCE(SUM(CASE WHEN onHand - reserved <= 0 THEN 1 ELSE 0 END), 0) AS out, ' +
+          'COALESCE(SUM(CASE WHEN onHand - reserved > 0 AND onHand - reserved <= reorderLevel THEN 1 ELSE 0 END), 0) AS low, ' +
+          "COALESCE(SUM(CASE WHEN lastMoveDay = '' OR lastMoveDay < date('now','-90 day') THEN 1 ELSE 0 END), 0) AS dead, " +
+          "COALESCE(SUM(CASE WHEN missingSpecs <> '[]' THEN 1 ELSE 0 END), 0) AS incomplete, " +
+          'COALESCE(SUM(CASE WHEN target > 0 AND onHand - reserved < target THEN ' +
+            'CASE WHEN moq > 0 THEN CAST(((target - (onHand - reserved)) + moq - 1) / moq AS INTEGER) * moq ' +
+            'ELSE (target - (onHand - reserved)) END ELSE 0 END), 0) AS pendingToOrder FROM p',
+      ).all(),
+      Promise.all([
+        db.prepare('SELECT COUNT(*) AS n FROM StockLocation WHERE active = 1').all(),
+        db.prepare("SELECT COUNT(*) AS n FROM StockMovement WHERE status = 'pending'").all(),
+      ]),
+    ]);
+    const r = ((agg?.results ?? []) as any[])[0] ?? {};
+    const items = Number(r.items ?? 0);
+    const out = Number(r.out ?? 0);
+    const low = Number(r.low ?? 0);
     return {
-      meta: {
-        analysis: 'stock', generatedAt: new Date().toISOString(), day: today, days: dayList,
-        locations: ((locs as any[]) ?? []).map((l) => ({ id: String(l.id), name: String(l.name), active: l.active !== false && l.active !== 0 })),
-        planning,
-      },
-      items: lines,
-      closings,
-      totals: {
-        skus: active.length,
-        units: active.reduce((s, l) => s + l.onHand, 0),
-        available: active.reduce((s, l) => s + l.available, 0),
-        value: active.reduce((s, l) => s + l.stockValue, 0),
-        low: active.filter((l) => l.status === 'low').length,
-        out: active.filter((l) => l.status === 'out').length,
-        dead: active.filter((l) => l.deadDays >= 90).length,
-        pendingAdjust,
-        pendingToOrder: active.reduce((s, l) => s + l.pendingToOrder, 0),
-      },
-      movements: ((movesRaw as any[]) ?? []).slice(-300).map((m) => ({
-        id: String(m.id), itemId: String(m.itemId), day: String(m.day), kind: m.kind,
-        qty: Number(m.qty ?? 0), locationId: String(m.locationId ?? ''), toLocationId: String(m.toLocationId ?? ''),
-        rate: Number(m.rate ?? 0), status: String(m.status ?? 'approved') as any,
-        refType: String(m.refType ?? ''), refId: String(m.refId ?? ''),
-        note: String(m.note ?? ''), createdBy: String(m.createdBy ?? ''),
-      })).reverse(),
+      generatedAt: new Date().toISOString(),
+      day: new Date().toISOString().slice(0, 10),
+      items, units: Number(r.units ?? 0), value: Number(r.value ?? 0),
+      out, low, ok: Math.max(0, items - out - low),
+      dead: Number(r.dead ?? 0), incomplete: Number(r.incomplete ?? 0),
+      pendingAdjust: Number(((extra[1] as any)?.results ?? [])[0]?.n ?? 0),
+      pendingToOrder: Math.round(Number(r.pendingToOrder ?? 0)),
+      locations: Number(((extra[0] as any)?.results ?? [])[0]?.n ?? 0),
     };
   });
-  // Phase 4b stock shadow (stock-read-only, log-only). Never blocks the read.
-  try {
-    const { shadowCompareStock } = await import('../../modules/core/stock');
-    await shadowCompareStock();
-  } catch { /* non-fatal */ }
-  return payload;
-}
-
-export function validateDay(day: unknown): string {
-  const d = String(day ?? '').trim();
-  if (!DAY_RE.test(d)) throw new Error('day must be YYYY-MM-DD');
-  return d;
-}
-
-export async function invalidateStockCache(): Promise<void> {
-  try {
-    const { cacheDelPrefix } = await import('../../shared/cache');
-    await cacheDelPrefix(STOCK_CACHE_KEY);
-  } catch {
-    try { await cacheDel(STOCK_CACHE_KEY); } catch { /* noop */ }
-  }
 }

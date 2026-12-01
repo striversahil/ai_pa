@@ -1,5 +1,6 @@
 // Mirror of founder-os_backend/src/automations/stock/queues.ts
-// (same names + semantics — change both together, never drift).
+// (same names + semantics — change both together, never drift; guard
+// scripts/guards/stock-queue.test.mjs compares them).
 export type StockStatus = 'out' | 'low' | 'ok';
 
 export function stockStatus(available: number, reorderLevel: number): StockStatus {
@@ -36,6 +37,11 @@ export function suggestedOrderWithMoq(available: number, maxLevel: number, reord
   const target = maxLevel > 0 ? maxLevel : reorderLevel * 2;
   if (target <= 0) return 0;
   return roundUpToMoq(target - available, moq);
+}
+
+/** Fill-to-max, MOQ-rounded — the suggested PO qty (never a stored movement). */
+export function pendingToOrder(available: number, maxLevel: number, reorderLevel: number, moq: number): number {
+  return suggestedOrderWithMoq(available, maxLevel, reorderLevel, moq);
 }
 
 export function isDeadStock(deadDays: number, threshold = 90): boolean {

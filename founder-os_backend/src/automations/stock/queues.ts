@@ -1,11 +1,10 @@
-// queues.ts — pure stock predicates (mirror: frontend/src/stock/queue.ts).
-export type StockStatus = 'out' | 'low' | 'ok';
+// queues.ts — stock predicates kept as the public vocabulary.
+// Mirror: founder-os_frontend/src/stock/queue.ts (same names + semantics).
+// Math lives in pure.ts (single source); this file re-exports it.
+import { roundUpToMoq, stockStatus } from './pure';
 
-export function stockStatus(available: number, reorderLevel: number): StockStatus {
-  if (available <= 0) return 'out';
-  if (available <= reorderLevel) return 'low';
-  return 'ok';
-}
+export type StockStatus = 'out' | 'low' | 'ok';
+export { stockStatus, roundUpToMoq };
 
 export function isLowStock(available: number, reorderLevel: number): boolean {
   return stockStatus(available, reorderLevel) === 'low';
@@ -25,22 +24,16 @@ export function suggestedOrder(available: number, maxLevel: number, reorderLevel
   return Math.max(0, Math.ceil(target - available));
 }
 
-/** Round a qty up to the MOQ multiple (min one MOQ when qty > 0). */
-export function roundUpToMoq(qty: number, moq: number): number {
-  const m = Number(moq) || 0;
-  if (m <= 0) return Math.max(0, Math.ceil(qty));
-  if (qty <= 0) return 0;
-  return Math.ceil(qty / m) * m;
-}
-
-/**
- * Pending to order — the `stock_update.json` semantics: fill to max, rounded
- * up to the MOQ multiple (min one MOQ whenever anything is needed).
- */
+/** Fill-to-max, rounded up to the MOQ multiple — never stored as a movement. */
 export function suggestedOrderWithMoq(available: number, maxLevel: number, reorderLevel: number, moq: number): number {
   const target = maxLevel > 0 ? maxLevel : reorderLevel * 2;
   if (target <= 0) return 0;
   return roundUpToMoq(target - available, moq);
+}
+
+/** Same fill-to-max suggestion as the dashboard's Reorder tab (0 when no target). */
+export function pendingToOrder(available: number, maxLevel: number, reorderLevel: number, moq: number): number {
+  return suggestedOrderWithMoq(available, maxLevel, reorderLevel, moq);
 }
 
 export function isDeadStock(deadDays: number, threshold = 90): boolean {

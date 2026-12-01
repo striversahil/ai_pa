@@ -1,17 +1,22 @@
+// index.ts — the Stock automation module surface.
+// The dashboard reads /api/stock/* (Worker); this module keeps the automation
+// contract alive for the session data endpoint.
 import type { AutomationContext } from '../../modules/automation/types';
-import { getStockData } from './service';
+import { getOverview } from './service';
+import { listLocations } from './locations';
 
-/**
- * Stock automation: manual SKU inventory (qty + reorder level + day-wise
- * closing stock). No schedule — dashboard reads the KV-cached payload;
- * Root writes go through /api/stock/* and invalidate it.
- */
+export { getOverview } from './service';
+export { listLocations } from './locations';
+export { postMovements, approveMovement, voidMovement, reserveStock, releaseReservation } from './movements';
+export { createStockItem, updateStockItem } from './items';
+export { recalcStock } from './recalc';
+
 export async function handler(_ctx: AutomationContext): Promise<void> {
-  await getStockData();
+  await getOverview();
 }
 
-/** Dashboard data provider — GET /api/automations/stock/data */
-export async function data(ctx?: AutomationContext): Promise<unknown> {
-  const days = Number((ctx?.subject as any)?.days) || 7;
-  return getStockData(days);
+/** Dashboard data provider — GET /api/session/stock/data (summary only). */
+export async function data(_ctx?: AutomationContext): Promise<unknown> {
+  const [overview, locations] = await Promise.all([getOverview(), listLocations()]);
+  return { overview, locations, generatedAt: new Date().toISOString() };
 }
