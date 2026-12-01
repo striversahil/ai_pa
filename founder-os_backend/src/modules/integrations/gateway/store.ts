@@ -1,5 +1,9 @@
 // store.ts — CRUD for hlp_integration_instance. SQL only (raw-SQL table).
 //
+// An instance IS a named account: (provider, instanceKey) is the address, and
+// `label` is the operator's name for it. There is no default account — a call
+// either names its account or resolves the provider's single enabled one.
+//
 // Writes bump the `integrations` cache revision; readers key their cached
 // lookups on cacheRevs(['integrations']) so a console edit is visible to the
 // very next call() without a deploy.
@@ -24,7 +28,7 @@ export function nowIso(): string {
 
 export async function listInstances(db: SqlDb): Promise<InstanceRow[]> {
   return rows<InstanceRow>(
-    (await db.prepare(`${SELECT_ALL} ORDER BY provider ASC, "isDefault" DESC, label ASC`).all()) as never,
+    (await db.prepare(`${SELECT_ALL} ORDER BY provider ASC, label ASC`).all()) as never,
   );
 }
 
@@ -43,20 +47,37 @@ export async function getByKey(
     .first()) as InstanceRow | null;
 }
 
-export async function getDefault(db: SqlDb, provider: string): Promise<InstanceRow | null> {
+/** Every account of a provider (enabled or not), newest last. */
+export async function listByProvider(db: SqlDb, provider: string): Promise<InstanceRow[]> {
+  return rows<InstanceRow>(
+    (await db
+      .prepare(`${SELECT_ALL} WHERE "provider" = ? ORDER BY "label" ASC`)
+      .bind(provider)
+      .all()) as never,
+  );
+}
+
+/** A name is unique per provider (case-insensitive) — it is what the operator
+ *  and the Activity filter call this account. */
+export async function labelTaken(
+  db: SqlDb,
+  provider: string,
+  label: string,
+  exceptId = '',
+): Promise<boolean> {
   const hit = (await db
-    .prepare(`${SELECT_ALL} WHERE "provider" = ? AND "isDefault" = 1 AND "enabled" = 1`)
-    .bind(provider)
+    .prepare(
+      `${SELECT_ALL} WHERE "provider" = ? AND LOWER(TRIM("label")) = LOWER(?) AND "id" != ?`,
+    )
+    .bind(provider, label.trim(), exceptId)
     .first()) as InstanceRow | null;
-  if (hit) return hit;
-  return getByKey(db, provider, 'default');
+  return !!hit;
 }
 
 export interface InstanceWrite {
   provider: string;
   instanceKey: string;
   label: string;
-  isDefault: boolean;
   enabled: boolean;
   deliveryMode: string;
   baseUrl: string;
@@ -74,12 +95,12 @@ export async function upsertInstance(
   if (existing) {
     await db
       .prepare(
-        'UPDATE hlp_integration_instance SET "label" = ?, "isDefault" = ?, "enabled" = ?, ' +
+        'UPDATE hlp_integration_instance SET "label" = ?, "enabled" = ?, ' +
           '"deliveryMode" = ?, "baseUrl" = ?, "encryptedSecrets" = ?, "configJson" = ?, "updatedAt" = ? ' +
           'WHERE "id" = ?',
       )
       .bind(
-        write.label, write.isDefault ? 1 : 0, write.enabled ? 1 : 0,
+        write.label, write.enabled ? 1 : 0,
         write.deliveryMode, write.baseUrl, write.encryptedSecrets, write.configJson, at,
         existing.id,
       )
@@ -91,26 +112,17 @@ export async function upsertInstance(
   await db
     .prepare(
       'INSERT INTO hlp_integration_instance ' +
-        '("id","provider","instanceKey","label","isDefault","enabled","deliveryMode","baseUrl","encryptedSecrets","configJson","createdAt","updatedAt") ' +
-        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        '("id","provider","instanceKey","label","enabled","deliveryMode","baseUrl","encryptedSecrets","configJson","createdAt","updatedAt") ' +
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
     )
     .bind(
       id, write.provider, write.instanceKey, write.label,
-      write.isDefault ? 1 : 0, write.enabled ? 1 : 0, write.deliveryMode,
+      write.enabled ? 1 : 0, write.deliveryMode,
       write.baseUrl, write.encryptedSecrets, write.configJson, at, at,
     )
     .run();
   await bumpRev('integrations').catch(() => undefined);
   return id;
-}
-
-/** At most one default per provider. */
-export async function clearDefault(db: SqlDb, provider: string, keepId = ''): Promise<void> {
-  await db
-    .prepare('UPDATE hlp_integration_instance SET "isDefault" = 0 WHERE "provider" = ? AND "id" != ?')
-    .bind(provider, keepId)
-    .run();
-  await bumpRev('integrations').catch(() => undefined);
 }
 
 /** Merge one provider-owned cursor into an instance's config (no secret change). */

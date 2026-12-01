@@ -1,8 +1,8 @@
 // types.ts — the integration vocabulary. No I/O, no env, no DOM.
 //
 // An INSTANCE is one provider ACCOUNT (a Zoho org, a WABA number, a portal
-// seller). (provider, instanceKey) is the address; `call('zoho')` hits the
-// default one, `call('zoho', { instanceKey: 'dpg' })` the named one.
+// seller). (provider, instanceKey) is the address; `call('zoho', { instanceKey:
+// 'dpg' })` is the named one, and a lone enabled account answers an unnamed call.
 // The provider catalogue itself lives in ../manifest.json (v2.0.0).
 
 /** Providers are data now: any key present in manifest.json is valid. */
@@ -126,7 +126,6 @@ export interface InstanceRow {
   provider: string;
   instanceKey: string;
   label: string;
-  isDefault: number | boolean;
   enabled: number | boolean;
   deliveryMode: string;
   baseUrl: string;
@@ -154,11 +153,14 @@ export interface InstanceView {
   provider: string;
   instanceKey: string;
   label: string;
-  isDefault: boolean;
   enabled: boolean;
   deliveryMode: DeliveryMode;
   baseUrl: string;
   config: Record<string, unknown>;
+  /** Full inbound URL for THIS account (empty when the provider has no door). */
+  webhookUrl: string;
+  /** Ingested-log source key: `provider` for a lone legacy row, `provider:key` otherwise. */
+  source: string;
   hasSecrets: boolean;
   secretKeys: string[];
   createdAt: string;
@@ -171,7 +173,8 @@ export interface IntegrationAdapter<T = unknown> {
 }
 
 export interface CallOptions {
-  /** Named account; omitted = the instance flagged isDefault (else 'default'). */
+  /** Named account. Omitted = the provider's single enabled account; more than
+   *  one is an error (there is no default account). */
   instanceKey?: string;
 }
 

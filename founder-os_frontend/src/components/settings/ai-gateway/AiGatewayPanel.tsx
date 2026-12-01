@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { api } from "@/api/client";
 import { useAiGateway } from "@/hooks/useAiGateway";
 import { saveHealthPolicy } from "@/ai-gateway/api";
 import type { AiHealthConfig } from "@/ai-gateway/types";
@@ -8,11 +9,27 @@ import { ProviderCard } from "./ProviderCard";
 import { NewProviderForm } from "./NewProviderForm";
 import { PlaygroundPanel } from "./PlaygroundPanel";
 
-/** Settings → AI gateway: live pool, provider/key switches, health and the
- *  pinned-key playground. Root-only by virtue of where it is mounted. */
+const STRATEGIES = [
+  { value: "least-used-first", label: "Least used first", hint: "prefers the key with the fewest calls" },
+  { value: "round-robin", label: "Round robin", hint: "cycles keys evenly" },
+] as const;
+
+/** Integrations → AI: the live pool, strategy, provider/key switches, health and
+ *  the pinned-key playground. Root-only by virtue of where it is mounted. */
 export function AiGatewayPanel() {
   const { data, loading, error, refresh } = useAiGateway();
   const [localError, setLocalError] = useState<string | null>(null);
+  const [savingStrategy, setSavingStrategy] = useState(false);
+
+  const setStrategy = async (value: string) => {
+    if (!data || data.strategy === value || savingStrategy) return;
+    setSavingStrategy(true); setLocalError(null);
+    try {
+      await api.put(`/settings/${encodeURIComponent("ai:strategy")}`, { value });
+      refresh();
+    } catch (e: any) { setLocalError(e?.message ?? "Could not save the strategy"); }
+    finally { setSavingStrategy(false); }
+  };
 
   const providers = data?.config?.providers ?? [];
   const cfg = data?.config?.health;
@@ -28,9 +45,27 @@ export function AiGatewayPanel() {
 
       {data && (
         <>
+          <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-extrabold text-[var(--text-primary)]">Key strategy</p>
+                <p className="text-[10px] text-[var(--text-tertiary)]">How POST /api/ai/complete picks the next key across every provider below.</p>
+              </div>
+              <div className="flex rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-0.5">
+                {STRATEGIES.map((option) => (
+                  <button key={option.value} type="button" disabled={savingStrategy} title={option.hint}
+                    aria-pressed={data.strategy === option.value}
+                    onClick={() => void setStrategy(option.value)}
+                    className={`rounded-md px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50 ${data.strategy === option.value ? "bg-[var(--color-brand-indigo)] text-white shadow-sm" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-tertiary)]">
             <span>Pool: <b className="text-[var(--text-secondary)]">{data.keys} keys</b> (this isolate)</span>
-            <span>Strategy: <b className="text-[var(--text-secondary)]">{data.strategy}</b></span>
             {data.providers.map((p) => (
               <span key={p.provider} className="font-mono">{p.provider} {p.usable}/{p.total}</span>
             ))}
@@ -48,7 +83,7 @@ export function AiGatewayPanel() {
 
           {providers.length === 0 && (
             <p className="text-[11px] text-[var(--text-tertiary)]">
-              No providers yet — add one below. The pool is Settings-only: with none configured, AI features stay off until you add keys here.
+              No providers yet — add one below. With none configured, AI features stay off until keys land here.
             </p>
           )}
           {providers.map((p) => (

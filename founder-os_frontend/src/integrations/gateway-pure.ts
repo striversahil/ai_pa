@@ -15,7 +15,6 @@ export interface Draft {
   baseUrl: string;
   deliveryMode: "realtime" | "batch";
   enabled: boolean;
-  isDefault: boolean;
   config: Record<string, unknown>;
   secrets: Record<string, string>;
 }
@@ -72,14 +71,13 @@ export function initialDraft(manifest: ProviderManifest, instance?: InstanceView
       : field.defaultValue !== undefined ? field.defaultValue : "";
   }
   return {
-    instanceKey: instance?.instanceKey || "default",
+    instanceKey: instance?.instanceKey || "",
     label: instance?.label || "",
     baseUrl: instance?.baseUrl || String(manifest.defaultBaseUrl || ""),
     deliveryMode: instance?.deliveryMode === "realtime" || (!instance && manifest.defaultDeliveryMode === "realtime")
       ? "realtime"
       : "batch",
     enabled: instance ? instance.enabled : true,
-    isDefault: instance ? instance.isDefault : true,
     config,
     secrets: {},
   };
@@ -98,11 +96,24 @@ function typeError(field: ProviderField, value: unknown): string | null {
   return null;
 }
 
+/** "Tally — Main website" -> "tally-main-website"; mirrors the Worker's slug. */
+export function deriveKey(name: string): string {
+  return String(name ?? "")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
+}
+
 export function validateDraft(manifest: ProviderManifest, draft: Draft): string[] {
   const errors: string[] = [];
+  const name = draft.label.trim();
+  if (name.length < 2) errors.push("Integration name is required (at least 2 characters)");
+  else if (name.length > 60) errors.push("Integration name must be 60 characters or fewer");
   const key = draft.instanceKey.trim().toLowerCase();
-  if (!key) errors.push("Instance key is required");
-  else if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(key)) errors.push("Use lowercase letters, numbers, dashes or underscores (max 40)");
+  if (key && !/^[a-z0-9][a-z0-9_-]{0,39}$/.test(key)) errors.push("Use lowercase letters, numbers, dashes or underscores (max 40)");
   if (draft.baseUrl.trim() && !/^https?:\/\//i.test(draft.baseUrl.trim())) errors.push("Base URL must start with http:// or https://");
   for (const field of manifest.configFields || []) {
     if (!fieldVisible(field, draft.config, draft.secrets)) continue;
@@ -154,12 +165,11 @@ export function buildPayload(manifest: ProviderManifest, draft: Draft, editing: 
   }
   return {
     provider: manifest.provider,
-    instanceKey: editing ? draft.instanceKey : draft.instanceKey.trim().toLowerCase(),
-    label: draft.label.trim(),
+    instanceKey: (editing ? draft.instanceKey : deriveKey(draft.label) || draft.instanceKey).trim().toLowerCase(),
+    name: draft.label.trim(),
     baseUrl: draft.baseUrl.trim(),
     deliveryMode: draft.deliveryMode,
     enabled: draft.enabled,
-    isDefault: draft.isDefault,
     config,
     secrets,
   };
@@ -169,10 +179,12 @@ export function sourceFor(provider: string, instanceKey: string): string {
   return instanceKey && instanceKey !== "default" ? `${provider}:${instanceKey}` : provider;
 }
 
+/** Every account owns its own URL — the key is ALWAYS in the path, so ten
+ *  Tally forms never share one endpoint. Mirrors manifest#resolveWebhookUrl. */
 export function webhookUrl(manifest: ProviderManifest, instanceKey: string, origin: string): string {
   const path = manifest.webhookPath || `/api/webhooks/${manifest.provider}`;
   const base = origin.replace(/\/+$/, "");
-  return instanceKey && instanceKey !== "default" ? `${base}${path}/${encodeURIComponent(instanceKey)}` : `${base}${path}`;
+  return instanceKey ? `${base}${path}/${encodeURIComponent(instanceKey)}` : `${base}${path}`;
 }
 
 export function sourceMatchesProvider(source: string, provider: string): boolean {

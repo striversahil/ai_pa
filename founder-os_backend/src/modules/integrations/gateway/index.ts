@@ -7,7 +7,7 @@
 import { cached, cacheRevs } from '../../../shared/cache';
 import { gatewayContext } from './context';
 import { getProviderManifest, manifestFor } from './manifest';
-import { getByKey, getDefault } from './store';
+import { getByKey, listByProvider } from './store';
 import { decryptSecrets, vaultKey } from './vault';
 import { openAiAdapter } from './adapters/openai';
 import { zohoAdapter } from './adapters/zoho';
@@ -86,7 +86,9 @@ async function hydrate(row: InstanceRow, provider: string, fallbackMode: Deliver
   };
 }
 
-/** Resolve the named instance, or the provider's default one. */
+/** Resolve ONE account by name — or the provider's only enabled account.
+ *  There is no default: two enabled accounts and no name is an error, never a
+ *  guess. A disabled account is never silently used. */
 export async function resolveInstance(
   provider: string,
   opts: CallOptions = {},
@@ -96,27 +98,34 @@ export async function resolveInstance(
   if (!manifest) throw new IntegrationError(base, `unknown provider "${base}"`, 400);
   const { db } = gatewayContext();
   const rev = await cacheRevs(['integrations']).catch(() => 'rev=0');
-  const key = `int:inst:${base}:${opts.instanceKey || 'default'}:${rev}`;
-  const row = manifest.instanceRequired || opts.instanceKey
-    ? await cached<InstanceRow | null>(key, 300_000, async () =>
-        opts.instanceKey ? getByKey(db, base, opts.instanceKey) : getDefault(db, base),
-      )
-    : null;
-  if (!row) {
+  const wanted = String(opts.instanceKey ?? '').trim().toLowerCase();
+
+  if (wanted) {
+    const row = await cached<InstanceRow | null>(
+      `int:inst:${base}:${wanted}:${rev}`, 300_000, () => getByKey(db, base, wanted),
+    );
+    if (!row) throw new IntegrationError(base, `${manifest.label} has no account named "${wanted}"`, 404);
+    if (!row.enabled) throw new IntegrationError(base, `${manifest.label} account "${row.instanceKey}" is disabled`, 409);
+    return hydrate(row, base, manifest.defaultDeliveryMode);
+  }
+
+  const all = await cached<InstanceRow[]>(
+    `int:insts:${base}:${rev}`, 300_000, () => listByProvider(db, base),
+  );
+  const enabled = all.filter((row) => Number(row.enabled) === 1 || row.enabled === true);
+  if (enabled.length === 1) return hydrate(enabled[0], base, manifest.defaultDeliveryMode);
+  if (enabled.length === 0) {
     if (!manifest.instanceRequired) {
-      // e.g. OpenAI-compatible: no row yet = the global Settings pool answers.
+      // OpenAI-compatible with no account yet: the Settings AI pool answers.
       return {
         id: 'ai-gateway', provider: base, instanceKey: 'gateway', label: manifest.label,
         deliveryMode: 'realtime', baseUrl: '', config: {}, secrets: {},
       };
     }
-    const what = opts.instanceKey ? `instance "${opts.instanceKey}"` : 'a default instance';
-    throw new IntegrationError(base, `${manifest.label} has no ${what} configured`, 409);
+    throw new IntegrationError(base, `${manifest.label} has no account connected — add one in Integrations`, 404);
   }
-  if (!row.enabled) {
-    throw new IntegrationError(base, `${manifest.label} instance "${row.instanceKey}" is disabled`, 409);
-  }
-  return hydrate(row, base, manifest.defaultDeliveryMode);
+  const names = enabled.map((row) => row.instanceKey).join(', ');
+  throw new IntegrationError(base, `${manifest.label} has ${enabled.length} accounts — name one of: ${names}`, 400);
 }
 
 /** The ONE way any module talks to an outside service. */

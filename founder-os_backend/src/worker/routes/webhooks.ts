@@ -47,7 +47,9 @@ function safeHeaders(c: any): Record<string, string> {
 export function registerWebhookRoutes(app: Hono<{ Bindings: any }>): void {
   const handle = async (c: any) => {
     const source = String(c.req.param('source') ?? '').toLowerCase();
-    const instanceKey = String(c.req.param('instanceKey') ?? 'default');
+    // No key in the URL = the provider's only enabled account (an explicit
+    // second account makes the bare URL ambiguous and it 404s).
+    const instanceKey = String(c.req.param('instanceKey') ?? '').trim().toLowerCase();
     const manifest = getProviderManifest(source);
     if (!manifest || !manifest.inbound.supported) {
       return c.json({ error: `not a webhook provider: ${source}` }, 404);
@@ -56,7 +58,7 @@ export function registerWebhookRoutes(app: Hono<{ Bindings: any }>): void {
 
     let instance;
     try {
-      instance = await resolveInstance(source, { instanceKey });
+      instance = await resolveInstance(source, instanceKey ? { instanceKey } : {});
     } catch (error) {
       const status = error instanceof IntegrationError ? (error.status === 400 ? 404 : error.status) : 500;
       return c.json({ error: (error as Error).message }, status as any);
@@ -114,7 +116,7 @@ export function registerWebhookRoutes(app: Hono<{ Bindings: any }>): void {
     const externalEventId = extractIdempotencyKey(source, inbound.payload, instance.config);
     const eventType = eventTypeOf(source, inbound.payload);
     const staged = await insertIngested(c.env.DB, {
-      source: instance.instanceKey === 'default' ? source : `${source}:${instance.instanceKey}`,
+      source: `${source}:${instance.instanceKey}`,
       instanceKey: instance.instanceKey,
       eventType,
       externalEventId,

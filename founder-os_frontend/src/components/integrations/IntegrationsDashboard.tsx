@@ -1,22 +1,22 @@
 "use client";
 
-// IntegrationsDashboard.tsx — the root-only integration workspace. It replaces
-// BOTH the old Settings third-party panel and the 0180 hub UI: one page, three
-// operator views (Overview / Providers / Activity), all driven by the v2
-// manifest + the unified gateway instance/ingest APIs.
+// IntegrationsDashboard.tsx — the root-only integration workspace: one page,
+// four operator views (Overview / Connections / Activity / AI), all driven by
+// the v2 manifest plus the unified gateway instance + ingest APIs.
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Cable, CheckCircle2, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { Activity, AlertTriangle, Cable, CheckCircle2, RefreshCw, ShieldCheck } from "lucide-react";
 import { Badge, Button, TabBar } from "@/components/ui";
 import { useLiveDashboard } from "@/hooks/useLiveData";
 import { fetchInstances } from "@/integrations/gateway-api";
 import type { InstancesPayload } from "@/integrations/gateway-types";
-import { OverviewTab } from "./OverviewTab";
-import { ProvidersTab } from "./ProvidersTab";
-import { ProviderDrawer } from "./ProviderDrawer";
+import { AiTab } from "./AiTab";
 import { DeliveriesTab } from "./DeliveriesTab";
+import { OverviewTab } from "./OverviewTab";
+import { ProviderDrawer } from "./ProviderDrawer";
+import { ProvidersTab } from "./ProvidersTab";
 
-type Tab = "overview" | "providers" | "activity";
+type Tab = "overview" | "providers" | "activity" | "ai";
 
 export default function IntegrationsDashboard() {
   const dash = useLiveDashboard<InstancesPayload>(fetchInstances, { events: ["integrations", "data-changed"] });
@@ -38,6 +38,8 @@ export default function IntegrationsDashboard() {
   const providerInstances = manifest && data ? data.instances.filter((row) => row.provider === manifest.provider) : [];
   const pending = Number(data?.stats.counts.pending || 0) + Number(data?.stats.counts.processing || 0);
   const dead = Number(data?.stats.counts.dead_letter || 0);
+  const processed = Number(data?.stats.counts.processed || 0);
+  const enabledAccounts = (data?.instances || []).filter((row) => row.enabled).length;
 
   const openActivity = (provider?: string) => {
     setSelectedProvider("");
@@ -50,29 +52,31 @@ export default function IntegrationsDashboard() {
     setTab(next);
   };
 
+  const openAi = () => { setSelectedProvider(""); setTab("ai"); };
+
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-4">
-      <header className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-5 shadow-[var(--shadow-soft)]">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <header className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3.5 shadow-[var(--shadow-soft)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[var(--color-brand-indigo)]"><Sparkles size={11} /> Operations · root only</p>
-            <h1 className="mt-1 font-heading text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">Integrations</h1>
-            <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              One gateway for outbound calls and inbound webhooks. The manifest is the catalog: connect accounts, copy a provider&apos;s endpoint, watch deliveries and replay a mapping without a deploy.
+            <h1 className="font-heading text-xl font-extrabold tracking-tight text-[var(--text-primary)]">Integrations</h1>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              One gateway for inbound webhooks and outbound calls. Every integration is its own named account with its own endpoint.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {data ? <Badge tone="neutral">manifest v{data.version}</Badge> : null}
             {data ? <Badge tone={dead ? "danger" : pending ? "warning" : "success"} dot>{dead ? `${dead} dead letter${dead === 1 ? "" : "s"}` : pending ? `${pending} in queue` : "healthy"}</Badge> : null}
             <Button size="sm" variant="secondary" icon={<RefreshCw size={12} />} onClick={dash.refresh} disabled={dash.refreshing || dash.loading}>{dash.refreshing ? "Refreshing…" : "Refresh"}</Button>
           </div>
         </div>
         {data ? (
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[var(--border-card)] pt-3 text-[10px] text-[var(--text-tertiary)]">
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[var(--border-card)] pt-2.5 text-[10px] text-[var(--text-tertiary)]">
             <span className="flex items-center gap-1.5"><Cable size={11} /> {data.providers.length} providers</span>
-            <span className="flex items-center gap-1.5"><ShieldCheck size={11} /> {data.instances.length} encrypted account{data.instances.length === 1 ? "" : "s"}</span>
-            <span className="flex items-center gap-1.5"><CheckCircle2 size={11} /> {Number(data.stats.counts.processed || 0).toLocaleString("en-IN")} processed events</span>
-            <span className="ml-auto font-mono text-[9px] opacity-70">/api/integrations/*</span>
+            <span className="flex items-center gap-1.5"><ShieldCheck size={11} /> {enabledAccounts} active of {data.instances.length} integration{data.instances.length === 1 ? "" : "s"}</span>
+            <span className="flex items-center gap-1.5"><CheckCircle2 size={11} /> {processed.toLocaleString("en-IN")} processed</span>
+            <span className="flex items-center gap-1.5"><Activity size={11} /> {pending} pending · {dead} dead</span>
+            <span className="ml-auto hidden font-mono text-[9px] opacity-70 sm:inline">/api/webhooks/&lt;provider&gt;/&lt;key&gt;</span>
           </div>
         ) : null}
       </header>
@@ -82,7 +86,7 @@ export default function IntegrationsDashboard() {
           ? "border-[var(--color-danger)]/30 bg-[var(--color-danger)]/10 text-[var(--color-danger)]"
           : "border-[var(--color-success)]/30 bg-[var(--color-success)]/10 text-[var(--color-success)]"}`}>
           <span className="flex items-center gap-1.5">{notice.tone === "danger" ? <AlertTriangle size={12} /> : <CheckCircle2 size={12} />} {notice.message}</span>
-          <button type="button" onClick={() => setNotice(null)} className="opacity-70 hover:opacity-100" aria-label="Dismiss">×</button>
+          <button type="button" onClick={() => setNotice(null)} className="opacity-70 transition hover:opacity-100" aria-label="Dismiss">×</button>
         </div>
       )}
 
@@ -95,7 +99,7 @@ export default function IntegrationsDashboard() {
         </div>
       ) : dash.loading && !data ? (
         <div className="space-y-3">
-          <div className="h-10 w-72 animate-pulse rounded-xl bg-[var(--bg-input)]" />
+          <div className="h-9 w-80 animate-pulse rounded-xl bg-[var(--bg-input)]" />
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {[0, 1, 2, 3].map((n) => <div key={n} className="h-28 animate-pulse rounded-2xl bg-[var(--bg-input)]" />)}
           </div>
@@ -106,8 +110,9 @@ export default function IntegrationsDashboard() {
           <TabBar
             items={[
               { key: "overview" as const, label: "Overview" },
-              { key: "providers" as const, label: "Providers", count: data.providers.length },
+              { key: "providers" as const, label: "Connections", count: data.providers.length },
               { key: "activity" as const, label: "Activity", count: pending + dead, tone: dead ? "danger" as const : undefined },
+              { key: "ai" as const, label: "AI providers" },
             ]}
             active={tab}
             onChange={changeTab}
@@ -116,11 +121,12 @@ export default function IntegrationsDashboard() {
           />
 
           {tab === "overview" && <OverviewTab data={data} onBrowse={() => setTab("providers")} onOpenProvider={setSelectedProvider} onViewActivity={openActivity} />}
-          {tab === "providers" && <ProvidersTab data={data} onOpen={setSelectedProvider} onViewActivity={openActivity} />}
+          {tab === "providers" && <ProvidersTab data={data} onOpen={setSelectedProvider} onViewActivity={openActivity} onOpenAi={openAi} />}
           {tab === "activity" && (
             <DeliveriesTab key={activityQuery || "all"} sources={data.stats.sources} initialQuery={activityQuery}
               onChanged={dash.refresh} onNotice={notify} />
           )}
+          {tab === "ai" && <AiTab />}
         </>
       ) : null}
 
@@ -133,6 +139,7 @@ export default function IntegrationsDashboard() {
           onClose={() => setSelectedProvider("")}
           onChanged={dash.refresh}
           onViewActivity={openActivity}
+          onOpenAi={openAi}
         />
       )}
     </div>

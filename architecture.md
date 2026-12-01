@@ -653,26 +653,27 @@ Before this, every outside service had its own door and its own credential story
 ### 9.1 Outbound: `call(provider, { instanceKey })`
 
 ```ts
-const zoho = await call('zoho', { instanceKey: 'dpg' });   // named account
-const wa   = await call('whatsapp');                         // the default account
-const ai   = await call('openai');                           // thin adapter over §4.1
+const zoho  = await call('zoho', { instanceKey: 'dpg' });  // an account, by key
+const tally = await call('tally');                            // that provider's only enabled account
+const ai    = await call('openai');                            // thin adapter over §4.1
 ```
 
-- **Address** = `(provider, instanceKey)`; `hlp_integration_instance` is UNIQUE on that pair and holds `isDefault`, `enabled`, `deliveryMode`, `baseUrl`, `configJson` and `encryptedSecrets` (AES-256-GCM, `VAULT_KEY`, falls back to `SHARED_SECRET` with one warning). Secret values are never returned by any route — the console sees only `secretKeys`.
+- **Address** = `(provider, instanceKey)`; `hlp_integration_instance` is UNIQUE on that pair and holds `label`, `enabled`, `deliveryMode`, `baseUrl`, `configJson` and `encryptedSecrets` (AES-256-GCM, `VAULT_KEY`, falls back to `SHARED_SECRET` with one warning). Secret values are never returned by any route — the console sees only `secretKeys`.
+- **There is no default account (mig 0194)**. An instance IS a named account: `label` is the operator's name for it (2–60 chars, unique per provider, case-insensitive) and `instanceKey` is the slug minted at create (`^[a-z0-9][a-z0-9_-]{1,39}$`) and **immutable afterwards** — live webhook URLs encode it, so renaming a key would silently 404 a customer's push. Ten Tally portals are ten rows, ten keys, ten endpoints; `PATCH` refuses a key change (400 "account key is permanent").
 - **Providers are data**: `modules/integrations/manifest.json` (v2.0.0) is the ONLY provider list — 18 providers with `category`, `direction`, `configFields`/`secretFields` (`type`, `required`, `requiredWhen`, `options`, `defaultValue`), `outbound.operations` and `inbound` (`transport`, `allowedDeliveryModes`, `challengeGet`, `verification`, `idempotencyKey`, `fieldMap`, `normalizeQueryToBodyOnGet`, `poller`, `liveEvent`, `quietHoursIst`). `manifest.ts` imports the JSON and hydrates it (flat legacy `fields`, `supportsWebhook`, `webhookPath`, `defaultDeliveryMode`); adding a provider = JSON entry + adapter registration, never an edit to a list. `openai` is a facade over §4.1 (`instanceRequired: false`, falls back to the global pool).
-- **Resolution** = manifest → cached row (`int:inst:<provider>:<key>:<rev>`, 300 s, `cacheRevs(['integrations'])`) → decrypt → `adapter.connect(instance)`. Missing/disabled instance throws `IntegrationError` (409); unknown provider 400.
+- **Resolution** = manifest → named row (`int:inst:<provider>:<key>:<rev>`, 300 s, `cacheRevs(['integrations'])`) → decrypt → `adapter.connect(instance)`. A named key must exist (404 "has no account named …") and be enabled (409). An OMITTED key resolves the provider's enabled accounts via `int:insts:<provider>:<rev>`: exactly one wins; **two or more is a 400 that lists their labels** ("name one of: …") instead of guessing; zero is a 404 ("has no account connected — add one in Integrations"), except providers with `instanceRequired: false` (`openai`), which fall back to the AI pool. The webhook door maps those resolution errors to 404 so a provider never retries a request we cannot route. Unknown provider 400.
 - **Auth per provider**: Zoho OAuth2 (cached `Token` `source = zoho:<instanceKey>`, refresh on expiry/401) OR `authMode: raw_headers_bridge` (parses `secrets.rawCurlHeaders` — JSON, `-H 'k: v'` lines or `k: v` — and sends them verbatim); Gmail OAuth2 cached `gmail:<instanceKey>`; WhatsApp wraps the WABA client with `config.phoneNumberId`/`secrets.accessToken`; OpenAI rotates `secrets.apiKeys` (comma/newline separated) against `config.baseUrl`/`config.model` with `embed()`; Google Maps uses `X-Goog-Api-Key` + per-call `X-Goog-FieldMask` (`places:searchText`, Routes `directions/v2:computeRoutes`); Google Search uses `key`+`cx` with optional `config.baseUrlOverride`; `custom` + portals support `bearer|custom_header|basic|query_param|none`. Runners never see client secrets — `GET /api/runner/integrations/resolve?provider=zoho` returns a fresh token.
-- **Webhook URL** comes from `resolveWebhookUrl(origin, provider, instanceKey)` (manifest path + default key); the console prints it.
+- **Webhook URL** comes from `resolveWebhookUrl(origin, provider, instanceKey)` (manifest path + the account's key) and `GET /api/integrations/instances` returns it per row (`webhookUrl` + `source`); the console prints and copies the per-account URL, never a shared one.
 
 ### 9.2 Inbound: one door, one staging table
 
 | Provider | Path |
 | --- | --- |
-| any `inbound.supported` provider (Zoho, WhatsApp, Tally, portals, Meta/LinkedIn/Telegram, Google Forms, custom) | `POST /api/webhooks/<source>[/<instanceKey>]` |
+| any `inbound.supported` provider (Zoho, WhatsApp, Tally, portals, Meta/LinkedIn/Telegram, Google Forms, custom) | `POST /api/webhooks/<source>/<instanceKey>` (the bare `/<source>` form still works while exactly one account is enabled) |
 | providers with `inbound.challengeGet` (Meta handshake) | `GET /api/webhooks/<source>?hub.mode=subscribe…` (echoes `hub.challenge` when `hub.verify_token` matches `config.verifyToken`/`secrets.webhookVerifyToken`) |
 | GET-only portals with `normalizeQueryToBodyOnGet` | the query string is normalized to a JSON body before verification |
 
-Order is fixed and guarded: manifest lookup (404 when the provider is not an inbound provider) → resolve instance (409/404 if absent) → `verifyInbound(provider, …)` over the **RAW body** (401; `hmac` = `x-hub-signature-256`/`tally-signature`/`x-ingest-signature`, bare hex/base64/sha1 accepted; `field_match` = e.g. Justdial `parentid`; `optional_header_token` = Zoho/Telegram/Google Forms push tokens; `none`) → `INSERT OR IGNORE` into `hlp_ingested_data` → 202.
+Order is fixed and guarded: manifest lookup (404 when the provider is not an inbound provider) → resolve the named instance (404 if absent or ambiguous) → `verifyInbound(provider, …)` over the **RAW body** (401; `hmac` = `x-hub-signature-256`/`tally-signature`/`x-ingest-signature`, bare hex/base64/sha1 accepted; `field_match` = e.g. Justdial `parentid`; `optional_header_token` = Zoho/Telegram/Google Forms push tokens; `none`) → `INSERT OR IGNORE` into `hlp_ingested_data` → 202.
 
 - `deliveryMode` is the **instance's** choice. `realtime` processes in `executionCtx.waitUntil` and broadcasts `enquiries` + `integrations`; `batch` leaves the row `pending` for the 5-minute runner. Both answer `202` in milliseconds, so a slow mapper can never make a provider retry a row already stored.
 - Dedupe is the partial UNIQUE `(source, externalEventId) WHERE externalEventId IS NOT NULL`; `extractIdempotencyKey` reads the manifest (`path` e.g. WhatsApp `messages.0.id`, `composite` e.g. Zoho `estimate_id`+`last_modified_time`, `config_path`, with optional prefixes). A duplicate answers `duplicate: true` and is **not** reprocessed. `eventType`/`liveEvent` also come from the manifest.
@@ -698,11 +699,12 @@ Order is fixed and guarded: manifest lookup (404 when the provider is not an inb
 
 ### 9.5 Console (root-only, /integrations)
 
-The gateway console is the routed `/integrations` workspace (`views/integrations/IntegrationsDashboard.tsx` → `components/integrations/`), NOT a Settings tab. Three views over one manifest payload:
+The gateway console is the routed `/integrations` workspace (`views/integrations/IntegrationsDashboard.tsx` → `components/integrations/`), NOT a Settings tab. Four views over one manifest payload:
 
 - **Overview** — provider/account/queue/dead-letter KPIs, coverage by category, event ledger and source activity derived from `GET /api/integrations/instances`.
-- **Providers** — all 18 manifests as a searchable catalog (category/state/direction filters), with account state, last activity and webhook copy. A provider drawer opens Accounts / Setup / Activity; Account create/edit replaces the drawer body (no stacked drawer), secrets are write-only (blank keeps the stored value), and Test/Pause/Default/Delete act per account.
+- **Connections** — all 18 manifests as cards carrying the provider's **real brand mark** (`founder-os_frontend/public/integrations/<provider>.svg|png`, monogram fallback on a broken file) and searchable by provider OR integration name. A card shows active/total integrations, last activity and a one-click endpoint copy only while the provider has exactly one. The provider drawer lists its named accounts — each with its OWN endpoint + copy, an `Enabled` switch (no star, no "default"), Test/Edit/Setup/Delete — and **New integration** asks for the operator's name, previews the derived permanent key and URL, then saves.
 - **Activity** — the paged `hlp_ingested_data` ledger (source/status/mode filters, whole-table search), raw-vs-normalized **EventDrawer** with headers, and confirmed Replay against the current mapper.
+- **AI providers** — the BYOK pool now lives here instead of Settings: the same `AiGatewayPanel` (provider + key toggles, health policy, live pinned-key playground) plus the `ai:strategy` control (`PUT /api/settings/ai:strategy`, `least-used-first` | `round-robin`). `openai` appears in Connections but its card routes to this tab; `SettingsDashboard` no longer mounts the panel (one owner, Setting `ai:providers` unchanged).
 
 The FE mirrors `manifest.ts#validateInstancePayload` client-side (`gateway-pure.ts`); the server re-validates `required`+`requiredWhen` on every save. The legacy 0180 hub remains API-only (no UI): its `/api/ingest/:sourceId/:token` door and tables are untouched for compatibility.
 
@@ -717,9 +719,9 @@ The FE mirrors `manifest.ts#validateInstancePayload` client-side (`gateway-pure.
 
 All console paths are root-gated (`adminGuard`); `/api/webhooks/` is in `AUTH_EXEMPT` (the HMAC is the credential) and in `LIVE_NO_AUTO` (the door broadcasts typed events, never a generic `data-changed`).
 
-**Ops.** Apply before deploying: `wrangler d1 execute waba-worker --remote --file migrations/0183_integrations_and_ingestion.sql`. Rotating `VAULT_KEY` makes existing ciphertext undecryptable — re-enter the instance secrets afterwards.
+**Ops.** Apply before deploying: `wrangler d1 execute waba-worker --remote --file migrations/0183_integrations_and_ingestion.sql`, then (2026-12-02, named accounts) `… --file migrations/0194_integration_named_accounts.sql` — it drops `isDefault` + its index and backfills empty labels as `<provider> <instanceKey>`; keys are never rewritten, so every existing webhook URL keeps working. Rotating `VAULT_KEY` makes existing ciphertext undecryptable — re-enter the instance secrets afterwards.
 
-Guard: `scripts/guards/integrations-ingestion.test.mjs` (tables/indexes, shim registration, manifest v2 schema + adapter/mapper parity, verify-before-stage, processor never writes `core_*`, quiet hours, runner/workflow wiring, console mount).
+Guard: `scripts/guards/integrations-ingestion.test.mjs` (tables/indexes, shim registration, manifest v2 schema + adapter/mapper parity, verify-before-stage, processor never writes `core_*`, quiet hours, runner/workflow wiring, console mount) + `scripts/guards/integrations-accounts.test.mjs` (mig 0194 drop/backfill, no `isDefault` in code or schema, name uniqueness + permanent key, ambiguity is an error, every provider has a vendored brand file + glyph entry, AI pool mounted only in Integrations).
 
 **Manifest provenance.** The replacement implementation's original v2.0.0 payload was not in version control (the file was deleted before the first commit and `prompt.md` carried a paste placeholder). The checked-in `manifest.json` is a reconstruction from the written spec; the loader validates generically, so swapping in the founder's canonical JSON needs no code change — run the guard afterwards.
 

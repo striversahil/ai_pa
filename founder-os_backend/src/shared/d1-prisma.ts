@@ -118,7 +118,7 @@ const BOOL_FIELDS: Record<string, string[]> = {
   CorePermRule: ['active'],
   CoreAccessConfig: ['logViews'],
   CoreFieldPolicy: ['editable', 'derived'],
-  HlpIntegrationInstance: ['isDefault', 'enabled'],
+  HlpIntegrationInstance: ['enabled'],
   HlpIngestedData: [],
 };
 

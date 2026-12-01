@@ -1,15 +1,11 @@
 "use client";
 
-// gateway-ui.tsx — small presentational atoms shared by the integration
-// workspace. Brand icons are not in lucide, so each manifest provider gets a
-// stable lucide glyph instead of a hard-coded logo component.
+// gateway-ui.tsx — presentational atoms shared by the integration workspace.
+// Provider marks are the REAL brand files vendored in /public/integrations:
+// an <img> with a monogram fallback, never an approximate lucide shape.
 
 import React, { useEffect, useState } from "react";
-import {
-  Bot, Briefcase, Building2, Calculator, Camera, Check, Copy,
-  FileSpreadsheet, FileText, FormInput, Mail, MapPin, MessagesSquare,
-  Plug, Search, Send, Share2, Timer, Webhook,
-} from "lucide-react";
+import { Check, Copy, Plug, Send, Timer } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
 import type { Tone } from "@/components/ui";
 import { copyText } from "@/integrations/gateway-copy";
@@ -18,24 +14,56 @@ export const inputClass = "w-full rounded-lg border border-[var(--border-card)] 
 export const textareaClass = `${inputClass} min-h-[88px] font-mono leading-relaxed`;
 export const selectClass = `${inputClass} cursor-pointer`;
 
-export function ProviderGlyph({ provider, size = 18 }: { provider: string; size?: number }) {
-  const Icon = provider === "zoho" ? Calculator
-    : provider === "whatsapp" ? MessagesSquare
-    : provider === "tally" ? FileText
-    : provider === "tradeindia" || provider === "indiamart" || provider === "exportersindia" || provider === "alibaba" ? Building2
-    : provider === "justdial" || provider === "google_search" ? Search
-    : provider === "gmail" ? Mail
-    : provider === "facebook" ? Share2
-    : provider === "instagram" ? Camera
-    : provider === "linkedin" ? Briefcase
-    : provider === "telegram" ? Send
-    : provider === "google_forms" ? FormInput
-    : provider === "google_maps" ? MapPin
-    : provider === "google_sheets" ? FileSpreadsheet
-    : provider === "openai" ? Bot
-    : provider === "custom" ? Webhook
-    : Plug;
-  return <Icon size={size} strokeWidth={2} />;
+/** One entry per manifest provider; the guard asserts coverage. */
+const BRAND_FILES: Record<string, string> = {
+  openai: "openai.png",
+  zoho: "zoho.svg",
+  indiamart: "indiamart.png",
+  tradeindia: "tradeindia.png",
+  justdial: "justdial.png",
+  exportersindia: "exportersindia.png",
+  alibaba: "alibaba.png",
+  whatsapp: "whatsapp.svg",
+  facebook: "facebook.svg",
+  instagram: "instagram.svg",
+  linkedin: "linkedin.png",
+  telegram: "telegram.svg",
+  tally: "tally.png",
+  google_forms: "google_forms.svg",
+  gmail: "gmail.svg",
+  google_maps: "google_maps.svg",
+  google_search: "google_search.svg",
+};
+
+function Monogram({ provider, size }: { provider: string; size: number }) {
+  const letter = (provider || "?").replace(/[^a-z0-9]/gi, "").slice(0, 1).toUpperCase() || "?";
+  return (
+    <span aria-hidden className="flex items-center justify-center rounded-[26%] bg-[var(--color-brand-indigo)]/12 font-heading font-extrabold text-[var(--color-brand-indigo)]"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.46) }}>{letter}</span>
+  );
+}
+
+/** Real brand mark; unknown/broken files fall back to a monogram, never a
+ *  broken-image icon. Decorative only — the provider name is always text. */
+export function ProviderGlyph({ provider, size = 20 }: { provider: string; size?: number }) {
+  const file = BRAND_FILES[provider];
+  const [failed, setFailed] = useState(!file);
+  useEffect(() => { setFailed(!file); }, [file]);
+  if (failed) return provider === "custom" ? <Plug size={size} strokeWidth={2} /> : <Monogram provider={provider} size={size} />;
+  return (
+    <img src={`/integrations/${file}`} alt="" width={size} height={size} loading="lazy" decoding="async"
+      onError={() => setFailed(true)} style={{ width: size, height: size }} className="object-contain" />
+  );
+}
+
+/** Tile used on cards and headers: quiet surface, real mark inside. */
+export function ProviderMark({ provider, size = 40, iconSize }: { provider: string; size?: number; iconSize?: number }) {
+  return (
+    <span className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] shadow-[var(--shadow-soft)]"
+      style={{ width: size, height: size }}>
+      <ProviderGlyph provider={provider} size={iconSize ?? Math.round(size * 0.52)} />
+    </span>
+  );
 }
 
 const categoryTone: Record<string, Tone> = {
@@ -71,10 +99,7 @@ export function StatusPill({ status }: { status: string }) {
 }
 
 export function CopyButton({
-  value,
-  label = "Copy",
-  size = "sm",
-  onCopied,
+  value, label = "Copy", size = "sm", onCopied,
 }: {
   value: string;
   label?: string;
@@ -84,15 +109,8 @@ export function CopyButton({
   const [done, setDone] = useState(false);
   useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 1600); return () => clearTimeout(t); }, [done]);
   return (
-    <Button
-      size={size}
-      variant="secondary"
-      icon={done ? <Check size={13} /> : <Copy size={13} />}
-      onClick={async () => {
-        const ok = await copyText(value);
-        if (ok) { setDone(true); onCopied?.(); }
-      }}
-    >
+    <Button size={size} variant="secondary" icon={done ? <Check size={13} /> : <Copy size={13} />}
+      onClick={async () => { const ok = await copyText(value); if (ok) { setDone(true); onCopied?.(); } }}>
       {done ? "Copied" : label}
     </Button>
   );

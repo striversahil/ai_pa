@@ -2707,7 +2707,6 @@ model HlpIntegrationInstance {
   provider         String
   instanceKey      String
   label            String
-  isDefault        Boolean  @default(false)
   enabled          Boolean  @default(true)
   deliveryMode     String   @default("batch")
   baseUrl          String   @default("")
@@ -2717,7 +2716,7 @@ model HlpIntegrationInstance {
   updatedAt        DateTime @updatedAt
 
   @@unique([provider, instanceKey])
-  @@index([provider, isDefault, enabled])
+  @@index([provider, enabled])
 }
 
 model HlpIngestedData {

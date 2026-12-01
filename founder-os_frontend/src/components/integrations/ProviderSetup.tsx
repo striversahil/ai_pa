@@ -46,13 +46,15 @@ export function ProviderSetup({
   const idem = inbound.idempotencyKey;
   const challenge = inbound.challengeGet;
   const poll = inbound.poll;
-  const url = selected ? webhookUrl(manifest, selected.instanceKey, origin) : webhookUrl(manifest, "default", origin);
+  // The server hands back each account's own URL; the local helper is only a
+  // fallback while the payload is stale.
+  const url = selected?.webhookUrl || webhookUrl(manifest, selected?.instanceKey || "", origin);
   const requiredSecrets = (manifest.secretFields || []).filter((f) => f.required || f.requiredWhen).map((f) => f.label);
 
   if (!manifest.instanceRequired) {
     return (
-      <EmptyState icon={<KeyRound size={18} />} title="Global AI key pool"
-        body="OpenAI-compatible calls use the root-only AI gateway in Settings. This integration has no per-account credentials or webhook to configure." />
+      <EmptyState icon={<KeyRound size={18} />} title="Managed in the AI tab"
+        body="OpenAI-compatible providers run on the shared AI pool. Keys, strategy, health and live tests live in the AI tab of this page." />
     );
   }
 
@@ -62,7 +64,7 @@ export function ProviderSetup({
         <div>
           <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Setup shown for</p>
           <select className={selectClass} value={selected?.id || ""} onChange={(e) => onSelect(e.target.value)}>
-            {instances.map((row) => <option key={row.id} value={row.id}>{row.label} · {row.instanceKey}{row.isDefault ? " (default)" : ""}</option>)}
+            {instances.map((row) => <option key={row.id} value={row.id}>{row.label} · {row.instanceKey}</option>)}
           </select>
         </div>
       )}
@@ -82,13 +84,13 @@ export function ProviderSetup({
           <p className="text-[11px] text-[var(--text-secondary)]">This provider is outbound-only. Use an account below to make calls.</p>
         ) : manifest.supportsWebhook ? (
           <>
-            <p className="mb-1.5 text-[10px] text-[var(--text-tertiary)]">Paste this into {manifest.label}&apos;s webhook settings. {selected && selected.instanceKey !== "default" ? "The instance key is in the path." : "The default account omits the key."}</p>
+            <p className="mb-1.5 text-[10px] text-[var(--text-tertiary)]">Paste this into {manifest.label}&apos;s webhook settings. The key is part of the path, so every {manifest.label} integration has a different URL.</p>
             <div className="flex items-start gap-2">
               <code className="min-w-0 flex-1 break-all rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] px-2.5 py-2 font-mono text-[10px] text-[var(--text-primary)]">{url}</code>
               <CopyButton value={url} label="Copy URL" />
             </div>
             <div className="mt-3 grid gap-x-4 sm:grid-cols-2">
-              <Info label="Stages as"><Code>{selected ? sourceFor(manifest.provider, selected.instanceKey) : manifest.provider}</Code></Info>
+              <Info label="Stages as"><Code>{selected?.source || sourceFor(manifest.provider, selected?.instanceKey || "")}</Code></Info>
               <Info label="Transport"><Code>{inbound.transport || "http"}</Code></Info>
               <Info label="Default mode"><DeliveryBadge mode={String(selected?.deliveryMode || manifest.defaultDeliveryMode || "batch")} /></Info>
               <Info label="Quiet hours">{inbound.quietHoursIst ? `${inbound.quietHoursIst[0]}:00–${inbound.quietHoursIst[1]}:00 IST` : "none"}</Info>

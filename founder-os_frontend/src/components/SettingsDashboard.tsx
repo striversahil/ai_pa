@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import { useAuth } from "@/auth/AuthContext";
 import { useLiveDashboard } from "@/hooks/useLiveData";
-import { AiGatewayPanel } from "@/components/settings/ai-gateway/AiGatewayPanel";
 
 interface SettingsPayload {
   settings: Record<string, string>;
@@ -107,7 +106,7 @@ export default function SettingsDashboard() {
     <div className="space-y-4 max-w-3xl">
       <div>
         <h2 className="text-lg font-extrabold text-[var(--text-primary)]">Settings</h2>
-        <p className="text-[11px] text-[var(--text-secondary)]">Runtime backend controls. Changes apply to the next chat turn / intake run — no deploy needed. API keys stay in secrets and are never shown here.</p>
+        <p className="text-[11px] text-[var(--text-secondary)]">Runtime backend controls. Changes apply to the next chat turn / intake run — no deploy needed. API keys stay in secrets and are never shown here. AI providers, keys and rotation now live in <a href="/integrations" className="font-bold text-[var(--color-brand-indigo)] hover:underline">Integrations → AI providers</a>.</p>
       </div>
 
       <>
@@ -117,16 +116,6 @@ export default function SettingsDashboard() {
 
       {dash.data && (
         <>
-          {section("AI gateway (BYOK)",
-            "One endpoint for every AI call: POST /api/ai/complete. Add any OpenAI-compatible providers + keys; strategy applies globally. Keys are stored server-side and never displayed — not even here.",
-            <>
-              {row(spec["ai:strategy"]?.label ?? "Strategy",
-                spec["ai:strategy"]?.hint ?? "",
-                providerControl("ai:strategy"))}
-              <AiGatewayPanel />
-            </>
-          )}
-
           {section("CRM dispatch floor",
             "The invoicing check on dispatch. The floor normally needs a fresh invoice PDF for every batch; with the gate off material can go out now and the invoice follows later — the batch is recorded either way.",
             <>

@@ -127,13 +127,16 @@ export interface InstanceView {
   provider: string;
   instanceKey: string;
   label: string;
-  isDefault: boolean;
   enabled: boolean;
   deliveryMode: DeliveryMode;
   baseUrl: string;
   config: Record<string, unknown>;
   hasSecrets: boolean;
   secretKeys: string[];
+  /** Full inbound URL this account owns; empty for outbound-only accounts. */
+  webhookUrl: string;
+  /** Ingested-log source key this account writes under. */
+  source: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -17,7 +17,7 @@ import {
   testInstance,
   IntegrationError,
 } from '../../modules/integrations/gateway';
-import { clearDefault, deleteInstance, getByKey, getInstance, listInstances, upsertInstance } from '../../modules/integrations/gateway/store';
+import { deleteInstance, getByKey, getInstance, labelTaken, listInstances, upsertInstance } from '../../modules/integrations/gateway/store';
 import { decryptSecrets, encryptSecrets, vaultKey } from '../../modules/integrations/gateway/vault';
 import type { InstanceRow, InstanceView } from '../../modules/integrations/gateway/types';
 import { parsePageQuery } from '../../shared/paging';
@@ -29,20 +29,42 @@ function normalizeKey(value: unknown): string {
   return String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40);
 }
 
-async function toView(row: InstanceRow, env: Record<string, unknown>): Promise<InstanceView> {
+/** "Tally — Main Website" -> "tally-main-website". The name is the operator's;
+ *  the key is the permanent handle every inbound URL and call() uses. */
+function slugifyName(value: string): string {
+  return String(value ?? '')
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+}
+
+function originOf(c: any): string {
+  try { return new URL(c.req.url).origin; } catch { return ''; }
+}
+
+function webhookUrlFor(provider: string, instanceKey: string, origin: string): string {
+  const base = String(origin || '').replace(/\/+$/, '');
+  return base ? `${base}/api/webhooks/${provider}/${encodeURIComponent(instanceKey)}` : '';
+}
+
+async function toView(row: InstanceRow, env: Record<string, unknown>, origin = ''): Promise<InstanceView> {
   const secrets = await decryptSecrets(row.encryptedSecrets, vaultKey(env));
   return {
     id: row.id,
     provider: row.provider,
     instanceKey: row.instanceKey,
     label: row.label,
-    isDefault: Number(row.isDefault) === 1 || row.isDefault === true,
     enabled: Number(row.enabled) === 1 || row.enabled === true,
     deliveryMode: row.deliveryMode === 'realtime' ? 'realtime' : 'batch',
     baseUrl: row.baseUrl || '',
     config: safeJsonObject(row.configJson),
     hasSecrets: Object.keys(secrets).length > 0,
     secretKeys: Object.keys(secrets).sort(),
+    webhookUrl: webhookUrlFor(row.provider, row.instanceKey, origin),
+    source: row.instanceKey === 'default' ? row.provider : `${row.provider}:${row.instanceKey}`,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -71,7 +93,8 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     if (denied) return denied;
     bindGatewayContext({ db: c.env.DB, env: c.env });
     const rows = await listInstances(c.env.DB);
-    const instances = await Promise.all(rows.map((row) => toView(row, c.env)));
+    const origin = originOf(c);
+    const instances = await Promise.all(rows.map((row) => toView(row, c.env, origin)));
     const stats = await ingestStats(c.env.DB);
     return c.json({ instances, providers: PROVIDER_MANIFESTS, version: MANIFEST_VERSION, categories: MANIFEST_CATEGORIES, stats });
   });
@@ -84,31 +107,39 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     const provider = String(body?.provider ?? '').toLowerCase();
     const manifest = manifestFor(provider);
     if (!manifest) return c.json({ error: `unknown provider "${provider}"` }, 400);
-    const instanceKey = normalizeKey(body?.instanceKey) || 'default';
-    const existing = await getByKey(c.env.DB, provider, instanceKey);
+
+    // The operator names the account; the key is derived once and never moves,
+    // so the webhook URL pasted into the provider stays valid forever.
+    const name = String(body?.name ?? body?.label ?? '').trim().slice(0, 120);
+    if (name.length < 2) return c.json({ error: 'Integration name is required (at least 2 characters)' }, 400);
+    const instanceKey = normalizeKey(body?.instanceKey) || slugifyName(name);
+    if (!instanceKey) return c.json({ error: 'Could not derive an account key from that name — add letters or numbers' }, 400);
+    if (await getByKey(c.env.DB, provider, instanceKey)) {
+      return c.json({ error: `This provider already has an account with the key "${instanceKey}" — pick another name` }, 409);
+    }
+    if (await labelTaken(c.env.DB, provider, name)) {
+      return c.json({ error: `Another ${manifest.label} account is already named "${name}"` }, 409);
+    }
+
     const key = vaultKey(c.env);
-    const previousSecrets = existing ? await decryptSecrets(existing.encryptedSecrets, key) : {};
-    const secrets = merge(previousSecrets, body?.secrets) as Record<string, string>;
-    const config = merge(existing ? safeJsonObject(existing.configJson) : {}, body?.config);
+    const secrets = merge({}, body?.secrets) as Record<string, string>;
+    const config = merge({}, body?.config);
     const check = validateInstancePayload(provider, config, secrets);
     if (!check.ok) return c.json({ error: check.errors.join('; '), errors: check.errors }, 400);
     const deliveryMode = body?.deliveryMode === 'realtime' ? 'realtime' : body?.deliveryMode === 'batch'
       ? 'batch' : manifest.defaultDeliveryMode;
-    const label = String(body?.label ?? '').trim().slice(0, 120) || `${manifest.label} ${instanceKey}`.trim();
     const id = await upsertInstance(c.env.DB, {
       provider,
       instanceKey,
-      label,
-      isDefault: body?.isDefault === true,
+      label: name,
       enabled: body?.enabled !== false,
       deliveryMode,
       baseUrl: String(body?.baseUrl ?? '').trim(),
       encryptedSecrets: await encryptSecrets(secrets, key),
       configJson: JSON.stringify(config),
-    }, existing);
-    if (body?.isDefault === true) await clearDefault(c.env.DB, provider, id);
+    }, null);
     const row = await getInstance(c.env.DB, id);
-    return c.json({ instance: row ? await toView(row, c.env) : null }, existing ? 200 : 201);
+    return c.json({ instance: row ? await toView(row, c.env, originOf(c)) : null }, 201);
   });
 
   app.patch('/api/integrations/instances/:id', async (c) => {
@@ -119,6 +150,15 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     if (!row) return c.json({ error: 'instance not found' }, 404);
     const body = await readBody(c);
     const manifest = manifestFor(row.provider);
+    if (body?.instanceKey !== undefined && normalizeKey(body.instanceKey) !== row.instanceKey) {
+      return c.json({ error: 'The account key is permanent — create a new account to change the endpoint' }, 400);
+    }
+    const name = String(body?.name ?? body?.label ?? row.label).trim().slice(0, 120);
+    if (name.length < 2) return c.json({ error: 'Integration name is required (at least 2 characters)' }, 400);
+    if (name.toLowerCase() !== String(row.label).toLowerCase()
+      && await labelTaken(c.env.DB, row.provider, name, row.id)) {
+      return c.json({ error: `Another ${manifest?.label ?? row.provider} account is already named "${name}"` }, 409);
+    }
     const key = vaultKey(c.env);
     const previousSecrets = await decryptSecrets(row.encryptedSecrets, key);
     const secrets = merge(previousSecrets, body?.secrets) as Record<string, string>;
@@ -127,21 +167,18 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     if (!check.ok) return c.json({ error: check.errors.join('; '), errors: check.errors }, 400);
     const deliveryMode = body?.deliveryMode === 'realtime' || body?.deliveryMode === 'batch'
       ? body.deliveryMode : row.deliveryMode;
-    const isDefault = body?.isDefault === undefined ? Number(row.isDefault) === 1 : body.isDefault === true;
     await upsertInstance(c.env.DB, {
       provider: row.provider,
       instanceKey: row.instanceKey,
-      label: String(body?.label ?? row.label).trim().slice(0, 120) || row.label,
-      isDefault,
+      label: name,
       enabled: body?.enabled === undefined ? Number(row.enabled) === 1 : body.enabled !== false,
       deliveryMode,
       baseUrl: body?.baseUrl === undefined ? row.baseUrl : String(body.baseUrl).trim(),
       encryptedSecrets: await encryptSecrets(secrets, key),
       configJson: JSON.stringify(config),
     }, row);
-    if (isDefault) await clearDefault(c.env.DB, row.provider, row.id);
     const fresh = await getInstance(c.env.DB, row.id);
-    return c.json({ instance: fresh ? await toView(fresh, c.env) : null, provider: manifest?.provider ?? row.provider });
+    return c.json({ instance: fresh ? await toView(fresh, c.env, originOf(c)) : null, provider: manifest?.provider ?? row.provider });
   });
 
   app.delete('/api/integrations/instances/:id', async (c) => {
