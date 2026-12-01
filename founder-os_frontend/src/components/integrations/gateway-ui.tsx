@@ -59,7 +59,7 @@ export function ProviderGlyph({ provider, size = 20 }: { provider: string; size?
 /** Tile used on cards and headers: quiet surface, real mark inside. */
 export function ProviderMark({ provider, size = 40, iconSize }: { provider: string; size?: number; iconSize?: number }) {
   return (
-    <span className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] shadow-[var(--shadow-soft)]"
+    <span className="flex shrink-0 items-center justify-center rounded-xl border border-[var(--border-card)] bg-white shadow-[var(--shadow-soft)]"
       style={{ width: size, height: size }}>
       <ProviderGlyph provider={provider} size={iconSize ?? Math.round(size * 0.52)} />
     </span>

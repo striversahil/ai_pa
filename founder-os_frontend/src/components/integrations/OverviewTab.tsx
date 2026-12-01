@@ -150,7 +150,7 @@ export function OverviewTab({
               {attention.slice(0, 5).map((manifest) => (
                 <button key={manifest.provider} type="button" onClick={() => onOpenProvider(manifest.provider)}
                   className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-[var(--bg-input)]">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--bg-input)] text-[var(--text-tertiary)]"><ProviderGlyph provider={manifest.provider} size={13} /></span>
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[var(--text-tertiary)]"><ProviderGlyph provider={manifest.provider} size={13} /></span>
                   <span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-bold text-[var(--text-primary)]">{manifest.label}</span><span className="block text-[9px] text-[var(--text-tertiary)]">{categoryLabel(data.categories, manifest.category)}</span></span>
                   <ArrowRight size={12} className="text-[var(--text-tertiary)]" />
                 </button>
@@ -180,7 +180,7 @@ export function OverviewTab({
                 const provider = data.providers.find((row) => source.source === row.provider || source.source.startsWith(`${row.provider}:`));
                 return (
                   <div key={source.source} className="flex items-center gap-2 py-1.5">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--bg-input)] text-[var(--text-tertiary)]"><ProviderGlyph provider={provider?.provider || "custom"} size={13} /></span>
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[var(--text-tertiary)]"><ProviderGlyph provider={provider?.provider || "custom"} size={13} /></span>
                     <div className="min-w-0 flex-1"><p className="truncate font-mono text-[10px] font-semibold text-[var(--text-primary)]">{source.source}</p><p className="text-[9px] text-[var(--text-tertiary)]">{source.n} events · {relAgo(source.lastAt)}</p></div>
                     {provider ? <button type="button" onClick={() => onOpenProvider(provider.provider)} className="text-[var(--text-tertiary)] hover:text-[var(--color-brand-indigo)]" aria-label={`Open ${provider.label}`}><ArrowRight size={12} /></button> : null}
                   </div>
