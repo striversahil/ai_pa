@@ -42,20 +42,23 @@ describe('note composer stays retired', () => {
     assert.ok(src.includes('note: "Note"'), 'KIND_LABEL must still render stored note records');
   });
 
-  it('sales flag is Fix-spec only (no Answer on spec)', () => {
-    // A procurement spec flag is held by sales, but sales clears it by
-    // fixing the spec / attaching a reference (auto-answer on specChanged /
-    // mediaAdded) — never by typing an Answer. So the sales surface hides
-    // the open spec card entirely (no "With you — answer below", no Answer
-    // button); the banner's single Fix-spec button is the only action.
+  it('sales spec flag is answered in the reply window (never by editing the field)', () => {
+    // Founder report 2026-11-27: sales staff only changed the spec field and
+    // the flag 'got fixed automatically' - the backend answered the loop for
+    // them. The sales surface now answers a flag ONLY through SpecFlagChat
+    // (reply text and/or attachments, corrected spec in the same save);
+    // LoopCards still hides the open spec card so there is exactly one path.
     // Query asks keep the normal Answer path.
     const loop = readFe('components/LoopCards.tsx');
     assert.ok(loop.includes('mode === "sales"') && loop.includes('l.kind === "spec"') && loop.includes('l.status === "open"'), 'sales must hide open spec cards in LoopCards');
     const src = readFe('components/SpecificationsSection.tsx');
+    assert.ok(src.includes('<SpecFlagChat'), 'sales item card must mount the spec-flag reply window');
     assert.ok(!src.includes('onAnswer={() => {}}'), 'sales onAnswer must not be a no-op');
     assert.ok(src.includes('loopAnswer: { id, text, media }'), 'sales query answer must still ride the loopAnswer intent');
-    assert.ok(src.includes('Fix spec'), 'flagged banner must offer the one-click fix-spec path');
-    assert.ok(src.includes('Spec Flagged'), 'flagged banner must read simply Spec Flagged');
+    const chat = readFe('components/SpecFlagChat.tsx');
+    assert.ok(chat.includes('Fix spec'), 'flagged banner must offer the fix-spec entry point');
+    assert.ok(chat.includes('Spec Flagged'), 'flagged banner must read simply Spec Flagged');
+    assert.ok(chat.includes('AttachButton'), 'the reply must support attachments');
     assert.ok(!src.includes('Spec flagged by Procurement'), 'old flagged-by-Procurement label must not come back');
   });
 

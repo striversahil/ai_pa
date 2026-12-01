@@ -338,7 +338,7 @@ export default function ProcurementItemCard({
             <p className="w-full text-[10px] font-semibold text-amber-600 dark:text-amber-400">Finalized row — a new quote reopens the decision for management.</p>
           )}
           {flagged && !readOnly && (
-            <p className="w-full text-[10px] font-semibold text-red-400/80">Spec flagged — held from management, but you can still add vendor rates while sales fixes it.</p>
+            <p className="w-full text-[10px] font-semibold text-red-400/80">Spec flagged — held from management, but you can still add vendor rates while sales replies.</p>
           )}
           {showAdd ? (
             <div className="flex-1 min-w-[12rem]">

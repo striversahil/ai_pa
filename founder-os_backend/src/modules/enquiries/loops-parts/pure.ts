@@ -457,16 +457,15 @@ export function applyLoopOps(
     }
   }
 
-  // ── Auto-answer triggers (field changes, any writer) ─────────────────────
-  const specChanged = String((it as any)?.spec ?? '') !== String(stored?.spec ?? '');
-  if (specChanged) {
-    for (const l of loops) {
-      if (l.status === 'open' && l.kind === 'spec') {
-        touch();
-        Object.assign(l, { status: 'answered' as LoopStatus, answer: { text: 'Spec corrected', by: w.desk, at: nowIso }, closedAt: nowIso });
-      }
-    }
-  }
+  // No auto-answer triggers: a field change never clears a loop.
+  //
+  // A spec flag used to be answered right here the moment item.spec
+  // differed from the stored row (answer "Spec corrected"). Live report
+  // 2026-11-27: sales staff only edited the field and the flag "fixed
+  // itself", so procurement never saw a reply. An open spec loop now
+  // clears ONLY on an explicit loopAnswer from its holder, the opener
+  // Withdraw, a committed decision (decided = done) or Resolved on sent.
+  // Guard: scripts/guards/enquiry-spec-flag-reply.test.mjs.
   return loops.slice(0, MAX_LOOPS);
 }
 

@@ -7,9 +7,9 @@ import AiProcessingLoader from "./AiProcessingLoader";
 import { missingForItem, unmatchedMissing, SHOW_INTAKE_REMARKS } from "../hooks/useIntake";
 import { cleanQty, duplicateItem } from "./ItemBoxList";
 import LoopCards from "@/components/LoopCards";
+import SpecFlagChat from "@/components/SpecFlagChat";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import { openLoops } from "@/enquiry/loops";
-import { isOpenSpecFlag } from "@/enquiry/queue";
 import { enquiryRateState } from "@/enquiry/rate-state";
 import { filesToUploadedMedia, dragHasFiles } from "../lib/imageFiles";
 import type { SpecificationsSectionProps } from "./specifications-section/types";
@@ -474,22 +474,16 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                       {(it as any).kypComplete === false && (!intake || (intake.suggestions ?? []).filter((s: any) => Number(s.itemIndex) === idx).length === 0) && (
                         <p className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">Complete the spec above to see price — lookup is gated on completeness.</p>
                       )}
-                       {isOpenSpecFlag(it) && !redacted && !it.rateAvailable && !(it as any).notAvailable && (
-                        <div className="mt-1.5 rounded-lg border border-red-500/30 bg-red-500/5 p-2 text-[11px] leading-relaxed">
-                          <p className="font-extrabold text-red-500 uppercase tracking-wide text-[10px]">Spec Flagged</p>
-                          <p className="mt-0.5 text-[var(--text-secondary)] whitespace-pre-wrap">{openLoops(it, 'spec')[0]?.text ?? ""}</p>
-                          <p className="mt-1 text-[var(--text-tertiary)]">Edit the spec below or attach the client-shared reference to resolve and release this item for rates.</p>
-                          {editable && (
-                            <button
-                              type="button"
-                              onClick={() => startEdit(idx)}
-                              className="mt-1 px-2.5 py-1.5 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 font-bold text-[11px] rounded-lg cursor-pointer border border-red-500/30"
-                            >
-                              ✎ Fix spec
-                            </button>
-                          )}
-
-                        </div>
+                      {!redacted && (
+                        <SpecFlagChat
+                          item={it}
+                          editable={!!editable}
+                          onSend={({ loopId, spec: nextSpec, reply, media }) => saveItems((prev) => prev.map((x, j) => (j === idx ? {
+                            ...x,
+                            ...(nextSpec !== undefined ? { spec: nextSpec } : {}),
+                            loopAnswer: { id: loopId, text: reply, media },
+                          } : x)))}
+                        />
                       )}
                       {(it as any).notAvailable && !redacted && (
                         <div className="mt-1.5 rounded-lg border border-[var(--border-card)] bg-[var(--surface-sunken)] p-2 text-[11px] leading-relaxed">

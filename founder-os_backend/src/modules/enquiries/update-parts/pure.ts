@@ -350,20 +350,16 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     const note = (text: string, internal = false) => {
       loops = [...loops, auditNote(text, role, nowIso, internal)];
     };
-    // Auto-answers from field changes.
-    const specChanged = String(base.spec ?? "") !== String(stored.spec ?? "");
+    // Auto-answers from field changes (rates + query below). A SPEC flag is
+    // deliberately not one of them (founder report 2026-11-27): editing the
+    // spec or attaching a photo used to clear it silently, so procurement
+    // never saw a reply. It clears only on an explicit loopAnswer, the
+    // opener Withdraw, a committed decision or Resolved on sent.
+    // Guard: scripts/guards/enquiry-spec-flag-reply.test.mjs.
     const mediaKey = (m: any): string => `${m?.type === 'video' ? 'video' : m?.type === 'pdf' ? 'pdf' : 'image'}:${String(m?.url ?? '')}`;
     const storedUrls = new Set(parseItemMedia(stored.media ?? []).map(mediaKey));
     const newMedia = parseItemMedia(base.media ?? []).filter((m: any) => !storedUrls.has(mediaKey(m)));
     const mediaAdded = newMedia.length > 0;
-    if (specChanged) {
-      loops = answerOpen(loops, 'spec', 'Spec corrected', role, nowIso);
-    } else if (mediaAdded && !actingProcurement) {
-      // Fresh reference media from a non-procurement surface answers the
-      // spec ask (sales-correction reshare path). Procurement attaching
-      // photos (vendor refs, site pics) never resolves its own ask.
-      loops = answerOpen(loops, 'spec', 'Reference attachments added', role, nowIso);
-    }
     const ratesChanged = JSON.stringify(parseItemRates(base.rates ?? [])) !== JSON.stringify(parseItemRates(stored.rates ?? []));
     const ratesGrew = (base.rates ?? []).length >= (stored.rates ?? []).length;
     if (actingProcurement && ratesChanged && ratesGrew) {
