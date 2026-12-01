@@ -2,15 +2,15 @@
 
 Vendor-quote catalogue built from the founder-authored KYP schema.
 
-> **Schema v2 is the sole truth (2026-11-23).**
-> `resources/json/kyp/bui_milling_vendor_kyp_schema_v2.json` defines products
-> (103), categories (11), aliases (394), the per-product spec contract and the
+> **Schema v3 is the sole truth (2026-12-01).**
+> `resources/json/kyp/bui_milling_vendor_kyp_schema_v3.json` defines products
+> (103), categories (11), aliases (453), the per-product spec contract and the
 > prose ask prompts. Products and the spec-ask are GENERATED from it:
 >
 > ```
 > node scripts/gen-kyp-catalog.mjs          # resources/json/kyp/*.json →
 >                                           #   src/automations/product-line/kyp-catalog.ts
->                                           #   migrations/0156_kyp_catalog_v2_seed.sql
+>                                           #   migrations/0192_kyp_catalog_v3_seed.sql
 > node scripts/gen-kyp-catalog.mjs --check  # what the kyp-schema guard runs
 > ```
 >
@@ -26,6 +26,13 @@ Vendor-quote catalogue built from the founder-authored KYP schema.
 > `Vendor` master was kept. `0156` then seeded the v2 catalogue. Seed `0046`
 > re-populates a fresh DB with the OLD 136-item list, so re-run `0154` + `0155`
 > + `0156` there.
+
+> **Schema v3 swap 2026-12-01 (founder decision).** v3 rewrites the per-product
+> spec contract (652 → 490 asks; many keys renamed), so no v2 answer survives
+> the new typechecker: `0191` deletes `VendorRateSpec`, `VendorRate`,
+> `RateBatch`, `KypGuide` and `ProductItem` (the `Vendor` master is kept) and
+> `0192` seeds the v3 catalogue. The live-cache key is `product-line:catalog:v3`,
+> so a stale v1 cache is never read after the swap.
 
 ## Tables
 
@@ -57,7 +64,7 @@ Fast, flexible spec queries ride `VendorRateSpec` (migration `0155`): one typed
 row per (quote, spec key) with `valueText` + `valueNum`, indexed on
 `(attrKey, valueNum)` and `(attrKey, valueText)`, written in the same D1 batch
 as the quote (`spec-index.ts`). Any key is queryable without one index per key
-(366 keys × 103 products would be absurd):
+(259 keys × 103 products would be absurd):
 
 ```sql
 -- brand = PIX, width ≥ 1000
@@ -78,10 +85,10 @@ Everything the export contains is editable in the UI, and D1 is the working copy
 |---|---|---|
 | product name / category / aliases | `ProductEditor` | category rename = bulk update on every product using it |
 | spec label / type / enum / min / max / required / order / add / remove | `SpecsEditor` | `attrKey` immutable; delete blocked while quotes answer the spec (error carries the count) |
-| KYP JSON | `GET /api/product-line/schema.json` | `schema-export.ts` rebuilds v2 from D1, downloads as a file |
+| KYP JSON | `GET /api/product-line/schema.json` | `schema-export.ts` rebuilds v3 from D1, downloads as a file |
 
 `catalog-live.ts` turns those rows into the same contract as the compiled seed (cached in
-`product-line:catalog:v1`, busted by every write) and `rate-specs.ts` typechecks quote writes against it —
+`product-line:catalog:v3`, busted by every write) and `rate-specs.ts` typechecks quote writes against it —
 so an edit changes validation immediately. Guards: `scripts/guards/kyp-schema.test.mjs` (generator parity,
 spec typechecker, export round-trip, filter vocabulary).
 

@@ -251,7 +251,7 @@ export async function createRate(body: any): Promise<any> {
     const product = await (prisma as any).productItem.findUnique({ where: { id: productId } }).catch(() => null);
     if (!product) fail('product not found');
   }
-  // Typecheck the spec document against the product's schema branch (KYP v2)
+  // Typecheck the spec document against the product's schema branch (KYP v3)
   // and refresh missingSpecs before the row lands.
   const prepared = await applySpecsToData(data, String(productId ?? ''), body);
   const row = await (prisma as any).vendorRate.create({ data });

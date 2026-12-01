@@ -1,9 +1,9 @@
 /**
- * gen-kyp-catalog.mjs — compile the founder-authored KYP schema (v2) into the
+ * gen-kyp-catalog.mjs — compile the founder-authored KYP schema (v3) into the
  * two artifacts the system runs on:
  *
  *   1. src/automations/product-line/kyp-catalog.ts   (runtime catalog + typed specs)
- *   2. migrations/0156_kyp_catalog_v2_seed.sql       (103 products + N spec-ask rows)
+ *   2. migrations/0192_kyp_catalog_v3_seed.sql       (103 products + N spec-ask rows)
  *
  * The JSON in resources/json/kyp/ is the SOLE TRUTH. Never hand-edit either
  * output: re-run `node scripts/gen-kyp-catalog.mjs` (guard: kyp-schema-parity).
@@ -17,9 +17,9 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const backend = join(here, '..');
-const SCHEMA = join(backend, '..', 'resources', 'json', 'kyp', 'bui_milling_vendor_kyp_schema_v2.json');
+const SCHEMA = join(backend, '..', 'resources', 'json', 'kyp', 'bui_milling_vendor_kyp_schema_v3.json');
 const CATALOG_TS = join(backend, 'src', 'automations', 'product-line', 'kyp-catalog.ts');
-const SEED_SQL = join(backend, 'migrations', '0156_kyp_catalog_v2_seed.sql');
+const SEED_SQL = join(backend, 'migrations', '0192_kyp_catalog_v3_seed.sql');
 
 /** Category for a product whose schema branch allows several (founder call
  *  2026-11-23: `transmission_belt` seeds under conveying_accessories). */
@@ -149,10 +149,10 @@ function build() {
 function catalogTs(products) {
   const lines = [];
   lines.push('// kyp-catalog.ts — GENERATED. Do not edit by hand.');
-  lines.push('// Source of truth: resources/json/kyp/bui_milling_vendor_kyp_schema_v2.json');
+  lines.push('// Source of truth: resources/json/kyp/bui_milling_vendor_kyp_schema_v3.json');
   lines.push('// Regenerate: node scripts/gen-kyp-catalog.mjs (guard: kyp-schema-parity).');
   lines.push('//');
-  lines.push('// One row per product (103). `props` is the typechecked spec contract for');
+  lines.push(`// One row per product (${products.length}). \`props\` is the typechecked spec contract for`);
   lines.push('// that product; `rules` are the schema if/then bounds flattened per key.');
   lines.push('');
   lines.push("export type KypSpecType = 'string' | 'number' | 'integer' | 'boolean' | 'array';");
@@ -227,9 +227,9 @@ function seedSql(products) {
     });
   }
   const out = [];
-  out.push('-- 0156_kyp_catalog_v2_seed.sql — GENERATED. Do not edit by hand.');
+  out.push('-- 0192_kyp_catalog_v3_seed.sql — GENERATED. Do not edit by hand.');
   out.push('--');
-  out.push('-- Source of truth: resources/json/kyp/bui_milling_vendor_kyp_schema_v2.json');
+  out.push('-- Source of truth: resources/json/kyp/bui_milling_vendor_kyp_schema_v3.json');
   out.push('-- Regenerate: node scripts/gen-kyp-catalog.mjs');
   out.push('--');
   out.push(`-- ${products.length} products (ProductItem) + ${guideRows.length} spec-ask rows (KypGuide).`);

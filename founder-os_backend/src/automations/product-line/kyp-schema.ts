@@ -1,6 +1,6 @@
-// kyp-schema.ts — runtime view of the founder-authored KYP schema (v2).
+// kyp-schema.ts — runtime view of the founder-authored KYP schema (v3).
 //
-// Source of truth: resources/json/kyp/bui_milling_vendor_kyp_schema_v2.json.
+// Source of truth: resources/json/kyp/bui_milling_vendor_kyp_schema_v3.json.
 // The compiled form (labels, categories, aliases, typed specs, if/then rules)
 // is GENERATED into kyp-catalog.ts — never hand-edited. So: products, their
 // category, their aliases and the spec contract all come from the schema file;
@@ -20,12 +20,12 @@ export type { KypProduct, KypSpecProp, KypSpecRule, KypSpecType };
 /** Spec value types the dashboard may assign (KYP schema vocabulary). */
 export const SPEC_TYPES = ['string', 'number', 'integer', 'boolean', 'array'] as const;
 
-/** `unit_of_sale` enum (schema v2). */
+/** `unit_of_sale` enum (schema v3). */
 export const UNIT_ENUM = [
   'pcs', 'meter', 'sq_meter', 'kg', 'set', 'pair', 'packet', 'box', 'roll', 'bale', 'sheet',
 ] as const;
 
-/** `vendor_type` enum (schema v2, lowercase). */
+/** `vendor_type` enum (schema v3, lowercase). */
 export const VENDOR_TYPE_ENUM = ['manufacturer', 'distributor', 'trader'] as const;
 
 /** Envelope fields the founder chose to keep INSIDE the spec JSON instead of

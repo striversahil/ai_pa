@@ -1,10 +1,10 @@
-// kyp-schema.test.mjs — Guard: the KYP schema file (v2) is the sole truth for
+// kyp-schema.test.mjs — Guard: the KYP schema file (v3) is the sole truth for
 // products, their category, their aliases/discovery words and the spec-ask.
 //
-// Founder decision 2026-11-23: `resources/json/kyp/bui_milling_vendor_kyp_schema_v2.json`
+// Founder decision 2026-12-01: `resources/json/kyp/bui_milling_vendor_kyp_schema_v3.json`
 // is the source; the system runs on two GENERATED artifacts:
 //   · founder-os_backend/src/automations/product-line/kyp-catalog.ts
-//   · founder-os_backend/migrations/0156_kyp_catalog_v2_seed.sql
+//   · founder-os_backend/migrations/0192_kyp_catalog_v3_seed.sql
 // This guard fails when either drifts from the JSON, or when the JSON itself
 // breaks the shape the runtime relies on.
 //
@@ -17,9 +17,9 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BACKEND_DIR, FRONTEND_SRC, REPO_ROOT, bundleToFile } from './_bundle.mjs';
 
-const SCHEMA_PATH = join(REPO_ROOT, 'resources', 'json', 'kyp', 'bui_milling_vendor_kyp_schema_v2.json');
+const SCHEMA_PATH = join(REPO_ROOT, 'resources', 'json', 'kyp', 'bui_milling_vendor_kyp_schema_v3.json');
 const CATALOG_TS = join(BACKEND_DIR, 'src', 'automations', 'product-line', 'kyp-catalog.ts');
-const SEED_PATH = join(BACKEND_DIR, 'migrations', '0156_kyp_catalog_v2_seed.sql');
+const SEED_PATH = join(BACKEND_DIR, 'migrations', '0192_kyp_catalog_v3_seed.sql');
 
 const schema = JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
 const seedSql = readFileSync(SEED_PATH, 'utf8');
@@ -34,7 +34,7 @@ before(async () => {
   byKey = new Map(products.map((p) => [p.key, p]));
 });
 
-describe('kyp schema v2 — generated artifacts are current', () => {
+describe('kyp schema v3 — generated artifacts are current', () => {
   it('catalog + seed migration match the schema file', () => {
     execFileSync('node', [join(BACKEND_DIR, 'scripts', 'gen-kyp-catalog.mjs'), '--check'], {
       cwd: BACKEND_DIR,
@@ -43,7 +43,7 @@ describe('kyp schema v2 — generated artifacts are current', () => {
   });
 });
 
-describe('kyp schema v2 — shape the runtime depends on', () => {
+describe('kyp schema v3 — shape the runtime depends on', () => {
   it('every allOf branch has a definition, a category and aliases', () => {
     const branches = schema.allOf ?? [];
     assert.equal(branches.length, Object.keys(schema.definitions).length, 'one branch per product');
@@ -103,7 +103,7 @@ describe('kyp schema v2 — shape the runtime depends on', () => {
   });
 });
 
-describe('kyp schema v2 — the spec typechecker the writes run through', () => {
+describe('kyp schema v3 — the spec typechecker the writes run through', () => {
   let kyp;
   before(async () => {
     const mod = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'kyp-schema.ts'))).href);
@@ -191,7 +191,7 @@ describe('kyp export — D1 catalogue → downloadable schema', () => {
     ],
   };
 
-  it('rebuilds a loadable v2-shaped schema (branches, refs, categories)', () => {
+  it('rebuilds a loadable schema-shaped file (branches, refs, categories)', () => {
     const out = buildKypSchema(catalog);
     assert.equal(out.$schema, 'http://json-schema.org/draft-07/schema#');
     assert.equal(out.properties.product_key.enum.length, 2);
@@ -291,7 +291,7 @@ const beMissing = await import(
 describe('spec defaults — declared once, enforced everywhere', () => {
   it('the generator carries the schema default into the catalogue and the seed', () => {
     const catalog = readFileSync(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'kyp-catalog.ts'), 'utf8');
-    const seed = readFileSync(join(BACKEND_DIR, 'migrations', '0156_kyp_catalog_v2_seed.sql'), 'utf8');
+    const seed = readFileSync(join(BACKEND_DIR, 'migrations', '0192_kyp_catalog_v3_seed.sql'), 'utf8');
     assert.ok(/"default":/.test(catalog), 'compiled props keep the schema default');
     assert.ok(seed.includes('defaultValue'), 'the seed writes the defaultValue column');
     const parsed = JSON.parse(`[${catalog.split('export const KYP_PRODUCTS: KypProduct[] = [')[1].split('];')[0].trim().replace(/,$/, '')}]`);

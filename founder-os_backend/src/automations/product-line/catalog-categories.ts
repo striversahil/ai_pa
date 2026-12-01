@@ -7,7 +7,7 @@
 // `catalog-live.ts` merges it with the derived values.
 //
 // Every mutation here is followed by `touched()` from the caller, which busts
-// `product-line:catalog:v1` and the product indexes.
+// `product-line:catalog:v3` and the product indexes.
 import { prisma } from '../../shared/prisma';
 
 export const CATEGORY_SETTING_KEY = 'product-line:categories';

@@ -1,7 +1,7 @@
-// schema-export.ts — D1 catalogue → the KYP v2 JSON the founder downloads.
+// schema-export.ts — D1 catalogue → the KYP v3 JSON the founder downloads.
 //
 // The dashboard edits products/specs in D1 (2026-11-23); this rebuilds a file
-// of the SAME shape as `resources/json/kyp/bui_milling_vendor_kyp_schema_v2.json`
+// of the SAME shape as `resources/json/kyp/bui_milling_vendor_kyp_schema_v3.json`
 // so the download can be committed straight back as the source of truth:
 // root `properties`/`required`, one `allOf` branch per product binding
 // `product_key → category`, `aliases` default and `specs: {$ref}`.

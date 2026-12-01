@@ -5,7 +5,7 @@
 // typechecks a quote or exports the KYP JSON reads THIS, not the compiled seed.
 // The compiled `kyp-catalog.ts` remains the import snapshot for a fresh DB.
 //
-// Cached in KV (`product-line:catalog:v1`, 10 min) and invalidated by every
+// Cached in KV (`product-line:catalog:v3`, 10 min) and invalidated by every
 // product/guide/category write (`update.ts#touched`).
 import { cached, cacheDel } from '../../shared/cache';
 import { readDeclaredCategories } from './catalog-categories';
@@ -13,7 +13,7 @@ import { parseStoredDefault } from './spec-default';
 import { getD1Database } from '../../shared/prisma-d1';
 import type { KypProduct, KypSpecProp, KypSpecRule } from './kyp-catalog';
 
-export const LIVE_CATALOG_KEY = 'product-line:catalog:v1';
+export const LIVE_CATALOG_KEY = 'product-line:catalog:v3';
 const TTL_MS = 10 * 60 * 1000;
 
 interface GuideRow {
