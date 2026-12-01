@@ -28,7 +28,7 @@ function EnabledSwitch({ on, busy, onToggle, label }: { on: boolean; busy: boole
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={`${on ? "Disable" : "Enable"} ${label}`}
       disabled={busy} onClick={onToggle}
-      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${on ? "bg-[var(--color-brand-indigo)]" : "bg-[var(--border-strong)]"}`}>
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${on ? "bg-[var(--color-brand-indigo)]" : "bg-[var(--border-card)]"}`}>
       <span className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${on ? "translate-x-[18px]" : "translate-x-0.5"}`} />
     </button>
   );
