@@ -2,7 +2,7 @@
 // scheduling.ts re-exports everything public here, so existing imports keep working.
 import { CANCELLED_STATUSES, isDayString, REASON_MIN } from "../types";
 import type { Lifecycle } from "../types";
-import type { ItemLike, OrderLike, ValidationOk, ValidationFail, Validation, ScheduleArgs, RescheduleArgs, DispatchArgs, DispatchEntry, AmendArgs } from "./types";
+import type { ItemLike, OrderLike, ValidationOk, ValidationFail, Validation, ScheduleArgs, RescheduleArgs, DispatchArgs, DispatchEntry, AmendArgs, AmendRename } from "./types";
 
 /**
  * Invoice-gate sentinel (2026-11-26): when Setting `crm:invoice_gate` is `off`
@@ -25,6 +25,14 @@ export function effectiveQty(item: Pick<ItemLike, 'qty' | 'amendedQty'> | undefi
   const over = item.amendedQty;
   if (over !== null && over !== undefined) return Number(over);
   return Number(item.qty ?? 0);
+}
+
+/** Line name the floor works against: the amended name wins over Zoho's. */
+export function effectiveName(item: Pick<ItemLike, 'name' | 'amendedName'> | undefined | null): string {
+  if (!item) return '';
+  const over = item.amendedName;
+  if (over !== null && over !== undefined && String(over).trim() !== '') return String(over);
+  return String(item.name ?? '');
 }
 
 /** True once the floor removes a line — it stays in DB but leaves every queue. */
@@ -256,7 +264,8 @@ export function resolveDispatchQty(item: ItemLike | undefined, entry: DispatchEn
 /**
  * Validate an amendment batch: at least one change, a client-confirmation
  * note, and per-line guards (never below already-dispatched, never touch a
- * dispatched-complete or removed line, added lines need a name + qty).
+ * dispatched-complete or removed line, added lines need a name + qty,
+ * renamed lines need a non-blank name and cannot be removed in the same batch).
  */
 export function validateAmend(args: AmendArgs): Validation {
   const reasonCheck = validateReason(args?.reason, 'Client confirmation note');
@@ -264,8 +273,17 @@ export function validateAmend(args: AmendArgs): Validation {
   const qtyChanges = (args.qtyChanges || []).filter((c) => c && c.itemId);
   const removals = (args.removals || []).filter((r) => r && r.itemId);
   const additions = (args.additions || []).filter((a) => a);
-  if (qtyChanges.length + removals.length + additions.length === 0) {
-    return fail('no_changes', 'Nothing to amend — change a quantity, remove a line, or add one.');
+  // Re-names are a label overlay of their own: one per line, and legal in the
+  // same batch as a qty change on that line (the client confirms both at once).
+  const renames = new Map<string, AmendRename>();
+  for (const c of args.nameChanges || []) {
+    const id = String((c as any)?.itemId || '');
+    if (!id) continue;
+    if (renames.has(id)) return fail('duplicate_item', 'An item can only appear once per amendment.', id);
+    renames.set(id, { itemId: id, name: str3((c as any).name) });
+  }
+  if (qtyChanges.length + renames.size + removals.length + additions.length === 0) {
+    return fail('no_changes', 'Nothing to amend — change a name or quantity, remove a line, or add one.');
   }
   const byId = new Map((args.items || []).map((it) => [it.id, it]));
   const touched = new Set<string>();
@@ -290,7 +308,18 @@ export function validateAmend(args: AmendArgs): Validation {
       return fail('bad_qty', `Already dispatched ${done} — the amended quantity cannot go below that.`, c.itemId);
     }
   }
+  for (const [id, c] of renames) {
+    const item = byId.get(id);
+    if (!item) return fail('unknown_item', 'That item is not on this sales order.', id);
+    if (isRemovedItem(item)) {
+      return fail('removed_item', 'That item was already removed from this sales order.', id);
+    }
+    if (!c.name) return fail('bad_name', 'An amended line needs an item name.', id);
+  }
   for (const r of removals) {
+    if (renames.has(r.itemId)) {
+      return fail('conflicting_change', 'A line cannot be renamed and removed in the same amendment.', r.itemId);
+    }
     const item = byId.get(r.itemId);
     if (!item) return fail('unknown_item', 'That item is not on this sales order.', r.itemId);
     if (isRemovedItem(item)) {

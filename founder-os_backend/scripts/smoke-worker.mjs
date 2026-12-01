@@ -83,6 +83,7 @@ const tests = [
   ['POST /api/crm/orders/SO-1/dispatch no-auth -> 401', '/api/crm/orders/SO-1/dispatch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: [] }) }],
   ['POST /api/crm/orders/SO-1/proofs/P1/photos no-auth -> 401', '/api/crm/orders/SO-1/proofs/P1/photos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) }],
   ['PUT /api/crm/orders/SO-1/items no-auth -> 401', '/api/crm/orders/SO-1/items', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'client confirmed fewer pieces' }) }],
+['PUT /api/crm/orders/SO-1/items (rename) no-auth -> 401', '/api/crm/orders/SO-1/items', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nameChanges: [{ itemId: 'i1', name: 'Renamed belt' }], reason: 'client confirmed the item name' }) }],
   ['POST /api/crm/orders/SO-1/cancel-local no-auth -> 401', '/api/crm/orders/SO-1/cancel-local', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'client cancelled the full order' }) }],
   ['GET /api/crm/cash no-auth -> 401', '/api/crm/cash'],
   ['DELETE /api/crm/cash/x no-auth -> 401', '/api/crm/cash/x', { method: 'DELETE' }],

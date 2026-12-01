@@ -414,9 +414,9 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.post('/api/crm/orders/:id/proofs/:proofId/photos', attachProofHandler);
 
   // ── Amend items (client-confirmed floor overlay — floor/crm/dispatch/root only) ───────
-  // Qty changes, line removals and added lines. The reason is the
-  // client-confirmation note and every line is audit-logged. Nothing is
-  // written back to Zoho Books (read-only).
+  // Qty changes, name corrections, line removals and added lines. The reason
+  // is the client-confirmation note and every line is audit-logged. Nothing
+  // is written back to Zoho Books (read-only).
   app.put('/api/crm/orders/:id/items', async (c) => {
     const v = await requireDispatchWrite(c);
     if (v instanceof Response) return v;
@@ -426,6 +426,12 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         idOrSo: c.req.param('id'),
         qtyChanges: Array.isArray(body?.qtyChanges)
           ? body.qtyChanges.map((e: any) => ({ itemId: String(e?.itemId ?? e?.id ?? ''), qty: Number(e?.qty) }))
+          : [],
+        nameChanges: Array.isArray(body?.nameChanges)
+          ? body.nameChanges.map((e: any) => ({
+              itemId: String(e?.itemId ?? e?.id ?? ''),
+              name: String(e?.name ?? ''),
+            }))
           : [],
         removals: Array.isArray(body?.removals)
           ? body.removals.map((e: any) => ({ itemId: String(e?.itemId ?? e?.id ?? '') }))

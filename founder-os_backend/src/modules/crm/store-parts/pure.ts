@@ -39,6 +39,7 @@ export function toItemView(row: any): CrmItemRow {
     scheduledBy: row?.scheduledBy ? str(row.scheduledBy) : null,
     scheduledAt: iso(row?.scheduledAt),
     amendedQty: row?.amendedQty === null || row?.amendedQty === undefined ? null : num(row.amendedQty),
+    amendedName: row?.amendedName ? str(row.amendedName) : null,
     removedAt: iso(row?.removedAt),
     removedBy: row?.removedBy ? str(row.removedBy) : null,
     isLocalAdded: !!row?.isLocalAdded,

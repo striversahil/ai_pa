@@ -150,6 +150,8 @@ export interface CrmItemRow {
   scheduledAt: string | null;
   /** Client-confirmed qty override (NULL = follow Zoho qty). Sync never clears it. */
   amendedQty: number | null;
+  /** Client-confirmed name override (NULL = follow Zoho `name`). The sync never writes it. */
+  amendedName: string | null;
   /** Floor removal marker — removed lines stay in DB but leave every queue. */
   removedAt: string | null;
   removedBy: string | null;

@@ -33,12 +33,13 @@ write-back:
 | Change | Storage | Queue effect |
 |---|---|---|
 | qty change | `CrmSoItem.amendedQty` (NULL = follow Zoho) | floor works against the amended qty (dispatch caps, remaining) |
+| name change | `CrmSoItem.amendedName` (NULL = follow Zoho `name`) | every floor surface renders the amended label; typing the Zoho name back clears the overlay. `name` keeps the Zoho string, so the sync needs no guard and the panel can still show `Zoho <original>` |
 | line removal | `removedAt/By` (row stays, struck-through in the panel) | out of every queue, lifecycle, overdue and dispatch validation |
 | added line | `isLocalAdded` row (`local:*` key) | behaves like a normal undated line |
 | full-SO cancel | `localCancelledAt/By/Reason` + lifecycle parked at `cancelled` | out of every working queue; all floor actions locked; root reverses with `POST …/reopen` |
 | partial (line/qty) cancel | full remainder → `removedAt/By` (struck-through); partial qty → `amendedQty = effective − cancelQty` (line stays open) + `item_cancelled` audit row with the cancelled qty | nothing left to cancel is rejected; cancelling every live line in full stays a whole-SO cancel |
 
-`PUT /api/crm/orders/:id/items` (qtyChanges + removals + additions, one
+`PUT /api/crm/orders/:id/items` (qtyChanges + nameChanges + removals + additions, one
 client-confirmation note for the batch, every line audit-logged as
 `item_amended` / `item_removed` / `item_added`),
 `POST /api/crm/orders/:id/cancel-items` (entries `[{itemId, qty?}]`, qty omitted =

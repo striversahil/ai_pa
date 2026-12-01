@@ -18,6 +18,7 @@ import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Package, Trash2
 import type { CrmOrder, CrmProofFile } from "./types";
 import { LIFECYCLE_META } from "./types";
 import {
+  effectiveName,
   effectiveQty,
   isDueTodayItem,
   isOverdueItem,
@@ -128,10 +129,11 @@ export default function OrderPanel({
   const [addrError, setAddrError] = useState<string | null>(null);
 
   // ── Amend items (client-confirmed floor overlay) ─────────────────────────
-  // Local state only until Save: qty drafts per line, remove ticks, added
-  // lines, and the single client-confirmation note that becomes the audit.
+  // Local state only until Save: qty + name drafts per line, remove ticks,
+  // added lines, and the single client-confirmation note that becomes the audit.
   const [amendOpen, setAmendOpen] = useState(false);
   const [amendQty, setAmendQty] = useState<Record<string, string>>({});
+  const [amendName, setAmendName] = useState<Record<string, string>>({});
   const [amendRemove, setAmendRemove] = useState<Set<string>>(new Set());
   const [amendAdded, setAmendAdded] = useState<Array<{ name: string; qty: string; unit: string }>>([]);
   const [amendReason, setAmendReason] = useState("");
@@ -259,12 +261,15 @@ export default function OrderPanel({
 
   /** Reset the amend editor to the current server rows. */
   const openAmend = () => {
-    const seed: Record<string, string> = {};
+    const seedQty: Record<string, string> = {};
+    const seedName: Record<string, string> = {};
     for (const it of items) {
       if ((it as any).removedAt) continue;
-      seed[it.id] = String(effectiveQty(it as any));
+      seedQty[it.id] = String(effectiveQty(it as any));
+      seedName[it.id] = effectiveName(it as any);
     }
-    setAmendQty(seed);
+    setAmendQty(seedQty);
+    setAmendName(seedName);
     setAmendRemove(new Set());
     setAmendAdded([]);
     setAmendReason("");
@@ -272,48 +277,47 @@ export default function OrderPanel({
     setAmendOpen(true);
   };
 
-  const amendCheck = useMemo(() => {
-    if (!amendOpen) return { ok: true as const };
-    const qtyChanges = Object.entries(amendQty)
-      .filter(([id, v]) => {
-        const it = items.find((i) => i.id === id);
-        if (!it || (it as any).removedAt) return false;
-        const n = Number(v);
-        return v.trim() !== "" && Number.isFinite(n) && n !== effectiveQty(it as any);
-      })
-      .map(([id, v]) => ({ itemId: id, qty: Number(v) }));
-    return validateAmend({
-      items: items as any,
+  /** The batch as the server reads it: only real differences leave the panel. */
+  const buildAmendPayload = (reason: string) => {
+    const qtyChanges: Array<{ itemId: string; qty: number }> = [];
+    const nameChanges: Array<{ itemId: string; name: string }> = [];
+    for (const it of items) {
+      if ((it as any).removedAt) continue;
+      const qtyDraft = amendQty[it.id];
+      if (qtyDraft !== undefined && qtyDraft.trim() !== "") {
+        const n = Number(qtyDraft);
+        if (Number.isFinite(n) && n !== effectiveQty(it as any)) qtyChanges.push({ itemId: it.id, qty: n });
+      }
+      const nameDraft = (amendName[it.id] ?? "").trim();
+      // A blank box means "follow Zoho again" — the same thing as typing the
+      // Zoho name back, so the overlay clears instead of saving an empty label.
+      const nextName = nameDraft === "" ? String((it as any).name ?? "").trim() : nameDraft;
+      if (nextName !== "" && nextName !== effectiveName(it as any).trim()) {
+        nameChanges.push({ itemId: it.id, name: nextName });
+      }
+    }
+    return {
       qtyChanges,
+      nameChanges,
       removals: [...amendRemove].map((id) => ({ itemId: id })),
       additions: amendAdded
         .filter((a) => a.name.trim() !== "" || a.qty.trim() !== "")
         .map((a) => ({ name: a.name.trim(), qty: Number(a.qty), unit: a.unit.trim() || null })),
-      reason: amendReason,
-    });
-  }, [amendOpen, amendQty, amendRemove, amendAdded, amendReason, items]);
+      reason,
+    };
+  };
+
+  const amendCheck = useMemo(
+    () => (amendOpen ? validateAmend({ items: items as any, ...buildAmendPayload(amendReason) }) : { ok: true as const }),
+    [amendOpen, amendQty, amendName, amendRemove, amendAdded, amendReason, items],
+  );
 
   const saveAmend = async () => {
     if (!amendCheck.ok) return;
     setAmendBusy(true);
     setAmendError(null);
     try {
-      const qtyChanges = Object.entries(amendQty)
-        .filter(([id, v]) => {
-          const it = items.find((i) => i.id === id);
-          if (!it || (it as any).removedAt) return false;
-          const n = Number(v);
-          return v.trim() !== "" && Number.isFinite(n) && n !== effectiveQty(it as any);
-        })
-        .map(([id, v]) => ({ itemId: id, qty: Number(v) }));
-      await crmApi.amendItems(order.id, {
-        qtyChanges,
-        removals: [...amendRemove].map((id) => ({ itemId: id })),
-        additions: amendAdded
-          .filter((a) => a.name.trim() !== "" || a.qty.trim() !== "")
-          .map((a) => ({ name: a.name.trim(), qty: Number(a.qty), unit: a.unit.trim() || null })),
-        reason: amendReason.trim(),
-      });
+      await crmApi.amendItems(order.id, buildAmendPayload(amendReason.trim()));
       setAmendOpen(false);
       loadDetail();
       onChanged();
@@ -381,11 +385,11 @@ export default function OrderPanel({
     for (const it of items) {
       const missing = (Number(it.dispatchedQty) || 0) - (covered.get(it.id) || 0);
       if (missing > 1e-6) {
-        out.push({ id: it.id, name: it.name || it.description || it.sku || "Item", qty: missing, unit: it.unit || "" });
+        out.push({ id: it.id, name: effectiveName(it) || it.description || it.sku || "Item", qty: missing, unit: it.unit || "" });
       } else if (it.dispatchState === "dispatched" && !covered.has(it.id)) {
         // Fully dispatched but no recorded quantity — the whole line went out
         // before tracking, so the line quantity is what left the floor.
-        out.push({ id: it.id, name: it.name || it.description || it.sku || "Item", qty: Number(it.qty) || 0, unit: it.unit || "" });
+        out.push({ id: it.id, name: effectiveName(it) || it.description || it.sku || "Item", qty: Number(it.qty) || 0, unit: it.unit || "" });
       }
     }
     return out;
@@ -660,7 +664,15 @@ export default function OrderPanel({
                       )}
                       <td className="px-2 py-2">
                         <div className={`font-medium text-zinc-800 dark:text-zinc-100 ${removed ? "line-through" : ""}`}>
-                          {it.name || it.description || "—"}
+                          {effectiveName(it) || it.description || "—"}
+                          {(it as any).amendedName && (
+                            <span
+                              title={`Zoho: ${it.name || "—"}`}
+                              className="ml-1 rounded-full bg-indigo-500/15 px-1.5 py-px text-[9px] font-bold text-indigo-600 dark:text-indigo-400"
+                            >
+                              renamed
+                            </span>
+                          )}
                           {(it as any).isLocalAdded && (
                             <span className="ml-1 rounded-full bg-sky-500/15 px-1.5 py-px text-[9px] font-bold text-sky-600 dark:text-sky-400">added on floor</span>
                           )}
@@ -790,9 +802,15 @@ export default function OrderPanel({
                   const lockQty = it.dispatchState === "dispatched" || dispatched >= eff - 1e-6;
                   return (
                     <div key={it.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-white/70 px-2 py-1.5 text-xs dark:bg-zinc-900/60">
-                      <span className="min-w-0 flex-1 font-medium text-zinc-800 dark:text-zinc-100">
-                        {it.name || it.description || it.sku || "—"}
-                        <span className="ml-1 text-[10px] text-zinc-400">Zoho {it.qty}{it.unit ? ` ${it.unit}` : ""}</span>
+                      <input
+                        value={amendName[it.id] ?? ""}
+                        onChange={(e) => setAmendName((p) => ({ ...p, [it.id]: e.target.value }))}
+                        placeholder="Item name"
+                        title="Item name as the client confirmed it"
+                        className="min-w-[10rem] flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs font-medium text-zinc-800 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                      />
+                      <span className="text-[10px] text-zinc-400">
+                        Zoho {it.name || it.description || it.sku || "—"} · {it.qty}{it.unit ? ` ${it.unit}` : ""}
                       </span>
                       <label className="flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300">
                         Qty
@@ -1034,7 +1052,7 @@ export default function OrderPanel({
                     .map((it) => (
                       <ReasonBox
                         key={it.id}
-                        label={`Why can't "${it.name || it.sku || "item"}" go out?`}
+                        label={`Why can't "${effectiveName(it) || it.sku || "item"}" go out?`}
                         value={reasons[it.id] ?? ""}
                         onChange={(v) => setReasons((p) => ({ ...p, [it.id]: v }))}
                       />
@@ -1091,7 +1109,8 @@ export default function OrderPanel({
               <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Audit trail</h3>
               <ul className="space-y-1.5">
                 {events.map((e) => {
-                  const itemName = e.itemId ? items.find((i) => i.id === e.itemId)?.name || items.find((i) => i.id === e.itemId)?.sku || null : null;
+                  const evItem = e.itemId ? items.find((i) => i.id === e.itemId) : undefined;
+                  const itemName = evItem ? effectiveName(evItem) || evItem.sku || null : null;
                   return (
                     <li key={e.id} className="flex items-start gap-2 text-[11px] text-zinc-600 dark:text-zinc-300">
                       <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />

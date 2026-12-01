@@ -12,6 +12,10 @@ export interface ItemLike {
   dispatchedQty?: number;
   /** Client-confirmed qty override (NULL = follow Zoho qty). */
   amendedQty?: number | null;
+  /** Line name as Zoho / the floor wrote it. */
+  name?: string;
+  /** Client-confirmed name override (NULL = follow Zoho name). */
+  amendedName?: string | null;
   /** Floor removal marker — removed lines leave every queue. */
   removedAt?: string | null;
   /** True for lines added by the floor (no Zoho lineKey). */
@@ -109,6 +113,12 @@ export interface AmendRemove {
   itemId: string;
 }
 
+/** Client confirmed a different line name (the label, never the line identity). */
+export interface AmendRename {
+  itemId: string;
+  name: string;
+}
+
 export interface AmendAdd {
   /** Client-confirmed line: name + qty required, rate/unit follow when known. */
   name: string;
@@ -121,6 +131,8 @@ export interface AmendArgs {
   items: readonly ItemLike[];
   /** Qty overrides (client confirmed a different count). */
   qtyChanges?: readonly AmendQtyChange[];
+  /** Name corrections (the client confirmed the line reads differently). */
+  nameChanges?: readonly AmendRename[];
   /** Lines the client dropped. */
   removals?: readonly AmendRemove[];
   /** Lines the client added. */

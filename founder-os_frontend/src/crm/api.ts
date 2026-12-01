@@ -111,11 +111,12 @@ export const crmApi = {
       addresses,
     ),
 
-  /** Amend lines: qty changes, removals, added lines + client-confirmation note. */
+  /** Amend lines: qty changes, name corrections, removals, added lines + note. */
   amendItems: (
     id: string,
     payload: {
       qtyChanges: Array<{ itemId: string; qty: number }>;
+      nameChanges: Array<{ itemId: string; name: string }>;
       removals: Array<{ itemId: string }>;
       additions: Array<{ name: string; qty: number; unit?: string | null; rate?: number | null }>;
       reason: string;

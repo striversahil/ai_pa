@@ -20,6 +20,10 @@ export interface ItemLike {
   dispatchedQty?: number;
   /** Client-confirmed qty override (null = follow Zoho qty). */
   amendedQty?: number | null;
+  /** Line name as Zoho / the floor wrote it. */
+  name?: string;
+  /** Client-confirmed name override (null = follow Zoho name). */
+  amendedName?: string | null;
   /** Floor removal marker — removed lines leave every queue. */
   removedAt?: string | null;
   /** True for lines added by the floor (no Zoho lineKey). */
@@ -32,6 +36,14 @@ export function effectiveQty(item: Pick<ItemLike, "qty" | "amendedQty"> | undefi
   const over = item.amendedQty;
   if (over !== null && over !== undefined) return Number(over);
   return Number(item.qty ?? 0);
+}
+
+/** Line name the floor works against: the amended name wins over Zoho's. */
+export function effectiveName(item: Pick<ItemLike, "name" | "amendedName"> | undefined | null): string {
+  if (!item) return "";
+  const over = item.amendedName;
+  if (over !== null && over !== undefined && String(over).trim() !== "") return String(over);
+  return String(item.name ?? "");
 }
 
 /** True once the floor removes a line — it stays in DB but leaves every queue. */
@@ -259,6 +271,12 @@ export interface AmendRemove {
   itemId: string;
 }
 
+/** Client confirmed a different line name (the label, never the line identity). */
+export interface AmendRename {
+  itemId: string;
+  name: string;
+}
+
 export interface AmendAdd {
   name: string;
   qty: number;
@@ -269,6 +287,7 @@ export interface AmendAdd {
 export function validateAmend(args: {
   items: readonly ItemLike[];
   qtyChanges?: readonly AmendQtyChange[];
+  nameChanges?: readonly AmendRename[];
   removals?: readonly AmendRemove[];
   additions?: readonly AmendAdd[];
   reason?: string | null;
@@ -278,8 +297,17 @@ export function validateAmend(args: {
   const qtyChanges = (args.qtyChanges || []).filter((c) => c && (c as any).itemId);
   const removals = (args.removals || []).filter((r) => r && (r as any).itemId);
   const additions = (args.additions || []).filter((a) => a);
-  if (qtyChanges.length + removals.length + additions.length === 0) {
-    return fail("no_changes", "Nothing to amend — change a quantity, remove a line, or add one.");
+  // Re-names are a label overlay of their own: one per line, and legal in the
+  // same batch as a qty change on that line (the client confirms both at once).
+  const renames = new Map<string, AmendRename>();
+  for (const c of args.nameChanges || []) {
+    const id = String((c as any)?.itemId || "");
+    if (!id) continue;
+    if (renames.has(id)) return fail("duplicate_item", "An item can only appear once per amendment.", id);
+    renames.set(id, { itemId: id, name: String((c as any)?.name ?? "").trim() });
+  }
+  if (qtyChanges.length + renames.size + removals.length + additions.length === 0) {
+    return fail("no_changes", "Nothing to amend — change a name or quantity, remove a line, or add one.");
   }
   const byId = new Map((args.items || []).map((it) => [it.id, it]));
   const touched = new Set<string>();
@@ -304,7 +332,18 @@ export function validateAmend(args: {
       return fail("bad_qty", `Already dispatched ${done} — the amended quantity cannot go below that.`, c.itemId);
     }
   }
+  for (const [id, c] of renames) {
+    const item = byId.get(id);
+    if (!item) return fail("unknown_item", "That item is not on this sales order.", id);
+    if (isRemovedItem(item)) {
+      return fail("removed_item", "That item was already removed from this sales order.", id);
+    }
+    if (!c.name) return fail("bad_name", "An amended line needs an item name.", id);
+  }
   for (const r of removals) {
+    if (renames.has(r.itemId)) {
+      return fail("conflicting_change", "A line cannot be renamed and removed in the same amendment.", r.itemId);
+    }
     const item = byId.get(r.itemId);
     if (!item) return fail("unknown_item", "That item is not on this sales order.", r.itemId);
     if (isRemovedItem(item)) {

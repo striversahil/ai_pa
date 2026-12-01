@@ -2316,6 +2316,8 @@ model CrmSoItem {
   scheduledAt           DateTime?
   // Client-confirmed qty override (NULL = follow Zoho qty). The sync never clears it.
   amendedQty            Float?
+  // Client-confirmed name override (NULL = follow Zoho name). The sync never writes it.
+  amendedName           String?
   // Floor removal marker — removed lines stay in DB but leave every queue.
   removedAt             DateTime?
   removedBy             String?

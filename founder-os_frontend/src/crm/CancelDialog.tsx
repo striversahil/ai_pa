@@ -9,7 +9,7 @@
 
 import { useMemo, useState } from "react";
 import { crmApi } from "./api";
-import { effectiveQty, validateCancelItems, validateLocalCancel } from "./lifecycle";
+import { effectiveName, effectiveQty, validateCancelItems, validateLocalCancel } from "./lifecycle";
 import type { CrmOrder } from "./types";
 import { ReasonBox } from "./order-panel/ReasonBox";
 
@@ -157,7 +157,7 @@ export default function CancelDialog({
                       className="h-3.5 w-3.5 rounded border-zinc-300 accent-amber-600 disabled:opacity-30"
                     />
                     <span className="min-w-0 flex-1 font-medium text-zinc-800 dark:text-zinc-100">
-                      {it.name || it.description || it.sku || "—"}
+                      {effectiveName(it) || it.description || it.sku || "—"}
                       <span className="ml-1 text-[10px] text-zinc-400">
                         {dispatched > 0 ? `${dispatched} out · ` : ""}
                         {remaining} left{it.unit ? ` ${it.unit}` : ""}

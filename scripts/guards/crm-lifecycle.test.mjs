@@ -400,6 +400,18 @@ describe('crm lifecycle mirror', () => {
     }
   });
 
+  it('effectiveName prefers the amended label on both sides', () => {
+    const line = { id: 'a', dispatchState: 'scheduled', tentativeDispatchDate: TODAY, qty: 10, name: 'Belt 8mm' };
+    for (const q of [be, fe]) {
+      assert.equal(q.effectiveName(line), 'Belt 8mm');
+      assert.equal(q.effectiveName({ ...line, amendedName: 'Belt 8mm SS' }), 'Belt 8mm SS');
+      // NULL / blank follow Zoho again — the overlay is cleared, not stored empty.
+      assert.equal(q.effectiveName({ ...line, amendedName: null }), 'Belt 8mm');
+      assert.equal(q.effectiveName({ ...line, amendedName: '   ' }), 'Belt 8mm');
+      assert.equal(q.effectiveName(null), '');
+    }
+  });
+
   it('effectiveQty prefers the amended override on both sides', () => {
     const amended = { id: 'a', dispatchState: 'scheduled', tentativeDispatchDate: TODAY, qty: 10, dispatchedQty: 2, amendedQty: 7 };
     for (const q of [be, fe]) {
@@ -451,6 +463,16 @@ describe('crm lifecycle mirror', () => {
       { items: open, additions: [{ name: 'Extra belt', qty: 2 }], reason: 'client added an extra line' },
       { items: open, additions: [{ name: '', qty: 2 }], reason: 'client added an extra line' },
       { items: open, additions: [{ name: 'Extra belt', qty: 0 }], reason: 'client added an extra line' },
+      // Name corrections: a blank name, an unknown line, a repeat, a rename
+      // plus removal, and a rename plus qty on the same line (legal).
+      { items: open, nameChanges: [{ itemId: 'a', name: 'Belt 8mm SS' }], reason: 'client confirmed the item name' },
+      { items: open, nameChanges: [{ itemId: 'a', name: '   ' }], reason: 'client confirmed the item name' },
+      { items: open, nameChanges: [{ itemId: 'zzz', name: 'Belt 8mm SS' }], reason: 'client confirmed the item name' },
+      { items: open, nameChanges: [{ itemId: 'c', name: 'Belt 8mm SS' }], reason: 'client confirmed the item name' },
+      { items: open, nameChanges: [{ itemId: 'a', name: 'Belt 8mm' }, { itemId: 'a', name: 'Belt 9mm' }], reason: 'client confirmed the item name' },
+      { items: open, nameChanges: [{ itemId: 'a', name: 'Belt 8mm SS' }], removals: [{ itemId: 'a' }], reason: 'client confirmed the item name' },
+      { items: open, nameChanges: [{ itemId: 'a', name: 'Belt 8mm SS' }], qtyChanges: [{ itemId: 'a', qty: 8 }], reason: 'client confirmed the item name and count' },
+      { items: open, nameChanges: [{ itemId: 'a', name: 'Belt 8mm SS' }], additions: [{ name: 'Extra belt', qty: 2 }], reason: 'client confirmed the item name' },
     ];
     for (const c of amendCases) {
       assert.deepEqual(fe.validateAmend(c), be.validateAmend(c), `validateAmend ${JSON.stringify(c)}`);

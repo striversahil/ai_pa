@@ -123,6 +123,7 @@ export function useCrmAction(onDone?: (order: CrmOrder) => void) {
       id: string,
       payload: {
         qtyChanges: Array<{ itemId: string; qty: number }>;
+        nameChanges: Array<{ itemId: string; name: string }>;
         removals: Array<{ itemId: string }>;
         additions: Array<{ name: string; qty: number; unit?: string | null; rate?: number | null }>;
         reason: string;

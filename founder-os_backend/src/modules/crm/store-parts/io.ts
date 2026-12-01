@@ -7,8 +7,8 @@ import type { ViewOrder } from "../queues";
 import { prisma } from "../../../shared/prisma";
 import { normalizeRegionFilter, regionMatches, buildEstimateRegionIndex, resolveOrderRegion } from "../region";
 import type { EstimateRegionIndex } from "../region";
-import { deriveLifecycle, effectiveQty, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
-import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry, AmendQtyChange, AmendRemove, AmendAdd } from "../scheduling";
+import { deriveLifecycle, effectiveQty, effectiveName, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
+import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry, AmendQtyChange, AmendRename, AmendRemove, AmendAdd } from "../scheduling";
 import { logger } from "../../../shared/logger";
 import { ITEM_BATCH, toItemView, str, toOrderView, num, iso, proofFile, CrmError, isPdfFile, isImageFile, assertWorkable, PROOF_DOC_SLOTS, PROOF_DOC_RULES, REGION_LOOKUP_BATCH, dayAdd, FLOOR_WINDOW_DAYS, SCORE_STAGES, STAGE_COMPLETION, isCompleteInZoho, orderStage, STAGE_DEPT, ORDER_COLS, sqlValue, ITEM_COLS, isChargeLine, lineKeyFor } from "./pure";
 import type { ListArgs, ProofFile, ActionResult, ProofDocSlot, SyncedOrder, SyncVerify, SyncResult, ScoreStage } from "./types";
@@ -781,7 +781,7 @@ export async function dispatchOrder(args: {
     const complete = nextQty >= total - 1e-6;
     batchItems.push({
       itemId: str(row.id),
-      name: str(row.name || row.description || row.sku || 'Item'),
+      name: effectiveName({ name: str(row.name), amendedName: (row as any).amendedName ?? null }) || str(row.description || row.sku || 'Item'),
       qty,
       unit: str(row.unit),
     });
@@ -1064,12 +1064,15 @@ export async function updateAddresses(args: {
 // The client confirms a different count, drops a line, or adds one. The floor
 // records it as a local overlay — NEVER a Zoho write-back:
 //   qty change → `amendedQty` (the floor works against it, the sync never clears it)
+//   name change→ `amendedName` (NULL = follow Zoho `name`; typing the Zoho name
+//                back clears the overlay — the label never rewrites Zoho)
 //   removal    → `removedAt/By` (the line stays in DB, struck-through, out of queues)
 //   addition   → a new `isLocalAdded` row (no Zoho lineKey, the sync ignores it)
 // Every line gets its own audit event; the reason is the client-confirmation note.
 export async function amendOrderItems(args: {
   idOrSo: string;
   qtyChanges?: AmendQtyChange[];
+  nameChanges?: AmendRename[];
   removals?: AmendRemove[];
   additions?: AmendAdd[];
   reason?: string | null;
@@ -1089,11 +1092,14 @@ export async function amendOrderItems(args: {
     qty: effectiveQty({ qty: num(r.qty), amendedQty: (r as any).amendedQty ?? null }),
     dispatchedQty: num(r.dispatchedQty),
     removedAt: (r as any).removedAt ? iso((r as any).removedAt) : null,
+    name: str(r.name),
+    amendedName: (r as any).amendedName ?? null,
   })) as ItemLike[];
 
   const check = validateAmend({
     items,
     qtyChanges: args.qtyChanges,
+    nameChanges: args.nameChanges,
     removals: args.removals,
     additions: args.additions,
     reason: args.reason,
@@ -1104,22 +1110,38 @@ export async function amendOrderItems(args: {
   const byId = new Map(itemRows.map((r) => [str(r.id), r]));
   const note = str(args.reason).trim();
 
-  for (const c of args.qtyChanges || []) {
-    const row = byId.get(String(c.itemId));
-    if (!row) continue;
-    const before = effectiveQty({ qty: num(row.qty), amendedQty: (row as any).amendedQty ?? null });
-    const want = Number(c.qty);
-    await prisma.crmSoItem.update({
-      where: { id: String(c.itemId) },
-      data: { amendedQty: want, itemTotal: Math.round(want * num(row.rate) * 100) / 100, updatedAt: now } as any,
-    });
+  // One row and one audit event per touched line: a rename and a qty change on
+  // the same line are ONE client-confirmed change, never two half events.
+  const qtyById = new Map((args.qtyChanges || []).map((c) => [String(c.itemId), c]));
+  const nameById = new Map((args.nameChanges || []).map((c) => [String(c.itemId), c]));
+  for (const [id, row] of byId) {
+    const qtyChange = qtyById.get(id);
+    const nameChange = nameById.get(id);
+    if (!qtyChange && !nameChange) continue;
+    const data: Record<string, unknown> = { updatedAt: now };
+    const parts: string[] = [];
+    if (qtyChange) {
+      const before = effectiveQty({ qty: num(row.qty), amendedQty: (row as any).amendedQty ?? null });
+      const want = Number(qtyChange.qty);
+      data.amendedQty = want;
+      data.itemTotal = Math.round(want * num(row.rate) * 100) / 100;
+      parts.push(`Qty ${before} → ${want}`);
+    }
+    if (nameChange) {
+      const was = effectiveName({ name: str(row.name), amendedName: (row as any).amendedName ?? null });
+      const want = str(nameChange.name).trim().slice(0, 300);
+      // Typing the Zoho name back clears the overlay — the line follows Zoho again.
+      data.amendedName = want === str(row.name).trim() ? null : want;
+      parts.push(`Name "${was}" → "${want}"`);
+    }
+    await prisma.crmSoItem.update({ where: { id }, data: data as any });
     await writeEvent({
       soId: str(orderRow.id),
       soNumber: str(orderRow.soNumber),
       kind: 'item_amended',
-      itemId: String(c.itemId),
-      qty: want,
-      reason: `Qty ${before} → ${want} (client-confirmed: ${note})`,
+      itemId: id,
+      qty: qtyChange ? Number(qtyChange.qty) : null,
+      reason: `${parts.join('; ')} (client-confirmed: ${note})`,
       actor: args.actor,
       day: today,
     });
@@ -1137,7 +1159,7 @@ export async function amendOrderItems(args: {
       soNumber: str(orderRow.soNumber),
       kind: 'item_removed',
       itemId: String(r.itemId),
-      reason: `Removed from the SO (client-confirmed: ${note}) — ${str(row.name || row.description || row.sku || 'line')}`,
+      reason: `Removed from the SO (client-confirmed: ${note}) — ${effectiveName({ name: str(row.name), amendedName: (row as any).amendedName ?? null }) || str(row.description || row.sku || 'line')}`,
       actor: args.actor,
       day: today,
     });

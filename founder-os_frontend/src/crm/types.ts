@@ -54,6 +54,8 @@ export interface CrmItem {
   scheduledAt: string | null;
   /** Client-confirmed qty override (null = follow Zoho qty). */
   amendedQty?: number | null;
+  /** Client-confirmed name override (null = follow Zoho name). */
+  amendedName?: string | null;
   /** Floor removal marker — removed lines stay visible but leave every queue. */
   removedAt?: string | null;
   removedBy?: string | null;
