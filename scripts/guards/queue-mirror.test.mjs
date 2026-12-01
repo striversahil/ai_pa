@@ -75,6 +75,11 @@ const ENQUIRIES = [
   // Decided everywhere except one open spec flag: held out of History on both
   // sides (Pending from Sales) even though every non-held item is decided.
   { rateStatus: 'rates_received', items: [{ rates: [rate()], finalRate: 100 }, { loops: [loop({ kind: 'spec', openedBy: 'procurement', holder: 'sales', text: 'missing size' })] }] },
+  // Fully bypassed rows are concluded (founder report 2026-12-01, Enquiry
+  // No 13 - 01 DEC TL: a sole not-available item sat in Pending from
+  // Procurement). No loop is open, so both sides must call it History.
+  { rateStatus: 'rates_received', items: [{ notAvailable: true, notAvailableAt: '2026-12-01T09:15:44.300Z', rates: [] }] },
+  { rateStatus: 'draft', items: [{ rateAvailable: true }, { notAvailable: true }] },
   {
     items: [{ loops: [answeredLoop({ kind: 'note', openedBy: 'sales', holder: 'sales', text: 'called' })], rates: [], comments: [{ content: 'x', visibility: 'sales' }] }],
   },
@@ -106,6 +111,20 @@ describe('queue-mirror', () => {
       }
     });
   }
+
+  it('a fully bypassed row is concluded, not "pending from procurement"', () => {
+    // Live shape (D1 2026-12-01, Enquiry No 13 - 01 DEC TL): one item marked
+    // not available, no rates, no loops, rateStatus rates_received.
+    const dead = { rateStatus: 'rates_received', items: [{ name: '', spec: 'roots blower', rates: [], notAvailable: true, notAvailableAt: '2026-12-01T09:15:44.300Z' }] };
+    for (const [side, mod] of [['backend', be], ['frontend', fe]]) {
+      assert.equal(mod.isManagementPendingEnquiry(dead), false, `${side}: nothing for management`);
+      assert.equal(mod.isManagementHistoryEnquiry(dead), true, `${side}: concluded by its not-available decision`);
+      // A still-unquoted item is real procurement work - stay out of History.
+      const open = { rateStatus: 'rates_received', items: [...dead.items, { rates: [], finalRate: null }] };
+      assert.equal(mod.isManagementHistoryEnquiry(open), false, `${side}: an unquoted item still owes procurement`);
+      assert.equal(mod.isManagementPendingEnquiry(open), false, `${side}: nothing for management`);
+    }
+  });
 
   it('reports single-sided helpers (info only)', () => {
     console.log(`   mirror: ${common.length} shared fns agree`);

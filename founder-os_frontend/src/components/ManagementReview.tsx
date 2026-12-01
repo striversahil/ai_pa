@@ -277,8 +277,11 @@ export default function ManagementReview() {
   //    action), not a partition.
   //  - Pending from Procurement: everything else open-but-not-actionable
   //    (unquoted / rates-requested-unanswered — procurement still quoting).
-  //    Ball with PROCUREMENT. The fallback bucket (no flag) keeps every row
-  //    visible — no row can fall between the tabs.
+  //    Ball with PROCUREMENT. Concluded bypass rows (every item rate-available
+  //    or not-available) leave through History instead — "pending from
+  //    procurement" must mean procurement actually owes work (founder
+  //    2026-12-01: Enquiry No 13 - 01 DEC TL). The fallback bucket (no flag)
+  //    still keeps every remaining row visible — nothing falls between tabs.
   const hasOpenFlag = (e: Enquiry): boolean => (e.items ?? []).some((it) => isOpenSpecFlag(it));
   // Open sales→management threads waiting on management also hold the row
   // here — threads never set loop flags, so `hasOpenFlag` can't see them.

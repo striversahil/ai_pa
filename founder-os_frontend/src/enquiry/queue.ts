@@ -277,13 +277,15 @@ export function isManagementHistoryEnquiry(e: Pick<Enquiry, "items" | "rateStatu
   if (items.some((it) => openLoops(it, 'spec').length > 0)) return false;
   const relevant = items.filter((it) => openLoops(it, 'spec').length === 0 && openLoops(it, 'not_available').length === 0);
   if (relevant.length === 0) return false;
-  // Every non-held item must be accounted for — either rate-available / not-available (skip the
-  // loop) or decided (finalRate set). Otherwise finalized/sent enquiries that
+  // Every non-held item must be accounted for — either rate-available / not-available
+  // (skip the loop) or decided (finalRate set). Otherwise finalized/sent enquiries that
   // were marked rateAvailable vanish (Enquiry No 4 - 16 SEP TL D1 2026-09-17).
-  // Pure rateAvailable/notAvailable rows (no finalRate at all) only belong here after
-  // management has committed — otherwise they'd appear as history before any
-  // decision.
-  const allBypass = relevant.every((it) => (it as any)?.rateAvailable || (it as any)?.notAvailable);
-  if (allBypass) return String((e as any)?.rateStatus ?? "") === "finalized" || String((e as any)?.rateStatus ?? "") === "sent";
+  // A fully bypassed row is therefore concluded: nothing is left with
+  // procurement (no rates to quote) and nothing is left with management (a
+  // not-available mark IS its decision — decided means done). The retired
+  // "wait for rateStatus finalized/sent" rule parked exactly those dead rows
+  // in "Pending from Procurement" (founder report 2026-12-01: Enquiry No 13 -
+  // 01 DEC TL), a tab that must mean procurement actually owes work.
+  // Mirror: backend/.../queues.ts — change both together.
   return relevant.every((it) => (it as any)?.rateAvailable || (it as any)?.notAvailable || (it.finalRate !== undefined && it.finalRate !== null));
 }
