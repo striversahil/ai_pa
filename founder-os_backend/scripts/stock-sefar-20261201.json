@@ -1,0 +1,653 @@
+{
+ "source": "sahil sir stock sefar.xlsx",
+ "sheet": "Sheet1",
+ "asOf": "2026-12-01",
+ "note": "Current stock of SEFAR Nytal milling (bolting) fabric, metres, as provided by the founder.",
+ "rows": [
+  {
+   "sku": "BUI-01",
+   "name": "SEFAR NYTAL MILLING FABRICS 3XXX WIDTH 110CM",
+   "qty": 9
+  },
+  {
+   "sku": "BUI-02",
+   "name": "SEFAR NYTAL MILLING FABRICS 4XXX WIDTH 110CM",
+   "qty": 18
+  },
+  {
+   "sku": "BUI-03",
+   "name": "SEFAR NYTAL MILLING FABRICS 5XXX WIDTH 110CM",
+   "qty": 21
+  },
+  {
+   "sku": "BUI-04",
+   "name": "SEFAR NYTAL MILLING FABRICS 5XXX WIDTH 158CM",
+   "qty": 25
+  },
+  {
+   "sku": "BUI-05",
+   "name": "SEFAR NYTAL MILLING FABRICS 6XXX WIDTH 110CM",
+   "qty": 12
+  },
+  {
+   "sku": "BUI-06",
+   "name": "SEFAR NYTAL MILLING FABRICS 6XXX WIDTH 158CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-07",
+   "name": "SEFAR NYTAL MILLING FABRICS 7XXX WIDTH 110CM",
+   "qty": 68
+  },
+  {
+   "sku": "BUI-08",
+   "name": "SEFAR NYTAL MILLING FABRICS 7XXX WIDTH 158CM",
+   "qty": 95
+  },
+  {
+   "sku": "BUI-09",
+   "name": "SEFAR NYTAL MILLING FABRICS 8XXX WIDTH 110CM",
+   "qty": 66
+  },
+  {
+   "sku": "BUI-10",
+   "name": "SEFAR NYTAL MILLING FABRICS 8XXX WIDTH 158CM",
+   "qty": 50
+  },
+  {
+   "sku": "BUI-11",
+   "name": "SEFAR NYTAL MILLING FABRICS 8.5XXX WIDTH 110CM",
+   "qty": 28
+  },
+  {
+   "sku": "BUI-12",
+   "name": "SEFAR NYTAL MILLING FABRICS 8.5XXX WIDTH 158CM",
+   "qty": 50
+  },
+  {
+   "sku": "BUI-13",
+   "name": "SEFAR NYTAL MILLING FABRICS 9XXX WIDTH 110CM",
+   "qty": 131
+  },
+  {
+   "sku": "BUI-14",
+   "name": "SEFAR NYTAL MILLING FABRICS 9XXX WIDTH 158CM",
+   "qty": 83
+  },
+  {
+   "sku": "BUI-15",
+   "name": "SEFAR NYTAL MILLING FABRICS 9.5XXX WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-16",
+   "name": "SEFAR NYTAL MILLING FABRICS 9.5XXX WIDTH 158CM",
+   "qty": 60
+  },
+  {
+   "sku": "BUI-17",
+   "name": "SEFAR NYTAL MILLING FABRICS 10XXX WIDTH 110CM",
+   "qty": 179
+  },
+  {
+   "sku": "BUI-18",
+   "name": "SEFAR NYTAL MILLING FABRICS 10XXX WIDTH 158CM",
+   "qty": 103
+  },
+  {
+   "sku": "BUI-19",
+   "name": "SEFAR NYTAL MILLING FABRICS 10.5XXX WIDTH 110CM",
+   "qty": 1.5
+  },
+  {
+   "sku": "BUI-20",
+   "name": "SEFAR NYTAL MILLING FABRICS 10.5XXX WIDTH 158CM",
+   "qty": 3
+  },
+  {
+   "sku": "BUI-21",
+   "name": "SEFAR NYTAL MILLING FABRICS 11XXX WIDTH 110CM",
+   "qty": 155
+  },
+  {
+   "sku": "BUI-22",
+   "name": "SEFAR NYTAL MILLING FABRICS 11XXX WIDTH 136CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-23",
+   "name": "SEFAR NYTAL MILLING FABRICS 11XXX WIDTH 158CM",
+   "qty": 75
+  },
+  {
+   "sku": "BUI-24",
+   "name": "SEFAR NYTAL MILLING FABRICS 12XXX WIDTH 110CM",
+   "qty": 35
+  },
+  {
+   "sku": "BUI-25",
+   "name": "SEFAR NYTAL MILLING FABRICS 12XXX WIDTH 158CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-26",
+   "name": "SEFAR NYTAL MILLING FABRICS 13XXX WIDTH 110CM",
+   "qty": 160
+  },
+  {
+   "sku": "BUI-27",
+   "name": "SEFAR NYTAL MILLING FABRICS 13XXX WIDTH 158CM",
+   "qty": 18
+  },
+  {
+   "sku": "BUI-28",
+   "name": "SEFAR NYTAL MILLING FABRICS 14XXX WIDTH 158CM",
+   "qty": 56
+  },
+  {
+   "sku": "BUI-29",
+   "name": "SEFAR NYTAL MILLING FABRICS 14.5XXX WIDTH 158CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-30",
+   "name": "SEFAR NYTAL MILLING FABRICS 7MF WIDTH 158CM",
+   "qty": 15
+  },
+  {
+   "sku": "BUI-31",
+   "name": "SEFAR NYTAL MILLING FABRICS 8MF WIDTH 158CM",
+   "qty": 15
+  },
+  {
+   "sku": "BUI-32",
+   "name": "SEFAR NYTAL MILLING FABRICS 8.5MF WIDTH 158CM",
+   "qty": 14
+  },
+  {
+   "sku": "BUI-33",
+   "name": "SEFAR NYTAL MILLING FABRICS 9MF WIDTH 158CM",
+   "qty": 30
+  },
+  {
+   "sku": "BUI-34",
+   "name": "SEFAR NYTAL MILLING FABRICS 9.5MF WIDTH 158CM",
+   "qty": 32
+  },
+  {
+   "sku": "BUI-35",
+   "name": "SEFAR NYTAL MILLING FABRICS 10MF WIDTH 158CM",
+   "qty": 10
+  },
+  {
+   "sku": "BUI-36",
+   "name": "SEFAR NYTAL MILLING FABRICS 10MF WIDTH 136CM",
+   "qty": 50
+  },
+  {
+   "sku": "BUI-37",
+   "name": "SEFAR NYTAL MILLING FABRICS 10.5MF WIDTH 158CM",
+   "qty": 11
+  },
+  {
+   "sku": "BUI-38",
+   "name": "SEFAR NYTAL MILLING FABRICS 11MF WIDTH 158CM",
+   "qty": 25
+  },
+  {
+   "sku": "BUI-39",
+   "name": "SEFAR NYTAL MILLING FABRICS 12MF WIDTH 158CM",
+   "qty": 10
+  },
+  {
+   "sku": "BUI-40",
+   "name": "SEFAR NYTAL MILLING FABRICS 13MF WIDTH 158CM",
+   "qty": 21
+  },
+  {
+   "sku": "BUI-41",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 5 WIDTH 110CM",
+   "qty": 1
+  },
+  {
+   "sku": "BUI-42",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 6 WIDTH 110CM",
+   "qty": 2
+  },
+  {
+   "sku": "BUI-43",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 7 WIDTH 110CM",
+   "qty": 6
+  },
+  {
+   "sku": "BUI-44",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 8 WIDTH 110CM",
+   "qty": 27
+  },
+  {
+   "sku": "BUI-45",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 9 WIDTH 110CM",
+   "qty": 28
+  },
+  {
+   "sku": "BUI-46",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 9.5 WIDTH 110CM",
+   "qty": 47
+  },
+  {
+   "sku": "BUI-47",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 10 WIDTH 110CM",
+   "qty": 21
+  },
+  {
+   "sku": "BUI-48",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 10 WIDTH 158CM",
+   "qty": 11
+  },
+  {
+   "sku": "BUI-49",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 20 WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-50",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 10.5 WIDTH 110CM",
+   "qty": 36
+  },
+  {
+   "sku": "BUI-51",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 11 WIDTH 110CM",
+   "qty": 32
+  },
+  {
+   "sku": "BUI-52",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 8.5 WIDTH 110CM",
+   "qty": 30
+  },
+  {
+   "sku": "BUI-53",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 12 WIDTH 110CM",
+   "qty": 37
+  },
+  {
+   "sku": "BUI-54",
+   "name": "SEFAR NYTAL MILLING FABRICS 6GG WIDTH 110CM",
+   "qty": 21
+  },
+  {
+   "sku": "BUI-55",
+   "name": "SEFAR NYTAL MILLING FABRICS 8GG WIDTH 110CM",
+   "qty": 8
+  },
+  {
+   "sku": "BUI-56",
+   "name": "SEFAR NYTAL MILLING FABRICS 10GG WIDTH 110CM",
+   "qty": 7
+  },
+  {
+   "sku": "BUI-57",
+   "name": "SEFAR NYTAL MILLING FABRICS 12GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-58",
+   "name": "SEFAR NYTAL MILLING FABRICS 12GG WIDTH 142CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-59",
+   "name": "SEFAR NYTAL MILLING FABRICS 14GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-60",
+   "name": "SEFAR NYTAL MILLING FABRICS 14GG WIDTH 136CM",
+   "qty": 13
+  },
+  {
+   "sku": "BUI-61",
+   "name": "SEFAR NYTAL MILLING FABRICS 15GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-62",
+   "name": "SEFAR NYTAL MILLING FABRICS 15GG WIDTH 136CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-63",
+   "name": "SEFAR NYTAL MILLING FABRICS 16GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-64",
+   "name": "SEFAR NYTAL MILLING FABRICS 16GG WIDTH 136CM",
+   "qty": 20
+  },
+  {
+   "sku": "BUI-65",
+   "name": "SEFAR NYTAL MILLING FABRICS 17GG WIDTH 110CM",
+   "qty": 35
+  },
+  {
+   "sku": "BUI-66",
+   "name": "SEFAR NYTAL MILLING FABRICS 17GG WIDTH 136CM",
+   "qty": 40
+  },
+  {
+   "sku": "BUI-67",
+   "name": "SEFAR NYTAL MILLING FABRICS 18GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-68",
+   "name": "SEFAR NYTAL MILLING FABRICS 18GG WIDTH 136CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-69",
+   "name": "SEFAR NYTAL MILLING FABRICS 18GG WIDTH 158CM",
+   "qty": 47.4
+  },
+  {
+   "sku": "BUI-70",
+   "name": "SEFAR NYTAL MILLING FABRICS 19GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-71",
+   "name": "SEFAR NYTAL MILLING FABRICS 19GG WIDTH 136CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-72",
+   "name": "SEFAR NYTAL MILLING FABRICS 20GG WIDTH 110CM",
+   "qty": 79
+  },
+  {
+   "sku": "BUI-73",
+   "name": "SEFAR NYTAL MILLING FABRICS 20GG WIDTH 136CM",
+   "qty": 68
+  },
+  {
+   "sku": "BUI-74",
+   "name": "SEFAR NYTAL MILLING FABRICS 22GG WIDTH 110CM",
+   "qty": 85
+  },
+  {
+   "sku": "BUI-75",
+   "name": "SEFAR NYTAL MILLING FABRICS 22GG WIDTH 158CM",
+   "qty": 49
+  },
+  {
+   "sku": "BUI-76",
+   "name": "SEFAR NYTAL MILLING FABRICS 23GG WIDTH 110CM",
+   "qty": 22
+  },
+  {
+   "sku": "BUI-77",
+   "name": "SEFAR NYTAL MILLING FABRICS 23GG WIDTH 136CM",
+   "qty": 12
+  },
+  {
+   "sku": "BUI-78",
+   "name": "SEFAR NYTAL MILLING FABRICS 23GG WIDTH 158CM",
+   "qty": 23
+  },
+  {
+   "sku": "BUI-79",
+   "name": "SEFAR NYTAL MILLING FABRICS 24GG WIDTH 110CM",
+   "qty": 55
+  },
+  {
+   "sku": "BUI-80",
+   "name": "SEFAR NYTAL MILLING FABRICS 24GG WIDTH 158CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-81",
+   "name": "SEFAR NYTAL MILLING FABRICS 26GG WIDTH 110CM",
+   "qty": 20
+  },
+  {
+   "sku": "BUI-82",
+   "name": "SEFAR NYTAL MILLING FABRICS 26GG WIDTH 158CM",
+   "qty": 29
+  },
+  {
+   "sku": "BUI-83",
+   "name": "SEFAR NYTAL MILLING FABRICS 27GG WIDTH 110CM",
+   "qty": 50
+  },
+  {
+   "sku": "BUI-84",
+   "name": "SEFAR NYTAL MILLING FABRICS 28GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-85",
+   "name": "SEFAR NYTAL MILLING FABRICS 28GG WIDTH 158CM",
+   "qty": 32
+  },
+  {
+   "sku": "BUI-86",
+   "name": "SEFAR NYTAL MILLING FABRICS 30GG WIDTH 110CM",
+   "qty": 62
+  },
+  {
+   "sku": "BUI-87",
+   "name": "SEFAR NYTAL MILLING FABRICS 30GG WIDTH 158CM",
+   "qty": 55
+  },
+  {
+   "sku": "BUI-88",
+   "name": "SEFAR NYTAL MILLING FABRICS 31GG WIDTH 110CM",
+   "qty": 6
+  },
+  {
+   "sku": "BUI-89",
+   "name": "SEFAR NYTAL MILLING FABRICS 32GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-90",
+   "name": "SEFAR NYTAL MILLING FABRICS 32GG WIDTH 158CM",
+   "qty": 17
+  },
+  {
+   "sku": "BUI-91",
+   "name": "SEFAR NYTAL MILLING FABRICS 34GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-92",
+   "name": "SEFAR NYTAL MILLING FABRICS 34GG WIDTH 136CM",
+   "qty": 6.4
+  },
+  {
+   "sku": "BUI-93",
+   "name": "SEFAR NYTAL MILLING FABRICS 36GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-94",
+   "name": "SEFAR NYTAL MILLING FABRICS 36GG WIDTH 158CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-95",
+   "name": "SEFAR NYTAL MILLING FABRICS 38GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-96",
+   "name": "SEFAR NYTAL MILLING FABRICS 38GG WIDTH 158CM",
+   "qty": 20
+  },
+  {
+   "sku": "BUI-97",
+   "name": "SEFAR NYTAL MILLING FABRICS 40GG WIDTH 110CM",
+   "qty": 81
+  },
+  {
+   "sku": "BUI-98",
+   "name": "SEFAR NYTAL MILLING FABRICS 40GG WIDTH 158CM",
+   "qty": 40
+  },
+  {
+   "sku": "BUI-99",
+   "name": "SEFAR NYTAL MILLING FABRICS 42GG WIDTH 110CM",
+   "qty": 71
+  },
+  {
+   "sku": "BUI-100",
+   "name": "SEFAR NYTAL MILLING FABRICS 42GG WIDTH 158CM",
+   "qty": 28
+  },
+  {
+   "sku": "BUI-101",
+   "name": "SEFAR NYTAL MILLING FABRICS 44GG WIDTH 110CM",
+   "qty": 99
+  },
+  {
+   "sku": "BUI-102",
+   "name": "SEFAR NYTAL MILLING FABRICS 44GG WIDTH 158CM",
+   "qty": 16
+  },
+  {
+   "sku": "BUI-103",
+   "name": "SEFAR NYTAL MILLING FABRICS 45GG WIDTH 110CM",
+   "qty": 50
+  },
+  {
+   "sku": "BUI-104",
+   "name": "SEFAR NYTAL MILLING FABRICS 45GG WIDTH 158CM",
+   "qty": 26
+  },
+  {
+   "sku": "BUI-105",
+   "name": "SEFAR NYTAL MILLING FABRICS 47GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-106",
+   "name": "SEFAR NYTAL MILLING FABRICS 47GG WIDTH 158CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-107",
+   "name": "SEFAR NYTAL MILLING FABRICS 50GG WIDTH 110CM",
+   "qty": 88
+  },
+  {
+   "sku": "BUI-108",
+   "name": "SEFAR NYTAL MILLING FABRICS 50GG WIDTH 158CM",
+   "qty": 55
+  },
+  {
+   "sku": "BUI-109",
+   "name": "SEFAR NYTAL MILLING FABRICS 52GG WIDTH 110CM",
+   "qty": 27
+  },
+  {
+   "sku": "BUI-110",
+   "name": "SEFAR NYTAL MILLING FABRICS 52GG WIDTH 158CM",
+   "qty": 23
+  },
+  {
+   "sku": "BUI-111",
+   "name": "SEFAR NYTAL MILLING FABRICS 54GG WIDTH 110CM",
+   "qty": 6
+  },
+  {
+   "sku": "BUI-112",
+   "name": "SEFAR NYTAL MILLING FABRICS 54GG WIDTH 158CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-113",
+   "name": "SEFAR NYTAL MILLING FABRICS 58GG WIDTH 110CM",
+   "qty": 20
+  },
+  {
+   "sku": "BUI-114",
+   "name": "SEFAR NYTAL MILLING FABRICS 58GG WIDTH 158CM",
+   "qty": 16
+  },
+  {
+   "sku": "BUI-115",
+   "name": "SEFAR NYTAL MILLING FABRICS 60GG WIDTH 110CM",
+   "qty": 0
+  },
+  {
+   "sku": "BUI-116",
+   "name": "SEFAR NYTAL MILLING FABRICS 60GG WIDTH 158CM",
+   "qty": 28
+  },
+  {
+   "sku": "BUI-117",
+   "name": "SEFAR NYTAL MILLING FABRICS 62GG WIDTH 110CM",
+   "qty": 73
+  },
+  {
+   "sku": "BUI-118",
+   "name": "SEFAR NYTAL MILLING FABRICS 64GG WIDTH 110CM",
+   "qty": 48
+  },
+  {
+   "sku": "BUI-119",
+   "name": "SEFAR NYTAL MILLING FABRICS 64GG WIDTH 158CM",
+   "qty": 55
+  },
+  {
+   "sku": "BUI-120",
+   "name": "SEFAR NYTAL MILLING FABRICS 66GG WIDTH 110CM",
+   "qty": 52
+  },
+  {
+   "sku": "BUI-121",
+   "name": "SEFAR NYTAL MILLING FABRICS 66GG WIDTH 158CM",
+   "qty": 33
+  },
+  {
+   "sku": "BUI-122",
+   "name": "SEFAR NYTAL MILLING FABRICS 68GG WIDTH 110CM",
+   "qty": 60
+  },
+  {
+   "sku": "BUI-123",
+   "name": "SEFAR NYTAL MILLING FABRICS 70GG WIDTH 110CM",
+   "qty": 61
+  },
+  {
+   "sku": "BUI-124",
+   "name": "SEFAR NYTAL MILLING FABRICS 70GG WIDTH 158CM",
+   "qty": 25
+  },
+  {
+   "sku": "BUI-125",
+   "name": "SEFAR NYTAL MILLING FABRICS 72GG WIDTH 110CM",
+   "qty": 49
+  },
+  {
+   "sku": "BUI-126",
+   "name": "SEFAR NYTAL MILLING FABRICS 72GG WIDTH 158CM",
+   "qty": 40
+  },
+  {
+   "sku": "BUI-127",
+   "name": "SEFAR NYTAL MILLING FABRICS 74GG WIDTH 110CM",
+   "qty": 42
+  },
+  {
+   "sku": "BUI-128",
+   "name": "SEFAR NYTAL MILLING FABRICS 74GG WIDTH 158CM",
+   "qty": 23
+  },
+  {
+   "sku": "BUI-129",
+   "name": "SEFAR NYTAL MILLING FABRICS PA 10.5 WIDTH 158CM",
+   "qty": 50
+  }
+ ]
+}
