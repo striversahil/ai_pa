@@ -225,10 +225,11 @@ export interface CrmViewerMeta {
   region: string;
   /** Root/sales-head/crm/dispatch — sees every region. */
   isManager: boolean;
-  /** Floor transitions (schedule/dispatch/addresses/removal). */
-  canWrite: boolean;
-  /** Tentative dates + delay reasons (floor + sales agents, own region). */
-  canPromise: boolean;
+ /** Floor transitions (schedule/dispatch/addresses/removal). Always true:
+  * the floor is not role-gated (founder decision 2026-12-02). */
+ canWrite: boolean;
+ /** Tentative dates + delay reasons — same rule, always true. */
+ canPromise: boolean;
   /** Invoice gate (Setting `crm:invoice_gate`): `off` = dispatch without one. */
   invoiceGate: "enforce" | "off";
 }

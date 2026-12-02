@@ -4,24 +4,16 @@
 // Thin orchestrators only: validation + state transitions live in
 // src/modules/crm/scheduling.ts, persistence in src/modules/crm/store.ts.
 //
-// Authz (founder decision):
-//   READ    — `crm` / `dispatch` (the desk) + `telecalling` (the sales team, via
-//             the unified Sales workspace) + root/sales-head.
-//   FLOOR   — schedule/reschedule/dispatch/addresses/amend/confirm: anyone
-//             with floor access (`crm` or `dispatch` scope, root always).
-//             Dispatching is the floor's job — the desk scopes share it
-//             (founder decision 2026-11-19: `crm`-only holders were read-locked
-//             out of every write, leaving root as the only operator).
-//             Scheduling AND dispatching are ONE capability: any floor holder
-//             does both — no role flag hands "To Schedule" to one desk and the
-//             truck to another (founder decision 2026-12-02, removing the
-//             2026-11-26 dispatch-only split).
-//   CANCEL  — whole-SO or pending-lines, anyone with CRM read (floor + sales
-//             agents + sales-head + root); agents are region-locked to their
-//             OWN region server-side, like promise dates. Reopen stays root-only.
-//   PROMISE — tentative dates + delay reasons: the floor AND sales agents, but
-//             an agent may only touch orders in their OWN region (server-enforced
-//             from the session, never from a client-supplied region).
+// Authz (founder decisions):
+//   READ   — `crm` / `dispatch` (the desk) + `telecalling` (the sales team, via
+//            the unified Sales workspace) + root/sales-head.
+//   FLOOR  — schedule/reschedule/dispatch/addresses/amend/confirm/cancel/promise:
+//            NOT role-gated (founder decision 2026-12-02, removing the last desk
+//            flag). Whoever can read the floor may operate it — `crm`/`dispatch`
+//            was one more way to say "you are on this desk". Agents stay
+//            region-locked to their OWN region server-side, so `isManager` is a
+//            visibility scope, never a write permission. Reopen of a
+//            floor-cancelled SO stays root-only.
 //
 // Region scoping: every read applies `region` server-side. Root/sales-head
 // see all regions (and an explicit chip filter); an agent is hard-locked to the
@@ -66,15 +58,10 @@ interface Viewer {
   staffId: string | null;
   /** Roster region (R1–R4; '' = not mapped). Managers keep ''. */
   region: string;
-  /** Full-floor authority + all-region visibility: root/sales-head/crm/dispatch. */
+  /** All-region visibility: root/sales-head/crm/dispatch. Agents are locked to
+   * their roster region, and that is ALL it decides — never a write permission
+   * (the floor is not role-gated). */
   isManager: boolean;
-  /** May set tentative dates/delay reasons (floor + sales agents). */
-  canPromise: boolean;
-  /** May execute EVERY floor transition — schedule, reschedule, dispatch,
-   *  addresses, amend, removal. One capability, no role split: a `crm` or
-   *  `dispatch` holder does both (founder decision 2026-12-02 supersedes the
-   *  2026-11-26 dispatch-only "no To Schedule" split). */
-  canWriteFloor: boolean;
   /** Invoice-PDF gate (Setting `crm:invoice_gate`): `off` = dispatch without one. */
   invoiceGate: 'enforce' | 'off';
 }
@@ -94,8 +81,6 @@ async function viewer(c: any): Promise<Viewer | null> {
       roles.includes('sales-head') ||
       scopes.includes(ScopeKeys.Crm) ||
       scopes.includes(ScopeKeys.Dispatch);
-    const canWriteFloor = isAdmin || scopes.includes(ScopeKeys.Dispatch) || scopes.includes(ScopeKeys.Crm);
-    const canPromise = canWriteFloor || scopes.includes(ScopeKeys.Telecalling) || scopes.includes(ScopeKeys.SalesHead) || roles.includes('sales-head');
 
     let staffId: string | null = null;
     let region = '';
@@ -123,8 +108,6 @@ async function viewer(c: any): Promise<Viewer | null> {
       staffId,
       region,
       isManager,
-      canPromise,
-      canWriteFloor,
       invoiceGate,
     };
   } catch {
@@ -153,17 +136,31 @@ async function requireRead(c: any): Promise<Viewer | Response> {
   const v = await viewer(c);
   return v || {
     id: '', scopes: [], roles: [], isAdmin: true, name: 'root',
-    staffId: null, region: '', isManager: true, canPromise: true, canWriteFloor: true,
+      staffId: null, region: '', isManager: true,
     invoiceGate: 'enforce',
   };
 }
 
-/** Floor transitions require floor access (the `crm` or `dispatch` scope, or root). */
+/** Agents act on their OWN region's orders only; managers (all-region
+ * visibility) are never narrowed, and a request-supplied region is never read. */
+async function ownRegionDenial(c: any, v: Viewer, idOrSo: string): Promise<Response | null> {
+  if (v.isManager) return null;
+  if (!v.region) {
+    return denial(c, 'No sales region is mapped to your login — ask the sales-head to map you on the roster.');
+  }
+  const region = await orderRegion(idOrSo);
+  if (region === null) return c.json({ error: 'Sales order not found.' }, 404);
+  if (region !== v.region) return denial(c, 'This sales order belongs to another region.');
+  return null;
+}
+
+/** Floor writes = floor READ, no desk role (founder decision 2026-12-02):
+ * anyone who can open the floor may schedule, reschedule and dispatch it. */
 async function requireDispatchWrite(c: any): Promise<Viewer | Response> {
-  const v = await viewer(c);
-  if (!v) return c.json({ error: 'Sign-in required.' }, 401);
-  if (v.canWriteFloor) return v;
-  return denial(c, 'Dispatch floor access required — ask root for the crm or dispatch scope.');
+  const v = await requireRead(c);
+  if (v instanceof Response) return v;
+  const denied = await ownRegionDenial(c, v, c.req.param('id') ?? '');
+  return denied ?? v;
 }
 
 /** Floor-cancel reversal is root-only. */
@@ -174,13 +171,8 @@ async function requireRootWrite(c: any): Promise<Viewer | Response> {
   return denial(c, 'Root access required to reopen a cancelled sales order.');
 }
 
-/** Promise dates: floor OR sales agent (own region, enforced by the caller). */
-async function requirePromiseWrite(c: any): Promise<Viewer | Response> {
-  const v = await viewer(c);
-  if (!v) return c.json({ error: 'Sign-in required.' }, 401);
-  if (v.canPromise) return v;
-  return denial(c, 'Sales or dispatch access required to set dispatch dates.');
-}
+/** Promise dates are floor writes now — same gate, same region rule. */
+const requirePromiseWrite = requireDispatchWrite;
 
 /** The region a read actually applies. `__none__` matches nothing — an agent
  *  with no roster region must never fall back to another region's orders. */
@@ -195,8 +187,10 @@ function viewerMeta(v: Viewer) {
     name: v.name,
     region: v.region,
     isManager: v.isManager,
-    canWrite: v.canWriteFloor,
-    canPromise: v.canPromise,
+    // No desk role gates the floor (founder decision 2026-12-02). Kept on the
+    // wire — always true — so a shell never has to guess the capability.
+    canWrite: true,
+    canPromise: true,
     invoiceGate: v.invoiceGate,
   };
 }
@@ -282,24 +276,14 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     }
   });
 
-  // ── Promise dates (sales agent or floor; own region only) ───────────────────
+ // ── Promise dates (any floor reader; own region only) ───────────────
   // Same lifecycle as a schedule: dates move an item to `scheduled`, an undated
-  // selection records the delay reason. The ONLY extra rule is the region gate.
+ // selection records the delay reason; the region gate rides on the write gate.
   app.patch('/api/crm/orders/:id/promise', async (c) => {
     const v = await requirePromiseWrite(c);
     if (v instanceof Response) return v;
     const idOrSo = c.req.param('id');
     try {
-      if (!v.isManager) {
-        if (!v.region) {
-          return denial(c, 'No sales region is mapped to your login — ask the sales-head to map you on the roster.');
-        }
-        const region = await orderRegion(idOrSo);
-        if (region === null) return c.json({ error: 'Sales order not found.' }, 404);
-        if (region !== v.region) {
-          return denial(c, 'This sales order belongs to another region.');
-        }
-      }
       const body = await readBody(c);
       const entries = Array.isArray(body?.items) ? body.items : [];
       const res = await scheduleOrder({
@@ -414,7 +398,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.post('/api/crm/orders/:id/proofs/:proofId/documents', attachProofHandler);
   app.post('/api/crm/orders/:id/proofs/:proofId/photos', attachProofHandler);
 
-  // ── Amend items (client-confirmed floor overlay — floor/crm/dispatch/root only) ───────
+ // ── Amend items (client-confirmed floor overlay — any floor reader) ───────
   // Qty changes, name corrections, line removals and added lines. The reason
   // is the client-confirmation note and every line is audit-logged. Nothing
   // is written back to Zoho Books (read-only).
@@ -462,16 +446,8 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const v = await requireRead(c);
     if (v instanceof Response) return v;
     const idOrSo = c.req.param('id');
-    if (!v.isManager) {
-      if (!v.region) {
-        return denial(c, 'No sales region is mapped to your login — ask the sales-head to map you on the roster.');
-      }
-      const region = await orderRegion(idOrSo);
-      if (region === null) return c.json({ error: 'Sales order not found.' }, 404);
-      if (region !== v.region) {
-        return denial(c, 'This sales order belongs to another region.');
-      }
-    }
+    const denied = await ownRegionDenial(c, v, idOrSo);
+    if (denied) return denied;
     const body = await readBody(c);
     try {
       const res = await cancelOrderLocal({
@@ -496,16 +472,8 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const v = await requireRead(c);
     if (v instanceof Response) return v;
     const idOrSo = c.req.param('id');
-    if (!v.isManager) {
-      if (!v.region) {
-        return denial(c, 'No sales region is mapped to your login — ask the sales-head to map you on the roster.');
-      }
-      const region = await orderRegion(idOrSo);
-      if (region === null) return c.json({ error: 'Sales order not found.' }, 404);
-      if (region !== v.region) {
-        return denial(c, 'This sales order belongs to another region.');
-      }
-    }
+    const denied = await ownRegionDenial(c, v, idOrSo);
+    if (denied) return denied;
     const body = await readBody(c);
     const legacyIds = Array.isArray(body?.itemIds)
       ? body.itemIds.map((e: any) => String((e as any)?.itemId ?? e ?? ''))
@@ -544,7 +512,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     }
   });
 
-  // ── Confirm a source deletion (destructive — floor/crm/dispatch/root only) ─────────────
+ // ── Confirm a source deletion (destructive — any floor reader) ────────────
   app.post('/api/crm/orders/:id/confirm-source-deletion', async (c) => {
     const v = await requireDispatchWrite(c);
     if (v instanceof Response) return v;
@@ -557,7 +525,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     }
   });
 
-  // ── Correct the client addresses (floor edit — floor/crm/dispatch/root only) ───────────
+ // ── Correct the client addresses (floor edit — any floor reader) ───────────
   // The edit sets the edited marker, so the Zoho sync leaves that address
   // alone afterwards. Nothing is written back to Zoho Books (read-only).
   app.put('/api/crm/orders/:id/addresses', async (c) => {

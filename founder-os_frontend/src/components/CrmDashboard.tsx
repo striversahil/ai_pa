@@ -69,15 +69,15 @@ export default function CrmDashboard() {
   const orders = list.rows;
   const counts = summary.data?.counts;
 
-  // Server-resolved viewer flags: ONE floor capability — whoever holds the CRM
-  // or dispatch scope schedules AND dispatches (no desk split), and the cash
-  // ledger is a floor write surface.
+ // Server-resolved viewer flags. The floor is NOT role-gated (founder decision
+ // 2026-12-02): whoever can read it schedules, reschedules and dispatches. The
+ // cash ledger keeps its own gate, which only all-region viewers hold.
   const viewer = summary.data?.viewer ?? list.data?.viewer ?? null;
-  const canFloorWrite = viewer ? viewer.canWrite : true;
+ const canCash = viewer ? viewer.isManager : true;
 
   const tabs: Array<{ key: View | "cash"; label: string; icon: LucideIcon }> = [
     ...TABS,
-    ...(canFloorWrite ? [CASH_TAB] : []),
+ ...(canCash ? [CASH_TAB] : []),
   ];
 
   const badges = useMemo<Record<View, number>>(
@@ -186,7 +186,7 @@ export default function CrmDashboard() {
         )}
       </div>
       {tab === "cash" ? (
-        <CrmCashPanel canWrite={canFloorWrite} />
+        <CrmCashPanel canWrite={canCash} />
       ) : (
         <>
           {!!list.error && (
