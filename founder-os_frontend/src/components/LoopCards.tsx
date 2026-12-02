@@ -145,32 +145,37 @@ export default function LoopCards({
         const mine = open && l.holder === mode;
         const canWithdraw = open && l.openedBy === mode && !!onWithdraw && !readOnly;
         if (!open) {
-          // Closed loops are audit-only: one compact log line, no answer box.
-          // Shared by sales / procurement / management (LoopCards is the only
-          // loop UI) — no per-surface copy. Red dot = when flagged, green
-          // tick = when cleared, both timestamps on the right.
+          // Closed loops are the audit trail: WHO flagged WHAT and WHO answered
+          // with WHAT, side by side. Shared by sales / procurement / management
+          // (LoopCards is the only loop UI) — no per-surface copy.
+          // Founder report 2026-12-02: this used to be ONE 10px truncated log line
+          // whose full text appeared only on hover, so the asked-vs-reply was
+          // unreadable. Both texts now render in full, at body size.
           const ans = (l as any)?.answer;
           const done = l.status === "answered";
           const how = done ? `Answered by ${ans?.by ?? ""}` : STATUS_LABEL[l.status];
-          const what = ans?.text ? ` · ${String(ans.text)}` : "";
           const shut = (l as any)?.closedAt ?? ans?.at;
-          const full = `${l.text} → ${how}${what} (flagged ${fmtWhen(l.openedAt)} → ${fmtWhen(shut)})`;
           const files = [...((l as any)?.media ?? []), ...((ans as any)?.media ?? [])];
           const urls = files.map((m: any) => m?.url).filter(Boolean);
           return (
-            <div key={l.id} title={full} className={`flex min-w-0 items-center gap-1.5 rounded-md border border-[var(--border-card)] bg-[var(--bg-input)]/40 px-2 py-1 text-[10px] leading-snug text-[var(--text-tertiary)] ${l.internal ? "opacity-70" : ""}`}>
-              <span className="font-extrabold uppercase tracking-wider whitespace-nowrap">{KIND_LABEL[l.kind]}</span>
-              <span className="whitespace-nowrap text-red-500" title={`Flagged ${fmtWhen(l.openedAt)}`}>●</span>
-              <span className={`whitespace-nowrap font-extrabold ${done ? "text-emerald-600 dark:text-emerald-400" : ""}`} title={how}>{done ? "✓" : "○"}</span>
-              <span className="min-w-0 flex-1 truncate">{`${l.text} → ${how}${what}`}</span>
-              {urls.length > 0 && (
-                <button type="button" title={`${urls.length} attachment${urls.length === 1 ? "" : "s"}`}
-                  onClick={() => onOpenLightbox?.(urls[0], urls, 0)}
-                  className="whitespace-nowrap font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer bg-transparent border-0 p-0">
-                  📎{urls.length > 1 ? urls.length : ""}
-                </button>
-              )}
-              <span className="whitespace-nowrap">{fmtWhen(l.openedAt)} → {fmtWhen(shut)}</span>
+            <div key={l.id} className={`rounded-md border border-[var(--border-card)] bg-[var(--bg-input)]/40 px-2.5 py-2 text-[11px] leading-relaxed ${l.internal ? "opacity-70" : ""}`}>
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">{KIND_LABEL[l.kind]}</span>
+                <span className="text-red-500" title={`Flagged ${fmtWhen(l.openedAt)}`}>●</span>
+                <span className={`font-extrabold ${done ? "text-emerald-600 dark:text-emerald-400" : ""}`}>{done ? "✓" : "○"} {how}</span>
+                {urls.length > 0 && (
+                  <button type="button" title={`${urls.length} attachment${urls.length === 1 ? "" : "s"}`}
+                    onClick={() => onOpenLightbox?.(urls[0], urls, 0)}
+                    className="font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer bg-transparent border-0 p-0">
+                    📎{urls.length > 1 ? urls.length : ""}
+                  </button>
+                )}
+                <span className="ml-auto whitespace-nowrap text-[10px] text-[var(--text-tertiary)]">{fmtWhen(l.openedAt)} → {fmtWhen(shut)}</span>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap text-[var(--text-secondary)]"><span className="font-extrabold text-[var(--text-tertiary)]">Asked: </span>{l.text}</p>
+              {ans?.text ? (
+                <p className="mt-0.5 whitespace-pre-wrap text-[var(--text-primary)]"><span className="font-extrabold text-[var(--text-tertiary)]">Reply: </span>{String(ans.text)}</p>
+              ) : null}
             </div>
           );
         }

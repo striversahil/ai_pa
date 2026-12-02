@@ -130,6 +130,22 @@ describe('no edit-driven spec auto-answer survives', () => {
   });
 });
 
+describe('a closed loop shows the ask and the reply in full', () => {
+it('LoopCards renders asked + reply inline, never one truncated hover line', () => {
+// Founder report 2026-12-02: after sales answered a flag, the card was a
+// 10px log line whose full "asked → answered" text appeared only on hover.
+// Both texts now render in full on the closed record (one component for
+// sales / procurement / management).
+const src = readFe('components/LoopCards.tsx');
+assert.ok(!src.includes('title={full}'), 'the hover-only summary line must stay retired');
+assert.ok(!src.includes('min-w-0 flex-1 truncate'), 'the ask/reply must not be truncated again');
+assert.ok(src.includes('>Asked: </span>'), 'the ask must be labelled and shown');
+assert.ok(src.includes('>Reply: </span>'), 'the reply must be labelled and shown');
+assert.ok(src.includes('whitespace-pre-wrap text-[var(--text-secondary)]'), 'the ask keeps its line breaks');
+assert.ok(src.includes('whitespace-pre-wrap text-[var(--text-primary)]'), 'the reply keeps its line breaks');
+});
+});
+
 describe('the sales surface answers through the reply window only', () => {
   it('SpecificationsSection mounts SpecFlagChat and sends one save', () => {
     const src = readFe('components/SpecificationsSection.tsx');
