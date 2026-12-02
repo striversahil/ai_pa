@@ -85,6 +85,34 @@ export function canSeeProcurementRequests(me: MeResponse): boolean {
  *  `ratesRequested`/`ratesRequestedAt` fields and `request` thread entries
  *  never reach sales. Flag/fix/remark entries stay (sales fixes specs and
  *  reads forwarded management remarks by design). */
+/** The forwardable ORDER BRIEF of one item: the text sales must actually
+ *  order — a differing spec (`specDiff`) and management's `salesNote`.
+ *  Procurement/management write these on a quote they are still collecting,
+ *  so the instruction often sits on a row sales never receives (unselected
+ *  and unshared rows lose their vendor name and are dropped by the client
+ *  normalizer), which made the brief root-only. Projected PER ITEM for that
+ *  reason; TEXT ONLY — vendor, rate, discount and markup never travel.
+ *  Mirror: founder-os_frontend/src/enquiry/brief.ts (guard
+ *  scripts/guards/enquiry-order-brief.test.mjs). */
+export function pickOrderBriefRate(item: any): { salesNote?: string; specDiff?: string } | undefined {
+  if (!item || !Array.isArray(item.rates) || item.rates.length === 0) return undefined;
+  const rows = item.rates as any[];
+  const idx = Number(item.selectedRateIdx);
+  const carried = (r: any) => !!(r && (r.salesNote || (r.specSame === false && r.specDiff)));
+  const decided = rows.find((r: any) => r?.selected === true)
+    ?? (Number.isInteger(idx) && idx >= 0 ? rows[idx] : undefined)
+    ?? rows.find((r: any) => !!item.selectedVendor && String(r?.vendor ?? '') === String(item.selectedVendor));
+  // One row, both texts: a note from the decided quote next to a spec diff from
+  // some other vendor's quote would tell sales to order a mixture nobody quoted.
+  const row = (carried(decided) ? decided : undefined)
+    ?? rows.find((r: any) => r?.sharedWithSales === true && carried(r))
+    ?? rows.find(carried);
+  if (!row) return undefined;
+  const salesNote = row.salesNote ? String(row.salesNote).trim().slice(0, 2000) : '';
+  const specDiff = row.specSame === false && row.specDiff ? String(row.specDiff).trim().slice(0, 2000) : '';
+  if (!salesNote && !specDiff) return undefined;
+  return { ...(salesNote ? { salesNote } : {}), ...(specDiff ? { specDiff } : {}) };
+}
 export function stripMarginFields<T extends Record<string, any>>(enquiry: T, opts?: { hideRequests?: boolean }): T {
   if (!enquiry || !Array.isArray((enquiry as any).items)) return enquiry;
   return {
@@ -134,7 +162,17 @@ export function stripMarginFields<T extends Record<string, any>>(enquiry: T, opt
           return shown;
         });
       }
-      // Loop records are the shared channel — keep for every viewer, but hide
+      // The ORDER BRIEF rides the payload as an ITEM field: the text lives on
+      // a quote row, often one that was never decided/shared, so a sales
+      // payload strips that row down to nothing and the client normalizer
+      // drops it — the brief then rendered for root only. Projected for every
+      // desk (the founder reads it in Management Review too) and TEXT ONLY:
+      // no vendor, rate, discount or markup ever travels inside it.
+      {
+        const brief = pickOrderBriefRate(it);
+        if (brief) (rest as any).orderBrief = brief;
+        else delete (rest as any).orderBrief;
+      }      // Loop records are the shared channel — keep for every viewer, but hide
       // management↔procurement internals from sales: rate asks and internal
       // bookkeeping notes never leave the management/procurement surfaces.
       if (Array.isArray((rest as any).loops)) {

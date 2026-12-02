@@ -27,6 +27,9 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     // Markup + discount decisions + finalize (+ its timestamp) are Management-only.
     const { selectedVendor, markup, finalRate, finalDiscountPercent, finalizedAt, ...rest } = it;
     const base: any = privileged ? it : rest;
+    // orderBrief is a server projection (scopes.ts#pickOrderBriefRate) rebuilt
+    // on every read — an echoed copy must never be stored next to the quotes.
+    delete (base as any).orderBrief;
     // ── Media: explicit removal trail (mirror of `removedRates`) ──────────
     // The stale-empty guard further down cannot tell "the user deleted the
     // last photo" from "a queue payload arrived with media stripped", so an

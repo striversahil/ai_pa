@@ -11,6 +11,7 @@ import SpecFlagChat from "@/components/SpecFlagChat";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import { openLoops } from "@/enquiry/loops";
 import { enquiryRateState } from "@/enquiry/rate-state";
+import { orderBriefFor } from "@/enquiry/brief";
 import { filesToUploadedMedia, dragHasFiles } from "../lib/imageFiles";
 import type { SpecificationsSectionProps } from "./specifications-section/types";
 import { MAX_MEDIA_BYTES } from "./specifications-section/helpers";
@@ -326,15 +327,13 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                       )}
                       {/* Header chip for the two things sales must not miss —
                           visible without scrolling into the rate block. */}
-                      {mode === "none" && !it.rateAvailable && !(it as any).notAvailable && (() => {
-                        const selIdx = (it as any)?.selectedRateIdx;
-                        const decided = (it.rates ?? []).find((r) => (r as any).selected === true)
-                          ?? (typeof selIdx === "number" ? (it.rates ?? [])[selIdx] : undefined)
-                          ?? (it.rates ?? []).find((r) => it.selectedVendor && r.vendor === it.selectedVendor)
-                          ?? (it.rates ?? []).find((r) => (r as any).sharedWithSales === true);
-                        const diff = decided && decided.specSame === false;
-                        const note = !!(decided?.salesNote && String(decided.salesNote).trim());
-                        if (!diff && !note) return null;
+                      {!it.rateAvailable && !(it as any).notAvailable && (() => {
+                        // Every desk paints the same brief (enquiry/brief.ts) - see
+                        // the resolver header for why this is not sales-only.
+                        const brief = orderBriefFor(it);
+                        if (!brief) return null;
+                        const diff = !!brief.spec;
+                        const note = !!brief.note;
                         return (
                           <span className="mt-1 flex flex-wrap items-center gap-1.5">
                             {diff && (
@@ -516,15 +515,11 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                           NOT gated on rateStatus: it matters most AFTER the estimate is
                           sent, which is when the order is placed. Vendor identity stays
                           hidden; only the differing spec text and the note go out. */}
-                      {mode === "none" && !it.rateAvailable && !(it as any).notAvailable && (() => {
-                        const selIdx = (it as any)?.selectedRateIdx;
-                        const decided = (it.rates ?? []).find((r) => (r as any).selected === true)
-                          ?? (typeof selIdx === "number" ? (it.rates ?? [])[selIdx] : undefined)
-                          ?? (it.rates ?? []).find((r) => it.selectedVendor && r.vendor === it.selectedVendor)
-                          ?? (it.rates ?? []).find((r) => (r as any).sharedWithSales === true);
-                        const note = decided?.salesNote ? String(decided.salesNote).trim() : "";
-                        const diff = decided && decided.specSame === false ? String(decided.specDiff ?? "").trim() : "";
-                        if (!note && !diff) return null;
+                      {!it.rateAvailable && !(it as any).notAvailable && (() => {
+                        // Same resolver as the header chip; rendered on every desk.
+                        const resolved = orderBriefFor(it);
+                        if (!resolved) return null;
+                        const { note, spec: diff } = resolved;
                         return (
                           <div className="mt-2 space-y-1.5">
                             {diff && (

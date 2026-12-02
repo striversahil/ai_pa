@@ -82,6 +82,11 @@ export interface EnquiryItem {
   media?: EnquiryMedia[];
   /** Vendor rates collected by Procurement. */
   rates?: EnquiryItemRate[];
+  /** Sales-facing ORDER BRIEF, projected by the server per item
+   *  (scopes.ts#pickOrderBriefRate): the note/diff rows are vendor-stripped
+   *  for sales and mostly dropped by the normalizer, so a per-row brief was
+   *  invisible outside root. TEXT ONLY — never a vendor, rate or markup. */
+  orderBrief?: { salesNote?: string; specDiff?: string };
   /** Management decision: chosen vendor + markup + finalized rate. */
   selectedVendor?: string;
   /** Index into `rates` of the management-chosen quote — disambiguates

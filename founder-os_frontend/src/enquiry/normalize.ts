@@ -53,7 +53,12 @@ export function toEnquiry(raw: any): Enquiry {
                 size: q?.size ? String(q.size).slice(0, 120) : undefined,
                 discountPercent: q?.discountPercent !== undefined && q?.discountPercent !== null && q?.discountPercent !== "" ? Number(q.discountPercent) : undefined,
                 description: q?.description ? String(q.description) : undefined,
-                salesNote: q?.salesNote ? String(q.salesNote) : undefined,
+                // mirror: founder-os_backend/src/modules/enquiries/scopes.ts
+              // #pickOrderBriefRate — the server projects the ORDER BRIEF per
+              // item because the rows carrying it are vendor-stripped and
+              // mostly dropped by the filter below. Guarded by
+              // scripts/guards/enquiry-order-brief.test.mjs.
+              salesNote: (r as any)?.orderBrief?.salesNote ? String((r as any).orderBrief.salesNote) : q?.salesNote ? String(q.salesNote) : undefined,
                 sharedWithSales: q?.sharedWithSales === true ? true : undefined,
                 sharedFinalRate: q?.sharedFinalRate !== undefined && q?.sharedFinalRate !== null && q?.sharedFinalRate !== "" && Number.isFinite(Number(q.sharedFinalRate)) && Number(q.sharedFinalRate) >= 0 ? Number(q.sharedFinalRate) : undefined,
                 specSame: q?.specSame === false ? false : true,
@@ -78,6 +83,14 @@ export function toEnquiry(raw: any): Enquiry {
               // non-root login while root kept the names and saw it.
               .filter((q: any) => (q.vendor.trim() || q.anonymous === true) && Number.isFinite(q.rate))
           : [],
+        // mirror: scopes.ts#pickOrderBriefRate — the server resolves the ORDER
+        // BRIEF per item (its text lives on a quote row sales may never get).
+        orderBrief: (r as any)?.orderBrief && typeof (r as any).orderBrief === "object"
+          ? {
+              salesNote: (r as any).orderBrief.salesNote ? String((r as any).orderBrief.salesNote) : undefined,
+              specDiff: (r as any).orderBrief.specDiff ? String((r as any).orderBrief.specDiff) : undefined,
+            }
+          : undefined,
         selectedVendor: r?.selectedVendor ? String(r.selectedVendor) : undefined,
         selectedRateIdx: Number.isInteger(Number(r?.selectedRateIdx)) && Number(r?.selectedRateIdx) >= 0 ? Number(r.selectedRateIdx) : undefined,
         markup: r?.markup !== undefined && r?.markup !== null && r?.markup !== "" ? Number(r.markup) : undefined,
