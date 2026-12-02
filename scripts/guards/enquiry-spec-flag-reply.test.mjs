@@ -139,11 +139,20 @@ describe('the sales surface answers through the reply window only', () => {
     assert.ok(!src.includes('Fix spec'), 'the fix-spec button belongs to SpecFlagChat only');
   });
 
-  it('SpecFlagChat keeps attachments and refuses a spec-only fix', () => {
+  it('SpecFlagChat is ONE "Corrected spec" box that carries the answer and the spec', () => {
     const src = readFe('components/SpecFlagChat.tsx');
-    assert.ok(src.includes('AttachButton') && src.includes('AttachmentList'), 'reply window must carry attachments');
-    assert.ok(src.includes('the spec edit alone will not clear the flag'), 'a spec-only send must say why it is disabled');
+    assert.ok(src.includes('AttachButton') && src.includes('AttachmentList'), 'the window must carry attachments');
     assert.ok(src.includes('openLoops(item, "spec")'), 'the window must read the open spec flag');
+    // Founder report 2026-12-02: two boxes ("Corrected spec" + "Reply to
+    // Procurement") confused the desk — the pre-filled one never cleared the
+    // flag. One textarea, labelled "Corrected spec", is both the spec and
+    // the reply, so what sales types is exactly what procurement reads.
+    assert.strictEqual((src.match(/<textarea/g) ?? []).length, 1, 'the window must hold exactly ONE box');
+    assert.strictEqual((src.match(/>Corrected spec</g) ?? []).length, 1, 'the box is labelled "Corrected spec"');
+    assert.ok(src.includes('✎ Corrected spec'), 'the trigger opens the same box');
+    assert.ok(!/>Reply to /.test(src), 'the second "Reply to …" box must stay retired');
+    assert.ok(src.includes('...(changed ? { spec: typed } : {})'), 'the typed spec must ride the answer save');
+    assert.ok(src.includes('reply: typed'), 'the same text must be the reply that clears the flag');
   });
 });
 

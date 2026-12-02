@@ -56,7 +56,7 @@ describe('note composer stays retired', () => {
     assert.ok(!src.includes('onAnswer={() => {}}'), 'sales onAnswer must not be a no-op');
     assert.ok(src.includes('loopAnswer: { id, text, media }'), 'sales query answer must still ride the loopAnswer intent');
     const chat = readFe('components/SpecFlagChat.tsx');
-    assert.ok(chat.includes('Fix spec'), 'flagged banner must offer the fix-spec entry point');
+    assert.ok(chat.includes('✎ Corrected spec'), 'flagged banner must offer the corrected-spec entry point');
     assert.ok(chat.includes('Spec Flagged'), 'flagged banner must read simply Spec Flagged');
     assert.ok(chat.includes('AttachButton'), 'the reply must support attachments');
     assert.ok(!src.includes('Spec flagged by Procurement'), 'old flagged-by-Procurement label must not come back');
