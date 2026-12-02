@@ -138,6 +138,27 @@ describe('view-as: wiring', () => {
     assert.match(ctx, /VIEW_AS_READONLY/);
   });
 
+  it('keys read-only on the RESOLVED overlay, never on the bare cookie', () => {
+    // A stale fos_view_as (root signed out / a different person signed in on
+    // that browser) used to 403 every write for whoever was signed in — a
+    // non-root sales head could open the Sales Controller but not save dialer
+    // settings, regions or holidays. The gate must read the resolved viewer.
+    const ctx = be('src/worker/context.ts');
+    const gate = ctx.slice(ctx.indexOf('Root "view as"'), ctx.indexOf('Auto-live'));
+    assert.match(gate, /getViewerMe\(c\)/);
+    assert.match(gate, /me\?\.actingAs/);
+    assert.doesNotMatch(
+      gate,
+      /if \(readViewAsCookie\([^)]*\)\) \{\s*const path = new URL/,
+      'the gate must not branch on cookie presence alone',
+    );
+  });
+
+  it('clears a stale overlay cookie instead of leaving the browser read-only', () => {
+    const ctx = be('src/worker/context.ts');
+    assert.match(ctx, /clearViewAsCookieHeader/);
+  });
+
   it('/api/auth/me resolves through the viewer (so the UI sees the target)', () => {
     const auth = be('src/worker/routes/auth.ts');
     assert.match(auth, /app\.get\('\/api\/auth\/me'[\s\S]{0,400}getViewerMe\(c\)/);

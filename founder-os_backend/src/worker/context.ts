@@ -26,7 +26,7 @@ import { getEstimatesPayload } from '../shared/estimates-cache';
 import { getViewerMe } from './viewer';
 import { setGatewayMetricSink } from '../shared/ai-gateway-parts/metrics';
 import { recordKeyCall } from './ai-gateway-health';
-import { readViewAsCookie, isReadOnlyViewAsRequest } from '../modules/auth/view-as-pure';
+import { readViewAsCookie, isReadOnlyViewAsRequest, clearViewAsCookieHeader } from '../modules/auth/view-as-pure';
 import { publicDataPaths } from '../modules/workspaces/catalog';
 
 export type Bindings = {
@@ -535,20 +535,41 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     await next();
   });
 
-  // Root "view as" (impersonation) is strictly READ-ONLY. The overlay cookie
-  // swaps the viewer, so a write would mutate the target's data and be
-  // attributed to them. Verified against the cookie itself (not the resolved
-  // viewer) so it also covers exemptions and never depends on a DB read. Enter
-  // and exit stay open — you must be able to leave.
+  // Root "view as" (impersonation) is strictly READ-ONLY — but only WHILE the
+  // overlay actually resolves. The cookie swaps the viewer, so a write would
+  // mutate the target's data and be attributed to them; enter/exit stay open so
+  // you can always leave.
+  //
+  // The gate keys on the RESOLVED viewer (`actingAs`), never on the cookie's
+  // mere presence. A stale `fos_view_as` — left behind after root signed out,
+  // expired, or when a different person signed in on that browser — used to
+  // make every non-GET 403 for whoever was actually signed in. That is how a
+  // non-root sales head ended up unable to save the Sales Controller (dialer
+  // settings, regions, holidays, …) for the cookie's remaining lifetime. The
+  // auth gate above already resolved and memoised getViewerMe: no extra read.
   app.use('*', async (c, next) => {
-    if (readViewAsCookie(c.req.header('cookie') ?? null)) {
-      const path = new URL(c.req.url).pathname;
-      if (isReadOnlyViewAsRequest(c.req.method, path)) {
-        return c.json(
-          { error: 'View-only impersonation — exit “view as” to make changes', code: 'VIEW_AS_READONLY' },
-          403,
-        );
-      }
+    if (!readViewAsCookie(c.req.header('cookie') ?? null)) return next();
+    const me = await getViewerMe(c).catch(() => null);
+
+    if (!me?.actingAs) {
+      await next();
+      // Self-heal the browser: a cookie that impersonates nobody is dropped so
+      // it can never block a later save.
+      try {
+        if (c.res && c.res.status !== 101) {
+          const secure = new URL(c.req.url).protocol === 'https:';
+          c.res.headers.append('Set-Cookie', clearViewAsCookieHeader(secure));
+        }
+      } catch { /* immutable/streamed response — the write already passed */ }
+      return;
+    }
+
+    const path = new URL(c.req.url).pathname;
+    if (isReadOnlyViewAsRequest(c.req.method, path)) {
+      return c.json(
+        { error: 'View-only impersonation — exit “view as” to make changes', code: 'VIEW_AS_READONLY' },
+        403,
+      );
     }
     await next();
   });

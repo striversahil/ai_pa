@@ -106,7 +106,7 @@ ai_pa/
 | 3 | Cache-Control | `/api/status`, `/api/health`, `/health` get `public, s-maxage=60`; everything else `no-store`. |
 | 4 | Boot | `bootstrapEnv(c.env)` then opportunistic `ensureBoot()`; trigger routes wait for the registry, dashboards never block. |
 | 5 | Auth gate | Skipped for `AUTH_EXEMPT`; otherwise `getViewerMe` → `401 {error}` (a WS upgrade gets a bare `401`). |
-| 6 | View-as | With `fos_view_as` set, every non-`GET`/`HEAD`/`OPTIONS` is refused `403 VIEW_AS_READONLY` (enter/exit exempt). |
+| 6 | View-as | While the overlay RESOLVES (`actingAs`), every non-`GET`/`HEAD`/`OPTIONS` is refused `403 VIEW_AS_READONLY` (enter/exit exempt). A stale `fos_view_as` (non-root session, expired/signed-out root, deleted target) is cleared instead of enforced — it used to lock that person read-only. |
 | 7 | Handler | `readBody` → scope check → module logic → store → `broadcastLive`. |
 | 8 | Auto-live | Any successful mutating `/api/*` write broadcasts `data-changed` unless the handler emitted a typed event or the path is in `LIVE_NO_AUTO`. |
 | 9 | `onError` | One JSON error contract `{error, requestId}` + a single `console.error` line; never Hono's plain-text 500. |
@@ -235,7 +235,7 @@ Impersonation is a **cookie overlay, never a session swap**:
 
 - `POST /api/auth/view-as {userId}` (root only, never root→root, never self) sets `fos_view_as` — HttpOnly, 2 h. `DELETE`/exit clears it. Enter/exit are exempt from the read-only gate.
 - `worker/viewer.ts#getViewerMe` is the **only** overlay point, so the sidebar, `/api/session/workspaces`, the bell count and chat unread all scope themselves exactly like the target, and `actingAs` names the real root.
-- The whole session is **read-only** while the cookie is set: `createApp()` refuses every non-`GET`/`HEAD`/`OPTIONS` with `403 {code: "VIEW_AS_READONLY"}` (verified against the cookie, so it also covers exempt paths). Nothing can be saved as, or attributed to, the target.
+- The whole session is **read-only while the overlay resolves**: `createApp()` refuses every non-`GET`/`HEAD`/`OPTIONS` with `403 {code: "VIEW_AS_READONLY"}` when the resolved viewer carries `actingAs` (the auth gate above has already resolved it, so no extra read). Nothing can be saved as, or attributed to, the target. The check is deliberately NOT "cookie present": a stale `fos_view_as` left behind after root signed out (or with another person signed in on that browser) used to 403 every save for that person — a non-root sales head could open the Sales Controller but not save dialer settings/regions/holidays. Such a cookie is now cleared on the next response and never blocks a write.
 - `GET /api/auth/view-as` and `hlp_view_as` are the audit trail (who impersonated whom, when, from where). A stale/bogus cookie falls back to the real identity rather than erroring.
 - Frontend: amber `ViewAsBanner`, `actingAs` mirrored in `auth/AuthContext`, and an identity `key` on the app shell so no target state leaks across a switch. Launcher: Users & Permissions → **View as**.
 
@@ -618,7 +618,7 @@ One ingestion job rides this dispatch: `ingestion-batch` in the 5-minute workflo
 | `sales-redaction` | Sales never receives vendor or margin fields. |
 | `sales-staff-single-master` | The HR employee row is the sales profile; `Telecaller` is a view. |
 | `stock-queue` | Backend ↔ frontend stock predicates (status, reorder, MOQ suggestions) agree on a shared fixture corpus. |
-| `view-as` | Root-only, never root→root/self, read-only, single overlay point, audit row. |
+| `view-as` | Root-only, never root→root/self, read-only while `actingAs` resolves (stale cookie cleared, never enforced), single overlay point, audit row. |
 | `view-wiring` | Every `NAV_ITEMS` view has a mounted branch with a default export. |
 | `workspace-catalog` | Catalog, aliases and derived slugs match the frontend mirror. |
 | `workspace-scoping` | Per-workspace scoping lives in `scoping.ts`, never in a route. |
