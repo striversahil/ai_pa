@@ -229,9 +229,6 @@ export interface CrmViewerMeta {
   canWrite: boolean;
   /** Tentative dates + delay reasons (floor + sales agents, own region). */
   canPromise: boolean;
-  /** May open the scheduling queue: the CRM desk + root. A dispatch-only login
-   *  works the floor without the "To Schedule" tab (founder 2026-11-26). */
-  canSchedule: boolean;
   /** Invoice gate (Setting `crm:invoice_gate`): `off` = dispatch without one. */
   invoiceGate: "enforce" | "off";
 }

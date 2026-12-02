@@ -81,38 +81,34 @@ describe('dispatch cash is a floor surface', () => {
   });
 });
 
-describe('a dispatch-only login does not see the scheduling queue', () => {
-  it('the server answers canSchedule = CRM desk or root', () => {
+describe('floor access is ONE capability — no scheduling-vs-dispatch role split', () => {
+  // Founder decision 2026-12-02: holding the crm or dispatch scope is enough to
+  // schedule AND dispatch. The 2026-11-26 split (a dispatch-only login lost
+  // "To Schedule") is retired, and nothing may reintroduce a per-desk flag.
+  it('the server resolves one floor writer, not a scheduling flag', () => {
     const crm = be('worker/routes/crm.ts');
-    assert.ok(crm.includes('canSchedule'), 'viewerMeta does not expose canSchedule');
-    assert.match(crm, /canSchedule: isAdmin \|\| scopes\.includes\(ScopeKeys\.Crm\)/);
-    assert.match(crm, /canSchedule: v\.canSchedule/);
-    assert.ok(crm.includes('canSchedule: boolean;'), 'the Viewer type does not carry canSchedule');
+    assert.ok(!crm.includes('canSchedule'), 'a scheduling role flag is back on the viewer');
+    assert.match(crm, /canWriteFloor = isAdmin \|\| scopes\.includes\(ScopeKeys\.Dispatch\) \|\| scopes\.includes\(ScopeKeys\.Crm\)/);
+    assert.ok(!/canSchedule/.test(be('worker/routes/crm-cash.ts')), 'the cash ledger gates on a desk flag');
   });
 
-  it('the tab bar drops To Schedule for a dispatch-only floor writer', () => {
+  it('the tab bar offers To Schedule to every floor writer', () => {
     const dash = fe('components/CrmDashboard.tsx');
-    assert.ok(dash.includes('viewer.canSchedule'), 'the tab does not read the server flag');
-    assert.ok(
-      dash.includes('t.key !== "unscheduled" || canSchedule || !canFloorWrite'),
-      'the unscheduled tab is not gated on canSchedule',
-    );
+    assert.ok(dash.includes('...TABS,'), 'the tab bar filters a tab by role');
+    assert.ok(!dash.includes('canSchedule'), 'the dashboard still reads a scheduling flag');
   });
 
-  it('the scheduling entry points disappear with the tab', () => {
-    assert.ok(fe('crm/OrderCard.tsx').includes('flags.canSchedule && canSchedule'));
+  it('the scheduling entry points never depend on a desk', () => {
+    assert.ok(fe('crm/OrderCard.tsx').includes('{flags.canSchedule && ('), 'the card action is gated on something else');
     const panel = fe('crm/OrderPanel.tsx');
-    assert.ok(
-      panel.includes('promiseOnly ? key === "view" || key === "schedule" : canSchedule || key !== "schedule"'),
-      'the panel still offers a schedule mode',
-    );
-    assert.ok(panel.includes('initialMode === "schedule" && !canSchedule'), 'a deep-linked schedule mode is not neutralised');
-    assert.ok(fe('components/CrmDashboard.tsx').includes('canSchedule={canSchedule}'), 'the flag is not passed down');
+    assert.ok(!panel.includes('canSchedule'), 'the panel still filters its modes by role');
+    assert.ok(panel.includes('const [mode, setMode] = useState<PanelMode>(initialMode);'), 'a deep link is not honoured');
+    assert.ok(!fe('crm/types.ts').includes('canSchedule'), 'the viewer contract still carries the flag');
   });
 
-  it('visibility only — floor writes stay unchanged', () => {
+  it('the floor write gate is unchanged', () => {
     const crm = be('worker/routes/crm.ts');
     assert.ok(crm.includes('requireDispatchWrite'), 'the floor write gate vanished');
-    assert.ok(!/canSchedule[^;]*403/.test(crm), 'canSchedule must not gate the API');
+    assert.ok(!/canSchedule[^;]*403/.test(crm), 'no role flag may gate the API');
   });
 });

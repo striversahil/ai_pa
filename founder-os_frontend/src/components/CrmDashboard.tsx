@@ -69,15 +69,14 @@ export default function CrmDashboard() {
   const orders = list.rows;
   const counts = summary.data?.counts;
 
-  // Server-resolved viewer flags: the scheduling queue belongs to the CRM desk,
-  // so a dispatch-only login gets the floor without "To Schedule"; the cash
+  // Server-resolved viewer flags: ONE floor capability — whoever holds the CRM
+  // or dispatch scope schedules AND dispatches (no desk split), and the cash
   // ledger is a floor write surface.
   const viewer = summary.data?.viewer ?? list.data?.viewer ?? null;
-  const canSchedule = viewer ? viewer.canSchedule : true;
   const canFloorWrite = viewer ? viewer.canWrite : true;
 
   const tabs: Array<{ key: View | "cash"; label: string; icon: LucideIcon }> = [
-    ...TABS.filter((t) => t.key !== "unscheduled" || canSchedule || !canFloorWrite),
+    ...TABS,
     ...(canFloorWrite ? [CASH_TAB] : []),
   ];
 
@@ -218,7 +217,7 @@ export default function CrmDashboard() {
             <>
               <div className="space-y-2.5">
                 {orders.map((order) => (
-                  <MemoOrderCard key={order.id} order={order} today={today} view={view} canSchedule={canSchedule} onOpen={openPanel} />
+                  <MemoOrderCard key={order.id} order={order} today={today} view={view} onOpen={openPanel} />
                 ))}
               </div>
 
@@ -233,7 +232,6 @@ export default function CrmDashboard() {
               order={panel.order}
               initialMode={panel.mode}
               canWrite
-              canSchedule={canSchedule}
               onClose={() => setPanel(null)}
               onChanged={() => {
                 list.refresh();

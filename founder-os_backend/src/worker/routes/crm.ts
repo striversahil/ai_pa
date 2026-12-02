@@ -12,6 +12,10 @@
 //             Dispatching is the floor's job — the desk scopes share it
 //             (founder decision 2026-11-19: `crm`-only holders were read-locked
 //             out of every write, leaving root as the only operator).
+//             Scheduling AND dispatching are ONE capability: any floor holder
+//             does both — no role flag hands "To Schedule" to one desk and the
+//             truck to another (founder decision 2026-12-02, removing the
+//             2026-11-26 dispatch-only split).
 //   CANCEL  — whole-SO or pending-lines, anyone with CRM read (floor + sales
 //             agents + sales-head + root); agents are region-locked to their
 //             OWN region server-side, like promise dates. Reopen stays root-only.
@@ -66,12 +70,11 @@ interface Viewer {
   isManager: boolean;
   /** May set tentative dates/delay reasons (floor + sales agents). */
   canPromise: boolean;
-  /** May execute floor transitions (schedule/dispatch/addresses/amend/removal). */
+  /** May execute EVERY floor transition — schedule, reschedule, dispatch,
+   *  addresses, amend, removal. One capability, no role split: a `crm` or
+   *  `dispatch` holder does both (founder decision 2026-12-02 supersedes the
+   *  2026-11-26 dispatch-only "no To Schedule" split). */
   canWriteFloor: boolean;
-  /** May open the scheduling queue: the CRM desk + root. The dispatch desk
-   *  ships what is already dated, so "To Schedule" is not its screen
-   *  (founder request 2026-11-26). Visibility only — floor writes are unchanged. */
-  canSchedule: boolean;
   /** Invoice-PDF gate (Setting `crm:invoice_gate`): `off` = dispatch without one. */
   invoiceGate: 'enforce' | 'off';
 }
@@ -122,7 +125,6 @@ async function viewer(c: any): Promise<Viewer | null> {
       isManager,
       canPromise,
       canWriteFloor,
-      canSchedule: isAdmin || scopes.includes(ScopeKeys.Crm),
       invoiceGate,
     };
   } catch {
@@ -152,7 +154,7 @@ async function requireRead(c: any): Promise<Viewer | Response> {
   return v || {
     id: '', scopes: [], roles: [], isAdmin: true, name: 'root',
     staffId: null, region: '', isManager: true, canPromise: true, canWriteFloor: true,
-    canSchedule: true, invoiceGate: 'enforce',
+    invoiceGate: 'enforce',
   };
 }
 
@@ -195,7 +197,6 @@ function viewerMeta(v: Viewer) {
     isManager: v.isManager,
     canWrite: v.canWriteFloor,
     canPromise: v.canPromise,
-    canSchedule: v.canSchedule,
     invoiceGate: v.invoiceGate,
   };
 }
