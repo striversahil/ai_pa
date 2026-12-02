@@ -13,17 +13,36 @@ android {
         applicationId = "com.miniautodialer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.2.5"
+        versionCode = 12
+        versionName = "1.2.6"
+    }
+
+    // The ONE key every published APK is signed with (CI decodes it from the secret
+    // ANDROID_RELEASE_KEYSTORE_BASE64). Android only installs an update signed with the
+    // same key as the installed app, so a changing key = "conflicts with an existing package".
+    // CI checks the result against signing-cert.sha256. Local builds without the env fall back
+    // to the machine's debug key (fine for adb, never for distribution).
+    val releaseKeystore = System.getenv("AD_KEYSTORE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storeType = "pkcs12"
+                storePassword = System.getenv("AD_KEYSTORE_PASSWORD")
+                keyAlias = "autodialer"
+                keyPassword = System.getenv("AD_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // Not debuggable (a debuggable, debug-certificate APK is what Play Protect flags).
+            // R8 stays off: the release type has never shipped and can't be tried on a phone here.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Personal sideloaded app: signed with the local debug key.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

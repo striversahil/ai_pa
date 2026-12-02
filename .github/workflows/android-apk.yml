@@ -2,9 +2,10 @@
 # Runs on every push that touches android/Auto-Dialer, or manually (Actions → Android APK → Run workflow).
 # The APK is attached to the run as the artifact "auto-dialer-apk" (kept 30 days).
 #
-# Signing: if the secret ANDROID_DEBUG_KEYSTORE_BASE64 is set, every build is signed with that
-# same key, so a new APK installs over the old one without uninstalling (data kept).
-# Without it, each run gets a random key and phones must uninstall first. See android/Auto-Dialer/README.md.
+# Signing: release build (not debuggable), signed with the key in the secrets
+# ANDROID_RELEASE_KEYSTORE_BASE64 + ANDROID_RELEASE_KEYSTORE_PASSWORD. The build fails without
+# them, and fails if the APK's certificate differs from android/Auto-Dialer/signing-cert.sha256,
+# so every published APK installs over the last one. See android/Auto-Dialer/README.md.
 name: Android APK
 
 on:
@@ -38,31 +39,36 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Use the shared signing key
-        id: key
+      # No key = no build. The old debug-keystore step was silently ignored by AGP, so every
+      # run signed with a fresh random key and phones refused each update ("conflicts with an
+      # existing package"). The key is now passed explicitly and the APK is checked below.
+      - name: Use the release signing key
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            mkdir -p ~/.android
-            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
-            echo "Signing with the shared key."
-            echo "stable=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::ANDROID_DEBUG_KEYSTORE_BASE64 not set: APK signed with a throwaway key (uninstall before installing)."
-            echo "stable=false" >> "$GITHUB_OUTPUT"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PW" ]; then
+            echo "::error::ANDROID_RELEASE_KEYSTORE_BASE64 / ANDROID_RELEASE_KEYSTORE_PASSWORD not set. See android/Auto-Dialer/README.md."
+            exit 1
           fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "AD_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          echo "::add-mask::$KEYSTORE_PW"
+          echo "AD_KEYSTORE_PASSWORD=$KEYSTORE_PW" >> "$GITHUB_ENV"
 
       - name: Build APK + unit tests
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          bash ./gradlew --no-daemon assembleDebug testDebugUnitTest
+          bash ./gradlew --no-daemon assembleRelease testReleaseUnitTest
+
+      - name: Check the signing key and that it is not a debug build
+        run: python3 -I scripts/verify-apk.py app/build/outputs/apk/release/app-release.apk signing-cert.sha256
 
       - name: Name the APK by version
         id: apk
         run: |
           v=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          cp app/build/outputs/apk/debug/app-debug.apk "auto-dialer-$v.apk"
+          cp app/build/outputs/apk/release/app-release.apk "auto-dialer-$v.apk"
           echo "file=android/Auto-Dialer/auto-dialer-$v.apk" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
@@ -78,9 +84,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          STABLE_KEY: ${{ steps.key.outputs.stable }}
+          STABLE_KEY: 'true'   # only reached after verify-apk.py matched signing-cert.sha256
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk auto-dialer.apk
+          cp app/build/outputs/apk/release/app-release.apk auto-dialer.apk
           name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           code=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
           size=$(stat -c %s auto-dialer.apk)

@@ -123,16 +123,34 @@ The app imports the recording and links it to the call by time.
 
 The app is installed directly (sideloaded) as an APK. See [Known limitations](#known-limitations) about the Play Store.
 
+### Signing (1.2.6+)
+Every published APK is a **release** build (not debuggable) signed with ONE key:
+CI secrets `ANDROID_RELEASE_KEYSTORE_BASE64` (PKCS12, alias `autodialer`) and
+`ANDROID_RELEASE_KEYSTORE_PASSWORD`. `scripts/verify-apk.py` fails the build if the APK's
+certificate differs from [`signing-cert.sha256`](signing-cert.sha256), so a key change can never
+ship silently again. Before 1.2.6 the debug-keystore secret was ignored and every build had a
+random key, which is why updates failed with "conflicts with an existing package".
+The keystore backup lives outside the repo (`~/pa-backups/auto-dialer-signing/`). **Losing it
+means every phone must uninstall once more**, so keep a second copy somewhere safe.
+
+### Install errors
+- **"App not installed" / "conflicts with an existing package"**: the installed copy was signed
+  with a different key (any build before 1.2.6, or a locally built one). Let it sync, uninstall it
+  (including from Dual apps / Second space), then install and pair again.
+- **Play Protect "harmful / unsafe app"**: tap *More details → Install anyway*. Sideloaded apps
+  that read the call log and dial calls are scanned strictly; submitting the APK to Google's
+  Play Protect appeal form, or publishing it as a private app through Play Console, removes it.
+
 ### Option A: copy the APK to the phone
-1. Copy `app-debug.apk` (or your release APK) to the phone.
-2. Open it, allow **Install unknown apps** for your file manager when asked, and install.
+1. Download it from Founder OS → Sales → Controller → Auto Dialer → **Download APK**.
+2. Open it, allow **Install unknown apps** for your browser or file manager when asked, and install.
 
 ### Option B: over USB with adb
 1. On the phone: **Settings → About phone → tap Build number 7 times**, then **Developer options → USB debugging: On**.
 2. Connect over USB and accept the "Allow USB debugging" prompt.
 3. Install, granting all permissions in one step:
    ```powershell
-   C:\Users\LENOVO\AndroidDev\sdk\platform-tools\adb.exe install -r -g app\build\outputs\apk\debug\app-debug.apk
+   C:\Users\LENOVO\AndroidDev\sdk\platform-tools\adb.exe install -r -g auto-dialer.apk
    ```
 
 ---
@@ -253,24 +271,14 @@ It takes about 4–6 minutes and also runs the unit tests.
 Then install it with [Option A or B](#installing-on-a-phone), e.g.
 `adb install -r -g apk-download/auto-dialer-1.1.0.apk`.
 
-### Signing key (one-time setup)
-Android only installs an update over an existing app if both are signed with the **same key**.
-The workflow signs with the key in the repository secret **`ANDROID_DEBUG_KEYSTORE_BASE64`**
-(a base64-encoded `debug.keystore`, password `android`, alias `androiddebugkey`).
-
-- Set it once from a machine that has the keystore:
-  ```bash
-  base64 -w0 ~/.android/debug.keystore | gh secret set ANDROID_DEBUG_KEYSTORE_BASE64 --repo striversahil/ai_pa
-  ```
-  If no keystore exists yet, create one:
-  `keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -validity 10000`.
-- Without the secret, each run uses a throwaway key (the run shows a warning, the release JSON says
-  `"stableKey": false` and the Controller's Download card warns) and phones must **uninstall** the
-  old app first, which deletes its local data.
-- The shared key also keeps the phone id (Android's `ANDROID_ID` is per signing key), which is how a
-  reinstalled app reconnects to Founder OS without a new pairing code.
-- If an install fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the phone has an APK signed
-  with a different key: back up in the app (Settings → Back up), uninstall, install, restore.
+### Signing key
+See [Signing (1.2.6+)](#signing-126). Set the two secrets once from the machine holding the backup:
+```bash
+base64 -w0 ~/pa-backups/auto-dialer-signing/release.p12 | gh secret set ANDROID_RELEASE_KEYSTORE_BASE64
+gh secret set ANDROID_RELEASE_KEYSTORE_PASSWORD < ~/pa-backups/auto-dialer-signing/password.txt
+```
+The key also keeps the phone id (Android's `ANDROID_ID` is per signing key), which is how a
+reinstalled app reconnects to Founder OS without a new pairing code.
 
 ### Releasing a new version
 Bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, push, and download the new artifact.
@@ -301,14 +309,9 @@ $env:JAVA_HOME="C:\Users\LENOVO\AndroidDev\jdk\jdk-17.0.21.1+2"
 Output APK: `app\build\outputs\apk\debug\app-debug.apk`
 
 ### Release build
-1. Create a keystore:
-   ```powershell
-   keytool -genkey -v -keystore release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias minidialer
-   ```
-2. Add a `signingConfigs` block to `app/build.gradle.kts` that points to it, and use it in `buildTypes.release`.
-3. `.\gradlew assembleRelease` produces `app\build\outputs\apk\release\app-release.apk`.
-
-Keep the keystore safe: updates must be signed with the same key.
+Set `AD_KEYSTORE` (path to the `.p12`) and `AD_KEYSTORE_PASSWORD`, then `.\gradlew assembleRelease`
+produces `app\build\outputs\apk\release\app-release.apk`. Without them the release build is
+signed with the machine's debug key: fine for testing over adb, never for handing out.
 
 ### Stack
 Kotlin 2.0.21 · AGP 8.7.3 · Compose (Material 3) · Room 2.6.1 (KSP) · Navigation Compose · minSdk 26 · targetSdk 35

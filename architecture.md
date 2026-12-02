@@ -55,7 +55,7 @@ WhatsApp providers ──► POST /webhook  (merged waba path, raw row in `waba_
 | `ASYNC_RUNNER` | DO | class `AsyncTaskRunner` | Long-running background work off the request path. |
 | `CHAT_ROOM` | DO | class `ChatRoomDO` | Chat typing/presence fan-out. |
 
-Secrets are Worker/GH secrets, never repository files: `SHARED_SECRET` (runner + webhook bearer), `GITHUB_ACCESS_TOKEN` (workflow dispatch), `WA_ENGINE_API_KEY`, `TOKEN_WEBHOOK_KEY` (WhatsApp token overwrite only), Zoho Books (`ZOHO_BOOKS_SENT_URL`, `ZOHO_BOOKS_AUTH_TOKEN`), Google OAuth/Sheets (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_SERVICE_ACCOUNT_JSON`), `ANDROID_DEBUG_KEYSTORE_BASE64` (stable device ids), `PUBLIC_ORIGIN`, `ALLOWED_ORIGINS`, and the Pages `API_WORKER_URL`.
+Secrets are Worker/GH secrets, never repository files: `SHARED_SECRET` (runner + webhook bearer), `GITHUB_ACCESS_TOKEN` (workflow dispatch), `WA_ENGINE_API_KEY`, `TOKEN_WEBHOOK_KEY` (WhatsApp token overwrite only), Zoho Books (`ZOHO_BOOKS_SENT_URL`, `ZOHO_BOOKS_AUTH_TOKEN`), Google OAuth/Sheets (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_SERVICE_ACCOUNT_JSON`), `ANDROID_RELEASE_KEYSTORE_BASE64` + `ANDROID_RELEASE_KEYSTORE_PASSWORD` (Auto Dialer signing key: updates + stable device ids), `PUBLIC_ORIGIN`, `ALLOWED_ORIGINS`, and the Pages `API_WORKER_URL`.
 
 **AI keys are not environment variables.** The pool lives only in Setting `ai:providers` (see §4.1); `AI_KEYS`, `GROQ_*`, `OPENROUTER_*`, `REQUESTLY_*` and `LLM_*` env keys are ignored by the gateway even though older `Bindings` fields still exist.
 

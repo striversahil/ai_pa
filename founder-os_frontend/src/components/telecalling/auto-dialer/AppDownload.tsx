@@ -29,6 +29,17 @@ export function AppDownload({ release, loading }: { release: AppRelease | null; 
           {!release.stableKey && (
             <p className="text-[11px] text-amber-600 dark:text-amber-400">This build is not signed with the shared key: uninstall the old app before installing.</p>
           )}
+          <details className="mt-1 text-[11px] text-zinc-500">
+            <summary className="cursor-pointer font-semibold">Install problems?</summary>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4">
+              <li>
+                <b>&quot;App not installed&quot; / &quot;conflicts with an existing package&quot;:</b> the phone has a copy signed with an older key
+                (every build before 1.2.6). Let it finish syncing (Pending = 0 on the live board), uninstall Mini Auto Dialer
+                (also from Dual apps / Second space if used), install this one and pair again. Needed once; later versions install over it.
+              </li>
+              <li><b>Play Protect warning:</b> tap <i>More details → Install anyway</i>. The app is installed outside the Play Store, so Google cannot vouch for it.</li>
+            </ul>
+          </details>
         </div>
       </div>
       <a
