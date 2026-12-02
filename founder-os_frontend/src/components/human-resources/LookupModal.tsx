@@ -9,6 +9,7 @@ const LABEL: Record<LookupKind, string> = {
   "document-types": "document type",
   "expense-categories": "expense category",
   "asset-types": "asset type",
+  "inventory-categories": "inventory category",
 };
 
 export default function LookupModal({

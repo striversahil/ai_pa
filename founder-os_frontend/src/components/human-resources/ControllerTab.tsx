@@ -10,7 +10,6 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 
 const SECTIONS: Array<{ kind: LookupKind; title: string; hint: string }> = [
   { kind: "document-types", title: "Employee documents", hint: "The checklist every employee must provide. Required items are flagged; deleting a requirement is permanent." },
-  { kind: "expense-categories", title: "Expense categories", hint: "The only categories available on a new expense." },
   { kind: "asset-types", title: "Asset types", hint: "Laptop, phone, SIM and anything else HR issues to employees." },
 ];
 
@@ -24,7 +23,6 @@ export default function ControllerTab() {
   const items = (kind: LookupKind): HrLookup[] => {
     if (!dash.data) return [];
     if (kind === "document-types") return dash.data.documentTypes;
-    if (kind === "expense-categories") return dash.data.expenseCategories;
     return dash.data.assetTypes;
   };
 
@@ -61,7 +59,7 @@ export default function ControllerTab() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h3 className="text-lg font-bold">Controller</h3>
-          <p className="mt-1 max-w-2xl text-sm text-zinc-500">HR owns these lists. Add or rename an item and every employee form updates immediately. A document requirement is deleted; expense categories and asset types archive so past records keep their history.</p>
+          <p className="mt-1 max-w-2xl text-sm text-zinc-500">HR owns these lists. Add or rename an item and every employee form updates immediately. A document requirement is deleted; asset types archive so past records keep their history. Inventory categories are managed on the Inventory tab.</p>
         </div>
         <button onClick={() => dash.refresh()} className="rounded-lg bg-zinc-100 px-3 py-2 text-xs font-bold text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300">Refresh</button>
       </div>
@@ -74,7 +72,7 @@ export default function ControllerTab() {
         <ShiftSection />
       </section>
 
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-2">
         {SECTIONS.map((section) => {
           const rows = items(section.kind);
           const isDoc = section.kind === "document-types";

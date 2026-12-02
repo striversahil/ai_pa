@@ -98,7 +98,7 @@ export async function computeDashboard(today: string, month: string, scope: HrSc
       where: { deleted: false, expenseType: { in: ['fixed', 'variable'] } },
       take: 5000,
     }).catch(() => []) as Promise<any[]>,
-    getInventorySnapshot(month).catch(() => ({ month, items: [], summary: { itemCount: 0, lowStockCount: 0, outOfStockCount: 0, movementCount: 0, stockValue: 0 } })),
+    getInventorySnapshot(month).catch(() => ({ month, items: [], categories: [], summary: { itemCount: 0, lowStockCount: 0, outOfStockCount: 0, movementCount: 0, stockValue: 0 } })),
     // Leave applications waiting for an HR decision — the tab badge. Never
     // queried for a self-scoped viewer: staff must not see each other's leave.
     isAdmin
@@ -308,9 +308,8 @@ export async function deleteTask(id: string, actor: string | null) {
   await invalidateHumanResourcesCache();
 }
 export async function createExpense(input: Record<string, any>, actor: string | null) {
-  const data = cleanExpenseCreate(input);
-  if (!data.categoryId) throw new HrError('Pick an expense category from the Controller list');
-  await resolveExpenseCategory(data);
+  const data = cleanExpenseCreate(input); // Category retired 2026-12-02; legacy history may still carry one.
+  if (data.categoryId) await resolveExpenseCategory(data);
   const row = await prisma.humanResourcesExpense.create({
     data: { ...data, createdBy: actor, updatedBy: actor },
   });
@@ -330,8 +329,9 @@ export async function updateExpense(
     throw new HrError('You can only edit expenses you created', 403);
   }
   const patch = cleanExpensePatch(input);
-  if (patch.categoryId === null || (patch.category !== undefined && patch.categoryId === undefined)) throw new HrError('Pick an expense category from the Controller list');
-  if (patch.categoryId !== undefined) await resolveExpenseCategory(patch, { allowArchived: String(patch.categoryId) === String(current.categoryId ?? '') });
+  if (patch.categoryId) {
+    await resolveExpenseCategory(patch, { allowArchived: String(patch.categoryId) === String(current.categoryId ?? '') });
+  }
   const row = await prisma.humanResourcesExpense.update({
     where: { id }, data: { ...patch, updatedBy: actor },
   });

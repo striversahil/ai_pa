@@ -2,20 +2,24 @@
 
 import React, { useState } from "react";
 import Modal from "../Modal";
-import type { HrInventoryItem } from "@/hr/types";
+import type { HrInventoryCategory, HrInventoryItem } from "@/hr/types";
 import { jsonRequest, readError } from "@/hr/api";
 import { todayIST } from "@/hr/format";
 
 const UNITS = ["pcs", "kg", "g", "litre", "ml", "pack", "box", "dozen", "roll", "bottle"];
 
-export default function InventoryItemModal({ item, onClose, onSaved }: {
+export default function InventoryItemModal({ item, categories, initialCategoryId, onClose, onSaved }: {
   item?: HrInventoryItem | null;
+  categories: readonly HrInventoryCategory[];
+  /** Pre-select a board column when adding from a category panel. */
+  initialCategoryId?: string | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const editing = !!item;
   const [name, setName] = useState(item?.name ?? "");
-  const [category, setCategory] = useState(item?.category ?? "");
+  const [categoryId, setCategoryId] = useState(item?.categoryId ?? initialCategoryId ?? "");
+  const activeCategories = categories.filter((c) => c.active || c.id === (item?.categoryId ?? ""));
   const [unit, setUnit] = useState(item?.unit ?? "pcs");
   const [reorderLevel, setReorderLevel] = useState(item ? String(item.reorderLevel) : "0");
   const [unitCost, setUnitCost] = useState(item?.unitCost != null ? String(item.unitCost) : "");
@@ -32,7 +36,7 @@ export default function InventoryItemModal({ item, onClose, onSaved }: {
     try {
       const body: Record<string, unknown> = {
         name: name.trim(),
-        category: category.trim() || null,
+        categoryId: categoryId || null,
         unit: unit.trim() || "pcs",
         reorderLevel: Number(reorderLevel) || 0,
         unitCost: unitCost.trim() ? Number(unitCost) : null,
@@ -69,8 +73,11 @@ export default function InventoryItemModal({ item, onClose, onSaved }: {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className={label}>Category (optional)</label>
-            <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Pantry, cleaning, stationery" className={field} />
+            <label className={label}>Category</label>
+            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={field}>
+              <option value="">No category</option>
+              {activeCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
           </div>
           <div>
             <label className={label}>Unit</label>

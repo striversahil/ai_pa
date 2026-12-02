@@ -1,8 +1,9 @@
 // parse helpers for HR-owned lookup lists (document types, expense
-// categories, asset types). Controller writes only; no DB imports.
+// categories, asset types and — since mig 0198 — inventory categories).
+// Controller writes only; no DB imports.
 import { HrError } from "./errors";
 
-export const LOOKUP_KINDS = ["document-types", "expense-categories", "asset-types"] as const;
+export const LOOKUP_KINDS = ["document-types", "expense-categories", "asset-types", "inventory-categories"] as const;
 export type LookupKind = (typeof LOOKUP_KINDS)[number];
 
 export function isLookupKind(value: unknown): value is LookupKind {
@@ -45,6 +46,8 @@ export interface LookupCreate {
   description?: string | null;
   required?: boolean;
   defaultSpecs?: string | null;
+  /** inventory-categories only: pinned as a column on the inventory board. */
+  isBoard?: boolean;
 }
 
 export function cleanLookupCreate(kind: LookupKind, input: Record<string, any>): LookupCreate {
@@ -61,6 +64,8 @@ export function cleanLookupCreate(kind: LookupKind, input: Record<string, any>):
     out.required = boolean(input.required, false);
   } else if (kind === "asset-types") {
     out.defaultSpecs = optionalText(input.defaultSpecs, 300);
+  } else if (kind === "inventory-categories") {
+    out.isBoard = boolean(input.isBoard, false);
   }
   return out;
 }
@@ -72,14 +77,30 @@ export function cleanLookupCreate(kind: LookupKind, input: Record<string, any>):
  * 2026-11-28). Expense categories and asset types keep archiving so expenses
  * and issued assets retain their history.
  */
-export function lookupDeletionPlan(kind: LookupKind, filedCount: number): { archival: boolean } {
+export function lookupDeletionPlan(
+  kind: LookupKind,
+  filedCount: number,
+  usageLabel = "employee document",
+): { archival: boolean } {
+  if (kind === "inventory-categories") {
+    const used = Math.max(0, Math.round(Number(filedCount) || 0));
+    if (used) {
+      throw new HrError(
+        used === 1
+          ? `1 inventory item is filed under this category — move it to another category before deleting it`
+          : `${used} inventory items are filed under this category — move them to another category before deleting it`,
+        409,
+      );
+    }
+    return { archival: false };
+  }
   if (kind !== "document-types") return { archival: true };
   const filed = Math.max(0, Math.round(Number(filedCount) || 0));
   if (filed) {
     throw new HrError(
       filed === 1
-        ? "1 employee document is filed under this type — remove it before deleting the requirement"
-        : `${filed} employee documents are filed under this type — remove them before deleting the requirement`,
+        ? `1 ${usageLabel} is filed under this type — remove it before deleting the requirement`
+        : `${filed} ${usageLabel}s are filed under this type — remove them before deleting the requirement`,
       409,
     );
   }
@@ -101,6 +122,8 @@ export function cleanLookupPatch(kind: LookupKind, input: Record<string, any>): 
     if (input.required !== undefined) out.required = boolean(input.required, false);
   } else if (kind === "asset-types" && input.defaultSpecs !== undefined) {
     out.defaultSpecs = optionalText(input.defaultSpecs, 300);
+  } else if (kind === "inventory-categories" && input.isBoard !== undefined) {
+    out.isBoard = boolean(input.isBoard, false);
   }
   if (Object.keys(out).length === 0) throw new HrError("nothing to update");
   return out;

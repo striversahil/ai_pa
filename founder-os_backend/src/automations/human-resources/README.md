@@ -18,7 +18,8 @@ Files:
 - `task-logs.ts` — append-only task journal writer + queries (`latestDoneDates` powers the
   completion-date window).
 - `task-json.ts` — shared HrTask / HrTaskLog JSON mappers (dashboard + board).
-- `inventory.ts` — daily-item catalog, stock movement ledger, derived stock levels and optional stock-in expenses.
+- `inventory.ts` — daily-item catalog, stock movement ledger, derived stock levels, the
+  category board and optional stock-in expenses (`inventory-summary.ts` = the shared roll-up).
 - `leaves.ts` — leave register: HR-recording, row JSON, overlap/working-day validation shared with employee applications.
 - `leave-requests.ts` — employee leave applications: apply, withdraw, HR approve/reject, HR queue + dashboard pending badge.
 - `leave-requests-parse.ts` — pure application rules (duration, date window, mandatory purpose, rejection note, day maths).
@@ -56,8 +57,17 @@ Files:
 - **HumanResourcesFundTxn** — one funding top-up HR receives (`title, amount, txnDate,
   notes`). Office balance = lifetime top-ups − lifetime `fixed`+`variable` expenses
   (`field_staff` never touches the balance). Derived at read time, never stored.
-- **HumanResourcesInventoryItem** — daily-use stock item (`name, category, unit,
-  reorderLevel, unitCost, notes, order, deleted`). Current quantity is derived from transactions.
+- **HumanResourcesInventoryCategory** — one board column (`name, nameKey` unique, `order`,
+  `active`, `isBoard`). Seeded by mig 0198 (Pantry/Cleaning/Stationery/Office supplies pinned).
+  It is edited from Inventory → Categories (`POST/PATCH/DELETE
+  /api/human-resources/controller/inventory-categories[/:id]`) and ships on the inventory
+  snapshot (`inventory.categories[]`), never in `listLookups()`. Deleting a category that still
+  holds items is refused (409 + count); `?moveTo=<id>` re-homes them first and then hard-deletes.
+- **HumanResourcesInventoryItem** — daily-use stock item (`name, categoryId, category, unit,
+  reorderLevel, unitCost, notes, order, deleted`). `categoryId` is the live link; `category` is
+  the display copy kept in step on rename/move. Current quantity is derived from transactions.
+  `inventory-summary.ts#inventorySummary` (mirrored by the frontend `hr/inventory.ts`) is the ONE
+  roll-up for the tab's KPI strip and the per-category columns.
 - **HumanResourcesInventoryTxn** — stock ledger row (`itemId, txnType opening|purchase|consumption|adjustment,
   quantity, txnDate, txnMonth, notes, expenseId, createdBy, deleted`). Stock-in can optionally
   create a linked expense.

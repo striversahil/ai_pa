@@ -21,7 +21,6 @@ export default function StockMoveModal({ item, mode, onClose, onSaved }: {
   const [logExpense, setLogExpense] = useState(false);
   const [expenseAmount, setExpenseAmount] = useState("");
   const [expenseType, setExpenseType] = useState<ExpenseType>("variable");
-  const [expenseCategory, setExpenseCategory] = useState(item.category ?? "");
   const [paymentMode, setPaymentMode] = useState<PaymentMode | "">("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -66,7 +65,6 @@ export default function StockMoveModal({ item, mode, onClose, onSaved }: {
       if (mode === "purchase" && logExpense) {
         body.expenseAmount = Number(expenseAmount);
         body.expenseType = expenseType;
-        body.expenseCategory = expenseCategory.trim() || null;
         body.paymentMode = paymentMode || null;
       }
       const res = await jsonRequest("/api/human-resources/inventory/transactions", "POST", body);
@@ -119,10 +117,6 @@ export default function StockMoveModal({ item, mode, onClose, onSaved }: {
                   </select>
                 </div>
                 <div>
-                  <label className={label}>Category</label>
-                  <input value={expenseCategory} onChange={(e) => setExpenseCategory(e.target.value)} className={field} />
-                </div>
-                <div>
                   <label className={label}>Payment mode</label>
                   <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value as PaymentMode | "")} className={field}>
                     <option value="">Not specified</option>
@@ -130,6 +124,11 @@ export default function StockMoveModal({ item, mode, onClose, onSaved }: {
                   </select>
                 </div>
               </div>
+            )}
+            {logExpense && (
+              <p className="text-[10px] text-zinc-500">
+                Recorded under the inventory category <b>{item.category || "Other"}</b>.
+              </p>
             )}
           </div>
         )}

@@ -12,7 +12,7 @@
 // Live SQLite foreign keys ("fk") and the curated no-FK application joins
 // ("app") are merged at runtime in ./schema.ts.
 //
-// source-hash: c372d5ae0965
+// source-hash: a9e7970d4f79
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type RelationKind = 'orm' | 'declared';
@@ -29,7 +29,7 @@ export interface TableRelation {
   kind: RelationKind;
 }
 
-export const RELATIONS_SOURCE_HASH = "c372d5ae0965";
+export const RELATIONS_SOURCE_HASH = "a9e7970d4f79";
 
 export const TABLE_RELATIONS: readonly TableRelation[] = [
   { from: "AccountsTaskAttachment", field: "logId", model: "AccountsTaskLog", ref: "id", kind: "orm" },
@@ -82,6 +82,7 @@ export const TABLE_RELATIONS: readonly TableRelation[] = [
   { from: "HumanResourcesExpense", field: "categoryId", model: "HumanResourcesExpenseCategory", ref: "id", kind: "orm" },
   { from: "HumanResourcesExpenseCategory", field: "categoryId", model: "HumanResourcesExpense", ref: "id", kind: "orm" },
   { from: "HumanResourcesHiringPosition", field: "positionId", model: "HumanResourcesPositionDoc", ref: "id", kind: "orm" },
+  { from: "HumanResourcesInventoryItem", field: "categoryId", model: "HumanResourcesInventoryCategory", ref: "id", kind: "declared" },
   { from: "HumanResourcesInventoryItem", field: "itemId", model: "HumanResourcesInventoryTxn", ref: "id", kind: "orm" },
   { from: "HumanResourcesInventoryTxn", field: "itemId", model: "HumanResourcesInventoryItem", ref: "id", kind: "orm" },
   { from: "HumanResourcesLeave", field: "memberId", model: "HumanResourcesMember", ref: "id", kind: "orm" },

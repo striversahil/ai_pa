@@ -1,5 +1,6 @@
-// HR Controller lists (document types, expense categories, asset types).
-export type LookupKind = "document-types" | "expense-categories" | "asset-types";
+// HR Controller lists (document types, expense categories, asset types) plus
+// inventory categories, which the inventory tab owns since mig 0198.
+export type LookupKind = "document-types" | "expense-categories" | "asset-types" | "inventory-categories";
 
 export interface HrLookup {
   id: string;
@@ -8,9 +9,11 @@ export interface HrLookup {
   active: boolean;
   description?: string;
   required?: boolean;
-  // Document types only: live employee files filed under this requirement.
+  // Document types / inventory categories: live rows filed under it.
   usageCount?: number;
   defaultSpecs?: string;
+  // Inventory categories only: pinned as a column on the inventory board.
+  isBoard?: boolean;
 }
 
 export interface HrControllerData {
@@ -18,3 +21,4 @@ export interface HrControllerData {
   expenseCategories: HrLookup[];
   assetTypes: HrLookup[];
 }
+

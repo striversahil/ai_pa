@@ -486,6 +486,7 @@ export interface HrInventoryItem {
   id: string;
   name: string;
   category: string | null;
+  categoryId: string | null;
   unit: string;
   reorderLevel: number;
   unitCost: number | null;
@@ -524,9 +525,19 @@ export interface HrInventorySummary {
   stockValue: number;
 }
 
+/** One column of the inventory board — a category with its own roll-up. */
+export interface HrInventoryCategory extends HrInventorySummary {
+  id: string;
+  name: string;
+  order: number;
+  active: boolean;
+  isBoard: boolean;
+}
+
 export interface HrInventorySnapshot {
   month: string;
   items: HrInventoryItem[];
+  categories: HrInventoryCategory[];
   summary: HrInventorySummary;
 }
 

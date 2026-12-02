@@ -82,6 +82,7 @@ export interface FundTxnInput {
 
 export interface InventoryItemInput {
   name: string;
+  categoryId: string | null;
   category: string | null;
   unit: string;
   reorderLevel: number;
@@ -94,6 +95,7 @@ export interface InventoryItemInput {
 
 export interface InventoryItemPatch {
   name?: string;
+  categoryId?: string | null;
   category?: string | null;
   unit?: string;
   reorderLevel?: number;

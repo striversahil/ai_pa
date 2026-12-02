@@ -556,7 +556,6 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     const a = await access(c);
     if (a.error) return a.error;
     const body = await readBody(c);
-    if (!body?.categoryId) return c.json({ error: 'Pick an expense category from the Controller list' }, 400);
     try {
       const row = await createExpense(body || {}, actorLabel(a.me));
       notifyLive(c, { type: LiveEvent.HumanResources });

@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import { DataTable } from "../ui/DataTable";
+import type { DataColumn } from "../ui/DataTable";
 import ExpenseFormModal from "./ExpenseFormModal";
 import FundTopupModal from "./FundTopupModal";
 import {
@@ -21,39 +23,7 @@ function SummaryCard({ label, amount, count, tone }: { label: string; amount: nu
   );
 }
 
-function ExpenseCard({ expense, canEdit, onEdit, onDelete }: {
-  expense: HrExpense;
-  canEdit: boolean;
-  onEdit: (e: HrExpense) => void;
-  onDelete: (e: HrExpense) => void;
-}) {
-  return (
-    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-3">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">{expense.title}</h4>
-            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${expense.expenseType === "fixed" ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-500 dark:text-indigo-400" : expense.expenseType === "field_staff" ? "border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400" : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>{EXPENSE_TYPE_LABEL[expense.expenseType]}</span>
-            {expense.category && <span className="rounded-full bg-zinc-100 dark:bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-500">{expense.category}</span>}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
-            <span className="font-bold text-zinc-800 dark:text-zinc-200">{money(expense.amount)}</span>
-            <span>{dateLabel(expense.expenseDate)}</span>
-            {expense.paymentMode && <span>{PAYMENT_MODE_LABEL[expense.paymentMode]}</span>}
-            {expense.createdBy && <span>by {expense.createdBy}</span>}
-          </div>
-          {expense.notes && <p className="mt-1 whitespace-pre-wrap text-xs text-zinc-500 dark:text-zinc-400">{expense.notes}</p>}
-        </div>
-        {canEdit && (
-          <div className="flex shrink-0 items-center gap-1">
-            <button onClick={() => onEdit(expense)} className="rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">Edit</button>
-            <button onClick={() => onDelete(expense)} className="rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10">Delete</button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
+
 
 export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
   data: HrDashboardData;
@@ -78,6 +48,42 @@ export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
   const list = lists[type];
   const summary = data.expenses.summary;
   const fund = data.fund ?? { topups: [], summary: { topupTotal: 0, officeTotal: 0, balance: 0, topupCount: 0 } };
+
+  const columns: DataColumn<HrExpense>[] = [
+    {
+      key: "title", label: "Expense", sortValue: (r) => r.title,
+      render: (r) => (
+        <div className="min-w-0">
+          <div className="font-semibold text-[var(--text-primary)]">{r.title}</div>
+          {r.notes && <p className="max-w-[320px] truncate text-[10px] text-zinc-500">{r.notes}</p>}
+        </div>
+      ),
+    },
+    {
+      key: "type", label: "Type", sortValue: (r) => r.expenseType,
+      render: (r) => <span className="text-zinc-500">{EXPENSE_TYPE_LABEL[r.expenseType]}</span>,
+    },
+    {
+      key: "category", label: "Category", sortValue: (r) => r.category ?? "",
+      render: (r) => <span className="text-zinc-500">{r.category ?? "—"}</span>,
+    },
+    { key: "amount", label: "Amount", align: "right", sortValue: (r) => r.amount, render: (r) => <span className="font-bold">{money(r.amount)}</span> },
+    { key: "date", label: "Date", sortValue: (r) => r.expenseDate ?? "", render: (r) => <span className="text-zinc-500">{dateLabel(r.expenseDate)}</span> },
+    {
+      key: "paid", label: "Paid with", sortValue: (r) => r.paymentMode ?? "",
+      render: (r) => <span className="text-zinc-500">{r.paymentMode ? PAYMENT_MODE_LABEL[r.paymentMode] : "—"}</span>,
+    },
+    { key: "by", label: "By", sortValue: (r) => r.createdBy ?? "", render: (r) => <span className="text-zinc-500">{r.createdBy ?? "—"}</span> },
+    {
+      key: "actions", label: "", align: "right",
+      render: (r) => (isOwnExpense(r.createdBy, me, canManage) ? (
+        <div className="flex justify-end gap-1">
+          <button onClick={() => setForm({ open: true, expense: r })} className="rounded-md px-2 py-1 text-[10px] font-semibold text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">Edit</button>
+          <button onClick={() => setDeleting(r)} className="rounded-md px-2 py-1 text-[10px] font-semibold text-rose-500 hover:bg-rose-500/10">Delete</button>
+        </div>
+      ) : null),
+    },
+  ];
 
   const remove = async () => {
     if (!deleting) return;
@@ -147,23 +153,15 @@ export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
 
       {err && <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs text-rose-500">{err}</div>}
 
-      {list.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-800 px-3 py-8 text-center text-xs text-zinc-500">
-          No {EXPENSE_TYPE_LABEL[type].toLowerCase()} expenses recorded for {data.expenses.month}.
-        </div>
-      ) : (
-        <div className="grid gap-2 lg:grid-cols-2">
-          {list.map((e) => (
-            <ExpenseCard
-              key={e.id}
-              expense={e}
-              canEdit={isOwnExpense(e.createdBy, me, canManage)}
-              onEdit={(expense) => setForm({ open: true, expense })}
-              onDelete={setDeleting}
-            />
-          ))}
-        </div>
-      )}
+      <DataTable
+        rows={list}
+        columns={columns}
+        rowKey={(r) => r.id}
+        storeKey="hr.expenses.columns"
+        minWidth={900}
+        pageSize={50}
+        empty={`No ${EXPENSE_TYPE_LABEL[type].toLowerCase()} expenses recorded for ${data.expenses.month}.`}
+      />
 
       {fund.topups.length > 0 && (
         <details className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2">

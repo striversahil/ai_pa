@@ -265,16 +265,37 @@ export async function updateLookup(kind: LookupKind, id: string, body: Record<st
   return res.json();
 }
 
-// Document requirements are deleted; expense categories + asset types archive
-// (the server decides and says which one happened).
-export async function deleteLookup(kind: LookupKind, id: string): Promise<{ archival: boolean }> {
-  const res = await fetch("/api/human-resources/controller/" + kind + "/" + id, { method: "DELETE" });
+// Document requirements + inventory categories are deleted for real; expense
+// categories + asset types archive (the server decides and says which one
+// happened). A non-empty inventory category needs `moveTo`: its items are
+// re-homed before the row goes away.
+export async function deleteLookup(
+  kind: LookupKind,
+  id: string,
+  opts: { moveTo?: string | null } = {},
+): Promise<{ archival: boolean; moved?: number }> {
+  const qs = opts.moveTo ? "?moveTo=" + encodeURIComponent(opts.moveTo) : "";
+  const res = await fetch("/api/human-resources/controller/" + kind + "/" + id + qs, { method: "DELETE" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
 
-export async function fetchExpenseCategories(includeArchived = false): Promise<HrLookup[]> {
-  return (await fetchController()).expenseCategories.filter((c) => includeArchived || c.active);
+// ── Inventory categories (the inventory board's columns) ────────────────────
+
+export async function createInventoryCategory(name: string, isBoard = false): Promise<HrLookup> {
+  return createLookup("inventory-categories", { name, isBoard });
+}
+
+export async function renameInventoryCategory(id: string, name: string): Promise<HrLookup> {
+  return updateLookup("inventory-categories", id, { name });
+}
+
+export async function setInventoryCategoryBoard(id: string, isBoard: boolean): Promise<HrLookup> {
+  return updateLookup("inventory-categories", id, { isBoard });
+}
+
+export async function removeInventoryCategory(id: string, moveTo?: string | null): Promise<{ archival: boolean; moved?: number }> {
+  return deleteLookup("inventory-categories", id, { moveTo });
 }
 
 // ── Employee assets + position standards ────────────────────────────────────

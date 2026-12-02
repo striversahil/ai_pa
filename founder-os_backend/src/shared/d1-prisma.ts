@@ -61,6 +61,7 @@ const BOOL_FIELDS: Record<string, string[]> = {
   HumanResourcesDocumentType: ['required', 'active'],
   HumanResourcesMemberDocument: ['deleted'],
   HumanResourcesExpenseCategory: ['active'],
+  HumanResourcesInventoryCategory: ['active', 'isBoard'],
   HumanResourcesAssetType: ['active'],
   HumanResourcesAsset: ['deleted'],
   HumanResourcesPositionAsset: ['required'],
@@ -164,6 +165,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   HumanResourcesDocumentType: ['createdAt', 'updatedAt'],
   HumanResourcesMemberDocument: ['createdAt', 'updatedAt'],
   HumanResourcesExpenseCategory: ['createdAt', 'updatedAt'],
+  HumanResourcesInventoryCategory: ['createdAt', 'updatedAt'],
   HumanResourcesAssetType: ['createdAt', 'updatedAt'],
   HumanResourcesAsset: ['createdAt', 'updatedAt'],
   HumanResourcesPositionAsset: ['createdAt', 'updatedAt'],
@@ -352,6 +354,7 @@ const ID_FIELDS: Record<string, string> = {
   HumanResourcesDocumentType: 'id',
   HumanResourcesMemberDocument: 'id',
   HumanResourcesExpenseCategory: 'id',
+  HumanResourcesInventoryCategory: 'id',
   HumanResourcesAssetType: 'id',
   HumanResourcesAsset: 'id',
   HumanResourcesPositionAsset: 'id',
@@ -457,6 +460,7 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
   HumanResourcesDocumentType: ['nameKey'],
   HumanResourcesMemberDocument: ['kvKey'],
   HumanResourcesExpenseCategory: ['nameKey'],
+  HumanResourcesInventoryCategory: ['nameKey'],
   HumanResourcesAssetType: ['nameKey'],
   HumanResourcesPositionAsset: ['orgPositionId', 'assetTypeId'],
   HumanResourcesRegion: ['code'],
@@ -1293,6 +1297,7 @@ export class D1PrismaClient {
   get humanResourcesDocumentType() { return this.model('HumanResourcesDocumentType'); }
   get humanResourcesMemberDocument() { return this.model('HumanResourcesMemberDocument'); }
   get humanResourcesExpenseCategory() { return this.model('HumanResourcesExpenseCategory'); }
+  get humanResourcesInventoryCategory() { return this.model('HumanResourcesInventoryCategory'); }
   get humanResourcesAssetType() { return this.model('HumanResourcesAssetType'); }
   get humanResourcesAsset() { return this.model('HumanResourcesAsset'); }
   get humanResourcesPositionAsset() { return this.model('HumanResourcesPositionAsset'); }

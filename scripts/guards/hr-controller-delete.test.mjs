@@ -43,6 +43,14 @@ describe("hr controller delete: requirements are deleted, not archived", () => {
     assert.match(message(4), /remove them before deleting the requirement/);
   });
 
+  it("deletes an inventory category, refusing one that still holds items", () => {
+    assert.deepEqual(be.lookupDeletionPlan("inventory-categories", 0), { archival: false });
+    assert.throws(
+      () => be.lookupDeletionPlan("inventory-categories", 2),
+      (err) => err.status === 409 && /2 inventory items are filed under this category/.test(err.message),
+    );
+  });
+
   it("keeps archiving for the lists history points at", () => {
     for (const kind of ["expense-categories", "asset-types"]) {
       assert.deepEqual(be.lookupDeletionPlan(kind, 0), { archival: true });
@@ -68,7 +76,7 @@ describe("hr controller delete: requirements are deleted, not archived", () => {
   });
 
   it("DELETE route goes through deleteLookup, never archiveLookup", () => {
-    assert.match(route, /await deleteLookup\(kind/);
+    assert.match(route, /await deleteLookup\(\s*kind/);
     assert.doesNotMatch(route, /archiveLookup/);
   });
 
@@ -76,7 +84,8 @@ describe("hr controller delete: requirements are deleted, not archived", () => {
     assert.match(feTab, /ConfirmDialog/);
     assert.match(feTab, /Delete document requirement\?/);
     assert.match(feTab, /isDoc \? "Delete" : "Archive"/);
-    assert.match(feApi, /export async function deleteLookup\(kind: LookupKind, id: string\)/);
+    assert.match(feApi, /export async function deleteLookup\(/);
+    assert.match(feApi, /moveTo\?/);
     assert.doesNotMatch(feApi, /export async function archiveLookup/);
   });
 });

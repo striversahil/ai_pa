@@ -1759,7 +1759,9 @@ model HumanResourcesFundTxn {
 model HumanResourcesInventoryItem {
   id           String                       @id @default(uuid())
   name         String
-  category     String?
+  category     String? // display text mirrored from the category row (legacy free text until mig 0198 backfill)
+  categoryId   String?
+  categoryRef  HumanResourcesInventoryCategory? @relation(fields: [categoryId], references: [id])
   unit         String                       @default("pcs")
   reorderLevel Float                        @default(0)
   unitCost     Float?
@@ -1771,6 +1773,26 @@ model HumanResourcesInventoryItem {
   transactions HumanResourcesInventoryTxn[]
 
   @@index([deleted, order])
+}
+
+// The inventory category board: one row per column HR sees on the inventory
+// tab. Seeded from the retired expense-category list (mig 0198). A category
+// is only deleted while no live inventory item points at it — the caller
+// re-homes the items first (moveTo).
+model HumanResourcesInventoryCategory {
+  id        String                     @id @default(uuid())
+  name      String
+  nameKey   String                     @unique
+  order     Int                        @default(0)
+  active    Boolean                    @default(true)
+  isBoard   Boolean                    @default(false) // pinned on the inventory board
+  createdBy String?
+  updatedBy String?
+  createdAt DateTime                   @default(now())
+  updatedAt DateTime                   @updatedAt
+  items     HumanResourcesInventoryItem[]
+
+  @@index([active, order])
 }
 
 model HumanResourcesInventoryTxn {
@@ -1875,6 +1897,8 @@ model HumanResourcesExpenseCategory {
   updatedAt DateTime                @updatedAt
   expenses  HumanResourcesExpense[]
 
+  // Legacy list: inventory owns its own categories since mig 0198 and
+  // expenses no longer ask for one. Kept so past expenses keep their history.
   @@index([active, order])
 }
 

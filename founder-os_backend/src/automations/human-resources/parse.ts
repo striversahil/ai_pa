@@ -271,6 +271,7 @@ export function cleanInventoryItemCreate(input: Record<string, any>): InventoryI
   const openingDate = isValidDate(input.openingDate) ? input.openingDate : istDateStr();
   return {
     name,
+    categoryId: input.categoryId ? text(input.categoryId, 100) : null,
     category: nullableText(input.category, 100),
     unit: text(input.unit, 20) || 'pcs',
     reorderLevel: nonNegative(input.reorderLevel ?? 0, 'reorderLevel'),
@@ -290,6 +291,8 @@ export function cleanInventoryItemPatch(input: Record<string, any>): InventoryIt
     out.name = name;
   }
   if (input.category !== undefined) out.category = nullableText(input.category, 100);
+  if (input.categoryId !== undefined) out.categoryId = input.categoryId ? text(input.categoryId, 100) : null;
+  else if (input.category !== undefined) out.category = nullableText(input.category, 100);
   if (input.unit !== undefined) out.unit = text(input.unit, 20) || 'pcs';
   if (input.reorderLevel !== undefined) out.reorderLevel = nonNegative(input.reorderLevel, 'reorderLevel');
   if (input.unitCost !== undefined) out.unitCost = optionalMoney(input.unitCost, 'unitCost');

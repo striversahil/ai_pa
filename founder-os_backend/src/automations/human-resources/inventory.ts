@@ -6,6 +6,7 @@ import {
   cleanInventoryTxnCreate, inventoryQtyEffect, isValidMonth, istMonthStr,
 } from './parse';
 import type { InventoryItemPatch } from './types';
+import { inventorySummary } from './inventory-summary';
 
 function itemJson(item: any, stats?: any) {
   const currentQty = Number(stats?.currentQty) || 0;
@@ -15,6 +16,7 @@ function itemJson(item: any, stats?: any) {
     id: String(item.id),
     name: item.name ?? '',
     category: item.category ?? null,
+    categoryId: item.categoryId ? String(item.categoryId) : null,
     unit: item.unit ?? 'pcs',
     reorderLevel,
     unitCost,
@@ -93,18 +95,35 @@ export async function getInventorySnapshot(monthInput?: unknown) {
   ]);
   const stats = statsByItem(txns, month);
   const list = items.map((item) => itemJson(item, stats.get(String(item.id))));
-  const stockValue = list.reduce((sum, i) => sum + (i.stockValue ?? 0), 0);
+  const categories = (await prisma.humanResourcesInventoryCategory.findMany({
+    orderBy: [{ order: 'asc' }, { name: 'asc' }],
+  }).catch(() => [])) as any[];
   return {
     month,
     items: list,
-    summary: {
-      itemCount: list.length,
-      lowStockCount: list.filter((i) => i.lowStock).length,
-      outOfStockCount: list.filter((i) => i.outOfStock).length,
-      movementCount: list.reduce((sum, i) => sum + i.movementCount, 0),
-      stockValue: Math.round(stockValue * 100) / 100,
-    },
+    summary: inventorySummary(list),
+    // The board: one entry per category (active first, as ordered) with its
+    // own roll-up, so the horizontal split needs no second request.
+    categories: categories.map((row) => {
+      const own = list.filter((i) => i.categoryId === String(row.id));
+      return {
+        id: String(row.id),
+        name: String(row.name ?? ''),
+        order: Number(row.order ?? 0),
+        active: row.active !== false,
+        isBoard: !!row.isBoard,
+        ...inventorySummary(own),
+      };
+    }),
   };
+}
+
+/** Resolve a category id to the row an item should store (name mirrored). */
+async function resolveInventoryCategory(categoryId: unknown): Promise<{ categoryId: string | null; category: string | null }> {
+  if (!categoryId) return { categoryId: null, category: null };
+  const row: any = await prisma.humanResourcesInventoryCategory.findUnique({ where: { id: String(categoryId) } });
+  if (!row || row.active === false) throw new HrError('inventory category not found', 404);
+  return { categoryId: String(row.id), category: String(row.name ?? '') };
 }
 
 export async function listInventoryItems(includeDeleted = false) {
@@ -121,10 +140,12 @@ export async function listInventoryItems(includeDeleted = false) {
 
 export async function createInventoryItem(input: Record<string, any>, actor: string | null) {
   const data = cleanInventoryItemCreate(input);
+  const linked = await resolveInventoryCategory(data.categoryId);
   const row: any = await prisma.humanResourcesInventoryItem.create({
     data: {
       name: data.name,
-      category: data.category,
+      categoryId: linked.categoryId,
+      category: linked.category ?? data.category,
       unit: data.unit,
       reorderLevel: data.reorderLevel,
       unitCost: data.unitCost,
@@ -154,7 +175,11 @@ export async function updateInventoryItem(id: string, input: Record<string, any>
   const current: any = await prisma.humanResourcesInventoryItem.findUnique({ where: { id } });
   if (!current || current.deleted) throw new HrError('inventory item not found', 404);
   const patch: InventoryItemPatch = cleanInventoryItemPatch(input);
-  const row = await prisma.humanResourcesInventoryItem.update({ where: { id }, data: patch });
+  const linked = patch.categoryId !== undefined ? await resolveInventoryCategory(patch.categoryId) : {};
+  const row = await prisma.humanResourcesInventoryItem.update({
+    where: { id },
+    data: { ...patch, ...linked },
+  });
   await invalidateHumanResourcesCache();
   const stats = await itemStats(id);
   return itemJson(row, stats);
@@ -204,7 +229,7 @@ export async function recordInventoryTransaction(
     const expenseData = cleanExpenseCreate({
       title: `Stock purchase: ${item.name}`,
       expenseType: data.expenseType,
-      category: data.expenseCategory,
+      category: data.expenseCategory ?? item.category ?? null,
       amount: data.expenseAmount,
       expenseDate: data.txnDate,
       paymentMode: data.paymentMode,
