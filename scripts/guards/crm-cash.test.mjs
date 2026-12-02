@@ -110,4 +110,11 @@ describe('floor access is open — no role or desk gates the dispatch floor', ()
  it('the ledger keeps its own scope gate', () => {
   assert.ok(be('worker/routes/crm-cash.ts').includes('CASH_SCOPES'), 'the cash ledger lost its gate');
  });
+
+ it('proof uploads ride the floor read gate, not a scope', () => {
+  const files = be('worker/routes/crm-attachments.ts');
+  assert.ok(!files.includes('requireScope('), 'the dispatch scope still gates the proof locker');
+  assert.ok(files.includes('requireFloorRead(c)'), 'the proof locker stopped using the floor read gate');
+  assert.ok(files.includes('await requireAdminScope(c)'), 'root lost its direct upload path');
+ });
 });

@@ -6,10 +6,10 @@
 // number — snapshot refreshes can never wipe it); file bytes live in Workers
 // KV (CHAT_FILES, same locker as team-chat files).
 //
-// Auth (2026-11-04): proof uploads (invoice + packing_before + packing_after)
-// are root *or* dispatch floor — the floor must attach the dispatch proof
-// itself; LR/POD/other uploads and ALL deletes stay root-only. Listing stays
-// gated (SO numbers are guessable). Byte-serving is OPEN (2026-11-06): file
+// Auth: uploads are root *or* any floor reader (founder decision 2026-12-02
+// — the floor is not role-gated; the same read gate as the floor, so whoever
+// can open the floor can attach its paperwork). Deletes stay root-only below.
+// Listing stays gated (SO numbers are guessable). Byte-serving is OPEN (2026-11-06): file
 // ids are crypto-random UUIDs (unguessable bearer URLs, same contract as
 // /api/chat/files/:key and /api/enquiries/files/*), so View/Download links
 // work without a session — e.g. shared with a customer/transporter or opened
@@ -17,25 +17,17 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
 import {
-  authStore, getMe, isApproved, requireAdminScope, requireScope, adminGuard,
+  authStore, getMe, isApproved, requireAdminScope, adminGuard,
   notifyLive, broadcastLive, LiveEvent, MAX_ATTACHMENT_BYTES, deps,
   type Bindings,
 } from '../context';
+import { requireRead as requireFloorRead } from './crm';
 
 const VALID_KINDS = new Set([
   'invoice', 'packing_before', 'packing_after',
   'transport_receipt', 'courier_receipt', 'packing_list',
   'lr', 'pod', 'other',
 ]);
-
-/** Kinds the dispatch floor may upload itself (the per-dispatch proof). */
-const PROOF_KINDS = new Set([
-  'invoice', 'packing_before', 'packing_after',
-  'transport_receipt', 'courier_receipt', 'packing_list',
-]);
-
-/** The three extra dispatch documents accept a photo OR a PDF — the global
- *  mime allow-list already covers both, so they need no extra check. */
 
 function isAllowedMime(mime: string): boolean {
   return mime === 'application/pdf' || mime.startsWith('image/');
@@ -50,8 +42,7 @@ import {
 } from '../../modules/crm/attachments';
 
 export function registerCrmAttachmentRoutes(app: Hono<{ Bindings: Bindings }>): void {
-  // Upload: root (everything) or the dispatch floor (proof kinds only — invoice
-  // + packing photos, so the floor can attach its own dispatch proof).
+  // Upload: root, or anyone who can read the floor (no role gate).
   app.post('/api/crm/attachments', async (c) => {
     if (!c.env.CHAT_FILES) return c.json({ error: 'File storage is not configured' }, 501);
     let form: FormData;
@@ -65,22 +56,14 @@ export function registerCrmAttachmentRoutes(app: Hono<{ Bindings: Bindings }>): 
     const file = form.get('file');
     if (!soNumber) return c.json({ error: 'soNumber required' }, 400);
     if (!VALID_KINDS.has(kind)) return c.json({ error: 'kind must be one of invoice|packing_before|packing_after|transport_receipt|courier_receipt|packing_list|lr|pod|other' }, 400);
-    let isRoot = true;
     try {
       await requireAdminScope(c);
     } catch {
-      // Not root — the floor may still upload the dispatch proof kinds.
-      isRoot = false;
-      if (!PROOF_KINDS.has(kind)) {
-        return c.json({ error: 'Only root can upload this document kind.' }, 403);
-      }
-      try {
-        await requireScope(authStore(c), c.req.header('cookie') ?? null, 'dispatch');
-      } catch {
-        return c.json({ error: 'Proof uploads need the dispatch scope (root can upload everything).' }, 403);
-      }
+      // Not root — the floor is not role-gated: the same read gate that opens
+      // the floor opens its paperwork (founder decision 2026-12-02).
+      const floor = await requireFloorRead(c);
+      if (floor instanceof Response) return floor;
     }
-    void isRoot;
     if (!(file instanceof File)) return c.json({ error: 'file field required' }, 400);
     const mime = file.type || 'application/octet-stream';
     if (!isAllowedMime(mime)) return c.json({ error: 'Only PDF and image files can be attached' }, 400);

@@ -119,8 +119,9 @@ function denial(c: any, message: string, status = 403) {
   return c.json({ error: message }, status as any);
 }
 
-/** Read access: the dispatch desk, sales agents, and sales leadership. */
-async function requireRead(c: any): Promise<Viewer | Response> {
+/** Read access: the dispatch desk, sales agents, and sales leadership.
+ * Exported so the SO document locker (crm-attachments) asks the same question. */
+export async function requireRead(c: any): Promise<Viewer | Response> {
   try {
     // Root grants everything — fast, explicit path.
     await requireAdminScope(c);
