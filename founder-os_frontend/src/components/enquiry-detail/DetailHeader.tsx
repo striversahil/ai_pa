@@ -63,8 +63,8 @@ export default function DetailHeader({
           <div className="flex flex-wrap items-center gap-1.5">
             {!redacted && (
               <span title={s.isZohoSent ? `Zoho: ${s.zohoStatus}` : s.title}>
-                <Badge tone={s.sent ? "success" : s.tone} dot>
-                  {s.sent ? (s.isZohoSent ? `Sent · Zoho ${s.zohoStatus}` : "Marked as sent") : finalizedUnsent ? "Finalized · awaiting Zoho send" : s.label}
+                <Badge tone={s.revising ? "brand" : s.sent ? "success" : s.tone} dot>
+                  {s.revising ? "Under revision" : s.sent ? (s.isZohoSent ? `Sent · Zoho ${s.zohoStatus}` : "Marked as sent") : finalizedUnsent ? "Finalized · awaiting Zoho send" : s.label}
                 </Badge>
               </span>
             )}

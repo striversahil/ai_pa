@@ -13,7 +13,10 @@
 // revision with an undecided NEW line is refused; (3) an enquiry whose only
 // undecided lines predate the revision closes; (4) a row that is not revising
 // cannot be concluded; (5) BE and FE agree on what is undecided; (6) the
-// sales header actually renders the button and the tracker sends the verb.
+// sales header actually renders the button and the tracker sends the verb;
+// (7) the state chip never reads `finalized` while a revision is open — the
+// marker outranks the stored rateStatus; (8) Management Review owns the
+// conclude too (the desk that reopens a row must be able to close it).
 //
 // Run: `node --test "scripts/guards/*.test.mjs"` or `node scripts/guards/enquiry-revision-conclude.test.mjs`
 import { describe, it } from "node:test";
@@ -128,5 +131,25 @@ describe("sales UI exposes the conclusion", () => {
     assert.match(tracker, /concludeRevision: true/);
     assert.match(route, /\(body as any\)\?\.concludeRevision === true/);
     assert.match(route, /revisionIncomplete\(merged, 'finalized'\).*>= 0/s);
+  });
+
+  // Founder report 2026-12-02 ("still not fixed"): the marker WAS present but
+  // the chip printed "Finalized · awaiting Zoho send", so an open revision read
+  // as a send that never happened. The revising branch must come first.
+  it("the state chip reads Under revision, never the finalized label", () => {
+    assert.match(header, /s\.revising \? "Under revision" : s\.sent \?/);
+    assert.ok(!/tone=\{s\.sent \? "success"/.test(header), "the badge tone must follow the revision too");
+  });
+});
+
+describe("management desk exposes the conclusion", () => {
+  const review = readFileSync(join(FRONTEND_SRC, "components", "ManagementReview.tsx"), "utf8");
+
+  it("Management Review closes the revision it opened", () => {
+    assert.match(review, /import \{ revisionUndecidedItems \} from "@\/enquiry\/revise"/);
+    assert.match(review, /updateEnquiry\(id, \{ concludeRevision: true \} as any\)/);
+    assert.match(review, /const revisePending = sel \? revisionUndecidedItems\(sel\.items\) : \[\]/);
+    assert.match(review, /disabled=\{concludeBusy \|\| revisePending\.length > 0\}/);
+    assert.match(review, /\{concludeBusy \? "Concluding…" : "Conclude revision"\}/);
   });
 });

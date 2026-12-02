@@ -13,6 +13,7 @@ import type { Enquiry } from "@/types";
 import { enquiryLabel, historyDateChip } from "@/types";
 import { itemNeedsDecision, isOpenSpecFlag, isManagementPendingEnquiry, isManagementHistoryEnquiry, isZohoClosedStatus, ratesCoverage, hasOpenQuery, hasResolvedQuery } from "@/enquiry/queue";
 import { matchesEnquiryQuery } from "@/enquiry/search";
+import { revisionUndecidedItems } from "@/enquiry/revise";
 import { toEnquiry } from "@/enquiry/normalize";
 import { enquirySalesSignal } from "@/enquiry/sales-signal";
 import { preserveItemMedia } from "@/enquiry/merge";
@@ -510,6 +511,23 @@ export default function ManagementReview() {
     }
   }, [updateEnquiry]);
 
+  // Conclude the open revision — the same verb and the same scope as the
+  // sales header, offered here because the desk that OPENS a revision is
+  // the desk that usually has to close it (founder report 2026-12-02: the
+  // "Under revision" chip sat next to no action).
+  const [concludeBusy, setConcludeBusy] = useState(false);
+  const handleConclude = useCallback(async (id: string) => {
+    setConcludeBusy(true);
+    setReviseError(null);
+    try {
+      await updateEnquiry(id, { concludeRevision: true } as any);
+    } catch (e: any) {
+      setReviseError(e?.message || "Conclude revision failed");
+    } finally {
+      setConcludeBusy(false);
+    }
+  }, [updateEnquiry]);
+
   // Queue rows ship WITHOUT media bytes (payload size — one row alone is
   // ~2.5MB of embedded photos/video). The modal fetches the open row whole
   // on demand and prefers it the moment it lands; until then the queue row
@@ -549,6 +567,8 @@ export default function ManagementReview() {
   const allOpenRows = useMemo(() => [...pending, ...unprocessedEnquiries, ...visibleHistory], [pending, unprocessedEnquiries, visibleHistory]);
   const selQueued = selectedId ? allOpenRows.find((e) => e.id === selectedId) ?? null : null;
   const sel = selFull && selFull.id === selectedId ? selFull : selQueued;
+  // Lines the open revision still waits on (FE mirror of pure.ts#revisionIncomplete).
+  const revisePending = sel ? revisionUndecidedItems(sel.items) : [];
   if (!queuesLoaded) {
     return <div className="flex min-h-[50vh] items-center justify-center text-zinc-500 animate-pulse">Loading review queue…</div>;
   }
@@ -898,10 +918,19 @@ export default function ManagementReview() {
               </span>
             )}
             {(sel as any).sentRevisionAt && (
-              <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30"
-                title="Reopened for additional scope — new items loop procurement → management → sent again">
-                Under revision
-              </span>
+              <>
+                <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30"
+                  title="Reopened for additional scope — new items loop procurement → management → sent again">
+                  Under revision
+                </span>
+                <button type="button" disabled={concludeBusy || revisePending.length > 0} onClick={() => void handleConclude(sel.id)}
+                  title={revisePending.length > 0
+                    ? revisePending.length + " line" + (revisePending.length === 1 ? "" : "s") + " added under revision still need a decision"
+                    : "Close this revision — the enquiry goes back out as Sent"}
+                  className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer border-0">
+                  {concludeBusy ? "Concluding…" : "Conclude revision"}
+                </button>
+              </>
             )}
             {sel.rateStatus === "sent" && !(sel as any).sentRevisionAt && (
               <button type="button" disabled={reviseBusy} onClick={() => void handleRevise(sel.id)}
