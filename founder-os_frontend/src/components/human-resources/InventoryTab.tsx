@@ -1,18 +1,19 @@
 "use client";
 
-// Inventory — the category split is the surface: a horizontal board of
-// category columns on top (one roll-up each), a chip row to focus any
-// category, and one dense table of the focused slice below. The KPI strip
-// describes whatever is in view, so switching category re-scopes the numbers
-// as well as the rows.
-import React, { useMemo, useState } from "react";
+// Inventory — one horizontal tab strip of categories on top, and a dense table
+// of whatever tab is selected below. The tab strip IS the bifurcation: its
+// order is the founder's board pin order, every tab carries its own count and
+// the strip scrolls when there are more categories than fit. The summary line
+// under the tabs (and the table toolbar) restart from the single mirrored
+// inventorySummary(), so the numbers always describe the rows on screen.
+import React, { useMemo, useRef, useState } from "react";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { DataTable } from "../ui/DataTable";
 import type { DataColumn } from "../ui/DataTable";
 import InventoryItemModal from "./InventoryItemModal";
 import StockMoveModal from "./StockMoveModal";
 import InventoryHistoryModal from "./InventoryHistoryModal";
-import InventoryBoard, { StockBadge } from "./InventoryBoard";
+import StockBadge from "./StockBadge";
 import InventoryCategoriesModal from "./InventoryCategoriesModal";
 import type { HrDashboardData, HrInventoryItem, InventoryMoveType } from "@/hr/types";
 import { jsonRequest, readError } from "@/hr/api";
@@ -23,46 +24,41 @@ type StockFilter = "all" | "low" | "out";
 const ALL = "__all__";
 const NONE = "__none__";
 
-const TONE = {
-  neutral: { icon: "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-300", value: "" },
-  amber: { icon: "bg-amber-500/10 text-amber-600 dark:text-amber-400", value: "text-amber-600 dark:text-amber-400" },
-  rose: { icon: "bg-rose-500/10 text-rose-500", value: "text-rose-500" },
-  indigo: { icon: "bg-indigo-500/10 text-indigo-500", value: "" },
-} as const;
-
 function Icon({ d }: { d: string }) {
   return (
-    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <path d={d} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
-function Kpi({ label, value, hint, tone = "neutral", icon, active, onClick }: {
-  label: string;
-  value: string;
-  hint: string;
-  tone?: keyof typeof TONE;
-  icon: string;
-  active?: boolean;
-  onClick?: () => void;
-}) {
-  const t = TONE[tone];
-  const body = (
-    <>
-      <div className="flex items-center gap-1.5">
-        <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${t.icon}`}><Icon d={icon} /></span>
-        <span className="truncate text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">{label}</span>
-      </div>
-      <div className={`mt-1 text-xl font-extrabold tabular-nums text-[var(--text-primary)] ${t.value}`}>{value}</div>
-      <div className="truncate text-[10px] text-[var(--text-secondary)]">{hint}</div>
-    </>
+function FilterChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button onClick={onClick} aria-pressed={active}
+      className={`shrink-0 whitespace-nowrap border-b-2 px-2 pb-1 text-[11px] font-bold transition ${active ? "border-indigo-500 text-[var(--text-primary)]" : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
+      {label}
+    </button>
   );
-  const skin = `rounded-xl border bg-[var(--bg-card)] p-2.5 text-left transition ${active ? "border-indigo-500 ring-1 ring-indigo-500/30" : "border-[var(--border-card)]"}`;
-  if (onClick) {
-    return <button type="button" onClick={onClick} className={`${skin} hover:shadow-sm`}>{body}</button>;
-  }
-  return <div className={skin}>{body}</div>;
+}
+
+/** One scrollable row of tabs: the funnels then the categories. */
+function TabStrip({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const nudge = (dir: -1 | 1) => ref.current?.scrollBy({ left: dir * 220, behavior: "smooth" });
+  const arrow = "grid h-5 w-5 shrink-0 place-items-center rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)]";
+  return (
+    <div className="flex items-center gap-1 border-b border-[var(--border-card)]">
+      <button onClick={() => nudge(-1)} className={arrow} aria-label="Scroll tabs left">
+        <Icon d="m14 6-6 6 6 6" />
+      </button>
+      <div ref={ref} className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {children}
+      </div>
+      <button onClick={() => nudge(1)} className={arrow} aria-label="Scroll tabs right">
+        <Icon d="m10 6 6 6-6 6" />
+      </button>
+    </div>
+  );
 }
 
 export default function InventoryTab({ data, canManage, onRefresh }: {
@@ -89,7 +85,7 @@ export default function InventoryTab({ data, canManage, onRefresh }: {
       if (scope !== ALL && scope !== NONE && item.categoryId !== scope) return false;
       if (stockFilter === "low" && !item.lowStock) return false;
       if (stockFilter === "out" && !item.outOfStock) return false;
-      if (needle && !`${item.name} ${item.category ?? ""}`.toLowerCase().includes(needle)) return false;
+      if (needle && `${item.name} ${item.category ?? ""}`.toLowerCase().includes(needle)) return false;
       return true;
     });
   }, [snapshot.items, scope, stockFilter, search]);
@@ -97,7 +93,14 @@ export default function InventoryTab({ data, canManage, onRefresh }: {
   const summary = inventorySummary(scoped);
   const focused = categories.find((c) => c.id === scope) ?? null;
   const heading = scope === ALL ? "All categories" : focused?.name ?? (scope === NONE ? "No category" : "Category");
+  const hasLoose = snapshot.items.some((item) => !item.categoryId);
+  // Tab order = board pin order, so the founder's split leads the strip.
+  const tabs = useMemo(() => [...categories].sort((a, b) => Number(b.isBoard) - Number(a.isBoard) || a.order - b.order), [categories]);
   const toggleStock = (next: StockFilter) => setStockFilter((prev) => (prev === next ? "all" : next));
+  const pick = (next: string) => {
+    setScope(next);
+    if (next === NONE && stockFilter !== "all") setStockFilter("all");
+  };
 
   const remove = async () => {
     if (!deleting) return;
@@ -151,11 +154,11 @@ export default function InventoryTab({ data, canManage, onRefresh }: {
   ];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-end justify-between gap-2 border-b border-[var(--border-card)] pb-2">
         <div className="min-w-0">
           <h3 className="text-base font-bold text-[var(--text-primary)]">Inventory</h3>
-          <p className="text-[11px] text-[var(--text-secondary)]">{monthLabel(snapshot.month)} · each category is its own column and its own roll-up.</p>
+          <p className="text-[11px] text-[var(--text-secondary)]">{monthLabel(snapshot.month)} · pick a category tab to split the stock; every number follows it.</p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="relative">
@@ -165,14 +168,6 @@ export default function InventoryTab({ data, canManage, onRefresh }: {
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items…"
               className="w-44 rounded-lg border border-[var(--border-card)] bg-[var(--surface-soft)] py-1.5 pl-7 pr-2 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500" />
           </div>
-          <div className="flex rounded-lg border border-[var(--border-card)] bg-[var(--surface-soft)] p-0.5">
-            {([["all", "All"], ["low", "Low"], ["out", "Out"]] as const).map(([key, label]) => (
-              <button key={key} onClick={() => setStockFilter(key)}
-                className={`rounded-md px-2 py-1 text-[11px] font-bold transition ${stockFilter === key ? "bg-white text-[var(--text-primary)] shadow-sm dark:bg-zinc-700" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
-                {label}
-              </button>
-            ))}
-          </div>
           <button onClick={() => setManaging(true)} className="rounded-lg border border-[var(--border-card)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">Categories</button>
           {canManage && (
             <button onClick={() => setItemForm({ open: true, item: null, categoryId: scope !== ALL && scope !== NONE ? scope : null })}
@@ -181,63 +176,30 @@ export default function InventoryTab({ data, canManage, onRefresh }: {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        <Kpi label="Items" value={String(summary.itemCount)} hint={scope === ALL ? "in inventory" : heading}
-          icon="M4 7l8-4 8 4-8 4-8-4Zm0 5 8 4 8-4M4 17l8 4 8-4" tone="indigo" />
-        <Kpi label="Stock value" value={money(summary.stockValue)} hint="at unit cost"
-          icon="M6 4h9a3 3 0 0 1 0 6H6m0 0h9a3 3 0 0 1 0 6H6m0-12v12M4 4v16" />
-        <Kpi label="Low stock" value={String(summary.lowStockCount)} hint={stockFilter === "low" ? "showing low stock" : "at or below reorder"}
-          icon="M12 9v4m0 3h.01M10.3 4.3 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z"
-          tone="amber" active={stockFilter === "low"} onClick={() => toggleStock("low")} />
-        <Kpi label="Out of stock" value={String(summary.outOfStockCount)} hint={stockFilter === "out" ? "showing empty items" : "nothing left"}
-          icon="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-4-9h8"
-          tone="rose" active={stockFilter === "out"} onClick={() => toggleStock("out")} />
-        <Kpi label="Movements" value={String(summary.movementCount)} hint="this month"
-          icon="M3 17l5-5 4 3 6-7M14 8h4v4" />
-      </div>
-
-      {categories.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">Focus</span>
-          <button onClick={() => setScope(ALL)}
-            className={`rounded-full border px-2 py-0.5 text-[11px] font-bold transition ${scope === ALL ? "border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300" : "border-[var(--border-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
-            All
-          </button>
-          {categories.map((c) => (
-            <button key={c.id} onClick={() => setScope(c.id)}
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${scope === c.id ? "border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300" : "border-[var(--border-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
-              {c.name}
-              <span className="tabular-nums opacity-60">{c.itemCount}</span>
-            </button>
-          ))}
-          {categories.some((c) => snapshot.items.some((i) => !i.categoryId)) && (
-            <button onClick={() => setScope(NONE)}
-              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${scope === NONE ? "border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300" : "border-[var(--border-card)] text-[var(--text-secondary)]"}`}>
-              No category
-            </button>
-          )}
-        </div>
-      )}
-
-      <InventoryBoard
-        categories={categories}
-        items={snapshot.items}
-        focusedId={scope === ALL ? null : scope === NONE ? null : scope}
-        canManage={canManage}
-        onFocus={(id) => setScope((prev) => (prev === (id || NONE) ? ALL : id || NONE))}
-        onAddTo={(categoryId) => setItemForm({ open: true, item: null, categoryId: categoryId || null })}
-        onOpen={(item) => setHistory(item)}
-      />
+      <TabStrip>
+        <FilterChip label={`All (${snapshot.items.length})`} active={scope === ALL} onClick={() => pick(ALL)} />
+        {tabs.map((c) => (
+          <FilterChip key={c.id} label={`${c.name} (${c.itemCount})`} active={scope === c.id} onClick={() => pick(c.id)} />
+        ))}
+        {hasLoose && <FilterChip label="No category" active={scope === NONE} onClick={() => pick(NONE)} />}
+        <span className="mx-1 h-4 w-px shrink-0 self-center bg-[var(--border-card)]" />
+        <FilterChip label="Low" active={stockFilter === "low"} onClick={() => toggleStock("low")} />
+        <FilterChip label="Out" active={stockFilter === "out"} onClick={() => toggleStock("out")} />
+        <FilterChip label="Reset" active={false} onClick={() => { setScope(ALL); setStockFilter("all"); }} />
+      </TabStrip>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-[var(--text-primary)]">{heading}</span>
-          <span className="rounded-full bg-[var(--surface-soft)] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[var(--text-secondary)]">{scoped.length}</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-secondary)]">
+          <span className="font-bold text-[var(--text-primary)]">{heading}</span>
+          <span className="tabular-nums">{summary.itemCount} items</span>
+          <span className="tabular-nums">{money(summary.stockValue)} value</span>
+          {summary.lowStockCount > 0 && <span className="font-semibold tabular-nums text-amber-600 dark:text-amber-400">{summary.lowStockCount} low</span>}
+          {summary.outOfStockCount > 0 && <span className="font-semibold tabular-nums text-rose-500">{summary.outOfStockCount} out</span>}
+          <span className="tabular-nums">{summary.movementCount} moves this month</span>
           {scope !== ALL && (
-            <button onClick={() => setScope(ALL)} className="rounded-md border border-[var(--border-card)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">Show all</button>
+            <button onClick={() => pick(ALL)} className="font-bold text-indigo-500 hover:underline">Show all</button>
           )}
         </div>
-        <span className="text-[10px] text-[var(--text-secondary)]">{summary.lowStockCount} low · {summary.outOfStockCount} out · {summary.movementCount} moves</span>
       </div>
 
       <DataTable

@@ -5,7 +5,7 @@
 // a category as per his choice ... the top KPI should change according to the
 // category view we have selected". So: the categories are a Controller list
 // of their own, a category is never deleted out from under its items, and the
-// KPI strip and the board columns read ONE roll-up helper.
+// summary and every category tab read ONE roll-up helper.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -24,7 +24,7 @@ const backfill = readFileSync(join(BACKEND_DIR, "migrations/0199_hr_inventory_ca
 
 const feApi = readFileSync(join(FRONTEND_SRC, "hr/api.ts"), "utf8");
 const feTab = readFileSync(join(FRONTEND_SRC, "components/human-resources/InventoryTab.tsx"), "utf8");
-const feBoard = readFileSync(join(FRONTEND_SRC, "components/human-resources/InventoryBoard.tsx"), "utf8");
+const feBadge = readFileSync(join(FRONTEND_SRC, "components/human-resources/StockBadge.tsx"), "utf8");
 const feManage = readFileSync(join(FRONTEND_SRC, "components/human-resources/InventoryCategoriesModal.tsx"), "utf8");
 const feMirror = readFileSync(join(FRONTEND_SRC, "hr/inventory.ts"), "utf8");
 
@@ -79,11 +79,15 @@ describe("hr inventory categories", () => {
     assert.match(feMirror, /mirror: founder-os_backend\/src\/automations\/human-resources\/inventory-summary\.ts/);
   });
 
-  it("the board splits horizontally and scopes to the focused category", () => {
-    assert.match(feBoard, /overflow-x-auto/);
-    assert.match(feBoard, /onFocus/);
-    assert.match(feTab, /focusedId=/);
+  it("the split is one horizontal tab strip, never a card board", () => {
+    // Founder rule (2026-12-02 follow-up): categories are filter tabs only -
+    // no summary slab, no big per-category panels.
+    assert.match(feTab, /TabStrip/);
+    assert.match(feTab, /overflow-x-auto/);
+    assert.match(feTab, /const tabs = useMemo/);
     assert.match(feTab, /const scoped = useMemo/);
+    assert.doesNotMatch(feTab, /InventoryBoard/);
+    assert.match(feBadge, /stockTone/);
   });
 
   it("expenses no longer ask for a category", () => {
