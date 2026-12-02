@@ -214,6 +214,9 @@ export interface Enquiry {
    *  enquiry for additional scope. While set, the row loops procurement →
    *  management → sent again. Cleared on the next mark-as-sent. */
   sentRevisionAt?: string;
+  /** Conclude-revision verb (PATCH body only, never stored): closes an under-revision
+   *  enquiry back to `sent` once every revision item is decided. */
+  concludeRevision?: boolean;
   /** Live Zoho status for the linked estimate (from Estimate table, 5-min sync).
    *  Enriched by GET /api/enquiries list/single — no extra Zoho read, no AI. */
   zohoStatus?: string | null;

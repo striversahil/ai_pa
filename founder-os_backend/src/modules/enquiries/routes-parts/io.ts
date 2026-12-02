@@ -360,6 +360,9 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
   // Revise verb (privileged only, enforced in applySentRevision): reopen a
   // `sent` enquiry for additional scope. Read off `body` — never stored.
   if ((body as any)?.reviseSent === true) updates.reviseSent = true;
+  // Conclude-revision verb: the revision is re-quoted and the row goes back out
+  // as sent (clears sentRevisionAt). Read off `body` — never stored.
+  if ((body as any)?.concludeRevision === true) updates.concludeRevision = true;
   if (!Object.keys(updates).length) return json(400, { error: "no valid fields" });
   // Reject junk quote amounts with a message instead of dropping them.
   if (Array.isArray((body as any)?.items)) {
@@ -434,6 +437,16 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
     const merged: any[] = Array.isArray((updates as any).items)
       ? (updates as any).items
       : (Array.isArray((storedForItems as any)?.items) ? (storedForItems as any).items : []);
+    // A revision closes on ITS scope: the lines it opened must be decided.
+    // the whole-enquiry gate below would also count lines that were already
+    // decided when the enquiry was first sent, which is what left an
+    // under-revision row with no way out.
+    if ((updates as any).rateStatus === 'sent' && String((storedForItems as any)?.sentRevisionAt ?? '').trim()) {
+      const { revisionIncomplete } = await import('../update');
+      if (revisionIncomplete(merged, 'finalized') >= 0) {
+        return json(400, { error: 'Revision still open — decide every new item before you conclude the revision' });
+      }
+    }
     const { assertFinalizeGate } = await import('../update');
     const gateErr = assertFinalizeGate(merged, (updates as any).rateStatus);
     if (gateErr) return json(400, { error: gateErr });

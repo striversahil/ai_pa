@@ -36,7 +36,7 @@ function Banner({ tone, title, children, onDismiss }: { tone: "warning" | "dange
 export default function EnquiryDetail({
   selectedEnquiry, agents, currentAgent,
   onUpdateStatus, onUpdateAgent, onUpdateItems, onAddRequirement, onAcceptSuggestion,
-  onReviseSent, onDeleteEnquiry, onOpenEdit, onBack, onOpenLightbox,
+  onReviseSent, onConcludeRevision, onDeleteEnquiry, onOpenEdit, onBack, onOpenLightbox,
   redacted = false, ratesMode, saveError, onDismissSaveError,
 }: EnquiryDetailProps) {
   const userInitial = String(currentAgent?.name || currentAgent?.id || "S").trim().charAt(0).toUpperCase() || "S";
@@ -47,6 +47,11 @@ export default function EnquiryDetail({
   const [confirmRevise, setConfirmRevise] = useState(false);
   const [reviseBusy, setReviseBusy] = useState(false);
   const [reviseError, setReviseError] = useState<string | null>(null);
+  // Conclude revision: an under-revision row goes back out as Sent once every
+  // line the revision added is decided (the server re-checks the same scope).
+  const [confirmConclude, setConfirmConclude] = useState(false);
+  const [concludeBusy, setConcludeBusy] = useState(false);
+  const [concludeError, setConcludeError] = useState<string | null>(null);
   // Sent is Zoho-driven: any non-draft Zoho status auto-means internal `sent`.
   const state = enquiryRateState(selectedEnquiry);
   const sentState = String(selectedEnquiry.rateStatus ?? "");
@@ -79,13 +84,14 @@ export default function EnquiryDetail({
         onAddItems={() => setItemsOpen(true)}
         onEdit={() => onOpenEdit(selectedEnquiry)}
         onRevise={canRevise ? () => { setReviseError(null); setConfirmRevise(true); } : undefined}
+        onConcludeRevision={!redacted && onConcludeRevision ? () => { setConcludeError(null); setConfirmConclude(true); } : undefined}
         onToggleCopilot={() => toggleCopilot(!copilotOpen)}
         onDelete={() => setConfirmDelete(true)}
       />
 
       {state.revising && !redacted && (
         <Banner tone="warning" title="Under revision — add items to re-quote">
-          <p>Management reopened this sent enquiry. New items loop procurement → management → sent again.</p>
+          <p>Management reopened this sent enquiry. New items loop procurement → management → sent again; once they are decided, <span className="font-semibold text-[var(--text-primary)]">Conclude revision</span> puts it back out as Sent.</p>
         </Banner>
       )}
 
@@ -166,6 +172,28 @@ export default function EnquiryDetail({
             .then(() => setConfirmRevise(false))
             .catch((e: any) => setReviseError(e?.message || "Reopen failed"))
             .finally(() => setReviseBusy(false));
+        }}
+      />
+
+
+      <ConfirmDialog
+        open={confirmConclude}
+        danger={false}
+        busy={concludeBusy}
+        title="Conclude revision?"
+        confirmLabel="Conclude revision"
+        message={<>
+          <span className="font-mono font-semibold">{ref}</span>{selectedEnquiry.title ? ` — ${selectedEnquiry.title}` : ""} goes back out as Sent and the revision closes. Every line added under the revision is already decided; nothing else changes.
+          {concludeError && <span className="mt-2 block font-semibold text-[var(--color-danger)]">{concludeError}</span>}
+        </>}
+        onCancel={() => setConfirmConclude(false)}
+        onConfirm={() => {
+          if (!onConcludeRevision) { setConfirmConclude(false); return; }
+          setConcludeBusy(true);
+          void onConcludeRevision(selectedEnquiry.id)
+            .then(() => setConfirmConclude(false))
+            .catch((e: any) => setConcludeError(e?.message || "Conclude revision failed"))
+            .finally(() => setConcludeBusy(false));
         }}
       />
 

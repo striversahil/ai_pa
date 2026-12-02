@@ -2,6 +2,7 @@ import React from "react";
 import { Enquiry, enquiryLabel } from "../../types";
 import { Badge, Button } from "../ui";
 import { enquiryHeading, enquiryRateState, zohoTone } from "@/enquiry/rate-state";
+import { revisionUndecidedItems } from "@/enquiry/revise";
 
 const Icon = ({ d }: { d: string }) => (
   <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d={d} /></svg>
@@ -15,7 +16,7 @@ const TRASH = "M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5
 // EnquiryDetail owns every handler and confirm dialog.
 export default function DetailHeader({
   enquiry, redacted, partial, copilotOpen,
-  onBack, onAddItems, onEdit, onRevise, onToggleCopilot, onDelete,
+  onBack, onAddItems, onEdit, onRevise, onConcludeRevision, onToggleCopilot, onDelete,
 }: {
   enquiry: Enquiry;
   redacted: boolean;
@@ -27,6 +28,8 @@ export default function DetailHeader({
   onEdit: () => void;
   /** Present only when a sent enquiry may be reopened. */
   onRevise?: () => void;
+  /** Present only while a revision is open: closes it back to Sent. */
+  onConcludeRevision?: () => void;
   onToggleCopilot: () => void;
   onDelete: () => void;
 }) {
@@ -34,6 +37,9 @@ export default function DetailHeader({
   const head = enquiryHeading(enquiry, enquiryLabel(enquiry));
   const rawZoho = String((enquiry as any).zohoStatus ?? "");
   const finalizedUnsent = !s.sent && (enquiry.rateStatus ?? "") === "finalized";
+  // Revision still quoting new lines: the conclusion waits, and the
+  // button says how many lines it is waiting on instead of failing later.
+  const revisionPending = s.revising ? revisionUndecidedItems(enquiry.items) : [];
   const logged = enquiry.createdAt ? new Date(enquiry.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
 
   return (
@@ -77,6 +83,18 @@ export default function DetailHeader({
           <Button icon={<Icon d={EDIT} />} onClick={onEdit}>Edit details</Button>
           {onRevise && (
             <Button onClick={onRevise} title="Reopen for additional scope — new items loop procurement → management → sent again">Reopen for revision</Button>
+          )}
+          {s.revising && onConcludeRevision && (
+            <Button
+              variant={revisionPending.length === 0 ? "primary" : undefined}
+              onClick={onConcludeRevision}
+              disabled={revisionPending.length > 0}
+              title={revisionPending.length > 0
+                ? revisionPending.length + " line" + (revisionPending.length === 1 ? "" : "s") + " added under revision still need a decision"
+                : "Close this revision — the enquiry goes back out as Sent"}
+            >
+              Conclude revision
+            </Button>
           )}
           <Button
             onClick={onToggleCopilot}

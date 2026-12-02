@@ -252,6 +252,13 @@ export default function EnquiryTracker() {
     await updateEnquiry(id, { reviseSent: true } as any);
   }, [updateEnquiry]);
 
+  // Conclude revision: an under-revision row goes back out as Sent once every
+  // line the revision added is decided — the server re-checks that scope and
+  // refuses with the count while a new line is still unquoted.
+  const handleConcludeRevision = useCallback(async (id: string) => {
+    await updateEnquiry(id, { concludeRevision: true } as Partial<Enquiry>);
+  }, [updateEnquiry]);
+
   // Price-memory accept: item already has a known rate — skip the loop.
   // Updater form: reads latest items at execution time, so a concurrent
   // in-flight save can't be wiped by this one-click accept.
@@ -312,6 +319,7 @@ export default function EnquiryTracker() {
           onAcceptSuggestion={(id, idx) => handleAcceptSuggestion(id, idx)}
           onMarkSent={(id) => handleMarkSent(id)}
           onReviseSent={(id) => handleReviseSent(id)}
+          onConcludeRevision={(id) => handleConcludeRevision(id)}
           onDeleteEnquiry={(id) => void handleDeleteEnquiry(id)}
           onOpenEdit={(e) => { setEditingEnquiry(e); setIsAddModalOpen(true); }}
           onBack={() => setSelectedId(null)}

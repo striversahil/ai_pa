@@ -18,6 +18,8 @@ export interface EnquiryDetailProps {
   onMarkSent?: (id: string) => Promise<void>;
   /** Reopen a sent enquiry for additional scope (any team member). */
   onReviseSent?: (id: string) => Promise<void>;
+  /** Close an open revision back to Sent once every revision line is decided. */
+  onConcludeRevision?: (id: string) => Promise<void>;
   /** Last save failure from useEnquiryData (bannered — never a silent revert). */
   saveError?: string | null;
   onDismissSaveError?: () => void;

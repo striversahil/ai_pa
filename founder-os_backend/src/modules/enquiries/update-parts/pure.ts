@@ -640,6 +640,21 @@ export function applySentRevision(
   if ((updates as any).rateStatus === 'sent') {
     (updates as any).sentRevisionAt = '';
   }
+  // Conclude revision (sales or management): the revision is re-quoted and
+  // the row goes back out as sent. Only VALID once every revision item is
+  // decided — the handler checks `revisionIncomplete` and the finalize gate
+  // runs on this same write, so a half-decided revision can never close.
+  if ((updates as any).concludeRevision === true) {
+    delete (updates as any).concludeRevision;
+    if (!String(ctx.storedRevision ?? '').trim()) return 'This enquiry is not under revision';
+    // A row Zoho already reads as non-draft must be re-sent, not re-stamped:
+    // `sent` on a still-revision-marked row keeps the "under revision" chip.
+    (updates as any).rateStatus = 'sent';
+    (updates as any).sentRevisionAt = '';
+    delete (updates as any).reviseSent;
+    return null;
+  }
+  delete (updates as any).concludeRevision;
   if ((updates as any).reviseSent !== true) {
     delete (updates as any).reviseSent;
     return null;
@@ -664,6 +679,34 @@ export function reopenSentRevision(updates: any): void {
   (updates as any).rateStatus = 'finalized';
   (updates as any).procurementSubmittedAt = '';
   (updates as any).sentRevisionAt = new Date().toISOString();
+}
+
+/**
+ * Revision completeness — the ONE definition of "sales has finished adding
+ * scope". The update handler runs it before a conclude-revision write (a
+ * revision with an undecided NEW line cannot close); FE mirrors it in
+ * `frontend/src/enquiry/revise.ts#revisionIncomplete` (guard
+ * `enquiry-revision-conclude`) so the button explains itself before the click.
+ *
+ * The enquiry-level finalize gate is anonymous: it counts every loop item,
+ * including the ones that were already decided on the original send. A
+ * revision that appends three lines therefore refuses "Conclude revision"
+ * while quoting items this revision never touched, which is what left an
+ * under-revision row with no way out. During a revision only the items the
+ * revision OPENED (no final rate yet) must be decided.
+ *
+ * Marked not-available / rate-available lines satisfy the same rule as final
+ * rates, exactly like the anonymous gate. `sent` never reaches here.
+ * Returns the index of the first undecided revision item, or -1 when the
+ * revision is complete (and for a non-revision, where the caller keeps its
+ * own gate).
+ */
+export function revisionIncomplete(items: any[], rateStatus: unknown): number {
+  if (rateStatus !== 'finalized') return -1;
+  const held = (it: any): boolean => openLoops({ loops: (it as any)?.loops }, 'spec').length > 0;
+  const loop = (Array.isArray(items) ? items : []).filter((it) => !held(it) && !it?.rateAvailable && !(it as any)?.notAvailable);
+  return loop.findIndex((it) => (it as any)?.finalRate === undefined || (it as any)?.finalRate === null
+    || !Number.isFinite(Number((it as any)?.finalRate)));
 }
 
 /**
