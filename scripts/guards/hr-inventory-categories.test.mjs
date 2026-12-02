@@ -20,6 +20,7 @@ const lookups = readFileSync(join(BACKEND_DIR, "src/automations/human-resources/
 const inventory = readFileSync(join(BACKEND_DIR, "src/automations/human-resources/inventory.ts"), "utf8");
 const route = readFileSync(join(BACKEND_DIR, "src/worker/routes/human-resources-controller.ts"), "utf8");
 const migration = readFileSync(join(BACKEND_DIR, "migrations/0198_hr_inventory_categories.sql"), "utf8");
+const backfill = readFileSync(join(BACKEND_DIR, "migrations/0199_hr_inventory_category_backfill.sql"), "utf8");
 
 const feApi = readFileSync(join(FRONTEND_SRC, "hr/api.ts"), "utf8");
 const feTab = readFileSync(join(FRONTEND_SRC, "components/human-resources/InventoryTab.tsx"), "utf8");
@@ -91,6 +92,14 @@ describe("hr inventory categories", () => {
     assert.doesNotMatch(feTab, /expenseCategory/);
     const beIo = readFileSync(join(BACKEND_DIR, "src/automations/human-resources/service-parts/io.ts"), "utf8");
     assert.doesNotMatch(beIo, /throw new HrError\('Pick an expense category from the Controller list'\)/);
+  });
+
+  it("the backfill folds legacy free-text labels onto the seeded rows", () => {
+    assert.match(backfill, /"nameKey" = 'kitchen'/);
+    assert.match(backfill, /"nameKey" = 'stationary'/);
+    assert.match(backfill, /SET "categoryId" = 'hrinccat-pantry'/);
+    assert.match(backfill, /SET "categoryId" = 'hrinccat-stationery'/);
+    assert.match(backfill, /DELETE FROM "HumanResourcesInventoryCategory"/);
   });
 
   it("migration seeds the board and bridges the old expense categories", () => {
