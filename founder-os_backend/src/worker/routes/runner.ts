@@ -275,11 +275,12 @@ export function registerRunnerRoutes(app: Hono<{ Bindings: Bindings }>): void {
       });
       upserted++;
     }
-    notifyLive(c, { type: 'estimates' });
-    // Only invalidate caches when comments actually changed — the runner POSTs
-    // every 15 min even with zero deltas, and an unconditional invalidation
-    // forces a cold ~3s recompute of /api/estimates on the next visitor.
+    // Only a real change is a live change. The runner POSTs comments every
+    // 15 min — and again for every retried AI item — even with zero deltas, so
+    // an unconditional broadcast made every open dashboard refetch the whole
+    // estimates payload ~10× a tick for nothing (guard `analyzer-refresh`).
     if (upserted > 0) {
+      notifyLive(c, { type: 'estimates' });
       const { invalidateDerivedEstimateCaches } = require('../../shared/estimates-cache');
       await invalidateDerivedEstimateCaches();
     }

@@ -54,9 +54,9 @@ export default function ZohoEstimates() {
   const movementScope = useRef({ from: rangeFrom, to: rangeTo, region: regionFilter, org: orgFilter });
   movementScope.current = { from: rangeFrom, to: rangeTo, region: regionFilter, org: orgFilter };
 
-  const fetchMovement = useCallback(async () => {
+  const fetchMovement = useCallback(async (silent = false) => {
     const p = movementScope.current;
-    setSoLoading(true);
+    if (!silent) setSoLoading(true);
     try {
       const res = await fetch(`/api/estimates/movement?from=${p.from}&to=${p.to}&region=${p.region}&org=${p.org}`);
       const data = await res.json();
@@ -64,7 +64,7 @@ export default function ZohoEstimates() {
     } catch {
       // Movement tiles keep their last good values on a failed tick.
     } finally {
-      setSoLoading(false);
+      if (!silent) setSoLoading(false);
     }
   }, []);
 
@@ -83,8 +83,12 @@ export default function ZohoEstimates() {
     return new Date(lastCompleteSyncAt).toLocaleString();
   }, [lastCompleteSyncAt]);
 
-  const fetchEstimates = async () => {
-    setIsLoading(true);
+  // A background refresh (live event or the 15-min safety poll) must never
+  // blank the checklist: the skeleton belongs to the first paint only, so a
+  // tick that classifies one estimate can't wipe the list under the reader.
+  // Guard: scripts/guards/analyzer-refresh.test.mjs.
+  const fetchEstimates = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       const res = await fetch("/api/estimates");
       const data = await res.json();
@@ -94,7 +98,7 @@ export default function ZohoEstimates() {
     } catch (e) {
       console.error("Error loading Zoho estimates:", e);
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
@@ -104,7 +108,7 @@ export default function ZohoEstimates() {
     fetchMovement();
     fetchSegments();
     // Safety-net poll; primary freshness comes from useLiveEvents below.
-    const t = setInterval(() => { fetchEstimates(); fetchBaseline(); fetchMovement(); fetchSegments(); }, 15 * 60 * 1000);
+    const t = setInterval(() => { fetchEstimates(true); fetchBaseline(); fetchMovement(true); fetchSegments(); }, 15 * 60 * 1000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -114,9 +118,13 @@ export default function ZohoEstimates() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rangeFrom, rangeTo, regionFilter, orgFilter]);
 
+  // `automation` is a global firehose — every /api/trigger/* run (7 endpoints
+  // per 5-min slot) broadcasts it — and none of them touch this payload without
+  // also emitting `estimates`/`baseline`, so the Analyzer no longer listens to
+  // it. Background refreshes stay silent (see fetchEstimates).
   useLiveRefresh(
-    (event) => event.type === "estimates" || event.type === "baseline" || event.type === "automation",
-    () => { fetchEstimates(); fetchBaseline(); fetchMovement(); fetchSegments(); },
+    (event) => event.type === "estimates" || event.type === "baseline",
+    () => { fetchEstimates(true); fetchBaseline(); fetchMovement(true); fetchSegments(); },
   );
 
   const fetchBaseline = async () => {
