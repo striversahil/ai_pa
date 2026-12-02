@@ -8,6 +8,8 @@ import type { HrMember } from "@/hr/types";
 import { todayIST } from "@/hr/format";
 import AssetModal from "./AssetModal";
 import StandardModal from "./StandardModal";
+import { DataTable } from "../ui/DataTable";
+import type { DataColumn } from "../ui/DataTable";
 
 const STATUS_STYLE: Record<HrAsset["status"], string> = {
   assigned: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
@@ -58,6 +60,41 @@ export default function AssetsTab({ canManage }: { canManage: boolean }) {
     repair: assets.filter((a) => a.status === "in_repair").length,
     standards: positions.reduce((n, p) => n + p.standards.length, 0),
   }), [assets, positions]);
+
+  const standardRows = useMemo(() => positions.flatMap((position) => position.standards.map((standard) => ({
+    id: standard.id,
+    position,
+    standard,
+    positionTitle: position.title,
+    department: position.department ?? "",
+    assetTypeName: standard.assetTypeName,
+    quantity: standard.quantity,
+    specNote: standard.specNote ?? "",
+  }))), [positions]);
+
+  const standardColumns: DataColumn<(typeof standardRows)[number]>[] = [
+    {
+      key: "position", label: "Position", sortValue: (r) => r.positionTitle,
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-[var(--text-primary)]">{r.positionTitle}</div>
+          <div className="text-[10px] text-zinc-500">{r.department || "—"}</div>
+        </div>
+      ),
+    },
+    { key: "asset", label: "Asset", sortValue: (r) => r.assetTypeName, render: (r) => <span className="font-semibold">{r.assetTypeName}</span> },
+    { key: "qty", label: "Qty", align: "right", sortValue: (r) => r.quantity, render: (r) => <span className="tabular-nums">{r.quantity}</span> },
+    { key: "spec", label: "Spec / note", sortValue: (r) => r.specNote, render: (r) => <span className="block max-w-[320px] truncate text-zinc-500">{r.specNote || "—"}</span> },
+    {
+      key: "actions", label: "", align: "right",
+      render: (r) => (canManage ? (
+        <div className="flex justify-end gap-1">
+          <button onClick={() => setStandardEdit(r.standard)} disabled={busy} className="rounded-md px-2 py-1 text-[10px] font-semibold text-indigo-500 hover:bg-indigo-500/10">Edit</button>
+          <button onClick={() => removeStandard(r.position, r.standard.id)} disabled={busy} className="rounded-md px-2 py-1 text-[10px] font-semibold text-rose-500 hover:bg-rose-500/10">Remove</button>
+        </div>
+      ) : null),
+    },
+  ];
 
   const quickReturn = async (asset: HrAsset) => {
     setBusy(true); setErr(null);
@@ -172,36 +209,21 @@ export default function AssetsTab({ canManage }: { canManage: boolean }) {
       </div>
 
       <section className="space-y-2">
-        <h4 className="text-sm font-bold">Position standards</h4>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {positions.map((position) => (
-            <div key={position.id} className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-xs font-bold">{position.title}</div>
-                  <div className="text-[10px] text-zinc-500">{position.department || "—"}</div>
-                </div>
-                <span className="rounded bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-bold text-indigo-500">{position.standards.length}</span>
-              </div>
-              <div className="mt-2 space-y-1">
-                {position.standards.length === 0 ? <p className="text-[10px] text-zinc-400">No standard kit yet.</p> : position.standards.map((s) => (
-                  <div key={s.id} className="flex items-center justify-between gap-2 rounded border border-zinc-100 px-2 py-1 dark:border-zinc-800">
-                    <div className="min-w-0">
-                      <span className="text-[11px] font-semibold">{s.assetTypeName} × {s.quantity}</span>
-                      {s.specNote && <p className="truncate text-[10px] text-zinc-500">{s.specNote}</p>}
-                    </div>
-                    {canManage && (
-                      <div className="flex shrink-0 gap-1">
-                        <button onClick={() => setStandardEdit(s)} disabled={busy} className="text-[10px] font-bold text-indigo-500 hover:underline">Edit</button>
-                        <button onClick={() => removeStandard(position, s.id)} disabled={busy} className="text-[10px] font-bold text-rose-500 hover:underline">×</button>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold">Position standards</h4>
+            <p className="text-[10px] text-zinc-500">{positions.length} chart positions · {stats.standards} standard items</p>
+          </div>
         </div>
+        <DataTable
+          rows={standardRows}
+          columns={standardColumns}
+          rowKey={(r) => r.id}
+          storeKey="hr.position-standards.columns"
+          minWidth={780}
+          pageSize={50}
+          empty="No role standards yet — add one above."
+        />
       </section>
 
       {editing !== undefined && (

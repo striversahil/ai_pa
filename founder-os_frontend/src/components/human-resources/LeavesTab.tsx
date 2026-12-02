@@ -15,6 +15,8 @@ import React, { useMemo, useState } from "react";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import LeaveFormModal from "./LeaveFormModal";
 import LeaveDecisionModal from "./LeaveDecisionModal";
+import { DataTable } from "../ui/DataTable";
+import type { DataColumn } from "../ui/DataTable";
 import PolicyTab from "./PolicyTab";
 import { TabBar, type TabBarItem } from "../ui/TabBar";
 import { useLiveDashboard } from "@/hooks/useLiveData";
@@ -62,41 +64,12 @@ function durationLine(leave: HrLeave): string {
   return `${LEAVE_DURATION_LABEL[duration]} · ${span}${window} · ${days}`;
 }
 
-function RequestCard({ leave, onDecide }: {
-  leave: HrLeave;
-  onDecide: (leave: HrLeave, mode: "approve" | "reject") => void;
-}) {
+function StatusChip({ leave }: { leave: HrLeave }) {
   const status = (leave.status ?? "approved") as LeaveStatus;
   return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-bold">{leave.memberName || "Employee"}</span>
-            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATUS_TONE[status]}`}>
-              {status === "pending" ? "Pending" : status === "approved" ? "Approved" : "Rejected"}
-            </span>
-            <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-500 dark:text-indigo-400">
-              {LEAVE_TYPE_LABEL[leave.leaveType]}{leave.paid ? "" : " · unpaid"}
-            </span>
-          </div>
-          <div className="mt-0.5 text-[11px] text-zinc-500">{durationLine(leave)}</div>
-          {leave.reason && <div className="mt-1 text-[11px] text-zinc-600 dark:text-zinc-300">Purpose: {leave.reason}</div>}
-          {leave.requestedBy && <div className="mt-0.5 text-[10px] text-zinc-400">Applied by {leave.requestedBy}</div>}
-          {leave.decisionNote && (
-            <div className={`mt-1.5 rounded-lg border px-2 py-1.5 text-[11px] ${status === "rejected" ? "border-rose-500/30 bg-rose-500/5 text-rose-500" : "border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"}`}>
-              HR note: {leave.decisionNote}{leave.decidedBy ? ` — ${leave.decidedBy}` : ""}
-            </div>
-          )}
-        </div>
-        {status === "pending" && (
-          <div className="flex shrink-0 items-center gap-1">
-            <button onClick={() => onDecide(leave, "approve")} className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-500">Approve</button>
-            <button onClick={() => onDecide(leave, "reject")} className="rounded-lg bg-rose-500/10 px-2.5 py-1 text-[11px] font-bold text-rose-500 hover:bg-rose-500/20">Reject</button>
-          </div>
-        )}
-      </div>
-    </div>
+    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATUS_TONE[status]}`}>
+      {status === "pending" ? "Pending" : status === "approved" ? "Approved" : "Rejected"}
+    </span>
   );
 }
 
@@ -146,6 +119,74 @@ export default function LeavesTab() {
   const decided = requests.filter((r) => (r.status ?? "approved") !== "pending");
   const approvedRequests = decided.filter((r) => r.status === "approved");
   const rejectedRequests = decided.filter((r) => r.status === "rejected");
+
+  const baseColumns: DataColumn<HrLeave>[] = [
+    {
+      key: "member", label: "Employee", sortValue: (r) => r.memberName ?? "",
+      render: (r) => (
+        <div>
+          <div className="font-semibold text-[var(--text-primary)]">{r.memberName || "Employee"}</div>
+          {r.requestedBy && <div className="text-[10px] text-zinc-500">applied by {r.requestedBy}</div>}
+        </div>
+      ),
+    },
+    {
+      key: "type", label: "Leave", sortValue: (r) => r.leaveType,
+      render: (r) => (
+        <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-500 dark:text-indigo-400">
+          {LEAVE_TYPE_LABEL[r.leaveType]}{r.paid ? "" : " · unpaid"}
+        </span>
+      ),
+    },
+    {
+      key: "span", label: "When", sortValue: (r) => r.startDate,
+      render: (r) => <span className="text-zinc-500">{durationLine(r)}</span>,
+    },
+    {
+      key: "purpose", label: "Purpose", sortValue: (r) => r.reason ?? "",
+      render: (r) => <span className="block max-w-[260px] truncate text-zinc-500" title={r.reason ?? undefined}>{r.reason || "—"}</span>,
+    },
+    {
+      key: "note", label: "HR note", sortValue: (r) => r.decisionNote ?? "",
+      render: (r) => <span className="block max-w-[220px] truncate text-zinc-500" title={r.decisionNote ?? undefined}>{r.decisionNote ? `${r.decisionNote}${r.decidedBy ? " — " + r.decidedBy : ""}` : "—"}</span>,
+    },
+    {
+      key: "status", label: "Status", sortValue: (r) => r.status ?? "approved",
+      render: (r) => <StatusChip leave={r} />,
+    },
+  ];
+
+  const requestColumns: DataColumn<HrLeave>[] = [
+    ...baseColumns,
+    {
+      key: "actions", label: "", align: "right",
+      render: (r) => (
+        <div className="flex justify-end gap-1">
+          <button onClick={() => setDecision({ leave: r, mode: "approve" })} className="rounded-md bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-500">Approve</button>
+          <button onClick={() => setDecision({ leave: r, mode: "reject" })} className="rounded-md bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-500 hover:bg-rose-500/20">Reject</button>
+        </div>
+      ),
+    },
+  ];
+
+  const monthColumns: DataColumn<HrLeave>[] = [
+    ...baseColumns,
+    {
+      key: "actions", label: "", align: "right",
+      render: (r) => (
+        <div className="flex justify-end gap-1">
+          {(r.status ?? "approved") === "pending" && (
+            <>
+              <button onClick={() => setDecision({ leave: r, mode: "approve" })} className="rounded-md px-2 py-1 text-[10px] font-bold text-emerald-600 hover:bg-emerald-500/10">Approve</button>
+              <button onClick={() => setDecision({ leave: r, mode: "reject" })} className="rounded-md px-2 py-1 text-[10px] font-bold text-rose-500 hover:bg-rose-500/10">Reject</button>
+            </>
+          )}
+          <button onClick={() => setLeaveForm({ open: true, leave: r })} className="rounded-md px-2 py-1 text-[10px] font-semibold text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">Edit</button>
+          <button onClick={() => setDeleting(r)} className="rounded-md px-2 py-1 text-[10px] font-semibold text-rose-500 hover:bg-rose-500/10">Delete</button>
+        </div>
+      ),
+    },
+  ];
 
   const filters: TabBarItem<LeaveTab>[] = [
     { key: "requests", label: "Requests", count: pending.length, tone: "danger" },
@@ -234,11 +275,7 @@ export default function LeavesTab() {
               No leave requests waiting. Employees apply from the Leave page in their sidebar.
             </div>
           ) : (
-            <div className="grid gap-2 lg:grid-cols-2">
-              {pending.map((leave) => (
-                <RequestCard key={leave.id} leave={leave} onDecide={(l, mode) => setDecision({ leave: l, mode })} />
-              ))}
-            </div>
+            <DataTable rows={pending} columns={requestColumns} rowKey={(r) => r.id} storeKey="hr.leave-requests.columns" minWidth={980} pageSize={50} />
           )}
         </div>
       )}
@@ -253,11 +290,14 @@ export default function LeavesTab() {
               Nothing {tab === "approved" ? "approved" : "rejected"} yet.
             </div>
           ) : (
-            <div className="grid gap-2 lg:grid-cols-2">
-              {(tab === "approved" ? approvedRequests : rejectedRequests).map((leave) => (
-                <RequestCard key={leave.id} leave={leave} onDecide={(l, mode) => setDecision({ leave: l, mode })} />
-              ))}
-            </div>
+            <DataTable
+              rows={tab === "approved" ? approvedRequests : rejectedRequests}
+              columns={baseColumns}
+              rowKey={(r) => r.id}
+              storeKey="hr.leave-decided.columns"
+              minWidth={900}
+              pageSize={50}
+            />
           )}
         </div>
       )}
@@ -273,35 +313,15 @@ export default function LeavesTab() {
           <div className="grid gap-3 lg:grid-cols-[1.4fr_1fr]">
             <div className="space-y-2">
               <h3 className="text-xs font-extrabold uppercase tracking-wide text-zinc-500">Leaves in {monthLabel(month)}</h3>
-              {leaves.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-zinc-300 px-3 py-10 text-center text-xs text-zinc-500 dark:border-zinc-800">No leave records this month.</div>
-              ) : leaves.map((leave) => (
-                <div key={leave.id} className="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-bold">{leave.memberName || "Employee"}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${leave.paid ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-rose-500/10 text-rose-500"}`}>{LEAVE_TYPE_LABEL[leave.leaveType]}{leave.paid ? "" : " · unpaid"}</span>
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATUS_TONE[(leave.status ?? "approved") as LeaveStatus]}`}>
-                          {(leave.status ?? "approved") === "pending" ? "Pending" : (leave.status ?? "approved") === "approved" ? "Approved" : "Rejected"}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-zinc-500">{durationLine(leave)}</div>
-                      {leave.reason && <div className="mt-1 text-[11px] text-zinc-500">{leave.reason}</div>}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {(leave.status ?? "approved") === "pending" && (
-                        <>
-                          <button onClick={() => setDecision({ leave, mode: "approve" })} className="rounded-lg px-2 py-1 text-[11px] font-bold text-emerald-600 hover:bg-emerald-500/10">Approve</button>
-                          <button onClick={() => setDecision({ leave, mode: "reject" })} className="rounded-lg px-2 py-1 text-[11px] font-bold text-rose-500 hover:bg-rose-500/10">Reject</button>
-                        </>
-                      )}
-                      <button onClick={() => setLeaveForm({ open: true, leave })} className="rounded-lg px-2 py-1 text-[11px] font-semibold text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">Edit</button>
-                      <button onClick={() => setDeleting(leave)} className="rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10">Delete</button>
-                    </div>
-                  </div>
-                </div>
-              ))}
+              <DataTable
+                rows={leaves}
+                columns={monthColumns}
+                rowKey={(r) => r.id}
+                storeKey="hr.leaves-month.columns"
+                minWidth={980}
+                pageSize={50}
+                empty="No leave records this month."
+              />
             </div>
 
             <div className="space-y-2">
