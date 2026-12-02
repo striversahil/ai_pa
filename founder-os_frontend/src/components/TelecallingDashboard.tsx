@@ -2,7 +2,6 @@
 
 import { useState, useCallback, useEffect, useMemo } from "react";
 import { useLiveQuery, useLiveEvent } from "@/hooks/useLiveData";
-import { TabBar } from "@/components/ui/TabBar";
 // Sales-leaderboard board pieces (region podium, KPI strip, holding pens).
 // Mirror: `src/telecalling/view-types.ts` documents the narrow shapes these
 // components render; adapters below feed them from the Worker payload.
@@ -16,25 +15,15 @@ import type { BoardRegion, BoardStaff } from "@/telecalling/view-types";
 import type { TeamTarget } from "@/telecalling/targets";
 import { DAILY_REGION_TARGET } from "@/telecalling/targets";
 import { workspaceDataUrl } from "@/workspaces/api";
-import type { View, DashData, CallTagValue, AgentViewData, CallTagDelta } from "./telecalling-dashboard/types";
-import { adaptDashData, TELECALLING_EVENTS, regionKey, regionQuery, adaptAgentView, adaptBoardStaff, TABS, fmtNum, CALL_TAG_META, worst, LIGHT_CHIP, OVERALL_LABEL } from "./telecalling-dashboard/helpers";
-import { QueryErrorBanner } from "./telecalling-dashboard/QueryErrorBanner";
-import { SatChip } from "./telecalling-dashboard/SatChip";
-import { StaleChip } from "./telecalling-dashboard/StaleChip";
-import { SnatchChip } from "./telecalling-dashboard/SnatchChip";
-import { OrgBadge } from "./telecalling-dashboard/OrgBadge";
-import { LeadChips } from "./telecalling-dashboard/LeadChips";
-import { CallTagControl } from "./telecalling-dashboard/CallTagControl";
-import { NextStepControl } from "./telecalling-dashboard/NextStepControl";
-import { KraBar } from "./telecalling-dashboard/KraBar";
-import { ShieldChip } from "./telecalling-dashboard/ShieldChip";
+import type { DashData, CallTagValue, AgentViewData, CallTagDelta } from "./telecalling-dashboard/types";
+import { adaptDashData, TELECALLING_EVENTS, regionKey, regionQuery, adaptAgentView, adaptBoardStaff, fmtNum } from "./telecalling-dashboard/helpers";
+import { RegionPipelines } from "./telecalling-dashboard/RegionPipelines";
 
 // Pieces split into ./telecalling-dashboard/ (importable on their own); re-exported for compat.
 export type { DashData, DailyRow, CallTagDelta, RosterRow } from "./telecalling-dashboard/types";
 export { adaptDashData, fmtNum } from "./telecalling-dashboard/helpers";
 
 export default function TelecallingDashboard() {
-  const [view, setView] = useState<View>("dashboard");
   const [period, setPeriod] = useState<"today" | "week" | "lastweek" | "month" | "lastmonth" | "year" | "lastyear">("week");
   // Custom from -> to window (null = a preset is active). The server validates
   // and clamps it, then echoes the APPLIED window back in meta.periodFrom/To.
@@ -62,50 +51,24 @@ export default function TelecallingDashboard() {
     { events: TELECALLING_EVENTS, deps: [periodQuery], clearOnError: false },
   );
 
-  // Lead Conversion is the default view with no period filtering — it hits the
-  // plain dashboard endpoint (no ?period=) and stays independent of the
-  // Dashboard's filter.
-  const convDash = useLiveQuery<DashData>(
-    async () => {
-      const res = await fetch(workspaceDataUrl("telecalling"));
-      if (!res.ok) throw new Error("Conversion load failed");
-      return adaptDashData(await res.json());
-    },
-    { events: TELECALLING_EVENTS, clearOnError: true },
-  );
-
-  // Lead Generation has its OWN period filter — independent of the leaderboard
-  // period, so filtering the dashboard/conversion never changes the Generation
-  // view. Same endpoint, different period param.
-  const [genPeriod, setGenPeriod] = useState<typeof period>("today");
-  const genDash = useLiveQuery<DashData>(
-    async () => {
-      const res = await fetch(`${workspaceDataUrl("telecalling")}?period=${genPeriod}`);
-      if (!res.ok) throw new Error("Gen load failed");
-      return adaptDashData(await res.json());
-    },
-    { events: TELECALLING_EVENTS, deps: [genPeriod], clearOnError: true },
-  );
+  // The board carries every region open pipeline too (regionFollowUps): the
+  // pipelines run on the SAME one request. 2026-12-01: the Lead Conversion /
+  // Lead Generation tabs are gone, one leaderboard dashboard remains.
 
   const [regionFilter, setRegionFilter] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
   // Call-tag filters (Sheets-style): Not answering / Busy / Callback (+ due-by
   // date for callbacks). Pure client-side over the loaded follow-ups.
   const [tagFilter, setTagFilter] = useState<"ALL" | CallTagValue>("ALL");
   const [callbackDueBy, setCallbackDueBy] = useState<string>("");
 
-  // A scoped (non-manager) sales agent is locked to their OWN region: the
-  // conversion view always opens on their region and they cannot switch tabs.
-  const selfAgentId = dash.data?.meta?.selfAgentId ?? convDash.data?.meta?.selfAgentId ?? null;
-  const selfRegion = dash.data?.meta?.viewer?.region ?? convDash.data?.meta?.viewer?.region ?? "";
+  // A scoped (non-manager) sales agent is locked to their OWN region: their
+  // pipeline opens on it and they cannot switch regions.
+  const selfAgentId = dash.data?.meta?.selfAgentId ?? null;
+  const selfRegion = dash.data?.meta?.viewer?.region ?? "";
   useEffect(() => {
     if (selfAgentId) setRegionFilter(regionKey(selfRegion));
   }, [selfAgentId, selfRegion]);
 
-  // ── Root estimate assignment overrides (lock to one agent / never assign) ──
-  const [overrideBusy, setOverrideBusy] = useState(false);
-
-  // ── Region pipelines, carried by the board payload ─────────────────────
   // `dash.data.regionFollowUps` holds EVERY region's open estimates (server-built
   // from one query). No per-region prefetch hook: switching a region tab used to
   // fire a request whose server side ran the whole leaderboard aggregation.
@@ -231,25 +194,14 @@ export default function TelecallingDashboard() {
     return [...set].sort();
   }, [drillMap, dash.data]);
 
-  const refreshAll = useCallback(() => {
-    dash.refresh();
-    convDash.refresh();
-    genDash.refresh();
-  }, [dash, convDash, genDash]);
-
   // Risk is informational in the region model (red/zombie + stale next step
   // surface as attention flags; nothing is re-poached at EOD anymore).
   const showRisk = true;
 
   const kpi = dash.data?.kpi;
-  // Lead Conversion board — driven by ITS OWN convDash/period, not the dashboard.
-  const convBoard = [...(convDash.data?.leaderboard ?? [])];
-  // Lead Generation board — driven by its OWN genDash/period, not the leaderboard period.
-  const genBoard = [...(genDash.data?.leaderboard ?? [])];
-  const genActiveBoard = genBoard;
-  // Region cards drive the Lead Conversion tabs (R1–R4 + Unmapped for managers).
-  const regionBoard = convDash.data?.regions ?? dash.data?.regions ?? [];
-  const unmappedBlock = convDash.data?.unmapped ?? dash.data?.unmapped ?? null;
+  // Region cards drive the pipeline picker (R1-R4 + Unmapped for managers).
+  const regionBoard = dash.data?.regions ?? [];
+  const unmappedBlock = dash.data?.unmapped ?? null;
   // Region performance — dashboard period, regions own the estimates. Full
   // close credits roll up into the region totals automatically.
   const dashRegions = dash.data?.regions ?? [];
@@ -340,22 +292,11 @@ export default function TelecallingDashboard() {
         onCustom={(from, to) => setRange({ from, to })}
         onClearCustom={() => setRange(null)}
         loading={dash.loading}
-        showControls={view === "dashboard"}
+        showControls
       />
-      <div className="flex flex-col gap-6">
-        {/* Tabs (full-width horizontal row) */}
-        <aside className="w-full shrink-0">
-          <TabBar
-            items={TABS}
-            active={view}
-            onChange={setView}
-          />
-        </aside>
-
-        {/* Content (seamless switch — queries stay mounted) */}
-        <div className="flex-1 min-w-0">
-          {view === "dashboard" && (
-            <div className="fos-board space-y-4">
+      {/* ONE board: the Lead Conversion / Lead Generation tabs are gone
+          (2026-12-01). The leaderboard IS the dashboard. */}
+      <div className="fos-board space-y-4">
               {Boolean(dash.error) && !dash.loading && (
                 <div
                   role="alert"
@@ -410,7 +351,7 @@ export default function TelecallingDashboard() {
                         setDeclinedOpen((cur) => (cur === r.id ? null : r.id));
                         setClosedOpen(null);
                       }}
-                      onOpenRegion={() => { setRegionFilter(regionKey(r.id)); setView("conversion"); }}
+                      onOpenRegion={() => setRegionFilter(regionKey(r.id))}
                       targetStart={teamTarget?.targetStart}
                       workingDays={dash.data?.meta?.workingDays}
                     />
@@ -421,391 +362,37 @@ export default function TelecallingDashboard() {
                 </div>
               </section>
 
+              {/* The race and the region pipelines in ONE view: the podium is the
+                  ranking, the picker below opens a region open estimates (what the
+                  retired Lead Conversion tab used to be). */}
+              <RegionPipelines
+                selfAgentId={selfAgentId}
+                regions={regionBoard}
+                unmapped={unmappedBlock}
+                regionFilter={regionFilter}
+                onPick={setRegionFilter}
+                dash={dash}
+                selected={selectedAgentView}
+                visibleFollowUps={visibleFollowUps}
+                filtersActive={filtersActive}
+                tagCounts={tagCounts}
+                tagFilter={tagFilter}
+                onTagFilter={setTagFilter}
+                callbackDueBy={callbackDueBy}
+                onCallbackDueBy={setCallbackDueBy}
+                orgs={teleOrgs}
+                showRisk={showRisk}
+                onSaved={() => void refreshOneAgent(regionFilter)}
+                onTag={applyTagOverride}
+              />
               {/* Accepted value no region can claim — real revenue that must
                   reconcile, parked below the race on purpose. */}
               <TlStrip items={(dash.data as any)?.tlTargets ?? []} periodLabel={dash.data?.meta?.periodLabel} />
               <HoldingPens
                 direct={dash.data?.direct ?? null}
                 unlinked={dash.data?.unlinked ?? null}
-                onOpenUnlinked={() => { setRegionFilter("UNMAPPED"); setView("conversion"); }}
+                onOpenUnlinked={() => setRegionFilter("UNMAPPED")}
               />
-            </div>
-          )}
-          {view === "conversion" && (
-            <section className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
-              <div className="mb-3">
-                <h3 className="text-lg font-bold mb-1">📨 Lead Conversion</h3>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  {selfAgentId
-                    ? "Your region's open estimates — call them and log a meaningful update."
-                    : "Estimates are owned by regions. Switch between region tabs to see each region's pipeline."}
-                </p>
-              </div>
-
-              {/* Horizontal region tabs — hidden for scoped (self-region) staff */}
-              {!selfAgentId && (
-                <div className="flex gap-2 overflow-x-auto pb-2 mb-4 -mx-1 px-1">
-                  <button
-                    onClick={() => setRegionFilter(null)}
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
-                      !regionFilter
-                        ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                        : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:border-indigo-400 dark:hover:border-indigo-500"
-                    }`}
-                  >
-                    All regions
-                  </button>
-                  {regionBoard.map((r) => {
-                    const active = regionFilter === r.id;
-                    return (
-                      <button
-                        key={r.id}
-                        onClick={() => setRegionFilter(active ? null : r.id)}
-                        title={`${r.name} · ${r.tl} · ${r.states.join(", ")}`}
-                        className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
-                          active
-                            ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                            : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:border-indigo-400 dark:hover:border-indigo-500"
-                        }`}
-                      >
-                        {r.id} · {r.name}
-                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${active ? "bg-white/20" : "bg-zinc-100 dark:bg-zinc-700/60 text-zinc-500 dark:text-zinc-400"}`}>
-                          {r.open.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {(unmappedBlock?.count ?? 0) > 0 && (
-                    <button
-                      onClick={() => setRegionFilter(regionFilter === "UNMAPPED" ? null : "UNMAPPED")}
-                      title="Open estimates with no region — root should link them"
-                      className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-sm font-semibold border transition-colors ${
-                        regionFilter === "UNMAPPED"
-                          ? "bg-amber-600 text-white border-amber-600 shadow-sm"
-                          : "bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-400 border-amber-500/40 hover:border-amber-400"
-                      }`}
-                    >
-                      Unmapped
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-amber-500/15">{unmappedBlock?.count ?? 0}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {!selfAgentId && !regionFilter && (
-                <div className="space-y-2 relative">
-                  {convDash.loading && (
-                    <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-white/40 dark:bg-zinc-950/40 backdrop-blur-[1px]" aria-hidden="true">
-                      <svg className="animate-spin w-6 h-6 text-indigo-500" viewBox="0 0 24 24" fill="none">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4z" />
-                      </svg>
-                    </div>
-                  )}
-                  {Boolean(convDash.error) && !convDash.loading && (
-                    <QueryErrorBanner message={String((convDash.error as any)?.message ?? convDash.error)} onRetry={() => convDash.refresh()} />
-                  )}
-                  {regionBoard.length === 0 && <p className="text-sm text-zinc-500">No regions loaded.</p>}
-                  {regionBoard.map((r) => (
-                    <button
-                      key={r.id}
-                      onClick={() => setRegionFilter(r.id)}
-                      className="w-full flex items-center justify-between gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2 hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors cursor-pointer group text-left"
-                    >
-                      <span className="min-w-0">
-                        <span className="block font-semibold text-zinc-900 dark:text-white group-hover:text-indigo-500 dark:group-hover:text-indigo-400 transition-colors">
-                          {r.id} · {r.name}
-                        </span>
-                        <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                          {r.tl} · {r.states.join(", ")}
-                        </span>
-                      </span>
-                      <span className="text-xs text-zinc-600 dark:text-zinc-400 font-mono shrink-0 text-right">
-                        {r.open.count} open · {r.won.count} won · ₹{fmtNum(r.open.value)} · {r.points} pts
-                      </span>
-                    </button>
-                  ))}
-                  {(unmappedBlock?.count ?? 0) > 0 && (
-                    <button
-                      onClick={() => setRegionFilter("UNMAPPED")}
-                      className="w-full flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 hover:border-amber-400 transition-colors cursor-pointer text-left"
-                    >
-                      <span className="font-semibold text-amber-600 dark:text-amber-400">Unmapped estimates</span>
-                      <span className="text-xs text-amber-700/80 dark:text-amber-400/80 font-mono shrink-0">
-                        {unmappedBlock?.count ?? 0} open · ₹{fmtNum(unmappedBlock?.value ?? 0)} — link them in Controller
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {regionFilter && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-semibold text-zinc-900 dark:text-white">
-                      {selectedAgentView?.meta?.regionName ?? selectedAgentView?.agent?.name ?? (regionFilter === "UNMAPPED" ? "Unmapped" : regionFilter)} — follow-ups ({selectedAgentView?.agent?.followUpCount ?? 0})
-                    </h4>
-                    {!selfAgentId && (
-                      <button onClick={() => setRegionFilter(null)} className="text-xs text-indigo-400 hover:underline">Back to all</button>
-                    )}
-                  </div>
-                  {/* Call-tag filters (Sheets-style): Not answering / Busy /
-                      Callback (+ due-by date). Pure client-side over the
-                      loaded follow-ups — instant, no refetch. */}
-                  {(tagCounts.NO_ANSWER + tagCounts.BUSY + tagCounts.CALLBACK > 0 || tagFilter !== "ALL") && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {(Object.keys(CALL_TAG_META) as CallTagValue[]).map((t) => {
-                        const active = tagFilter === t;
-                        return (
-                          <button
-                            key={t}
-                            onClick={() => { setTagFilter(active ? "ALL" : t); if (t !== "CALLBACK") setCallbackDueBy(""); }}
-                            title={t === "CALLBACK" ? "Show only follow-ups marked for callback" : CALL_TAG_META[t].title}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
-                              active
-                                ? "bg-sky-600 text-white border-sky-600 shadow-sm"
-                                : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:border-sky-400 dark:hover:border-sky-500"
-                            }`}
-                          >
-                            <span>{CALL_TAG_META[t].icon}</span> {CALL_TAG_META[t].label} ({tagCounts[t]})
-                          </button>
-                        );
-                      })}
-                      {tagFilter === "CALLBACK" && (
-                        <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-                          due by
-                          <input
-                            type="date"
-                            value={callbackDueBy}
-                            onChange={(e) => setCallbackDueBy(e.target.value)}
-                            title="Show callbacks due on or before this date"
-                            className="rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-1.5 py-1 text-xs text-zinc-900 dark:text-zinc-100"
-                          />
-                          {callbackDueBy && (
-                            <button onClick={() => setCallbackDueBy("")} className="text-indigo-400 hover:underline">clear</button>
-                          )}
-                        </span>
-                      )}
-                      {tagFilter !== "ALL" && (
-                        <button onClick={() => { setTagFilter("ALL"); setCallbackDueBy(""); }} className="text-xs text-indigo-400 hover:underline">Show all</button>
-                      )}
-                    </div>
-                  )}
-                  {dash.loading && !selectedAgentView && <p className="text-sm text-zinc-500">Loading…</p>}
-                  {!dash.loading && !selectedAgentView && Boolean(dash.error) && (
-                    <p className="text-sm text-rose-500">Couldn't load follow-ups — <button className="underline font-semibold" onClick={() => dash.refresh()}>retry</button>.</p>
-                  )}
-                  {!dash.loading && selectedAgentView && (selectedAgentView?.followUps?.length ?? 0) === 0 && (
-                    <p className="text-sm text-zinc-500">No follow-up estimates in this region.</p>
-                  )}
-                  {!dash.loading && (selectedAgentView?.followUps?.length ?? 0) > 0 && visibleFollowUps.length === 0 && (
-                    <p className="text-sm text-zinc-500">{filtersActive ? "No follow-ups match the active filters." : "No follow-ups in this region."}</p>
-                  )}
-                  <div className="space-y-2">
-                    {visibleFollowUps.map((f) => (
-                      <div key={f.estimateId} className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-3 py-2 space-y-1">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="font-semibold text-sm text-zinc-900 dark:text-white truncate min-w-0">{f.customerName ?? "—"}</div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <SatChip value={f.satisfactory} />
-                            <StaleChip staleHours={f.staleHours} />
-                            {showRisk && <SnatchChip risk={f.risk} snatchInHours={f.snatchInHours} />}
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono truncate">{f.estimateNumber ?? f.estimateId} <OrgBadge orgId={f.organizationId} orgs={teleOrgs} /></div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-xs text-zinc-700 dark:text-zinc-300">{f.status ?? "—"}</span>
-                            <span className="text-xs font-mono text-emerald-400">₹{fmtNum(Number(f.total ?? 0))}</span>
-                          </div>
-                        </div>
-                        <LeadChips f={f} />
-                        <CallTagControl f={f} onSaved={() => void refreshOneAgent(regionFilter)} onTag={applyTagOverride} />
-                        <NextStepControl f={f} onSaved={() => void refreshOneAgent(regionFilter)} />
-                        {f.latestComment ? (
-                          <p
-                            className="text-[11px] text-zinc-600 dark:text-zinc-300 leading-snug line-clamp-2"
-                            title={`${f.latestComment.commentedBy}${f.latestComment.dateFormatted ? ` · ${f.latestComment.dateFormatted}` : ""}\n${f.latestComment.text}`}
-                          >
-                            “{f.latestComment.text}”
-                            <span className="text-zinc-500 dark:text-zinc-400">
-                              {" "}— {f.latestComment.commentedBy}
-                              {f.latestComment.dateFormatted ? ` · ${f.latestComment.dateFormatted}` : ""}
-                            </span>
-                          </p>
-                        ) : (
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">No sales notes yet.</p>
-                        )}
-                        {showRisk && (f.risk === "red" || f.risk === "zombie") && (f.staleReason ?? f.snatchReason) && (
-                          <p className="text-[11px] text-rose-600/80 dark:text-rose-400/70 leading-snug line-clamp-2" title={(f.staleReason ?? f.snatchReason) ?? undefined}>
-                            {f.staleReason ?? f.snatchReason}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Unmapped drill: the endpoint returns no region for "unmapped",
-                  so show the privileged linking queue instead of follow-ups. */}
-              {regionFilter === "UNMAPPED" && (unmappedBlock?.count ?? 0) > 0 && (
-                <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-                  {unmappedBlock?.count ?? 0} unmapped estimates (₹{fmtNum(unmappedBlock?.value ?? 0)}). Link each one to a region in the Controller tab.
-                </div>
-              )}
-            </section>
-          )}
-
-          {view === "generation" && (
-            <section className="bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-5">
-              <div className="flex flex-wrap items-end justify-between gap-3 mb-3">
-                <div>
-                  <h3 className="text-lg font-bold mb-1">📞 Lead Generation</h3>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Per-agent enquiries created (live) + dialer call performance — calls from the auto dialer / manual log.
-                  </p>
-                </div>
-                {/* Independent period filter for Lead Generation */}
-                <div className="flex flex-wrap gap-1.5">
-                  {PERIOD_OPTIONS.map((p) => (
-                    <button
-                      key={p.key}
-                      onClick={() => setGenPeriod(p.key)}
-                      className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
-                        genPeriod === p.key
-                          ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                          : "bg-white dark:bg-zinc-950 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800 hover:border-indigo-400"
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
-                {genDash.data?.meta?.targets ? (
-                  <span>
-                    Benchmarks per agent for <span className="font-bold">{genDash.data.meta.periodLabel ?? "Today"}</span>
-                    {genDash.data.meta.workingDays && genDash.data.meta.workingDays > 1 ? ` (${genDash.data.meta.workingDays} working days × daily target)` : ""}:{" "}
-                    <span className="text-zinc-700 dark:text-zinc-300 font-semibold">≥ {genDash.data.meta.targets.connectedCallsPerDay} connected calls</span> ·{" "}
-                    <span className="text-zinc-700 dark:text-zinc-300 font-semibold">≥ {genDash.data.meta.targets.leadsPerAgentPerDay} leads</span> (enquiries created). Traffic light: 🟢 ≥100% · 🟡 60–99% · 🔴 &lt;60%
-                  </span>
-                ) : null}
-              </p>
-              {Boolean(genDash.error) && !genDash.loading && (
-                <QueryErrorBanner message={String((genDash.error as any)?.message ?? genDash.error)} onRetry={() => genDash.refresh()} />
-              )}
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 relative">
-                {genDash.loading && (
-                  <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-white/40 dark:bg-zinc-950/40 backdrop-blur-[1px]" aria-hidden="true">
-                    <svg className="animate-spin w-6 h-6 text-indigo-500" viewBox="0 0 24 24" fill="none">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v4a4 4 0 0 0-4 4H4z" />
-                    </svg>
-                  </div>
-                )}
-                {genActiveBoard.map((t) => {
-                  const g = t.generation;
-                  const overall = worst(g.connectedStatus, g.leadsStatus);
-                  return (
-                    <div
-                      key={t.id}
-                      className={`rounded-xl border p-4 space-y-3 bg-zinc-50 dark:bg-zinc-900 ${
-                        overall === "green" ? "border-emerald-500/30" : overall === "amber" ? "border-amber-500/30" : "border-rose-500/30"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="font-bold text-zinc-900 dark:text-white truncate block">{t.name}</span>
-                          <span className="text-[10px] text-zinc-600 dark:text-zinc-500">{(t.regions?.length ? t.regions.join(" + ") : t.region) || "Unmapped"}</span>
-                        </div>
-                        <span className={`shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tracking-wide ${LIGHT_CHIP[overall]}`}>
-                          {OVERALL_LABEL[overall]}
-                        </span>
-                      </div>
-                      <KraBar label="Connected Calls" value={g.callsConnected} target={g.connectedTarget} pct={g.connectedPct} status={g.connectedStatus} />
-                      <KraBar label="Leads Generated" value={g.leadsGenerated} target={g.leadsTarget} pct={g.leadsPct} status={g.leadsStatus} />
-                      <div className="flex items-center justify-between pt-1 border-t border-zinc-200/80 dark:border-zinc-800/80 text-[10px] text-zinc-600 dark:text-zinc-500">
-                        <span>Lead Conversion</span>
-                        <span className="font-mono text-zinc-500 dark:text-zinc-400">
-                          {t.conversion.won} won · {fmtNum(t.points ?? 0)} pts
-                        </span>
-                      </div>
-                      {(() => {
-                        const open = expandedId === t.id;
-                        const rk = regionKey(t.region);
-                        const view = getAgentView(rk);
-                        return (
-                          <div className="pt-1 border-t border-zinc-200/80 dark:border-zinc-800/80">
-                            <button
-                              onClick={() => setExpandedId(open ? null : t.id)}
-                              className="w-full inline-flex items-center justify-between gap-2 text-xs font-semibold text-indigo-500 dark:text-indigo-400 hover:text-indigo-400 dark:hover:text-indigo-300 transition-colors"
-                            >
-                              <span>Region pipeline ({view?.agent?.followUpCount ?? t.conversion.assigned})</span>
-                              <span className={`text-[10px] text-zinc-400 transition-transform ${open ? "rotate-180" : ""}`}>▾</span>
-                            </button>
-                            {open && (
-                              <div className="mt-2 space-y-1.5">
-                                {dash.loading && !view && <p className="text-[11px] text-zinc-500">Loading…</p>}
-                                {!dash.loading && !view && Boolean(dash.error) && (
-                                  <p className="text-[11px] text-rose-500">Couldn't load estimates — <button className="underline font-semibold" onClick={() => dash.refresh()}>retry</button>.</p>
-                                )}
-                                {!dash.loading && view && (view?.followUps?.length ?? 0) === 0 && (
-                                  <p className="text-[11px] text-zinc-500">No open estimates in this region.</p>
-                                )}
-                                {(view?.followUps ?? []).map((f) => (
-                                  <div key={f.estimateId} className="rounded-md border border-zinc-200 dark:border-zinc-800 px-2 py-1.5 bg-white dark:bg-zinc-950">
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div className="min-w-0">
-                                        <div className="text-[11px] font-semibold text-zinc-900 dark:text-white truncate">{f.customerName ?? "—"}</div>
-                                        <div className="text-[10px] text-zinc-500 dark:text-zinc-400 font-mono truncate">{f.estimateNumber ?? f.estimateId}</div>
-                                      </div>
-                                      <div className="text-right shrink-0 flex flex-col items-end gap-0.5">
-                                        <div className="flex items-center gap-1">
-                                          <SatChip value={f.satisfactory} compact />
-                                          <StaleChip staleHours={f.staleHours} compact />
-                                        </div>
-                                        {showRisk && <SnatchChip risk={f.risk} snatchInHours={f.snatchInHours} compact />}
-                                        {showRisk && <ShieldChip shield={f.shield} compact />}
-                                        <div className="text-[10px] text-zinc-600 dark:text-zinc-300">{f.status ?? "—"}</div>
-                                        <div className="text-[10px] font-mono text-emerald-400">₹{fmtNum(Number(f.total ?? 0))}</div>
-                                      </div>
-                                    </div>
-                                    <LeadChips f={f} />
-                                    <CallTagControl f={f} compact onSaved={() => void refreshOneAgent(rk)} onTag={applyTagOverride} />
-                                    <NextStepControl f={f} onSaved={() => void refreshOneAgent(rk)} />
-                                    {f.latestComment ? (
-                                      <p
-                                        className="text-[11px] text-zinc-600 dark:text-zinc-300 leading-snug line-clamp-2"
-                                        title={`${f.latestComment.commentedBy}${f.latestComment.dateFormatted ? ` · ${f.latestComment.dateFormatted}` : ""}\n${f.latestComment.text}`}
-                                      >
-                                        “{f.latestComment.text}”
-                                        <span className="text-zinc-500 dark:text-zinc-400">
-                                          {" "}— {f.latestComment.commentedBy}
-                                          {f.latestComment.dateFormatted ? ` · ${f.latestComment.dateFormatted}` : ""}
-                                        </span>
-                                      </p>
-                                    ) : (
-                                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">No sales notes yet.</p>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  );
-                })}
-                {genActiveBoard.length === 0 && (
-                  <p className="text-sm text-zinc-500">No active telecallers yet — add them in the Controller roster and map each to a region.</p>
-                )}
-              </div>
-            </section>
-          )}
-        </div>
       </div>
     </div>
   );

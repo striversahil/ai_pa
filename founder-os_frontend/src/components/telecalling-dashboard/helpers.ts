@@ -1,7 +1,7 @@
 // Extracted verbatim from TelecallingDashboard.tsx by scripts/refactor/split-module.mjs.
 // TelecallingDashboard.tsx re-exports everything public here, so existing imports keep working.
 import type { BoardStaff } from "@/telecalling/view-types";
-import type { CallTagValue, TrafficLight, LeaderRow, DashData, RegionInfo, RiskRow, AgentViewData, View } from "./types";
+import type { CallTagValue, TrafficLight, LeaderRow, DashData, RegionInfo, RiskRow, AgentViewData } from "./types";
 
 export const CALL_TAG_META: Record<CallTagValue, { label: string; icon: string; cls: string; title: string }> = {
   NO_ANSWER: { label: "Not answering", icon: "📵", cls: "text-orange-600 dark:text-orange-400 border-orange-500/30 bg-orange-500/5", title: "Client is not picking up the phone" },
@@ -270,11 +270,6 @@ export function adaptAgentView(v: any): AgentViewData {
  *  telecalling-only (which missed those upstream writes). */
 export const TELECALLING_EVENTS = ["automation", "telecalling", "estimates", "baseline"];
 
-export const TABS: { key: View; label: string; icon: string }[] = [
-  { key: "dashboard", label: "Dashboard", icon: "📊" },
-  { key: "conversion", label: "Lead Conversion", icon: "📨" },
-  { key: "generation", label: "Lead Generation", icon: "📞" },
-];
 
 export function fmtTalk(sec: number): string {
   if (!sec) return "—";

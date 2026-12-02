@@ -337,6 +337,12 @@ Each domain below is a `src/modules/<name>/` core (types · pure · store · ser
 
 - `sales` is the workspace for `telecalling` holders and mounts one tab bar: Leaderboard · Analyzer · Enquiries · Master · Dispatch · Field · Objections · Controller. `telecalling` and `master-data` stay **headless** data providers; `enquiry-tracker` is retired and only redirects.
 - The board loads in **one request** — `GET /api/estimates?period=…&follow_ups=1` carries the board plus every region's pipeline; region drills are `service-parts/drill.ts` with their own 60 s cache and only that region's sent estimates. The cache key is folded with `cacheRevs(['est','neo'])`.
+- The Leaderboard is ONE dashboard (2026-12-01): the Dashboard / Lead Conversion / Lead Generation
+  tab row is gone and `TABS` / `View` went with it. The race (podium, KPI strip, holding pens) sits
+  above `components/telecalling-dashboard/RegionPipelines.tsx`, which renders the region picker and a
+  region open pipeline from the SAME one-request payload (`regionFollowUps`) - no second query, no
+  period of its own. Clicking a race row (`PodiumRow`, `TlStrip`, `HoldingPens`) opens that region there.
+
 - Custom ranges: `pure.ts#resolvePeriod` is the only validator (swaps reversed ends, `to` never future, span ≤ `MAX_CUSTOM_RANGE_DAYS = 93`), and the cache key is built from the resolved dates (`periodToken`), never raw client strings. `meta.periodKind` / `periodClamped` echo what the server actually applied.
 - Attribution is derived per tick from `referenceNumber` → `Estimate.region`; `masterHomeRegions` is the fourth fallback and writes back only on a manual override or exact match (`pickWritebackRegion`). Unmapped rows land in an explicit bucket; the Controller re-homes them via `PUT /api/estimates/:id/region`. An agent is locked to their own region and may `PATCH` a promise only.
 - Leaderboard: `tlLevel` + region (R1–R4), slabs 50/75/100/200 split 20/80, `SalesHoliday` accrues ₹0 like Sundays, reset deletes close rows and bumps `salesboard:epoch`. `TelecallerScoreEvent` **became** `core_credit` (no mirror, no flip flag); guard `ledger-collapse-parity` keeps it that way.

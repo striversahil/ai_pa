@@ -11,7 +11,7 @@
 // Rows are STATIC on purpose (founder decision 2026-10-29): the per-telecaller
 // pipeline dropdown was removed — it repeated the region's open estimates
 // under every agent. The region pipeline is still one click away via the
-// region name / target button / Lead Conversion tab.
+// region name / target button (the board region pipeline).
 
 import React from "react";
 import { UserRound, Zap } from "lucide-react";

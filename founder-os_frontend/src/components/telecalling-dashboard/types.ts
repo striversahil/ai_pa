@@ -334,6 +334,4 @@ export interface RosterRow {
   linkedUser?: { id: string; email: string; name: string; isRoot: boolean } | null;
 }
 
-export type View = "dashboard" | "conversion" | "generation";
-
 export type TrafficLight = "green" | "amber" | "red";
