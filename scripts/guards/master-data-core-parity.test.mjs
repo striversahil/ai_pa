@@ -161,6 +161,51 @@ describe('import reads the export spelling of every contact column', async () =>
     assert.equal(bad.skippedNoName, 1, 'the skip split names the missing name');
   });
 });
+// The transformed extract (resources/json/master_transformed.json) carries all
+// four addresses, a repeated secondary_contact array, lat/long and the
+// `valid_emails` / `company-name` spellings. Every one of them must land.
+describe('the transformed extract lands every field', async () => {
+ const parser = await import(pathToFileURL(bundleToFile(join(SRC, 'modules', 'master-data', 'import-parse.ts'))).href);
+
+ const transformed = {
+ zone: 'North',
+ location: { state: 'Chandigarh', district: 'Chandigarh', pincode: '160002', longitute: '76.78', lattitude: '30.73' },
+ 'company-name': 'Vardhan Roller Flour Mill',
+ 'customer-type': 'Flour Mill',
+ status: 'active',
+ primary_contact: { name: 'Mr. Madan lal', designation: 'Director', phone: [918894363602] },
+ secondary_contact: [
+ { name: 'Asha', designation: 'Manager', phone: [919811390003] },
+ ],
+ valid_emails: ['madan.lalvardhanfoods@gmail.com'],
+ addresses: {
+ shipping: 'Shipping line', billing: 'Billing line', office: 'Office line', factory: 'Factory line',
+ },
+ gstin: '09AADCM5201F1ZU',
+ 'Customer ID (Zoho)': '1584229000005934011',
+ };
+
+ it('all four addresses, contacts, lat/long and emails land', () => {
+ const out = parser.parseImportPayload({ customers: [transformed] });
+ assert.equal(out.skipped, 0);
+ const row = out.customers[0];
+ assert.equal(row.shippingAddress, 'Shipping line');
+ assert.equal(row.billingAddress, 'Billing line');
+ assert.equal(row.officeAddress, 'Office line');
+ assert.equal(row.factoryAddress, 'Factory line');
+ assert.equal(row.latitude, '30.73');
+ assert.equal(row.longitude, '76.78');
+ assert.equal(row.cityZoho, 'Chandigarh', 'location.district is the City field');
+ assert.equal(row.state, 'Chandigarh');
+ assert.ok(row.phones.includes('918894363602'), 'numeric primary phone survives');
+ assert.deepEqual(row.emails, ['madan.lalvardhanfoods@gmail.com']);
+ assert.equal(row.secondaryContacts.length, 1);
+ assert.deepEqual(row.secondaryContacts[0].phones, ['919811390003'], 'numeric secondary phone survives');
+ assert.equal(row.status, 'Active');
+ assert.equal(row.companyName, 'Vardhan Roller Flour Mill');
+ });
+});
+
 // A re-import is the repair path for a bad import: it matches on the Zoho id
 // and updates in place. Anything the TEAM typed that no Zoho export carries —
 // the free type tag, the verified city (+ source/basis) — must survive that

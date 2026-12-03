@@ -19,7 +19,7 @@ async function jsonOrThrow<T>(res: Response): Promise<T> {
 export const CUSTOMERS_URL = "/api/master-data/customers";
 
 /** Header, region tabs, KPI tiles + filter options (COUNT/GROUP BY, cached). */
-export async function getMasterSummary(region: string, state: string): Promise<MasterSummary> {
+export async function getMasterSummary(region: string | undefined, state: string): Promise<MasterSummary> {
   const res = await fetch(pagedUrl("/api/master-data/summary", { region, state }), { cache: "no-store" });
   return jsonOrThrow<MasterSummary>(res);
 }

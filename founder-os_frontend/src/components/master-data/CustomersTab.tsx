@@ -9,16 +9,13 @@ import type { MasterCustomer } from "@/master-data/types";
 import type { SortKey, SortState } from "@/master-data/filters";
 import type { PagedQuery } from "@/hooks/usePagedQuery";
 import { ChangesBanner, Pager } from "@/components/ui";
-import {
-  formatPhone, initials, joinCapped,
-  regionLabel, shortDate,
-} from "@/master-data/normalize";
+import { formatPhone, initials, joinCapped } from "@/master-data/normalize";
 
 const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
-  { key: "name", label: "Name" },
+  { key: "name", label: "Company" },
   { key: "type", label: "Type" },
-  { key: "city", label: "Location" },
-  { key: "est", label: "Activity" },
+  { key: "city", label: "City" },
+  { key: "status", label: "Status" },
 ];
 
 export default function CustomersTab({
@@ -82,13 +79,8 @@ export default function CustomersTab({
 }
 
 function CustomerCard({ row: r, onOpen }: { row: MasterCustomer; onOpen: (row: MasterCustomer) => void }) {
-  const activity = r.estCount === 0 && r.soCount === 0
-    ? "never quoted"
-    : `E${r.estCount} · S${r.soCount}`;
-  const activitySub = [
-    r.lastEstimateDate ? `est ${shortDate(r.lastEstimateDate)}` : null,
-    r.lastSalesOrderDate ? `ord ${shortDate(r.lastSalesOrderDate)}` : null,
-  ].filter(Boolean).join(" · ") || "no pipeline yet";
+  const secondaryCount = r.secondaryContactCount;
+  const location = [r.city, r.state].filter(Boolean).join(", ");
   return (
     <div
       onClick={() => onOpen(r)}
@@ -108,13 +100,13 @@ function CustomerCard({ row: r, onOpen }: { row: MasterCustomer; onOpen: (row: M
             {r.name}
           </button>
           <span className="rounded-full bg-zinc-500/10 px-2 py-0.5 text-[10px] font-semibold text-zinc-600 dark:text-zinc-400">
-            {r.typeBase}{r.typeTag ? ` ${r.typeTag}` : ""}
+            {r.typeBase}
           </span>
           <StatusDot status={r.status} />
         </div>
         <div className="text-right">
-          <div className="text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{activity}</div>
-          <div className="text-[10px] text-zinc-500">{activitySub}</div>
+          <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{location || "No city"}</div>
+          <div className="text-[10px] text-zinc-500">{r.zone || "No zone"}</div>
         </div>
       </div>
 
@@ -125,13 +117,13 @@ function CustomerCard({ row: r, onOpen }: { row: MasterCustomer; onOpen: (row: M
       ) : null}
 
       <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-zinc-100 pt-2.5 sm:grid-cols-4 dark:border-zinc-800">
-        <Fact label="Location" value={[r.state, r.district, r.pincode].filter(Boolean).join(" · ") || "No state / district"} />
+        <Fact label="Location" value={[r.city, r.state, r.pincode].filter(Boolean).join(" · ") || "No city"} />
         <Fact
           label="Phone"
           value={r.phones[0] ? `${formatPhone(r.phones[0])}${r.phones.length > 1 ? ` +${r.phones.length - 1}` : ""}` : "No phone"}
         />
-        <Fact label="Region" value={regionLabel(r.region)} />
-        <Fact label="Owner" value={r.owner || "—"} />
+        <Fact label="Zone" value={r.zone || "—"} />
+        <Fact label="GSTIN" value={r.gstin || "—"} />
       </div>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -141,9 +133,9 @@ function CustomerCard({ row: r, onOpen }: { row: MasterCustomer; onOpen: (row: M
           </span>
         )}
         {r.emails[0] && <span className="truncate text-zinc-500 dark:text-zinc-400">{joinCapped(r.emails, 1)}</span>}
-        {r.duplicateGroup && (
-          <span className="rounded-full bg-amber-500/10 px-2 py-0.5 font-semibold text-amber-600 dark:text-amber-400">
-            dup {r.duplicateGroup}
+        {secondaryCount > 0 && (
+          <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 font-semibold text-indigo-600 dark:text-indigo-400">
+            +{secondaryCount} contact{secondaryCount === 1 ? "" : "s"}
           </span>
         )}
         {!r.phones.length && (

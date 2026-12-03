@@ -17,6 +17,13 @@ export interface MasterRegion {
 
 export type DuplicateReview = "open" | "keep-master" | "ignored";
 
+/** One additional contact from the transformed extract's secondary_contact[]. */
+export interface MasterContact {
+  name: string;
+  designation: string;
+  phones: string[];
+}
+
 export interface MasterCustomer {
   id: string;
   zohoCustomerId: string;
@@ -42,16 +49,14 @@ export interface MasterCustomer {
   phones: string[];
   emails: string[];
   gstin: string;
-  owner: string;
-  pipeline: string;
-  estCount: number;
-  lastEstimateDate: string;
-  soCount: number;
-  lastSalesOrderDate: string;
-  duplicateGroup: string;
-  duplicateConfidence: string;
-  duplicateAction: string;
-  duplicateReview: DuplicateReview;
+  shippingAddress: string;
+  billingAddress: string;
+  officeAddress: string;
+  factoryAddress: string;
+  latitude: string;
+  longitude: string;
+  secondaryContacts: MasterContact[];
+  secondaryContactCount: number;
   hasNote: boolean;
 }
 
@@ -62,7 +67,6 @@ export interface MasterCustomerDetail extends MasterCustomer {
   cityVerified: string;
   citySource: string;
   locationBasis: string;
-  billingAddress: string;
   notes: string;
   reviewedBy: string;
   reviewedAt: string;
@@ -108,7 +112,6 @@ export interface MasterSummary {
 }
 
 export interface CustomerPatch {
-  displayName?: string;
   companyName?: string;
   contactPerson?: string;
   designation?: string;
@@ -116,8 +119,17 @@ export interface CustomerPatch {
   emails?: string[];
   gstin?: string;
   pincode?: string;
+  zone?: string;
+  /** The transformed location.district — shown as City. */
+  cityZoho?: string;
   cityVerified?: string;
+  shippingAddress?: string;
   billingAddress?: string;
+  officeAddress?: string;
+  factoryAddress?: string;
+  latitude?: string;
+  longitude?: string;
+  secondaryContacts?: MasterContact[];
   status?: string;
   notes?: string;
   region?: string;
@@ -171,7 +183,11 @@ export interface MasterImportResult {
   regions: number;
   /** mirror: backend types.ts MasterImportResult.fields — rows carrying each
    *  contact column (0 = the file itself was empty there). */
-  fields?: { contactPerson: number; phones: number; emails: number; gstin: number; city: number };
+  fields?: {
+    contactPerson: number; phones: number; emails: number; gstin: number; city: number;
+    secondaryContacts: number; shippingAddress: number; billingAddress: number;
+    officeAddress: number; factoryAddress: number; latitude: number; longitude: number;
+  };
   errors: string[];
 }
 

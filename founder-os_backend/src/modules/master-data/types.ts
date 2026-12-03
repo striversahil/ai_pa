@@ -22,6 +22,14 @@ export interface MasterRegion {
   allottedName: string;
 }
 
+/** One additional contact carried by the transformed extract
+ * (secondary_contact[]): a name, a designation and their own phone numbers. */
+export interface MasterContact {
+  name: string;
+  designation: string;
+  phones: string[];
+}
+
 /** A customer row as served to the dashboard (compact — table + search). */
 export interface MasterCustomer {
   id: string;
@@ -51,6 +59,18 @@ export interface MasterCustomer {
   phones: string[];
   emails: string[];
   gstin: string;
+  /** Every address the transformed extract carries. '' = not in the file. */
+  shippingAddress: string;
+  billingAddress: string;
+  officeAddress: string;
+  factoryAddress: string;
+  /** location.lattitude / location.longitute — text (decimals/blanks). */
+  latitude: string;
+  longitude: string;
+  /** secondary_contact[] — the extra people on the account. */
+  secondaryContacts: MasterContact[];
+  /** Count for list rows without shipping the whole array twice. */
+  secondaryContactCount: number;
   owner: string;
   pipeline: string;
   estCount: number;
@@ -73,7 +93,6 @@ export interface MasterCustomerDetail extends MasterCustomer {
   cityVerified: string;
   citySource: string;
   locationBasis: string;
-  billingAddress: string;
   notes: string;
   reviewedBy: string;
   reviewedAt: string;
@@ -144,8 +163,18 @@ export interface CustomerPatch {
   emails?: string[];
   gstin?: string;
   pincode?: string;
+  zone?: string;
+  /** The transformed location.district — shown as City (City (Zoho)). */
+  cityZoho?: string;
   cityVerified?: string;
+  shippingAddress?: string;
   billingAddress?: string;
+  officeAddress?: string;
+  factoryAddress?: string;
+  latitude?: string;
+  longitude?: string;
+  /** Repeatable additional contacts — validated + normalised server-side. */
+  secondaryContacts?: MasterContact[];
   status?: string;
   notes?: string;
   region?: string;
@@ -182,7 +211,11 @@ export interface MasterImportResult {
   regions: number;
   /** Rows that actually carried each contact column — a 0 means the FILE was
    *  empty there, not that the parser dropped it. */
-  fields?: { contactPerson: number; phones: number; emails: number; gstin: number; city: number };
+  fields?: {
+    contactPerson: number; phones: number; emails: number; gstin: number; city: number;
+    secondaryContacts: number; shippingAddress: number; billingAddress: number;
+    officeAddress: number; factoryAddress: number; latitude: number; longitude: number;
+  };
   errors: string[];
 }
 
@@ -208,7 +241,13 @@ export interface ImportCustomer {
   designation: string;
   phones: string[];
   emails: string[];
+  secondaryContacts: MasterContact[];
+  shippingAddress: string;
   billingAddress: string;
+  officeAddress: string;
+  factoryAddress: string;
+  latitude: string;
+  longitude: string;
   gstin: string;
   owner: string;
   pipelineStage: string;

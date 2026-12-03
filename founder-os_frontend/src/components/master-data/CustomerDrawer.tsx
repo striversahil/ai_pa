@@ -1,15 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { CustomerSectionDef, DuplicateReview, MasterCustomer, MasterCustomerDetail, TypeBaseEntry } from "@/master-data/types";
-import { getMasterCustomer, getTypeBases, patchMasterCustomer, deleteMasterCustomer, setDuplicateReview, getExtraSchema } from "@/master-data/api";
-import { REVIEW_LABELS, countHint, formatDate, initials, regionLabel } from "@/master-data/normalize";
+import type { CustomerSectionDef, MasterCustomer, MasterCustomerDetail, TypeBaseEntry } from "@/master-data/types";
+import { getMasterCustomer, getTypeBases, patchMasterCustomer, deleteMasterCustomer, getExtraSchema } from "@/master-data/api";
+import { initials } from "@/master-data/normalize";
 import { normalizeExtraValues } from "@/master-data/extra";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Drawer, GhostButton, PrimaryButton } from "./ui";
 import { toDraft, draftToPatch } from "./customer-drawer/helpers";
-import { ChipRow } from "./customer-drawer/ChipRow";
-import { Pill } from "./customer-drawer/Pill";
 import Sections from "./customer-drawer/Sections";
 import type { Draft } from "./customer-drawer/types";
 
@@ -33,8 +31,7 @@ export default function CustomerDrawer({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [reviewBusy, setReviewBusy] = useState(false);
-  const [typeBases, setTypeBases] = useState<TypeBaseEntry[]>([]);
+    const [typeBases, setTypeBases] = useState<TypeBaseEntry[]>([]);
   const [extraSections, setExtraSections] = useState<CustomerSectionDef[]>([]);
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -129,22 +126,7 @@ export default function CustomerDrawer({
     }
   };
 
-  const review = async (next: DuplicateReview) => {
-    if (!detail?.duplicateGroup) return;
-    setReviewBusy(true);
-    setSaveError(null);
-    try {
-      const res = await setDuplicateReview(detail.duplicateGroup, next);
-      setDetail((d) => (d ? { ...d, duplicateReview: res.review } : d));
-      onSaved();
-    } catch (e: any) {
-      setSaveError(e?.message || "Could not update the duplicate review");
-    } finally {
-      setReviewBusy(false);
-    }
-  };
-
-  const remove = async () => {
+    const remove = async () => {
     if (!detail || deleteBusy) return;
     setDeleteBusy(true);
     setSaveError(null);
@@ -170,21 +152,19 @@ export default function CustomerDrawer({
             {initials(shown.name)}
           </span>
           <div className="min-w-0">
-            <h3 className="truncate text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{shown.name}</h3>
+            <h3 className="truncate text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{shown.company || shown.name}</h3>
             <p className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">
-              {[shown.company && shown.company !== shown.name ? shown.company : "", shown.city, regionLabel(shown.region)]
-                .filter(Boolean).join(" · ")}
+              {[shown.city, shown.state, shown.zone].filter(Boolean).join(" · ")}
             </p>
           </div>
         </div>
       }
       subtitle={
-        <ChipRow>
+        <div className="flex flex-wrap items-center gap-1.5">
           <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">{shown.status}</span>
-          <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">{regionLabel(shown.region)}</span>
-          {shown.duplicateGroup && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">Dup {shown.duplicateGroup}</span>}
+          {shown.typeBase && <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">{shown.typeBase}</span>}
           <span className="text-[10px] text-zinc-400 dark:text-zinc-500">Zoho #{shown.zohoCustomerId}</span>
-        </ChipRow>
+        </div>
       }
       footer={
         canEdit ? (
@@ -230,64 +210,6 @@ export default function CustomerDrawer({
         typeError={typeError}
       />
 
-      {/* Pipeline */}
-      <section className="mt-4">
-        <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Pipeline history</p>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/60">
-            <p className="text-[9px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">Estimates</p>
-            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{shown.estCount}</p>
-            <p className="text-[10px] text-zinc-400 dark:text-zinc-500">{shown.lastEstimateDate ? `last ${formatDate(shown.lastEstimateDate)}` : "never quoted"}</p>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/60">
-            <p className="text-[9px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">Sales orders</p>
-            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{shown.soCount}</p>
-            <p className="text-[10px] text-zinc-400 dark:text-zinc-500">{shown.lastSalesOrderDate ? `last ${formatDate(shown.lastSalesOrderDate)}` : "never ordered"}</p>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/60">
-            <p className="text-[9px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">Pipeline · owner</p>
-            <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{shown.pipeline || "—"}</p>
-            <p className="text-[10px] text-zinc-400 dark:text-zinc-500">{shown.owner ? `Owner code ${shown.owner}` : "No owner on file"}</p>
-          </div>
-        </div>
-        <p className="mt-2 text-[10px] text-zinc-400 dark:text-zinc-500">
-          {countHint(shown.estCount, "estimate", shown.lastEstimateDate)} · {countHint(shown.soCount, "sales order", shown.lastSalesOrderDate)}
-        </p>
-      </section>
-
-      {/* Duplicates */}
-      {shown.duplicateGroup && (
-        <section className="mt-4">
-          <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{shown.duplicateAction ? `Duplicate review · ${shown.duplicateAction}` : "Duplicate review"}</p>
-          <div className="rounded-[var(--radius-control)] border border-zinc-200 bg-[var(--surface-soft)] px-3 py-3 dark:border-zinc-800">
-            <div className="flex flex-wrap items-center gap-2">
-              <Pill tone={shown.duplicateConfidence === "High" ? "rose" : shown.duplicateConfidence === "Medium" ? "amber" : "zinc"} label={shown.duplicateConfidence || "Unrated"} />
-              <Pill tone={shown.duplicateReview === "open" ? "indigo" : "emerald"} label={REVIEW_LABELS[shown.duplicateReview ?? "open"]} />
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Group {shown.duplicateGroup}{shown.duplicateAction ? ` · ${shown.duplicateAction}` : ""}</span>
-            </div>
-            {canEdit && (
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                <button type="button" disabled={reviewBusy} onClick={() => void review("keep-master")}
-                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">
-                  Keep this master
-                </button>
-                <button type="button" disabled={reviewBusy} onClick={() => void review("ignored")}
-                  className="rounded-[var(--radius-control)] border border-zinc-200 px-3 py-1.5 text-[11px] font-semibold text-zinc-500 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-400">
-                  Ignore group
-                </button>
-                <button type="button" disabled={reviewBusy} onClick={() => void review("open")}
-                  className="rounded-[var(--radius-control)] border border-zinc-200 px-3 py-1.5 text-[11px] font-semibold text-zinc-500 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-400">
-                  Reopen
-                </button>
-              </div>
-            )}
-            {detail?.reviewedBy && (
-              <p className="mt-2 text-[10px] text-zinc-400 dark:text-zinc-500">Reviewed by {detail.reviewedBy}{detail.reviewedAt ? ` · ${formatDate(detail.reviewedAt)}` : ""}</p>
-            )}
-          </div>
-        </section>
-      )}
-
       {/* Danger zone — sales-head only. Pipeline rows are refused server-side. */}
       {canDelete && detail && (
         <section className="mt-4 rounded-2xl border border-rose-500/30 bg-white px-4 py-3 shadow-sm dark:border-rose-500/40 dark:bg-zinc-900/60">
@@ -320,8 +242,7 @@ export default function CustomerDrawer({
       />
 
       <p className="mt-4 border-t border-zinc-200 pt-3 text-[10px] text-zinc-400 dark:text-zinc-500">
-        {shown.updatedAt ? `Record last updated ${formatDate(shown.updatedAt.slice(0, 10))}` : "Record from the Zoho customer master extract"}
-        {shown.typeBase ? ` · Type: ${shown.typeBase}${shown.typeTag ? ` (${shown.typeTag})` : ""}` : ""}
+        Record from the transformed Zoho customer master extract · Zoho #{shown.zohoCustomerId}
       </p>
     </Drawer>
   );

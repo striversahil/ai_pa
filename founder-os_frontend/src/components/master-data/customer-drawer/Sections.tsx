@@ -1,19 +1,24 @@
 "use client";
 
-// Sections — the Customer Drawer body: identity, client type (MULTI-TYPE),
-// contact, location, the Controller-authored additional information (the UNION
-// of the selected types schemas) and notes. Split out of CustomerDrawer.tsx to
-// stay under the 400-line cap; CustomerDrawer keeps header/footer/danger.
-
-import type { ReactNode } from "react";
+// Sections — the Customer Drawer body, rebuilt EXACTLY around
+// resources/json/master_transformed.json: company, client types, primary
+// contact, secondary contacts, valid emails, the four addresses (with a
+// same-as control), zone/state/city/pincode/latitude/longitude, GSTIN, the
+// union of every selected family's Controller-authored extra information, and
+// notes. No display name, owner,
+// pipeline, estimate / sale-order counters, region, sub-area or district.
+import { useEffect, useState, type ReactNode } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import type { MasterCustomer, MasterCustomerDetail, TypeBaseEntry, CustomerSectionDef } from "@/master-data/types";
-import { REVIEW_LABELS, countHint, formatDate, formatPhone, regionLabel, telHref } from "@/master-data/normalize";
+import { formatPhone, telHref } from "@/master-data/normalize";
 import { Field, ReadOnlyValue, SectionTitle, inputClass } from "../ui";
 import type { Draft } from "./types";
-import { REGIONS } from "./helpers";
 import ExtraFields from "./ExtraFields";
+import {
+  ADDRESS_FIELDS, ADDRESS_KEYS, ADDRESS_LABELS,
+  deriveAddressLinks, type AddressKey,
+} from "./addresses";
 
-/** Small helper: a read-only label/value pair. */
 function RO({ label, children }: { label: string; children?: ReactNode }) {
   return (
     <div>
@@ -22,6 +27,8 @@ function RO({ label, children }: { label: string; children?: ReactNode }) {
     </div>
   );
 }
+
+const splitList = (text: string) => text.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
 
 export default function Sections({
   shown, detail, draft, editing, set, typeBases, canManage, extraSections, typeError,
@@ -47,92 +54,101 @@ export default function Sections({
       : [...selected, base]);
   };
 
+  const [links, setLinks] = useState<Partial<Record<AddressKey, AddressKey>>>({});
+  useEffect(() => {
+    if (!editing || !draft) { setLinks({}); return; }
+    const values = Object.fromEntries(ADDRESS_KEYS.map((key) => [key, draft[ADDRESS_FIELDS[key]] ?? ""])) as Record<AddressKey, string>;
+    setLinks(deriveAddressLinks(values));
+  }, [editing, detail?.id]);
+
+  const addressValues = Object.fromEntries(
+    ADDRESS_KEYS.map((key) => [key, draft?.[ADDRESS_FIELDS[key]] ?? ""]),
+  ) as Record<AddressKey, string>;
+
+  const changeAddress = (key: AddressKey, value: string) => {
+    set(ADDRESS_FIELDS[key], value);
+    const affected: AddressKey[] = [];
+    const queue = [key];
+    while (queue.length > 0) {
+      const source = queue.shift() as AddressKey;
+      for (const target of ADDRESS_KEYS) {
+        if (links[target] === source && !affected.includes(target)) {
+          affected.push(target);
+          queue.push(target);
+        }
+      }
+    }
+    for (const target of affected) set(ADDRESS_FIELDS[target], value);
+  };
+
+  const linkAddress = (target: AddressKey, source: AddressKey | "") => {
+    const next = { ...links };
+    if (!source) delete next[target];
+    else next[target] = source;
+    setLinks(next);
+    if (source) changeAddress(source, addressValues[source]);
+  };
+
+  const contacts = draft?.secondaryContacts ?? [];
+  const updateContact = (index: number, key: "name" | "designation" | "phones", value: string) => {
+    set("secondaryContacts", contacts.map((c, i) => (i === index ? { ...c, [key]: value } : c)));
+  };
+
   return (
     <div className="space-y-4">
-      {/* Identity */}
       <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
-        <SectionTitle hint={editing ? "Shown everywhere — keep it recognisable" : undefined}>Identity</SectionTitle>
+        <SectionTitle hint={editing ? "Exactly the company-name in the master extract" : undefined}>Company</SectionTitle>
         {editing && draft ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Display name" hint="The main name">
-              <input className={inputClass} value={draft.displayName} onChange={(e) => set("displayName", e.target.value)} maxLength={200} />
-            </Field>
-            <Field label="Company name" hint="Leave blank if same as above">
-              <input className={inputClass} value={draft.companyName} onChange={(e) => set("companyName", e.target.value)} maxLength={200} />
-            </Field>
-          </div>
+          <Field label="Company name">
+            <input className={inputClass} value={draft.companyName} onChange={(e) => set("companyName", e.target.value)} maxLength={200} />
+          </Field>
         ) : (
-          <div>
-            <p className="text-[15px] font-bold text-zinc-900 dark:text-zinc-100">{shown.name || "—"}</p>
-            {shown.company && shown.company !== shown.name && (
-              <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">{shown.company}</p>
-            )}
-          </div>
+          <p className="text-[15px] font-bold text-zinc-900 dark:text-zinc-100">{shown.company || "—"}</p>
         )}
       </section>
 
-      {/* Client type — a client may be Flour Mill AND Conveyor Belt. */}
       <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
         <SectionTitle hint={editing ? "Pick every family this client falls in" : undefined}>Client type</SectionTitle>
         {editing && draft ? (
-          <div className="space-y-3">
-            <div>
-              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                Types {selected.length > 0 ? `· ${selected.length} selected` : "· pick at least one"}
-              </p>
-              {typeBases.length === 0 ? (
-                <p className="text-xs text-zinc-400 dark:text-zinc-500">The sales-head owns this list. Free text type: {draft.typeTag || "none"}.</p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {typeBases.map((t) => {
-                    const on = selected.some((b) => b.toLowerCase() === t.base.toLowerCase());
-                    return (
-                      <label key={t.base} title={t.segment === "consumer" ? "Maps to end consumer" : t.segment === "reseller" ? "Maps to reseller" : "No leaderboard segment mapped"}
-                        className={on
-                          ? "flex cursor-pointer items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300"
-                          : "flex cursor-pointer items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-zinc-500 dark:border-zinc-800 dark:text-zinc-400"}>
-                        <input type="checkbox" checked={on} onChange={() => toggle(t.base)} className="h-3 w-3 accent-indigo-600" />
-                        {t.base}
-                        {t.segment && <span className="text-[9px] font-bold uppercase opacity-60">{t.segment === "consumer" ? "C" : "R"}</span>}
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-              {typeError && <p className="mt-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">{typeError}</p>}
-            </div>
-            <Field label="Qualifier" hint="State/tag, e.g. MP — applies to the primary (first) type">
-              <input className={inputClass} value={draft.typeTag} onChange={(e) => set("typeTag", e.target.value.toUpperCase())} maxLength={12} />
-            </Field>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              Additional information below is the union of every selected family — a Flour Mill + Conveyor Belt client records both sets of fields.
-            </p>
+          <div className="space-y-2">
+            {typeBases.length === 0 ? (
+              <p className="text-xs text-zinc-400 dark:text-zinc-500">The sales-head owns this list.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {typeBases.map((t) => {
+                  const on = selected.some((b) => b.toLowerCase() === t.base.toLowerCase());
+                  return (
+                    <label key={t.base}
+                      className={on
+                        ? "flex cursor-pointer items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300"
+                        : "flex cursor-pointer items-center gap-1.5 rounded-full border border-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-zinc-500 dark:border-zinc-800 dark:text-zinc-400"}>
+                      <input type="checkbox" checked={on} onChange={() => toggle(t.base)} className="h-3 w-3 accent-indigo-600" />
+                      {t.base}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            {typeError && <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">{typeError}</p>}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-1.5">
             {types.length === 0 && <span className="text-sm text-zinc-400 dark:text-zinc-500">Unspecified</span>}
-            {types.map((t) => {
-              const seg = typeBases.find((b) => b.base.toLowerCase() === t.toLowerCase())?.segment ?? "";
-              return (
-                <span key={t} className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
-                  {t}{seg ? ` · ${seg === "consumer" ? "end consumer" : "reseller"}` : ""}
-                </span>
-              );
-            })}
-            {shown.typeTag && <span className="rounded bg-zinc-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-500 dark:text-zinc-400">{shown.typeTag}</span>}
+            {types.map((t) => (
+              <span key={t} className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">{t}</span>
+            ))}
           </div>
         )}
       </section>
 
-      {/* Contact */}
       <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
-        <SectionTitle hint={editing ? "One per line" : undefined}>Contact</SectionTitle>
+        <SectionTitle hint={editing ? "One per line — normalised on save" : undefined}>Contact</SectionTitle>
         {editing && draft ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Contact person"><input className={inputClass} value={draft.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} /></Field>
             <Field label="Designation"><input className={inputClass} value={draft.designation} onChange={(e) => set("designation", e.target.value)} /></Field>
-            <Field label="Phone numbers" hint="One per line — normalised on save"><textarea rows={2} className={inputClass} value={draft.phones} onChange={(e) => set("phones", e.target.value)} /></Field>
-            <Field label="Email addresses" hint="One per line"><textarea rows={2} className={inputClass} value={draft.emails} onChange={(e) => set("emails", e.target.value)} /></Field>
+            <Field label="Phone numbers"><textarea rows={2} className={inputClass} value={draft.phones} onChange={(e) => set("phones", e.target.value)} /></Field>
+            <Field label="Valid emails"><textarea rows={2} className={inputClass} value={draft.emails} onChange={(e) => set("emails", e.target.value)} /></Field>
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -146,7 +162,7 @@ export default function Sections({
               ) : <ReadOnlyValue />}
             </div>
             <div className="sm:col-span-2">
-              <p className="text-[9px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">Email</p>
+              <p className="text-[9px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">Valid emails</p>
               {shown.emails.length ? (
                 <div className="flex flex-wrap gap-x-3 gap-y-1">
                   {shown.emails.map((m) => <a key={m} href={`mailto:${m}`} className="break-all text-sm text-zinc-900 hover:underline dark:text-zinc-100">{m}</a>)}
@@ -157,45 +173,117 @@ export default function Sections({
         )}
       </section>
 
-      {/* Location */}
       <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
-        <SectionTitle hint="Region reassignment is manager-only">Location</SectionTitle>
+        <SectionTitle hint={editing ? "Every additional contact in the extract" : undefined}>Additional contacts</SectionTitle>
         {editing && draft ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Region" hint={canManage ? undefined : "Sales-head / root only"}>
-              <select className={inputClass} value={draft.region} disabled={!canManage} onChange={(e) => set("region", e.target.value)}>
-                <option value="">Unmapped</option>
-                {REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
-              </select>
-            </Field>
-            <Field label="Sub-area"><input className={inputClass} value={draft.subArea} disabled={!canManage} onChange={(e) => set("subArea", e.target.value)} /></Field>
-            <Field label="State"><input className={inputClass} value={draft.state} disabled={!canManage} onChange={(e) => set("state", e.target.value)} /></Field>
-            <Field label="District" hint={canManage ? undefined : "Sales-head / root only"}><input className={inputClass} value={draft.district} disabled={!canManage} onChange={(e) => set("district", e.target.value)} /></Field>
-            <Field label="Pincode"><input className={inputClass} value={draft.pincode} onChange={(e) => set("pincode", e.target.value)} /></Field>
-            <Field label="City (verified)" hint={detail?.cityZoho ? `Zoho says: ${detail.cityZoho}` : undefined}>
-              <input className={inputClass} value={draft.cityVerified} onChange={(e) => set("cityVerified", e.target.value)} />
-            </Field>
-            <Field label="GSTIN"><input className={inputClass} value={draft.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} /></Field>
-            <Field label="Billing address" className="sm:col-span-2">
-              <textarea rows={3} className={inputClass} value={draft.billingAddress} onChange={(e) => set("billingAddress", e.target.value)} />
-            </Field>
+          <div className="space-y-2.5">
+            {contacts.length === 0 && <p className="text-xs text-zinc-400 dark:text-zinc-500">No additional contacts in the extract.</p>}
+            {contacts.map((contact, i) => (
+              <div key={i} className="grid gap-2 rounded-xl border border-zinc-200 p-2.5 sm:grid-cols-2 dark:border-zinc-800">
+                <Field label={`Name ${i + 1}`}><input className={inputClass} value={contact.name} onChange={(e) => updateContact(i, "name", e.target.value)} /></Field>
+                <Field label="Designation"><input className={inputClass} value={contact.designation} onChange={(e) => updateContact(i, "designation", e.target.value)} /></Field>
+                <Field label="Phone numbers" className="sm:col-span-2"><textarea rows={2} className={inputClass} value={contact.phones} onChange={(e) => updateContact(i, "phones", e.target.value)} placeholder="One per line" /></Field>
+                <div className="sm:col-span-2">
+                  <button type="button" onClick={() => set("secondaryContacts", contacts.filter((_, index) => index !== i))}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline dark:text-rose-400">
+                    <Trash2 className="h-3 w-3" /> Remove contact
+                  </button>
+                </div>
+              </div>
+            ))}
+            {contacts.length < 10 && (
+              <button type="button" onClick={() => set("secondaryContacts", [...contacts, { name: "", designation: "", phones: "" }])}
+                className="inline-flex items-center gap-1 rounded-lg border border-dashed border-zinc-300 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
+                <Plus className="h-3 w-3" /> Add contact
+              </button>
+            )}
           </div>
+        ) : shown.secondaryContacts.length === 0 ? (
+          <p className="text-xs text-zinc-400 dark:text-zinc-500">No additional contacts in the extract.</p>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <RO label="Region / zone">{[regionLabel(shown.region), shown.zone, shown.subArea].filter(Boolean).join(" · ")}</RO>
-            <RO label="City / district / state / pincode">{[shown.city, shown.district, shown.state, shown.pincode].filter(Boolean).join(" · ")}</RO>
-            <RO label="GSTIN">{shown.gstin || "Not on file"}</RO>
-            <RO label="City source">{[shown.citySource, shown.locationBasis].filter(Boolean).join(" · ") || "—"}</RO>
-            <div className="sm:col-span-2">
-              <p className="text-[9px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">Billing address</p>
-              <p className="whitespace-pre-line break-words text-sm text-zinc-900 dark:text-zinc-100">{shown.billingAddress || "—"}</p>
-            </div>
+          <div className="space-y-2">
+            {shown.secondaryContacts.map((contact, i) => (
+              <div key={i} className="rounded-xl border border-zinc-100 px-3 py-2 dark:border-zinc-800">
+                <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{contact.name || "Unnamed"} {contact.designation && <span className="font-normal text-zinc-500">· {contact.designation}</span>}</p>
+                <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                  {contact.phones.map((p) => <a key={p} href={telHref(p)} className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400">{formatPhone(p)}</a>)}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </section>
 
-      {/* Additional information — Controller-authored per client type, the
-          UNION of everything the selected families require. */}
+      <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
+        <SectionTitle hint={editing ? "All four addresses — tick same-as instead of retyping" : undefined}>Addresses</SectionTitle>
+        {editing && draft ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {ADDRESS_KEYS.map((key) => (
+              <div key={key} className="rounded-xl border border-zinc-200 p-2.5 dark:border-zinc-800">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">{ADDRESS_LABELS[key]}</p>
+                  <select
+                    value={links[key] ?? ""}
+                    onChange={(e) => linkAddress(key, e.target.value as AddressKey | "")}
+                    className="max-w-[132px] rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"
+                    aria-label={`${ADDRESS_LABELS[key]} same as`}
+                  >
+                    <option value="">Independent</option>
+                    {ADDRESS_KEYS.filter((other) => other !== key).map((other) => (
+                      <option key={other} value={other}>Same as {ADDRESS_LABELS[other].replace(" address", "")}</option>
+                    ))}
+                  </select>
+                </div>
+                <textarea
+                  rows={3}
+                  className={inputClass}
+                  value={addressValues[key]}
+                  disabled={!!links[key]}
+                  onChange={(e) => changeAddress(key, e.target.value)}
+                  placeholder="Not in the extract"
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {ADDRESS_KEYS.map((key) => {
+              const value = shown[ADDRESS_FIELDS[key]];
+              return (
+                <div key={key}>
+                  <p className="text-[9px] font-semibold uppercase tracking-wide text-zinc-400 dark:text-zinc-500">{ADDRESS_LABELS[key]}</p>
+                  <p className="whitespace-pre-line break-words text-sm text-zinc-900 dark:text-zinc-100">{value || "—"}</p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
+        <SectionTitle hint="State is manager-only; the rest is the extract's location block">Location & tax</SectionTitle>
+        {editing && draft ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Zone"><input className={inputClass} value={draft.zone} onChange={(e) => set("zone", e.target.value)} /></Field>
+            <Field label="State" hint={canManage ? undefined : "Sales-head / root only"}>
+              <input className={inputClass} value={draft.state} disabled={!canManage} onChange={(e) => set("state", e.target.value)} />
+            </Field>
+            <Field label="City"><input className={inputClass} value={draft.cityZoho} onChange={(e) => set("cityZoho", e.target.value)} /></Field>
+            <Field label="Pincode"><input className={inputClass} value={draft.pincode} onChange={(e) => set("pincode", e.target.value)} /></Field>
+            <Field label="Latitude"><input className={inputClass} value={draft.latitude} onChange={(e) => set("latitude", e.target.value)} /></Field>
+            <Field label="Longitude"><input className={inputClass} value={draft.longitude} onChange={(e) => set("longitude", e.target.value)} /></Field>
+            <Field label="GSTIN" className="sm:col-span-2"><input className={inputClass} value={draft.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} /></Field>
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <RO label="Zone / state">{[shown.zone, shown.state].filter(Boolean).join(" · ")}</RO>
+            <RO label="City / pincode">{[shown.city, shown.pincode].filter(Boolean).join(" · ")}</RO>
+            <RO label="Latitude / longitude">{[shown.latitude, shown.longitude].filter(Boolean).join(" , ")}</RO>
+            <RO label="GSTIN">{shown.gstin || "Not on file"}</RO>
+          </div>
+        )}
+      </section>
+
       {extraSections.length > 0 ? (
         editing && draft ? (
           <ExtraFields sections={extraSections} values={draft.extra} onChange={(next) => set("extra", next)} />
@@ -208,7 +296,6 @@ export default function Sections({
         </p>
       )}
 
-      {/* Notes */}
       <section>
         <SectionTitle hint={editing ? "Saved with the record" : undefined}>Notes</SectionTitle>
         {editing && draft ? (

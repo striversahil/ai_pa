@@ -7,6 +7,7 @@
 import type {
   DuplicateReview,
   ImportCustomer,
+  MasterContact,
   MasterCustomer,
   MasterCustomerDetail,
   MasterRegion,
@@ -150,7 +151,25 @@ function rowEmails(row: any): string[] {
   return uniqueList(parseJsonList(row?.emailsJson).map(normalizeEmail));
 }
 
+function rowSecondaryContacts(row: any): MasterContact[] {
+  try {
+    const parsed = JSON.parse(String(row?.secondaryContactsJson ?? '[]') || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((contact: any) => ({
+        name: cleanText(contact?.name, 120),
+        designation: cleanText(contact?.designation, 80),
+        phones: uniqueList(parseJsonList(contact?.phones).map(normalizePhone)),
+      }))
+      .filter((contact: MasterContact) => contact.name || contact.phones.length > 0)
+      .slice(0, 10);
+  } catch {
+    return [];
+  }
+}
+
 export function toCustomer(row: any): MasterCustomer {
+  const secondaryContacts = rowSecondaryContacts(row);
   return {
     id: String(row?.id ?? ''),
     zohoCustomerId: String(row?.zohoCustomerId ?? ''),
@@ -173,6 +192,14 @@ export function toCustomer(row: any): MasterCustomer {
     phones: rowPhones(row),
     emails: rowEmails(row),
     gstin: cleanText(row?.gstin, 20),
+    billingAddress: cleanBlock(row?.billingAddress, 600),
+    shippingAddress: cleanBlock(row?.shippingAddress, 600),
+    officeAddress: cleanBlock(row?.officeAddress, 600),
+    factoryAddress: cleanBlock(row?.factoryAddress, 600),
+    latitude: cleanText(row?.latitude, 20),
+    longitude: cleanText(row?.longitude, 20),
+    secondaryContacts,
+    secondaryContactCount: secondaryContacts.length,
     owner: cleanText(row?.owner, 40),
     pipeline: cleanText(row?.pipelineStage, 40),
     estCount: toCount(row?.estimateCount),

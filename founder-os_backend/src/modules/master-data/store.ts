@@ -19,10 +19,11 @@ export const LIST_COLUMNS = [
   'status', 'contactPerson', 'designation', 'phonesJson', 'emailsJson', 'gstin', 'owner',
   'pipelineStage', 'estimateCount', 'lastEstimateDate', 'salesOrderCount', 'lastSalesOrderDate',
   'cityZoho', 'cityVerified', 'duplicateGroup', 'duplicateConfidence', 'suggestedAction',
-  'duplicateReview', 'notes',
+  'duplicateReview', 'notes', 'secondaryContactsJson', 'shippingAddress', 'billingAddress',
+  'officeAddress', 'factoryAddress', 'latitude', 'longitude',
 ].join(', ');
 
-const DETAIL_COLUMNS = `${LIST_COLUMNS}, extraJson, citySource, locationBasis, billingAddress, reviewedBy, reviewedAt, updatedAt`;
+const DETAIL_COLUMNS = `${LIST_COLUMNS}, extraJson, citySource, locationBasis, reviewedBy, reviewedAt, updatedAt`;
 
 /** Every live customer row, keyset-paginated on the primary key (D1 row caps).
  *  Tombstones (`status='DELETED'`) are excluded: deletes tombstone instead of
@@ -89,7 +90,6 @@ export const LIVE_WHERE = `("status" IS NULL OR "status" <> 'DELETED')`;
  *  ignored, so a crafted PATCH can never touch Zoho counters or the audit
  *  trail. `phones`/`emails` land in their JSON columns. */
 export const PATCH_COLUMNS: Record<string, string> = {
-  displayName: 'displayName',
   companyName: 'companyName',
   contactPerson: 'contactPerson',
   designation: 'designation',
@@ -97,8 +97,16 @@ export const PATCH_COLUMNS: Record<string, string> = {
   emails: 'emailsJson',
   gstin: 'gstin',
   pincode: 'pincode',
+  zone: 'zone',
+  cityZoho: 'cityZoho',
   cityVerified: 'cityVerified',
+  shippingAddress: 'shippingAddress',
   billingAddress: 'billingAddress',
+  officeAddress: 'officeAddress',
+  factoryAddress: 'factoryAddress',
+  latitude: 'latitude',
+  longitude: 'longitude',
+  secondaryContacts: 'secondaryContactsJson',
   status: 'status',
   notes: 'notes',
   region: 'region',
@@ -124,6 +132,14 @@ export function patchToColumns(patch: Record<string, unknown>): { columns: strin
     let value: any;
     if (key === 'phones') value = JSON.stringify(Array.isArray(raw) ? raw.map(String).filter(Boolean) : []);
     else if (key === 'emails') value = JSON.stringify(Array.isArray(raw) ? raw.map(String).filter(Boolean) : []);
+    else if (key === 'secondaryContacts') {
+      const list = Array.isArray(raw) ? raw : [];
+      value = JSON.stringify(list.map((c: any) => ({
+        name: String(c?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
+        designation: String(c?.designation ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
+        phones: Array.isArray(c?.phones) ? c.phones.map(String).filter(Boolean).slice(0, 20) : [],
+      })).filter((c) => c.name || c.phones.length).slice(0, 10));
+    }
     else if (key === 'customerTypes') value = JSON.stringify(Array.isArray(raw) ? raw.map(String).filter(Boolean) : []);
     else if (key === 'extra') value = JSON.stringify(raw && typeof raw === 'object' ? raw : {});
     else value = raw === null || raw === undefined ? '' : String(raw);
@@ -201,17 +217,22 @@ export async function deleteCustomerRow(id: string, actor?: { id: string; reason
  *  team had typed by hand. The district is not written here at all. */
 export function prepareUpsert(db: any, c: ImportCustomer): any {
   const iso = new Date().toISOString();
+  // ONE column list drives both the placeholders and the bound values, so a
+  // newly imported field can never silently shift the 38-column bind order.
+  const cols = [
+    'id', 'zohoCustomerId', 'region', 'zone', 'subArea', 'state', 'pincode', 'displayName',
+    'companyName', 'customerType', 'customerTypesJson', 'extraJson', 'customerTypeBase',
+    'customerTypeTag', 'status', 'contactPerson', 'designation', 'phonesJson', 'emailsJson',
+    'secondaryContactsJson', 'shippingAddress', 'officeAddress', 'factoryAddress', 'latitude',
+    'longitude', 'billingAddress', 'gstin', 'owner', 'pipelineStage', 'estimateCount',
+    'lastEstimateDate', 'salesOrderCount', 'lastSalesOrderDate', 'cityZoho', 'cityVerified',
+    'citySource', 'locationBasis', 'duplicateGroup', 'duplicateConfidence', 'suggestedAction',
+    'notes', 'createdAt', 'updatedAt',
+  ];
   return db
     .prepare(
-      `INSERT INTO core_customer (
-         id, zohoCustomerId, region, zone, subArea, state, pincode, displayName, companyName,
-         customerType, customerTypesJson, extraJson, customerTypeBase, customerTypeTag,
-         status, contactPerson, designation,
-         phonesJson, emailsJson, billingAddress, gstin, owner, pipelineStage, estimateCount,
-         lastEstimateDate, salesOrderCount, lastSalesOrderDate, cityZoho, cityVerified,
-         citySource, locationBasis, duplicateGroup, duplicateConfidence, suggestedAction,
-         notes, createdAt, updatedAt
-       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      `INSERT INTO core_customer (${cols.join(', ')})
+       VALUES (${cols.map(() => '?').join(',')})
        ON CONFLICT(id) DO UPDATE SET
          region = excluded.region, zone = excluded.zone, subArea = excluded.subArea,
          state = excluded.state, pincode = excluded.pincode, displayName = excluded.displayName,
@@ -223,7 +244,21 @@ export function prepareUpsert(db: any, c: ImportCustomer): any {
          customerTypeBase = excluded.customerTypeBase,
          status = excluded.status, contactPerson = excluded.contactPerson,
          designation = excluded.designation, phonesJson = excluded.phonesJson,
-         emailsJson = excluded.emailsJson, billingAddress = excluded.billingAddress,
+         emailsJson = excluded.emailsJson,
+         secondaryContactsJson = CASE WHEN excluded.secondaryContactsJson IN ('', '[]')
+           THEN core_customer.secondaryContactsJson ELSE excluded.secondaryContactsJson END,
+         shippingAddress = CASE WHEN excluded.shippingAddress = ''
+           THEN core_customer.shippingAddress ELSE excluded.shippingAddress END,
+         officeAddress = CASE WHEN excluded.officeAddress = ''
+           THEN core_customer.officeAddress ELSE excluded.officeAddress END,
+         factoryAddress = CASE WHEN excluded.factoryAddress = ''
+           THEN core_customer.factoryAddress ELSE excluded.factoryAddress END,
+         latitude = CASE WHEN excluded.latitude = ''
+           THEN core_customer.latitude ELSE excluded.latitude END,
+         longitude = CASE WHEN excluded.longitude = ''
+           THEN core_customer.longitude ELSE excluded.longitude END,
+         billingAddress = CASE WHEN excluded.billingAddress = ''
+           THEN core_customer.billingAddress ELSE excluded.billingAddress END,
          gstin = excluded.gstin, owner = excluded.owner, pipelineStage = excluded.pipelineStage,
          estimateCount = excluded.estimateCount, lastEstimateDate = excluded.lastEstimateDate,
          salesOrderCount = excluded.salesOrderCount, lastSalesOrderDate = excluded.lastSalesOrderDate,
@@ -248,7 +283,9 @@ export function prepareUpsert(db: any, c: ImportCustomer): any {
       c.displayName, c.companyName, c.customerType, JSON.stringify(c.customerTypes ?? []), '{}',
       c.typeBase, c.typeTag, c.status,
       c.contactPerson, c.designation, JSON.stringify(c.phones), JSON.stringify(c.emails),
-      c.billingAddress, c.gstin, c.owner, c.pipelineStage, c.estimateCount,
+      JSON.stringify(c.secondaryContacts ?? []), c.shippingAddress, c.officeAddress,
+      c.factoryAddress, c.latitude, c.longitude, c.billingAddress, c.gstin, c.owner,
+      c.pipelineStage, c.estimateCount,
       c.lastEstimateDate || null, c.salesOrderCount, c.lastSalesOrderDate || null,
       c.cityZoho, c.cityVerified, c.citySource, c.locationBasis, c.duplicateGroup,
       c.duplicateConfidence, c.suggestedAction, c.notes ?? '', iso, iso,
@@ -310,74 +347,9 @@ export async function lastAuditAt(): Promise<string> {
   return String((row as any)?.at ?? '');
 }
 
-// ── Per-type additional-information schemas (Controller-owned) ────────────
-
-/** Every schema row (one per client type). Missing table = no extra info. */
-export async function listCustomerTypeSchemaRows(): Promise<any[]> {
-  const db = masterDb();
-  if (!db) return [];
-  try {
-    const res = await db.prepare('SELECT typeKey, label, sectionsJson, updatedBy, updatedAt FROM MasterCustomerTypeSchema ORDER BY typeKey').all();
-    return (res?.results ?? []) as any[];
-  } catch {
-    return [];
-  }
-}
-
-export async function getCustomerTypeSchemaRow(typeKey: string): Promise<any | null> {
-  const db = masterDb();
-  if (!db) return null;
-  try {
-    const row = await db.prepare('SELECT typeKey, label, sectionsJson, updatedBy, updatedAt FROM MasterCustomerTypeSchema WHERE typeKey = ?').bind(typeKey).first();
-    return row ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Upsert one type's schema — the Controller save. Never touches customers;
- * stored answers stay even when a field is removed from the schema. */
-export async function upsertCustomerTypeSchemaRow(
-  typeKey: string,
-  label: string,
-  sectionsJson: string,
-  actorId: string,
-): Promise<void> {
-  const db = masterDb();
-  if (!db) throw new Error('database not ready');
-  const iso = new Date().toISOString();
-  await db
-    .prepare(
-      `INSERT INTO MasterCustomerTypeSchema (typeKey, label, sectionsJson, updatedBy, createdAt, updatedAt)
-       VALUES (?,?,?,?,?,?)
-       ON CONFLICT(typeKey) DO UPDATE SET
-         label = excluded.label, sectionsJson = excluded.sectionsJson,
-         updatedBy = excluded.updatedBy, updatedAt = excluded.updatedAt`,
-    )
-    .bind(typeKey, label, sectionsJson, actorId, iso, iso)
-    .run();
-}
-
-/** Live customers carrying this type — a schema delete is refused while the
- * recorded answers still belong to one (409 names the count). */
-export async function countCustomersWithType(typeKey: string): Promise<number> {
-  const db = masterDb();
-  if (!db) return 0;
-  try {
-    const row = await db
-      .prepare(`SELECT COUNT(*) AS n FROM core_customer WHERE ${LIVE_WHERE} AND instr(COALESCE(customerTypesJson, ''), ?) > 0`)
-      .bind(`"${typeKey}"`)
-      .first();
-    return Number((row as any)?.n ?? 0) || 0;
-  } catch {
-    return 0;
-  }
-}
-
-export async function deleteCustomerTypeSchemaRow(typeKey: string): Promise<boolean> {
-  const db = masterDb();
-  if (!db) throw new Error('database not ready');
-  const res = await db.prepare('DELETE FROM MasterCustomerTypeSchema WHERE typeKey = ?').bind(typeKey).run();
-  return (Number((res as any)?.meta?.changes ?? (res as any)?.changes ?? 0) || 0) > 0;
-}
-
+// Per-type additional-information schemas live in their own file to keep this
+// one under the 400-line cap; re-exported so callers keep importing ./store.
+export {
+  listCustomerTypeSchemaRows, getCustomerTypeSchemaRow, upsertCustomerTypeSchemaRow,
+  countCustomersWithType, deleteCustomerTypeSchemaRow,
+} from "./store-schemas";

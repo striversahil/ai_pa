@@ -72,9 +72,12 @@ describe('frontend mirrors district', () => {
     assert.ok(beListQuery.includes("eq(T('district'), f.district)"), 'server list filter missing district');
     assert.ok(feFilters.includes('district: f.district'), 'filterParams must send district');
     assert.ok(feTypes.includes('districts: string[]'), 'FilterOptions missing districts');
-    assert.ok(feFilters.includes('["District", (r) => r.district]'), 'CSV missing District column');
     assert.ok(feView.includes('label="District"'), 'MasterDataView missing District filter');
-    assert.ok(feDrawerHelpers.includes('"district"') || feDrawerHelpers.includes("'district'"), 'drawer DRAFT/MANAGER keys missing district');
-    assert.ok(feDraftTypes.includes('district: string'), 'Draft type missing district');
+    // The 2026-12-03 transformed extract has no region/sub-area and its
+    // `location.district` IS the city, so the drawer edits City (cityZoho) and
+    // the CSV carries the city instead of a separate District column.
+    assert.ok(feFilters.includes('["City", (r) => r.city]'), 'CSV missing the City column');
+    assert.ok(feDrawerHelpers.includes('"cityZoho"'), 'drawer DRAFT keys missing cityZoho');
+    assert.ok(feDraftTypes.includes('cityZoho: string'), 'Draft type missing cityZoho');
   });
 });

@@ -90,8 +90,26 @@ function sanitizePatch(patch: CustomerPatch): { clean: Record<string, unknown>; 
   }
   if ('gstin' in patch) put('gstin', normalizeGstin(patch.gstin));
   if ('pincode' in patch) put('pincode', cleanText(patch.pincode, 12));
+  if ('zone' in patch) put('zone', cleanText(patch.zone, 40));
+  if ('cityZoho' in patch) put('cityZoho', cleanText(patch.cityZoho, 80));
   if ('cityVerified' in patch) put('cityVerified', cleanText(patch.cityVerified, 80));
+  if ('shippingAddress' in patch) put('shippingAddress', cleanBlock(patch.shippingAddress, 600));
   if ('billingAddress' in patch) put('billingAddress', cleanBlock(patch.billingAddress, 600));
+  if ('officeAddress' in patch) put('officeAddress', cleanBlock(patch.officeAddress, 600));
+  if ('factoryAddress' in patch) put('factoryAddress', cleanBlock(patch.factoryAddress, 600));
+  if ('latitude' in patch) put('latitude', cleanText(patch.latitude, 20));
+  if ('longitude' in patch) put('longitude', cleanText(patch.longitude, 20));
+  if ('secondaryContacts' in patch) {
+    const list = Array.isArray(patch.secondaryContacts) ? patch.secondaryContacts : [];
+    put('secondaryContacts', list
+      .map((contact) => ({
+        name: cleanText(contact?.name, 120),
+        designation: cleanText(contact?.designation, 80),
+        phones: (Array.isArray(contact?.phones) ? contact.phones : []).map(normalizePhone).filter(Boolean).slice(0, 20),
+      }))
+      .filter((contact) => contact.name || contact.phones.length > 0)
+      .slice(0, 10));
+  }
   if ('notes' in patch) put('notes', cleanBlock(patch.notes, 2000));
   if ('status' in patch) {
     const s = cleanText(patch.status, 20).toLowerCase();
@@ -287,7 +305,11 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
   // What the file actually carried, per contact column. A column that reads 0
   // here is EMPTY IN THE FILE, not silently dropped by the parser — the report
   // the operator needs when an import turns up blank fields.
-  const fields = { contactPerson: 0, phones: 0, emails: 0, gstin: 0, city: 0 };
+  const fields = {
+    contactPerson: 0, phones: 0, emails: 0, gstin: 0, city: 0,
+    secondaryContacts: 0, shippingAddress: 0, billingAddress: 0,
+    officeAddress: 0, factoryAddress: 0, latitude: 0, longitude: 0,
+  };
   for (const c of parsed.customers) {
     if (existing.has(c.zohoCustomerId)) updated++;
     else inserted++;
@@ -296,6 +318,13 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
     if (c.emails.length) fields.emails++;
     if (c.gstin) fields.gstin++;
     if (c.cityZoho || c.cityVerified) fields.city++;
+    if (c.secondaryContacts.length > 0) fields.secondaryContacts++;
+    if (c.shippingAddress) fields.shippingAddress++;
+    if (c.billingAddress) fields.billingAddress++;
+    if (c.officeAddress) fields.officeAddress++;
+    if (c.factoryAddress) fields.factoryAddress++;
+    if (c.latitude) fields.latitude++;
+    if (c.longitude) fields.longitude++;
   }
   await upsertRegions(parsed.regions);
   await upsertCustomers(parsed.customers);

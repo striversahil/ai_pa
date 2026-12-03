@@ -22,7 +22,9 @@ const fe = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, "master-da
 
 const read = (rel) => readFileSync(join(BACKEND_DIR, rel), "utf8");
 const readFe = (rel) => readFileSync(join(FRONTEND_SRC, rel), "utf8");
-const store = read("src/modules/master-data/store.ts");
+// The schema rows moved to their own store file (2026-12-03) to keep store.ts
+// under the 400-line cap; read both so the storage contract still holds.
+const store = read("src/modules/master-data/store.ts") + read("src/modules/master-data/store-schemas.ts");
 const schemaService = read("src/modules/master-data/customer-schema-service.ts");
 const typeBases = read("src/modules/master-data/type-bases.ts");
 const service = read("src/modules/master-data/service.ts");

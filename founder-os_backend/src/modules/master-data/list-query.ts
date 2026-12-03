@@ -51,6 +51,7 @@ const SEARCH_COLUMNS = [
   'displayName', 'companyName', 'contactPerson', 'designation', CITY, 'state', 'district',
   'subArea', 'pincode', 'gstin', 'owner', 'customerType', TYPE_BASE, 'customerTypeTag',
   'duplicateGroup', 'suggestedAction', 'emailsJson', 'phonesJson', 'zohoCustomerId',
+  'secondaryContactsJson', 'shippingAddress', 'billingAddress', 'officeAddress', 'factoryAddress',
 ];
 
 const SORT_SQL: Record<CustomerSortKey, string> = {

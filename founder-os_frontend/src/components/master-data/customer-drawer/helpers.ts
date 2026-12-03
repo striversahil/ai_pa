@@ -1,68 +1,84 @@
-// Extracted verbatim from CustomerDrawer.tsx by scripts/refactor/split-module.mjs.
-// CustomerDrawer.tsx re-exports everything public here, so existing imports keep working.
+// Customer drawer helpers — draft ⇄ API payload.
+//
+// mirror: founder-os_backend/src/modules/master-data/service.ts
+// `sanitizePatch` + store.ts `PATCH_COLUMNS` (same keys and string semantics).
 import type { MasterCustomerDetail, CustomerPatch } from "@/master-data/types";
 import type { Draft } from "./types";
+import { secondaryFromCustomer } from "./types";
 
 export const DRAFT_KEYS: Array<keyof Draft> = [
-  "displayName", "companyName", "customerType", "customerTypes", "extra", "typeTag", "contactPerson", "designation", "phones", "emails",
-  "gstin", "pincode", "cityVerified", "billingAddress", "status", "notes", "region",
-  "subArea", "state", "district",
+  "companyName", "customerTypes", "extra", "contactPerson", "designation",
+  "phones", "emails", "secondaryContacts", "gstin", "zone", "state",
+  "cityZoho", "pincode", "latitude", "longitude", "shippingAddress",
+  "billingAddress", "officeAddress", "factoryAddress", "status", "notes",
 ];
 
-export const MANAGER_KEYS = new Set<keyof Draft>(["region", "subArea", "state", "district"]);
+/** Geography the server keeps sales-head-only (state is the transformed
+ * location field; region/subArea/district are not rendered at all). */
+export const MANAGER_KEYS = new Set<keyof Draft>(["state"]);
 
 export const REGIONS = ["R1", "R2", "R3", "R4"];
 
 export function toDraft(c: MasterCustomerDetail): Draft {
   return {
-    displayName: c.name,
-    companyName: c.company,
-    customerType: c.typeBase,
-    customerTypes: c.customerTypes && c.customerTypes.length > 0 ? [...c.customerTypes] : (c.typeBase ? [c.typeBase] : []),
+    companyName: c.company || c.name,
+    customerTypes: c.customerTypes && c.customerTypes.length > 0
+      ? [...c.customerTypes]
+      : (c.typeBase ? [c.typeBase] : []),
     extra: { ...(c.extra ?? {}) },
-    typeTag: c.typeTag,
     contactPerson: c.contact,
     designation: c.designation,
     phones: c.phones.join("\n"),
     emails: c.emails.join("\n"),
+    secondaryContacts: secondaryFromCustomer(c.secondaryContacts ?? []),
     gstin: c.gstin,
+    zone: c.zone,
+    state: c.state,
+    cityZoho: c.cityZoho || c.city,
     pincode: c.pincode,
-    cityVerified: c.cityVerified,
+    latitude: c.latitude,
+    longitude: c.longitude,
+    shippingAddress: c.shippingAddress,
     billingAddress: c.billingAddress,
+    officeAddress: c.officeAddress,
+    factoryAddress: c.factoryAddress,
     status: c.status,
     notes: c.notes,
-    region: c.region,
-    subArea: c.subArea,
-    state: c.state,
-    district: c.district,
   };
 }
+
+const listOf = (text: string) => text.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
 
 export function draftToPatch(draft: Draft, original: Draft, canManage: boolean): CustomerPatch {
   const patch: Record<string, unknown> = {};
   for (const key of DRAFT_KEYS) {
+    if (key === "extra") {
+      if (JSON.stringify(draft.extra) === JSON.stringify(original.extra)) continue;
+      patch.extra = draft.extra;
+      continue;
+    }
+    if (key === "secondaryContacts") {
+      if (JSON.stringify(draft.secondaryContacts) === JSON.stringify(original.secondaryContacts)) continue;
+      patch.secondaryContacts = draft.secondaryContacts
+        .map((contact) => ({
+          name: contact.name.trim(),
+          designation: contact.designation.trim(),
+          phones: listOf(contact.phones),
+        }))
+        .filter((contact) => contact.name || contact.phones.length > 0);
+      continue;
+    }
     if (key === "customerTypes") {
       const same = draft.customerTypes.join("|").toLowerCase() === original.customerTypes.join("|").toLowerCase();
       if (same) continue;
       patch.customerTypes = draft.customerTypes;
       continue;
     }
-    if (key === "extra") {
-      if (JSON.stringify(draft.extra) === JSON.stringify(original.extra)) continue;
-      patch.extra = draft.extra;
-      continue;
-    }
     if (draft[key] === original[key]) continue;
     if (MANAGER_KEYS.has(key) && !canManage) continue;
-    if (key === "phones") {
-      const list = draft.phones.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
-      patch.phones = list;
-    } else if (key === "emails") {
-      const list = draft.emails.split(/[\n,;]+/).map((s) => s.trim()).filter(Boolean);
-      patch.emails = list;
-    } else {
-      patch[key] = draft[key];
-    }
+    if (key === "phones") patch.phones = listOf(draft.phones);
+    else if (key === "emails") patch.emails = listOf(draft.emails);
+    else patch[key] = draft[key];
   }
   return patch as CustomerPatch;
 }

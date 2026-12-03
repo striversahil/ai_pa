@@ -40,15 +40,24 @@ const PHONE_KEYS = [
   'Mobile', 'Mobiles', 'Mobile Number', 'Contact Number', 'WhatsApp', 'phones', 'phone',
 ];
 const EMAIL_KEYS = [
-  'Valid Emails', 'Emails', 'Email', 'Email Address', 'E-mail', 'email', 'emails',
+  'valid_emails', 'Valid Emails', 'Emails', 'Email', 'Email Address', 'E-mail', 'email', 'emails',
 ];
 const CONTACT_KEYS = ['Contact Person', 'Contact', 'Contact Name', 'Primary Contact', 'contactPerson'];
+// The transformed extract's billing card (the nested key) plus the flat spellings.
+const BILLING_KEYS = ['Billing Address', 'billingAddress'];
+const COMPANY_KEYS = ['company-name', 'Company Name', 'companyName'];
+const SHIPPING_KEYS = ['Shipping Address', 'Dispatch Address', 'shippingAddress'];
+const OFFICE_KEYS = ['Office Address', 'officeAddress'];
+const FACTORY_KEYS = ['Factory Address', 'factoryAddress'];
+const LAT_KEYS = ['lattitude', 'latitude', 'Latitude', 'lat'];
+const LONG_KEYS = ['longitute', 'longitude', 'Longitude', 'lng', 'long'];
 const DESIGNATION_KEYS = ['Designation', 'Contact Designation', 'Title', 'designation'];
 const GSTIN_KEYS = ['GSTIN', 'GSTIN/UIN', 'GST No', 'GST Number', 'GSTIN No', 'GST', 'gstin'];
 const CITY_KEYS = ['City (Zoho)', 'City', 'City Name', 'Town', 'cityZoho', 'city'];
 const PINCODE_KEYS = ['Pincode', 'Pin Code', 'PIN', 'Postal Code', 'Zip', 'ZIP', 'pincode'];
 const CONTACT_LIST_KEYS = [
-  'Additional Contact Persons', 'Additional Contacts', 'Contact Persons', 'Contacts', 'additionalContacts',
+  'secondary_contact', 'Additional Contact Persons', 'Additional Contacts', 'Contact Persons',
+  'Contacts', 'additionalContacts',
 ];
 
 /** First non-empty value among the accepted spellings of one column. */
@@ -65,7 +74,9 @@ function pickFirst(raw: any, keys: string[]): any {
 
 /** A multi-value column: an array, a JSON array string, or "a, b; c" text. */
 export function parseValueList(raw: unknown): string[] {
-  if (Array.isArray(raw)) return raw.map((x) => String(x ?? '').trim()).filter(Boolean);
+  if (Array.isArray(raw)) return raw.flatMap((x) => parseValueList(x));
+  // The transformed extract stores phones as NUMBERS (918894363602), not strings.
+  if (typeof raw === 'number' && Number.isFinite(raw)) return [String(raw)];
   if (typeof raw !== 'string' || !raw.trim()) return [];
   const text = raw.trim();
   if (text.startsWith('[')) {
@@ -86,8 +97,9 @@ function importContacts(raw: any): Array<{ name: string; designation: string; ph
   const out: Array<{ name: string; designation: string; phones: string[]; emails: string[] }> = [];
   for (const entry of list) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-    const phones = ['Phone', 'Mobile', 'Phones', 'Mobiles', 'Phone Number', 'Contact Number']
-      .flatMap((k) => parseValueList(entry[k])).map(normalizePhone);
+    // The transformed extract keeps these lowercase (`phone`, a number or a list).
+    const phones = ['Phone', 'Mobile', 'Phones', 'Mobiles', 'Phone Number', 'Contact Number', 'phone', 'phones', 'mobile']
+      .flatMap((k) => parseValueList(entry[k])).map(normalizePhone).filter(Boolean);
     const emails = ['Email', 'Emails', 'Email Address']
       .flatMap((k) => parseValueList(entry[k])).map(normalizeEmail);
     out.push({
@@ -109,10 +121,25 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
   const type = normalizeCustomerType(normalizeCustomerTypes(rawTypes)[0] ?? '');
   const location = raw?.location && typeof raw.location === 'object' ? raw.location : {};
   const addresses = raw?.addresses && typeof raw.addresses === 'object' ? raw.addresses : {};
-  const billing = cleanBlock(
-    raw?.['Billing Address'] ?? raw?.billingAddress
-      ?? addresses?.billing ?? addresses?.dispatch ?? addresses?.office ?? addresses?.factory, 600,
+  const primary = raw?.primary_contact && typeof raw.primary_contact === 'object'
+    ? raw.primary_contact : {};
+  const primaryPhones = parseValueList(primary?.phone ?? primary?.phones).map(normalizePhone).filter(Boolean);
+  const primaryEmails = parseValueList(primary?.email ?? primary?.emails).map(normalizeEmail).filter(Boolean);
+  // The transformed extract nests the four addresses, so every card reads its
+  // own nested key first and falls back to the flat export spellings.
+  const addressOf = (type: string, keys: string[]): string => cleanBlock(
+    addresses?.[type] ?? pickFirst(raw, keys) ?? raw?.[type + 'Address'], 600,
   );
+  // `shipping` (the transformed key) and `dispatch` (the older key) are the same card.
+  const shipping = cleanBlock(
+    addresses?.shipping ?? addresses?.dispatch ?? pickFirst(raw, SHIPPING_KEYS)
+      ?? raw?.shippingAddress ?? raw?.['Dispatch Address'], 600,
+  );
+  const billing = cleanBlock(
+    addresses?.billing ?? pickFirst(raw, BILLING_KEYS) ?? raw?.billingAddress, 600,
+  );
+  const office = addressOf('office', OFFICE_KEYS);
+  const factory = addressOf('factory', FACTORY_KEYS);
   const zohoId = cleanText(pickFirst(raw, ['Customer ID (Zoho)', 'zohoCustomerId', 'id', 'Customer Id']), 40);
   const region = cleanText(raw?.Region ?? raw?.region, 8) || cleanText(fallbackRegion, 8);
   const contacts = importContacts(raw);
@@ -128,25 +155,33 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     state: cleanText(raw?.State ?? raw?.state ?? location?.state ?? location?.State, 80),
     pincode: cleanText(pickFirst(raw, PINCODE_KEYS) ?? location?.pincode ?? location?.Pincode, 12),
     displayName: cleanText(
-      pickFirst(raw, ['Display Name', 'displayName', 'Company Name', 'companyName', 'name']), 200,
+      pickFirst(raw, ['Display Name', 'displayName']) ?? pickFirst(raw, COMPANY_KEYS) ?? raw?.name, 200,
     ),
-    companyName: cleanText(pickFirst(raw, ['Company Name', 'companyName', 'Display Name']), 200),
+    companyName: cleanText(pickFirst(raw, COMPANY_KEYS) ?? raw?.['Display Name'] ?? raw?.displayName, 200),
     customerType: cleanText(raw?.['customer-type'] ?? pickFirst(raw, ['Customer Type', 'customerType']) ?? typeKeys.join(' + '), 120),
     customerTypes: typeKeys.length > 0 ? typeKeys : (type.base ? [type.base] : []),
     typeBase: type.base,
     typeTag: type.tag,
     status: normalizeStatus(raw?.Status ?? raw?.status),
-    contactPerson: cleanText(pickFirst(raw, CONTACT_KEYS) ?? named?.name, 120),
-    designation: cleanText(pickFirst(raw, DESIGNATION_KEYS) ?? named?.designation, 80),
+    contactPerson: cleanText(pickFirst(raw, CONTACT_KEYS) ?? primary?.name ?? named?.name, 120),
+    designation: cleanText(pickFirst(raw, DESIGNATION_KEYS) ?? primary?.designation ?? named?.designation, 80),
     phones: uniqueList([
+      ...primaryPhones,
       ...parseValueList(pickFirst(raw, PHONE_KEYS)).map(normalizePhone),
       ...contacts.flatMap((c) => c.phones),
     ]),
     emails: uniqueList([
+      ...primaryEmails,
       ...parseValueList(pickFirst(raw, EMAIL_KEYS)).map(normalizeEmail),
       ...contacts.flatMap((c) => c.emails),
     ]),
+    secondaryContacts: contacts.map((c) => ({ name: c.name, designation: c.designation, phones: c.phones })),
+    shippingAddress: shipping,
     billingAddress: billing,
+    officeAddress: office,
+    factoryAddress: factory,
+    latitude: cleanText(pickFirst(raw, LAT_KEYS) ?? location?.lattitude ?? location?.latitude, 20),
+    longitude: cleanText(pickFirst(raw, LONG_KEYS) ?? location?.longitute ?? location?.longitude, 20),
     gstin: normalizeGstin(pickFirst(raw, GSTIN_KEYS)),
     owner: cleanText(raw?.Owner ?? raw?.owner, 40),
     pipelineStage: cleanText(raw?.['Pipeline Stage'] ?? raw?.pipelineStage, 40),
