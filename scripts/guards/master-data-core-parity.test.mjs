@@ -52,7 +52,7 @@ describe('customer collapse contract (0136)', () => {
     for (const fn of ['listAllCustomers', 'getCustomerRow', 'listCustomerIds', 'countCustomers']) {
       assert.ok(store.includes(fn), `missing ${fn}`);
     }
-    assert.ok(!store.includes('FROM MasterCustomer'), 'store still reads the legacy name');
+    assert.ok(!/\bFROM\s+MasterCustomer\b(?!TypeSchema)/.test(store), 'store still reads the legacy name');
     assert.ok(store.includes('FROM core_customer'), 'store must read the unified table');
   });
 

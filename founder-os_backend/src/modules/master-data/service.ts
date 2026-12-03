@@ -19,6 +19,13 @@ import {
   masterDb,
 } from './store';
 import { getMasterSummary, invalidateMasterSummaries } from './list-query';
+import {
+  customerTypeLabel, customerTypesFromRow, mergeExtraValues, normalizeCustomerTypes,
+  normalizeExtraValues, sectionsForTypes,
+} from './customer-schema';
+import { getAllowedTypeBases, listTypeSchemas } from './type-bases';
+
+export { getAllowedTypeBases } from './type-bases';
 
 /** Legacy whole-book payload key (rows left the payload 2026-11-21) — still
  *  deleted on writes so a stale v2 blob can never be served. */
@@ -51,52 +58,6 @@ export async function getMasterDataStamp(): Promise<{ updatedAt: string; count: 
   return { updatedAt, count };
 }
 
-/** Mill families count as end consumers unless a sales-head rule says
- *  otherwise (mirrors client-segments.ts defaultSegmentFor). */
-function defaultTypeSegment(base: string): string {
-  const b = String(base ?? '').trim();
-  if (b === 'Flour Mill' || b === 'Chakki Mill' || b === 'Maida Plant') return 'consumer';
-  return '';
-}
-
-/** Allowed client-type bases: every base present in the book plus every
- *  sales-head rule (so a freshly added rule with zero customers is still
- *  pickable), with the effective segment attached. This is the vocabulary
- *  the drawer dropdown reads and type edits validate against. */
-export async function getAllowedTypeBases(): Promise<Array<{ base: string; segment: string; count: number }>> {
-  const fallback = ['Flour Mill', 'Chakki Mill', 'Maida Plant', 'Conveyor Belt', 'Reseller', 'Other', 'Unspecified'];
-  try {
-    const db = masterDb();
-    if (!db) return fallback.map((base) => ({ base, segment: defaultTypeSegment(base), count: 0 }));
-    const countsRes = await db.prepare(
-      `SELECT customerTypeBase AS base, COUNT(*) AS n FROM core_customer GROUP BY customerTypeBase`,
-    ).all().catch(() => null);
-    const counts = new Map<string, number>();
-    for (const r of ((countsRes?.results ?? []) as any[])) {
-      const base = String(r?.base ?? '').trim() || 'Unspecified';
-      counts.set(base, Number(r?.n ?? 0) || 0);
-    }
-    let rules = new Map<string, string>();
-    try {
-      const rulesRes = await db.prepare(`SELECT typeBase, segment FROM ClientTypeRule`).all();
-      for (const r of ((rulesRes?.results ?? []) as any[])) {
-        const base = String(r?.typeBase ?? '').trim();
-        if (base) rules.set(base, String(r?.segment ?? ''));
-      }
-    } catch { /* table not applied yet — book bases still list */ }
-    const bases = new Set<string>([...counts.keys(), ...rules.keys()]);
-    if (bases.size === 0) fallback.forEach((b) => bases.add(b));
-    return [...bases]
-      .map((base) => ({
-        base,
-        segment: rules.has(base) ? String(rules.get(base)) : defaultTypeSegment(base),
-        count: counts.get(base) ?? 0,
-      }))
-      .sort((a, b) => b.count - a.count || a.base.localeCompare(b.base));
-  } catch {
-    return fallback.map((base) => ({ base, segment: defaultTypeSegment(base), count: 0 }));
-  }
-}
 
 export async function getCustomerDetail(id: string): Promise<MasterCustomerDetail> {
   const key = cleanText(id, 60);
@@ -144,6 +105,11 @@ function sanitizePatch(patch: CustomerPatch): { clean: Record<string, unknown>; 
   // (validated in updateCustomer against getAllowedTypeBases); the tag is a
   // free qualifier. Both resolve into the customerType/base/tag triple there.
   if ('customerType' in patch) put('customerType', cleanText(patch.customerType, 80));
+  if ('customerTypes' in patch) put('customerTypes', normalizeCustomerTypes(patch.customerTypes));
+  if ('extra' in patch) {
+    const raw = patch.extra;
+    put('extra', raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
+  }
   if ('typeTag' in patch) put('customerTypeTag', cleanText(patch.typeTag, 12).toUpperCase());
   // Never let an unknown key through.
   for (const key of Object.keys(clean)) {
@@ -168,30 +134,57 @@ export async function updateCustomer(
   const existing = await getCustomerRow(key);
   if (!existing) throw new MasterDataError('customer not found', 404);
   const { clean, changed } = sanitizePatch(patch ?? {});
-  // Resolve a type touch into the full customerType/base/tag triple. The base
-  // must be one of the sales-head's allowed bases; the tag is free.
-  const typeTouched = 'customerType' in clean || 'customerTypeTag' in clean;
+  // Resolve any type touch into the full customerType/base/tag triple AND the
+  // multi-type list. Every base must be one of the sales-head's allowed bases;
+  // the tag stays a free qualifier on the primary (first) type.
+  const typeTouched = 'customerType' in clean || 'customerTypes' in clean || 'customerTypeTag' in clean;
+  let effectiveTypes = customerTypesFromRow(existing);
   if (typeTouched) {
-    const baseInput = 'customerType' in clean
-      ? String(clean.customerType ?? '')
-      : String((existing as any).customerTypeBase ?? '');
+    const requested = 'customerTypes' in clean
+      ? normalizeCustomerTypes(clean.customerTypes)
+      : 'customerType' in clean
+        ? normalizeCustomerTypes(clean.customerType)
+        : effectiveTypes;
+    const allowed = await getAllowedTypeBases();
+    const canonical: string[] = [];
+    for (const base of requested) {
+      const hit = allowed.find((a) => a.base.toLowerCase() === base.toLowerCase());
+      if (!hit) {
+        throw new MasterDataError(
+          `unknown client type "${base}" — ask the sales-head to add it in the Controller`,
+          400,
+        );
+      }
+      if (!canonical.some((b) => b.toLowerCase() === hit.base.toLowerCase())) canonical.push(hit.base);
+    }
+    if (canonical.length === 0) throw new MasterDataError('pick at least one client type', 400);
     const tagInput = 'customerTypeTag' in clean
       ? String(clean.customerTypeTag ?? '')
       : String((existing as any).customerTypeTag ?? '');
-    const norm = normalizeCustomerType(`${baseInput} ${tagInput}`.trim());
-    const allowed = await getAllowedTypeBases();
-    if (!allowed.some((a) => a.base === norm.base)) {
-      throw new MasterDataError(
-        `unknown client type "${norm.base}" — ask the sales-head to add it in the Controller`,
-        400,
-      );
-    }
-    clean.customerType = norm.tag ? `${norm.base} ${norm.tag}` : norm.base;
+    const norm = normalizeCustomerType(`${canonical[0]} ${tagInput}`.trim());
+    clean.customerTypes = canonical;
+    clean.customerType = customerTypeLabel(canonical, norm.tag);
     clean.customerTypeBase = norm.base;
     clean.customerTypeTag = norm.tag;
-    for (const k of ['customerType', 'customerTypeBase', 'customerTypeTag']) {
+    for (const k of ['customerTypes', 'customerType', 'customerTypeBase', 'customerTypeTag']) {
       if (!changed.includes(k)) changed.push(k);
     }
+    effectiveTypes = canonical;
+  }
+  // Additional information: merge the submitted answers over the stored ones,
+  // then typecheck against the UNION of the selected types' schemas. A
+  // violation is a 400 naming the field — never a silent drop.
+  if ('extra' in clean) {
+    let stored: Record<string, unknown> = {};
+    try { stored = mergeExtraValues(JSON.parse(String((existing as any).extraJson ?? '') || '{}')); } catch { stored = {}; }
+    const schemas = await listTypeSchemas();
+    const sections = sectionsForTypes(schemas, effectiveTypes);
+    const merged = { ...stored, ...(clean.extra as Record<string, unknown>) };
+    const { values, errors } = normalizeExtraValues(sections, merged);
+    if (errors.length > 0) throw new MasterDataError(errors.join(' · '), 400);
+    // Answers for a type this client left are KEPT (never silently destroyed);
+    // only the union's fields are re-typechecked here.
+    clean.extra = { ...stored, ...values };
   }
   if (changed.length === 0) throw new MasterDataError('nothing to update', 400);
   const managerOnly = changed.filter((k) => MANAGER_ONLY_FIELDS.has(k));

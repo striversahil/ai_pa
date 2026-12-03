@@ -3,6 +3,10 @@
 // MIRROR: founder-os_backend/src/modules/master-data/types.ts (same field names;
 // the backend is the source of truth — change both together).
 
+export type {
+  CustomerFieldType, CustomerFieldDef, CustomerSectionDef, CustomerTypeSchema,
+} from './extra';
+
 export interface MasterRegion {
   region: string;
   zone: string;
@@ -19,6 +23,9 @@ export interface MasterCustomer {
   name: string;
   company: string;
   customerType: string;
+  /** Every client type this client falls in (a customer may be Flour Mill AND
+   * Conveyor Belt); the drawer asks the union of those schemas. */
+  customerTypes: string[];
   typeBase: string;
   typeTag: string;
   status: string;
@@ -49,6 +56,8 @@ export interface MasterCustomer {
 }
 
 export interface MasterCustomerDetail extends MasterCustomer {
+  /** Typed answers to the Controller-owned additional-information schema. */
+  extra: Record<string, unknown>;
   cityZoho: string;
   cityVerified: string;
   citySource: string;
@@ -117,7 +126,22 @@ export interface CustomerPatch {
   /** Manager-only geography, like state/subArea. */
   district?: string;
   customerType?: string;
+  customerTypes?: string[];
+  /** Additional information — the server merges + typechecks it against the
+   * union of the selected types' schemas. */
+  extra?: Record<string, unknown>;
   typeTag?: string;
+}
+
+/** GET /api/master-data/customer-schema?types=a,b — the drawer's union. */
+export interface CustomerExtraSchema {
+  types: string[];
+  sections: import('./extra').CustomerSectionDef[];
+}
+
+/** GET /api/master-data/customer-schema — the Controller's full config. */
+export interface CustomerSchemaConfig {
+  types: import('./extra').CustomerTypeSchema[];
 }
 
 /** One sales-head-allowed client-type base with its segment + book count. */

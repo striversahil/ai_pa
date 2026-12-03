@@ -4,7 +4,7 @@ import type { MasterCustomerDetail, CustomerPatch } from "@/master-data/types";
 import type { Draft } from "./types";
 
 export const DRAFT_KEYS: Array<keyof Draft> = [
-  "displayName", "companyName", "customerType", "typeTag", "contactPerson", "designation", "phones", "emails",
+  "displayName", "companyName", "customerType", "customerTypes", "extra", "typeTag", "contactPerson", "designation", "phones", "emails",
   "gstin", "pincode", "cityVerified", "billingAddress", "status", "notes", "region",
   "subArea", "state", "district",
 ];
@@ -18,6 +18,8 @@ export function toDraft(c: MasterCustomerDetail): Draft {
     displayName: c.name,
     companyName: c.company,
     customerType: c.typeBase,
+    customerTypes: c.customerTypes && c.customerTypes.length > 0 ? [...c.customerTypes] : (c.typeBase ? [c.typeBase] : []),
+    extra: { ...(c.extra ?? {}) },
     typeTag: c.typeTag,
     contactPerson: c.contact,
     designation: c.designation,
@@ -39,6 +41,17 @@ export function toDraft(c: MasterCustomerDetail): Draft {
 export function draftToPatch(draft: Draft, original: Draft, canManage: boolean): CustomerPatch {
   const patch: Record<string, unknown> = {};
   for (const key of DRAFT_KEYS) {
+    if (key === "customerTypes") {
+      const same = draft.customerTypes.join("|").toLowerCase() === original.customerTypes.join("|").toLowerCase();
+      if (same) continue;
+      patch.customerTypes = draft.customerTypes;
+      continue;
+    }
+    if (key === "extra") {
+      if (JSON.stringify(draft.extra) === JSON.stringify(original.extra)) continue;
+      patch.extra = draft.extra;
+      continue;
+    }
     if (draft[key] === original[key]) continue;
     if (MANAGER_KEYS.has(key) && !canManage) continue;
     if (key === "phones") {

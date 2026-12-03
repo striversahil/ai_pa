@@ -6,7 +6,12 @@
 // telecalling board's region copy is a separate concern.
 //
 // Layout mirrors src/modules/enquiries/: pure shapes here, parsers in parse.ts,
-// persistence in store.ts, read/write lifecycles in service.ts.
+// persistence in store.ts, read/write lifecycles in service.ts. The per-type
+// additional-information shapes live in customer-schema.ts (re-exported here).
+
+export type {
+  CustomerFieldType, CustomerFieldDef, CustomerSectionDef, CustomerTypeSchema,
+} from './customer-schema';
 
 /** One R1–R4 row from the master extract's `summary`. */
 export interface MasterRegion {
@@ -24,6 +29,9 @@ export interface MasterCustomer {
   name: string;
   company: string;
   customerType: string;
+  /** Every client type the row falls in (multi-type clients record the union
+   * of those schemas). customerTypeBase below is the PRIMARY one. */
+  customerTypes: string[];
   /** Normalized family ("Flour Mill") — the value the type filter uses. */
   typeBase: string;
   /** State/country qualifier carried by the raw type ("MP", "Nepal"). */
@@ -58,6 +66,9 @@ export interface MasterCustomer {
 
 /** Full record for the drawer (list rows stay lean; addresses are heavy). */
 export interface MasterCustomerDetail extends MasterCustomer {
+  /** Typed answers to the Controller-owned additional-information schema
+   * (keyed by field key; validated server-side on every write). */
+  extra: Record<string, unknown>;
   cityZoho: string;
   cityVerified: string;
   citySource: string;
@@ -143,6 +154,13 @@ export interface CustomerPatch {
   /** Manager-only geography, like state/subArea. */
   district?: string;
   customerType?: string;
+  /** Multi-type selection (the union of their schemas is required). The server
+   * derives customerTypeBase/typeTag and validates every key against the
+   * sales-head's allowed bases. */
+  customerTypes?: string[];
+  /** Additional information — merged with the stored values, then typechecked
+   * against the union schema before it lands. */
+  extra?: Record<string, unknown>;
   typeTag?: string;
 }
 
@@ -150,7 +168,7 @@ export interface CustomerPatch {
 export interface MasterDataAuditEntry {
   actorId: string;
   actorName: string;
-  action: 'editor-grant' | 'editor-revoke' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'import';
+  action: 'editor-grant' | 'editor-revoke' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import';
   entityId: string;
   detail?: Record<string, unknown>;
 }
@@ -182,6 +200,7 @@ export interface ImportCustomer {
   displayName: string;
   companyName: string;
   customerType: string;
+  customerTypes: string[];
   typeBase: string;
   typeTag: string;
   status: 'Active' | 'Inactive';

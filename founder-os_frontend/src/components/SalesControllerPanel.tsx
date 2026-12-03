@@ -8,6 +8,7 @@ import CustomerPushSection from "@/components/telecalling/CustomerPushSection";
 import RehomeEstimateSection from "@/components/telecalling/RehomeEstimateSection";
 import SalesHolidaysSection from "@/components/telecalling/SalesHolidaysSection";
 import ClientSegmentSection from "@/components/telecalling/ClientSegmentSection";
+import CustomerSchemaSection from "@/components/telecalling/CustomerSchemaSection";
 import OrganizationTab from "@/components/human-resources/OrganizationTab";
 import SalesRegionsSection from "./sales-controller-panel/SalesRegionsSection";
 import { fetchSalesRegions } from "@/sales/regions";
@@ -116,6 +117,7 @@ export default function SalesControllerPanel() {
         refreshAll={refreshAll}
       />
       <ClientSegmentSection refreshAll={refreshAll} />
+      <CustomerSchemaSection />
       <SalesHolidaysSection refreshAll={refreshAll} />
       <HistoryResetSection
         epoch={epoch}

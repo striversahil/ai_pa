@@ -4,6 +4,7 @@
 // file to the 400-line cap; parse.ts re-exports everything here, so callers
 // keep importing from './parse'.
 import type { ImportCustomer, MasterRegion } from './types';
+import { normalizeCustomerTypes } from './customer-schema';
 import {
   cleanBlock, cleanText, normalizeCustomerType, normalizeDate, normalizeEmail,
   normalizeGstin, normalizePhone, normalizeStatus, toCount, uniqueList,
@@ -101,7 +102,17 @@ function importContacts(raw: any): Array<{ name: string; designation: string; ph
 
 /** One raw customer object (from the file) → the canonical import row. */
 export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustomer {
-  const type = normalizeCustomerType(pickFirst(raw, ['Customer Type', 'customerType']));
+  // Multi-type clients: the transformed extract may carry an array or a
+  // comma/plus separated string. Every family is kept; the first is primary.
+  const rawTypes = pickFirst(raw, ['Customer Types', 'customerTypes', 'Customer Type', 'customer-type', 'customerType']);
+  const typeKeys = uniqueList(normalizeCustomerTypes(rawTypes).map((v) => normalizeCustomerType(v).base));
+  const type = normalizeCustomerType(normalizeCustomerTypes(rawTypes)[0] ?? '');
+  const location = raw?.location && typeof raw.location === 'object' ? raw.location : {};
+  const addresses = raw?.addresses && typeof raw.addresses === 'object' ? raw.addresses : {};
+  const billing = cleanBlock(
+    raw?.['Billing Address'] ?? raw?.billingAddress
+      ?? addresses?.billing ?? addresses?.dispatch ?? addresses?.office ?? addresses?.factory, 600,
+  );
   const zohoId = cleanText(pickFirst(raw, ['Customer ID (Zoho)', 'zohoCustomerId', 'id', 'Customer Id']), 40);
   const region = cleanText(raw?.Region ?? raw?.region, 8) || cleanText(fallbackRegion, 8);
   const contacts = importContacts(raw);
@@ -114,13 +125,14 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     region,
     zone: cleanText(raw?.Zone ?? raw?.zone, 40),
     subArea: cleanText(raw?.['Sub-Area'] ?? raw?.subArea, 80),
-    state: cleanText(raw?.State ?? raw?.state, 80),
-    pincode: cleanText(pickFirst(raw, PINCODE_KEYS), 12),
+    state: cleanText(raw?.State ?? raw?.state ?? location?.state ?? location?.State, 80),
+    pincode: cleanText(pickFirst(raw, PINCODE_KEYS) ?? location?.pincode ?? location?.Pincode, 12),
     displayName: cleanText(
       pickFirst(raw, ['Display Name', 'displayName', 'Company Name', 'companyName', 'name']), 200,
     ),
     companyName: cleanText(pickFirst(raw, ['Company Name', 'companyName', 'Display Name']), 200),
-    customerType: cleanText(pickFirst(raw, ['Customer Type', 'customerType']), 120),
+    customerType: cleanText(raw?.['customer-type'] ?? pickFirst(raw, ['Customer Type', 'customerType']) ?? typeKeys.join(' + '), 120),
+    customerTypes: typeKeys.length > 0 ? typeKeys : (type.base ? [type.base] : []),
     typeBase: type.base,
     typeTag: type.tag,
     status: normalizeStatus(raw?.Status ?? raw?.status),
@@ -134,7 +146,7 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
       ...parseValueList(pickFirst(raw, EMAIL_KEYS)).map(normalizeEmail),
       ...contacts.flatMap((c) => c.emails),
     ]),
-    billingAddress: cleanBlock(raw?.['Billing Address'] ?? raw?.billingAddress, 600),
+    billingAddress: billing,
     gstin: normalizeGstin(pickFirst(raw, GSTIN_KEYS)),
     owner: cleanText(raw?.Owner ?? raw?.owner, 40),
     pipelineStage: cleanText(raw?.['Pipeline Stage'] ?? raw?.pipelineStage, 40),
@@ -142,7 +154,10 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     lastEstimateDate: normalizeDate(raw?.['Last Estimate Date'] ?? raw?.lastEstimateDate),
     salesOrderCount: toCount(raw?.['# Sales Orders'] ?? raw?.salesOrderCount),
     lastSalesOrderDate: normalizeDate(raw?.['Last Sales Order Date'] ?? raw?.lastSalesOrderDate),
-    cityZoho: cleanText(pickFirst(raw, CITY_KEYS), 80),
+    // The transformed extract has no city column: its `location.district` is
+    // the city-level name (New Delhi, Chandigarh). district itself stays a
+    // team-managed column and is NEVER written by an import.
+    cityZoho: cleanText(pickFirst(raw, CITY_KEYS) ?? location?.city ?? location?.district, 80),
     cityVerified: cleanText(pickFirst(raw, ['City (Verified)', 'cityVerified']), 80),
     citySource: cleanText(raw?.['City Source'] ?? raw?.citySource, 120),
     locationBasis: cleanText(raw?.['Location Basis'] ?? raw?.locationBasis, 40),

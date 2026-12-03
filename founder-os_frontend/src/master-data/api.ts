@@ -4,7 +4,7 @@
  */
 
 import type {
-  CustomerPatch, EditorEntry, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
+  CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, EditorEntry, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
   MasterImportResult, MasterSummary, DuplicateReview, TypeBaseEntry,
 } from "./types";
 import { pagedUrl } from "@/lib/paging";
@@ -105,6 +105,41 @@ export async function getCapabilities(): Promise<MasterCapabilities> {
 
 /** Sales-head's allowed client-type vocabulary (view-gated; appointed editors
  *  can read it for the drawer dropdown — writes stay manager-only). */
+/** Additional-information schema for a customer's types — the UNION, in the
+ * customer's own type order (the drawer asks every selected family). */
+export async function getExtraSchema(types: string[]): Promise<CustomerExtraSchema> {
+  const res = await fetch(pagedUrl("/api/master-data/customer-schema", { types: types.join(",") }), { cache: "no-store" });
+  const body = await jsonOrThrow<{ types?: string[]; sections?: CustomerSectionDef[] }>(res);
+  return {
+    types: Array.isArray(body.types) ? body.types : [],
+    sections: Array.isArray(body.sections) ? body.sections : [],
+  };
+}
+
+/** Controller config — one schema per client type (Sales Controller UI). */
+export async function getTypeSchemas(): Promise<CustomerSchemaConfig> {
+  const res = await fetch("/api/master-data/customer-schema", { cache: "no-store" });
+  const body = await jsonOrThrow<{ types?: CustomerSchemaConfig["types"] }>(res);
+  return { types: Array.isArray(body.types) ? body.types : [] };
+}
+
+/** Controller save for ONE client type (sales-head/root). */
+export async function saveTypeSchema(typeKey: string, label: string, sections: CustomerSectionDef[]): Promise<CustomerSchemaConfig["types"][number]> {
+  const res = await fetch("/api/master-data/customer-schema/" + encodeURIComponent(typeKey), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ label, sections }),
+  });
+  const body = await jsonOrThrow<{ schema: CustomerSchemaConfig["types"][number] }>(res);
+  return body.schema;
+}
+
+/** Controller delete — refused (409) while a live customer carries the type. */
+export async function deleteTypeSchema(typeKey: string): Promise<{ typeKey: string }> {
+  const res = await fetch("/api/master-data/customer-schema/" + encodeURIComponent(typeKey), { method: "DELETE" });
+  return jsonOrThrow<{ typeKey: string }>(res);
+}
+
 export async function getTypeBases(): Promise<TypeBaseEntry[]> {
   const res = await fetch("/api/master-data/type-bases", { cache: "no-store" });
   const body = await jsonOrThrow<{ bases: TypeBaseEntry[] }>(res);

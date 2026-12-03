@@ -6,6 +6,11 @@ export interface Draft {
   displayName: string;
   companyName: string;
   customerType: string;
+  /** MULTI-TYPE: every family this client falls in. The drawer asks the union
+   * of their additional-information schemas. */
+  customerTypes: string[];
+  /** Typed answers to the Controller-owned schema (field key → value). */
+  extra: Record<string, unknown>;
   typeTag: string;
   contactPerson: string;
   designation: string;

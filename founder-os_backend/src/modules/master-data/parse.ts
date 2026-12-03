@@ -12,6 +12,7 @@ import type {
   MasterRegion,
 } from './types';
 import { isDuplicateReview } from './types';
+import { customerTypesFromRow, mergeExtraValues } from './customer-schema';
 
 /** Trim + collapse whitespace; null/undefined → "". */
 export function cleanText(v: unknown, max = 400): string {
@@ -156,6 +157,7 @@ export function toCustomer(row: any): MasterCustomer {
     name: cleanText(row?.displayName, 200),
     company: cleanText(row?.companyName, 200),
     customerType: cleanText(row?.customerType, 120),
+    customerTypes: customerTypesFromRow(row),
     typeBase: cleanText(row?.customerTypeBase, 80) || 'Unspecified',
     typeTag: cleanText(row?.customerTypeTag, 20),
     status: normalizeStatus(row?.status),
@@ -185,9 +187,18 @@ export function toCustomer(row: any): MasterCustomer {
   };
 }
 
+function rowExtra(row: any): Record<string, unknown> {
+  try {
+    return mergeExtraValues(JSON.parse(String(row?.extraJson ?? '') || '{}'));
+  } catch {
+    return {};
+  }
+}
+
 export function toCustomerDetail(row: any): MasterCustomerDetail {
   return {
     ...toCustomer(row),
+    extra: rowExtra(row),
     cityZoho: cleanText(row?.cityZoho, 80),
     cityVerified: cleanText(row?.cityVerified, 80),
     citySource: cleanText(row?.citySource, 120),

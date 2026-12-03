@@ -19,10 +19,12 @@ import type { Hono } from 'hono';
 import { authStore, notifyLive, LiveEvent, type Bindings } from '../context';
 import { AuthError } from '../../modules/auth/types';
 import {
-  getCustomerDetail, updateCustomer, deleteCustomer, setDuplicateReview, importMasterData,
-  getAllowedTypeBases,
-  MasterDataError, type Actor,
+ getCustomerDetail, updateCustomer, deleteCustomer, setDuplicateReview, importMasterData,
+ getAllowedTypeBases, MasterDataError, type Actor,
 } from '../../modules/master-data/service';
+import {
+ getCustomerExtraSchema, getCustomerTypeSchemas, saveCustomerTypeSchema, deleteCustomerTypeSchema,
+} from '../../modules/master-data/customer-schema-service';
 import {
   canEditMaster, canViewMaster, isMasterManager, isSalesHead, listEditors, setEditor,
 } from '../../modules/master-data/editors';
@@ -126,6 +128,43 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
       await requireView(c);
       const bases = await getAllowedTypeBases();
       return c.json({ bases });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  // ── Additional-information schemas (Controller-owned, one per client type) ─
+  // ?types=a,b → the drawer's UNION schema (view). No query → the full
+  // Controller config. Writes are sales-head/root only.
+  app.get('/api/master-data/customer-schema', async (c) => {
+    try {
+      await requireView(c);
+      const types = c.req.query('types');
+      if (types !== undefined) return c.json(await getCustomerExtraSchema(types));
+      return c.json({ types: await getCustomerTypeSchemas() });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  app.put('/api/master-data/customer-schema/:type', async (c) => {
+    try {
+      const me = await requireManager(c);
+      const body = await readBody(c);
+      const schema = await saveCustomerTypeSchema(c.req.param('type'), body || {}, actorOf(me));
+      notifyLive(c, { type: LiveEvent.MasterData, schema: schema.typeKey });
+      return c.json({ schema });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  app.delete('/api/master-data/customer-schema/:type', async (c) => {
+    try {
+      const me = await requireManager(c);
+      const result = await deleteCustomerTypeSchema(c.req.param('type'), actorOf(me));
+      notifyLive(c, { type: LiveEvent.MasterData, schema: result.typeKey, deleted: true });
+      return c.json(result);
     } catch (e) {
       return fail(c, e);
     }

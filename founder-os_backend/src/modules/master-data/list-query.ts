@@ -90,7 +90,11 @@ export function customerWhere(f: Partial<CustomerFilters>, q: string): { where: 
   if (f.status === 'Inactive') where.push(INACTIVE);
   else if (f.status === 'Active') where.push(`NOT ${INACTIVE}`);
   eq(T('pipelineStage'), f.pipeline);
-  eq(TYPE_BASE, f.typeBase);
+  // Multi-type clients match ANY of their types, never just the primary.
+  if (f.typeBase) {
+    where.push(`(${TYPE_BASE} = ? OR instr(COALESCE(${T('customerTypesJson')}, ''), ?) > 0)`);
+    binds.push(f.typeBase, `"${f.typeBase}"`);
+  }
   eq(T('state'), f.state);
   eq(T('district'), f.district);
   eq(T('subArea'), f.subArea);
