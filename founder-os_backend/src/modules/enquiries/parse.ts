@@ -79,6 +79,15 @@ export function parseDiscountPercent(v: unknown): number | undefined {
   return Math.round(n * 100) / 100;
 }
 
+/** Sales-facing unit of the final rate ("pc", "mtr", "kg / bag"): the
+ * Management override the sales desk prints with the shared rate. Short
+ * free text, collapsed whitespace — never a number or a vendor. */
+export const RATE_UNIT_MAX = 24;
+export function parseRateUnit(v: unknown): string | undefined {
+  const s = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, RATE_UNIT_MAX);
+  return s || undefined;
+}
+
 export function parseItemRates(raw: unknown): EnquiryItemRate[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -155,6 +164,7 @@ export function parseItems(raw: string | null): EnquiryItem[] {
         selectedRateIdx: rateIdxOrUndefined(r?.selectedRateIdx),
         markup: signedNumOrUndefined(r?.markup),
         finalRate: numOrUndefined(r?.finalRate),
+        rateUnit: parseRateUnit(r?.rateUnit),
         finalDiscountPercent: parseDiscountPercent(r?.finalDiscountPercent),
         finalizedAt: isoOrUndefined(r?.finalizedAt),
         rateAvailable: r?.rateAvailable === true,

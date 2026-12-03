@@ -1,6 +1,6 @@
 // Extracted verbatim from update.ts by scripts/refactor/split-module.mjs.
 // update.ts re-exports everything public here, so existing imports keep working.
-import { parseItemMedia, numOrUndefined, parseItemRates } from "../parse";
+import { parseItemMedia, numOrUndefined, parseItemRates, parseRateUnit } from "../parse";
 import { enquiryLabelText } from "../types";
 import type { LoopParty, LoopRecord } from "../types";
 import { applyLoopOps, auditNote, answerOpen, openLoops, migrateItemLoops } from "../loops";
@@ -30,6 +30,10 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     // orderBrief is a server projection (scopes.ts#pickOrderBriefRate) rebuilt
     // on every read — an echoed copy must never be stored next to the quotes.
     delete (base as any).orderBrief;
+    // Management's sales-facing unit: sanitized here so an over-long or
+    // multi-line paste can never reach the sales card (see the !privileged
+    // pin below for who may change it).
+    if (privileged) base.rateUnit = parseRateUnit((it as any).rateUnit);
     // ── Media: explicit removal trail (mirror of `removedRates`) ──────────
     // The stale-empty guard further down cannot tell "the user deleted the
     // last photo" from "a queue payload arrived with media stripped", so an
@@ -150,6 +154,10 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       base.finalRate = stored.finalRate;
       base.finalDiscountPercent = stored.finalDiscountPercent;
       base.finalizedAt = stored.finalizedAt;
+      // The sales-facing rate unit is Management-owned (founder 2026-12-03):
+      // sales and procurement echoes follow the stored text instead of
+      // overwriting what the sales team already reads.
+      base.rateUnit = stored.rateUnit;
       // Sales-visibility of alternate quotes is Management-only (like the
       // negotiation target above): echoing writers follow the stored flags,
       // matched by vendor+rate identity so reordered rows keep them. A

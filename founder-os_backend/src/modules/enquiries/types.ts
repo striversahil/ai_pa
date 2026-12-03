@@ -111,6 +111,10 @@ export interface EnquiryItem {
   selectedRateIdx?: number;
   markup?: number;
   finalRate?: number;
+  /** Sales-facing unit of the final rate ("pc", "mtr", "kg"). Management-owned
+   * override; empty = sales falls back to the decided quote's own `size`. Text
+   * only — never a vendor, rate or markup. */
+  rateUnit?: string;
   finalDiscountPercent?: number;
   finalizedAt?: string;
   rateAvailable?: boolean;

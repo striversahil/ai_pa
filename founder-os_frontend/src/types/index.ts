@@ -94,6 +94,10 @@ export interface EnquiryItem {
   selectedRateIdx?: number;
   markup?: number;
   finalRate?: number;
+  /** Sales-facing unit of the final rate ("pc", "mtr", "kg"): the
+   * Management override the card prints with the shared rate. Empty = the
+   * decided quote's own `size` (today's default). Text only. */
+  rateUnit?: string;
   /** Management-decided discount % to pass to customer (0-100). Applied
    *  on the vendor rate before markup: discountedBase = rate*(1-discount/100). */
   finalDiscountPercent?: number;

@@ -573,7 +573,11 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                             {hasRate && (
                               <p className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
                                 {it.internalRates ? "Rate available internally" : "Rate Received"}: ₹{Number(it.finalRate).toLocaleString("en-IN")}
-                                {(selRate as any)?.size ? ` · Size: ${String((selRate as any).size).slice(0, 60)}` : ""}
+                                {/* Management's unit wins; with no override sales keeps
+                                    the decided quote's own size (today's default). */}
+                                {(it as any).rateUnit
+                                  ? ` · Unit: ${String((it as any).rateUnit).slice(0, 24)}`
+                                  : (selRate as any)?.size ? ` · Size: ${String((selRate as any).size).slice(0, 60)}` : ""}
                                 {/* discount hidden in enquiry-tracker (sales) — management-only */}
                                 {mode !== "none" && (it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% off` : ""}
                               </p>

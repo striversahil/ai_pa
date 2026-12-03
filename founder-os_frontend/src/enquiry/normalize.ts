@@ -95,6 +95,7 @@ export function toEnquiry(raw: any): Enquiry {
         selectedRateIdx: Number.isInteger(Number(r?.selectedRateIdx)) && Number(r?.selectedRateIdx) >= 0 ? Number(r.selectedRateIdx) : undefined,
         markup: r?.markup !== undefined && r?.markup !== null && r?.markup !== "" ? Number(r.markup) : undefined,
         finalRate: r?.finalRate !== undefined && r?.finalRate !== null && r?.finalRate !== "" ? Number(r.finalRate) : undefined,
+        rateUnit: r?.rateUnit ? String(r.rateUnit).slice(0, 24) : undefined,
         finalDiscountPercent: (r as any)?.finalDiscountPercent !== undefined && (r as any)?.finalDiscountPercent !== null && (r as any)?.finalDiscountPercent !== "" ? Number((r as any).finalDiscountPercent) : undefined,
         finalizedAt: r?.finalizedAt ? String(r.finalizedAt) : undefined,
         rateAvailable: r?.rateAvailable === true,

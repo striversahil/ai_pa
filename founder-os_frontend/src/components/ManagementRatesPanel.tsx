@@ -59,6 +59,10 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
   // Per-item forwardable note: procurement's salesNote for the selected vendor,
   // editable by founder before finalizing (forwarded to sales with finalRate).
   const [salesNotes, setSalesNotes] = useState<Record<number, string>>({});
+  // Sales-facing unit of the item's final rate ("pc", "mtr", "kg"). The
+  // decided quote's own size is the automatic default; this is Management's
+  // overwrite, served to sales with the rate (founder 2026-12-03).
+  const [rateUnits, setRateUnits] = useState<Record<number, string>>({});
   // Share-with-sales toggles (founder clicks only — unstaged rows fall back
   // to the stored flag at save, so live procurement edits never silently
   // unshare). Keyed vendor+rate so appended/dropped rows can't shift them.
@@ -94,6 +98,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
     const f: Record<number, string> = {};
     const d: Record<number, string> = {};
     const sn: Record<number, string> = {};
+    const ru: Record<number, string> = {};
     items.forEach((it, i) => {
       // Stored vendor NAME resolves to its first matching row (backwards
       // compatible); a deleted vendor leaves the item unselected to pick fresh.
@@ -116,6 +121,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
       if (disc !== undefined && disc !== null && String(disc).trim() !== "" && Number(disc) !== 0) d[i] = String(disc);
       const selRate: any = (it.rates ?? []).find((r: any) => r.vendor === (it.selectedVendor ?? ""));
       if (selRate?.salesNote) sn[i] = String(selRate.salesNote);
+      if ((it as any).rateUnit) ru[i] = String((it as any).rateUnit);
       // Stored direct final (finalRate with no vendor quote, blank vendor):
       // reopen in Final ₹ mode so it keeps computing as decided.
       if ((it.finalRate !== undefined && it.finalRate !== null) && !it.selectedVendor && (it.rates ?? []).length === 0) m[i] = "final";
@@ -126,6 +132,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
     setFinalInputs(f);
     setDiscountInputs(d);
     setSalesNotes(sn);
+    setRateUnits(ru);
     setReqOpen(null);
     setReqNote("");
     setChecked({});
@@ -330,6 +337,12 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
       // Forwardable salesNote: if founder edited it for the selected ROW,
       // persist it on that row only (procurement's note, founder-editable,
       // sales sees only the selected vendor's note with the final rate).
+      // Sales-facing unit: only a Management edit travels; an untouched card
+      // keeps the stored text (spread into `out` already) so a stale echo or
+      // a live refresh can never wipe what sales reads.
+      if (rateUnits[i] !== undefined) {
+        (out as any).rateUnit = rateUnits[i].trim().slice(0, 24) || undefined;
+      }
       const noteEdited = salesNotes[i] !== undefined;
       if (ri !== undefined && noteEdited) {
         out.rates = (out.rates ?? []).map((r: any, k: number) => k === ri ? { ...r, salesNote: salesNotes[i].trim() || undefined } : r);
@@ -1158,6 +1171,18 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
                 )}
                 {ri !== undefined && !isItemLocked && (
                   <div className="space-y-1">
+                    <label className="block text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Unit for sales (shown with the rate)</label>
+                    <input
+                      value={rateUnits[i] ?? (it as any).rateUnit ?? ""}
+                      onChange={(e) => setRateUnits((prev) => ({ ...prev, [i]: e.target.value.slice(0, 24) }))}
+                      placeholder={String(rates[ri]?.size ?? "pc").slice(0, 24)}
+                      className="w-full px-2.5 py-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                    />
+                    <p className="text-[10px] text-[var(--text-tertiary)]">Defaults to the quote&apos;s own size — overwrite to send a clearer unit (pc, mtr, kg) with the final rate.</p>
+                  </div>
+                )}
+                {ri !== undefined && !isItemLocked && (
+                  <div className="space-y-1">
                     <label className="block text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Note for sales (forwarded with final rate)</label>
                     <textarea
                       value={salesNotes[i] ?? (rates[ri] as any)?.salesNote ?? ""}
@@ -1175,6 +1200,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
                       <p className="text-[11px] font-extrabold text-emerald-400">
                         {it.internalRates ? "Rate available internally" : !it.selectedVendor && (it.rates ?? []).length === 0 ? "Direct final (no vendor quote)" : "Rate Received"}: ₹{Number(it.finalRate).toLocaleString("en-IN")}
                         {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% off` : ""}
+                        {(it as any).rateUnit ? ` · Unit: ${String((it as any).rateUnit)}` : ""}
                       </p>
                       {(() => {
                         const sr: any = ri !== undefined ? rates[ri] : rates.find((r) => r.vendor === (it.selectedVendor ?? ""));
