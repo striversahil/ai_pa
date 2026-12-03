@@ -68,9 +68,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
     : (pageSize > 0 ? `${qs ? "&" : "?"}page=${page}&limit=${pageSize}` : "");
 
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
-  // Integration lead intake switch (sales banner): the list payload carries it,
-  // so the tracker needs no extra request and flips live with the Controller.
-  const [intake, setIntake] = useState<"on" | "off" | null>(null);
+
   const [comments, setComments] = useState<Comment[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [clients, setClients] = useState<Array<{ name: string; openEstimates: number; enquiries: number }>>([]);
@@ -229,7 +227,6 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
         : await (enqRes as Response).json();
       const list = Array.isArray(data.enquiries) ? data.enquiries : [];
       const coms = Array.isArray(data.comments) ? data.comments : [];
-      if (data.intake === "on" || data.intake === "off") setIntake(data.intake);
       // History cursor bookkeeping (queue-split only): reset adopts the fresh
       // page-1 cursor; merge keeps the accumulated tail cursor — page 1 tells
       // us nothing about already-loaded older pages.
@@ -693,7 +690,6 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
     clients,
     currentAgent,
     loaded,
-    intake,
     aiConfigured,
     total, page, pageSize, setPage, setPageSize,
     hasMore, loadMore, historyHasMore, loadedCount: enquiries.length,

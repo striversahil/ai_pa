@@ -98,8 +98,10 @@ describe('one numbering source, one controller surface', () => {
     assert.match(routes, /LiveEvent\.Enquiries/);
   });
 
-  it('the sales list carries the intake flag for its banner', () => {
-    assert.match(routes, /\(r\.body as any\)\.intake =/);
+  // Founder 2026-12-03: the state lives in the Controller only - the sales
+  // list must NOT carry it, so no header banner can reappear.
+  it('the sales list carries no intake-banner state', () => {
+    assert.doesNotMatch(routes, /\.intake =/);
   });
 });
 
@@ -117,7 +119,8 @@ describe('sales surfaces', () => {
     assert.doesNotMatch(section, /\bfetch\(/);
   });
 
-  it('the sales board warns while intake is paused', () => {
-    assert.match(readFe('components/EnquiryTracker.tsx'), /intake === "off"/);
+  it('the sales board keeps no intake banner (founder decision)', () => {
+    assert.doesNotMatch(readFe('components/EnquiryTracker.tsx'), /Integration lead intake is paused/);
+    assert.doesNotMatch(readFe('hooks/useEnquiryData.ts'), /setIntake/);
   });
 });

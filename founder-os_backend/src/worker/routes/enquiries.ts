@@ -351,13 +351,6 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     } catch {}
     // No background re-enrichment on reads: every write path enriches inline,
     // so the cache is fresh after any save. A stale row heals on next edit.
-    // Sales banner: integration lead intake is ONE Setting and the banner
-    // only renders when it is off (halted submissions create nothing).
-    try {
-      (r.body as any).intake = (await getAppSetting('enquiries:integration_intake')) === 'on' ? 'on' : 'off';
-    } catch {
-      (r.body as any).intake = 'off';
-    }
     return c.json(r.body, r.status as any);
   });
 
