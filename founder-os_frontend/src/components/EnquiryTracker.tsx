@@ -54,7 +54,7 @@ export default function EnquiryTracker() {
   const { me } = useAuth();
   const isAdmin = !!me?.isAdmin || (me?.scopes ?? []).includes("admin");
   const {
-    enquiries, comments, agents, currentAgent, loaded,
+    enquiries, comments, agents, currentAgent, loaded, intake,
     addEnquiry, updateEnquiry, deleteEnquiry,
     addComment, updateItems, addRequirement, makeActivity, clients,
     saveError: itemsSaveError, dismissSaveError: dismissItemsSaveError,
@@ -291,6 +291,11 @@ export default function EnquiryTracker() {
 
   return (
     <div className="space-y-3">
+      {intake === "off" && (
+        <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+          Integration lead intake is paused by the Sales Controller — webhook / portal / form leads are staged, not created. Enquiries added here work as usual.
+        </p>
+      )}
       {!selectedEnquiry && (
         <TabBar
           variant="segmented"

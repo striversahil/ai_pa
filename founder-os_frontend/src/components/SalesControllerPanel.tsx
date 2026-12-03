@@ -17,6 +17,7 @@ import { hasSalesManagerAccess, TELECALLING_EVENTS } from "./sales-controller-pa
 import { UnmappedSection } from "./sales-controller-panel/UnmappedSection";
 import { HistoryResetSection } from "./sales-controller-panel/HistoryResetSection";
 import { ExportDataSection } from "./sales-controller-panel/ExportDataSection";
+import { EnquiryNumberingSection } from "./sales-controller-panel/EnquiryNumberingSection";
 
 // Pieces split into ./sales-controller-panel/ (importable on their own); re-exported for compat.
 export { hasSalesManagerAccess } from "./sales-controller-panel/helpers";
@@ -105,7 +106,8 @@ export default function SalesControllerPanel() {
         setError={setRosterError}
         refreshAll={refreshAll}
       />
-      <AutoDialerSection rosterRows={roster.data?.telecallers ?? []} />
+      <EnquiryNumberingSection />
+  <AutoDialerSection rosterRows={roster.data?.telecallers ?? []} />
       <CustomerPushSection />
       <RehomeEstimateSection
         busy={busy}

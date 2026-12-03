@@ -63,6 +63,14 @@ export const APP_SETTINGS: Record<string, AppSettingSpec> = {
     options: ['enforce', 'off'],
     default: 'enforce',
   },
+  'enquiries:integration_intake': {
+    key: 'enquiries:integration_intake',
+    label: 'Enquiries — integration lead intake',
+    hint: 'on = leads pushed by an integration (portal / webhook / form) become sales enquiries. off = HALTED (default): every such submission is staged and marked skipped, nothing is created. Manual and field-staff enquiries are never affected.',
+    kind: 'enum',
+    options: ['on', 'off'],
+    default: 'off',
+  },
   'ai:strategy': {
     key: 'ai:strategy',
     label: 'AI gateway strategy',

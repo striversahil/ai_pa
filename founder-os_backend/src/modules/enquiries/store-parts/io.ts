@@ -1,6 +1,6 @@
 // Extracted verbatim from store.ts by scripts/refactor/split-module.mjs.
 // store.ts re-exports everything public here, so existing imports keep working.
-import { istDayKey, encodeEnquiryCursor, nextDailyNo, ENQUIRY_CURSOR_MAX } from "../types";
+import { istDayKey, istDayBounds, encodeEnquiryCursor, nextDailyNo, ENQUIRY_CURSOR_MAX } from "../types";
 import type { EnquiryStore, Enquiry, EnquiryComment } from "../types";
 import { composeSearchText, normalizeVisibility } from "../parse";
 import { newId, mapEnquiry, mapComment, sanitize } from "./pure";
@@ -17,6 +17,26 @@ export class MemoryEnquiryStore implements EnquiryStore {
     const next = (this.dailyCounters.get(key) ?? 0) + 1;
     this.dailyCounters.set(key, next);
     return next;
+  }
+
+  async dailyCounter(dayKey: string): Promise<number> {
+    return this.dailyCounters.get(dayKey) ?? 0;
+  }
+  async setDailyNext(dayKey: string, next: number): Promise<void> {
+    this.dailyCounters.set(dayKey, Math.max(0, Math.floor(next) - 1));
+  }
+  async listDayNumbers(dayKey: string) {
+    return this.enquiries
+      .filter((e) => e.dailyNo !== null && e.dailyNo !== undefined && istDayKey(new Date(e.createdAt)) === dayKey)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .map((e) => ({ id: e.id, dailyNo: Number(e.dailyNo), source: e.source, createdAt: e.createdAt }));
+  }
+  async setDailyNos(rows: Array<{ id: string; dailyNo: number }>): Promise<void> {
+    const byId = new Map(rows.map((r) => [r.id, r.dailyNo]));
+    for (const e of this.enquiries) {
+      const n = byId.get(e.id);
+      if (n !== undefined) e.dailyNo = n;
+    }
   }
 
   async listEnquiries() {
@@ -196,6 +216,50 @@ export class D1EnquiryStore implements EnquiryStore {
     if (Number.isFinite(n) && n >= 1) return Math.floor(n);
     const all = await this.listEnquiries().catch(() => [] as Enquiry[]);
     return nextDailyNo(all, now);
+  }
+  // ── Numbering control (Sales Controller) ─────────────────────────────────
+  // The atomic counter above IS the knob: pointing it at next-1 makes the
+  // next allocation return `next`, and the increment keeps creates race-free.
+  // A rebase rewrites the day in ONE batch, then parks the counter after it.
+  async dailyCounter(dayKey: string): Promise<number> {
+    const row: any = await this.db
+      .prepare("SELECT value FROM Setting WHERE key = ?")
+      .bind("enquiry:daily:" + dayKey)
+      .first();
+    const n = Number(row?.value ?? 0);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+  async setDailyNext(dayKey: string, next: number): Promise<void> {
+    const value = String(Math.max(0, Math.floor(next) - 1));
+    await this.db
+      .prepare(
+        "INSERT INTO Setting(key, value, updatedAt) VALUES(?, ?, ?) " +
+          "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt",
+      )
+      .bind("enquiry:daily:" + dayKey, value, new Date().toISOString())
+      .run();
+  }
+  async listDayNumbers(dayKey: string) {
+    const { startIso, endIso } = istDayBounds(dayKey);
+    const { results } = await this.db
+      .prepare(
+        "SELECT id, dailyNo, source, createdAt FROM Enquiry " +
+          "WHERE dailyNo IS NOT NULL AND createdAt >= ? AND createdAt < ? " +
+          "ORDER BY createdAt ASC, id ASC",
+      )
+      .bind(startIso, endIso)
+      .all();
+    return ((results || []) as any[]).map((r) => ({
+      id: String(r.id),
+      dailyNo: Number(r.dailyNo),
+      source: String(r.source ?? "TL"),
+      createdAt: String(r.createdAt ?? ""),
+    }));
+  }
+  async setDailyNos(rows: Array<{ id: string; dailyNo: number }>): Promise<void> {
+    if (!rows.length) return;
+    const stmt = this.db.prepare("UPDATE Enquiry SET dailyNo = ? WHERE id = ?");
+    await this.db.batch(rows.map((r) => stmt.bind(r.dailyNo, r.id)));
   }
   async getStaffAttribution(id: string) {
     const row: any = await this.db

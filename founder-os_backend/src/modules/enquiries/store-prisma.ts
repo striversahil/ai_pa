@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import { Enquiry, EnquiryComment, EnquiryRequirement, EnquiryStore, parseItems, parseRequirements, istDayKey, normalizeVisibility } from "./store";
+import { Enquiry, EnquiryComment, EnquiryRequirement, EnquiryStore, parseItems, parseRequirements, istDayKey, istDayBounds, normalizeVisibility } from "./store";
 import { encodeEnquiryCursor, ENQUIRY_CURSOR_MAX } from "./types";
 
 // Prisma-backed EnquiryStore for the Express / Postgres runtime. Kept in a
@@ -165,6 +165,36 @@ export class PrismaEnquiryStore implements EnquiryStore {
       if (Number.isFinite(n) && n > max) max = n;
     }
     return max + 1;
+  }
+  // ── Numbering control (Sales Controller; Worker/D1 is the live runtime) ──
+  async dailyCounter(dayKey: string): Promise<number> {
+    const row: any = await (this.prisma as any).setting
+      .findUnique({ where: { key: "enquiry:daily:" + dayKey } })
+      .catch(() => null);
+    const n = Number(row?.value ?? 0);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  }
+  async setDailyNext(dayKey: string, next: number): Promise<void> {
+    const key = "enquiry:daily:" + dayKey;
+    const value = String(Math.max(0, Math.floor(next) - 1));
+    await (this.prisma as any).setting.upsert({ where: { key }, update: { value }, create: { key, value } });
+  }
+  async listDayNumbers(dayKey: string) {
+    const { startIso, endIso } = istDayBounds(dayKey);
+    const rows = await this.prisma.enquiry.findMany({
+      where: { dailyNo: { not: null }, createdAt: { gte: new Date(startIso), lt: new Date(endIso) } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, dailyNo: true, source: true, createdAt: true },
+    });
+    return rows.map((r: any) => ({
+      id: String(r.id),
+      dailyNo: Number(r.dailyNo),
+      source: String(r.source ?? "TL"),
+      createdAt: new Date(r.createdAt).toISOString(),
+    }));
+  }
+  async setDailyNos(rows: Array<{ id: string; dailyNo: number }>): Promise<void> {
+    for (const r of rows) await this.prisma.enquiry.update({ where: { id: r.id }, data: { dailyNo: r.dailyNo } });
   }
   async createEnquiry(data) {
     const { composeSearchText } = await import('./parse');

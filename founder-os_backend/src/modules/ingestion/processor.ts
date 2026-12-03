@@ -7,6 +7,7 @@
 //             written by the zoho-sync runner, which owns org/status rules.
 
 import { prisma } from '../../shared/prisma-d1';
+import { getAppSetting } from '../../shared/app-settings';
 import { createEnquiryStore } from '../enquiries/store';
 import { enquiryCreate } from '../enquiries/routes';
 import { getProviderManifest } from '../integrations/gateway/manifest';
@@ -36,6 +37,21 @@ function systemViewer(source: string): any {
     isRoot: false,
     isAdmin: false,
   };
+}
+
+/** Integration lead intake kill switch (Setting enquiries:integration_intake,
+ * default OFF — founder decision 2026-12-03: portal/form leads must stop
+ * landing in Sales Enquiries). A halted submission is still staged, then
+ * marked processed with a skip reason: nothing retries, nothing is lost, and
+ * re-enabling the switch never back-floods the pipeline. Fail-closed: an
+ * unreadable setting halts rather than admits.
+ * Manual (POST /api/enquiries) and field-staff enquiries never pass here. */
+async function intakePaused(): Promise<boolean> {
+  try {
+    return (await getAppSetting('enquiries:integration_intake')) !== 'on';
+  } catch {
+    return true;
+  }
 }
 
 async function existingEnquiryId(db: SqlDb, phone: string): Promise<string> {
@@ -142,6 +158,12 @@ export async function processIngestedRow(ctx: ProcessorContext, id: string): Pro
   const normalized = JSON.stringify({ canonical, warnings: mapped.warnings });
 
   try {
+    // Lead intake halt: stage + acknowledge, create nothing. Messages,
+    // emails and estimates keep flowing (the switch is lead-only).
+    if (canonical?.kind === 'lead' && (await intakePaused())) {
+      await markProcessed(ctx.db, id, JSON.stringify({ skipped: 'intake_paused', canonical }), '');
+      return { ok: true };
+    }
     if (!canonical) {
       // Delivery-status callbacks and provider pings: staged + acknowledged.
       await markProcessed(ctx.db, id, normalized, '');

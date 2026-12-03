@@ -13,6 +13,10 @@ import { getManagementQueues, invalidateManagementQueues } from '../../modules/e
 import { canManageRates, canSeeProcurementRequests } from '../../modules/enquiries/scopes';
 import { lookupKnownRates } from '../../modules/enquiries/product-rates';
 import { listActiveTelecallers } from '../../modules/telecalling/self-roster';
+import { istDayKey } from '../../modules/enquiries/types';
+import { NUMBERING_MAX, numbersAtOrAbove, parseSerial, planRebase } from '../../modules/enquiries/numbering';
+import { getAppSetting, setAppSetting } from '../../shared/app-settings';
+import { requireSalesManager } from './sales-access';
 import { readBody } from '../http';
 
 // Fire-and-forget queue-cache bust (never blocks the response): the next
@@ -347,7 +351,71 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     } catch {}
     // No background re-enrichment on reads: every write path enriches inline,
     // so the cache is fresh after any save. A stale row heals on next edit.
+    // Sales banner: integration lead intake is ONE Setting and the banner
+    // only renders when it is off (halted submissions create nothing).
+    try {
+      (r.body as any).intake = (await getAppSetting('enquiries:integration_intake')) === 'on' ? 'on' : 'off';
+    } catch {
+      (r.body as any).intake = 'off';
+    }
     return c.json(r.body, r.status as any);
+  });
+
+  // ── Enquiry number & integration lead intake (Sales Controller) ──────────
+  // ONE numbering source: these handlers point the daily counter below the
+  // create path, never around it (see modules/enquiries/numbering.ts).
+  // Controller surface: re-base the running series (8, 9, 10 → 2, 3, 4),
+  // set what the next enquiry will be, and pause integration lead intake.
+  app.get('/api/enquiries/numbering', async (c) => {
+    if (!(await requireSalesManager(c))) return c.json({ error: 'sales-head or root only' }, 403);
+    const store = createEnquiryStore(c.env);
+    const day = istDayKey(new Date());
+    const [counter, today, intake] = await Promise.all([
+      store.dailyCounter(day),
+      store.listDayNumbers(day),
+      getAppSetting('enquiries:integration_intake'),
+    ]);
+    return c.json({ day, counter, next: counter + 1, today, intake: intake === 'on' ? 'on' : 'off' });
+  });
+  app.put('/api/enquiries/numbering', async (c) => {
+    if (!(await requireSalesManager(c))) return c.json({ error: 'sales-head or root only' }, 403);
+    const body = await readBody(c);
+    const next = parseSerial(body?.next);
+    if (next === null) return c.json({ error: 'next must be a whole number 1–' + NUMBERING_MAX }, 400);
+    const store = createEnquiryStore(c.env);
+    const day = istDayKey(new Date());
+    const held = numbersAtOrAbove(await store.listDayNumbers(day), next);
+    if (held.length) {
+      return c.json({ error: 'No ' + next + ' is already in use today (' + held.join(', ') + '). Use "Renumber running" to re-base the series.', used: held }, 409);
+    }
+    await store.setDailyNext(day, next);
+    bustQueues(c);
+    try { const { LiveEvent, broadcastLive } = await import('../../live'); broadcastLive(c, LiveEvent.Enquiries, { action: 'numbering', next }); } catch {}
+    return c.json({ ok: true, day, next });
+  });
+  app.post('/api/enquiries/numbering/rebase', async (c) => {
+    if (!(await requireSalesManager(c))) return c.json({ error: 'sales-head or root only' }, 403);
+    const body = await readBody(c);
+    const start = parseSerial(body?.start);
+    if (start === null) return c.json({ error: 'start must be a whole number 1–' + NUMBERING_MAX }, 400);
+    const store = createEnquiryStore(c.env);
+    const day = istDayKey(new Date());
+    const plan = planRebase(await store.listDayNumbers(day), start);
+    if (!plan) return c.json({ error: 'The series would pass No ' + NUMBERING_MAX }, 400);
+    await store.setDailyNos(plan.rows);
+    await store.setDailyNext(day, plan.next);
+    bustQueues(c);
+    try { const { LiveEvent, broadcastLive } = await import('../../live'); broadcastLive(c, LiveEvent.Enquiries, { action: 'renumbered', start, count: plan.rows.length }); } catch {}
+    return c.json({ ok: true, day, next: plan.next, renumbered: plan.rows.length });
+  });
+  app.put('/api/enquiries/intake', async (c) => {
+    if (!(await requireSalesManager(c))) return c.json({ error: 'sales-head or root only' }, 403);
+    const body = await readBody(c);
+    const value = String(body?.value ?? '') === 'on' ? 'on' : String(body?.value ?? '') === 'off' ? 'off' : '';
+    if (!value) return c.json({ error: 'value must be "on" or "off"' }, 400);
+    await setAppSetting('enquiries:integration_intake', value);
+    try { const { LiveEvent, broadcastLive } = await import('../../live'); broadcastLive(c, LiveEvent.Settings, { key: 'enquiries:integration_intake' }); } catch {}
+    return c.json({ ok: true, intake: value });
   });
   // ── Management Review queues (KV-cached, root-only) ─────────────────────
   // Active + Unprocessed arrive COMPLETE (every open row, however old — no

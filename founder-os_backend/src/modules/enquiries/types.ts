@@ -23,6 +23,17 @@ export function istDayKey(d: Date = new Date()): string {
   return ist.toISOString().slice(0, 10);
 }
 
+/** UTC bounds of one IST calendar day — [startIso, endIso) over createdAt.
+ * The daily sequence is an IST-day series, so the numbering control scopes
+ * every read and rewrite to exactly the rows this range returns. */
+export function istDayBounds(dayKey: string): { startIso: string; endIso: string } {
+  const startMs = new Date(`${dayKey}T00:00:00.000+05:30`).getTime();
+  return {
+    startIso: new Date(startMs).toISOString(),
+    endIso: new Date(startMs + 24 * 60 * 60 * 1000).toISOString(),
+  };
+}
+
 const MON3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
 /** Display label shared by Sales/Procurement/Management:
@@ -255,6 +266,14 @@ export interface EnquiryStore {
   searchEnquiries(query: string, limit: number): Promise<{ rows: Enquiry[]; hasMore: boolean }>;
   listCommentsFor(enquiryIds: string[]): Promise<EnquiryComment[]>;
   allocateDailyNo(now?: Date): Promise<number>;
+  /** The day's allocated counter (Setting `enquiry:daily:<day>`); 0 = none. */
+  dailyCounter(dayKey: string): Promise<number>;
+  /** Point the day's counter so the NEXT allocation returns `next`. */
+  setDailyNext(dayKey: string, next: number): Promise<void>;
+  /** Numbered rows created on that IST day, oldest first (numbering control). */
+  listDayNumbers(dayKey: string): Promise<Array<{ id: string; dailyNo: number; source: string; createdAt: string }>>;
+  /** Rewrite sequence numbers (Sales Controller rebase — one batched write). */
+  setDailyNos(rows: Array<{ id: string; dailyNo: number }>): Promise<void>;
   getEnquiry(id: string): Promise<Enquiry | null>;
   createEnquiry(data: Omit<Enquiry, "id" | "createdAt" | "updatedAt">): Promise<Enquiry>;
   updateEnquiry(id: string, updates: Partial<Omit<Enquiry, "id" | "createdAt">>): Promise<Enquiry | null>;

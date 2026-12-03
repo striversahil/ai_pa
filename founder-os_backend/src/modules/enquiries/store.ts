@@ -11,6 +11,7 @@ import {
   ENQUIRY_SOURCES,
   normalizeEnquirySource,
   istDayKey,
+  istDayBounds,
   nextDailyNo,
   enquiryLabelText,
 } from "./types";
@@ -35,6 +36,7 @@ export {
   ENQUIRY_SOURCES,
   normalizeEnquirySource,
   istDayKey,
+  istDayBounds,
   nextDailyNo,
   enquiryLabelText,
   normalizeVisibility,
