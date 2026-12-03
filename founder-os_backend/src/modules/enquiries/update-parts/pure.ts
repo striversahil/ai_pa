@@ -122,15 +122,6 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       });
       base.rates = merged;
       delete (base as any).removedRates;
-      // Trail note (stashed, stamped into the lifecycle trail at the end of
-      // this function — pushing straight into base.thread here would die in
-      // the remark-only merge below).
-      if (reinstated.length > 0 || deleted > 0) {
-        const bits: string[] = [];
-        if (reinstated.length > 0) bits.push(`kept ${reinstated.length} stored quote(s) missing from this save (${reinstated.map((r: any) => String(r?.vendor ?? '')).join(', ')})`);
-        if (deleted > 0) bits.push(`removed ${deleted} quote(s) by explicit request`);
-        (base as any).ratesTrailNote = bits.join('; ').slice(0, 500);
-      }
       // Dangling-selection guard: a stale save naming a vendor absent from
       // the unioned quotes keeps the stored selection (recoverable re-point,
       // not loss). An explicit empty selection still clears.
