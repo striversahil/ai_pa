@@ -45,6 +45,11 @@ const ITEM_SETS = {
   overdue: [item({ id: 'a', dispatchState: 'scheduled', tentativeDispatchDate: '2026-10-30' })],
   overdueAndToday: [item({ id: 'a', dispatchState: 'scheduled', tentativeDispatchDate: '2026-10-30' }), item({ id: 'b', dispatchState: 'scheduled', tentativeDispatchDate: TODAY })],
   cancelled: [item({ id: 'a', dispatchState: 'scheduled', tentativeDispatchDate: TODAY })],
+  // Quantity truth: 3 of 10 already out is a partial dispatch even while the
+  // line itself still reads scheduled; cancelling the remainder keeps the
+  // shipped qty and concludes the order as dispatched.
+  partialShip: [item({ id: 'a', dispatchState: 'scheduled', tentativeDispatchDate: TODAY, qty: 10, dispatchedQty: 3 })],
+  partialShipRemainderCancelled: [item({ id: 'a', dispatchState: 'scheduled', tentativeDispatchDate: TODAY, qty: 10, dispatchedQty: 3, removedAt: '2026-11-06T00:00:00.000Z' })],
 };
 
 const ORDERS = [
@@ -82,6 +87,22 @@ describe('crm lifecycle mirror', () => {
       const a = be.deriveLifecycle(f.items, f.order);
       const b = fe.deriveLifecycle(f.items, f.order);
       assert.equal(b, a, `deriveLifecycle diverged for ${f.name} / ${JSON.stringify(f.order)}: ${a} vs ${b}`);
+    }
+  });
+
+  it('deriveLifecycle settles by dispatched quantity', () => {
+    const partial = [item({ id: 'a', dispatchState: 'scheduled', tentativeDispatchDate: TODAY, qty: 500, dispatchedQty: 300 })];
+    for (const q of [be, fe]) assert.equal(q.deriveLifecycle(partial, null), 'partially_dispatched', '300 of 500 is partial, not scheduled');
+    // Cancel the 200 pending qty: the line is removed from the queues but its
+    // 300 shipped is final, so nothing is left to ship and the SO concludes.
+    const concluded = [{ ...partial[0], removedAt: '2026-11-06T00:00:00.000Z' }];
+    for (const q of [be, fe]) assert.equal(q.deriveLifecycle(concluded, null), 'dispatched', '300 out + 200 cancelled = dispatched');
+    // No shipment + every line removed stays the empty order.
+    for (const q of [be, fe]) assert.equal(q.deriveLifecycle([{ ...item({ id: 'x' }), removedAt: '2026-11-06T00:00:00.000Z' }], null), 'unscheduled', 'no shipment keeps unscheduled');
+    // A dispatched SO is listed by the Dispatched tab even though the only
+    // line that shipped left the open set behind its remainder-cancel.
+    for (const q of [beQ, feQ]) {
+      assert.equal(q.orderMatchesView({ lifecycle: 'dispatched', sourceState: 'active', items: concluded }, 'dispatched', TODAY), true, 'concluded SO is in Dispatched');
     }
   });
 
@@ -506,6 +527,12 @@ describe('crm lifecycle mirror', () => {
       // partial qty that leaves live work is allowed on the last line.
       { items: [{ id: 'a', dispatchState: 'unscheduled', tentativeDispatchDate: null, qty: 10, dispatchedQty: 0 }], itemIds: ['a'], reason: 'client cancelled these lines as unavailable' },
       { items: [{ id: 'a', dispatchState: 'scheduled', tentativeDispatchDate: TODAY, qty: 10, dispatchedQty: 6 }], entries: [{ itemId: 'a', qty: 2 }], reason: 'client cancelled these lines as unavailable' },
+      // After anything has shipped the full remainder of the LAST open line is
+      // a legit item-level cancel (the shipped qty stands; the SO concludes as
+      // dispatched) - before any shipment it stays a whole-SO cancel.
+      { items: [{ id: 'p', dispatchState: 'scheduled', tentativeDispatchDate: TODAY, qty: 500, dispatchedQty: 300 }], itemIds: ['p'], reason: 'client cancelled the unavailable balance' },
+      { items: [{ id: 'p', dispatchState: 'scheduled', tentativeDispatchDate: TODAY, qty: 500, dispatchedQty: 300 }], entries: [{ itemId: 'p', qty: 200 }], reason: 'client cancelled the unavailable balance' },
+      { items: [{ id: 'p', dispatchState: 'scheduled', tentativeDispatchDate: TODAY, qty: 500, dispatchedQty: 300 }], entries: [{ itemId: 'p', qty: 201 }], reason: 'client cancelled the unavailable balance' },
       // Unknown + duplicate ids.
       { items: open, itemIds: ['zzz'], reason: 'client cancelled these lines as unavailable' },
       { items: open, itemIds: ['a', 'a'], reason: 'client cancelled these lines as unavailable' },

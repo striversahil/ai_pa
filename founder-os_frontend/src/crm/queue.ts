@@ -71,7 +71,11 @@ export function orderMatchesView(order: ViewOrder, view: View, today: string): b
     case "scheduled":
       return live && someItem("scheduled");
     case "dispatched":
-      return live && someItem("dispatched");
+      // At least one line already went out - or every line is settled by a
+      // dispatch/remainder-cancel, so the order lifecycle itself concludes it
+      // (shipped qty survives a full-remainder cancel, which removes the line
+      // from open).
+      return live && (someItem("dispatched") || order.lifecycle === "dispatched");
     case "cancelled":
       // Fully floor-cancelled OR partially line-cancelled (some lines
       // removed as unavailable, live work remains).

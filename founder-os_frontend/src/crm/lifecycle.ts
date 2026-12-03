@@ -66,16 +66,30 @@ export function isCancelledOrder(order?: OrderLike | null): boolean {
 
 export function deriveLifecycle(items: readonly ItemLike[], order?: OrderLike | null): Lifecycle {
   if (isCancelledOrder(order)) return "cancelled";
-  const list = (Array.isArray(items) ? items : []).filter((it) => !isRemovedItem(it));
-  if (list.length === 0) return "unscheduled";
-
+  const all = Array.isArray(items) ? items : [];
+  const list = all.filter((it) => !isRemovedItem(it));
+  // Quantity truth: a shipped qty is final even after its pending remainder is
+  // cancelled (a full-remainder cancel removes the line from the queues, never
+  // from the dispatch history). The order is concluded once nothing is left to
+  // ship - dispatched whenever any quantity actually went out.
+  let shipped = false;
+  for (const it of all) {
+    if (Number((it as any)?.dispatchedQty ?? 0) > 1e-6 || it?.dispatchState === "dispatched") shipped = true;
+  }
   let dispatched = 0;
   let scheduled = 0;
+  let outstanding = 0;
   for (const it of list) {
+    const done = Number((it as any)?.dispatchedQty ?? 0);
     if (it?.dispatchState === "dispatched") dispatched++;
-    else if (it?.dispatchState === "scheduled" && isDayString(it?.tentativeDispatchDate)) scheduled++;
+    else {
+      if (it?.dispatchState === "scheduled" && isDayString(it?.tentativeDispatchDate)) scheduled++;
+      if (effectiveQty(it) - done > 1e-6) outstanding++;
+    }
   }
   const total = list.length;
+  if (shipped) return outstanding === 0 ? "dispatched" : "partially_dispatched";
+  if (total === 0) return "unscheduled";
   if (dispatched === total) return "dispatched";
   if (dispatched > 0) return "partially_dispatched";
   if (scheduled === total) return "scheduled";
@@ -417,7 +431,15 @@ export function validateCancelItems(args: {
     const rawQty = (entry as any)?.qty;
     if (rawQty === undefined || rawQty === null || rawQty === "") fullLines++;
   }
-  if (fullLines >= open.length && open.length > 0) {
+  // Cancelling every open line in full after something already shipped is a
+  // legit item-level cancel: the shipped qty stands, the pending remainder is
+  // written off, and the order concludes as dispatched (see deriveLifecycle).
+  // With nothing shipped yet it would be indistinguishable from a whole-SO
+  // cancel, so that case still redirects to Cancel SO.
+  const anyShipped = (args.items || []).some(
+    (it) => Number((it as any)?.dispatchedQty ?? 0) > 1e-6 || it?.dispatchState === "dispatched",
+  );
+  if (!anyShipped && fullLines >= open.length && open.length > 0) {
     return fail("last_line", "That is every pending item — use Cancel SO for the whole order instead.");
   }
   return ok;

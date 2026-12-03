@@ -129,6 +129,7 @@ export default function CancelDialog({
           <p className="mt-2 text-[11px] text-zinc-600 dark:text-zinc-300">
             Tick lines and edit the qty to cancel less than the balance (blank = full remaining).
             Partial qty leaves the line open; full remainder removes it. Fully dispatched lines are locked.
+            Once something has shipped, clearing the rest of the balance concludes the SO as Dispatched.
           </p>
           <div className="mt-2 space-y-1.5">
             {open.map((it) => {
