@@ -27,7 +27,10 @@ export interface AiKeyInfo {
 export interface AiProviderInfo {
   id: string;
   baseUrl: string;
+  /** Primary model (first of `models`). */
   model: string;
+  /** Ordered models for this account; rotation walks them on `ai:strategy`. */
+  models?: string[];
   enabled: boolean;
   keys: AiKeyInfo[];
 }

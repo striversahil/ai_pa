@@ -88,7 +88,7 @@ export function AiGatewayPanel() {
           )}
           {providers.map((p) => (
             <ProviderCard
-              key={`${p.id}|${p.baseUrl}|${p.model}`}
+              key={`${p.id}|${p.baseUrl}|${(p.models ?? [p.model]).join(",")}`}
               provider={p}
               runtime={runtime.get(p.id)}
               cfg={cfg}

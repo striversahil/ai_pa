@@ -73,6 +73,22 @@ function hashAI(s) {
 
 const PROVIDER_COOLDOWN_MS = 5 * 60 * 1000;
 
+/** One provider may list this many models (mirror of TS AI_MODELS_MAX). */
+const AI_MODELS_MAX = 12;
+
+/** Normalize a model list (string or array): trim, drop blanks/dupes, cap 12. */
+function normalizeModels(input, max = AI_MODELS_MAX) {
+  const raw = Array.isArray(input) ? input : (input == null ? [] : [input]);
+  const out = [];
+  for (const m of raw) {
+    const v = String(m == null ? '' : m).trim();
+    if (!v || out.includes(v)) continue;
+    out.push(v);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 /** Pool switches shared by the guards. Keys are supplied ONLY by
  *  registerProvider() (from Setting `ai:providers`); nothing loads env. */
 class KeyPool {
@@ -82,6 +98,12 @@ class KeyPool {
     this.rrCursor = 0;
     this.providersOff = new Set();
     this.providersCooling = new Map();
+    /** Ordered models per provider id (from the Setting registration). */
+    this.providerModels = new Map();
+    /** Dispatch attempts per `provider|model` (least-used rotation). */
+    this.modelUses = new Map();
+    /** Per-provider round-robin cursor for model rotation. */
+    this.modelCursors = new Map();
   }
 
   /** Provider-level switch (Setting providers[].enabled === false). */
@@ -113,11 +135,53 @@ class KeyPool {
 
   getStrategy() { return this.strategy; }
 
-  /** Register a Setting-defined OpenAI-compatible provider + its keys. */
+  /** Order a provider's models for ONE chain resolution (mirror of TS).
+   * sessionKey → sticky leading model; round-robin → per-provider cursor;
+   * least-used-first → fewest attempts lead, ties keep the Setting order. */
+  orderModels(provider, models, sessionKey) {
+    const list = (models || []).map((m) => String(m == null ? '' : m).trim()).filter(Boolean);
+    if (list.length <= 1) return list;
+    if (sessionKey) {
+      const start = parseInt(hashAI(`model:${provider}:${sessionKey}`), 36) % list.length;
+      return list.slice(start).concat(list.slice(0, start));
+    }
+    if (this.strategy === 'round-robin') {
+      const cur = this.modelCursors.get(provider) || 0;
+      this.modelCursors.set(provider, cur + 1);
+      const start = cur % list.length;
+      return list.slice(start).concat(list.slice(0, start));
+    }
+    const use = (m) => this.modelUses.get(`${provider}|${m}`) || 0;
+    return list
+      .map((m, i) => ({ m, i }))
+      .sort((a, b) => (use(a.m) - use(b.m)) || (a.i - b.i))
+      .map((x) => x.m);
+  }
+
+  /** Model for one attempt when the caller pins none (mirror of TS). */
+  selectModel(provider, sessionKey) {
+    const list = this.providerModels.get(provider) || [];
+    if (list.length === 0) return '';
+    if (list.length === 1) return list[0];
+    return this.orderModels(provider, list, sessionKey)[0];
+  }
+
+  /** Count one dispatch attempt against provider+model (mirror of TS). */
+  recordModelAttempt(provider, model) {
+    const pid = String(provider == null ? '' : provider).trim();
+    const m = String(model == null ? '' : model).trim();
+    if (!pid || !m) return;
+    const k = `${pid}|${m}`;
+    this.modelUses.set(k, (this.modelUses.get(k) || 0) + 1);
+  }
+
+  /** Register a Setting-defined provider + its ordered models + keys. */
   registerProvider(id, baseURL, model, keys, enabled = true) {
     const pid = String(id == null ? '' : id).trim();
     const url = String(baseURL == null ? '' : baseURL).trim().replace(/\/+$/, '');
     if (!pid || !url) return;
+    const models = normalizeModels(model);
+    if (models.length > 0) this.providerModels.set(pid, models);
     this.setProviderEnabled(pid, enabled !== false);
     const seen = new Map(this.keys.map((k) => [k.key, k]));
     for (const k of keys || []) {

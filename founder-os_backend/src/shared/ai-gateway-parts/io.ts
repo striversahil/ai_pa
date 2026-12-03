@@ -162,11 +162,16 @@ export class AiGateway {
       for (const p of list.slice(0, 20)) {
         const id = String(p?.id ?? '').trim();
         const baseUrl = String(p?.baseUrl ?? p?.baseURL ?? '').trim();
-        const model = String(p?.model ?? '').trim();
         const keys = Array.isArray(p?.keys) ? p.keys : [];
-        if (!id || !baseUrl || !model || keys.length === 0) continue;
+        // Multiple models per provider: `models` (ordered) is canonical, the
+        // legacy `model` is the primary/first entry. The chain gets one leg
+        // per model and rotates them per `ai:strategy`.
+        const models = Array.isArray(p?.models) && p.models.length > 0
+          ? p.models
+          : [p?.model];
+        if (!id || !baseUrl || models.every((m: unknown) => !String(m ?? '').trim()) || keys.length === 0) continue;
         const use = keys.slice(0, 10);
-        this.pool.registerProvider(id, baseUrl, model, use, p?.enabled !== false);
+        this.pool.registerProvider(id, baseUrl, models as string[], use, p?.enabled !== false);
         for (const k of use) {
           const kv = String((k as any)?.key ?? '').trim();
           if (kv) keep.add(kv);
@@ -182,6 +187,25 @@ export class AiGateway {
 
   health(): KeyHealth[] {
     return this.pool.health();
+  }
+
+  /** Order a provider's models for one call (see KeyPool.orderModels). */
+  orderModels(provider: string, models: string[], sessionKey?: string): string[] {
+    return this.pool.orderModels(provider, models, sessionKey);
+  }
+
+  /** Order the (provider, model) legs of ONE AI turn. */
+  orderChain(legs: Array<{ provider: string; model?: string }>, sessionKey?: string): Array<{ provider: string; model?: string }> {
+    const out: Array<{ provider: string; model?: string }> = [];
+    let i = 0;
+    while (i < legs.length) {
+      const pid = String(legs[i]?.provider ?? '').trim();
+      const group: Array<{ provider: string; model?: string }> = [];
+      while (i < legs.length && String(legs[i]?.provider ?? '').trim() === pid) { group.push(legs[i]); i++; }
+      const ordered = this.pool.orderModels(pid, group.map((l) => String(l?.model ?? '').trim()), sessionKey);
+      for (const m of ordered) out.push({ provider: pid, ...(m ? { model: m } : {}) });
+    }
+    return out;
   }
 
   /** Direct key lookup for the Settings playground (pinned probe, no strategy).
@@ -429,7 +453,10 @@ export class AiGateway {
       }
       const provider = PROVIDERS[key.provider];
       if (!provider) throw new AiGatewayError(`AI provider "${key.provider}" is not configured in Settings`);
-      const model = req.model || (wantsVision ? this.visionModelOverride || provider.visionModel || provider.defaultModel : provider.defaultModel);
+      // No pinned model: rotate this provider's model list per `ai:strategy`
+      // (vision keeps the explicit vision override first).
+      const model = req.model || (wantsVision ? this.visionModelOverride || provider.visionModel || this.pool.selectModel(provider.id, req.sessionKey) : this.pool.selectModel(provider.id, req.sessionKey));
+      this.pool.recordModelAttempt(provider.id, model);
       const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.key, 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' };
       // Founder rule (2026-11-27): every call runs to the model's own maximum
       // output — max_tokens is never sent; req.maxTokens is intentionally ignored.
@@ -616,7 +643,10 @@ export class AiGateway {
     // can't see images). Explicit req.model always wins; VISION_MODEL env
     // overrides the provider default.
     const wantsVision = req.messages.some((m) => Array.isArray(m.content));
-    const model = req.model || (wantsVision ? this.visionModelOverride || provider.visionModel || provider.defaultModel : provider.defaultModel);
+    // No pinned model: rotate this provider's model list per `ai:strategy`
+    // (vision keeps the explicit vision override first).
+    const model = req.model || (wantsVision ? this.visionModelOverride || provider.visionModel || this.pool.selectModel(provider.id, req.sessionKey) : this.pool.selectModel(provider.id, req.sessionKey));
+    this.pool.recordModelAttempt(provider.id, model);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${key.key}`,

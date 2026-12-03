@@ -32,13 +32,13 @@ export async function getKeyCalls(limit = 100): Promise<{ ok: boolean; rows: Key
 }
 
 export async function probeKey(payload: {
-  provider: string; keyId: string; prompt: string; system?: string;
+  provider: string; keyId: string; model?: string; prompt: string; system?: string;
 }): Promise<ProbeResult & { provider: string; model: string }> {
   return api.post("/api/ai/test", payload);
 }
 
 export interface StreamHandlers {
-  onMeta?: (meta: { provider: string; keyId: string; label?: string }) => void;
+  onMeta?: (meta: { provider: string; keyId: string; label?: string; model?: string }) => void;
   onDelta?: (text: string) => void;
   onDone?: (result: ProbeResult) => void;
   onError?: (message: string) => void;
@@ -47,7 +47,7 @@ export interface StreamHandlers {
 /** POST /api/ai/test/stream — hand-parsed SSE (the Pages proxy forwards the
  *  Worker stream unchanged; EventSource is GET-only so fetch is required). */
 export async function streamProbe(
-  payload: { provider: string; keyId: string; prompt: string; system?: string },
+  payload: { provider: string; keyId: string; model?: string; prompt: string; system?: string },
   handlers: StreamHandlers,
   signal?: AbortSignal,
 ): Promise<void> {

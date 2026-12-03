@@ -23,6 +23,8 @@ const MAX_TIMEOUT_MS = 300_000;
 interface ProbeSpec {
   provider: string;
   keyId: string;
+  /** Optional exact model of the account; absent = the strategy picks. */
+  model?: string;
   messages: Array<{ role: 'system' | 'user'; content: string }>;
   temperature: number;
   timeoutMs: number;
@@ -33,6 +35,8 @@ function parseProbe(body: any): ProbeSpec | { error: string } {
   const keyId = String(body?.keyId ?? '').trim();
   const prompt = String(body?.prompt ?? '').trim();
   const system = String(body?.system ?? '').trim();
+  const model = String(body?.model ?? '').trim();
+  if (model.length > 120) return { error: 'model too long (max 120 chars)' };
   if (!provider) return { error: 'provider required' };
   if (!keyId) return { error: 'keyId required' };
   if (!prompt) return { error: 'prompt required' };
@@ -43,7 +47,7 @@ function parseProbe(body: any): ProbeSpec | { error: string } {
   const messages: Array<{ role: 'system' | 'user'; content: string }> = [];
   if (system) messages.push({ role: 'system', content: system.slice(0, 2000) });
   messages.push({ role: 'user', content: prompt });
-  return { provider, keyId, messages, temperature, timeoutMs };
+  return { provider, keyId, ...(model ? { model } : {}), messages, temperature, timeoutMs };
 }
 
 /** Ensure the pinned key exists AND belongs to the named provider. */
@@ -73,6 +77,7 @@ export function registerAiPlaygroundRoutes(app: Hono<{ Bindings: Bindings }>): v
       const t0 = Date.now();
       const out = await gw.complete({
         messages: spec.messages, provider: spec.provider, keyId: spec.keyId,
+        ...(spec.model ? { model: spec.model } : {}),
         temperature: spec.temperature,
         // The probe measures its own key: no failover, and the first-token
         // deadline equals the probe cap so a slow model is not cut early.
@@ -113,10 +118,11 @@ export function registerAiPlaygroundRoutes(app: Hono<{ Bindings: Bindings }>): v
         let ttftMs: number | null = null;
         let text = '';
         let usage: any = null;
-        send('meta', { provider: key.provider, keyId: key.id, model: key.model, label: key.label });
+        send('meta', { provider: key.provider, keyId: key.id, ...(spec.model ? { model: spec.model } : {}), label: key.label });
         try {
           for await (const chunk of gw.stream({
             messages, provider: spec.provider, keyId: spec.keyId,
+            ...(spec.model ? { model: spec.model } : {}),
             temperature: spec.temperature,
             // Pinned probe: one key, no rotation; the first-token deadline is
             // the probe cap (the UI measures TTFT itself).

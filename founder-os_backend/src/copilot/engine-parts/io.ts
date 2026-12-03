@@ -215,7 +215,7 @@ export async function runTurn<T>(
   let lastReasoning = '';
   // Single gateway chain resolved once per turn (Setting `ai:providers`
   // order): every step walks the same legs with the same sticky sessionKey.
-  const chatChain = await resolveAiChain(env);
+  const chatChain = await resolveAiChain(env, undefined, key);
   // Same-tool loop ledger, seeded from history so a continued hop can't
   // restart a loop the previous hop already ran (see breaker above).
   const toolSigs = seedToolSigs(hist.messages);
@@ -385,7 +385,7 @@ export async function* streamTurn<T>(
   let lastReasoning = '';
   let turnText = '';
   // Single gateway chain resolved once per turn (same legs + sticky key).
-  const chatChainS = await resolveAiChain(env);
+  const chatChainS = await resolveAiChain(env, undefined, key);
   // Same-tool loop ledger (seeded from history — see runTurn).
   const toolSigsS = seedToolSigs(hist.messages);
   // Transport budget, same as runTurn: yield before the edge guillotine.

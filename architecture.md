@@ -255,7 +255,8 @@ One gateway serves the Worker, every GitHub runner, the playground and the copil
 
 ```json
 { "providers": [ { "id": "openrouter", "baseURL": "https://openrouter.ai/api/v1",
-                    "model": "vendor/model", "enabled": true,
+                    "model": "vendor/model-a",
+                    "models": [ "vendor/model-a", "vendor/model-b" ], "enabled": true,
                     "keys": [ { "key": "sk-…", "label": "or-1", "enabled": true } ] } ] }
 ```
 
@@ -264,6 +265,8 @@ One gateway serves the Worker, every GitHub runner, the playground and the copil
 
 **Selection and failover.**
 
+- **One provider account may list up to 12 ordered models** (`models`; legacy `model` alone = the one-entry list, always re-emitted on save). `resolveAiChain` expands every model into its own `(provider, model)` leg while provider blocks keep the Setting order, so failover crosses APIs and, inside a block, rotates models — never the other way round.
+- Model rotation follows the same strategy as keys: a `sessionKey` hash-pins the provider's leading model (prefix-cache affinity, used once), `least-used-first` puts the fewest-attempted model first (ties keep the Setting order), and `round-robin` cycles a per-provider cursor. Every dispatch attempt (success or failure) is counted, so a model that keeps failing loses the lead. `defaultModel` is always `models[0]`.
 - Global strategy is Setting `ai:strategy` = `least-used-first` (default) or `round-robin`; a `sessionKey` pins a conversation to one key (used once, never retried).
 - Attempts: 3 tries per provider leg, 6 pool-wide. Rotation is immediate — never a backoff sleep.
 - `429` → cool that key and rotate; `401/403` → disable the key; `404` → quarantine the whole provider for 5 min; `1015` → cool + rotate; a hang → first-token deadline 20 s / first-byte 30 s, then rotate.

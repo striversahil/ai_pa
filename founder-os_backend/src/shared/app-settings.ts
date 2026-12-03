@@ -82,7 +82,7 @@ export const APP_SETTINGS: Record<string, AppSettingSpec> = {
   'ai:providers': {
     key: 'ai:providers',
     label: 'AI providers (BYOK)',
-    hint: 'JSON: {"providers":[{"id,baseUrl,model,keys:[{key,label,enabled}]}]}. OpenAI-compatible endpoints only. Keys stay server-side.',
+    hint: 'JSON: {"providers":[{"id,baseUrl,models:["org/a","org/b"],model,keys:[{key,label,enabled}]}]}. One provider may list several models (max 12) — the gateway rotates them on the global strategy. OpenAI-compatible endpoints only. Keys stay server-side.',
     kind: 'jsonlarge',
     options: [],
     default: '',
@@ -163,7 +163,11 @@ export interface AiProviderKeyCfg {
 export interface AiProviderCfg {
   id: string;
   baseUrl: string;
+  /** Primary model (first of `models`) — kept for back-compat readers. */
   model: string;
+  /** Ordered model list for ONE provider (primary first, max 12). The
+   * gateway rotates this list per `ai:strategy`; absent = [model]. */
+  models?: string[];
   keys: AiProviderKeyCfg[];
   /** Provider-level switch; absent/true = in the pool. */
   enabled?: boolean;
@@ -174,6 +178,22 @@ export interface AiProvidersCfg {
 }
 
 const AI_PROVIDER_ID_RE = /^[a-z0-9][a-z0-9._\-]{0,40}$/i;
+/** One provider may list this many models; rotation walks all of them. */
+export const AI_MODELS_MAX = 12;
+export const AI_MODEL_MAX_LEN = 120;
+
+/** Normalize a model list (string or array): trim, drop blanks/dupes, cap 12. */
+export function normalizeProviderModels(input: unknown): string[] {
+  const raw = Array.isArray(input) ? input : (input == null ? [] : [input]);
+  const out: string[] = [];
+  for (const m of raw) {
+    const v = String(m ?? '').trim().slice(0, AI_MODEL_MAX_LEN);
+    if (!v || out.includes(v)) continue;
+    out.push(v);
+    if (out.length >= AI_MODELS_MAX) break;
+  }
+  return out;
+}
 
 export function validateAiProvidersJson(raw: string): AiProvidersCfg {
   let parsed: any;
@@ -186,13 +206,20 @@ export function validateAiProvidersJson(raw: string): AiProvidersCfg {
   for (const p of list) {
     const id = String(p?.id ?? '').trim();
     const baseUrl = String(p?.baseUrl ?? p?.baseURL ?? '').trim().replace(/\/+$/, '');
-    const model = String(p?.model ?? '').trim();
+    // `models` is the canonical list (legacy `model` = primary). The list is
+    // always written back so a key health round-trip can never drop it.
+    const rawModels: unknown[] = Array.isArray(p?.models) ? p.models : [p?.model];
+    const models = normalizeProviderModels(rawModels);
+    const declared = rawModels.map((m) => String(m ?? '').trim()).filter(Boolean);
+    if (declared.length > AI_MODELS_MAX) throw new Error(`ai:providers: "${id}" max ${AI_MODELS_MAX} models`);
+    if (declared.some((m) => m.length > AI_MODEL_MAX_LEN)) throw new Error(`ai:providers: bad model for "${id}"`);
+    const model = models[0] ?? '';
     if (!id || !AI_PROVIDER_ID_RE.test(id)) throw new Error(`ai:providers: bad provider id "${id}"`);
     if (seen.has(id.toLowerCase())) throw new Error(`ai:providers: duplicate provider "${id}"`);
     seen.add(id.toLowerCase());
     if (!/^https?:\/\/.{3,}/i.test(baseUrl)) throw new Error(`ai:providers: bad baseUrl for "${id}"`);
     if (baseUrl.length > 200) throw new Error(`ai:providers: baseUrl too long for "${id}"`);
-    if (!model || model.length > 120) throw new Error(`ai:providers: bad model for "${id}"`);
+    if (!model) throw new Error(`ai:providers: bad model for "${id}"`);
     const keys = Array.isArray(p?.keys) ? p.keys : [];
     // 0 keys allowed (provider created first, keys appended after) — the
     // chain only serves providers that actually have healthy keys.
@@ -244,7 +271,7 @@ export function validateAiProvidersJson(raw: string): AiProvidersCfg {
       if (reset) entry.healthResetAt = reset.slice(0, 40);
       kout.push(entry);
     }
-    const pout: AiProviderCfg = { id, baseUrl, model, keys: kout };
+    const pout: AiProviderCfg = { id, baseUrl, model, models, keys: kout };
     if ((p as any)?.enabled === false) pout.enabled = false;
     out.push(pout);
   }

@@ -12,6 +12,10 @@ export interface ProviderConfig {
   reasoningObject?: boolean;
   jsonMode?: { type: 'json_object' };
   defaultModel: string;
+  /** Ordered models for this ONE provider/account (primary first, max 12).
+   * The chain resolves one leg per model and rotates them on `ai:strategy`;
+   * `defaultModel` mirrors the first entry. */
+  models: string[];
   /** Used when a request carries image parts and no explicit model is set. */
   visionModel?: string;
 }

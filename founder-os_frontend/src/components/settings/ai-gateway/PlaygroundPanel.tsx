@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AiProviderInfo, ProbeMetrics } from "@/ai-gateway/types";
 import { streamProbe } from "@/ai-gateway/api";
+import { effectiveModels } from "@/ai-gateway/models";
 import { fmtMs, fmtTps } from "@/ai-gateway/metrics";
 
 const INPUT = "px-3 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-[11px] text-[var(--text-primary)] disabled:opacity-50";
@@ -18,6 +19,8 @@ export function PlaygroundPanel({ providers }: { providers: AiProviderInfo[] }) 
     [providers],
   );
   const [selectedId, setSelectedId] = useState("");
+  // Empty = walk the account's model list on ai:strategy (the production path).
+  const [model, setModel] = useState("");
   const [prompt, setPrompt] = useState("Reply with exactly: hello from the gateway.");
   const [system, setSystem] = useState("");
   const [output, setOutput] = useState("");
@@ -43,6 +46,8 @@ export function PlaygroundPanel({ providers }: { providers: AiProviderInfo[] }) 
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const selected = options.find((o) => o.key.id === selectedId);
+  const modelOptions = selected ? effectiveModels(selected.provider) : [];
+  useEffect(() => { if (model && !modelOptions.includes(model)) setModel(""); }, [modelOptions, model]);
   const canRun = !!selected && prompt.trim() !== "" && !running;
   // Live throughput estimate while tokens arrive (~4 chars/token); the server's
   // exact usage-based TPS replaces it on done.
@@ -61,6 +66,7 @@ export function PlaygroundPanel({ providers }: { providers: AiProviderInfo[] }) 
       await streamProbe(
         {
           provider: selected.provider.id, keyId: selected.key.id,
+          ...(model ? { model } : {}),
           prompt: prompt.trim(), system: system.trim() || undefined,
         },
         {
@@ -97,6 +103,13 @@ export function PlaygroundPanel({ providers }: { providers: AiProviderInfo[] }) 
               className={`${INPUT} flex-1 min-w-[14rem]`}>
               {options.map((o) => <option key={o.key.id} value={o.key.id}>{o.label}</option>)}
             </select>
+            {modelOptions.length > 1 && (
+              <select value={model} disabled={running} onChange={(e) => setModel(e.target.value)}
+                className={`${INPUT} min-w-[12rem]`} title="Which model of this account to probe">
+                <option value="">Auto · ai:strategy</option>
+                {modelOptions.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            )}
             {running ? (
               <button type="button" onClick={() => abortRef.current?.abort()}
                 className="px-3 py-2 bg-red-500/10 text-red-500 font-bold text-[11px] rounded-lg cursor-pointer border-0">

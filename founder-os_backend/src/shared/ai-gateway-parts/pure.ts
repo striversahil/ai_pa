@@ -31,6 +31,23 @@ export const PROVIDER_COOLDOWN_MS = 5 * 60_000;
 // ignored, so an unconfigured pool serves ZERO keys — never a built-in default.
 export const PROVIDERS: Record<string, ProviderConfig> = {};
 
+/** One provider may list this many models; rotation walks all of them.
+ * mirror: app-settings.ts (AI_MODELS_MAX). */
+export const AI_MODELS_MAX = 12;
+
+/** Normalize a model list (string or array): trim, drop blanks/dupes, cap 12. */
+export function normalizeModels(input: string | string[] | null | undefined, max = AI_MODELS_MAX): string[] {
+  const raw = Array.isArray(input) ? input : (input == null ? [] : [input]);
+  const out: string[] = [];
+  for (const m of raw) {
+    const v = String(m ?? '').trim();
+    if (!v || out.includes(v)) continue;
+    out.push(v);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 // ── Errors + provider detection ──────────────────────────────────────────────
 export class AiGatewayError extends Error {
   constructor(
@@ -64,6 +81,10 @@ export class KeyPool {
   private providersOff = new Set<string>();
   /** Runtime provider quarantine on 404/405 (dead model/route); not persisted. */
   private providersCooling = new Map<string, number>();
+  /** Monotonic dispatch attempts per `provider|model` (least-used rotation). */
+  private modelUses = new Map<string, number>();
+  /** Per-provider round-robin cursor for model rotation. */
+  private modelCursors = new Map<string, number>();
 
   setProviderEnabled(provider: string, enabled: boolean): void {
     const pid = String(provider ?? '').trim();
@@ -94,24 +115,78 @@ export class KeyPool {
 
   getStrategy(): AiStrategy { return this.strategy; }
 
-  /** Register a Setting-defined OpenAI-compatible provider + its keys. */
-  registerProvider(id: string, baseURL: string, model: string, keys: Array<{ key: string; label?: string; enabled?: boolean }>, enabled = true): void {
+  /** Order a provider's models for ONE chain resolution (the list the
+   * caller will walk leg by leg).
+   *
+   * - `sessionKey` set → consistent-hash pin: the same conversation keeps
+   *   the same leading model while it stays healthy (prefix-cache affinity),
+   *   exactly like the key ring below.
+   * - round-robin → a per-provider cursor cycles models evenly.
+   * - least-used-first (default) → fewest attempts lead; ties keep the
+   *   Setting order. Attempts (not successes) are counted, so a model that
+   *   keeps failing loses the lead instead of being retried every call.
+   */
+  orderModels(provider: string, models: string[], sessionKey?: string): string[] {
+    const list = (models ?? []).map((m) => String(m ?? '').trim()).filter(Boolean);
+    if (list.length <= 1) return list;
+    if (sessionKey) {
+      const start = parseInt(hashAI(`model:${provider}:${sessionKey}`), 36) % list.length;
+      return list.slice(start).concat(list.slice(0, start));
+    }
+    if (this.strategy === 'round-robin') {
+      const cur = this.modelCursors.get(provider) ?? 0;
+      this.modelCursors.set(provider, cur + 1);
+      const start = cur % list.length;
+      return list.slice(start).concat(list.slice(0, start));
+    }
+    const use = (m: string) => this.modelUses.get(`${provider}|${m}`) ?? 0;
+    return list
+      .map((m, i) => ({ m, i }))
+      .sort((a, b) => (use(a.m) - use(b.m)) || (a.i - b.i))
+      .map((x) => x.m);
+  }
+
+  /** Model for one attempt when the caller pins none (pool-wide callers like
+   * AIService): the strategy's leading model of the selected provider. */
+  selectModel(provider: string, sessionKey?: string): string {
+    const cfg = PROVIDERS[provider];
+    const list = cfg?.models?.length ? cfg.models : (cfg?.defaultModel ? [cfg.defaultModel] : []);
+    if (list.length === 0) return '';
+    if (list.length === 1) return list[0];
+    return this.orderModels(provider, list, sessionKey)[0];
+  }
+
+  /** Count one dispatch attempt against provider+model (success or failure),
+   * feeding least-used-first rotation. Per isolate, like successCount. */
+  recordModelAttempt(provider: string, model: string): void {
+    const pid = String(provider ?? '').trim();
+    const m = String(model ?? '').trim();
+    if (!pid || !m) return;
+    const k = `${pid}|${m}`;
+    this.modelUses.set(k, (this.modelUses.get(k) ?? 0) + 1);
+  }
+
+  /** Register a Setting-defined OpenAI-compatible provider + its models + keys.
+   * `model` accepts the legacy single string or the ordered `models` list. */
+  registerProvider(id: string, baseURL: string, model: string | string[], keys: Array<{ key: string; label?: string; enabled?: boolean }>, enabled = true): void {
     const pid = String(id ?? '').trim();
     const url = String(baseURL ?? '').trim().replace(/\/+$/, '');
     if (!pid || !url) return;
+    const list = normalizeModels(model);
     // The Setting is authoritative: an existing id (e.g. a provider that
-    // used to be env-seeded) must pick up the operator's base URL/model.
+    // used to be env-seeded) must pick up the operator's base URL/models.
     const cfg = PROVIDERS[pid];
     if (cfg) {
       cfg.baseURL = url + '/chat/completions';
-      if (String(model || '').trim()) cfg.defaultModel = String(model).trim();
+      if (list.length > 0) { cfg.models = list; cfg.defaultModel = list[0]; }
     } else {
       PROVIDERS[pid] = {
         id: pid,
         baseURL: url + '/chat/completions',
         supportsReasoning: false,
         reasoningObject: true,
-        defaultModel: String(model || '').trim() || 'default',
+        defaultModel: list[0] || 'default',
+        models: list.length > 0 ? list : ['default'],
       };
     }
     this.setProviderEnabled(pid, enabled !== false);

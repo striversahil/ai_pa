@@ -11,16 +11,22 @@ import type { Hono } from 'hono';
 import { notifyLive, type Bindings } from '../context';
 import { LiveEvent } from '../../live';
 import { readBody } from '../http';
-import { getAppSetting, setAppSetting, parseAiProvidersJson, validateAiProvidersJson, type AiProvidersCfg } from '../../shared/app-settings';
+import { getAppSetting, setAppSetting, parseAiProvidersJson, validateAiProvidersJson, normalizeProviderModels, type AiProvidersCfg } from '../../shared/app-settings';
 import { authorized, rootOnly, gatewayForRequest } from './ai-shared';
 import { registerAiControlRoutes } from './ai-controls';
 import { registerAiPlaygroundRoutes } from './ai-playground';
 import { loadRedactedProviders } from '../ai-gateway-health';
 
 /** Redacted config for responses: ids + key counts, never key material. */
-function redacted(cfg: { providers: Array<{ id: string; baseUrl: string; model: string; keys: unknown[] }> } | null) {
+function redacted(cfg: { providers: Array<{ id: string; baseUrl: string; model: string; models?: string[]; keys: unknown[] }> } | null) {
   if (!cfg) return { providers: [] as Array<unknown> };
-  return { providers: cfg.providers.map((p) => ({ id: p.id, baseUrl: p.baseUrl, model: p.model, keys: p.keys.length })) };
+  return {
+    providers: cfg.providers.map((p) => ({
+      id: p.id, baseUrl: p.baseUrl, model: p.model,
+      models: Array.isArray(p.models) && p.models.length > 0 ? p.models : [p.model],
+      keys: p.keys.length,
+    })),
+  };
 }
 
 export function registerAiRoutes(app: Hono<{ Bindings: Bindings }>): void {
@@ -66,13 +72,18 @@ export function registerAiRoutes(app: Hono<{ Bindings: Bindings }>): void {
       if (action === 'upsert-provider') {
         const id = String((body as any)?.id ?? '').trim();
         const baseUrl = String((body as any)?.baseUrl ?? '').trim().replace(/\/+$/, '');
-        const model = String((body as any)?.model ?? '').trim();
-        if (!id || !baseUrl || !model) return c.json({ error: 'id, baseUrl, model required' }, 400);
+        // A provider owns an ORDERED model list; `model` alone stays valid
+        // (legacy editors) and becomes the one-entry list.
+        const models = normalizeProviderModels(
+          Array.isArray((body as any)?.models) ? (body as any).models : [String((body as any)?.model ?? '').trim()],
+        );
+        const model = models[0] ?? '';
+        if (!id || !baseUrl || !model) return c.json({ error: 'id, baseUrl, models required' }, 400);
         const ex = cur.providers.find((p) => p.id.toLowerCase() === id.toLowerCase());
-        if (ex) { ex.baseUrl = baseUrl; ex.model = model; }
+        if (ex) { ex.baseUrl = baseUrl; ex.model = model; ex.models = models; }
         else {
           if (cur.providers.length >= 20) return c.json({ error: 'max 20 providers' }, 400);
-          cur.providers.push({ id, baseUrl, model, keys: [] });
+          cur.providers.push({ id, baseUrl, model, models, keys: [] });
         }
         // Optional keys in the same call (atomic create + fill).
         const target = cur.providers.find((p) => p.id.toLowerCase() === id.toLowerCase())!;
