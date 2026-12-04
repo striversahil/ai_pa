@@ -1,7 +1,7 @@
 // Extracted verbatim from scheduling.ts by scripts/refactor/split-module.mjs.
 // scheduling.ts re-exports everything public here, so existing imports keep working.
 import { CANCELLED_STATUSES, isDayString, REASON_MIN } from "../types";
-import type { Lifecycle } from "../types";
+import type { ItemState, Lifecycle } from "../types";
 import type { ItemLike, OrderLike, ValidationOk, ValidationFail, Validation, ScheduleArgs, RescheduleArgs, DispatchArgs, DispatchEntry, AmendArgs, AmendRename } from "./types";
 
 /**
@@ -81,6 +81,33 @@ export function deriveLifecycle(items: readonly ItemLike[], order?: OrderLike | 
   if (scheduled === total) return 'scheduled';
   if (scheduled > 0) return 'partially_scheduled';
   return 'unscheduled';
+}
+
+/**
+ * Item state after the floor amends a line (qty and/or name). The QUANTITY
+ * decides, exactly as it does in deriveLifecycle:
+ * - shipped > 0 and the line now holds no more than what went out -> 'dispatched'
+ *   (an amend DOWN to the dispatched qty concludes the line instead of leaving a
+ *   scheduled line with nothing to send - SO-11633, 2026-12-03);
+ * - a dispatched line raised above what went out reopens to 'scheduled' (its
+ *   committed date is kept) or 'unscheduled' (no date), so the remainder can be
+ *   dispatched;
+ * - every other line keeps the state it had.
+ * Mirrors the shipped branch of deriveLifecycle; used by the amend write path.
+ */
+export function nextItemStateOnAmend(args: {
+ dispatchState: ItemState;
+ tentativeDispatchDate: string | null;
+ dispatchedQty: number;
+ qty: number;
+}): ItemState {
+ const done = Number(args.dispatchedQty ?? 0);
+ const total = Number(args.qty ?? 0);
+ if (done > 1e-6 && done >= total - 1e-6) return 'dispatched';
+ if (args.dispatchState === 'dispatched') {
+  return isDayString(args.tentativeDispatchDate) ? 'scheduled' : 'unscheduled';
+ }
+ return args.dispatchState;
 }
 
 /** A scheduled item whose committed date is before today and not dispatched. */
@@ -319,7 +346,7 @@ export function validateAmend(args: AmendArgs): Validation {
     }
     const done = Number(item.dispatchedQty ?? 0);
     if (want < done - 1e-6) {
-      return fail('bad_qty', `Already dispatched ${done} — the amended quantity cannot go below that.`, c.itemId);
+      return fail('qty_below_dispatched', `Already dispatched ${done} — the amended quantity cannot go below that. Cancel the rest of the line instead (it settles as Dispatched).`, c.itemId);
     }
   }
   for (const [id, c] of renames) {

@@ -343,7 +343,7 @@ export function validateAmend(args: {
     }
     const done = Number(item.dispatchedQty ?? 0);
     if (want < done - 1e-6) {
-      return fail("bad_qty", `Already dispatched ${done} — the amended quantity cannot go below that.`, c.itemId);
+      return fail("qty_below_dispatched", `Already dispatched ${done} — the amended quantity cannot go below that. Cancel the rest of the line instead (it settles as Dispatched).`, c.itemId);
     }
   }
   for (const [id, c] of renames) {

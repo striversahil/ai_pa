@@ -7,7 +7,7 @@ import type { ViewOrder } from "../queues";
 import { prisma } from "../../../shared/prisma";
 import { normalizeRegionFilter, regionMatches, buildEstimateRegionIndex, resolveOrderRegion } from "../region";
 import type { EstimateRegionIndex } from "../region";
-import { deriveLifecycle, effectiveQty, effectiveName, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
+import { deriveLifecycle, effectiveQty, effectiveName, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, nextItemStateOnAmend, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
 import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry, AmendQtyChange, AmendRename, AmendRemove, AmendAdd } from "../scheduling";
 import { logger } from "../../../shared/logger";
 import { ITEM_BATCH, toItemView, str, toOrderView, num, iso, proofFile, CrmError, isPdfFile, isImageFile, assertWorkable, PROOF_DOC_SLOTS, PROOF_DOC_RULES, REGION_LOOKUP_BATCH, dayAdd, FLOOR_WINDOW_DAYS, SCORE_STAGES, STAGE_COMPLETION, isCompleteInZoho, orderStage, STAGE_DEPT, ORDER_COLS, sqlValue, ITEM_COLS, isChargeLine, lineKeyFor } from "./pure";
@@ -1134,6 +1134,18 @@ export async function amendOrderItems(args: {
       data.amendedName = want === str(row.name).trim() ? null : want;
       parts.push(`Name "${was}" → "${want}"`);
     }
+    // The quantity decides the line state (mirror of deriveLifecycle's shipped
+    // branch): an amend down to what shipped concludes the line, an amend above
+    // it reopens the remainder - instead of leaving a scheduled line with nothing
+    // left to dispatch (SO-11633, 2026-12-03).
+    const nextState = nextItemStateOnAmend({
+      dispatchState: str(row.dispatchState) as ItemState,
+      tentativeDispatchDate: row.tentativeDispatchDate ? str(row.tentativeDispatchDate).slice(0, 10) : null,
+      dispatchedQty: num(row.dispatchedQty),
+      qty: qtyChange ? Number(qtyChange.qty) : effectiveQty({ qty: num(row.qty), amendedQty: (row as any).amendedQty ?? null }),
+    });
+    if (nextState !== str(row.dispatchState)) data.dispatchState = nextState;
+    if (nextState === 'dispatched' && str(row.dispatchState) !== 'dispatched') data.dispatchedAt = now;
     await prisma.crmSoItem.update({ where: { id }, data: data as any });
     await writeEvent({
       soId: str(orderRow.id),

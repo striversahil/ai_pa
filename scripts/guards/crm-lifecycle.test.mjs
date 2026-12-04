@@ -476,6 +476,10 @@ describe('crm lifecycle mirror', () => {
       { items: open, reason: 'client confirmed fewer pieces' },
       { items: open, qtyChanges: [{ itemId: 'a', qty: 8 }], reason: 'client confirmed fewer pieces' },
       { items: open, qtyChanges: [{ itemId: 'b', qty: 1 }], reason: 'client confirmed fewer pieces' },
+ // Below what already shipped: the pending remainder is a LINE cancel, never a
+ // qty amendment - the refusal names the cancel path (founder report 2026-12-03:
+ // SO-11633 read 'unable to dispatch' after a 300-of-500 line was amended to 200).
+ { items: open, qtyChanges: [{ itemId: 'b', qty: 1 }], reason: 'client confirmed fewer pieces' },
       { items: open, qtyChanges: [{ itemId: 'zzz', qty: 8 }], reason: 'client confirmed fewer pieces' },
       { items: open, qtyChanges: [{ itemId: 'a', qty: 0 }], reason: 'client confirmed fewer pieces' },
       { items: open, qtyChanges: [{ itemId: 'a', qty: 8 }, { itemId: 'a', qty: 9 }], reason: 'client confirmed fewer pieces' },
@@ -498,6 +502,14 @@ describe('crm lifecycle mirror', () => {
     for (const c of amendCases) {
       assert.deepEqual(fe.validateAmend(c), be.validateAmend(c), `validateAmend ${JSON.stringify(c)}`);
     }
+ // A qty below the shipped amount is a distinct refusal (qty_below_dispatched),
+ // never a generic bad_qty: the message names the cancel path the floor has to take.
+ for (const q of [be, fe]) {
+ const r = q.validateAmend({ items: open, qtyChanges: [{ itemId: 'b', qty: 1 }], reason: 'client confirmed fewer pieces' });
+ assert.equal(r.ok, false);
+ assert.equal(r.code, 'qty_below_dispatched');
+ assert.match(r.message, /Cancel the rest of the line/);
+ }
     const cancelCases = [
       {},
       { reason: 'short' },
@@ -568,6 +580,29 @@ describe('crm lifecycle mirror', () => {
       fe.validateCancelItems({ items: open, entries: [{ itemId: 'b', qty: 4 }], reason: 'client cancelled these lines as unavailable' }).code,
       'bad_qty',
     );
+  });
+
+  it('nextItemStateOnAmend settles by quantity (like deriveLifecycle)', () => {
+    const base = { tentativeDispatchDate: TODAY, dispatchedQty: 0, qty: 10 };
+    // Nothing shipped: an amend never concludes a line.
+    assert.equal(be.nextItemStateOnAmend({ ...base, dispatchState: 'unscheduled' }), 'unscheduled');
+    assert.equal(be.nextItemStateOnAmend({ ...base, dispatchState: 'scheduled' }), 'scheduled');
+    // Amend down to exactly what shipped: the line concludes as dispatched.
+    assert.equal(be.nextItemStateOnAmend({ ...base, dispatchState: 'scheduled', dispatchedQty: 4, qty: 4 }), 'dispatched');
+    // Amend up above what shipped: the settled line reopens so the rest can go out,
+    // keeping the committed date when it has one.
+    assert.equal(be.nextItemStateOnAmend({ ...base, dispatchState: 'dispatched', dispatchedQty: 4, qty: 6 }), 'scheduled');
+    assert.equal(
+      be.nextItemStateOnAmend({ ...base, dispatchState: 'dispatched', dispatchedQty: 4, qty: 6, tentativeDispatchDate: null }),
+      'unscheduled',
+    );
+    // An amend that leaves room to ship keeps the state it had.
+    assert.equal(be.nextItemStateOnAmend({ ...base, dispatchState: 'scheduled', dispatchedQty: 4, qty: 8 }), 'scheduled');
+    // The order derive reads the same truth: a 4-of-4 line settles the order.
+    const line = { id: 'a', dispatchState: 'dispatched', tentativeDispatchDate: TODAY, qty: 4, dispatchedQty: 4 };
+    assert.equal(be.deriveLifecycle([line]), 'dispatched');
+    const partial = { ...line, dispatchState: 'scheduled', qty: 8 };
+    assert.equal(be.deriveLifecycle([partial]), 'partially_dispatched');
   });
 });
 
