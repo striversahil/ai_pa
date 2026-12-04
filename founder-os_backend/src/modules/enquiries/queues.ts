@@ -211,7 +211,12 @@ export function isOpenNotAvailableAsk(it: any): boolean {
 /** Submit readiness: every quotable loop item carries ≥1 vendor rate. */
 export function procurementSubmittable(e: Pick<Enquiry, "items">): { ok: boolean; reason: string } {
   const items = ((e as any).items ?? []) as any[];
-  const flagged = items.filter((it: any) => isOpenSpecFlag(it) && !(it as any)?.notAvailable && openItemLoops(it, 'not_available').length === 0).length;
+  // Bypassed items (rateAvailable / internalRates / notAvailable) run no
+  // quoting loop, so an open spec stranded on one (the bypass landed after
+  // the ask) is invisible here — exactly like ratesCoverage/queues. Counting
+  // it blocked "Enquiry Concluded" with "needs rates" on a quoted row
+  // (Enquiry No 5 - 01 DEC TL, 2026-12-01).
+  const flagged = items.filter((it: any) => !it?.rateAvailable && !(it as any)?.internalRates && !(it as any)?.notAvailable && openItemLoops(it, 'not_available').length === 0 && isOpenSpecFlag(it)).length;
   if (flagged > 0) return { ok: false, reason: `${flagged} item${flagged === 1 ? "" : "s"} awaiting sales spec fix` };
   // A procurement-held ask (management rate request, forwarded sales query)
   // must be answered before concluding — otherwise the stamp says "concluded"

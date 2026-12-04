@@ -84,6 +84,36 @@ describe('query bypass: stranded opens on bypassed items stay out of queues', ()
     assert.strictEqual(fe.hasPendingVariationWork(fwd), true);
   });
 
+  it('a stranded spec ask on a bypassed item never blocks Enquiry Concluded', () => {
+    // Live shape (D1 2026-12-01, Enquiry No 5 - 01 DEC TL): the sole open item
+    // is rate-available with no vendor rates, and an older management spec ask
+    // still sits open on it. The queues ignore the stranded ask (filter-only),
+    // so the conclude gate must ignore it too — otherwise the row reads
+    // "Needs rates" while every item is quoted/bypassed and procurement is
+    // told to fix a spec no desk can act on.
+    const specAsk = {
+      id: 'lp_spec_live', kind: 'spec', text: 'need reference picture',
+      openedBy: 'management', openedAt: '2026-12-01T10:57:51.846Z',
+      holder: 'sales', status: 'open',
+    };
+    const live = {
+      rateStatus: 'sent',
+      items: [{
+        name: "SYNTHETIC BELT Width - 8'' X Thickness - 6mm 4 Ply X Length - 300Ft",
+        rateAvailable: true, rates: [], finalRate: null, loops: [{ ...specAsk }],
+      }],
+    };
+    for (const [side, mod] of [['backend', be], ['frontend', fe]]) {
+      assert.equal(mod.isOpenSpecFlag(live.items[0]), true, `${side}: record is still open`);
+      assert.equal(mod.itemNeedsRates(live.items[0]), false, `${side}: the item is bypassed`);
+      assert.equal(mod.procurementSubmittable(live).ok, true, `${side}: bypassed item never blocks conclude`);
+      // Identical ask on a quotable item still blocks — the fix must not
+      // silence a real sales spec fix.
+      const liveQuotable = { ...live, items: [{ ...live.items[0], rateAvailable: false }] };
+      assert.equal(mod.procurementSubmittable(liveQuotable).ok, false, `${side}: real spec hold still blocks`);
+    }
+  });
+
   it('toggle-off restores visibility (filter-only, no mutation)', () => {
     const bypassed = { items: [{ name: 'x', rateAvailable: true, loops: [{ ...qMgmt }] }] };
     const restored = { items: [{ name: 'x', rateAvailable: false, loops: [{ ...qMgmt }] }] };
