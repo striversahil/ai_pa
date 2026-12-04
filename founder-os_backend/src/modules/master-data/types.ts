@@ -51,8 +51,8 @@ export interface MasterCustomer {
   zone: string;
   subArea: string;
   state: string;
-  /** District within the state (India Post mapping, founder file 2026-11-14).
-   *  '' = unplaced. Manager-only edit, like state/subArea; imports never write it. */
+  /** The legacy manager-only district (India Post mapping, 2026-11-14).
+   *  '' = unplaced. Imports never write it; the drawer shows City instead. */
   district: string;
   city: string;
   pincode: string;
@@ -126,7 +126,7 @@ export interface MasterRowSummary {
 export interface MasterFilterOptions {
   types: string[];
   states: string[];
-  /** Only for the selected state (districts belong to a state). */
+  /** City values for the selected state (the transformed `location.district`). */
   districts: string[];
   subAreas: string[];
   owners: string[];

@@ -18,7 +18,7 @@ export interface MasterFilters {
   status: string;
   typeBase: string;
   state: string;
-  /** '' = every district (options narrow to the selected state). */
+  /** City value from the transformed `location.district`; options narrow to the state. */
   district: string;
   hasEmail: boolean;
   hasPhone: boolean;

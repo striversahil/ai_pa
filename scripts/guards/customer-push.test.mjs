@@ -83,6 +83,8 @@ describe('backend module is dialer-only', () => {
     assert.ok(/zone = \?/.test(book), 'book reads must scope by zone');
     assert.ok(/region = \?/.test(book), 'legacy region fallback missing');
     assert.ok(/\|\| region/.test(selection), 'queued leads need the tab region backfill');
+    assert.ok(/const CITY = `COALESCE\(NULLIF\(TRIM\(cityVerified\), ''\), TRIM\(cityZoho\)\)`/.test(book), 'push district reads the transformed City');
+    assert.ok(/\$\{CITY\}/.test(book), 'push district queries must scope by City');
   });
 });
 

@@ -12,6 +12,11 @@ import { zoneForRegion } from '../pure';
  * rows that predate the extract (or were hand-edited). This is what makes the
  * Controller's client-type and state pickers list the live book again.
  */
+// The transformed extract's `location.district` is the City field; the legacy
+// `district` column is empty on every imported row, so every district read
+// (options + selection) resolves City exactly like the Customer Master filter.
+const CITY = `COALESCE(NULLIF(TRIM(cityVerified), ''), TRIM(cityZoho))`;
+
 function regionScope(region: string): { cond: string; binds: string[] } {
   const zone = zoneForRegion(region);
   if (!zone) return { cond: 'region = ?', binds: [region] };
@@ -27,7 +32,7 @@ export async function listCustomersByState(region: string, state: string, client
   const scope = regionScope(region);
   const conds = [scope.cond, 'state = ?', LIVE_CUSTOMER_WHERE];
   const binds: string[] = [...scope.binds, state];
-  if (dist) { conds.push('district = ?'); binds.push(dist); }
+  if (dist) { conds.push(`${CITY} = ?`); binds.push(dist); }
   if (type) { conds.push('customerTypeBase = ?'); binds.push(type); }
   const res = await db
     .prepare(`SELECT ${CUSTOMER_COLUMNS} FROM core_customer WHERE ${conds.join(' AND ')} ORDER BY id`)
@@ -69,16 +74,16 @@ export async function listDistrictCounts(region: string, state: string, clientTy
   if (!db) return [];
   const type = String(clientType ?? '').trim();
   const scope = regionScope(region);
-  const conds = [scope.cond, 'state = ?', "district <> ''", LIVE_CUSTOMER_WHERE];
+  const conds = [scope.cond, 'state = ?', `${CITY} <> ''`, LIVE_CUSTOMER_WHERE];
   const binds: string[] = [...scope.binds, state];
   if (type) { conds.push('customerTypeBase = ?'); binds.push(type); }
   const res = await db.prepare(
-    `SELECT district,
+    `SELECT ${CITY} AS district,
             COUNT(*) AS total,
             SUM(CASE WHEN phonesJson NOT IN ('[]', '') AND phonesJson IS NOT NULL THEN 1 ELSE 0 END) AS withPhone
        FROM core_customer
       WHERE ${conds.join(' AND ')}
-      GROUP BY district
+      GROUP BY ${CITY}
       ORDER BY total DESC, district ASC`,
   ).bind(...binds).all().catch(() => null);
   return ((res?.results ?? []) as any[]).map((r) => ({
@@ -98,7 +103,7 @@ export async function listTypeCounts(region: string, state = '', district = ''):
   const conds = [scope.cond, LIVE_CUSTOMER_WHERE];
   const binds: string[] = [...scope.binds];
   if (st) { conds.push('state = ?'); binds.push(st); }
-  if (dist) { conds.push('district = ?'); binds.push(dist); }
+  if (dist) { conds.push(`${CITY} = ?`); binds.push(dist); }
   const res = await db.prepare(
     `SELECT customerTypeBase AS base,
             COUNT(*) AS total,

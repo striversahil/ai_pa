@@ -97,7 +97,9 @@ export function customerWhere(f: Partial<CustomerFilters>, q: string): { where: 
     binds.push(f.typeBase, `"${f.typeBase}"`);
   }
   eq(T('state'), f.state);
-  eq(T('district'), f.district);
+  // The transformed extract has no district column of its own: `location.district`
+  // is the city-level name, so the District picker filters the City expression.
+  eq(CITY, f.district);
   eq(T('subArea'), f.subArea);
   eq(T('owner'), f.owner);
   if (f.hasEmail) where.push(HAS_EMAIL);
@@ -186,8 +188,9 @@ export async function getMasterSummary(region: string, state: string): Promise<M
       ).bind(...b),
       distinct(TYPE_BASE),
       distinct(T('state')),
-      // No state picked → no district list (districts belong to a state).
-      state ? distinct(T('district'), ` AND ${T('state')} = ?`, [state]) : distinct(T('district'), ' AND 0'),
+      // No state picked → no district list (cities belong to a state). The
+      // transformed `location.district` is City, so options read CITY.
+      state ? distinct(CITY, ` AND ${T('state')} = ?`, [state]) : distinct(CITY, ' AND 0'),
       distinct(T('subArea')),
       distinct(T('owner')),
       distinct(T('pipelineStage')),

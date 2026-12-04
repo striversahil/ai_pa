@@ -92,6 +92,7 @@ export interface RowSummary {
 export interface FilterOptions {
   types: string[];
   states: string[];
+  /** City values for the selected state (the transformed `location.district`). */
   districts: string[];
   subAreas: string[];
   owners: string[];

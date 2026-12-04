@@ -69,7 +69,8 @@ describe('frontend mirrors district', () => {
     assert.ok(feFilters.includes('district: "",'), 'EMPTY_FILTERS missing district');
     // Filtering moved server-side 2026-11-21 (founder paging standard): the
     // district predicate lives in list-query.ts, the FE only sends the param.
-    assert.ok(beListQuery.includes("eq(T('district'), f.district)"), 'server list filter missing district');
+    assert.ok(beListQuery.includes("eq(CITY, f.district)"), 'server list filter must read the transformed City');
+    assert.ok(/state \? distinct\(CITY,/.test(beListQuery), 'summary district options must read the transformed City');
     assert.ok(feFilters.includes('district: f.district'), 'filterParams must send district');
     assert.ok(feTypes.includes('districts: string[]'), 'FilterOptions missing districts');
     assert.ok(feView.includes('label="District"'), 'MasterDataView missing District filter');
