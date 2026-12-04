@@ -115,8 +115,10 @@ export function selectLeads(
     leads.push({
       customerId,
       zohoCustomerId: String(row?.zohoCustomerId ?? ''),
-      region: String(row?.region ?? region),
-      state: String(row?.state ?? state),
+      // The transformed book has no region; the push tab owns it. Keep any
+      // legacy/manual value when one is stored, never persist ''.
+      region: String(row?.region ?? '').trim() || region,
+      state: String(row?.state ?? '').trim() || state,
       mobile,
       name,
       email: firstEmail(row?.emailsJson),

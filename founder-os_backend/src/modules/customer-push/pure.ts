@@ -13,10 +13,30 @@ export class PushError extends Error {
 
 export const REGIONS = ['R1', 'R2', 'R3', 'R4'] as const;
 
+/**
+ * The transformed customer book carries the Zoho `zone`, never a region code:
+ * R1 = North, R2 = Central, R3 = East, R4 = West & South. A push still picks
+ * a region (its agents live there), so every book query is scoped by the zone
+ * that region owns. Rows imported before the transformed extract, or edited by
+ * hand, keep working through their stored `region` fallback.
+ */
+export const ZONE_BY_REGION: Record<(typeof REGIONS)[number], string> = {
+  R1: 'North',
+  R2: 'Central',
+  R3: 'East',
+  R4: 'West & South',
+};
+
 export function normalizeRegion(raw: unknown): string {
   const value = String(raw ?? '').trim().toUpperCase();
   if (!REGIONS.includes(value as any)) throw new PushError('region must be one of R1, R2, R3, R4');
   return value;
+}
+
+/** Zone label a region's book lives under (the tab code is normalized first). */
+export function zoneForRegion(region: unknown): string {
+  const code = String(region ?? '').trim().toUpperCase();
+  return ZONE_BY_REGION[code as keyof typeof ZONE_BY_REGION] ?? '';
 }
 
 export function normalizeState(raw: unknown): string {

@@ -27,6 +27,7 @@ const pure = read(join(moduleDir, 'pure.ts'));
 const selection = read(join(moduleDir, 'selection.ts'));
 const service = read(join(moduleDir, 'service.ts'));
 const types = read(join(moduleDir, 'types.ts'));
+const book = read(join(moduleDir, 'store-parts', 'book.ts'));
 
 const feDomain = read(join(FE, 'telecalling', 'customer-push.ts'));
 const panel = read(join(FE, 'components', 'SalesControllerPanel.tsx'));
@@ -68,6 +69,20 @@ describe('backend module is dialer-only', () => {
     assert.ok(/seenMobile/.test(selection), 'mobile dedupe missing');
     assert.ok(/function hash32/.test(selection), 'stable split hash missing');
     assert.ok(/agentIndexFor/.test(selection), 'agent bucket missing');
+  });
+
+  it('reads the transformed book by zone, with the legacy region fallback', () => {
+    // The transformed extract carries `zone`, never `region`; a push still
+    // picks R1–R4. Mapping the tab to its Zoho zone is what keeps the
+    // Controller's state/client-type pickers populated (2026-12-03).
+    assert.ok(/ZONE_BY_REGION/.test(pure), 'zone mapping missing');
+    for (const [code, zone] of [['R1', 'North'], ['R2', 'Central'], ['R3', 'East'], ['R4', 'West & South']]) {
+      assert.ok(new RegExp(`${code}: '${zone.replace('&', '&')}'`).test(pure), `${code} → ${zone} missing`);
+    }
+    assert.ok(/zoneForRegion\(/.test(book), 'book reads must resolve the zone');
+    assert.ok(/zone = \?/.test(book), 'book reads must scope by zone');
+    assert.ok(/region = \?/.test(book), 'legacy region fallback missing');
+    assert.ok(/\|\| region/.test(selection), 'queued leads need the tab region backfill');
   });
 });
 
