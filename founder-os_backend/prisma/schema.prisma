@@ -2177,6 +2177,16 @@ model PaymentCustomer {
    * Sales region (R1–R4); '' = unassigned. Mirrored onto invoice rows.
    */
   region             String   @default("")
+  /** Matched Sales Customer Master row + how strongly (migration 0206). */
+  masterCustomerId   String   @default("")
+  masterName         String   @default("")
+  /** '' unassigned · master auto-derived · sheet pasted · manual human-set. */
+  regionSource       String   @default("")
+  /** exact|stripped|compact|phone|email|fuzzy|suggested|ambiguous|unmatched|international */
+  regionMatchKind    String   @default("")
+  regionScore        Float    @default(0)
+  regionCandidatesJson String @default("[]")
+  regionMatchedAt    String?
   whatsappOptIn      Boolean  @default(false)
   optInAt            String?
   notes              String   @default("")

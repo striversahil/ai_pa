@@ -328,3 +328,114 @@ export async function recordReceivablesExport(rowCount: number): Promise<{ count
   if (!Number.isFinite(count)) throw new Error("Export counter response was invalid");
   return { count };
 }
+
+/** ── Region map (Sales Customer Master → R1–R4) ────────────────────────── */
+
+export type RegionMatchKind =
+  | "exact" | "stripped" | "compact" | "phone" | "email" | "fuzzy"
+  | "suggested" | "ambiguous" | "unmatched" | "international";
+
+export interface RegionCandidate {
+  id: string;
+  name: string;
+  region: string;
+  zone: string;
+  score: number;
+}
+
+export interface RegionReviewRow {
+  customerKey: string;
+  customerName: string;
+  phone: string;
+  email: string;
+  region: string;
+  regionSource: "" | "master" | "sheet" | "manual";
+  regionMatchKind: RegionMatchKind | "";
+  regionScore: number;
+  masterCustomerId: string;
+  masterName: string;
+  candidates: RegionCandidate[];
+}
+
+export interface RegionMapCounts {
+  total: number;
+  mapped: number;
+  suggested: number;
+  ambiguous: number;
+  unmatched: number;
+  international: number;
+  manual: number;
+  sheet: number;
+  blank: number;
+  byRegion: Record<string, number>;
+}
+
+export interface RemapChange {
+  customerKey: string;
+  customerName: string;
+  before: string;
+  after: string;
+  kind: RegionMatchKind;
+  score: number;
+  masterName: string;
+}
+
+export interface RemapReport {
+  dryRun: boolean;
+  total: number;
+  scanned: number;
+  skippedManual: number;
+  confident: number;
+  suggested: number;
+  ambiguous: number;
+  unmatched: number;
+  international: number;
+  regionChanged: number;
+  provenanceUpdated: number;
+  byRegion: Record<string, number>;
+  changes: RemapChange[];
+}
+
+export interface RegionMapPage {
+  rows: RegionReviewRow[];
+  total: number;
+  totalPages: number;
+  page: number;
+  limit: number;
+  counts: RegionMapCounts;
+}
+
+/** Accounts only: one page of the region review list + the counters. */
+export async function getRegionMap(opts: {
+  page?: number; limit?: number; q?: string; status?: string;
+} = {}): Promise<RegionMapPage> {
+  const params = new URLSearchParams();
+  if (opts.page) params.set("page", String(opts.page));
+  if (opts.limit) params.set("limit", String(opts.limit));
+  if (opts.q) params.set("q", opts.q);
+  if (opts.status) params.set("status", opts.status);
+  const qs = params.toString();
+  const res = await fetch(`/api/debtors-tracker/customers/regions${qs ? `?${qs}` : ""}`, { cache: "no-store" });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error || `Request failed (${res.status})`);
+  }
+  return res.json() as Promise<RegionMapPage>;
+}
+
+/** Accounts only: dry-run (default) or apply the master → region remap. */
+export async function remapDebtorRegions(opts: { dryRun?: boolean; includeManual?: boolean } = {}): Promise<RemapReport> {
+  const res = await fetch(`/api/debtors-tracker/customers/regions/remap`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dryRun: opts.dryRun !== false, includeManual: !!opts.includeManual }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body?.error || `Request failed (${res.status})`);
+  }
+  const body = (await res.json().catch(() => ({}))) as { report?: RemapReport };
+  if (!body?.report) throw new Error("Remap response was invalid");
+  return body.report;
+}
+

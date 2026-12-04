@@ -18,6 +18,10 @@ import { isValidRegion } from '../telecalling/regions';
 import { runStatements } from './batch-write';
 import type { SqlStatement } from './batch-write';
 import { paymentCustomerInsert, paymentCustomerUpdate } from './imports-parts/plan';
+import { loadMasterRegionIndex, planRegionResolution, regionMirrorStatements, resolutionFields } from './region-map-parts/store';
+import type { DebtorRegionRow } from './region-map-parts/store';
+import { resolveRegion } from './region-map-parts/pure';
+import type { RegionIndex } from './region-map-parts/types';
 
 export type CustomerContact = {
   id: string;
@@ -121,6 +125,19 @@ export async function ensureCustomers(seeds: CustomerSeed[], updatedBy = ''): Pr
   const byKey = new Map<string, any>();
   for (const row of rows) byKey.set(String(row.customerKey), row);
 
+  // The Sales Customer Master is loaded only when a seed needs a region
+  // decision — a NEW client, a blank region, or a sheet-set region the
+  // matcher should verify. One preload per call (18 keyset queries), never
+  // per row, and nothing at all on a paste that only touches settled rows.
+  const needsRegion = seeds.some((seed) => {
+    const name = normalizeCustomerName(seed.customerName);
+    if (!name) return false;
+    const existing = byKey.get(customerKeyOf(name));
+    return !existing || !existing.region
+      || existing.regionSource === '' || existing.regionSource === 'sheet';
+  });
+  const regionIndex: RegionIndex | null = needsRegion ? await loadMasterRegionIndex() : null;
+
   // Batched: a paste seeds one contact per distinct customer, and the shim's
   // create/update would cost 2 round trips each (see batch-write.ts).
   const writes: SqlStatement[] = [];
@@ -136,19 +153,41 @@ export async function ensureCustomers(seeds: CustomerSeed[], updatedBy = ''): Pr
 
     if (!existing) {
       const createdAt = new Date().toISOString();
+      // New client: the master decides; the sheet's own region is the fallback
+      // and is stored as 'sheet' so a later remap can still correct it.
+      const match = regionIndex ? resolveRegion({ customerName: name, phone, email }, regionIndex) : null;
+      const seeded = match ? resolutionFields({ region, regionSource: region ? 'sheet' : '' }, match, createdAt) : null;
       const created = {
         customerKey: key,
         customerName: name,
         phone: isValidPhone(phone) ? phone : '',
         email: isValidEmail(email) ? email : '',
-        region,
+        ...(seeded ?? { region }),
         updatedBy,
         createdAt,
         updatedAt: createdAt,
       };
       writes.push(paymentCustomerInsert(created));
+      if (seeded && seeded.region) writes.push(...regionMirrorStatements(name, seeded.region));
       byKey.set(key, created);
       continue;
+    }
+
+    // Existing row: verify a blank/sheet region against the master (never a
+    // manual one). A confident hit rewrites the region + its invoice lines;
+    // a suggestion only records the evidence for the review panel.
+    if (regionIndex && existing.regionSource !== 'manual'
+      && (!existing.region || existing.regionSource === '' || existing.regionSource === 'sheet')) {
+      const match = resolveRegion({
+        customerName: String(existing.customerName || name),
+        phone: String(existing.phone || phone),
+        email: String(existing.email || email),
+      }, regionIndex);
+      const plan = planRegionResolution(existing as DebtorRegionRow, match);
+      if (plan) {
+        writes.push(...plan.statements);
+        Object.assign(existing, plan.fields);
+      }
     }
 
     const patch: Record<string, unknown> = {};
@@ -190,10 +229,19 @@ export async function updateCustomerContact(
     if (!isValidEmail(email)) throw new DebtorsTrackerError('Enter a valid email address', 400);
     data.email = email;
   }
+  let regionChanged = false;
   if ('region' in patch) {
     if (!isValidRegionInput(patch.region)) throw new DebtorsTrackerError('Region must be R1–R4 (or blank)', 400);
     region = normalizeRegion(patch.region);
     data.region = region;
+    // Saving the region that is already stored must not claim it as manual —
+    // that would silently end the master's ability to correct the row.
+    regionChanged = region !== String(existing.region ?? '').trim().toUpperCase();
+    if (regionChanged) {
+      data.regionSource = region === '' ? '' : 'manual';
+      data.regionMatchedAt = new Date().toISOString();
+      if (region === '') data.regionCandidatesJson = '[]';
+    }
   }
   if ('notes' in patch) data.notes = String(patch.notes ?? '').slice(0, 2000);
   if ('whatsappOptIn' in patch) {
@@ -203,7 +251,7 @@ export async function updateCustomerContact(
   }
 
   const updated: any = await prisma.paymentCustomer.update({ where: { customerKey: key }, data });
-  if (region !== undefined) {
+  if (region !== undefined && regionChanged) {
     await prisma.debtorInvoice.updateMany({
       where: { customerName: existing.customerName },
       data: { region, updatedAt: new Date() },

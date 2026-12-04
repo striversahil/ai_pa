@@ -18,6 +18,7 @@ import {
   recordReceivablesExport, addCustomerRemark, deleteCustomerRemark, listCustomerRemarks, addTopPick, removeTopPick, setTopN,
   addInvoiceAttachment, deleteInvoiceAttachment, listInvoiceAttachments, planZipMatches,
 } from '../../automations/debtors-tracker/service';
+import { remapDebtorRegions, regionMapState } from '../../automations/debtors-tracker/region-map-parts/service';
 import { parseCollectionsTsv, parseDebtorsTsv } from '../../automations/debtors-tracker/parse';
 import { IMPORT_ROWS_PER_CALL } from '../../automations/debtors-tracker/imports-parts/types';
 import { requireViewer } from '../viewer';
@@ -278,6 +279,35 @@ function registerDebtorsTrackerPrefix(app: Hono<{ Bindings: Bindings }>, prefix:
       const contact = await updateCustomerContact(key, patch, await actorName(c));
       notifyLive(c, { type: LiveEvent.Debtors });
       return c.json({ ok: true, contact });
+    } catch (e) { return errorResponse(c, e); }
+  });
+
+  // ── Region map: review, dry-run and apply the Sales-master region ──
+  // Accounts only: rewriting a client's region re-shards the dashboard split
+  // and the team-lead targets, so a sales login can never see or run this.
+  app.get(`${prefix}/customers/regions`, async (c) => {
+    try { await requireAccountsScope(c); } catch (e) { return scopeError(c, e); }
+    try {
+      const url = new URL(c.req.url);
+      return c.json(await regionMapState({
+        page: Number(url.searchParams.get('page') || 1),
+        limit: Number(url.searchParams.get('limit') || 50),
+        q: url.searchParams.get('q') || '',
+        status: url.searchParams.get('status') || 'needs_review',
+      }));
+    } catch (e) { return errorResponse(c, e); }
+  });
+
+  app.post(`${prefix}/customers/regions/remap`, async (c) => {
+    try { await requireAccountsScope(c); } catch (e) { return scopeError(c, e); }
+    const body = await readBody(c) as any;
+    try {
+      const report = await remapDebtorRegions({
+        dryRun: body?.dryRun !== false,
+        includeManual: !!body?.includeManual,
+      });
+      if (!report.dryRun && report.provenanceUpdated) notifyLive(c, { type: LiveEvent.Debtors });
+      return c.json({ ok: true, report });
     } catch (e) { return errorResponse(c, e); }
   });
 

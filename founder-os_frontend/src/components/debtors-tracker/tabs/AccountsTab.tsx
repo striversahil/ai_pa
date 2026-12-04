@@ -2,6 +2,7 @@
 
 import type { ImportKind } from "../ImportModal";
 import { Card } from "../ui";
+import RegionMapPanel from "../RegionMapPanel";
 
 const DEBTOR_COLUMNS = [
   "Customer Name", "Invoice No.", "Invoice Date", "Credit Period (Days)",
@@ -111,6 +112,8 @@ export default function AccountsTab({
           </button>
         </Card>
       </div>
+
+      <RegionMapPanel />
     </div>
   );
 }

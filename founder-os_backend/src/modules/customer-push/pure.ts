@@ -39,6 +39,21 @@ export function zoneForRegion(region: unknown): string {
   return ZONE_BY_REGION[code as keyof typeof ZONE_BY_REGION] ?? '';
 }
 
+/**
+ * Inverse of zoneForRegion: the R1–R4 region a Zoho zone belongs to.
+ * '' for any zone outside the four (International included) — there is no
+ * region code to inherit there, so callers must keep the row unmapped rather
+ * than invent one. Mirror: integrations/ingestion zone handling.
+ */
+export function regionForZone(zone: unknown): string {
+  const value = String(zone ?? '').trim().toLowerCase();
+  if (!value) return '';
+  for (const [code, label] of Object.entries(ZONE_BY_REGION)) {
+    if (label.toLowerCase() === value) return code;
+  }
+  return '';
+}
+
 export function normalizeState(raw: unknown): string {
   const value = String(raw ?? '').trim();
   if (!value) throw new PushError('state is required');
