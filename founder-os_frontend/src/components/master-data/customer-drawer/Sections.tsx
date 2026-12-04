@@ -99,9 +99,18 @@ export default function Sections({
       <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
         <SectionTitle hint={editing ? "Exactly the company-name in the master extract" : undefined}>Company</SectionTitle>
         {editing && draft ? (
-          <Field label="Company name">
-            <input className={inputClass} value={draft.companyName} onChange={(e) => set("companyName", e.target.value)} maxLength={200} />
-          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Company name">
+              <input className={inputClass} value={draft.companyName} onChange={(e) => set("companyName", e.target.value)} maxLength={200} />
+            </Field>
+            <Field label="Client status" hint="Inactive clients stay in the book and can be re-activated any time.">
+              <select className={inputClass} value={String(draft.status).toLowerCase() === "inactive" ? "Inactive" : "Active"}
+                onChange={(e) => set("status", e.target.value)}>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </Field>
+          </div>
         ) : (
           <p className="text-[15px] font-bold text-zinc-900 dark:text-zinc-100">{shown.company || "—"}</p>
         )}
