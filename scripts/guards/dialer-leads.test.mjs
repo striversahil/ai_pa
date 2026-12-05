@@ -139,6 +139,31 @@ describe('dialer sync survives reused phone call ids', () => {
   });
 });
 
+// ── 2026-12-05: a backlog sync must never starve the queue pull ──────────────
+// A reinstall re-reads the day's call log (100+ calls); one-by-one writes took
+// ~0.35 s a call, the phone's 30 s read timeout fired, nothing was acked, the
+// queue was never pulled ("Waiting for leads" + "No connection") and the same
+// backlog was resent forever.
+describe('dialer sync drains a backlog without starving the queue', () => {
+  const sync = read(join(SRC, 'sync.ts'));
+  const runner = read(join(APP, 'remote', 'SyncRunner.kt'));
+  const api = read(join(APP, 'remote', 'Api.kt'));
+  it('call-log calls land in bulk, with a per-call fallback', () => {
+    assert.match(sync, /syncPhoneLogCalls\(db, batch\.filter\(isPlainPhoneCall\)/);
+    assert.match(sync, /if \(bulked && isPlainPhoneCall\(raw\)\) continue;/);
+  });
+  it('the per-call path stops at the time budget, well inside the phone timeout', () => {
+    assert.match(sync, /Date\.now\(\) - started > SYNC_BUDGET_MS\) break/);
+    const budget = Number(sync.match(/SYNC_BUDGET_MS = ([\d_]+)/)[1].replace(/_/g, ''));
+    assert.ok(budget <= 15_000, 'budget must stay well under 30 s');
+  });
+  it('the phone runs each sync step on its own; leads are pulled before recordings', () => {
+    assert.match(runner, /step \{ pullQueue\(api, dao\) \}/);
+    assert.ok(runner.indexOf('step { pullQueue(') < runner.indexOf('step { uploadRecordings('));
+    assert.match(api, /dialer\/sync", body, readMs = 60_000\)/);
+  });
+});
+
 const match = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'agent-match.ts')));
 describe('live call account opens for every paired agent, on every page', () => {
   const selfRoster = read(join(BACKEND_DIR, 'src', 'modules', 'telecalling', 'self-roster.ts'));

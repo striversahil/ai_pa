@@ -36,10 +36,60 @@ async function isCustomerNumber(db: Db, number: string): Promise<boolean> {
   return !!row;
 }
 
+/**
+ * The phone gives up on a sync after 30 s (app ≤ 1.2.8) and then never sees the
+ * acks, never pulls its queue ("Waiting for leads"), shows "No connection" and
+ * resends the same backlog forever. A reinstall re-reads the whole day's call log
+ * (100+ calls), and one-by-one writes took ~0.35 s a call (101 calls = 38 s live,
+ * 2026-12-05). So: call-log calls land in ONE batch, and the per-call path stops
+ * starting new work after this budget — the rest stays unacknowledged and the
+ * phone sends it on the next round, so every response comes back in time.
+ */
+export const SYNC_BUDGET_MS = 15_000;
+
+/** Phone-dialer call with nothing to settle: a plain row, written in bulk. */
+function isPlainPhoneCall(raw: any): boolean {
+  return raw?.origin === 'phone' && !toKey(raw?.disposition);
+}
+
+async function syncPhoneLogCalls(
+  db: Db, list: any[], cfg: Awaited<ReturnType<typeof getConfig>>,
+  device: { deviceId: string; telecallerId: string }, out: SyncResult,
+): Promise<number> {
+  const rows: Array<{ id: string; call: any }> = [];
+  for (const raw of list) {
+    const id = String(raw?.id ?? '');
+    const parsed = await parseBatch({ calls: [raw] }, device.deviceId, MAX_OFFLINE_DAYS);
+    const call = parsed.calls[0];
+    if (!call) { out.rejectedCalls.push({ id, error: parsed.errors[0] ?? 'invalid call' }); continue; }
+    if (!cfg.trackPhoneCalls) { out.acceptedCalls.push(id); continue; } // acknowledged, never stored
+    rows.push({ id, call });
+  }
+  if (rows.length === 0) return 0;
+  // Same writes as the per-call path, in two round trips instead of 2 × N.
+  await insertCalls(db, rows.map((r) => r.call), device.telecallerId);
+  await db.batch(rows.map((r) => db.prepare(`UPDATE DeviceCall SET origin='phone' WHERE idempotencyKey=?`).bind(r.call.idempotencyKey)));
+  for (const r of rows) out.acceptedCalls.push(r.id);
+  return rows.length;
+}
+
 async function syncCalls(db: Db, list: any[], device: { deviceId: string; telecallerId: string }, out: SyncResult): Promise<number> {
+  const started = Date.now();
   const cfg = await getConfig(db);
+  const batch = list.slice(0, 200);
   let stored = 0;
-  for (const raw of list.slice(0, 200)) {
+  let bulked = true;
+  try {
+    stored += await syncPhoneLogCalls(db, batch.filter(isPlainPhoneCall), cfg, device, out);
+  } catch (e) {
+    // A D1 batch is one transaction: one bad row would strand them all, so they
+    // fall back to the per-call path below (bad rows stay unacknowledged alone).
+    bulked = false;
+    console.error('dialer sync: call-log batch fell back to per-call', (e as Error)?.message ?? e);
+  }
+  for (const raw of batch) {
+    if (bulked && isPlainPhoneCall(raw)) continue;
+    if (Date.now() - started > SYNC_BUDGET_MS) break; // the rest rides the next sync
     const id = String(raw?.id ?? '');
     // One bad row never fails the batch: it is left unacknowledged (the phone resends
     // it later) while the rest — and the live state — still land.

@@ -39,32 +39,49 @@ object SyncRunner {
         if (session.token == null) return Result.Unpaired
         val api = Api(session)
         val dao = MiniDialerApp.db.sync()
+        // Every step runs on its own (1.2.9): before, one failed or slow upload threw
+        // out of the whole pass, so the queue was never pulled — agents sat on
+        // "Waiting for leads" with "No connection" while hundreds of leads waited.
+        val errors = mutableListOf<Exception>()
+        suspend fun step(block: suspend () -> Unit) {
+            try { block() } catch (e: ApiException) { if (e.code == 401) throw e; errors += e } catch (e: Exception) { errors += e }
+        }
         try {
-            PhoneCallSync.collect(ctx)
-            pushCallsAndBreaks(api, dao)
-            uploadRecordings(api, dao, ctx)
-            session.configJson = api.config().optJSONObject("config")?.toString() ?: session.configJson
-            pullQueue(api, dao)
-            dao.prune(System.currentTimeMillis() - 14 * 86_400_000L)
+            step { PhoneCallSync.collect(ctx) }
+            step { pushCallsAndBreaks(api, dao) }
+            step { session.configJson = api.config().optJSONObject("config")?.toString() ?: session.configJson }
+            step { pullQueue(api, dao) }
+            step { uploadRecordings(api, dao, ctx) } // last: a slow upload never holds up the leads
+            step { dao.prune(System.currentTimeMillis() - 14 * 86_400_000L) }
+        } catch (e: ApiException) {
+            session.unpair(); return Result.Unpaired // only a 401 escapes step()
+        }
+        val first = errors.firstOrNull()
+        if (first == null) {
             session.lastSyncAt = System.currentTimeMillis()
             session.lastSyncError = null
             Result.Ok
-        } catch (e: ApiException) {
-            if (e.code == 401) { session.unpair(); return Result.Unpaired }
-            session.lastSyncError = e.message
-            Result.Offline
-        } catch (e: Exception) {
-            session.lastSyncError = "No connection"
+        } else {
+            session.lastSyncError = describe(first)
             Result.Offline
         }
     }
 
+    private fun describe(e: Exception): String = when (e) {
+        is ApiException -> e.message ?: "Server error"
+        is java.net.SocketTimeoutException -> "Server slow — retrying"
+        is java.net.UnknownHostException, is java.net.ConnectException -> "No connection"
+        is java.io.IOException -> "No connection"
+        else -> "Sync error: ${e.javaClass.simpleName}"
+    }
+
     private suspend fun pushCallsAndBreaks(api: Api, dao: SyncDao) {
         val session = MiniDialerApp.session
+        var rounds = 0
         do {
-            val callItems = dao.pending("call", 100)
+            val callItems = dao.pending("call", 50)
             val breakItems = dao.pending("break", 50)
-            val phoneItems = dao.pending("pcall", 100)
+            val phoneItems = dao.pending("pcall", 50)
             val calls = JSONArray()
             val gone = mutableListOf<String>()
             val byServerId = HashMap<String, String>()
@@ -96,7 +113,9 @@ object SyncRunner {
             val settled = gone.size +
                 markResult(dao, res.optJSONArray("acceptedCalls"), res.optJSONArray("rejectedCalls"), byServerId) +
                 markResult(dao, res.optJSONArray("acceptedBreaks"), res.optJSONArray("rejectedBreaks"), breakIds)
-        } while ((callItems.size == 100 || breakItems.size == 50 || phoneItems.size == 100) && settled > 0)
+            // A backlog drains over a few rounds per pass (the rest rides the next pass),
+            // so the queue pull below is never starved.
+        } while ((callItems.size == 50 || breakItems.size == 50 || phoneItems.size == 50) && settled > 0 && ++rounds < 4)
     }
 
     /** @return how many outbox items this response settled. */

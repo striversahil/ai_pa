@@ -12,12 +12,12 @@ class ApiException(val code: Int, message: String) : Exception(message)
 /** Tiny JSON client for the Founder OS device routes (no extra libraries). */
 class Api(private val session: Session) {
 
-    private suspend fun request(method: String, path: String, body: JSONObject? = null, auth: Boolean = true): JSONObject =
+    private suspend fun request(method: String, path: String, body: JSONObject? = null, auth: Boolean = true, readMs: Int = 30_000): JSONObject =
         withContext(Dispatchers.IO) {
             val conn = (URL(session.baseUrl + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = 15_000
-                readTimeout = 30_000
+                readTimeout = readMs
                 setRequestProperty("Accept", "application/json")
                 if (auth) session.token?.let { setRequestProperty("Authorization", "Bearer $it") }
                 if (body != null) {
@@ -52,7 +52,8 @@ class Api(private val session: Session) {
 
     suspend fun queue(): JSONObject = request("GET", "/api/android/dialer/queue?limit=100")
 
-    suspend fun sync(body: JSONObject): JSONObject = request("POST", "/api/android/dialer/sync", body)
+    /** The server answers within ~15 s (SYNC_BUDGET_MS); 60 s leaves room for a slow network. */
+    suspend fun sync(body: JSONObject): JSONObject = request("POST", "/api/android/dialer/sync", body, readMs = 60_000)
 
     /** One recording part. 501 = storage not enabled on the server yet (kept for later). */
     /** Real audio type from the recorder's file extension (mirror: backend device-calls/types.ts recordingFormat). */
