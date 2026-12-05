@@ -10,8 +10,15 @@ const APK_UPSTREAM = `${RELEASE_BASE}/auto-dialer.apk`;
 const META_UPSTREAM = `${RELEASE_BASE}/auto-dialer.json`;
 /** Same-origin download route (worker/routes/dialer.ts). */
 export const DOWNLOAD_PATH = '/api/dialer/app/download';
-const TTL_MS = 5 * 60_000;
+/**
+ * One small GitHub fetch per minute at most. It was 5 min: a read that landed
+ * just before a publish (1.2.8, 2026-12-05) kept the Controller on the previous
+ * version for 5 more minutes, on top of the page's own 5-min poll.
+ */
+const TTL_MS = 60_000;
 const UA = { 'User-Agent': 'founder-os-worker' };
+/** Never let Cloudflare's edge cache the release redirect: a new build must be served at once. */
+const NO_EDGE_CACHE = { headers: UA, redirect: 'follow' as const, cf: { cacheTtl: 0, cacheEverything: false } };
 
 export interface AppRelease {
   available: boolean;
@@ -47,7 +54,7 @@ export function parseRelease(raw: any): AppRelease {
 export async function latestAppRelease(): Promise<AppRelease> {
   return cached('dialer:app-release:v3', TTL_MS, async () => {
     try {
-      const res = await fetch(META_UPSTREAM, { headers: UA, redirect: 'follow' });
+      const res = await fetch(META_UPSTREAM, NO_EDGE_CACHE as RequestInit);
       if (!res.ok) return EMPTY;
       return parseRelease(await res.json());
     } catch {
@@ -58,7 +65,7 @@ export async function latestAppRelease(): Promise<AppRelease> {
 
 /** Stream the APK through Founder OS as an attachment (null when no build is published). */
 export async function streamLatestApk(): Promise<Response | null> {
-  const [meta, res] = await Promise.all([latestAppRelease(), fetch(APK_UPSTREAM, { headers: UA, redirect: 'follow' })]);
+  const [meta, res] = await Promise.all([latestAppRelease(), fetch(APK_UPSTREAM, NO_EDGE_CACHE as RequestInit)]);
   if (!res.ok || !res.body) return null;
   const name = meta.available ? `auto-dialer-${meta.versionName}.apk` : 'auto-dialer.apk';
   const headers = new Headers({
