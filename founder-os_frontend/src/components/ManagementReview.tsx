@@ -19,6 +19,7 @@ import { enquirySalesSignal } from "@/enquiry/sales-signal";
 import { preserveItemMedia } from "@/enquiry/merge";
 import { isManagementPending } from "./management-review/helpers";
 import { PageJumper } from "./management-review/PageJumper";
+import ClientAttachments from "./management-review/ClientAttachments";
 
 // Pieces split into ./management-review/ (importable on their own); re-exported for compat.
 export { isManagementPending } from "./management-review/helpers";
@@ -946,6 +947,7 @@ export default function ManagementReview() {
           {sel.description && (
             <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">{sel.description}</p>
           )}
+          <ClientAttachments urls={sel.imageUrls} />
           {(sel.additionalRequirements ?? []).length > 0 && (
             <div className="space-y-1.5">
               <p className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">

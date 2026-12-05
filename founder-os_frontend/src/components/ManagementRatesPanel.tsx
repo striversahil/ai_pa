@@ -6,6 +6,7 @@ import { parseMoneyInput, parseSignedMoneyInput, historyDateChip } from "@/types
 import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey } from "@/enquiry/pricing";
 import { isOpenSpecFlag } from "@/enquiry/queue";
 import LoopCards from "@/components/LoopCards";
+import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import KnownRatesPicker from "@/components/KnownRatesPicker";
 import type { KnownRateRow as KnownPick } from "@/enquiry/api";
@@ -743,14 +744,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
                         )}
                       </div>
                       {it.spec && <p className="text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">{it.spec}</p>}
-                      {(it.media ?? []).length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {(it.media ?? []).map((m: any, mi: number) => {
-                            const list = (it.media ?? []).filter((x: any) => x.type !== "video" && x.type !== "pdf").map((x: any) => x.url);
-                            return m.type === "video" ? <video key={mi} src={m.url} controls preload="metadata" className="w-20 h-12 rounded-lg object-cover border border-[var(--border-card)] bg-black" /> : m.type === "pdf" ? <a key={mi} href={m.url} target="_blank" rel="noreferrer" className="px-2 py-1 rounded border border-[var(--border-card)] bg-red-500/10 text-[10px] font-bold">PDF</a> : <img key={mi} src={m.url} alt={`Item ${i+1} media ${mi+1}`} className="w-12 h-12 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in" onClick={() => openLightbox(m.url, list, Math.max(0, list.indexOf(m.url)))} />;
-                          })}
-                        </div>
-                      )}
+                      <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                     </li>
                   );
                 })}
@@ -820,6 +814,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
                   {it.spec && (
                     <p className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed">{it.spec}</p>
                   )}
+                  <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                   <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)]/40 p-2.5 text-[11px] leading-relaxed">
                     <p className="font-extrabold text-[var(--text-secondary)] uppercase tracking-wide text-[10px]">Marked as not available — visible to sales</p>
                     {(it as any).notAvailableReason && (
@@ -864,6 +859,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
                   {it.spec && (
                     <p className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed">{it.spec}</p>
                   )}
+                  <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                   <LoopCards
                     item={it}
                     mode="management"
@@ -939,6 +935,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
                   {it.spec && (
                     <p className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed">{it.spec}</p>
                   )}
+                  <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                   <LoopCards
                     item={it}
                     mode="management"
@@ -994,6 +991,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
                 {it.spec && (
                   <p className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed">{it.spec}</p>
                 )}
+                <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                 {flaggedBanner}
                 <LoopCards
                   item={it}
