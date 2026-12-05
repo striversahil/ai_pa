@@ -317,3 +317,29 @@ export const DELAY_REASON_PRESETS = [
   "Customer requested a later date",
   "Quality check pending",
 ];
+
+// ── Schedule window (the floor's floating calendar, 2026-12-04) ──
+
+/** One scheduled line on one IST day — the calendar's own read shape. */
+export interface ScheduleEntry {
+  date: string;
+  orderId: string;
+  itemId: string;
+  soNumber: string;
+  customerName: string;
+  region: string;
+  name: string;
+  /** Remaining qty to ship (never zero - zero-remainder lines are excluded). */
+  qty: number;
+  unit: string;
+}
+
+/** GET /api/crm/schedule — the whole inclusive window, never paged. */
+export interface ScheduleWindow {
+  from: string;
+  to: string;
+  today: string;
+  entries: ScheduleEntry[];
+  /** The orders backing the entries - opening a line opens the panel. */
+  orders: CrmOrder[];
+}

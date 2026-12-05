@@ -114,6 +114,13 @@ async function scanFloor(): Promise<{ rows: any[]; items: Record<string, any[]> 
   return { rows: all, items: flat };
 }
 
+/** The uncapped cached floor scan, for projections that span more than one tab
+ *  (the dispatch floor's schedule calendar). Read-only - never mutate the
+ *  returned arrays or objects. */
+export async function floorSnapshot(): Promise<{ rows: any[]; items: Record<string, any[]> }> {
+  return cachedFloorRows(scanFloor);
+}
+
 /** Paperwork checklist rides the list rows (bulk slot IDs only) so the
  *  Dispatched tab draws pending-doc chips with zero per-card fetches.
  *  Call on the rows actually returned (one page), not the whole floor. */

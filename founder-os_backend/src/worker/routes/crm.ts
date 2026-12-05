@@ -40,6 +40,7 @@ import {
 } from '../../modules/crm/store';
 import { normalizeView } from '../../modules/crm/types';
 import { listOrdersPaged } from '../../modules/crm/list-page';
+import { scheduleWindow } from '../../modules/crm/schedule-window';
 import { parsePageQuery } from '../../shared/paging';
 import { normalizeRegionFilter } from '../../modules/crm/region';
 import { resolveRosterMatch } from '../../modules/telecalling/self';
@@ -231,6 +232,25 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         counts.regions = own && counts.regions?.[own] ? { [own]: counts.regions[own] } : {};
       }
       return c.json({ counts, region, viewer: viewerMeta(v) });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  // ── Schedule calendar (today's dispatches → floating window) ────────────────
+  // Every live scheduled line in an inclusive IST day window, uncapped: the
+  // calendar renders the WHOLE window, so this read is never paged. requireRead
+  // + the caller's own region is the same gate as the floor list it floats over.
+  app.get('/api/crm/schedule', async (c) => {
+    const v = await requireRead(c);
+    if (v instanceof Response) return v;
+    try {
+      const window = await scheduleWindow({
+        from: c.req.query('from'),
+        to: c.req.query('to'),
+        region: scopedRegion(c, v),
+      });
+      return c.json(window);
     } catch (e) {
       return fail(c, e);
     }

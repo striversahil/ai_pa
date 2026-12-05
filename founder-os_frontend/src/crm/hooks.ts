@@ -9,7 +9,7 @@ import { useCallback, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveData";
 import { usePagedQuery } from "@/hooks/usePagedQuery";
 import { crmApi, ORDERS_URL, type CashResponse, type ListResponse, type ScheduleItemInput, type SummaryResponse } from "./api";
-import type { CrmOrder, View } from "./types";
+import type { CrmOrder, ScheduleWindow, View } from "./types";
 
 /** One tab of orders, 50 per page with a server total + search over every
  *  order; live writes show the "N new changes" banner (never reload under
@@ -20,6 +20,18 @@ export function useCrmOrders(view: View, region = "") {
 
 export function useCrmSummary(region = "") {
   return useLiveDashboard<SummaryResponse>(() => crmApi.summary(region), { events: ["crm"], deps: [region], pollMs: 180_000 });
+}
+
+/** Scheduled lines in an inclusive IST day window — the floor's floating
+ *  schedule calendar (2026-12-04). The window is always complete (never paged),
+ *  and reads ride the same crm live event as the rest of the floor; the poll is
+ *  only the safety net for a missed broadcast. */
+export function useCrmSchedule(from: string, to: string) {
+  return useLiveDashboard<ScheduleWindow>(() => crmApi.scheduleWindow(from, to), {
+    events: ["crm"],
+    deps: [from, to],
+    pollMs: 180_000,
+  });
 }
 
 /** Dispatch cash ledger. Written under the `accounts` live event (the ledger's

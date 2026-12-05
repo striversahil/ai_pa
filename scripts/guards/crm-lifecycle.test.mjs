@@ -694,3 +694,54 @@ describe('crm dispatch cards mirror the tab counters', () => {
     }
   });
 });
+
+describe('crm schedule window (dispatch floor floating calendar)', () => {
+  const line = (over = {}) => item({ dispatchState: 'scheduled', tentativeDispatchDate: '2026-11-05', ...over });
+  const order = (items, over = {}) => ({ sourceState: 'active', lifecycle: 'scheduled', status: 'open', items, ...over });
+  const days = (o, from, to) => be.scheduledWindowLines(o, from, to).map((l) => l.id);
+
+  it('selects live scheduled lines inside an INCLUSIVE IST day window', () => {
+    assert.deepEqual(days(order([line({ id: 'a' })]), '2026-11-04', '2026-11-05'), ['a'], 'inclusive bounds');
+    assert.deepEqual(days(order([line({ id: 'a' })]), '2026-11-05', '2026-11-05'), ['a'], 'single-day window');
+    assert.deepEqual(days(order([line({ id: 'a' })]), '2026-11-06', '2026-11-10'), [], 'outside the window');
+    assert.deepEqual(days(order([line({ id: 'a' })]), '2026-11-01', '2026-11-04'), [], 'before the window');
+    assert.deepEqual(days(order([line({ id: 'a' })]), '2026-11-10', '2026-11-04'), [], 'reversed window');
+  });
+
+  it('only ever carries what the Scheduled tab can dispatch', () => {
+    const mixed = [
+      line({ id: 'ok' }),
+      line({ id: 'removed', removedAt: '2026-11-02T00:00:00.000Z' }),
+      line({ id: 'unscheduled', dispatchState: 'unscheduled' }),
+      line({ id: 'dispatched', dispatchState: 'dispatched', dispatchedQty: 10 }),
+      line({ id: 'undated', tentativeDispatchDate: null }),
+      line({ id: 'zero', qty: 10, dispatchedQty: 10 }),
+      line({ id: 'amended-to-shipped', qty: 10, amendedQty: 5, dispatchedQty: 5 }),
+      line({ id: 'late', tentativeDispatchDate: '2026-11-09' }),
+    ];
+    assert.deepEqual(days(order(mixed), '2026-11-04', '2026-11-10'), ['ok', 'late'], 'removed/unscheduled/dispatched/undated/zero-remainder lines are never scheduled');
+    // A partially dispatched line still has a remainder to ship.
+    assert.deepEqual(days(order([line({ id: 'p', qty: 500, dispatchedQty: 300 })]), '2026-11-05', '2026-11-05'), ['p']);
+  });
+
+  it('drops cancelled and source-deleted orders, and never throws', () => {
+    const one = [line({ id: 'a' })];
+    assert.deepEqual(days(order(one, { lifecycle: 'cancelled' }), '2026-11-04', '2026-11-10'), []);
+    assert.deepEqual(days(order(one, { sourceState: 'deleted_source' }), '2026-11-04', '2026-11-10'), []);
+    assert.deepEqual(days(order(one, { status: 'void' }), '2026-11-04', '2026-11-10'), []);
+    assert.deepEqual(be.scheduledWindowLines(null, '2026-11-04', '2026-11-10'), []);
+    assert.deepEqual(be.scheduledWindowLines({ items: one }, '2026-11-04', '2026-11-10'), []);
+  });
+
+  it('the floating day panel is FIXED height - hovering must never resize the card', () => {
+    const src = readFileSync(join(FRONTEND_SRC, 'crm', 'ScheduleWindow.tsx'), 'utf8');
+    const NL = String.fromCharCode(10);
+    const line = src.split(NL).find((l) => l.includes('panelClass='));
+    assert.ok(line, 'floating window passes a panelClass override');
+    // Founder report 2026-12-04: min-h/max-h let the panel grow with the
+    // hovered day. The bottom-anchored card then moved the grid under the
+    // pointer, the next cell previewed, and the window snapped/flickered.
+    assert.match(line, /h-\[168px\]/, 'the day panel has ONE height');
+    assert.doesNotMatch(line, /min-h-|max-h-\[/, 'a resizing panel moves the grid under the cursor');
+  });
+});

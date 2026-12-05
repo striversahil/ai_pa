@@ -6,7 +6,7 @@
 // the client only echoes it back for rendering.
 import { api } from "@/api/client";
 import type { Paged } from "@/lib/paging";
-import type { CashEntry, CashSummary, CrmOrder, CrmSummary, CrmViewerMeta, View } from "./types";
+import type { CashEntry, CashSummary, CrmOrder, CrmSummary, CrmViewerMeta, ScheduleWindow, View } from "./types";
 
 /** Paged tab list (usePagedQuery base URL) — founder paging standard
  *  2026-11-21. "dispatch-floor" always returns every row on page 1. */
@@ -46,6 +46,12 @@ const qs = (params: Record<string, string | undefined>) => {
 
 export const crmApi = {
   summary: (region = "") => api.get<SummaryResponse>(`/crm/summary${qs({ region })}`),
+
+  /** Scheduled lines in an inclusive IST day window (YYYY-MM-DD) — the
+   *  floor's floating calendar. Server-clamped to today and capped at 93 days;
+   *  the window is always complete (never paged). */
+  scheduleWindow: (from: string, to: string) =>
+    api.get<ScheduleWindow>("/crm/schedule" + qs({ from, to })),
 
   /** Dispatch cash ledger — the floor's own in/out book (floor + accounts). */
   cash: () => api.get<CashResponse>("/crm/cash"),

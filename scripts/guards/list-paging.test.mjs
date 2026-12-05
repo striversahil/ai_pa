@@ -87,7 +87,9 @@ describe('dispatch tabs are paged; today\'s dispatches stay complete', () => {
 
   it('floor scan is uncapped and shared by list + summary', () => {
     assert.ok(!/crmSalesOrder\.findMany\(\{[^}]*take:\s*\d+\s*\}\)\)\s*as any\[\];\s*const bySo/.test(io), 'no capped floor scan');
-    assert.equal((io.match(/cachedFloorRows\(scanFloor\)/g) || []).length, 2, 'list + summary share scanFloor');
+    // list + summary + the dispatch floor's schedule window (floorSnapshot)
+    // all read the SAME uncapped floor scan — never a per-view query.
+    assert.equal((io.match(/cachedFloorRows\(scanFloor\)/g) || []).length, 3, 'list + summary + schedule window share scanFloor');
   });
 
   it('list route pages via the shared helper; dispatch-floor is never paged', () => {

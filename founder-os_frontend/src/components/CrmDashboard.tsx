@@ -18,6 +18,7 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Package,
@@ -32,6 +33,7 @@ import {
 import OrderPanel, { type PanelMode } from "@/crm/OrderPanel";
 import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
 import { MemoOrderCard } from "@/crm/OrderCard";
+import ScheduleWindow from "@/crm/ScheduleWindow";
 import { istToday, useCrmOrders, useCrmSummary } from "@/crm/hooks";
 import type { CrmOrder, View } from "@/crm/types";
 import { ChangesBanner, Pager } from "@/components/ui";
@@ -60,6 +62,9 @@ export default function CrmDashboard() {
   const [tab, setTab] = useState<View | "cash">("dispatch-floor");
   const view: View = tab === "cash" ? "dispatch-floor" : tab;
   const [panel, setPanel] = useState<{ order: CrmOrder; mode: PanelMode } | null>(null);
+  // The schedule calendar is a floating window over the floor — only one
+  // overlay at a time, so opening it closes the panel and vice versa.
+  const [calOpen, setCalOpen] = useState(false);
 
   // 50 per page + server search over every order (Today's Dispatches is
   // never paged — the server returns all of it on page 1).
@@ -102,7 +107,16 @@ export default function CrmDashboard() {
     [counts],
   );
 
-  const openPanel = (order: CrmOrder, mode: PanelMode) => setPanel({ order, mode });
+  const openPanel = (order: CrmOrder, mode: PanelMode) => {
+    setCalOpen(false);
+    setPanel({ order, mode });
+  };
+
+  const toggleCalendar = () => {
+    if (calOpen) { setCalOpen(false); return; }
+    setPanel(null);
+    setCalOpen(true);
+  };
 
   return (
     <div className="mx-auto w-full max-w-[1500px] space-y-5 px-4 py-6 text-zinc-900 md:px-8 dark:text-zinc-100">
@@ -121,6 +135,20 @@ export default function CrmDashboard() {
             </span>
             Live · {today}
           </div>
+          {tab === "dispatch-floor" && (
+            <button
+              onClick={toggleCalendar}
+              aria-pressed={calOpen}
+              title="Scheduled orders in the upcoming days"
+              className={"inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold shadow-sm cursor-pointer " +
+                (calOpen
+                  ? "border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-500"
+                  : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:bg-zinc-800")}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              Calendar
+            </button>
+          )}
           <button
             onClick={() => { list.refresh(); summary.refresh(); }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-600 shadow-sm hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
@@ -151,7 +179,7 @@ export default function CrmDashboard() {
             return (
               <button
                 key={key}
-                onClick={() => setTab(key)}
+                onClick={() => { setTab(key); if (key !== "dispatch-floor") setCalOpen(false); }}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                   tab === key
                     ? "bg-indigo-600 text-white shadow-sm"
@@ -240,6 +268,9 @@ export default function CrmDashboard() {
               invoiceGate={list.data?.viewer?.invoiceGate ?? "enforce"}
             />
           )}        </>
+      )}
+      {calOpen && tab === "dispatch-floor" && (
+        <ScheduleWindow onClose={() => setCalOpen(false)} onOpen={(order) => openPanel(order, "view")} />
       )}
     </div>
   );

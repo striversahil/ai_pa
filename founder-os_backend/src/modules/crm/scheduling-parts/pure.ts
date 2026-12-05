@@ -133,6 +133,51 @@ export function countDueToday(items: readonly ItemLike[], today: string): number
   return (items || []).filter((it) => isDueTodayItem(it, today)).length;
 }
 
+/**
+ * Live scheduled lines of ONE order that fall inside an inclusive IST day
+ * window - the dispatch floor's floating schedule calendar (2026-12-04).
+ *
+ * Membership mirrors the "Scheduled" tab (queues.ts) with the quantity truth of
+ * deriveLifecycle: the order is live, the line is unremoved and still reads
+ * scheduled, its tentative date is a real day inside [from, to], and there is
+ * still something left to ship. A line whose amended qty is already covered by
+ * dispatchedQty has nothing left to send (repair 0204), so it never appears on
+ * a day it can no longer leave on.
+ *
+ * No FE mirror: the server groups the window (schedule-window.ts) and the
+ * floating window renders exactly what it is sent - the UI never re-derives it.
+ */
+export function scheduledWindowLines<T extends ItemLike>(
+  order:
+    | (OrderLike & {
+        sourceState?: string | null;
+        lifecycle?: string | null;
+        items?: readonly T[];
+      })
+    | null
+    | undefined,
+  from: string,
+  to: string,
+): T[] {
+  if (!order) return [];
+  if (String(order.sourceState ?? '') !== 'active') return [];
+  if (String(order.lifecycle ?? '') === 'cancelled' || isCancelledOrder(order)) return [];
+  if (!isDayString(from) || !isDayString(to)) return [];
+  const start = from.slice(0, 10);
+  const end = to.slice(0, 10);
+  if (start > end) return [];
+  return (order.items || [])
+    .filter((it) => {
+      if (!it || isRemovedItem(it)) return false;
+      if (String(it.dispatchState ?? '') !== 'scheduled') return false;
+      if (!isDayString(it.tentativeDispatchDate)) return false;
+      const day = String(it.tentativeDispatchDate).slice(0, 10);
+      if (day < start || day > end) return false;
+      return effectiveQty(it) - Number(it.dispatchedQty ?? 0) > 1e-6;
+    })
+    .sort((a, b) => String(a.tentativeDispatchDate).localeCompare(String(b.tentativeDispatchDate)));
+}
+
 export const ok: ValidationOk = { ok: true };
 
 export function fail(code: string, message: string, itemId?: string): ValidationFail {
