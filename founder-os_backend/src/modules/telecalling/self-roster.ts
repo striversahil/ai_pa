@@ -4,15 +4,35 @@
 // lookup is reusable outside the Hono context (viewer + workspace scopers).
 // Matching (pure) lives in ./self.ts#resolveRosterMatch:
 //   1. exact email, 2. loose name prefix / unique short form, 3. null.
+// On a miss it falls back to the enquiry "Lead by" rule
+// (enquiries/agent-match.ts#pickCreatorRow) over the roster and then the HR
+// register's sales seats: the `Telecaller` view exposes `email` only (often a
+// comma list) while a seat signs in with its own `loginEmail`. Without it two
+// paired dialer agents (2026-12-05) resolved to no roster row, so
+// /api/dialer/me/live said `agent:false` and their live call account never
+// opened anywhere in Founder OS.
 import { prisma } from '../../shared/prisma';
 import { resolveRosterMatch } from './self';
+import { pickCreatorRow } from '../enquiries/agent-match';
 
 export async function resolveSelfTelecallerId(me: any): Promise<string | null> {
   if (!me) return null;
   const tcs = await (prisma as any).telecaller.findMany({ where: { deleted: false } });
   if (tcs.length === 0) return null;
   const hit = resolveRosterMatch(tcs as any[], me as any);
-  return hit ? String((hit as any).id) : null;
+  if (hit) return String((hit as any).id);
+  const email = String(me?.user?.email ?? '');
+  const name = String(me?.user?.name ?? '');
+  const fromRoster = pickCreatorRow(tcs as any[], email, name);
+  if (fromRoster) return fromRoster;
+  // Register fallback — sales seats only, so a non-sales login never becomes an agent.
+  const members = await (prisma as any).humanResourcesMember
+    .findMany({ where: { deleted: false } })
+    .catch(() => []);
+  const seats = ((members as any[]) ?? []).filter((m) => m && m.salesType && !m.deleted);
+  const fromSeat = pickCreatorRow(seats, email, name);
+  // The Telecaller view re-uses the employee id (mig 0177), so a seat id IS a roster id.
+  return fromSeat && (tcs as any[]).some((t) => String(t.id) === fromSeat) ? fromSeat : null;
 }
 
 /**

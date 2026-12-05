@@ -6,10 +6,10 @@
 // would get by clicking the row in Customer Master. A new dial opens the new
 // account; closing it keeps it closed for that call (the pill re-opens it).
 // Agents without Customer Master access get the same record read-only.
-// Mounted once in the app shell; non-agents fetch once and never subscribe.
-import { useState } from "react";
+// Mounted once in the app shell (every page); non-agents fetch once and never subscribe.
+import { useEffect, useState } from "react";
 import { PhoneCall } from "lucide-react";
-import { useLiveQuery } from "@/hooks/useLiveData";
+import { useLiveQuery, type LiveQueryResult } from "@/hooks/useLiveData";
 import CustomerDrawer from "@/components/master-data/CustomerDrawer";
 import Sections from "@/components/master-data/customer-drawer/Sections";
 import { Drawer } from "@/components/master-data/ui";
@@ -27,9 +27,7 @@ function ReadOnlyAccount({ data, onClose }: { data: MyLiveCall; onClose: () => v
   );
 }
 
-function AgentLive() {
-  // Every phone sync emits `device-calls`; the poll covers a dropped socket.
-  const q = useLiveQuery(dialerApi.myLive, { events: DIALER_EVENTS, pollMs: 20_000 });
+function AgentLive({ q }: { q: LiveQueryResult<MyLiveCall> }) {
   const [closedKey, setClosedKey] = useState<string | null>(null);
   const live = q.data?.live ?? null;
   if (!live) return null;
@@ -55,7 +53,26 @@ function AgentLive() {
   );
 }
 
+/**
+ * ONE query for everybody. An agent listens to `device-calls` (every phone
+ * sync emits it) with a 20 s poll for a dropped socket; a non-agent listens to
+ * nothing (it used to refetch on EVERY live event in the app) and only retries
+ * while the first answer failed — a failed probe used to leave an agent
+ * without the auto-open until a full page reload.
+ */
 export default function LiveCallAccount() {
-  const probe = useLiveQuery(dialerApi.myLive, {});
-  return probe.data?.agent ? <AgentLive /> : null;
+  const [agent, setAgent] = useState(false);
+  const q = useLiveQuery(dialerApi.myLive, {
+    events: agent ? DIALER_EVENTS : [],
+    pollMs: agent ? 20_000 : undefined,
+  });
+  const isAgent = !!q.data?.agent;
+  useEffect(() => setAgent(isAgent), [isAgent]);
+  const failed = !q.data && !!q.error;
+  useEffect(() => {
+    if (!failed) return;
+    const id = setTimeout(q.refresh, 30_000);
+    return () => clearTimeout(id);
+  }, [failed, q.refresh]);
+  return q.data?.agent ? <AgentLive q={q} /> : null;
 }

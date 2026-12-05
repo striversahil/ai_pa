@@ -138,3 +138,26 @@ describe('dialer sync survives reused phone call ids', () => {
     assert.match(read(join(SRC, 'report.ts')), /liveClient: String\(d\.liveClient/);
   });
 });
+
+const match = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'agent-match.ts')));
+describe('live call account opens for every paired agent, on every page', () => {
+  const selfRoster = read(join(BACKEND_DIR, 'src', 'modules', 'telecalling', 'self-roster.ts'));
+  const live = read(join(FRONTEND_SRC, 'components', 'telecalling', 'auto-dialer', 'LiveCallAccount.tsx'));
+  it('a login that signs in with the seat loginEmail resolves to that seat', () => {
+    const seats = [{ id: 'm1', name: 'Anand Sharma', email: 'owner@x.com', loginEmail: 'sales.teamlead1.01@x.com', salesType: 'team_lead' }];
+    assert.equal(match.pickCreatorRow(seats, 'sales.teamlead1.01@x.com', 'Rajiv Kapoor'), 'm1');
+  });
+  it('a roster email holding a comma list resolves', () => {
+    const rows = [{ id: 't2', name: 'Samarjeet Kaur', email: 'sales.region.1.02@x.com, sieve@x.com' }];
+    assert.equal(match.pickCreatorRow(rows, 'sales.region.1.02@x.com', 'Neha Verma'), 't2');
+  });
+  it('self-roster falls back to the roster + HR sales seats after the strict match', () => {
+    assert.ok(selfRoster.indexOf('resolveRosterMatch(') < selfRoster.indexOf('pickCreatorRow(tcs'));
+    assert.match(selfRoster, /m\.salesType/);
+  });
+  it('the app-shell probe never listens to every live event and retries a failed first answer', () => {
+    assert.match(live, /events: agent \? DIALER_EVENTS : \[\]/);
+    assert.match(live, /setTimeout\(q\.refresh, 30_000\)/);
+    assert.equal((live.match(/useLiveQuery\(/g) ?? []).length, 1, 'one query, not probe + second fetch');
+  });
+});
