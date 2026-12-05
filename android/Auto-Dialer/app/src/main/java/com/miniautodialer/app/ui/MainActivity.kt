@@ -2,7 +2,6 @@ package com.miniautodialer.app.ui
 
 import android.Manifest
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -54,7 +53,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         CallManager.load(this)
         if (savedInstanceState == null) intents.value = intent
-        setContent { MiniDialerTheme { AppRoot(intents) } }
+        // Every permission is required: nothing runs until all are allowed.
+        setContent { MiniDialerTheme { PermissionGate { AppRoot(intents) } } }
     }
 
     override fun onResume() {
@@ -139,17 +139,8 @@ fun AppRoot(intents: MutableStateFlow<Intent?>) {
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
 
-    // first launch: reminders + automatic recording discovery (audio files, read-only)
-    val startPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        if (res[RecordingImporter.audioPermission] == true) scope.launch { RecordingImporter.scan(ctx) }
-    }
-    LaunchedEffect(Unit) {
-        val ask = buildList {
-            if (Build.VERSION.SDK_INT >= 33 && !Notifications.canNotify(ctx)) add(Manifest.permission.POST_NOTIFICATIONS)
-            if (!RecordingImporter.hasAudioAccess(ctx)) add(RecordingImporter.audioPermission)
-        }
-        if (ask.isNotEmpty()) startPermLauncher.launch(ask.toTypedArray())
-    }
+    // Permissions are all granted here (PermissionGate); the ON_RESUME scan below
+    // picks up call recordings automatically.
 
     val incoming by intents.collectAsState()
     LaunchedEffect(incoming) {

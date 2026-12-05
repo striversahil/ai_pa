@@ -52,6 +52,22 @@ jobs:
           SHARED_SECRET: ${{ secrets.SHARED_SECRET }}
         run: node scripts/ingestion-batch-runner.js
 
+  # Every call recording in the cloud becomes MP3 (mig 0210): ffmpeg on the
+  # runner, the Worker swaps the row to the .mp3 key. Serial: two ticks must
+  # never convert the same recordings. Exits in seconds when nothing is pending.
+  recording-mp3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    concurrency:
+      group: recording-mp3
+    steps:
+      - uses: actions/checkout@v4
+      - name: recording-mp3 (convert call recordings to MP3)
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          SHARED_SECRET: ${{ secrets.SHARED_SECRET }}
+        run: node scripts/recording-mp3-runner.js
+
   light-triggers:
     runs-on: ubuntu-latest
     steps:

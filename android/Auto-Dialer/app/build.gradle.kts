@@ -13,8 +13,8 @@ android {
         applicationId = "com.miniautodialer.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.2.7"
+        versionCode = 14
+        versionName = "1.2.8"
     }
 
     // The ONE key every published APK is signed with (CI decodes it from the secret

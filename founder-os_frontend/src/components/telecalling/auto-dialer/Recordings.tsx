@@ -2,8 +2,9 @@
 
 // Controller → Auto Dialer → Recordings: every call with audio for the chosen
 // day, newest first, with an inline player and a download. Audio streams from
-// /api/call-log/recording/:id (never the storage key). Some phones record AMR,
-// which browsers cannot play — Download still works for those.
+// /api/call-log/recording/:id (never the storage key). Phones upload their
+// recorder's own format (AMR, M4A, …); the 5-min runner converts every one to
+// MP3 within minutes (mig 0210), so the player works for all of them.
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 import { fmtDuration, recordingUrl, type DialerConfig, type RecordedCall } from "@/telecalling/dialer";

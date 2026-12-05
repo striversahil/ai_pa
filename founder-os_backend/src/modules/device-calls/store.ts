@@ -173,8 +173,9 @@ export async function setRecording(db: Db, callId: string, args: {
   await db.prepare(
     `UPDATE DeviceCall SET recordingState=?, recordingKey=COALESCE(?, recordingKey),
        recordingBytes=MAX(recordingBytes, ?), recordingParts=MAX(recordingParts, ?),
+       recordingMp3Error=CASE WHEN ? IS NOT NULL THEN '' ELSE recordingMp3Error END,
        recordingUploadedAt=?, updatedAt=? WHERE id=?`,
-  ).bind(args.state, args.key ?? null, args.bytes ?? 0, args.parts ?? 0, now, now, callId).run();
+  ).bind(args.state, args.key ?? null, args.bytes ?? 0, args.parts ?? 0, args.key ?? null, now, now, callId).run();
 }
 
 export interface ListFilters {
