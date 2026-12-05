@@ -60,6 +60,7 @@ import { registerCallLogRoutes } from './worker/routes/call-log';
 import { registerDialerRoutes } from './worker/routes/dialer';
 import { registerCustomerPushRoutes } from './worker/routes/customer-push';
 import { registerFieldStaffRoutes } from './worker/routes/field-staff';
+import { registerFieldReportingRoutes } from './worker/routes/field-reporting';
 import { registerIngestRoutes } from './worker/routes/ingest';
 import { registerIntegrationRoutes } from './worker/routes/integrations';
 import { registerIntegrationsGatewayRoutes } from './worker/routes/integrations-gateway';
@@ -127,6 +128,7 @@ registerCallLogRoutes(app);
 registerDialerRoutes(app);
 registerCustomerPushRoutes(app);
 registerFieldStaffRoutes(app);
+registerFieldReportingRoutes(app);
 // Integration hub: the public webhook door first, then the root-only console.
 registerWebhookRoutes(app);
 registerIngestRoutes(app);

@@ -146,6 +146,7 @@ export async function updateCustomer(
   patch: CustomerPatch,
   actor: Actor,
   isManager: boolean,
+  auditAction: 'customer-edit' | 'field-report-update' | 'field-report-create' = 'customer-edit',
 ): Promise<MasterCustomerDetail> {
   const key = cleanText(id, 60);
   if (!key) throw new MasterDataError('customer id is required', 400);
@@ -213,9 +214,9 @@ export async function updateCustomer(
     );
   }
   const { columns, values } = patchToColumns(clean);
-  await updateCustomerRow(key, columns, values, { id: actor.id, reason: 'customer-edit' });
+  await updateCustomerRow(key, columns, values, { id: actor.id, reason: auditAction });
   await insertAudit({
-    actorId: actor.id, actorName: actor.name, action: 'customer-edit', entityId: key,
+    actorId: actor.id, actorName: actor.name, action: auditAction, entityId: key,
     detail: { fields: changed, before: Object.fromEntries(changed.map((k) => [k, (existing as any)[PATCH_COLUMNS[k]] ?? ''])) },
   });
   await invalidateMasterDataCache();

@@ -24,18 +24,30 @@ function istDay(offset = 0): string {
 
 export async function suggestMillMatch(millName: string): Promise<{
   isNewSuggested: boolean; matchMasterId: string; matchMasterName: string;
+  matchKind: string; matchSource: string; candidates: Array<{ id: string; name: string; region: string; state: string; typeBase: string }>;
 }> {
   const name = String(millName ?? '').trim();
-  if (!name) return { isNewSuggested: true, matchMasterId: '', matchMasterName: '' };
+  const empty = { isNewSuggested: true, matchMasterId: '', matchMasterName: '', matchKind: 'none', matchSource: 'none', candidates: [] };
+  if (!name) return empty;
   try {
-    const { classifyClients } = await import('../telecalling/client-segments');
+    const { classifyClients } = await import('../../automations/telecalling/client-segments');
     const m = await classifyClients([name]);
     const hit: any = m.get(name) ?? [...m.values()][0];
     if (hit?.masterCustomerId) {
-      return { isNewSuggested: false, matchMasterId: String(hit.masterCustomerId), matchMasterName: String(hit.masterName ?? name) };
+      return {
+        isNewSuggested: false,
+        matchMasterId: String(hit.masterCustomerId),
+        matchMasterName: String(hit.masterName ?? name),
+        matchKind: String(hit.matchKind ?? 'exact'),
+        matchSource: 'auto',
+        candidates: Array.isArray(hit.candidates) ? hit.candidates : [],
+      };
+    }
+    if (hit?.matchKind) {
+      return { ...empty, matchKind: String(hit.matchKind), candidates: Array.isArray(hit.candidates) ? hit.candidates : [] };
     }
   } catch { /* fail-open: treat as new */ }
-  return { isNewSuggested: true, matchMasterId: '', matchMasterName: '' };
+  return empty;
 }
 
 export async function getFieldStaffData(query: {

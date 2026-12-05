@@ -197,7 +197,7 @@ export interface CustomerPatch {
 export interface MasterDataAuditEntry {
   actorId: string;
   actorName: string;
-  action: 'editor-grant' | 'editor-revoke' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import';
+  action: 'editor-grant' | 'editor-revoke' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import' | 'field-report-update' | 'field-report-create';
   entityId: string;
   detail?: Record<string, unknown>;
 }

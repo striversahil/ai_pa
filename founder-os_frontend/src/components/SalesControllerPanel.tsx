@@ -9,6 +9,7 @@ import RehomeEstimateSection from "@/components/telecalling/RehomeEstimateSectio
 import SalesHolidaysSection from "@/components/telecalling/SalesHolidaysSection";
 import ClientSegmentSection from "@/components/telecalling/ClientSegmentSection";
 import CustomerSchemaSection from "@/components/telecalling/CustomerSchemaSection";
+import FieldReportingSection from "@/components/field-reporting/FieldReportingSection";
 import OrganizationTab from "@/components/human-resources/OrganizationTab";
 import SalesRegionsSection from "./sales-controller-panel/SalesRegionsSection";
 import { fetchSalesRegions } from "@/sales/regions";
@@ -118,6 +119,7 @@ export default function SalesControllerPanel() {
       />
       <ClientSegmentSection refreshAll={refreshAll} />
       <CustomerSchemaSection />
+      <FieldReportingSection />
       <SalesHolidaysSection refreshAll={refreshAll} />
       <HistoryResetSection
         epoch={epoch}

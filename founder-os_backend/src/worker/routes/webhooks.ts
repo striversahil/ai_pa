@@ -128,7 +128,7 @@ export function registerWebhookRoutes(app: Hono<{ Bindings: any }>): void {
     if (instance.deliveryMode === 'realtime' && staged.inserted) {
       const job = processIngestedRow({ db: c.env.DB, env: c.env }, staged.id).then((outcome) => {
         if (outcome.ok) {
-          const wanted = manifest.inbound.liveEvent || 'integrations';
+          const wanted = outcome.liveEvent || manifest.inbound.liveEvent || 'integrations';
           const known = Object.values(LiveEvent) as string[];
           const live = known.includes(wanted) ? wanted : LiveEvent.Integrations;
           notifyLive(c, { type: live as any, action: 'ingested', id: staged.id });

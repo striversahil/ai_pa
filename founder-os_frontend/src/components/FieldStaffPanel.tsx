@@ -12,6 +12,7 @@ import { VisitCard } from "./field-staff-panel/VisitCard";
 import { OpenVisitBanner } from "./field-staff-panel/OpenVisitBanner";
 import { MillList } from "./field-staff-panel/MillList";
 import { FollowupBox } from "./field-staff-panel/FollowupBox";
+import DraftInbox from "./field-reporting/DraftInbox";
 
 export default function FieldStaffPanel() {
   const { me } = useAuth();
@@ -49,6 +50,7 @@ export default function FieldStaffPanel() {
 
   return (
     <div className="space-y-3">
+      <DraftInbox title="Field reports" staffId={staffId || undefined} />
       <CheckInBar
         staff={data?.staff ?? []}
         staffId={staffId}

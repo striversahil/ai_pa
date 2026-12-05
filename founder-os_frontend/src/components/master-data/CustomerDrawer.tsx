@@ -9,6 +9,7 @@ import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Drawer, GhostButton, PrimaryButton } from "./ui";
 import { toDraft, draftToPatch } from "./customer-drawer/helpers";
 import Sections from "./customer-drawer/Sections";
+import FieldReportsCard from "@/components/field-reporting/FieldReportsCard";
 import type { Draft } from "./customer-drawer/types";
 
 export default function CustomerDrawer({
@@ -209,6 +210,8 @@ export default function CustomerDrawer({
         extraSections={extraSections}
         typeError={typeError}
       />
+
+      {detail ? <FieldReportsCard customerId={detail.id} /> : null}
 
       {/* Danger zone — sales-head only. Pipeline rows are refused server-side. */}
       {canDelete && detail && (
