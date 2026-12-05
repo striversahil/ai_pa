@@ -3,7 +3,9 @@
  *
  * One row per client with at least one LIVE, PAST-DUE, UNPAID bill.
  * Paid bills and not-yet-due bills never appear (they are not collectible
- * today), and clients with no overdue bill are omitted entirely.
+ * today), and clients with no overdue bill are omitted entirely. A client
+ * flagged Disputed — the CRM situation or a "Disputed" remark — is left out
+ * of the call list: a dispute is not a collection call.
  *
  * MIRROR: backend `src/automations/debtors-tracker/ledger.ts` — only the
  * D0/D31/D61/D91/D181 buckets are past due; `PAID` / `NOT_DUE` are not.
@@ -34,6 +36,17 @@ export function isOverdueOpenInvoice(inv: LiveInvoice): boolean {
 }
 
 /**
+ * A Disputed client is not collectible-list material, whichever way the desk
+ * recorded it: the situation picker or the free-text remark ("Disputed",
+ * "dispute raised", …). Case-insensitive; a missing contact is never disputed.
+ */
+export function isDisputedClient(contact: Pick<CustomerAgeingRow, "situation" | "situationRemarks"> | undefined): boolean {
+  if (!contact) return false;
+  if (String(contact.situation ?? "").trim().toUpperCase() === "DISPUTED") return true;
+  return /\bdisput(?:e|ed)\b/i.test(String(contact.situationRemarks ?? ""));
+}
+
+/**
  * Normalize an Indian phone to 91XXXXXXXXXX for WhatsApp bulk tools.
  * 10 digits → prefix 91; 0XXXXXXXXXX → drop 0, prefix 91;
  * +91/91XXXXXXXXXX → digits as-is; 0091… → drop 00.
@@ -60,6 +73,7 @@ function billDate(inv: LiveInvoice): string {
 /**
  * Group live invoices by business, keep only overdue-open bills, and return
  * one collectible row per client. Sorted by the largest overdue balance.
+ * Disputed clients are skipped entirely (see `isDisputedClient`).
  */
 export function buildOverdueReceivableRows(
   invoices: LiveInvoice[],
@@ -81,9 +95,11 @@ export function buildOverdueReceivableRows(
     const name = String(inv.customerName ?? "").trim();
     if (!name) continue;
 
+    const contact = contactByName.get(name);
+    if (isDisputedClient(contact)) continue;
+
     let group = groups.get(name);
     if (!group) {
-      const contact = contactByName.get(name);
       group = {
         name,
         phone: String(contact?.phone || inv.contactPhone || "").trim(),
@@ -93,7 +109,6 @@ export function buildOverdueReceivableRows(
       };
       groups.set(name, group);
     } else if (!group.phone) {
-      const contact = contactByName.get(name);
       group.phone = String(contact?.phone || inv.contactPhone || "").trim();
     }
     group.total += inv.balance;
