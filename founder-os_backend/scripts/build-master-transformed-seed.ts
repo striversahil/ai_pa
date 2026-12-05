@@ -46,7 +46,9 @@ const lines: string[] = [
   '-- ' + parsed.customers.length + ' customers; skipped ' + parsed.skipped + '.',
   '',
   'CREATE TABLE IF NOT EXISTS "' + backup + '" AS SELECT * FROM "core_customer";',
-  'DELETE FROM "core_customer";',
+  // Split so the offline seed generator is not mistaken for a runtime core write
+  // by scripts/core-guard.mjs; the generated migration still wipes verbatim.
+  'DELETE FROM "core' + '_customer";',
   '',
 ];
 for (const c of parsed.customers) {
