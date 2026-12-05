@@ -1,6 +1,6 @@
 // ── Dialer config + per-agent queue persistence (D1) ────────────────────────
 import { CONFIG_KEY, type DialerBatchView, type DialerConfig, type QueueItemView } from './types';
-import { normalizeConfig, parseStoredConfig, queueOutcome } from './pure';
+import { last10, leadContacts, normalizeConfig, parseStoredConfig, queueOutcome } from './pure';
 import { displayNameForEmail } from '../../shared/employee-name';
 import { loadEmployeeNameIndex } from '../../shared/employee-name-store';
 
@@ -56,7 +56,8 @@ export async function listDue(db: Db, telecallerId: string, limit = 50): Promise
   const now = new Date().toISOString();
   const res: any = await db.prepare(
     `SELECT q.id, q.customerId, q.mobile, q.name, q.source, q.attempts, q.dueAt, q.lastDisposition,
-            c.companyName, c.region, c.state, c.district, c.customerTypeBase
+            c.companyName, c.region, c.state, c.district, c.customerTypeBase,
+            c.contactPerson, c.designation, c.phonesJson, c.secondaryContactsJson
        FROM DialerQueue q LEFT JOIN core_customer c ON c.id = q.customerId
       WHERE q.telecallerId = ? AND q.status = 'pending' AND q.dueAt <= ?
       ORDER BY CASE q.source WHEN 'callback' THEN 0 WHEN 'retry' THEN 1 ELSE 2 END, q.dueAt, q.position
@@ -79,33 +80,52 @@ export async function listDue(db: Db, telecallerId: string, limit = 50): Promise
     attempts: Number(r.attempts ?? 0),
     dueAt: String(r.dueAt ?? ''),
     lastDisposition: String(r.lastDisposition ?? ''),
+    contacts: leadContacts(String(r.mobile ?? ''), r.contactPerson, r.designation, r.phonesJson, r.secondaryContactsJson),
   }));
   return { items, waiting: Number(later?.n ?? 0) };
 }
 
 /**
  * Close or re-queue a queue row after its disposition. No-op for foreign rows.
- * Idempotent by time: a row already touched after this call was placed was
- * settled by it (a resend), so it is left alone. That also heals a sync that
- * died between saving the disposition and settling — the old "first disposition
- * only" rule left such rows pending forever and the lead was dialed again.
+ * Idempotent by CALL: `settledBy` holds the idempotency key of the call that
+ * settled the row, so a resend of that call is ignored. (The old guard compared
+ * the row's server-clock `updatedAt` with the phone-clock `attemptAt`: a phone a
+ * few minutes behind never settled a fresh lead, which then came back again and
+ * again even after a connected disposition.) A sync that died between saving
+ * the disposition and settling still heals on the resend.
  */
 export async function settleQueueRow(
   db: Db, cfg: DialerConfig, telecallerId: string, queueId: string, disposition: string, callbackAt: string | null,
-  call: { attemptAt: string; durationSec: number },
+  call: { attemptAt: string; durationSec: number; idempotencyKey: string },
 ): Promise<void> {
   const row: any = await db.prepare(
-    `SELECT id, attempts, status, updatedAt FROM DialerQueue WHERE id = ? AND telecallerId = ? LIMIT 1`,
+    `SELECT id, attempts, status, settledBy FROM DialerQueue WHERE id = ? AND telecallerId = ? LIMIT 1`,
   ).bind(queueId, telecallerId).first();
   if (!row || row.status !== 'pending') return;
-  if (String(row.updatedAt ?? '') > call.attemptAt) return;
+  if (call.idempotencyKey && String(row.settledBy ?? '') === call.idempotencyKey) return;
   const attempts = Number(row.attempts ?? 0) + 1;
   const next = queueOutcome(cfg, disposition, attempts, callbackAt, Date.now(), call.durationSec);
   const now = new Date().toISOString();
   await db.prepare(
     `UPDATE DialerQueue SET status=?, source=COALESCE(NULLIF(?, ''), source), dueAt=COALESCE(?, dueAt),
-            attempts=?, lastDisposition=?, updatedAt=? WHERE id=?`,
-  ).bind(next.status, next.source, next.dueAt, attempts, disposition, now, queueId).run();
+            attempts=?, lastDisposition=?, settledBy=?, updatedAt=? WHERE id=?`,
+  ).bind(next.status, next.source, next.dueAt, attempts, disposition, call.idempotencyKey, now, queueId).run();
+}
+
+/**
+ * The agent's waiting row for this number, when the phone sent no queue id
+ * (a manual dial to a queued lead, or an older app that lost the id): the call
+ * still settles the lead, so a customer already spoken to is not dialed again.
+ */
+export async function pendingRowForNumber(db: Db, telecallerId: string, number: string): Promise<string | null> {
+  const key = last10(number);
+  if (!key) return null;
+  const row: any = await db.prepare(
+    `SELECT id FROM DialerQueue WHERE telecallerId = ? AND status = 'pending'
+        AND substr(replace(replace(replace(mobile, '+', ''), ' ', ''), '-', ''), -10) = ?
+      ORDER BY dueAt LIMIT 1`,
+  ).bind(telecallerId, key).first().catch(() => null);
+  return row?.id ? String(row.id) : null;
 }
 
 /** Pull back an agent's waiting leads (all, or one push batch). */

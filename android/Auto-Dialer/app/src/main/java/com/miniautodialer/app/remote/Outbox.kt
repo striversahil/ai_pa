@@ -74,6 +74,8 @@ object Outbox {
             .put("customerId", extra?.serverCustomerId ?: "")
             .put("manual", extra?.manual ?: false)
             .put("autoSaved", extra?.autoSaved ?: false)
+            // Another number of the same lead is being tried next: log, keep the lead open.
+            .put("holdQueue", extra?.holdQueue ?: false)
             // Not placed by the dialer: the server keeps it only for a customer's number.
             .put("external", extra == null)
             .put("recordingState", "none")

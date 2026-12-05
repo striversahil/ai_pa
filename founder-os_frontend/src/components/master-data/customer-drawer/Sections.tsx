@@ -14,6 +14,7 @@ import { formatPhone, telHref } from "@/master-data/normalize";
 import { Field, ReadOnlyValue, SectionTitle, inputClass } from "../ui";
 import type { Draft } from "./types";
 import ExtraFields from "./ExtraFields";
+import CustomerCallLog from "@/components/telecalling/auto-dialer/CustomerCallLog";
 import {
   ADDRESS_FIELDS, ADDRESS_KEYS, ADDRESS_LABELS,
   deriveAddressLinks, type AddressKey,
@@ -315,6 +316,9 @@ export default function Sections({
           </p>
         )}
       </section>
+
+      {/* Every dialer / phone call to this customer, per number tried. */}
+      {detail ? <CustomerCallLog customerId={detail.id} /> : null}
     </div>
   );
 }

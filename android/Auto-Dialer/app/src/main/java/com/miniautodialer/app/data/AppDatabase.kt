@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.miniautodialer.app.remote.CallSync
 import com.miniautodialer.app.remote.MIGRATION_1_2
+import com.miniautodialer.app.remote.MIGRATION_2_3
 import com.miniautodialer.app.remote.OutboxItem
 import com.miniautodialer.app.remote.QueueItem
 import com.miniautodialer.app.remote.SyncDao
@@ -15,7 +16,7 @@ import com.miniautodialer.app.remote.SyncDao
         Customer::class, Campaign::class, CampaignMember::class, CallRecord::class, FollowUp::class, Recording::class,
         OutboxItem::class, QueueItem::class, CallSync::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,7 +35,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(ctx.applicationContext, AppDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
         }
 

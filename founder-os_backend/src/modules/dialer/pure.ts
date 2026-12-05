@@ -124,6 +124,9 @@ export function dispositionOf(cfg: DialerConfig, key: string): Disposition | nul
  * - retry disposition on a call with ≥ connectedMinSec talk time → done
  *   (it connected; re-dialing a customer the agent already spoke to is the
  *   "repeat calls on connected calls" bug — the disposition itself is kept)
+ * - a "reached" disposition (connected flag) → done, whatever its retry flag
+ *   says — the Controller can tick both on a custom disposition, and a
+ *   customer the agent spoke to must never come back as a retry
  * - anything else → done
  */
 export function queueOutcome(
@@ -138,6 +141,7 @@ export function queueOutcome(
   if (d?.callback && callbackAt && Number.isFinite(Date.parse(callbackAt))) {
     return { status: 'pending', source: 'callback', dueAt: new Date(Date.parse(callbackAt)).toISOString() };
   }
+  if (d?.connected) return { status: 'done', source: '', dueAt: null };
   if (d?.retry && cfg.connectedMinSec > 0 && talkSec >= cfg.connectedMinSec) {
     return { status: 'done', source: '', dueAt: null };
   }
@@ -146,6 +150,55 @@ export function queueOutcome(
   }
   if (d?.retry) return { status: 'unreachable', source: '', dueAt: null };
   return { status: 'done', source: '', dueAt: null };
+}
+
+/** Last 10 digits: how numbers match across the book, the queue and the call log ('' when shorter). */
+export function last10(raw: unknown): string {
+  const d = String(raw ?? '').replace(/\D/g, '');
+  return d.length >= 10 ? d.slice(-10) : '';
+}
+
+export interface LeadContact { name: string; designation: string; phones: string[] }
+
+function jsonList(raw: unknown): any[] {
+  try {
+    const v = JSON.parse(String(raw ?? '[]') || '[]');
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Everyone the agent can try for one lead: the primary contact (contactPerson
+ * + every book phone) first, then each secondary contact. A number appears
+ * once (last-10 match), the queued mobile always leads, empty contacts drop.
+ */
+export function leadContacts(
+  queuedMobile: string, contactPerson: unknown, designation: unknown, phonesJson: unknown, secondaryJson: unknown,
+): LeadContact[] {
+  const seen = new Set<string>();
+  const take = (list: unknown[]): string[] => {
+    const out: string[] = [];
+    for (const p of list) {
+      const key = last10(p);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(String(p).trim());
+    }
+    return out;
+  };
+  const primary: LeadContact = {
+    name: String(contactPerson ?? '').trim().slice(0, 120),
+    designation: String(designation ?? '').trim().slice(0, 80),
+    phones: take([queuedMobile, ...jsonList(phonesJson)]),
+  };
+  const others = jsonList(secondaryJson).slice(0, 12).map((c: any) => ({
+    name: String(c?.name ?? '').trim().slice(0, 120),
+    designation: String(c?.designation ?? '').trim().slice(0, 80),
+    phones: take(Array.isArray(c?.phones) ? c.phones : []),
+  }));
+  return [primary, ...others].filter((c) => c.phones.length > 0).slice(0, 10);
 }
 
 const IST_MS = 5.5 * 3600_000;

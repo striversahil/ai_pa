@@ -26,7 +26,9 @@ import androidx.navigation.NavHostController
 import com.miniautodialer.app.MiniDialerApp
 import com.miniautodialer.app.remote.AutoDialer
 import com.miniautodialer.app.remote.AutoDialer.State
+import com.miniautodialer.app.remote.LeadNumbers
 import com.miniautodialer.app.remote.LeadTime
+import com.miniautodialer.app.util.PhoneUtil
 import com.miniautodialer.app.remote.SyncRunner
 import com.miniautodialer.app.ui.*
 import com.miniautodialer.app.util.CallManager
@@ -53,6 +55,9 @@ private fun DialerPanel() {
     val scope = rememberCoroutineScope()
     val session = MiniDialerApp.session
     val state by AutoDialer.state.collectAsState()
+    val manualHeld by AutoDialer.manualHold.collectAsState()
+    // Re-read the lead's numbers when one is dialed (tried ones are marked).
+    val tried by LeadNumbers.tried.collectAsState()
     val unsynced by remember { MiniDialerApp.db.sync().pendingCount() }.collectAsState(0)
     val waiting by remember { MiniDialerApp.db.sync().waiting() }.collectAsState(emptyList())
     var showBreak by remember { mutableStateOf(false) }
@@ -87,9 +92,13 @@ private fun DialerPanel() {
             }
             State.OffShift -> InfoCard("Outside shift hours (${session.config.shiftStart}–${session.config.shiftEnd}). Auto-dialing resumes when the shift starts; manual dialing still works.", Icons.Filled.Schedule)
             is State.NoLeads -> InfoCard("${s.note}. New leads from Founder OS appear here automatically.", Icons.Filled.HourglassEmpty)
-            is State.Countdown -> NextCard(s.item.name, s.item.mobile, listOf(s.item.company, s.item.place, s.item.clientType), "Calling in ${s.secs}…", s.item.source)
+            is State.Countdown -> {
+                NextCard(s.item.name, s.item.mobile, listOf(s.item.contactFor(s.item.mobile)?.label.orEmpty(), s.item.company, s.item.place, s.item.clientType),
+                    "Calling in ${s.secs}…", s.item.source)
+                LeadNumberList(LeadNumbers.options(s.item, tried), current = s.item.mobile, action = "Call") { LeadNumbers.callNow(ctx, it) }
+            }
             is State.Calling -> {
-                NextCard(s.name, s.phone, emptyList(),
+                NextCard(s.name, s.phone, listOf(s.contact),
                     when { !s.live -> "Placing the call…"; s.manual -> "Manual call in progress"; else -> "On call" }, null)
                 // SIM picker closed / dial never started: never leave the agent stuck here.
                 if (!s.live) OutlinedButton(onClick = { AutoDialer.cancelDial(ctx) }, modifier = Modifier.fillMaxWidth()) {
@@ -106,10 +115,20 @@ private fun DialerPanel() {
                     Text(if (s.manual) "Back to dialer" else "Stop dialer (lead stays first in queue)")
                 }
             }
-            is State.Disposing -> DispositionPanel(s, picked, remarks, callbackAt,
-                onPick = { k -> picked = k; val d = session.config.disposition(k); if (d?.callback == true && callbackAt == null) { AutoDialer.pauseTimer(true); showPicker = true } },
-                onRemarks = { remarks = it },
-                onSave = { scope.launch { AutoDialer.save(ctx, s.call, picked, remarks, callbackAt, auto = false) } })
+            is State.Disposing -> {
+                DispositionPanel(s, picked, remarks, callbackAt, manualHeld,
+                    onPick = { k -> picked = k; val d = session.config.disposition(k); if (d?.callback == true && callbackAt == null) { AutoDialer.pauseTimer(true); showPicker = true } },
+                    onRemarks = { remarks = it },
+                    onSave = { scope.launch { AutoDialer.save(ctx, s.call, picked, remarks, callbackAt, auto = false) } })
+                // Other numbers of this lead: this attempt is saved (with what is picked) and the next number is dialed.
+                if (s.call.queueId != null) {
+                    LeadNumberList(LeadNumbers.options(s.call.queueItem, tried), current = s.call.phone, action = "Save & call") { phone ->
+                        scope.launch {
+                            LeadNumbers.tryNext(ctx, s.call, picked, remarks, callbackAt, phone)?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
+                        }
+                    }
+                }
+            }
             is State.OnBreak -> BreakPanel(s) { AutoDialer.endBreak(ctx) }
             is State.Scheduled -> InfoCard("Scheduled break: ${s.label} until ${s.until} (set by your sales head). The dialer starts again by itself when it ends.", Icons.Filled.Coffee, Color(0xFFEA580C))
         }
@@ -118,7 +137,7 @@ private fun DialerPanel() {
             OutlinedButton(onClick = { showBreak = true }, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp)) {
                 Icon(Icons.Filled.Coffee, null); Spacer(Modifier.width(6.dp)); Text("Break")
             }
-            OutlinedButton(onClick = { showManual = true }, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp)) {
+            OutlinedButton(onClick = { AutoDialer.holdForManual(true); showManual = true }, enabled = !busy, modifier = Modifier.weight(1f).height(52.dp)) {
                 Icon(Icons.Filled.Dialpad, null); Spacer(Modifier.width(6.dp)); Text("Dial manually")
             }
         }
@@ -138,7 +157,9 @@ private fun DialerPanel() {
             AutoDialer.startBreak(reason, note)
         }
     }
-    if (showManual) ManualDialDialog(onDismiss = { showManual = false }) { number ->
+    // While the box is open the loop holds (no countdown dial, no disposition auto-save), so the
+    // agent's own number is never skipped by the next lead; closing it lets the loop carry on.
+    if (showManual) ManualDialDialog(onDismiss = { showManual = false; AutoDialer.holdForManual(false) }) { number ->
         showManual = false
         scope.launch { AutoDialer.manualDial(ctx, number, picked, remarks)?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() } }
     }
@@ -172,11 +193,12 @@ private fun NextCard(name: String, phone: String, details: List<String>, status:
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DispositionPanel(
-    s: State.Disposing, picked: String?, remarks: String, callbackAt: Long?,
+    s: State.Disposing, picked: String?, remarks: String, callbackAt: Long?, manualHeld: Boolean,
     onPick: (String) -> Unit, onRemarks: (String) -> Unit, onSave: () -> Unit,
 ) {
     val cfg = MiniDialerApp.session.config
     Text("${s.call.name} · ${s.call.phone}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    if (s.call.contact.isNotBlank()) Text("Spoke to / dialed: ${s.call.contact}", color = Brand, style = MaterialTheme.typography.bodyMedium)
     val talk = s.call.log?.durationSec ?: 0
     val connected = cfg.connectedMinSec > 0 && talk >= cfg.connectedMinSec
     Text(
@@ -197,6 +219,7 @@ private fun DispositionPanel(
     Text(when {
             s.leadUntil > 0 -> "Timer held for lead time. It restarts when lead time ends."
             s.heldByCall -> "Timer held: the phone is on a call. The next dial waits until it ends."
+            manualHeld -> "Timer paused while you dial manually"
             s.paused -> "Timer paused while you pick the callback time"
             else -> "Saves automatically in ${s.secsLeft}s"
         },
@@ -208,6 +231,29 @@ private fun DispositionPanel(
     OutlinedTextField(remarks, onRemarks, label = { Text("Remarks (optional)") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
     Button(onClick = onSave, enabled = picked != null, modifier = Modifier.fillMaxWidth().height(52.dp)) {
         Text("Save & next"); Icon(Icons.Filled.SkipNext, null)
+    }
+}
+
+/**
+ * The lead's other numbers with their contact person and designation. Before the
+ * call: dial one of them instead. In the disposition: save this attempt and dial
+ * the next ("tried" marks numbers already dialed for this lead).
+ */
+@Composable
+private fun LeadNumberList(options: List<LeadNumbers.Option>, current: String, action: String, onCall: (String) -> Unit) {
+    val others = options.filterNot { PhoneUtil.sameNumber(it.phone, current) }
+    if (others.isEmpty()) return
+    SectionTitle("Other numbers for this client (${others.size})")
+    others.forEach { o ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(o.contact.label.ifBlank { "Contact" }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(o.phone + if (o.tried) " · tried" else "", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(onClick = { onCall(o.phone) }) {
+                Icon(Icons.Filled.Call, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(action)
+            }
+        }
     }
 }
 

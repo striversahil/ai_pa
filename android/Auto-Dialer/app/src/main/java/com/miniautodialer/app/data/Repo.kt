@@ -149,7 +149,9 @@ object Repo {
         val dialer: DialerMeta? = null,
     )
 
-    data class DialerMeta(val queueId: String?, val serverCustomerId: String?, val manual: Boolean, val autoSaved: Boolean)
+    /** [holdQueue] = the agent is moving on to another number of this lead (logged; the lead stays open). */
+    data class DialerMeta(val queueId: String?, val serverCustomerId: String?, val manual: Boolean, val autoSaved: Boolean,
+                          val holdQueue: Boolean = false)
 
     suspend fun saveCall(ctx: Context, input: CallInput): Long {
         var newFuId: Long? = null
@@ -165,7 +167,7 @@ object Repo {
                 )
             )
             input.dialer?.let { m ->
-                db.sync().putCallSync(CallSync(id, m.queueId, m.serverCustomerId, m.manual, m.autoSaved, input.callbackAt))
+                db.sync().putCallSync(CallSync(id, m.queueId, m.serverCustomerId, m.manual, m.autoSaved, input.callbackAt, m.holdQueue))
             }
             input.campaignId?.let {
                 db.campaigns().markCalled(it, input.customerId, MemberStatus.DONE, key, now)

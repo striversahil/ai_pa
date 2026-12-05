@@ -3,7 +3,7 @@
 // Controller-owned dialer settings: timers, shift, retries, the disposition
 // list, break reasons, scheduled breaks and phone-dialer tracking. Edited as a draft, saved explicitly; phones pick
 // the new version up on their next sync.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toKey, type BreakReason, type DialerConfig, type Disposition } from "@/telecalling/dialer";
 import { ScheduledBreaks } from "./ScheduledBreaks";
 import type { AgentOption } from "./PairRequests";
@@ -37,7 +37,15 @@ export function DialerSettings({ config, agents, onSave }: { config: DialerConfi
   const [draft, setDraft] = useState<DialerConfig>(withDefaults(config));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  useEffect(() => { setDraft(withDefaults(config)); }, [config]);
+  // Re-seed only when a NEW config was saved. `config` is a fresh object on every
+  // board refresh, and the board refreshes on every phone sync (each agent's
+  // phone, every minute and on every state change): keyed on the object, the
+  // draft was wiped under the sales head's edits before they could press Save.
+  const [seededAt, setSeededAt] = useState(config.updatedAt);
+  if (config.updatedAt !== seededAt) {
+    setSeededAt(config.updatedAt);
+    setDraft(withDefaults(config));
+  }
 
   const set = <K extends keyof DialerConfig>(k: K, v: DialerConfig[K]) => { setDraft((d) => ({ ...d, [k]: v })); setMsg(null); };
   const setDispo = (i: number, patch: Partial<Disposition>) =>

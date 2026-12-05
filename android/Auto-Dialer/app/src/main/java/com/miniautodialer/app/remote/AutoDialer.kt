@@ -23,7 +23,9 @@ import java.util.UUID
  *         → countdown → dial → …
  *
  * Only a break stops it; a scheduled break (set in the Controller) locks it until the window ends. Manual dialing pauses it for one call (saving any open
- * disposition first) and the loop continues after that call is disposed.
+ * disposition first) and the loop continues after that call is disposed. While the manual-dial box is open
+ * ([holdForManual]) nothing dials and no disposition auto-saves. A lead's other numbers are tried from
+ * [LeadNumbers] (each attempt is logged; the lead settles on the last one).
  * Everything that must survive a restart lives in [Session].
  */
 object AutoDialer {
@@ -36,6 +38,11 @@ object AutoDialer {
         val startedAt: Long,
         val log: CallLogEntry? = null,
         val searching: Boolean = true,
+        /** Server queue row: kept even when the cached row is gone (it must reach the server). */
+        val queueId: String? = null,
+        val serverCustomerId: String? = null,
+        /** Contact person the dialed number belongs to ("Name · Designation"). */
+        val contact: String = "",
     )
 
     sealed interface State {
@@ -44,7 +51,8 @@ object AutoDialer {
         data class NoLeads(val note: String) : State
         data class Countdown(val item: QueueItem, val secs: Int) : State
         /** [live] = the phone is off-hook for this call (false while the SIM picker / dial is still opening). */
-        data class Calling(val name: String, val phone: String, val manual: Boolean, val live: Boolean = false) : State
+        data class Calling(val name: String, val phone: String, val manual: Boolean, val live: Boolean = false,
+                           val customerId: String = "", val contact: String = "") : State
         /** [heldByCall] = phone on a call (timer waits); [leadUntil] > 0 = Lead time running; [leadUsed] = taken for this call. */
         data class Disposing(val call: CallInfo, val secsLeft: Int, val paused: Boolean, val heldByCall: Boolean = false,
                              val leadUntil: Long = 0L, val leadUsed: Boolean = false) : State
@@ -62,6 +70,11 @@ object AutoDialer {
     private val session get() = MiniDialerApp.session
     private val dao get() = MiniDialerApp.db.sync()
 
+    /** The manual-dial box is open: no countdown dials, no disposition auto-saves. */
+    private val _manualHold = MutableStateFlow(false)
+    val manualHold: StateFlow<Boolean> = _manualHold
+    private const val HOLD_NOTE = "Paused while you dial manually"
+
     private fun set(s: State) {
         val before = _state.value
         _state.value = s
@@ -76,7 +89,20 @@ object AutoDialer {
             is State.OnBreak -> "break" to s.label
             is State.Scheduled -> "break" to "${s.label} (scheduled, until ${s.until})"
         }
-        val changed = before::class != s::class || session.liveState != live
+        // Who is being worked: the agent's Founder OS opens this account live.
+        val (customerId, mobile) = when (s) {
+            is State.Countdown -> s.item.customerId to s.item.mobile
+            is State.Calling -> s.customerId to s.phone
+            is State.Disposing -> (s.call.serverCustomerId ?: "") to s.call.phone
+            else -> "" to ""
+        }
+        val newLead = customerId != session.liveCustomerId || mobile != session.liveMobile
+        if (newLead) {
+            session.liveCustomerId = customerId
+            session.liveMobile = mobile
+            session.liveCallKey = if (mobile.isBlank()) "" else UUID.randomUUID().toString().take(12)
+        }
+        val changed = before::class != s::class || session.liveState != live || newLead
         session.liveState = live
         session.liveDetail = detail
         // Report state changes (not every countdown tick) to the Controller board.
@@ -125,7 +151,12 @@ object AutoDialer {
         if (s is State.Disposing || s is State.NotPlaced) return
         repeat(5) { attempt ->
             if (PhoneCallState.inCall(ctx)) { markLive(ctx, pc); return }
-            if (session.dialSawCall || CallManager.findInCallLog(ctx, pc) != null) { callEnded(ctx); return }
+            if (session.dialSawCall || CallManager.findInCallLog(ctx, pc) != null) {
+                // Ask the phone twice: a call switching SIM/audio route can read idle for a moment.
+                delay(1_500)
+                if (PhoneCallState.inCall(ctx)) { markLive(ctx, pc); return }
+                callEnded(ctx); return
+            }
             // Covered again (the picker is still/now showing): not cancelled; the watcher keeps going.
             if (!session.dialSawCall && !appVisible) return
             if (attempt < 4) delay(1_000) // the call can still be opening right after the picker
@@ -138,27 +169,35 @@ object AutoDialer {
         val cur = _state.value as? State.Calling
         val name = cur?.name ?: session.dialQueueId?.let { dao.queueItem(it)?.name }
             ?: MiniDialerApp.db.customers().get(pc.customerId)?.name ?: pc.phone
-        set(State.Calling(name, pc.phone, session.dialManual, live = true))
+        set(cur?.copy(live = true) ?: State.Calling(name, pc.phone, session.dialManual, live = true))
         if (loop?.isActive != true) watch(ctx)
     }
 
-    /** Poll the phone while a dial is open: off-hook = live call, back on-hook after that = call ended. */
+    /**
+     * Poll the phone while a dial is open: off-hook = live call; back on-hook for
+     * three polls in a row (~2 s) after that = call ended. One idle reading is
+     * never trusted — that is how a disposition used to open mid-call.
+     */
     private fun watch(ctx: Context) {
         loop?.cancel()
         loop = scope.launch {
             var visibleTicks = 0
+            var idleTicks = 0
             while (true) {
                 delay(700)
                 if (!session.dialActive) return@launch
                 if (PhoneCallState.inCall(ctx)) {
                     visibleTicks = 0
+                    idleTicks = 0
                     if (!session.dialSawCall) {
                         session.dialSawCall = true
                         (_state.value as? State.Calling)?.let { set(it.copy(live = true)) }
                     }
                 } else if (session.dialSawCall) {
-                    scope.launch { callEnded(ctx) }
-                    return@launch
+                    if (++idleTicks >= 3) {
+                        scope.launch { callEnded(ctx) }
+                        return@launch
+                    }
                 } else {
                     // Never off-hook yet. Our screen back in front for ~1.4 s (two polls,
                     // past the first moments of the dial when the picker is still opening)
@@ -193,13 +232,13 @@ object AutoDialer {
         }
     }
 
-    /** "Call again" after a cancelled dial: same lead (or the same manual number), no record of the cancel. */
+    /** "Call again" after a cancelled dial: same lead and number (or the same manual number), no record of the cancel. */
     fun redial(ctx: Context) {
         val s = _state.value as? State.NotPlaced ?: return
         scope.launch {
             if (s.manual || s.queueId == null) { manualDial(ctx, s.phone, null, "") ; return@launch }
             val item = dao.queueItem(s.queueId)
-            if (item == null) next(ctx) else dial(ctx, item)
+            if (item == null) next(ctx) else dial(ctx, item, s.phone)
         }
     }
 
@@ -215,6 +254,15 @@ object AutoDialer {
         next(ctx)
     }
 
+    /**
+     * The manual-dial box opened (true) or closed (false). While it is open the
+     * loop never dials and the disposition timer never auto-saves, so the
+     * agent's own number is never skipped by the next lead.
+     */
+    fun holdForManual(on: Boolean) {
+        _manualHold.value = on
+    }
+
     /** Pick the next due lead and count down to it, or wait for leads / the shift. */
     fun next(ctx: Context) {
         loop?.cancel()
@@ -222,6 +270,7 @@ object AutoDialer {
             while (true) {
                 val cfg = session.config // re-read: the Controller can change it between rounds
                 if (session.breakId != null) return@launch
+                if (_manualHold.value) { if ((_state.value as? State.NoLeads)?.note != HOLD_NOTE) set(State.NoLeads(HOLD_NOTE)); delay(500); continue }
                 val scheduled = cfg.activeScheduledBreak()
                 if (scheduled != null) { set(State.Scheduled(scheduled.label, scheduled.end)); delay(20_000); continue }
                 if (!cfg.inShift()) { set(State.OffShift); delay(60_000); continue }
@@ -236,29 +285,37 @@ object AutoDialer {
                 }
                 var interrupted = false
                 for (s in cfg.nextCallSec downTo 1) {
-                    if (PhoneCallState.inCall(ctx)) { interrupted = true; break }
+                    if (_manualHold.value || PhoneCallState.inCall(ctx)) { interrupted = true; break }
                     set(State.Countdown(item, s)); delay(1_000)
                 }
-                if (interrupted || PhoneCallState.inCall(ctx)) continue
+                if (interrupted || _manualHold.value || PhoneCallState.inCall(ctx)) continue
                 // The sales head may have removed this lead's batch while counting down.
                 if (dao.queueItem(item.id)?.localStatus != "pending") continue
+                LeadNumbers.newRound()
                 dial(ctx, item)
                 return@launch
             }
         }
     }
 
-    private suspend fun dial(ctx: Context, item: QueueItem) {
-        val customer = Repo.customerForNumber(item.mobile, item.name) ?: run {
-            dao.markQueueDone(item.id); next(ctx); return
+    /** Dial one number of a queued lead (its queued mobile unless the agent picked another). */
+    internal suspend fun dial(ctx: Context, item: QueueItem, phone: String = item.mobile) {
+        val customer = Repo.customerForNumber(phone, item.name) ?: run {
+            if (phone == item.mobile) dao.markQueueDone(item.id)
+            if (session.running) next(ctx) else set(State.Stopped)
+            return
         }
+        LeadNumbers.dialing(item.id, phone)
         session.dialQueueId = item.id
         session.dialManual = false
         beginDial()
-        set(State.Calling(item.name, item.mobile, manual = false))
-        val err = CallManager.dial(ctx, customer.id, null, item.mobile)
+        set(State.Calling(item.name, phone, manual = false, customerId = item.customerId, contact = item.contactFor(phone)?.label ?: ""))
+        val err = CallManager.dial(ctx, customer.id, null, phone)
         if (err != null) { session.dialActive = false; set(State.NoLeads(err)) } else watch(ctx)
     }
+
+    /** Stop the countdown / waiting loop (the caller dials next). */
+    internal fun stopLoop() { loop?.cancel() }
 
     private fun beginDial() {
         session.dialActive = true
@@ -272,10 +329,15 @@ object AutoDialer {
      * locally, never created as a Founder OS customer.
      */
     suspend fun manualDial(ctx: Context, number: String, pickedKey: String?, remarks: String): String? {
+        _manualHold.value = false
         (state.value as? State.Disposing)?.let { save(ctx, it.call, pickedKey, remarks, null, auto = pickedKey == null, continueAfter = false) }
         session.config.activeScheduledBreak()?.let { b ->
             if (session.running) next(ctx)
             return "Dialer locked: ${b.label} until ${b.end}"
+        }
+        if (PhoneCallState.inCall(ctx)) {
+            if (session.running) next(ctx)
+            return "The phone is already on a call"
         }
         loop?.cancel()
         val customer = Repo.customerForNumber(number, "") ?: return "Enter a valid mobile number"
@@ -296,8 +358,11 @@ object AutoDialer {
         if (_state.value is State.Disposing) return
         if (!ending.compareAndSet(false, true)) return
         val customer = MiniDialerApp.db.customers().get(pc.customerId)
-        val item = session.dialQueueId?.let { dao.queueItem(it) }
-        val info = CallInfo(pc.customerId, item?.name ?: customer?.name ?: pc.phone, pc.phone, item, session.dialManual, pc.startedAt)
+        val queueId = session.dialQueueId
+        val item = queueId?.let { dao.queueItem(it) }
+        val info = CallInfo(pc.customerId, item?.name ?: customer?.name ?: pc.phone, pc.phone, item, session.dialManual, pc.startedAt,
+            queueId = queueId, serverCustomerId = item?.customerId?.takeIf { it.isNotBlank() },
+            contact = item?.contactFor(pc.phone)?.label ?: "")
         val total = session.config.dispositionSec
         // A Lead time pause still open (the app restarted mid-pause) carries on.
         set(State.Disposing(info, total, paused = false, leadUntil = LeadTime.until, leadUsed = LeadTime.isOpen))
@@ -315,7 +380,8 @@ object AutoDialer {
             while (true) {
                 delay(1_000)
                 // A call on the phone (incoming, or the agent called back) holds the timer:
-                // auto-saving now would dial the next lead over that live call.
+                // auto-saving now would dial the next lead over that live call. So does an
+                // open manual-dial box (the agent's own number goes first).
                 val held = PhoneCallState.inCall(ctx)
                 // Read the state right before writing it: the screen changes it too (Lead time, pause).
                 val s = _state.value as? State.Disposing ?: return@launch
@@ -325,9 +391,10 @@ object AutoDialer {
                     set(s.copy(leadUntil = 0L, secsLeft = total, heldByCall = held))
                     continue
                 }
-                val left = if (s.paused || held || s.leadUntil > 0) s.secsLeft else s.secsLeft - 1
+                val left = if (s.paused || held || _manualHold.value || s.leadUntil > 0) s.secsLeft else s.secsLeft - 1
                 if (held != s.heldByCall || left != s.secsLeft) set(s.copy(heldByCall = held, secsLeft = left))
-                if (left <= 0) break
+                // Last check right before auto-saving: never on a live call.
+                if (left <= 0 && !PhoneCallState.inCall(ctx)) break
             }
             val s = _state.value as? State.Disposing ?: return@launch
             // save() cancels the timer job, so it must not run inside it.
@@ -354,8 +421,11 @@ object AutoDialer {
     /**
      * Save the disposition. `auto` = the timer ran out: 0 s talk time → Not
      * Answered, otherwise Not Disposed (flagged for review in the report).
+     * [holdQueue] = another number of this lead is dialed next: the attempt is
+     * logged (it shows in the customer's call log) but the lead stays open.
      */
-    suspend fun save(ctx: Context, call: CallInfo, key: String?, remarks: String, callbackAt: Long?, auto: Boolean, continueAfter: Boolean = true) {
+    suspend fun save(ctx: Context, call: CallInfo, key: String?, remarks: String, callbackAt: Long?, auto: Boolean,
+                     continueAfter: Boolean = true, holdQueue: Boolean = false) {
         if (_state.value !is State.Disposing) return
         LeadTime.close() // saving ends any Lead time pause
         val cfg = session.config
@@ -376,10 +446,10 @@ object AutoDialer {
                 connectedOverride = d?.connected ?: false, remarks = remarks, fromCallLog = call.log != null,
                 callbackAt = callbackAt?.takeIf { d?.callback == true }, callbackNote = d?.label ?: "",
                 completeFollowUpIds = emptyList(),
-                dialer = Repo.DialerMeta(call.queueItem?.id, call.queueItem?.customerId, call.manual, auto),
+                dialer = Repo.DialerMeta(call.queueId, call.serverCustomerId, call.manual, auto, holdQueue),
             )
         )
-        call.queueItem?.let { dao.markQueueDone(it.id) }
+        if (!holdQueue) call.queueId?.let { dao.markQueueDone(it) }
         CallManager.clear(ctx)
         session.dialActive = false
         session.dialSawCall = false
@@ -389,6 +459,7 @@ object AutoDialer {
 
     fun startBreak(reasonKey: String, note: String) {
         loop?.cancel()
+        _manualHold.value = false
         val r = session.config.breakReasons.firstOrNull { it.key == reasonKey }
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
@@ -410,6 +481,7 @@ object AutoDialer {
     fun reset() {
         loop?.cancel()
         session.running = false
+        _manualHold.value = false
         _state.value = State.Stopped
     }
 }

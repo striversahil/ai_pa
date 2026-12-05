@@ -89,6 +89,8 @@ object SyncRunner {
             val body = JSONObject()
                 .put("calls", calls).put("breaks", breaks).put("appVersion", BuildConfig.VERSION_NAME)
                 .put("state", JSONObject().put("state", session.liveState).put("detail", session.liveDetail)
+                    .put("customerId", session.liveCustomerId).put("mobile", session.liveMobile)
+                    .put("callKey", session.liveCallKey)
                     .put("pendingSync", dao.pendingCountOnce()))
             val res = api.sync(body)
             val settled = gone.size +
@@ -146,11 +148,16 @@ object SyncRunner {
                 attempts = o.optInt("attempts"),
                 dueAt = runCatching { java.time.Instant.parse(o.optString("dueAt")).toEpochMilli() }.getOrDefault(0L),
                 position = i,
+                contactsJson = o.optJSONArray("contacts")?.toString() ?: "",
             )
         }
         // Keep rows disposed here until the server stops serving them.
         val keepDone = fresh.filter { dao.queueItem(it.id)?.localStatus == "done" }.map { it.id }.toSet()
-        dao.dropQueueExcept(fresh.map { it.id })
+        // Never drop the lead being dialed: the server serves the first 50 due rows,
+        // and when new callbacks/retries push it out of that window mid-call, its
+        // disposition used to go up without a queue id — the lead stayed open on the
+        // server and came back again even after a connected call.
+        dao.dropQueueExcept(fresh.map { it.id } + listOfNotNull(MiniDialerApp.session.dialQueueId))
         dao.putQueue(fresh.filter { it.id !in keepDone })
     }
 }

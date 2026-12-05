@@ -5,7 +5,7 @@
 import { parseBatch } from '../device-calls/parse';
 import { insertCalls } from '../device-calls/store';
 import { istDay } from '../device-calls/types';
-import { getConfig, settleQueueRow } from './queue';
+import { getConfig, pendingRowForNumber, settleQueueRow } from './queue';
 import { LIVE_STATES } from './types';
 import { capCallback, toKey } from './pure';
 
@@ -67,13 +67,18 @@ async function syncCalls(db: Db, list: any[], device: { deviceId: string; teleca
         String(raw?.customerId ?? '').slice(0, 64), raw?.manual ? 1 : 0, raw?.autoSaved ? 1 : 0,
         new Date().toISOString(), call.idempotencyKey,
       ).run();
-      // Settle the queue row once per call (settleQueueRow is idempotent by time).
+      // Settle the queue row once per call (settleQueueRow is idempotent by call key).
       // NOT_DISPOSED (timer ran out with talk time) is not a retry: the row closes
       // and the report flags the call for review; a retry disposition on a call
       // with real talk time closes too (cfg.connectedMinSec).
-      if (queueId) {
-        await settleQueueRow(db, cfg, device.telecallerId, queueId, disposition, callbackAt,
-          { attemptAt: call.attemptAt, durationSec: call.durationSec });
+      // `holdQueue` (app 1.2.7+): the agent moved on to ANOTHER number of the same
+      // lead, so this attempt is logged but the lead stays open for that number.
+      // No queue id (manual dial, older app): settle the agent's waiting row for
+      // this number instead of leaving it to be dialed again.
+      const rowId = queueId ?? (fromPhone ? null : await pendingRowForNumber(db, device.telecallerId, call.numberE164));
+      if (rowId && raw?.holdQueue !== true) {
+        await settleQueueRow(db, cfg, device.telecallerId, rowId, disposition, callbackAt,
+          { attemptAt: call.attemptAt, durationSec: call.durationSec, idempotencyKey: call.idempotencyKey });
       }
     }
     out.acceptedCalls.push(id);
@@ -107,15 +112,26 @@ export async function applySync(db: Db, body: any, device: { id: string; deviceI
   const storedCalls = Array.isArray(body?.calls) ? await syncCalls(db, body.calls, device, out) : 0;
   if (Array.isArray(body?.breaks)) await syncBreaks(db, body.breaks, device, out);
   const state = String(body?.state?.state ?? '');
+  const live = LIVE_STATES.has(state) ? state : '';
   const now = new Date().toISOString();
+  // Who the phone is dialing (app 1.2.7+): the agent's Founder OS opens that
+  // account live. Only a reported state replaces it, so older apps leave ''.
   await db.prepare(
     `UPDATE DeviceRegistration SET lastSeenAt=?, liveState=CASE WHEN ? != '' THEN ? ELSE liveState END,
-            liveDetail=?, liveAt=?, pendingSync=?, appVersion=COALESCE(NULLIF(?, ''), appVersion) WHERE id=?`,
+            liveDetail=?, liveAt=?, pendingSync=?, appVersion=COALESCE(NULLIF(?, ''), appVersion),
+            liveCustomerId=CASE WHEN ? != '' THEN ? ELSE liveCustomerId END,
+            liveMobile=CASE WHEN ? != '' THEN ? ELSE liveMobile END,
+            liveCallKey=CASE WHEN ? != '' THEN ? ELSE liveCallKey END
+      WHERE id=?`,
   ).bind(
-    now, LIVE_STATES.has(state) ? state : '', LIVE_STATES.has(state) ? state : '',
+    now, live, live,
     String(body?.state?.detail ?? '').slice(0, 160), now,
     Math.max(0, Math.min(100000, Number(body?.state?.pendingSync ?? 0) || 0)),
-    String(body?.appVersion ?? '').slice(0, 40), device.id,
+    String(body?.appVersion ?? '').slice(0, 40),
+    live, String(body?.state?.customerId ?? '').slice(0, 64),
+    live, String(body?.state?.mobile ?? '').slice(0, 20),
+    live, String(body?.state?.callKey ?? '').slice(0, 64),
+    device.id,
   ).run();
   out.configVersion = (await getConfig(db)).updatedAt;
   return { ...out, storedCalls };

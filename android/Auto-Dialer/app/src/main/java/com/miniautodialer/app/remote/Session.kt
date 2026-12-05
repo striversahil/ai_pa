@@ -78,6 +78,17 @@ class Session(private val ctx: Context) {
     var liveDetail: String
         get() = sp.getString("live_detail", "") ?: ""
         set(v) = sp.edit().putString("live_detail", v).apply()
+    /** Founder OS customer + number being worked: the agent's browser opens that account live. */
+    var liveCustomerId: String
+        get() = sp.getString("live_customer", "") ?: ""
+        set(v) = sp.edit().putString("live_customer", v).apply()
+    var liveMobile: String
+        get() = sp.getString("live_mobile", "") ?: ""
+        set(v) = sp.edit().putString("live_mobile", v).apply()
+    /** Changes per dial, so a new call re-opens the account even for the same customer. */
+    var liveCallKey: String
+        get() = sp.getString("live_call_key", "") ?: ""
+        set(v) = sp.edit().putString("live_call_key", v).apply()
 
     // ── the call being dialed (survives process death between dial and return) ─
     var dialQueueId: String?

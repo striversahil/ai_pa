@@ -3,6 +3,7 @@
 //
 // Backend mirror: founder-os_backend/src/modules/dialer/types.ts (config,
 // dispositions, break reasons) — keep names and semantics identical.
+import type { MasterCustomerDetail } from "@/master-data/types";
 
 export interface Disposition {
   key: string;
@@ -210,7 +211,54 @@ export const dialerApi = {
   /** Calls with audio in storage for one IST day (shared call-log route, managers see all agents). */
   recordings: (day: string) =>
     call<{ calls: RecordedCall[] }>(`/api/call-log/calls?from=${encodeURIComponent(day)}&to=${encodeURIComponent(day)}&recorded=1&limit=500`),
+  /** The customer my paired phone is dialing right now (null when idle / not an agent). */
+  myLive: () => call<MyLiveCall>("/api/dialer/me/live"),
+  /** Every call to one customer: number, contact person, disposition, remarks, agent. */
+  customerCalls: (customerId: string) =>
+    call<{ contacts: LeadContact[]; calls: ThreadCall[] }>(`/api/dialer/customers/${encodeURIComponent(customerId)}/calls`),
 };
+
+// mirror: founder-os_backend/src/modules/dialer/customer-calls.ts (LiveCall, ThreadCall) + pure.ts (LeadContact)
+export interface LeadContact { name: string; designation: string; phones: string[] }
+
+export interface LiveCall {
+  state: string;
+  customerId: string;
+  mobile: string;
+  name: string;
+  callKey: string;
+  at: string;
+}
+
+export interface MyLiveCall {
+  /** The viewer is a telecaller (has a Sales seat); others never get a live call. */
+  agent: boolean;
+  live: LiveCall | null;
+  canOpenMaster: boolean;
+  canEditMaster: boolean;
+  /** Read-only record for agents without Customer Master access. */
+  customer: MasterCustomerDetail | null;
+}
+
+export interface ThreadCall {
+  id: string;
+  at: string;
+  number: string;
+  direction: string;
+  status: string;
+  durationSec: number;
+  disposition: string;
+  dispositionLabel: string;
+  connected: boolean;
+  remarks: string;
+  callbackAt: string | null;
+  agentName: string;
+  manual: boolean;
+  autoSaved: boolean;
+  origin: string;
+  contactName: string;
+  designation: string;
+}
 
 /** Streams a recording (Range-capable) — `download` forces a file save. */
 export function recordingUrl(callId: string, download = false): string {

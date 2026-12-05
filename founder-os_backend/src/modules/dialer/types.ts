@@ -153,4 +153,6 @@ export interface QueueItemView {
   attempts: number;
   dueAt: string;
   lastDisposition: string;
+  /** Primary contact first (queued mobile leads), then secondary contacts (app 1.2.7+ offers each number). */
+  contacts: Array<{ name: string; designation: string; phones: string[] }>;
 }

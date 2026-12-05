@@ -13,6 +13,9 @@
 //   GET|PUT /api/dialer/config  ·  GET /api/dialer/board  ·  GET /api/dialer/report?day=
 //   GET /api/dialer/batches?days=  ·  POST /api/dialer/batches/:id/remove (whole push batch off every agent's queue)
 //   POST /api/dialer/queue/recall  ·  GET /api/dialer/unreachable?days=  ·  POST /api/dialer/agents/:id/reset {wipeToday?}  ·  GET /api/dialer/app (latest APK version) · GET /api/dialer/app/download
+// Agent side (any telecaller / manager login):
+//   GET /api/dialer/me/live                 the customer my paired phone is dialing now (opens the account live)
+//   GET /api/dialer/customers/:id/calls     call-log thread for one customer (every number, disposition, remark)
 // Handlers stay thin: logic in modules/dialer/*.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
@@ -30,6 +33,10 @@ import { latestAppRelease, streamLatestApk } from '../../modules/dialer/app-rele
 import { resetAgent } from '../../modules/dialer/reset';
 import { getCallSource, setCallSource } from '../../automations/telecalling/call-source';
 import { readBody, writeError } from '../http';
+import { requireViewer } from '../viewer';
+import { callThread, liveCall } from '../../modules/dialer/customer-calls';
+import { canEditMaster, canViewMaster } from '../../modules/master-data/editors';
+import { getCustomerDetail } from '../../modules/master-data/service';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -229,7 +236,37 @@ function registerControllerRoutes(app: Hono<{ Bindings: Bindings }>): void {
   });
 }
 
+/** The viewer's own telecaller id (agents, and managers who also sit on a Sales seat). */
+async function selfTelecaller(c: any): Promise<string | null> {
+  const v = await callViewer(c).catch(() => null);
+  if (!v) return null;
+  if (v.telecallerId) return v.telecallerId;
+  const { resolveSelfTelecaller } = await import('./automations');
+  return (await resolveSelfTelecaller(c).catch(() => null)) ?? null;
+}
+
+function registerAgentRoutes(app: Hono<{ Bindings: Bindings }>): void {
+  app.get('/api/dialer/me/live', async (c) => {
+    const telecallerId = await selfTelecaller(c);
+    if (!telecallerId) return c.json({ agent: false, live: null, canOpenMaster: false, canEditMaster: false, customer: null });
+    const live = await liveCall(c.env.DB, telecallerId);
+    const me = await requireViewer(c).catch(() => null);
+    const canOpenMaster = !!me && canViewMaster(me as any);
+    // Agents without Customer Master access still get the account they are calling (read-only).
+    const customer = live?.customerId && !canOpenMaster ? await getCustomerDetail(live.customerId).catch(() => null) : null;
+    return c.json({ agent: true, live, canOpenMaster, canEditMaster: !!me && canEditMaster(me as any), customer });
+  });
+
+  app.get('/api/dialer/customers/:id/calls', async (c) => {
+    const me = await requireViewer(c).catch(() => null);
+    const allowed = !!(await callViewer(c).catch(() => null)) || (!!me && canViewMaster(me as any));
+    if (!allowed) return c.json({ error: 'telecalling or customer-master access required' }, 403);
+    return c.json(await callThread(c.env.DB, c.req.param('id')));
+  });
+}
+
 export function registerDialerRoutes(app: Hono<{ Bindings: Bindings }>): void {
   registerPhoneRoutes(app);
   registerControllerRoutes(app);
+  registerAgentRoutes(app);
 }

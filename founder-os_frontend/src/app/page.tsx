@@ -21,6 +21,7 @@ import { NotificationProvider } from "@/notifications/NotificationProvider";
 import { NotificationOverlay } from "@/components/notifications/NotificationOverlay";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import ViewAsBanner from "@/components/layout/ViewAsBanner";
+import LiveCallAccount from "@/components/telecalling/auto-dialer/LiveCallAccount";
 
 // Heavy views are lazy-loaded so only the active view's JS is fetched & parsed.
 const FounderAssistant = dynamic(() => import("../components/FounderAssistant"), { ssr: false });
@@ -160,6 +161,10 @@ function AppInner() {
           couldn't load" screen and take the whole app down. */}
       <ErrorBoundary>
         <NotificationOverlay />
+      </ErrorBoundary>
+      {/* The account the agent's dialer phone is calling opens here, live. */}
+      <ErrorBoundary>
+        <LiveCallAccount />
       </ErrorBoundary>
       <ViewAsBanner />
 

@@ -1,5 +1,6 @@
 package com.miniautodialer.app.remote
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
@@ -8,7 +9,9 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.miniautodialer.app.util.PhoneUtil
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONArray
 
 /**
  * Durable outbox: every call, break and recording waits here until the server
@@ -45,7 +48,30 @@ data class QueueItem(
     val localStatus: String = "pending",
     /** Order the server returned (callbacks, then retries, then pushes). */
     val position: Int = 0,
-)
+    /** JSON [{name, designation, phones[]}]: primary contact first, then secondary contacts (server 1.2.7+). */
+    @ColumnInfo(defaultValue = "") val contactsJson: String = "",
+) {
+    /** Everyone the agent can try for this lead; the queued mobile is always offered. */
+    fun contacts(): List<LeadContact> {
+        val parsed = runCatching {
+            val a = JSONArray(contactsJson)
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                val p = o.optJSONArray("phones") ?: JSONArray()
+                LeadContact(o.optString("name"), o.optString("designation"), (0 until p.length()).map { p.getString(it) })
+            }.filter { it.phones.isNotEmpty() }
+        }.getOrDefault(emptyList())
+        if (parsed.any { c -> c.phones.any { PhoneUtil.sameNumber(it, mobile) } }) return parsed
+        return listOf(LeadContact(name, "", listOf(mobile))) + parsed
+    }
+
+    /** The contact person a number belongs to, if the book names one. */
+    fun contactFor(phone: String): LeadContact? = contacts().firstOrNull { c -> c.phones.any { PhoneUtil.sameNumber(it, phone) } }
+}
+
+data class LeadContact(val name: String, val designation: String, val phones: List<String>) {
+    val label: String get() = listOf(name, designation).filter { it.isNotBlank() }.joinToString(" · ")
+}
 
 /** Dialer facts about a locally saved call that the plain call record does not hold. */
 @Entity(tableName = "call_sync")
@@ -56,6 +82,8 @@ data class CallSync(
     val manual: Boolean,
     val autoSaved: Boolean,
     val callbackAt: Long?,
+    /** The agent moved on to another number of the same lead: logged, but the lead stays open. */
+    @ColumnInfo(defaultValue = "0") val holdQueue: Boolean = false,
 )
 
 @Dao
@@ -116,6 +144,14 @@ interface SyncDao {
 
     @Query("DELETE FROM dialer_queue")
     suspend fun clearQueue()
+}
+
+/** v2 → v3 (1.2.7): every contact person/number of a lead, and attempts that keep the lead open. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `dialer_queue` ADD COLUMN `contactsJson` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `call_sync` ADD COLUMN `holdQueue` INTEGER NOT NULL DEFAULT 0")
+    }
 }
 
 /** v1 → v2: the Founder OS sync tables. Existing data is untouched. */

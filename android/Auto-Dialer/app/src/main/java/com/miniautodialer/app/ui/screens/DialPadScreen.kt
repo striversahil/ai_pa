@@ -30,6 +30,7 @@ import androidx.navigation.NavHostController
 import com.miniautodialer.app.MiniDialerApp
 import com.miniautodialer.app.data.Customer
 import com.miniautodialer.app.data.Repo
+import com.miniautodialer.app.remote.AutoDialer
 import com.miniautodialer.app.ui.*
 import com.miniautodialer.app.util.PhoneUtil
 import kotlinx.coroutines.launch
@@ -53,9 +54,26 @@ fun DialPadScreen(nav: NavHostController) {
         suggestions = if (digits.length >= 3 && match == null) db.customers().byDigits(digits) else emptyList()
     }
 
+    // With the auto dialer running, this pad is a manual dial INSIDE it: the loop holds while
+    // the pad is open (no countdown dial, no disposition auto-save), and the call goes through
+    // the dialer so it gets a disposition and the loop resumes after it.
+    val session = MiniDialerApp.session
+    val inDialer = session.paired.collectAsState().value && session.running
+    DisposableEffect(inDialer) {
+        if (inDialer) AutoDialer.holdForManual(true)
+        onDispose { if (inDialer) AutoDialer.holdForManual(false) }
+    }
+
     fun call() {
         val phone = PhoneUtil.clean(number)
         if (!PhoneUtil.isValid(phone)) { Toast.makeText(ctx, "Enter a phone number", Toast.LENGTH_SHORT).show(); return }
+        if (inDialer) {
+            scope.launch {
+                AutoDialer.manualDial(ctx, phone, null, "")?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
+                runCatching { nav.goTop("dialer") }
+            }
+            return
+        }
         scope.launch {
             val c = match ?: Repo.customerForNumber(phone, newName, "Added from dial pad")
             if (c == null) { Toast.makeText(ctx, "Could not save this number", Toast.LENGTH_SHORT).show(); return@launch }
@@ -79,7 +97,9 @@ fun DialPadScreen(nav: NavHostController) {
                 number.ifEmpty { "Enter number" }, fontSize = 32.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
                 color = if (number.isEmpty()) Color.LightGray else Color.Unspecified, maxLines = 1, modifier = Modifier.fillMaxWidth()
             )
-            Box(Modifier.heightIn(min = 72.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // FIXED height: the match / suggestions / name field used to grow and shrink with
+            // every digit typed, pushing the whole keypad up and down under the agent's finger.
+            Box(Modifier.height(112.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val m = match
                 when {
                     m != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { nav.navigate("customer/${m.id}") }) {
@@ -87,7 +107,7 @@ fun DialPadScreen(nav: NavHostController) {
                         if (m.company.isNotBlank()) Text(m.company, color = Color.Gray)
                     }
                     suggestions.isNotEmpty() -> Column(Modifier.fillMaxWidth()) {
-                        suggestions.forEach { c ->
+                        suggestions.take(3).forEach { c ->
                             Row(Modifier.fillMaxWidth().clickable { number = c.phone }.padding(vertical = 4.dp)) {
                                 Text(c.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 Text(c.phone, color = Color.Gray)
