@@ -107,3 +107,34 @@ describe('frontend', () => {
     assert.match(read(join(FRONTEND_SRC, 'components', 'master-data', 'customer-drawer', 'Sections.tsx')), /<CustomerCallLog /);
   });
 });
+
+// ── 2026-12-05 follow-up: reinstalled phones reuse call ids ──────────────────
+// The phone's call id is `<device>-c<local row id>` and restarts at 1 after a
+// reinstall. A new call reusing an old id failed on DeviceCall's primary key,
+// 500'd the WHOLE sync, and the live state (live account, live board) never
+// landed — the agent read "offline" and the account never opened.
+describe('dialer sync survives reused phone call ids', () => {
+  const store = read(join(BACKEND_DIR, 'src', 'modules', 'device-calls', 'store.ts'));
+  const sync = read(join(SRC, 'sync.ts'));
+  const android = read(join(BACKEND_DIR, 'src', 'worker', 'routes', 'android.ts'));
+  it('a reused id with a different idempotency key is stored under an alias', () => {
+    assert.match(store, /CASE WHEN EXISTS\(SELECT 1 FROM DeviceCall WHERE id = \? AND idempotencyKey <> \?\) THEN \? ELSE \? END/);
+    assert.match(store, /export async function reusedIdAlias/);
+  });
+  it('recording uploads resolve the newest row for a phone id', () => {
+    assert.match(android, /getPhoneCall\(c\.env\.DB, c\.req\.param\('callId'\)\)/);
+    assert.doesNotMatch(android, /\bgetCall\(/);
+  });
+  it('live state is written before the calls, and one bad call never fails the batch', () => {
+    assert.ok(sync.indexOf('await writeLiveState(') < sync.indexOf('await syncCalls('), 'live state must come first');
+    assert.match(sync, /try \{\s*if \(await syncOneCall\(/);
+  });
+  it('apps before 1.2.7 resolve the live lead by name through the agent queue', () => {
+    assert.match(read(join(SRC, 'customer-calls.ts')), /queueLeadByName\(db, telecallerId, name\)/);
+  });
+  it('the live board names the client while the agent works a lead', () => {
+    const board = read(join(FRONTEND_SRC, 'components', 'telecalling', 'auto-dialer', 'LiveBoard.tsx'));
+    assert.match(board, /ON_LEAD\.has\(r\.liveState\)/);
+    assert.match(read(join(SRC, 'report.ts')), /liveClient: String\(d\.liveClient/);
+  });
+});

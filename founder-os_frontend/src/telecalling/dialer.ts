@@ -74,6 +74,9 @@ export interface BoardRow {
   lastSeenAt: string | null;
   liveState: string;
   liveDetail: string;
+  /** Customer Master name + number the phone is working (app 1.2.7+). */
+  liveClient?: string;
+  liveMobile?: string;
   pendingSync: number;
   queueDue: number;
   queueLater: number;

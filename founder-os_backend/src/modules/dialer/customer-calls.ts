@@ -58,6 +58,22 @@ async function customerByNumber(db: Db, mobile: string): Promise<{ id: string; n
   return row?.id ? { id: String(row.id), name: String(row.companyName || row.displayName || '') } : null;
 }
 
+/**
+ * Apps before 1.2.7 report only the lead's NAME as the live detail. Resolve it
+ * through the agent's own dialer queue (the row they are working) so their live
+ * account opens without waiting for every phone to update.
+ */
+async function queueLeadByName(db: Db, telecallerId: string, name: string): Promise<{ customerId: string; mobile: string } | null> {
+  const n = name.trim();
+  if (!n) return null;
+  const row: any = await db.prepare(
+    `SELECT q.customerId, q.mobile FROM DialerQueue q LEFT JOIN core_customer c ON c.id = q.customerId
+      WHERE q.telecallerId = ? AND (q.name = ? OR c.companyName = ?)
+      ORDER BY q.updatedAt DESC LIMIT 1`,
+  ).bind(telecallerId, n, n).first().catch(() => null);
+  return row ? { customerId: String(row.customerId ?? ''), mobile: String(row.mobile ?? '') } : null;
+}
+
 export async function liveCall(db: Db, telecallerId: string): Promise<LiveCall | null> {
   const row: any = await db.prepare(
     `SELECT liveState, liveDetail, liveAt, liveCustomerId, liveMobile, liveCallKey FROM DeviceRegistration
@@ -66,9 +82,13 @@ export async function liveCall(db: Db, telecallerId: string): Promise<LiveCall |
   const state = String(row?.liveState ?? '');
   if (!row || !ACTIVE.has(state)) return null;
   if (Date.now() - Date.parse(String(row.liveAt ?? '')) > STALE_MS) return null;
-  const mobile = String(row.liveMobile ?? '');
+  let mobile = String(row.liveMobile ?? '');
   let customerId = String(row.liveCustomerId ?? '');
   let name = String(row.liveDetail ?? '');
+  if (!customerId && !mobile) {
+    const lead = await queueLeadByName(db, telecallerId, name);
+    if (lead) { customerId = lead.customerId; mobile = lead.mobile; }
+  }
   if (!customerId && mobile) {
     const hit = await customerByNumber(db, mobile);
     if (hit) { customerId = hit.id; name = hit.name || name; }

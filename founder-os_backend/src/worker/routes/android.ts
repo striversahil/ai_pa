@@ -15,7 +15,7 @@ import {
   createDevice,
   findAgentName,
   findPairCode,
-  getCall,
+  getPhoneCall,
   insertCalls,
   recordConsent,
   setRecording,
@@ -139,7 +139,7 @@ export function registerAndroidRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const auth = await requireDevice(c);
     if (!auth) return c.json({ error: 'unauthorized' }, 401);
     if (!c.env.CALL_RECORDINGS) return c.json({ error: 'recording storage is not configured' }, 501);
-    const call: any = await getCall(c.env.DB, c.req.param('callId'));
+    const call: any = await getPhoneCall(c.env.DB, c.req.param('callId'));
     if (!call) return c.json({ error: 'call not found' }, 404);
     if (String(call.telecallerId) !== auth.telecallerId || String(call.deviceId) !== auth.device.deviceId) {
       return c.json({ error: 'not your call' }, 403);
@@ -166,7 +166,7 @@ export function registerAndroidRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.post('/api/android/calls/:callId/recording-empty', async (c) => {
     const auth = await requireDevice(c);
     if (!auth) return c.json({ error: 'unauthorized' }, 401);
-    const call: any = await getCall(c.env.DB, c.req.param('callId'));
+    const call: any = await getPhoneCall(c.env.DB, c.req.param('callId'));
     if (!call) return c.json({ error: 'call not found' }, 404);
     if (String(call.telecallerId) !== auth.telecallerId || String(call.deviceId) !== auth.device.deviceId) {
       return c.json({ error: 'not your call' }, 403);

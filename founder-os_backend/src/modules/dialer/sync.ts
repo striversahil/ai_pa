@@ -41,16 +41,32 @@ async function syncCalls(db: Db, list: any[], device: { deviceId: string; teleca
   let stored = 0;
   for (const raw of list.slice(0, 200)) {
     const id = String(raw?.id ?? '');
+    // One bad row never fails the batch: it is left unacknowledged (the phone resends
+    // it later) while the rest — and the live state — still land.
+    try {
+      if (await syncOneCall(db, raw, id, cfg, device, out)) stored++;
+    } catch (e) {
+      console.error('dialer sync: call not stored', id, (e as Error)?.message ?? e);
+    }
+  }
+  return stored;
+}
+
+async function syncOneCall(
+  db: Db, raw: any, id: string, cfg: Awaited<ReturnType<typeof getConfig>>,
+  device: { deviceId: string; telecallerId: string }, out: SyncResult,
+): Promise<boolean> {
+  {
     const parsed = await parseBatch({ calls: [raw] }, device.deviceId, MAX_OFFLINE_DAYS);
     const call = parsed.calls[0];
-    if (!call) { out.rejectedCalls.push({ id, error: parsed.errors[0] ?? 'invalid call' }); continue; }
+    if (!call) { out.rejectedCalls.push({ id, error: parsed.errors[0] ?? 'invalid call' }); return false; }
     // Phone-dialer calls (call log, app ≥ 1.2.0) follow the Controller switch;
     // older apps' external calls keep the customer-number-only rule.
     const fromPhone = raw?.origin === 'phone';
     const keep = fromPhone ? cfg.trackPhoneCalls : raw?.external !== true || (await isCustomerNumber(db, call.numberE164));
     if (!keep) {
       out.acceptedCalls.push(id); // acknowledged, never stored
-      continue;
+      return false;
     }
     await insertCalls(db, [call], device.telecallerId);
     if (fromPhone) await db.prepare(`UPDATE DeviceCall SET origin='phone' WHERE idempotencyKey=?`).bind(call.idempotencyKey).run();
@@ -82,9 +98,8 @@ async function syncCalls(db: Db, list: any[], device: { deviceId: string; teleca
       }
     }
     out.acceptedCalls.push(id);
-    stored++;
+    return true;
   }
-  return stored;
 }
 
 async function syncBreaks(db: Db, list: any[], device: { deviceId: string; telecallerId: string }, out: SyncResult): Promise<void> {
@@ -109,8 +124,16 @@ async function syncBreaks(db: Db, list: any[], device: { deviceId: string; telec
 
 export async function applySync(db: Db, body: any, device: { id: string; deviceId: string; telecallerId: string }): Promise<SyncResult & { storedCalls: number }> {
   const out: SyncResult = { acceptedCalls: [], rejectedCalls: [], acceptedBreaks: [], rejectedBreaks: [], configVersion: '' };
+  // Live state FIRST: the board and the agent's live account must follow the
+  // phone even while a backlog of calls is still being written.
+  await writeLiveState(db, body, device.id);
   const storedCalls = Array.isArray(body?.calls) ? await syncCalls(db, body.calls, device, out) : 0;
   if (Array.isArray(body?.breaks)) await syncBreaks(db, body.breaks, device, out);
+  out.configVersion = (await getConfig(db)).updatedAt;
+  return { ...out, storedCalls };
+}
+
+async function writeLiveState(db: Db, body: any, registrationId: string): Promise<void> {
   const state = String(body?.state?.state ?? '');
   const live = LIVE_STATES.has(state) ? state : '';
   const now = new Date().toISOString();
@@ -131,8 +154,6 @@ export async function applySync(db: Db, body: any, device: { id: string; deviceI
     live, String(body?.state?.customerId ?? '').slice(0, 64),
     live, String(body?.state?.mobile ?? '').slice(0, 20),
     live, String(body?.state?.callKey ?? '').slice(0, 64),
-    device.id,
+    registrationId,
   ).run();
-  out.configVersion = (await getConfig(db)).updatedAt;
-  return { ...out, storedCalls };
 }

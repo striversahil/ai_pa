@@ -1,4 +1,5 @@
 // ── Persistence for device registrations + call rows (D1) ───────────────────
+import { sha256Hex } from './parse';
 import { PAIR_CODE_TTL_MS, type ParsedCall } from './types';
 
 type Db = D1Database;
@@ -107,16 +108,38 @@ export async function recordConsent(db: Db, args: { deviceId: string; telecaller
   ).run();
 }
 
+/**
+ * The phone's call id is `<device>-c<local row id>`, and the local row id restarts
+ * at 1 when the app is reinstalled or its data cleared (every 1.2.5 → 1.2.6+ phone
+ * reinstalled for the signing-key change). A NEW call (new idempotency key) that
+ * reuses an old id is stored as `<id>@<key hash>`: before this, its INSERT failed on
+ * the primary key, the whole sync 500'd, and the phone's live state + every later
+ * call sat behind that one row.
+ */
+export async function reusedIdAlias(phoneId: string, idempotencyKey: string): Promise<string> {
+  return `${phoneId}@${(await sha256Hex(idempotencyKey)).slice(0, 10)}`;
+}
+
+/** A phone-addressed call (recording upload): the newest row for that phone id. */
+export async function getPhoneCall(db: Db, phoneId: string): Promise<any | null> {
+  return db.prepare(
+    `SELECT * FROM DeviceCall WHERE id = ?1 OR substr(id, 1, length(?1) + 1) = ?1 || '@'
+      ORDER BY receivedAt DESC LIMIT 1`,
+  ).bind(phoneId).first();
+}
+
 export async function insertCalls(db: Db, calls: ParsedCall[], telecallerId: string): Promise<number> {
   if (calls.length === 0) return 0;
   const now = new Date().toISOString();
-  const statements = calls.map((call) =>
+  const aliases = await Promise.all(calls.map((call) => reusedIdAlias(call.id, call.idempotencyKey)));
+  const statements = calls.map((call, i) =>
     db.prepare(
       `INSERT INTO DeviceCall(
          id, deviceId, telecallerId, idempotencyKey, direction, numberE164, numberHash, contactName,
          attemptAt, ringStartAt, connectAt, endAt, status, callLogType, durationSec, ringSec, simSlot,
          day, recordingState, recordingBytes, recordingParts, audioSource, receivedAt, createdAt, updatedAt
-       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+       ) VALUES(CASE WHEN EXISTS(SELECT 1 FROM DeviceCall WHERE id = ? AND idempotencyKey <> ?) THEN ? ELSE ? END,
+         ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(idempotencyKey) DO UPDATE SET
          status=excluded.status,
          connectAt=COALESCE(excluded.connectAt, DeviceCall.connectAt),
@@ -129,7 +152,7 @@ export async function insertCalls(db: Db, calls: ParsedCall[], telecallerId: str
          audioSource=CASE WHEN excluded.audioSource != '' THEN excluded.audioSource ELSE DeviceCall.audioSource END,
          updatedAt=excluded.updatedAt`,
     ).bind(
-      call.id, call.deviceId, telecallerId, call.idempotencyKey, call.direction, call.numberE164, call.numberHash,
+      call.id, call.idempotencyKey, aliases[i], call.id, call.deviceId, telecallerId, call.idempotencyKey, call.direction, call.numberE164, call.numberHash,
       call.contactName, call.attemptAt, call.ringStartAt, call.connectAt, call.endAt, call.status, call.callLogType,
       call.durationSec, call.ringSec, call.simSlot, call.day, call.recordingState, 0, call.recordingParts,
       call.audioSource, now, now, now,

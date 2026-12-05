@@ -89,8 +89,10 @@ export async function liveBoard(db: Db, cfg: DialerConfig, today: string): Promi
   const [devices, counts, report] = await Promise.all([
     db.prepare(
       `SELECT d.id, d.telecallerId, d.label, d.appVersion, d.lastSeenAt, d.liveState, d.liveDetail, d.liveAt, d.pendingSync,
+              d.liveMobile, d.liveCustomerId, cc.companyName AS liveClient,
               t.name AS agentName, t.email AS agentEmail, t.region
          FROM DeviceRegistration d LEFT JOIN Telecaller t ON t.id = d.telecallerId
+         LEFT JOIN core_customer cc ON d.liveCustomerId != '' AND cc.id = d.liveCustomerId
         WHERE d.status = 'active' ORDER BY t.name`,
     ).all(),
     queueCounts(db),
@@ -113,6 +115,9 @@ export async function liveBoard(db: Db, cfg: DialerConfig, today: string): Promi
       // No sync for 5 minutes = offline, whatever the phone last reported.
       liveState: !d.liveAt || Date.now() - Date.parse(String(d.liveAt)) > 5 * 60_000 ? 'offline' : String(d.liveState || 'idle'),
       liveDetail: String(d.liveDetail ?? ''),
+      // Who the phone is working (app 1.2.7+; older apps only send the name in liveDetail).
+      liveClient: String(d.liveClient ?? ''),
+      liveMobile: String(d.liveMobile ?? ''),
       liveAt: d.liveAt ?? null,
       pendingSync: Number(d.pendingSync ?? 0),
       queueDue: q.due,

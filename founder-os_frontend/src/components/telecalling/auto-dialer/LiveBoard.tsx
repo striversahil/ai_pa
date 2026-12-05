@@ -6,6 +6,23 @@ import { relActive } from "@/lib/format";
 import { LIVE_STATE_LABEL, breakLabel, fmtDuration, stateTone, type BoardRow } from "@/telecalling/dialer";
 
 const TONE = { good: "success", watch: "warning", bad: "danger" } as const;
+/** States in which the agent is working one lead: the row names the client, not a break. */
+const ON_LEAD = new Set(["dialing", "on_call", "manual", "disposition", "lead_time"]);
+
+function statusLine(r: BoardRow): string {
+  const brk = r.openBreak;
+  const breakText = brk
+    ? `${breakLabel(null, brk.reason).toLowerCase()} ·${fmtDuration(brk.durationSec)}${brk.overrunSec > 0 ? ` (+${fmtDuration(brk.overrunSec)} over)` : ""}`
+    : "";
+  if (ON_LEAD.has(r.liveState)) {
+    // A lead-time pause stays open while the agent dials; the client is what matters here.
+    const client = r.liveClient || r.liveDetail;
+    const who = [client, r.liveMobile && r.liveMobile !== client ? r.liveMobile : ""].filter(Boolean).join(" · ");
+    return who || breakText;
+  }
+  if (r.liveState === "offline") return `seen ${relActive(r.lastSeenAt)}`;
+  return breakText || r.liveDetail;
+}
 
 export function LiveBoard({
   rows, onReset, onUnpair,
@@ -46,10 +63,7 @@ export function LiveBoard({
                   <Badge tone={brk && brk.overrunSec > 0 ? "danger" : TONE[stateTone(r.liveState)]} dot>
                     {LIVE_STATE_LABEL[r.liveState] ?? r.liveState}
                   </Badge>
-                  <span className="block text-zinc-500">
-                    {brk ? `${breakLabel(null, brk.reason).toLowerCase()} ·${fmtDuration(brk.durationSec)}${brk.overrunSec > 0 ? ` (+${fmtDuration(brk.overrunSec)} over)` : ""}`
-                      : r.liveState === "offline" ? `seen ${relActive(r.lastSeenAt)}` : r.liveDetail}
-                  </span>
+                  <span className="block text-zinc-500">{statusLine(r)}</span>
                 </td>
                 <td className="px-2 py-1.5 text-right">{r.attempted}</td>
                 <td className="px-2 py-1.5 text-right">{r.connected}</td>
