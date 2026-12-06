@@ -7,7 +7,8 @@
 //   • BE↔FE mirror parity (same parsing/normalisation/selectors);
 //   • detail-only reads (LIST_COLUMNS/PATCH_COLUMNS never carry the column);
 //   • the read-only drawer section below Contact (no inputs, no setters);
-//   • migration 0211 column + the 0212 seed (5,623 client UPDATEs, no wipe).
+//   • migration 0211 column + the 0212 history seed + the 0213 notes seed
+//     (902 client remarks copied into notes without overwriting or duplicating).
 //
 // Run: `node --test "scripts/guards/*.test.mjs"`
 import { describe, it } from 'node:test';
@@ -27,6 +28,7 @@ const SECTIONS = readFileSync(join(FRONTEND_SRC, 'components', 'master-data', 'c
 const SECTION = readFileSync(join(FRONTEND_SRC, 'components', 'master-data', 'customer-drawer', 'BusinessHistory.tsx'), 'utf8');
 const MIG_0211 = readFileSync(join(BACKEND_DIR, 'migrations', '0211_customer_business_history.sql'), 'utf8');
 const SEED_PATH = join(BACKEND_DIR, 'migrations', '0212_business_history_seed_20261206.sql');
+const REMARKS_PATH = join(BACKEND_DIR, 'migrations', '0213_client_remarks_seed_20261206.sql');
 
 const FOUNDER_CATEGORIES = [
   'conveying_accessories',
@@ -163,7 +165,7 @@ describe('business history — detail-only persistence and read-only drawer', ()
   });
 });
 
-describe('business history — the generated seed', () => {
+describe('business history — the generated seeds', () => {
   it('updates every matched client and never deletes/backs up', () => {
     assert.ok(existsSync(SEED_PATH), 'run scripts/build-business-history-seed.ts');
     const sql = readFileSync(SEED_PATH, 'utf8');
@@ -174,5 +176,20 @@ describe('business history — the generated seed', () => {
     assert.equal(updates.length, 5623);
     assert.ok(updates.length > 5000);
     assert.match(sql, /WHERE "id" = '1584229000000291049';/);
+  });
+
+  it('copies KYP remarks into notes without overwriting or duplicating', () => {
+    assert.ok(existsSync(REMARKS_PATH), 'run scripts/build-business-history-seed.ts --remarks');
+    const sql = readFileSync(REMARKS_PATH, 'utf8');
+    assert.match(sql, /remark clients 918 · updated 902 · unmatched 16/);
+    assert.ok(!/^(DELETE|DROP|ALTER|CREATE)\b/im.test(sql), 'the remarks seed must never delete, drop or alter');
+    assert.ok(!/_backup_/.test(sql), 'the remarks seed is not a book backup');
+    assert.ok(!/SET "business_history"/.test(sql), 'the remarks seed never touches history');
+    const updates = sql.match(/^UPDATE core_customer SET "notes" = CASE/gm) ?? [];
+    assert.equal(updates.length, 902);
+    assert.match(sql, /WHEN TRIM\(COALESCE\("notes", ''\)\) = '' THEN 'SENDING GOODS FOR REPAIRING'/);
+    assert.match(sql, /WHEN INSTR\("notes", 'SENDING GOODS FOR REPAIRING'\) > 0 THEN "notes"/);
+    assert.match(sql, /ELSE "notes" \|\| char\(10\) \|\| char\(10\) \|\|/);
+    assert.match(sql, /WHERE "id" = '1584229000001471091';/);
   });
 });
