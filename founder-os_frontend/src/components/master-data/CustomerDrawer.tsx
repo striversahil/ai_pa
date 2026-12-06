@@ -267,7 +267,7 @@ export default function CustomerDrawer({
           )}
 
           <p className="mt-4 border-t border-zinc-200 pt-3 text-[10px] text-zinc-400 dark:border-zinc-800 dark:text-zinc-500">
-            Record from the transformed Zoho customer master extract · Zoho #{shown.zohoCustomerId}
+            {shown.zohoCustomerId.startsWith("MANUAL-") ? "Manually created customer record · " + shown.zohoCustomerId : "Record from the transformed Zoho customer master extract · Zoho #" + shown.zohoCustomerId}
           </p>
         </>
       )}

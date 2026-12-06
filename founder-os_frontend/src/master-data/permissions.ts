@@ -9,6 +9,7 @@ export interface MasterCapabilitiesClient {
   canView: boolean;
   canEdit: boolean;
   canAppoint: boolean;
+  canCreate: boolean;
   canImport: boolean;
   canDelete: boolean;
 }
@@ -20,6 +21,7 @@ export function masterCapabilities(me: AuthUserMe | null): MasterCapabilitiesCli
     canView: isManager || scopes.has("master-data") || scopes.has("enquiry-tracker"),
     canEdit: isManager || scopes.has("master-data-edit"),
     canAppoint: isManager,
+    canCreate: isManager,
     canImport: isManager,
     canDelete: masterIsSalesHead(me),
   };

@@ -64,7 +64,7 @@ export default function RecordHero({
               <span className="truncate">{location || "Location not on file"}</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <Hash className="h-3 w-3 shrink-0" /> Zoho {shown.zohoCustomerId}
+              <Hash className="h-3 w-3 shrink-0" /> {shown.zohoCustomerId.startsWith("MANUAL-") ? "Customer ID" : "Zoho"} {shown.zohoCustomerId}
             </span>
           </div>
           {types.length > 0 && (

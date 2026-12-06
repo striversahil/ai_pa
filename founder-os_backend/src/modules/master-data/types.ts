@@ -201,11 +201,33 @@ export interface CustomerPatch {
   typeTag?: string;
 }
 
+/** Manual new-client form (POST /api/master-data/customers). The server owns
+ *  the synthetic MANUAL-<uuid> identity and validates the type vocabulary. */
+export interface CreateCustomerInput {
+  companyName?: string;
+  customerTypes?: string[];
+  status?: string;
+  contactPerson?: string;
+  designation?: string;
+  phones?: string[];
+  emails?: string[];
+  gstin?: string;
+  zone?: string;
+  state?: string;
+  cityZoho?: string;
+  pincode?: string;
+  shippingAddress?: string;
+  billingAddress?: string;
+  officeAddress?: string;
+  factoryAddress?: string;
+  notes?: string;
+}
+
 /** Audit log row (insert-only) — who changed what, when. */
 export interface MasterDataAuditEntry {
   actorId: string;
   actorName: string;
-  action: 'editor-grant' | 'editor-revoke' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import' | 'field-report-update' | 'field-report-create';
+  action: 'editor-grant' | 'editor-revoke' | 'customer-create' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import' | 'field-report-update' | 'field-report-create';
   entityId: string;
   detail?: Record<string, unknown>;
 }

@@ -4,7 +4,7 @@
  */
 
 import type {
-  CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, EditorEntry, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
+  CreateCustomerInput, CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, EditorEntry, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
   MasterImportResult, MasterSummary, DuplicateReview, TypeBaseEntry,
 } from "./types";
 import { pagedUrl } from "@/lib/paging";
@@ -38,6 +38,18 @@ export async function exportCustomers(params: Record<string, string | number | u
 
 export async function getMasterCustomer(id: string): Promise<MasterCustomerDetail> {
   const res = await fetch(`/api/master-data/customers/${encodeURIComponent(id)}`, { cache: "no-store" });
+  const body = await jsonOrThrow<{ customer: MasterCustomerDetail }>(res);
+  return body.customer;
+}
+
+/** Manual new client (sales-head/root) — returns the created record so the
+ *  drawer can open on it immediately. */
+export async function createMasterCustomer(input: CreateCustomerInput): Promise<MasterCustomerDetail> {
+  const res = await fetch(CUSTOMERS_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
   const body = await jsonOrThrow<{ customer: MasterCustomerDetail }>(res);
   return body.customer;
 }

@@ -203,6 +203,29 @@ export interface MasterImportResult {
 export interface MasterCapabilities {
   canEdit: boolean;
   canAppoint: boolean;
+  canCreate: boolean;
   canImport: boolean;
   canDelete: boolean;
+}
+
+/** Manual new-client form — mirrors backend CreateCustomerInput. The server
+ *  assigns the synthetic MANUAL-<uuid> identity. */
+export interface CreateCustomerInput {
+  companyName?: string;
+  customerTypes?: string[];
+  status?: string;
+  contactPerson?: string;
+  designation?: string;
+  phones?: string[];
+  emails?: string[];
+  gstin?: string;
+  zone?: string;
+  state?: string;
+  cityZoho?: string;
+  pincode?: string;
+  shippingAddress?: string;
+  billingAddress?: string;
+  officeAddress?: string;
+  factoryAddress?: string;
+  notes?: string;
 }

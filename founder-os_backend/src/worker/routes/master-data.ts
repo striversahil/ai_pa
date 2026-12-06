@@ -13,6 +13,7 @@
 //   edit    → a user the sales-head appointed (`master-data-edit` direct scope)
 //             or sales-head / root
 //   appoint → sales-head / root only
+//   create  → sales-head / root only (manual new client, like import)
 //   import  → sales-head / root only (bulk replace, not a correction)
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
@@ -28,7 +29,8 @@ import {
 import {
   canEditMaster, canViewMaster, isMasterManager, isSalesHead, listEditors, setEditor,
 } from '../../modules/master-data/editors';
-import type { CustomerPatch, DuplicateReview } from '../../modules/master-data/types';
+import type { CreateCustomerInput, CustomerPatch, DuplicateReview } from '../../modules/master-data/types';
+import { createCustomer } from '../../modules/master-data/create';
 import {
   exportCustomers, getMasterSummary, listCustomersPaged, listDuplicateRows, parseCustomerFilters,
 } from '../../modules/master-data/list-query';
@@ -188,6 +190,19 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
     }
   });
 
+  // ── Manual new client (sales-head/root only, beside the JSON import) ───────
+  app.post('/api/master-data/customers', async (c) => {
+    try {
+      const me = await requireManager(c);
+      const body = await readBody(c);
+      const customer = await createCustomer((body ?? {}) as CreateCustomerInput, actorOf(me));
+      notifyLive(c, { type: LiveEvent.MasterData, id: customer.id, created: true });
+      return c.json({ customer }, 201);
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
   // ── Record delete (sales-head only — even root delegates here) ─────────────
   app.delete('/api/master-data/customers/:id', async (c) => {
     try {
@@ -267,6 +282,7 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
       return c.json({
         canEdit: canEditMaster(me),
         canAppoint: isMasterManager(me),
+        canCreate: isMasterManager(me),
         canImport: isMasterManager(me),
         canDelete: isSalesHead(me),
       });
