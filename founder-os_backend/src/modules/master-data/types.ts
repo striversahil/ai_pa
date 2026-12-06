@@ -9,6 +9,12 @@
 // persistence in store.ts, read/write lifecycles in service.ts. The per-type
 // additional-information shapes live in customer-schema.ts (re-exported here).
 
+import type { BusinessHistory } from './business-history';
+
+export type {
+  BusinessHistory, BusinessHistoryAccepted, BusinessHistoryDeclined,
+  BusinessHistoryYear, DisplayCategory,
+} from './business-history';
 export type {
   CustomerFieldType, CustomerFieldDef, CustomerSectionDef, CustomerTypeSchema,
 } from './customer-schema';
@@ -97,6 +103,8 @@ export interface MasterCustomerDetail extends MasterCustomer {
   reviewedBy: string;
   reviewedAt: string;
   updatedAt: string;
+  /** Per-year accepted/declined history (read-only; mig 0211/0212). */
+  businessHistory: BusinessHistory;
 }
 
 export type DuplicateReview = 'open' | 'keep-master' | 'ignored';

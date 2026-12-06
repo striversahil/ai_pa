@@ -14,6 +14,7 @@ import type {
 } from './types';
 import { isDuplicateReview } from './types';
 import { customerTypesFromRow, mergeExtraValues } from './customer-schema';
+import { parseBusinessHistory } from './business-history';
 
 /** Trim + collapse whitespace; null/undefined → "". */
 export function cleanText(v: unknown, max = 400): string {
@@ -235,6 +236,7 @@ export function toCustomerDetail(row: any): MasterCustomerDetail {
     reviewedBy: cleanText(row?.reviewedBy, 120),
     reviewedAt: normalizeDate(row?.reviewedAt),
     updatedAt: cleanText(row?.updatedAt, 40),
+    businessHistory: parseBusinessHistory(row?.business_history),
   };
 }
 

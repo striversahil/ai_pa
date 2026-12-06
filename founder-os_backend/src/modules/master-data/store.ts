@@ -23,7 +23,7 @@ export const LIST_COLUMNS = [
   'officeAddress', 'factoryAddress', 'latitude', 'longitude',
 ].join(', ');
 
-const DETAIL_COLUMNS = `${LIST_COLUMNS}, extraJson, citySource, locationBasis, reviewedBy, reviewedAt, updatedAt`;
+const DETAIL_COLUMNS = `${LIST_COLUMNS}, extraJson, citySource, locationBasis, reviewedBy, reviewedAt, updatedAt, business_history`;
 
 /** Every live customer row, keyset-paginated on the primary key (D1 row caps).
  *  Tombstones (`status='DELETED'`) are excluded: deletes tombstone instead of

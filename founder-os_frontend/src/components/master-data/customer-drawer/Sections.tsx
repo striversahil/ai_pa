@@ -14,6 +14,7 @@ import { formatPhone, telHref } from "@/master-data/normalize";
 import { Field, ReadOnlyValue, SectionTitle, inputClass } from "../ui";
 import type { Draft } from "./types";
 import ExtraFields from "./ExtraFields";
+import BusinessHistorySection from "./BusinessHistory";
 import CustomerCallLog from "@/components/telecalling/auto-dialer/CustomerCallLog";
 import {
   ADDRESS_FIELDS, ADDRESS_KEYS, ADDRESS_LABELS,
@@ -182,6 +183,8 @@ export default function Sections({
           </div>
         )}
       </section>
+
+      <BusinessHistorySection history={detail?.businessHistory} />
 
       <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
         <SectionTitle hint={editing ? "Every additional contact in the extract" : undefined}>Additional contacts</SectionTitle>

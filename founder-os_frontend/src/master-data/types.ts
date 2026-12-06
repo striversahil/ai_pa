@@ -3,6 +3,12 @@
 // MIRROR: founder-os_backend/src/modules/master-data/types.ts (same field names;
 // the backend is the source of truth — change both together).
 
+import type { BusinessHistory } from './business-history';
+
+export type {
+  BusinessHistory, BusinessHistoryAccepted, BusinessHistoryDeclined,
+  BusinessHistoryYear, DisplayCategory,
+} from './business-history';
 export type {
   CustomerFieldType, CustomerFieldDef, CustomerSectionDef, CustomerTypeSchema,
 } from './extra';
@@ -71,6 +77,8 @@ export interface MasterCustomerDetail extends MasterCustomer {
   reviewedBy: string;
   reviewedAt: string;
   updatedAt: string;
+  /** Per-year accepted/declined history (read-only; mig 0211/0212). */
+  businessHistory: BusinessHistory;
 }
 
 /** Region-scoped KPI tiles — COUNT/SUM over the whole region, never a page.
