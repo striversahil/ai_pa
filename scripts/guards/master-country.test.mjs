@@ -146,6 +146,7 @@ describe('country picker order and dependent controls', () => {
     assert.match(API, /getMasterSummary\(region: string \| undefined, state: string, country = ""\)/);
     assert.match(LIST, /country: s\('country'\)/);
     assert.match(LIST, /country \? distinct/);
+    assert.match(LIST, /country \? \[state, country\] : \[state\]/, 'district options must stay inside the selected country');
   });
 });
 

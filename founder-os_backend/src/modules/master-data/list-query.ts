@@ -192,9 +192,13 @@ export async function getMasterSummary(region: string, state: string, country = 
       distinct(T('country')),
       // No country picked → no state list: geography opens country first.
       country ? distinct(T('state'), ` AND ${T('country')} = ?`, [country]) : distinct(T('state'), ' AND 0'),
-      // No state picked → no district list (cities belong to a state). The
-      // transformed `location.district` is City, so options read CITY.
-      state ? distinct(CITY, ` AND ${T('state')} = ?`, [state]) : distinct(CITY, ' AND 0'),
+      // No state picked → no district list (cities belong to a state), and a
+      // selected country scopes it too (Georgia the US state vs Georgia the
+      // country must not share cities). The transformed `location.district` is
+      // City, so options read CITY.
+      state
+        ? distinct(CITY, ` AND ${T('state')} = ?` + (country ? ` AND ${T('country')} = ?` : ''), country ? [state, country] : [state])
+        : distinct(CITY, ' AND 0'),
       distinct(T('subArea')),
       distinct(T('owner')),
       distinct(T('pipelineStage')),
