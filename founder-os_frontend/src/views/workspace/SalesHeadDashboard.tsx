@@ -95,7 +95,7 @@ export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: stri
           admin-granted sheets beyond Sales (same renderer other roles get). */}
       {(tabs.length > 0 || extras.length > 0) && (
         <div className="sticky top-[57px] z-20 -mx-4 border-b border-[var(--border-card)]/70 bg-[var(--bg-app)] px-4 py-2.5 md:top-0 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
-          <div className="flex min-w-0 justify-center">
+          <div className="flex min-w-0 justify-start">
             <TabBar
               ariaLabel="Sales Head sections"
               variant="segmented"

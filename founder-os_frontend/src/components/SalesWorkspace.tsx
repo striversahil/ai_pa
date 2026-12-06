@@ -50,11 +50,11 @@ export default function SalesWorkspace() {
         </div>
       </header>
 
-      {/* Sticky section switch: one centred segmented track on an OPAQUE
+      {/* Sticky section switch: one left-pinned segmented track on an OPAQUE
           full-bleed strip. A translucent bar let the scrolled board peek
           through the padding; the portal-based Modal owns every overlay. */}
       <div className="sticky top-[57px] z-20 -mx-4 border-b border-[var(--border-card)]/70 bg-[var(--bg-app)] px-4 py-2.5 md:top-0 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
-        <div className="flex min-w-0 justify-center">
+        <div className="flex min-w-0 justify-start">
           <TabBar
             ariaLabel="Sales sections"
             variant="segmented"
