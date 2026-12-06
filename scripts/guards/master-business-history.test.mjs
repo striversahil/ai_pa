@@ -144,16 +144,17 @@ describe('business history — detail-only persistence and read-only drawer', ()
     assert.match(promote, /businessHistory: emptyBusinessHistory\(\)/);
   });
 
-  it('the section sits below Contact, outside the editing branch, and has no inputs', () => {
+  it('the section sits below Contact, renders detail inline, and has no inputs', () => {
     assert.ok(SECTIONS.includes('<BusinessHistorySection history={detail?.businessHistory} />'));
     const sectionAt = SECTIONS.indexOf('<BusinessHistorySection');
     const contactsAt = SECTIONS.indexOf('Additional contacts');
     assert.ok(sectionAt > 0 && sectionAt < contactsAt, 'history must sit between Contact and Additional contacts');
     assert.ok(!SECTION.includes('<input') && !SECTION.includes('<textarea') && !SECTION.includes('contentEditable'));
     assert.ok(!SECTION.includes('fetch('), 'components never fetch');
-    for (const text of ['Business History', 'Accepted', 'Declined', 'emerald', 'Modal']) {
+    for (const text of ['Business History', 'Accepted', 'Declined', 'emerald', 'business-history-detail', 'aria-expanded']) {
       assert.ok(SECTION.includes(text), 'section missing ' + text);
     }
+    assert.ok(!SECTION.includes('<Modal'), 'the year-wise detail must live inside the section');
     assert.ok(SECTION.includes('No purchase or decline history in the tracked categories.'));
   });
 

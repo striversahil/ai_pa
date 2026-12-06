@@ -2,18 +2,18 @@
 
 // BusinessHistory — the read-only client history section, directly below
 // Contact. One year at a time: accepted categories carry their business value
-// (green), declined-only categories stay muted grey. Clicking a card opens the
-// category's full year-wise detail (selected year expanded, the rest togglable).
+// (green), declined-only categories stay muted grey. Clicking a card expands the
+// category's full year-wise detail inline (selected year expanded, the rest togglable).
 //
 // It is deliberately outside the drawer's editing branch: the column is
 // owned by the KYP history seed, never by the edit form. No inputs live here.
-import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronRight, X } from "lucide-react";
 import {
   businessYears, categoryCards, categoryHistory, categoryLabel, formatBusinessValue,
   type BusinessHistory, type BusinessHistoryCard, type BusinessHistoryYearEntry,
 } from "@/master-data/business-history";
-import { Chip, Modal, SectionTitle } from "../ui";
+import { Chip, SectionTitle } from "../ui";
 
 function ItemList({ items, tone }: { items: string[]; tone: "emerald" | "rose" }) {
   return (
@@ -28,16 +28,21 @@ function ItemList({ items, tone }: { items: string[]; tone: "emerald" | "rose" }
   );
 }
 
-function HistoryCard({ card, onClick }: { card: BusinessHistoryCard; onClick: () => void }) {
+function HistoryCard({
+  card, selected, onClick,
+}: { card: BusinessHistoryCard; selected: boolean; onClick: () => void }) {
   const accepted = card.accepted;
+  const tone = accepted
+    ? "border-emerald-200 bg-emerald-50/70 hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:hover:border-emerald-800"
+    : "border-zinc-200 bg-zinc-50/70 hover:border-zinc-300 hover:bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-900/40 dark:hover:border-zinc-700";
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`group flex w-full items-start justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors ${
-        accepted
-          ? "border-emerald-200 bg-emerald-50/70 hover:border-emerald-300 hover:bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/20 dark:hover:border-emerald-800"
-          : "border-zinc-200 bg-zinc-50/70 hover:border-zinc-300 hover:bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-900/40 dark:hover:border-zinc-700"
+      aria-expanded={selected}
+      aria-controls="business-history-detail"
+      className={`group flex w-full items-start justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors ${tone} ${
+        selected ? "ring-2 ring-indigo-500/30 dark:ring-indigo-400/30" : ""
       }`}
     >
       <div className="min-w-0">
@@ -60,7 +65,7 @@ function HistoryCard({ card, onClick }: { card: BusinessHistoryCard; onClick: ()
           ) : null}
         </div>
       </div>
-      <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5 dark:text-zinc-500" />
+      <ChevronRight className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform dark:text-zinc-500 ${selected ? "rotate-90" : "group-hover:translate-x-0.5"}`} />
     </button>
   );
 }
@@ -111,9 +116,17 @@ export default function BusinessHistorySection({ history }: { history?: Business
   const years = businessYears(history);
   const [year, setYear] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const detailRef = useRef<HTMLDivElement | null>(null);
   const selected = year && years.includes(year) ? year : (years[0] ?? "");
   const cards = categoryCards(history, selected);
   const openCategory = open && categoryHistory(history, open).length > 0 ? open : null;
+
+  // The detail is inline, so bring it into view when it opens — especially on
+  // a long card grid where it would otherwise appear below the fold.
+  useEffect(() => {
+    if (!openCategory) return;
+    detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [openCategory]);
 
   return (
     <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
@@ -140,26 +153,45 @@ export default function BusinessHistorySection({ history }: { history?: Business
             ))}
           </div>
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {cards.map((card) => <HistoryCard key={card.category} card={card} onClick={() => setOpen(card.category)} />)}
-          </div>
-        </>
-      )}
-
-      {openCategory ? (
-        <Modal
-          open
-          onClose={() => setOpen(null)}
-          title={categoryLabel(openCategory)}
-          subtitle="Accepted and declined business, year by year"
-          wide
-        >
-          <div className="space-y-2">
-            {categoryHistory(history, openCategory).map((entry) => (
-              <YearBlock key={entry.year} entry={entry} current={entry.year === selected} />
+            {cards.map((card) => (
+              <HistoryCard
+                key={card.category}
+                card={card}
+                selected={openCategory === card.category}
+                onClick={() => setOpen(openCategory === card.category ? null : card.category)}
+              />
             ))}
           </div>
-        </Modal>
-      ) : null}
+
+          {openCategory ? (
+            <div
+              ref={detailRef}
+              id="business-history-detail"
+              className="mt-3 scroll-mt-3 overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/50"
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-3 py-2.5 dark:border-zinc-800">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{categoryLabel(openCategory)}</p>
+                  <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">Accepted and declined business, year by year</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpen(null)}
+                  aria-label="Close business history detail"
+                  className="rounded-lg p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-2 p-2.5">
+                {categoryHistory(history, openCategory).map((entry) => (
+                  <YearBlock key={entry.year} entry={entry} current={entry.year === selected} />
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
     </section>
   );
 }
