@@ -7,7 +7,7 @@
 // contact persons themselves. One row per tried number, so a lead worked on
 // three numbers shows three entries. Data: GET /api/dialer/customers/:id/calls.
 import { useState } from "react";
-import { MessageSquareText, Phone, PhoneCall, PhoneMissed, User } from "lucide-react";
+import { ChevronDown, MessageSquareText, Phone, PhoneCall, PhoneMissed, User } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { fmtIstDateTime, relAgo } from "@/lib/format";
 import { DIALER_EVENTS, dialerApi, fmtDuration, type ThreadCall } from "@/telecalling/dialer";
@@ -58,20 +58,34 @@ export default function CustomerCallLog({ customerId, defaultOpen = false }: { c
   const connected = calls.filter((c) => c.connected).length;
 
   return (
-    <section className="mt-4 rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
-      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between gap-2 text-left">
-        <span className="inline-flex items-center gap-2 text-xs font-bold text-zinc-800 dark:text-zinc-100">
-          <MessageSquareText className="h-4 w-4 text-indigo-500" />
-          Call log {q.loading ? "" : `(${calls.length})`}
+    <section className="overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-zinc-800 dark:bg-zinc-900/50">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-zinc-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500/40 dark:hover:bg-zinc-800/40 sm:px-5"
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+            <MessageSquareText className="h-4 w-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[13px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              Call log {q.loading ? "" : `(${calls.length})`}
+            </span>
+            <span className="mt-0.5 block text-[11px] text-zinc-500 dark:text-zinc-400">
+              {q.loading ? "Loading conversation history…" : calls.length ? `${connected} connected · last ${relAgo(calls[0].at)}` : "No dialer or phone calls yet"}
+            </span>
+          </span>
         </span>
-        <span className="text-[11px] text-zinc-500">
-          {q.loading ? "Loading…" : calls.length ? `${connected} connected · last ${relAgo(calls[0].at)}` : "No calls yet"}
-          {" · "}{open ? "Hide" : "Open"}
+        <span className="flex shrink-0 items-center gap-2 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+          {open ? "Hide" : "Open"}
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
         </span>
       </button>
 
       {open && (
-        <div className="mt-3 space-y-3">
+        <div className="space-y-3 border-t border-zinc-100 px-4 py-3.5 dark:border-zinc-800/80 sm:px-5">
           {contacts.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {contacts.map((p, i) => (

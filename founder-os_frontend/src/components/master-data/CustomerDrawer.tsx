@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CustomerSectionDef, MasterCustomer, MasterCustomerDetail, TypeBaseEntry } from "@/master-data/types";
 import { getMasterCustomer, getTypeBases, patchMasterCustomer, deleteMasterCustomer, getExtraSchema } from "@/master-data/api";
-import { initials } from "@/master-data/normalize";
 import { normalizeExtraValues } from "@/master-data/extra";
+import { fmtDayYear } from "@/lib/format";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Drawer, GhostButton, PrimaryButton } from "./ui";
 import { toDraft, draftToPatch } from "./customer-drawer/helpers";
 import Sections from "./customer-drawer/Sections";
+import RecordHero, { type CopyState } from "./customer-drawer/RecordHero";
 import FieldReportsCard from "@/components/field-reporting/FieldReportsCard";
 import type { Draft } from "./customer-drawer/types";
 
@@ -32,19 +33,26 @@ export default function CustomerDrawer({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-    const [typeBases, setTypeBases] = useState<TypeBaseEntry[]>([]);
+  const [typeBases, setTypeBases] = useState<TypeBaseEntry[]>([]);
   const [extraSections, setExtraSections] = useState<CustomerSectionDef[]>([]);
   const [schemaLoading, setSchemaLoading] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [copyState, setCopyState] = useState<CopyState>("idle");
+  const copyTimer = useRef<number | null>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (!customerId) return;
     let alive = true;
     setLoading(true);
     setError(null);
+    setDetail(null);
+    setDraft(null);
     setEditing(false);
     setSaveError(null);
+    setConfirmDelete(false);
+    setCopyState("idle");
     getMasterCustomer(customerId)
       .then((c) => {
         if (!alive) return;
@@ -80,13 +88,16 @@ export default function CustomerDrawer({
     return () => { alive = false; };
   }, [customerId, typeFingerprint]);
 
+  useEffect(() => () => {
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+  }, []);
+
   const original = useMemo(() => (detail ? toDraft(detail) : null), [detail]);
   const patch = useMemo(
     () => (draft && original ? draftToPatch(draft, original, canManage) : {}),
     [draft, original, canManage],
   );
   const changedKeys = Object.keys(patch);
-
   const shown: (MasterCustomer & Partial<MasterCustomerDetail>) | null = detail ?? seed;
   if (!customerId || !shown) return null;
 
@@ -96,6 +107,17 @@ export default function CustomerDrawer({
   const typeError = editing && draft && draft.customerTypes.length === 0
     ? "Pick at least one client type — its fields drive the additional information."
     : null;
+
+  const copyPhone = async (phone: string) => {
+    try {
+      await navigator.clipboard.writeText(phone);
+      setCopyState("copied");
+    } catch {
+      setCopyState("error");
+    }
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopyState("idle"), 1800);
+  };
 
   const save = async () => {
     if (!detail || !draft || changedKeys.length === 0) return;
@@ -127,7 +149,7 @@ export default function CustomerDrawer({
     }
   };
 
-    const remove = async () => {
+  const remove = async () => {
     if (!detail || deleteBusy) return;
     setDeleteBusy(true);
     setSaveError(null);
@@ -143,38 +165,30 @@ export default function CustomerDrawer({
     }
   };
 
+  const footerNote = editing
+    ? changedKeys.length === 0
+      ? "No changes yet"
+      : `${changedKeys.length} field${changedKeys.length === 1 ? "" : "s"} changed`
+    : detail?.updatedAt
+      ? `Updated ${fmtDayYear(detail.updatedAt)}`
+      : loading
+        ? "Loading the full record…"
+        : "Customer record";
+
   return (
     <Drawer
       open={!!customerId}
       onClose={onClose}
-      title={
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-500/10 text-xs font-extrabold text-indigo-600 dark:text-indigo-400">
-            {initials(shown.name)}
-          </span>
-          <div className="min-w-0">
-            <h3 className="truncate text-base font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{shown.company || shown.name}</h3>
-            <p className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400">
-              {[shown.city, shown.state, shown.zone].filter(Boolean).join(" · ")}
-            </p>
-          </div>
-        </div>
-      }
-      subtitle={
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">{shown.status}</span>
-          {shown.typeBase && <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">{shown.typeBase}</span>}
-          <span className="text-[10px] text-zinc-400 dark:text-zinc-500">Zoho #{shown.zohoCustomerId}</span>
-        </div>
-      }
+      labelledBy={titleId}
+      closeOnEscape={!confirmDelete}
+      headerClassName="border-b border-indigo-100/80 bg-gradient-to-br from-indigo-50/90 via-white to-white px-4 py-4 dark:border-indigo-950/40 dark:from-indigo-950/25 dark:via-zinc-950 dark:to-zinc-950 sm:px-6 sm:py-5"
       footer={
-        canEdit ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
-              {editing
-                ? changedKeys.length === 0 ? "No changes yet" : `${changedKeys.length} field${changedKeys.length === 1 ? "" : "s"} changed`
-                : "Appointed editors can correct this record"}
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            {footerNote}
+            {!canEdit && <span> · Read-only</span>}
+          </p>
+          {canEdit ? (
             <div className="flex items-center gap-2">
               {editing ? (
                 <>
@@ -187,46 +201,75 @@ export default function CustomerDrawer({
                 <PrimaryButton onClick={() => setEditing(true)} disabled={loading || !detail}>Edit record</PrimaryButton>
               )}
             </div>
-          </div>
-        ) : (
-          <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
-            Read-only — only editors appointed by the sales-head can change customer records.
-          </p>
-        )
+          ) : null}
+        </div>
+      }
+      title={
+        <RecordHero
+          shown={shown}
+          titleId={titleId}
+          copyState={copyState}
+          onCopyPhone={(phone) => void copyPhone(phone)}
+        />
       }
     >
-      {loading && <p className="animate-pulse text-sm text-zinc-500 dark:text-zinc-400">Loading the full record…</p>}
-      {error && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-      {saveError && <p className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-600 dark:text-rose-400">{saveError}</p>}
+      <span className="sr-only" role="status" aria-live="polite">
+        {copyState === "copied" ? "Phone number copied." : copyState === "error" ? "Could not copy the phone number." : ""}
+      </span>
 
-      <Sections
-        shown={shown}
-        detail={detail}
-        draft={draft}
-        editing={editing}
-        set={set}
-        typeBases={typeBases}
-        canManage={canManage}
-        extraSections={extraSections}
-        typeError={typeError}
-      />
+      {saveError && (
+        <p role="alert" className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[13px] text-rose-700 dark:text-rose-300">
+          {saveError}
+        </p>
+      )}
 
-      {detail ? <FieldReportsCard customerId={detail.id} /> : null}
+      {loading && !detail ? (
+        <div className="space-y-3" aria-busy="true" aria-label="Loading customer record">
+          <div className="h-32 animate-pulse rounded-2xl border border-zinc-200/70 bg-white dark:border-zinc-800 dark:bg-zinc-900/50" />
+          <div className="h-24 animate-pulse rounded-2xl border border-zinc-200/70 bg-white dark:border-zinc-800 dark:bg-zinc-900/50" />
+          <div className="h-64 animate-pulse rounded-2xl border border-zinc-200/70 bg-white dark:border-zinc-800 dark:bg-zinc-900/50" />
+        </div>
+      ) : error && !detail ? (
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3">
+          <p className="text-[13px] font-semibold text-rose-700 dark:text-rose-300">This record could not be loaded.</p>
+          <p className="mt-0.5 text-[12px] text-rose-600/90 dark:text-rose-400">{error}</p>
+        </div>
+      ) : (
+        <>
+          <Sections
+            shown={shown}
+            detail={detail}
+            draft={draft}
+            editing={editing}
+            set={set}
+            typeBases={typeBases}
+            canManage={canManage}
+            extraSections={extraSections}
+            typeError={typeError}
+          />
 
-      {/* Danger zone — sales-head only. Pipeline rows are refused server-side. */}
-      {canDelete && detail && (
-        <section className="mt-4 rounded-2xl border border-rose-500/30 bg-white px-4 py-3 shadow-sm dark:border-rose-500/40 dark:bg-zinc-900/60">
-          <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Danger zone</p>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              Delete this client forever. Blocked while any estimate or sales order exists — set Inactive instead.
-            </p>
-            <button type="button" onClick={() => setConfirmDelete(true)}
-              className="shrink-0 rounded-lg border border-rose-300 px-3 py-1.5 text-[11px] font-semibold text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400 dark:hover:bg-rose-500/10">
-              Delete client
-            </button>
-          </div>
-        </section>
+          {detail ? <FieldReportsCard customerId={detail.id} /> : null}
+
+          {/* Danger zone — sales-head only. Pipeline rows are refused server-side. */}
+          {canDelete && detail && (
+            <section className="mt-3 rounded-2xl border border-rose-200/80 bg-rose-50/30 px-4 py-3.5 dark:border-rose-950/60 dark:bg-rose-950/10">
+              <p className="text-[13px] font-semibold text-rose-700 dark:text-rose-300">Delete this client</p>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-xl text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  Delete the record forever. Blocked while any estimate or sale order exists — set Inactive instead to keep the full history.
+                </p>
+                <button type="button" onClick={() => setConfirmDelete(true)}
+                  className="shrink-0 rounded-lg border border-rose-300 px-3 py-2 text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40 dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-500/10">
+                  Delete client
+                </button>
+              </div>
+            </section>
+          )}
+
+          <p className="mt-4 border-t border-zinc-200 pt-3 text-[10px] text-zinc-400 dark:border-zinc-800 dark:text-zinc-500">
+            Record from the transformed Zoho customer master extract · Zoho #{shown.zohoCustomerId}
+          </p>
+        </>
       )}
 
       <ConfirmDialog
@@ -243,10 +286,6 @@ export default function CustomerDrawer({
         onConfirm={() => void remove()}
         onCancel={() => { if (!deleteBusy) setConfirmDelete(false); }}
       />
-
-      <p className="mt-4 border-t border-zinc-200 pt-3 text-[10px] text-zinc-400 dark:text-zinc-500">
-        Record from the transformed Zoho customer master extract · Zoho #{shown.zohoCustomerId}
-      </p>
     </Drawer>
   );
 }

@@ -5,10 +5,10 @@
 // dialect (zinc + indigo, lucide icons, compact type scale), and these
 // wrappers keep the tab files about data + layout.
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export const inputClass =
-  "w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-100";
+  "w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-[13px] text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-100 dark:focus:border-indigo-400";
 
 export function Chip({
   active, onClick, children, title, tone = "brand",
@@ -79,14 +79,14 @@ export function Field({
 }
 
 export function ReadOnlyValue({ children = "—" }: { children?: ReactNode }) {
-  return <p className="break-words text-sm text-zinc-800 dark:text-zinc-100">{children || "—"}</p>;
+  return <p className="break-words text-[13px] leading-relaxed text-zinc-800 dark:text-zinc-100">{children || "—"}</p>;
 }
 
 export function SectionTitle({ children, hint }: { children: ReactNode; hint?: string }) {
   return (
-    <div className="mb-2 flex items-baseline justify-between gap-2">
-      <h4 className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{children}</h4>
-      {hint && <span className="text-[10px] text-zinc-400 dark:text-zinc-500">{hint}</span>}
+    <div className="mb-3 flex items-baseline justify-between gap-2">
+      <h4 className="text-[13px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">{children}</h4>
+      {hint && <span className="text-[11px] text-zinc-500 dark:text-zinc-400">{hint}</span>}
     </div>
   );
 }
@@ -139,7 +139,8 @@ export function Modal({
 }
 
 export function Drawer({
-  open, onClose, title, subtitle, children, footer, width = "max-w-2xl",
+  open, onClose, title, subtitle, children, footer, width = "max-w-6xl",
+  labelledBy, ariaLabel, closeOnEscape = true, headerClassName, bodyClassName, footerClassName,
 }: {
   open: boolean;
   onClose: () => void;
@@ -148,29 +149,99 @@ export function Drawer({
   children: ReactNode;
   footer?: ReactNode;
   width?: string;
+  /** id of the heading that names the dialog */
+  labelledBy?: string;
+  /** fallback when the title is not a single heading */
+  ariaLabel?: string;
+  closeOnEscape?: boolean;
+  headerClassName?: string;
+  bodyClassName?: string;
+  footerClassName?: string;
 }) {
+  const panelRef = useRef<HTMLElement | null>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    restoreRef.current = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const frame = window.requestAnimationFrame(() => panelRef.current?.focus());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.body.style.overflow = previousOverflow;
+      restoreRef.current?.focus?.({ preventScroll: true });
+    };
+  }, [open]);
+
   if (!open) return null;
+
+  const focusables = () => {
+    const node = panelRef.current;
+    if (!node) return [];
+    return Array.from(node.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )).filter((el) => el.offsetParent !== null);
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape" && closeOnEscape) {
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const nodes = focusables();
+    if (nodes.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    if (document.activeElement === panelRef.current) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-[90] flex justify-end bg-black/40 backdrop-blur-[2px]" onClick={onClose} role="presentation">
+    <div
+      className="fixed inset-0 z-[90] flex justify-end bg-zinc-950/45 backdrop-blur-[3px] motion-safe:animate-[record-backdrop-in_160ms_ease-out]"
+      onClick={onClose}
+      role="presentation"
+    >
       <aside
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
-        className={`flex h-full w-full flex-col border-l border-zinc-200 bg-white text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 ${width}`}
+        aria-labelledby={labelledBy}
+        aria-label={labelledBy ? undefined : ariaLabel}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+        className={`flex h-[100dvh] w-full flex-col border-l border-zinc-200 bg-white text-zinc-900 shadow-2xl outline-none motion-safe:animate-[record-drawer-in_180ms_ease-out] dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 ${width}`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
-          <div className="min-w-0">{title}{subtitle && <div className="mt-1">{subtitle}</div>}</div>
+        <div className={`flex items-start justify-between gap-3 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800 ${headerClassName ?? ""}`}>
+          <div className="min-w-0 flex-1">{title}{subtitle && <div className="mt-1">{subtitle}</div>}</div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            aria-label="Close"
+            className="rounded-lg p-2 text-zinc-500 transition-colors hover:bg-white/70 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            aria-label="Close customer record"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto bg-zinc-50/60 px-5 py-4 dark:bg-zinc-900/30">{children}</div>
-        {footer && <div className="border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">{footer}</div>}
+        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain bg-zinc-50/70 px-4 py-4 dark:bg-zinc-900/30 sm:px-6 sm:py-5 ${bodyClassName ?? ""}`}>{children}</div>
+        {footer && <div className={`border-t border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950 sm:px-6 ${footerClassName ?? ""}`}>{footer}</div>}
       </aside>
     </div>
   );
@@ -191,7 +262,7 @@ export function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`rounded-lg ${color} px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50`}
+      className={`rounded-lg ${color} px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-zinc-950`}
     >
       {children}
     </button>
@@ -212,7 +283,7 @@ export function GhostButton({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-sm transition-colors hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-zinc-200 dark:hover:bg-zinc-800"
+      className="rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-700 shadow-sm transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-zinc-200 dark:hover:bg-zinc-800"
     >
       {children}
     </button>

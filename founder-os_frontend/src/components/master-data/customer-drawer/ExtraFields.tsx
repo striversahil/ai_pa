@@ -5,8 +5,10 @@
 // read-only mode. Every control is typed by the schema: text, long text,
 // number + unit, single/multi option, date, yes/no and repeatable rows.
 
+import { ListChecks } from "lucide-react";
 import type { CustomerFieldDef, CustomerSectionDef } from "@/master-data/types";
-import { Field, SectionTitle, inputClass } from "../ui";
+import { Field, inputClass } from "../ui";
+import SectionCard from "./SectionCard";
 
 type Values = Record<string, unknown>;
 
@@ -19,9 +21,9 @@ function show(v: unknown, f: CustomerFieldDef): string {
 
 function Plain({ value }: { value: string }) {
   return value ? (
-    <span className="whitespace-pre-line break-words text-sm text-zinc-900 dark:text-zinc-100">{value}</span>
+    <span className="whitespace-pre-line break-words text-[13px] leading-relaxed text-zinc-900 dark:text-zinc-100">{value}</span>
   ) : (
-    <span className="text-sm text-zinc-400 dark:text-zinc-500">—</span>
+    <span className="text-[13px] text-zinc-400 dark:text-zinc-500">—</span>
   );
 }
 
@@ -153,24 +155,41 @@ export default function ExtraFields({
   return (
     <>
       {sections.map((sec) => (
-        <section key={sec.key} className="rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
-          <SectionTitle hint={readOnly ? undefined : "Controller-defined for this client type"}>{sec.title}</SectionTitle>
-          <div className="grid gap-3 sm:grid-cols-2">
+        <SectionCard
+          key={sec.key}
+          icon={ListChecks}
+          title={sec.title}
+          hint={readOnly ? "Controller-defined additional information" : "Controller-defined for this client type"}
+        >
+          <div className="grid gap-x-5 gap-y-3.5 sm:grid-cols-2">
             {sec.fields.map((f) => (
-              <Field key={f.key} label={f.label} hint={f.help || (f.required ? "Required" : undefined)}
-                className={f.type === "rows" || f.type === "textarea" ? "sm:col-span-2" : undefined}>
-                {f.type === "rows" ? (
-                  <RowsField f={f} rows={Array.isArray(values[f.key]) ? (values[f.key] as Values[]) : []}
-                    readOnly={readOnly} onChange={readOnly ? undefined : (rows) => setValue(f.key, rows)} />
-                ) : (
-                  <ScalarField f={f} value={values[f.key]} readOnly={readOnly}
-                    onChange={readOnly ? undefined : (v) => setValue(f.key, v)} />
-                )}
-              </Field>
+              readOnly ? (
+                <div key={f.key} className={f.type === "rows" || f.type === "textarea" ? "sm:col-span-2" : undefined}>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{f.label}</p>
+                  <div className="mt-0.5">
+                    {f.type === "rows" ? (
+                      <RowsField f={f} rows={Array.isArray(values[f.key]) ? (values[f.key] as Values[]) : []} readOnly />
+                    ) : (
+                      <ScalarField f={f} value={values[f.key]} readOnly />
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <Field key={f.key} label={f.label} hint={f.help || (f.required ? "Required" : undefined)}
+                  className={f.type === "rows" || f.type === "textarea" ? "sm:col-span-2" : undefined}>
+                  {f.type === "rows" ? (
+                    <RowsField f={f} rows={Array.isArray(values[f.key]) ? (values[f.key] as Values[]) : []}
+                      readOnly={false} onChange={(rows) => setValue(f.key, rows)} />
+                  ) : (
+                    <ScalarField f={f} value={values[f.key]} readOnly={false}
+                      onChange={(v) => setValue(f.key, v)} />
+                  )}
+                </Field>
+              )
             ))}
-            {sec.fields.length === 0 && <p className="text-xs text-zinc-400 dark:text-zinc-500">No fields in this section yet.</p>}
+            {sec.fields.length === 0 && <p className="text-[12px] text-zinc-400 dark:text-zinc-500">No fields in this section yet.</p>}
           </div>
-        </section>
+        </SectionCard>
       ))}
     </>
   );

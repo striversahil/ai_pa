@@ -938,8 +938,19 @@ label:has(input[type="radio"]) {
 .fos-pulse { animation: fos-pulse 4s ease-in-out infinite; }
 .fos-loading-bar { animation: fos-loading 1.2s ease-in-out infinite; }
 
+/* Customer Master record drawer: a quiet sheet entrance, never a bounce. */
+@keyframes record-drawer-in {
+  from { opacity: 0.75; transform: translateX(28px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes record-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fos-rise, .fos-sweep, .fos-pulse, .fos-loading-bar { animation: none !important; }
+  [class*="record-drawer-in"], [class*="record-backdrop-in"] { animation: none !important; }
   .fos-board, .fos-board * { transition: none !important; }
 
   /* Design-system motion: the skeleton shimmer is decorative, so freeze it at
