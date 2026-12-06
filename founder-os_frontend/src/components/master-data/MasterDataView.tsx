@@ -11,16 +11,16 @@
 // serves one page of 50 + a COUNT total (usePagedQuery); tiles and filter
 // options come from a cached COUNT/GROUP BY summary. Live `master-data` writes
 // refresh the summary and show a "new changes" banner on the list.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BadgeCheck, Check, Download, Mail, Phone, Plus, RefreshCw, Upload, UserCog, Users } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { usePagedQuery } from "@/hooks/usePagedQuery";
 import { useAuth } from "@/auth/AuthContext";
-import { CUSTOMERS_URL, exportCustomers, getCapabilities, getMasterSummary } from "@/master-data/api";
+import { CUSTOMERS_URL, downloadCustomers, getCapabilities, getMasterSummary } from "@/master-data/api";
 import type { MasterCapabilities, MasterCustomer, MasterCustomerDetail, MasterSummary } from "@/master-data/types";
 import { masterCapabilities } from "@/master-data/permissions";
 import {
-  DEFAULT_SORT, EMPTY_FILTERS, filterParams, toCsv,
+  DEFAULT_SORT, EMPTY_FILTERS, filterParams,
   type MasterFilters, type SortState,
 } from "@/master-data/filters";
 import { pct, relativeTime } from "@/master-data/normalize";
@@ -42,11 +42,14 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
   const [showCreate, setShowCreate] = useState(false);
   const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState<"" | "csv" | "json" | "tsv">("");
+  const exportMenuRef = useRef<HTMLDivElement>(null);
 
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
   const summaryQuery = useLiveQuery<MasterSummary>(
-    () => getMasterSummary(undefined, filters.state),
-    { events: ["master-data"], deps: [filters.state] },
+    () => getMasterSummary(undefined, filters.state, filters.country),
+    { events: ["master-data"], deps: [filters.country, filters.state] },
   );
   const { data, loading, error } = summaryQuery;
   const list = usePagedQuery<MasterCustomer>(CUSTOMERS_URL, {
@@ -82,7 +85,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
     return () => clearTimeout(t);
   }, [toast]);
 
-  const options = data?.options ?? { types: [], states: [], districts: [], subAreas: [], owners: [], pipelines: [] };
+  const options = data?.options ?? { types: [], countries: [], states: [], districts: [], subAreas: [], owners: [], pipelines: [] };
   const summary = data?.summary ?? {
     total: 0, active: 0, inactive: 0, neverTouched: 0, withOrders: 0, duplicateGroups: 0,
     duplicateOpenGroups: 0, noPhone: 0, noEmail: 0, noGstin: 0, noPincode: 0,
@@ -101,23 +104,49 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
   const setState = (state: string) =>
     setFilters((f) => ({ ...f, state, district: "" }));
 
-  // Export = every row the server filters match (not just this page).
-  const exportCsv = async () => {
-    let rows: MasterCustomer[];
+  // Country is the parent of state/district: changing it always clears both so
+  // the screen can never ask for a city that belongs to another country.
+  const setCountry = (country: string) =>
+    setFilters((f) => ({ ...f, country, state: "", district: "" }));
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const close = (event: MouseEvent) => {
+      if (!exportMenuRef.current?.contains(event.target as Node)) setExportOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setExportOpen(false); };
+    document.addEventListener("mousedown", close);
+    window.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [exportOpen]);
+
+  // Export = every row the server filters match (not just this page). Editors
+  // only; the server re-checks the gate and builds the file from the lean
+  // profile projection (never business history/notes).
+  const exportAs = async (format: "csv" | "json" | "tsv") => {
+    setExportOpen(false);
+    setExportBusy(format);
     try {
-      rows = await exportCustomers({ ...filterParams(filters, sort), q: list.q.trim() });
+      const { blob, filename } = await downloadCustomers(
+        { ...filterParams(filters, sort), q: list.q.trim() },
+        format,
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
       setToast({ title: "Export failed", message: e instanceof Error ? e.message : "Could not export" });
-      return;
+    } finally {
+      setExportBusy("");
     }
-    const csv = toCsv(rows);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "customer-master.csv";
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const openRow = (row: MasterCustomer) => setDrawerId(row.id);
@@ -133,7 +162,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
 
   if (loading && !data) {
     return (
-      <div className="mx-auto w-full max-w-[1500px] space-y-4 px-4 py-6">
+      <div className="w-full space-y-4">
         <div className="h-[172px] animate-pulse rounded-3xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900/40" />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
@@ -156,7 +185,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
 
   if (error && !data) {
     return (
-      <div className="mx-auto w-full max-w-[1500px] px-4 py-6">
+      <div className="w-full">
         <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center">
           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Could not load the customer master</p>
           <p className="mt-1 text-xs text-zinc-500">{error instanceof Error ? error.message : "The summary failed to load."}</p>
@@ -171,7 +200,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
   if (!data) return null;
 
   return (
-    <div className="mx-auto w-full max-w-[1500px] space-y-5 px-4 py-6 text-zinc-900 dark:text-zinc-100">
+    <div className="w-full space-y-5 text-zinc-900 dark:text-zinc-100">
       <header className="relative overflow-hidden rounded-3xl border border-zinc-200/90 bg-gradient-to-br from-white via-white to-indigo-50/70 p-5 shadow-sm dark:border-zinc-800 dark:from-zinc-900/80 dark:via-zinc-950 dark:to-indigo-950/20">
         <div className="pointer-events-none absolute -right-20 -top-24 h-60 w-60 rounded-full bg-indigo-100/70 blur-3xl dark:bg-indigo-900/20" />
         <div className="relative flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
@@ -208,9 +237,42 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
             >
               <RefreshCw className={"h-4 w-4 " + (loading || summaryQuery.refreshing || list.loading ? "animate-spin" : "")} />
             </button>
-            <GhostButton onClick={() => void exportCsv()} title="Download exactly what the filters show (every page)">
-              <span className="inline-flex items-center gap-1.5"><Download className="h-3.5 w-3.5" />Export</span>
-            </GhostButton>
+            {canEdit && (
+              <div className="relative" ref={exportMenuRef}>
+                <GhostButton
+                  onClick={() => setExportOpen((open) => !open)}
+                  title="Download exactly what the filters show (every page)"
+                  disabled={!!exportBusy}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Download className="h-3.5 w-3.5" />{exportBusy ? "Exporting " + exportBusy.toUpperCase() + "…" : "Export"}
+                  </span>
+                </GhostButton>
+                {exportOpen && (
+                  <div role="menu" aria-label="Export format" className="absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+                    {([
+                      ["csv", "CSV", "Spreadsheet-friendly"],
+                      ["json", "JSON", "Structured records"],
+                      ["tsv", "TSV", "Tab-separated"],
+                    ] as const).map(([format, label, hint]) => (
+                      <button
+                        key={format}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void exportAs(format)}
+                        className="flex w-full items-start justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                      >
+                        <span>
+                          <span className="block text-xs font-semibold text-zinc-800 dark:text-zinc-100">{label}</span>
+                          <span className="block text-[10px] text-zinc-500 dark:text-zinc-400">{hint}</span>
+                        </span>
+                        <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-zinc-400">.{format}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {canAppoint && (
               <GhostButton onClick={() => setShowEditors(true)}>
                 <span className="inline-flex items-center gap-1.5"><UserCog className="h-3.5 w-3.5" />Editors</span>
@@ -251,6 +313,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
         setFiltersOpen={setFiltersOpen}
         set={set}
         setState={setState}
+        setCountry={setCountry}
         onClearAll={clearAll}
       />
 
@@ -279,7 +342,6 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
           onClose={() => setShowCreate(false)}
           onCreated={onCreated}
           typeOptions={options.types}
-          stateOptions={options.states}
           zoneOptions={zones}
         />
       )}

@@ -73,11 +73,13 @@ describe('frontend mirrors district', () => {
     assert.ok(/state \? distinct\(CITY,/.test(beListQuery), 'summary district options must read the transformed City');
     assert.ok(feFilters.includes('district: f.district'), 'filterParams must send district');
     assert.ok(feTypes.includes('districts: string[]'), 'FilterOptions missing districts');
-    assert.ok(feView.includes('label="District"'), 'MasterDataView missing District filter');
+    assert.ok(feView.includes('label="District / city"'), 'MasterDataView missing District filter');
+    assert.ok(feView.indexOf('label="Country"') < feView.indexOf('label="State / province"'), 'Country must precede State');
+    assert.match(feView, /disabled=\{!filters\.country\}/);
     // The 2026-12-03 transformed extract has no region/sub-area and its
     // `location.district` IS the city, so the drawer edits City (cityZoho) and
-    // the CSV carries the city instead of a separate District column.
-    assert.ok(feFilters.includes('["City", (r) => r.city]'), 'CSV missing the City column');
+    // the server-side export carries the city as its own column.
+    assert.ok(beListQuery.includes('CITY'), 'district must read the transformed City');
     assert.ok(feDrawerHelpers.includes('"cityZoho"'), 'drawer DRAFT keys missing cityZoho');
     assert.ok(feDraftTypes.includes('cityZoho: string'), 'Draft type missing cityZoho');
   });

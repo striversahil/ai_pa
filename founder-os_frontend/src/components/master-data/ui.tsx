@@ -40,18 +40,19 @@ export function Chip({
 }
 
 export function FilterSelect({
-  label, value, onChange, options, allLabel = "All",
+  label, value, onChange, options, allLabel = "All", disabled = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: string[];
   allLabel?: string;
+  disabled?: boolean;
 }) {
   return (
     <label className="flex min-w-0 flex-col gap-1">
       <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className={inputClass}>
+      <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={inputClass + " disabled:cursor-not-allowed disabled:opacity-55"}>
         <option value="">{allLabel}</option>
         {options.map((o) => (
           <option key={o} value={o}>{o}</option>

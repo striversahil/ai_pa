@@ -14,7 +14,7 @@ export function masterDb(): any {
 }
 
 export const LIST_COLUMNS = [
-  'id', 'zohoCustomerId', 'region', 'zone', 'subArea', 'state', 'district', 'pincode',
+  'id', 'zohoCustomerId', 'region', 'zone', 'subArea', 'state', 'country', 'district', 'pincode',
   'displayName', 'companyName', 'customerType', 'customerTypesJson', 'customerTypeBase', 'customerTypeTag',
   'status', 'contactPerson', 'designation', 'phonesJson', 'emailsJson', 'gstin', 'owner',
   'pipelineStage', 'estimateCount', 'lastEstimateDate', 'salesOrderCount', 'lastSalesOrderDate',
@@ -112,6 +112,7 @@ export const PATCH_COLUMNS: Record<string, string> = {
   region: 'region',
   subArea: 'subArea',
   state: 'state',
+  country: 'country',
   district: 'district',
   customerType: 'customerType',
   customerTypes: 'customerTypesJson',
@@ -121,7 +122,7 @@ export const PATCH_COLUMNS: Record<string, string> = {
 };
 
 /** Fields that reassign ownership / geography — sales-head only. */
-export const MANAGER_ONLY_FIELDS = new Set(['region', 'subArea', 'state', 'district']);
+export const MANAGER_ONLY_FIELDS = new Set(['region', 'subArea', 'state', 'country', 'district']);
 
 export function patchToColumns(patch: Record<string, unknown>): { columns: string[]; values: any[] } {
   const columns: string[] = [];
@@ -218,9 +219,9 @@ export async function deleteCustomerRow(id: string, actor?: { id: string; reason
 export function prepareUpsert(db: any, c: ImportCustomer): any {
   const iso = new Date().toISOString();
   // ONE column list drives both the placeholders and the bound values, so a
-  // newly imported field can never silently shift the 38-column bind order.
+  // newly imported field can never silently shift the bind order.
   const cols = [
-    'id', 'zohoCustomerId', 'region', 'zone', 'subArea', 'state', 'pincode', 'displayName',
+    'id', 'zohoCustomerId', 'region', 'zone', 'subArea', 'state', 'country', 'pincode', 'displayName',
     'companyName', 'customerType', 'customerTypesJson', 'extraJson', 'customerTypeBase',
     'customerTypeTag', 'status', 'contactPerson', 'designation', 'phonesJson', 'emailsJson',
     'secondaryContactsJson', 'shippingAddress', 'officeAddress', 'factoryAddress', 'latitude',
@@ -235,7 +236,11 @@ export function prepareUpsert(db: any, c: ImportCustomer): any {
        VALUES (${cols.map(() => '?').join(',')})
        ON CONFLICT(id) DO UPDATE SET
          region = excluded.region, zone = excluded.zone, subArea = excluded.subArea,
-         state = excluded.state, pincode = excluded.pincode, displayName = excluded.displayName,
+         state = excluded.state,
+         country = CASE WHEN excluded.country IN ('', 'Unknown')
+                         AND core_customer.country NOT IN ('', 'Unknown')
+                        THEN core_customer.country ELSE excluded.country END,
+         pincode = excluded.pincode, displayName = excluded.displayName,
          companyName = excluded.companyName, customerType = excluded.customerType,
          customerTypesJson = CASE WHEN core_customer.customerTypesJson IS NULL
                                     OR core_customer.customerTypesJson IN ('', '[]')
@@ -279,7 +284,7 @@ export function prepareUpsert(db: any, c: ImportCustomer): any {
          updatedAt = excluded.updatedAt`,
     )
     .bind(
-      c.id, c.zohoCustomerId, c.region, c.zone, c.subArea, c.state, c.pincode,
+      c.id, c.zohoCustomerId, c.region, c.zone, c.subArea, c.state, c.country, c.pincode,
       c.displayName, c.companyName, c.customerType, JSON.stringify(c.customerTypes ?? []), '{}',
       c.typeBase, c.typeTag, c.status,
       c.contactPerson, c.designation, JSON.stringify(c.phones), JSON.stringify(c.emails),

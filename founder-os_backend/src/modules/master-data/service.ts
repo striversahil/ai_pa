@@ -8,6 +8,7 @@
 import { cacheDel, cacheDelPrefix } from '../../shared/cache';
 import type { CustomerPatch, DuplicateReview, MasterCustomerDetail, MasterImportResult, MasterSummary } from './types';
 import { isDuplicateReview } from './types';
+import { canonicalCountry } from './countries';
 import {
   cleanText, toCustomerDetail, parseImportPayload, normalizePhone,
   normalizeEmail, normalizeGstin, normalizeCustomerType, cleanBlock,
@@ -48,7 +49,7 @@ export async function invalidateMasterDataCache(): Promise<void> {
 /** Workspace data payload: the whole-book summary (no rows — customers page
  *  via GET /api/master-data/customers). */
 export async function getMasterDataPayload(): Promise<MasterSummary> {
-  return getMasterSummary('', '');
+  return getMasterSummary('', '', '');
 }
 
 /** Header stamp: last import or edit. Cheap enough to sit outside the payload
@@ -118,6 +119,7 @@ function sanitizePatch(patch: CustomerPatch): { clean: Record<string, unknown>; 
   if ('region' in patch) put('region', cleanText(patch.region, 8).toUpperCase());
   if ('subArea' in patch) put('subArea', cleanText(patch.subArea, 80));
   if ('state' in patch) put('state', cleanText(patch.state, 80));
+  if ('country' in patch) put('country', canonicalCountry(patch.country));
   if ('district' in patch) put('district', cleanText(patch.district, 80));
   // Client type: base is constrained to the sales-head's allowed list
   // (validated in updateCustomer against getAllowedTypeBases); the tag is a

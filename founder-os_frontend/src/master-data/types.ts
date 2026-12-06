@@ -48,6 +48,8 @@ export interface MasterCustomer {
   zone: string;
   subArea: string;
   state: string;
+  /** Resolved country from the backfill/import (never guessed: 'Unknown'). */
+  country: string;
   /** District within the state (founder file 2026-11-14). '' = unplaced. */
   district: string;
   city: string;
@@ -99,6 +101,9 @@ export interface RowSummary {
 
 export interface FilterOptions {
   types: string[];
+  /** Countries present in the book. */
+  countries: string[];
+  /** States/provinces for the selected country (empty until one is picked). */
   states: string[];
   /** City values for the selected state (the transformed `location.district`). */
   districts: string[];
@@ -144,6 +149,8 @@ export interface CustomerPatch {
   region?: string;
   subArea?: string;
   state?: string;
+  /** Manager-only geography, like state/subArea. */
+  country?: string;
   /** Manager-only geography, like state/subArea. */
   district?: string;
   customerType?: string;
@@ -220,6 +227,7 @@ export interface CreateCustomerInput {
   emails?: string[];
   gstin?: string;
   zone?: string;
+  country?: string;
   state?: string;
   cityZoho?: string;
   pincode?: string;

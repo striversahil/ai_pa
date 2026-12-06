@@ -5,6 +5,7 @@
 // keep importing from './parse'.
 import type { ImportCustomer, MasterRegion } from './types';
 import { normalizeCustomerTypes } from './customer-schema';
+import { canonicalCountry, resolveCustomerCountry } from './countries';
 import {
   cleanBlock, cleanText, normalizeCustomerType, normalizeDate, normalizeEmail,
   normalizeGstin, normalizePhone, normalizeStatus, toCount, uniqueList,
@@ -55,6 +56,7 @@ const DESIGNATION_KEYS = ['Designation', 'Contact Designation', 'Title', 'design
 const GSTIN_KEYS = ['GSTIN', 'GSTIN/UIN', 'GST No', 'GST Number', 'GSTIN No', 'GST', 'gstin'];
 const CITY_KEYS = ['City (Zoho)', 'City', 'City Name', 'Town', 'cityZoho', 'city'];
 const PINCODE_KEYS = ['Pincode', 'Pin Code', 'PIN', 'Postal Code', 'Zip', 'ZIP', 'pincode'];
+const COUNTRY_KEYS = ['Country', 'Country Name', 'country', 'countryName'];
 const CONTACT_LIST_KEYS = [
   'secondary_contact', 'Additional Contact Persons', 'Additional Contacts', 'Contact Persons',
   'Contacts', 'additionalContacts',
@@ -143,6 +145,28 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
   const zohoId = cleanText(pickFirst(raw, ['Customer ID (Zoho)', 'zohoCustomerId', 'id', 'Customer Id']), 40);
   const region = cleanText(raw?.Region ?? raw?.region, 8) || cleanText(fallbackRegion, 8);
   const contacts = importContacts(raw);
+  const state = cleanText(raw?.State ?? raw?.state ?? location?.state ?? location?.State, 80);
+  const phones = uniqueList([
+    ...primaryPhones,
+    ...parseValueList(pickFirst(raw, PHONE_KEYS)).map(normalizePhone),
+    ...contacts.flatMap((c) => c.phones),
+  ]);
+  const emails = uniqueList([
+    ...primaryEmails,
+    ...parseValueList(pickFirst(raw, EMAIL_KEYS)).map(normalizeEmail),
+    ...contacts.flatMap((c) => c.emails),
+  ]);
+  const explicitCountry = canonicalCountry(pickFirst(raw, COUNTRY_KEYS));
+  // The older extract has no country. Derive it from the SAME evidence the
+  // backfill uses, so a re-import can never blank a correctly resolved country.
+  const country = explicitCountry || resolveCustomerCountry({
+    zone: raw?.Zone ?? raw?.zone,
+    state,
+    typeTag: type.tag,
+    addresses: [billing, shipping, office, factory],
+    phones,
+    emails,
+  }).country;
   // A record with no primary contact person still has people on it — the first
   // named one fills the column instead of leaving it blank.
   const named = contacts.find((c) => c.name);
@@ -152,7 +176,8 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     region,
     zone: cleanText(raw?.Zone ?? raw?.zone, 40),
     subArea: cleanText(raw?.['Sub-Area'] ?? raw?.subArea, 80),
-    state: cleanText(raw?.State ?? raw?.state ?? location?.state ?? location?.State, 80),
+    state,
+    country,
     pincode: cleanText(pickFirst(raw, PINCODE_KEYS) ?? location?.pincode ?? location?.Pincode, 12),
     displayName: cleanText(
       pickFirst(raw, ['Display Name', 'displayName']) ?? pickFirst(raw, COMPANY_KEYS) ?? raw?.name, 200,
@@ -165,16 +190,8 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     status: normalizeStatus(raw?.Status ?? raw?.status),
     contactPerson: cleanText(pickFirst(raw, CONTACT_KEYS) ?? primary?.name ?? named?.name, 120),
     designation: cleanText(pickFirst(raw, DESIGNATION_KEYS) ?? primary?.designation ?? named?.designation, 80),
-    phones: uniqueList([
-      ...primaryPhones,
-      ...parseValueList(pickFirst(raw, PHONE_KEYS)).map(normalizePhone),
-      ...contacts.flatMap((c) => c.phones),
-    ]),
-    emails: uniqueList([
-      ...primaryEmails,
-      ...parseValueList(pickFirst(raw, EMAIL_KEYS)).map(normalizeEmail),
-      ...contacts.flatMap((c) => c.emails),
-    ]),
+    phones,
+    emails,
     secondaryContacts: contacts.map((c) => ({ name: c.name, designation: c.designation, phones: c.phones })),
     shippingAddress: shipping,
     billingAddress: billing,

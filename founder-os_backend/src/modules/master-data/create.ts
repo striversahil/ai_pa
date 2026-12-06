@@ -7,6 +7,7 @@
 // sales-head/root only, exactly like the JSON import and field-report create.
 import { cacheDelPrefix } from '../../shared/cache';
 import { customerTypeLabel, normalizeCustomerTypes } from './customer-schema';
+import { canonicalCountry, resolveCustomerCountry } from './countries';
 import { cleanBlock, cleanText, normalizeEmail, normalizeGstin, normalizePhone } from './parse';
 import {
   getCustomerDetail, invalidateMasterDataCache, MasterDataError,
@@ -44,13 +45,22 @@ function toImportCustomer(input: CreateCustomerInput, types: string[], id: strin
   const city = cleanText(input.cityZoho, 80);
   const phones = (Array.isArray(input.phones) ? input.phones : []).map(normalizePhone).filter(Boolean).slice(0, 20);
   const emails = (Array.isArray(input.emails) ? input.emails : []).map(normalizeEmail).filter(Boolean).slice(0, 20);
+  const state = cleanText(input.state, 80);
+  const addresses = [
+    input.billingAddress, input.shippingAddress, input.officeAddress, input.factoryAddress,
+  ].map((address) => cleanBlock(address, 600));
+  const explicitCountry = canonicalCountry(input.country);
+  const country = explicitCountry || resolveCustomerCountry({
+    zone: input.zone, state, typeTag: '', addresses, phones, emails,
+  }).country;
   return {
     id,
     zohoCustomerId: id,
     region: '',
     zone: cleanText(input.zone, 40),
     subArea: '',
-    state: cleanText(input.state, 80),
+    state,
+    country,
     pincode: cleanText(input.pincode, 12),
     displayName: company,
     companyName: company,
@@ -112,7 +122,7 @@ export async function createCustomer(input: CreateCustomerInput, actor: Actor): 
     actorName: actor.name,
     action: 'customer-create',
     entityId: id,
-    detail: { source: 'manual', company, customerTypes: types, zone: row.zone, state: row.state, city: row.cityZoho },
+    detail: { source: 'manual', company, customerTypes: types, zone: row.zone, state: row.state, country: row.country, city: row.cityZoho },
   });
   await invalidateMasterDataCache();
   // A new client type re-maps the leaderboard's consumer/reseller split.

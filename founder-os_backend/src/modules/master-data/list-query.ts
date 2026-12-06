@@ -21,6 +21,7 @@ export interface CustomerFilters {
   status: string;
   pipeline: string;
   typeBase: string;
+  country: string;
   state: string;
   district: string;
   subArea: string;
@@ -48,7 +49,7 @@ const NEVER_TOUCHED = `(COALESCE(estimateCount, 0) <= 0 AND COALESCE(salesOrderC
 
 /** Search haystack — same fields as the retired client `haystack()`. */
 const SEARCH_COLUMNS = [
-  'displayName', 'companyName', 'contactPerson', 'designation', CITY, 'state', 'district',
+  'displayName', 'companyName', 'contactPerson', 'designation', CITY, 'country', 'state', 'district',
   'subArea', 'pincode', 'gstin', 'owner', 'customerType', TYPE_BASE, 'customerTypeTag',
   'duplicateGroup', 'suggestedAction', 'emailsJson', 'phonesJson', 'zohoCustomerId',
   'secondaryContactsJson', 'shippingAddress', 'billingAddress', 'officeAddress', 'factoryAddress',
@@ -73,7 +74,7 @@ export function parseCustomerFilters(get: (key: string) => string | undefined): 
   const sort = s('sort') as CustomerSortKey;
   return {
     region: s('region'), status: s('status'), pipeline: s('pipeline'), typeBase: s('typeBase'),
-    state: s('state'), district: s('district'), subArea: s('subArea'), owner: s('owner'),
+    country: s('country'), state: s('state'), district: s('district'), subArea: s('subArea'), owner: s('owner'),
     duplicates: s('duplicates'),
     hasEmail: truthy(get('hasEmail')), hasPhone: truthy(get('hasPhone')),
     hasGstin: truthy(get('hasGstin')), hasPincode: truthy(get('hasPincode')),
@@ -96,6 +97,7 @@ export function customerWhere(f: Partial<CustomerFilters>, q: string): { where: 
     where.push(`(${TYPE_BASE} = ? OR instr(COALESCE(${T('customerTypesJson')}, ''), ?) > 0)`);
     binds.push(f.typeBase, `"${f.typeBase}"`);
   }
+  eq(T('country'), f.country);
   eq(T('state'), f.state);
   // The transformed extract has no district column of its own: `location.district`
   // is the city-level name, so the District picker filters the City expression.
@@ -165,15 +167,15 @@ const sortedText = (rows: any[]) => rows.map((r) => String(r.v ?? '')).filter(Bo
 
 /** Header + region tabs (whole book) and the region-scoped KPI tiles and
  *  filter options (mirrors client summarizeRows/buildFilterOptions). */
-export async function getMasterSummary(region: string, state: string): Promise<MasterSummary> {
-  return cached(`${SUMMARY_PREFIX}${region}|${state}`, SUMMARY_TTL_MS, async () => {
+export async function getMasterSummary(region: string, state: string, country = ''): Promise<MasterSummary> {
+  return cached(`${SUMMARY_PREFIX}${region}|${country}|${state}`, SUMMARY_TTL_MS, async () => {
     const db = masterDb();
     const scope = customerWhere({ region }, '');
     const W = scope.where.join(' AND ');
     const b = scope.binds;
     const distinct = (expr: string, extra = '', extraBinds: unknown[] = []) =>
       db.prepare(`SELECT DISTINCT ${expr} AS v FROM core_customer WHERE ${W}${extra}`).bind(...b, ...extraBinds);
-    const [byRegion, tiles, dups, types, states, districts, subAreas, owners, pipelines] = await db.batch([
+    const [byRegion, tiles, dups, types, countries, states, districts, subAreas, owners, pipelines] = await db.batch([
       db.prepare(`SELECT ${T('region')} AS r, COUNT(*) AS n FROM core_customer WHERE ${LIVE_WHERE} GROUP BY 1`),
       db.prepare(
         `SELECT COUNT(*) AS total, SUM(${INACTIVE}) AS inactive, SUM(${NEVER_TOUCHED}) AS neverTouched,
@@ -187,7 +189,9 @@ export async function getMasterSummary(region: string, state: string): Promise<M
              FROM core_customer WHERE ${W} AND ${IS_DUP} GROUP BY g)`,
       ).bind(...b),
       distinct(TYPE_BASE),
-      distinct(T('state')),
+      distinct(T('country')),
+      // No country picked → no state list: geography opens country first.
+      country ? distinct(T('state'), ` AND ${T('country')} = ?`, [country]) : distinct(T('state'), ' AND 0'),
       // No state picked → no district list (cities belong to a state). The
       // transformed `location.district` is City, so options read CITY.
       state ? distinct(CITY, ` AND ${T('state')} = ?`, [state]) : distinct(CITY, ' AND 0'),
@@ -228,7 +232,8 @@ export async function getMasterSummary(region: string, state: string): Promise<M
       },
       options: {
         types: sortedText(rowsOf(types)),
-        states: sortedText(rowsOf(states)),
+        countries: sortedText(rowsOf(countries)),
+        states: country ? sortedText(rowsOf(states)) : [],
         districts: state ? sortedText(rowsOf(districts)) : [],
         subAreas: sortedText(rowsOf(subAreas)),
         owners: sortedText(rowsOf(owners)),

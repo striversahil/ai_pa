@@ -34,6 +34,7 @@ import { createCustomer } from '../../modules/master-data/create';
 import {
   exportCustomers, getMasterSummary, listCustomersPaged, listDuplicateRows, parseCustomerFilters,
 } from '../../modules/master-data/list-query';
+import { buildCustomerExport, exportFilename, exportFormat } from '../../modules/master-data/export';
 import { parsePageQuery } from '../../shared/paging';
 import { requireViewer } from '../viewer';
 import { readBody, writeError } from '../http';
@@ -53,7 +54,7 @@ async function requireView(c: any) {
 }
 
 async function requireEdit(c: any) {
-  const me = await requireViewer(c);
+  const me = await requireView(c);
   if (!canEditMaster(me)) {
     throw new AuthError('FORBIDDEN', 'Only appointed customer-master editors can change records', 403);
   }
@@ -84,7 +85,11 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
   app.get('/api/master-data/summary', async (c) => {
     try {
       await requireView(c);
-      return c.json(await getMasterSummary(String(c.req.query('region') ?? ''), String(c.req.query('state') ?? '')));
+      return c.json(await getMasterSummary(
+        String(c.req.query('region') ?? ''),
+        String(c.req.query('state') ?? ''),
+        String(c.req.query('country') ?? ''),
+      ));
     } catch (e) {
       return fail(c, e);
     }
@@ -100,12 +105,22 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
     }
   });
 
-  // ── CSV export: every row the current filters match (a download) ─────────
+  // ── Multi-format export: every row the current filters match (a download).
+  // Editors only — exporting the book is a write-adjacent capability, and the
+  // business history/notes are excluded from the projection entirely.
   app.get('/api/master-data/export', async (c) => {
     try {
-      await requireView(c);
+      await requireEdit(c);
       const get = (k: string) => c.req.query(k);
-      return c.json({ rows: await exportCustomers(parseCustomerFilters(get), parsePageQuery(get).q) });
+      const format = exportFormat(get('format'));
+      const rows = await exportCustomers(parseCustomerFilters(get), parsePageQuery(get).q);
+      const built = buildCustomerExport(rows, format);
+      return c.body(built.body, 200, {
+        'Content-Type': built.contentType,
+        'Content-Disposition': `attachment; filename="${exportFilename(format)}"`,
+        'Cache-Control': 'no-store',
+        'X-Export-Rows': String(rows.length),
+      });
     } catch (e) {
       return fail(c, e);
     }

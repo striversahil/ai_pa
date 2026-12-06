@@ -8,6 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Compass, MapPin, ReceiptText } from "lucide-react";
 import type { MasterCustomer, MasterCustomerDetail } from "@/master-data/types";
 import { Field, ReadOnlyValue, inputClass } from "../ui";
+import { COUNTRY_CHOICES, stateOptionsForCountry } from "@/master-data/countries";
 import SectionCard from "./SectionCard";
 import type { Draft } from "./types";
 import {
@@ -138,13 +139,35 @@ export function AddressesSection({ shown, draft, editing, set }: Props) {
 }
 
 export function LocationTaxSection({ shown, draft, editing, set, canManage }: Props) {
+  const stateOptions = stateOptionsForCountry(draft?.country ?? "");
+  const changeCountry = (country: string) => {
+    if (!draft || country === draft.country) return;
+    set("country", country);
+    // A state/province belongs to one country — never keep the old one.
+    set("state", "");
+  };
   return (
-    <SectionCard icon={Compass} title="Location & tax" hint="State is manager-only; the rest comes from the extract">
+    <SectionCard icon={Compass} title="Location & tax" hint="Country and state are manager-only; the rest comes from the extract">
       {editing && draft ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Zone"><input className={inputClass} value={draft.zone} onChange={(e) => set("zone", e.target.value)} /></Field>
-          <Field label="State" hint={canManage ? undefined : "Sales-head / root only"}>
-            <input className={inputClass} value={draft.state} disabled={!canManage} onChange={(e) => set("state", e.target.value)} />
+          <Field label="Country" hint={canManage ? undefined : "Sales-head / root only"}>
+            <select className={inputClass} value={draft.country} disabled={!canManage} onChange={(e) => changeCountry(e.target.value)}>
+              <option value="">Select country</option>
+              {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
+              {draft.country && !COUNTRY_CHOICES.includes(draft.country) && <option value={draft.country}>{draft.country}</option>}
+            </select>
+          </Field>
+          <Field label="State / province" hint={!canManage ? "Sales-head / root only" : !draft.country ? "Pick a country first" : undefined}>
+            <input
+              className={inputClass}
+              list="customer-state-options"
+              value={draft.state}
+              disabled={!canManage || !draft.country}
+              onChange={(e) => set("state", e.target.value)}
+              placeholder={draft.country ? "State or province" : "Pick a country first"}
+            />
+            <datalist id="customer-state-options">{stateOptions.map((state) => <option key={state} value={state} />)}</datalist>
           </Field>
           <Field label="City"><input className={inputClass} value={draft.cityZoho} onChange={(e) => set("cityZoho", e.target.value)} /></Field>
           <Field label="Pincode"><input className={inputClass} value={draft.pincode} onChange={(e) => set("pincode", e.target.value)} /></Field>
@@ -154,7 +177,8 @@ export function LocationTaxSection({ shown, draft, editing, set, canManage }: Pr
         </div>
       ) : (
         <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
-          <RO label="Zone / state">{[shown.zone, shown.state].filter(Boolean).join(" · ")}</RO>
+          <RO label="Zone">{[shown.zone].filter(Boolean).join(" · ")}</RO>
+          <RO label="Country / state">{[shown.country, shown.state].filter(Boolean).join(" · ")}</RO>
           <RO label="City / pincode">{[shown.city, shown.pincode].filter(Boolean).join(" · ")}</RO>
           <RO label="Latitude / longitude">{[shown.latitude, shown.longitude].filter(Boolean).join(" , ")}</RO>
           <div>

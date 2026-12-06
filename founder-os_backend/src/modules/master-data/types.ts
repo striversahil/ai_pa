@@ -57,6 +57,9 @@ export interface MasterCustomer {
   zone: string;
   subArea: string;
   state: string;
+  /** Resolved country (backfill + import); never guessed — 'Unknown' when the
+   *  source row has no geography evidence. */
+  country: string;
   /** The legacy manager-only district (India Post mapping, 2026-11-14).
    *  '' = unplaced. Imports never write it; the drawer shows City instead. */
   district: string;
@@ -133,6 +136,9 @@ export interface MasterRowSummary {
 
 export interface MasterFilterOptions {
   types: string[];
+  /** Every country present in the live book. */
+  countries: string[];
+  /** States/provinces for the selected country (empty until one is picked). */
   states: string[];
   /** City values for the selected state (the transformed `location.district`). */
   districts: string[];
@@ -188,6 +194,8 @@ export interface CustomerPatch {
   region?: string;
   subArea?: string;
   state?: string;
+  /** Resolved country, manager-only geography like state/subArea. */
+  country?: string;
   /** Manager-only geography, like state/subArea. */
   district?: string;
   customerType?: string;
@@ -213,6 +221,7 @@ export interface CreateCustomerInput {
   emails?: string[];
   gstin?: string;
   zone?: string;
+  country?: string;
   state?: string;
   cityZoho?: string;
   pincode?: string;
@@ -259,6 +268,7 @@ export interface ImportCustomer {
   zone: string;
   subArea: string;
   state: string;
+  country: string;
   pincode: string;
   displayName: string;
   companyName: string;

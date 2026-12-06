@@ -104,7 +104,8 @@ export default function CustomersTab({
 }
 
 function CustomerRow({ row: r, onOpen }: { row: MasterCustomer; onOpen: (row: MasterCustomer) => void }) {
-  const location = [r.city, r.state].filter(Boolean).join(", ");
+  const location = [r.city, r.state, r.country && r.country !== r.state ? r.country : ""]
+    .filter(Boolean).join(", ");
   const phone = r.phones[0];
   const extraPhones = r.phones.length - 1;
   const secondary = r.secondaryContactCount;

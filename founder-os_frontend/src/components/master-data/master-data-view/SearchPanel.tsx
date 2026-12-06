@@ -19,7 +19,7 @@ function typingTarget(target: EventTarget | null): boolean {
 }
 
 export function SearchPanel({
-  list, filters, options, total, filtersOpen, setFiltersOpen, set, setState, onClearAll,
+  list, filters, options, total, filtersOpen, setFiltersOpen, set, setState, setCountry, onClearAll,
 }: {
   list: PagedQuery<MasterCustomer>;
   filters: MasterFilters;
@@ -29,6 +29,7 @@ export function SearchPanel({
   setFiltersOpen: (open: boolean) => void;
   set: <K extends keyof MasterFilters>(key: K, value: MasterFilters[K]) => void;
   setState: (state: string) => void;
+  setCountry: (country: string) => void;
   onClearAll: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -55,7 +56,8 @@ export function SearchPanel({
   const add = (id: string, label: string, remove: () => void) => chips.push({ id, label, remove });
   if (filters.status) add("status", "Status: " + filters.status, () => set("status", ""));
   if (filters.typeBase) add("type", "Type: " + filters.typeBase, () => set("typeBase", ""));
-  if (filters.state) add("state", "State: " + filters.state, () => set("state", ""));
+  if (filters.country) add("country", "Country: " + filters.country, () => setCountry(""));
+  if (filters.state) add("state", "State: " + filters.state, () => setState(""));
   if (filters.district) add("district", "District: " + filters.district, () => set("district", ""));
   if (filters.hasPhone) add("phone", "With phone", () => set("hasPhone", false));
   if (filters.hasEmail) add("email", "With email", () => set("hasEmail", false));
@@ -82,7 +84,7 @@ export function SearchPanel({
               <input
                 ref={inputRef}
                 id="customer-search"
-                className="h-12 w-full rounded-2xl border border-zinc-200 bg-white/90 pl-11 pr-24 text-sm text-zinc-900 shadow-sm outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-500/10 dark:border-zinc-700 dark:bg-zinc-900/80 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-500"
+                className="h-12 w-full rounded-2xl border border-zinc-200 bg-white/90 pl-11 pr-24 text-sm text-zinc-900 shadow-sm outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-500/10 dark:border-zinc-700 dark:bg-zinc-900/80 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-500 dark:focus:bg-zinc-900"
                 placeholder="Company, contact, phone, email, GSTIN or Zoho ID…"
                 value={list.q}
                 onChange={(e) => list.setQ(e.target.value)}
@@ -130,7 +132,7 @@ export function SearchPanel({
 
       {filtersOpen && (
         <div className="border-t border-zinc-100 bg-zinc-50/60 px-4 py-4 dark:border-zinc-800 dark:bg-zinc-900/30 sm:px-5">
-          <FilterPanel filters={filters} set={set} setState={setState} options={options} />
+          <FilterPanel filters={filters} set={set} setState={setState} setCountry={setCountry} options={options} />
         </div>
       )}
     </section>

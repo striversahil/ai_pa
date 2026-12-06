@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Building2, Check, Loader2, Plus } from "lucide-react";
 import { Modal } from "./ui";
 import { createMasterCustomer, getTypeBases } from "@/master-data/api";
+import { COUNTRY_CHOICES, stateOptionsForCountry } from "@/master-data/countries";
 import type { CreateCustomerInput, MasterCustomerDetail } from "@/master-data/types";
 
 const FIELD = "h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
@@ -21,18 +22,17 @@ function splitList(value: string): string[] {
 }
 
 export function CreateCustomerModal({
-  open, onClose, onCreated, typeOptions, stateOptions, zoneOptions,
+  open, onClose, onCreated, typeOptions, zoneOptions,
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: (customer: MasterCustomerDetail) => void;
   typeOptions: string[];
-  stateOptions?: string[];
   zoneOptions?: string[];
 }) {
   const [form, setForm] = useState({
     companyName: "", contactPerson: "", designation: "", phone: "", email: "",
-    zone: "", state: "", cityZoho: "", pincode: "", gstin: "",
+    zone: "", country: "", state: "", cityZoho: "", pincode: "", gstin: "",
     shippingAddress: "", billingAddress: "", officeAddress: "", factoryAddress: "", notes: "",
   });
   const [types, setTypes] = useState<string[]>([]);
@@ -63,7 +63,7 @@ export function CreateCustomerModal({
     if (!open) return;
     setForm({
       companyName: "", contactPerson: "", designation: "", phone: "", email: "",
-      zone: "", state: "", cityZoho: "", pincode: "", gstin: "",
+      zone: "", country: "", state: "", cityZoho: "", pincode: "", gstin: "",
       shippingAddress: "", billingAddress: "", officeAddress: "", factoryAddress: "", notes: "",
     });
     setSelected([]);
@@ -84,6 +84,12 @@ export function CreateCustomerModal({
   }, [zoneOptions]);
 
   const set = (key: keyof typeof form) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const stateOptions = stateOptionsForCountry(form.country);
+  const changeCountry = (country: string) => setForm((current) => ({
+    ...current,
+    country,
+    state: country === current.country ? current.state : "",
+  }));
   const toggleType = (type: string) => {
     setSelected((current) => current.includes(type) ? current.filter((item) => item !== type) : [...current, type]);
     setError("");
@@ -107,6 +113,7 @@ export function CreateCustomerModal({
         emails: splitList(form.email),
         gstin: form.gstin,
         zone: form.zone,
+        country: form.country,
         state: form.state,
         cityZoho: form.cityZoho,
         pincode: form.pincode,
@@ -188,7 +195,8 @@ export function CreateCustomerModal({
           <h4 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Location &amp; tax</h4>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label><span className={LABEL}>Zone</span><select className={FIELD} value={form.zone} onChange={(e) => set("zone")(e.target.value)}><option value="">Select zone</option>{zoneChoices.map((zone) => <option key={zone}>{zone}</option>)}</select></label>
-            <label><span className={LABEL}>State</span><input className={FIELD} list="create-customer-states" value={form.state} onChange={(e) => set("state")(e.target.value)} placeholder="State" /><datalist id="create-customer-states">{stateOptions?.map((state) => <option key={state} value={state} />)}</datalist></label>
+            <label><span className={LABEL}>Country</span><select className={FIELD} value={form.country} onChange={(e) => changeCountry(e.target.value)}><option value="">Select country</option>{COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}</select></label>
+            <label><span className={LABEL}>State / province</span><input className={FIELD} list="create-customer-states" value={form.state} disabled={!form.country} onChange={(e) => set("state")(e.target.value)} placeholder={form.country ? "State or province" : "Pick a country first"} /><datalist id="create-customer-states">{stateOptions.map((state) => <option key={state} value={state} />)}</datalist></label>
             <label><span className={LABEL}>City</span><input className={FIELD} value={form.cityZoho} onChange={(e) => set("cityZoho")(e.target.value)} placeholder="City" /></label>
             <label><span className={LABEL}>Pincode</span><input className={FIELD} inputMode="numeric" value={form.pincode} onChange={(e) => set("pincode")(e.target.value)} placeholder="Pincode" /></label>
             <label className="sm:col-span-2 lg:col-span-2"><span className={LABEL}>GSTIN</span><input className={FIELD + " uppercase"} value={form.gstin} onChange={(e) => set("gstin")(e.target.value)} placeholder="GST number (optional)" /></label>
