@@ -95,6 +95,18 @@ describe('position workspace builder (phase 1, root-only)', () => {
     assert.ok(!head.includes('LazySection'), 'one panel mounts at a time — no scroll-mount needed');
   });
 
+  it('sales switch is centred/opaque and overlays portal above page actions', () => {
+    const sales = fe('components/SalesWorkspace.tsx');
+    assert.match(sales, /sticky top-\[57px\] z-20/, 'the section switch is sticky below the mobile header');
+    assert.ok(sales.includes('md:top-0'), 'it pins to the viewport top on desktop');
+    assert.ok(sales.includes('justify-center'), 'tabs are centred, not left-pinned');
+    assert.ok(sales.includes('bg-[var(--bg-app)] px-4'), 'the sticky strip is fully opaque (no see-through gaps)');
+    assert.ok(!sales.includes('bg-[var(--bg-app)]/95'), 'transparent sticky background is retired');
+    const modal = fe('components/Modal.tsx');
+    assert.ok(modal.includes('createPortal'), 'every shared overlay escapes ancestor stacking contexts');
+    assert.ok(modal.includes('document.body'), 'the portal target is the document body');
+  });
+
   it('dashboard-based home: tile grid lists granted sheets, gallery previews anyone', () => {
     // Dashboard-based (founder decision 2026-11-17): /session is the tile grid
     // (pinned + all), /workspace is the root-only gallery that mounts the REAL

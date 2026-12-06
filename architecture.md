@@ -347,7 +347,7 @@ Each domain below is a `src/modules/<name>/` core (types · pure · store · ser
 
 ### 5.1 Sales, Estimates & Enquiry Threads
 
-- `sales` is the workspace for `telecalling` holders and mounts one tab bar: Leaderboard · Analyzer · Enquiries · Master · Dispatch · Field · Objections · Controller. `telecalling` and `master-data` stay **headless** data providers; `enquiry-tracker` is retired and only redirects.
+- `sales` is the workspace for `telecalling` holders and mounts one tab bar: Leaderboard · Analyzer · Enquiries · Master · Dispatch · Field · Objections · Controller. `telecalling` and `master-data` stay **headless** data providers; `enquiry-tracker` is retired and only redirects. The section switch is one centred, fully opaque sticky strip below the mobile header (`top-0` on desktop) so scrolled rows never show through its padding, and every shared `Modal` portals to `<body>` — an ancestor stacking context can no longer lift a page action (e.g. Add items) above an open overlay.
 - The board loads in **one request** — `GET /api/estimates?period=…&follow_ups=1` carries the board plus every region's pipeline; region drills are `service-parts/drill.ts` with their own 60 s cache and only that region's sent estimates. The cache key is folded with `cacheRevs(['est','neo'])`.
 - The Leaderboard is ONE dashboard (2026-12-01): the Dashboard / Lead Conversion / Lead Generation
   tab row is gone and `TABS` / `View` went with it. The race (podium, KPI strip, holding pens) sits
