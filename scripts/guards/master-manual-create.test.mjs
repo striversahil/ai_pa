@@ -1,5 +1,5 @@
 // master-manual-create.test.mjs — Guard the manual New client path and the
-// 2026-12-06 Customer Master landing search/card redesign.
+// 2026-12-06 Customer Master landing search/list redesign.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -74,7 +74,7 @@ describe('the New client action and form', () => {
   });
 });
 
-describe('landing page — search and cards', () => {
+describe('landing page — search and list', () => {
   it('the landing keeps server paging and hands search to one component', () => {
     assert.match(VIEW, /usePagedQuery/);
     assert.ok(!VIEW.includes('getMasterData'), 'the whole book is never loaded');
@@ -88,12 +88,14 @@ describe('landing page — search and cards', () => {
     assert.match(SEARCH, /Remove .* filter/);
   });
 
-  it('renders a responsive card grid with an accessible open target', () => {
-    assert.match(CARDS, /md:grid-cols-2/);
+  it('renders a compact vertical list with an accessible open target', () => {
+    assert.match(CARDS, /<ul className="divide-y/);
+    assert.match(CARDS, /md:grid-cols-\[minmax/);
     assert.match(CARDS, /aria-label=\{"Open " \+ r\.name/);
     assert.match(CARDS, /pointer-events-none/);
     assert.match(CARDS, /href=\{"tel:"/);
     assert.match(CARDS, /No customers match this search/);
+    assert.ok(!CARDS.includes('md:grid-cols-2'), 'rows, not a card grid');
     assert.ok(!CARDS.includes('matchesFilter'), 'filtering stays server-side');
   });
 });

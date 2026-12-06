@@ -141,9 +141,13 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
           ))}
         </div>
         <div className="h-[150px] animate-pulse rounded-3xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900/40" />
-        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-[196px] animate-pulse rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900/40" />
+        <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+          <div className="h-9 border-b border-zinc-100 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/40" />
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <div key={i} className="flex h-[70px] items-center gap-3 border-b border-zinc-100 px-4 last:border-0 dark:border-zinc-800">
+              <span className="h-9 w-9 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-800" />
+              <span className="h-3 w-1/3 animate-pulse rounded bg-zinc-100 dark:bg-zinc-800" />
+            </div>
           ))}
         </div>
       </div>
