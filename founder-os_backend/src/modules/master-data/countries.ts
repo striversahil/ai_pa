@@ -55,11 +55,29 @@ export function countryForState(state: unknown): string {
   return key ? DATA.stateCountries[key] ?? '' : '';
 }
 
+/** Normalise one address segment: punctuation to spaces (keeping letters,
+ *  accents and apostrophes), split letter/digit runs ("Togo2000" →
+ *  "togo 2000"), then drop a leading/trailing house or postal number so
+ *  "Saudi Arabia. 34225" and "Uganda-10022" still end at the country name. */
+function addressSegmentKey(part: unknown): string {
+  const words = countryKey(part)
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[.,;:!?()[\]{}"'“”‘’/\\–—|_]/g, ' ')
+    .replace(/-/g, ' ')
+    .replace(/([a-z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-z])/g, '$1 $2')
+    .split(' ')
+    .filter(Boolean);
+  while (words.length && /^\d+$/.test(words[0])) words.shift();
+  while (words.length && /^\d+$/.test(words[words.length - 1])) words.pop();
+  return words.join(' ');
+}
+
 /** The one country named by a single address, or '' if absent/ambiguous. */
 function countryFromAddress(value: unknown): string {
   const text = cleanText(value, 1000);
   if (!text) return '';
-  const segments = text.split(/[,\n]/).map((part) => countryKey(part)).filter(Boolean);
+  const segments = text.split(/[,\n]/).map(addressSegmentKey).filter(Boolean);
   const found = new Set<string>();
   // A segment may be "Hetauda Nepal" or just "Nepal"; scan the tail first so
   // the postal country wins over a street/building name.

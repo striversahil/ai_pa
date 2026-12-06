@@ -56,6 +56,18 @@ describe('country resolver — evidence only, never a guess', () => {
       { country: 'Morocco', source: 'address' },
     );
     assert.deepEqual(
+      resolver.resolveCustomerCountry({ addresses: ['Office 107, Dammam – Saudi Arabia. 34225'] }),
+      { country: 'Saudi Arabia', source: 'address' },
+    );
+    assert.deepEqual(
+      resolver.resolveCustomerCountry({ addresses: ['9A/9B, Kira Road, Kampala, Uganda-10022'] }),
+      { country: 'Uganda', source: 'address' },
+    );
+    assert.deepEqual(
+      resolver.resolveCustomerCountry({ addresses: ['64C Toyin Street Ikeja, Lagos, 100271 Nigeria​'] }),
+      { country: 'Nigeria', source: 'address' },
+    );
+    assert.deepEqual(
       resolver.resolveCustomerCountry({ phones: ['+212 661 000000'] }),
       { country: 'Morocco', source: 'phone' },
     );
