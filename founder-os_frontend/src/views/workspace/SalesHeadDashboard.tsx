@@ -94,19 +94,23 @@ export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: stri
       {/* The floor — same tabs as Sales, one panel at a time, plus any
           admin-granted sheets beyond Sales (same renderer other roles get). */}
       {(tabs.length > 0 || extras.length > 0) && (
-        <div className="sticky top-0 z-10 -mx-1 border-b border-zinc-200 bg-white/95 px-1 py-2 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95">
-          <TabBar
-            ariaLabel="Sales Head sections"
-            items={[
-              ...tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon })),
-              ...extras.map((w) => ({ key: `ws:${w.slug}`, label: w.name, icon: "📊" })),
-            ]}
-            active={extra ? `ws:${extra.slug}` : active}
-            onChange={(k) => {
-              if (k.startsWith("ws:")) setExtraSlug(k.slice(3));
-              else { setExtraSlug(null); setActive(k as SalesTab); }
-            }}
-          />
+        <div className="sticky top-[57px] z-20 -mx-4 border-b border-[var(--border-card)]/70 bg-[var(--bg-app)] px-4 py-2.5 md:top-0 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
+          <div className="flex min-w-0 justify-center">
+            <TabBar
+              ariaLabel="Sales Head sections"
+              variant="segmented"
+              items={[
+                ...tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon })),
+                ...extras.map((w) => ({ key: `ws:${w.slug}`, label: w.name, icon: "📊" })),
+              ]}
+              active={extra ? `ws:${extra.slug}` : active}
+              onChange={(k) => {
+                if (k.startsWith("ws:")) setExtraSlug(k.slice(3));
+                else { setExtraSlug(null); setActive(k as SalesTab); }
+              }}
+              className="w-fit max-w-full"
+            />
+          </div>
         </div>
       )}
       {extra ? (

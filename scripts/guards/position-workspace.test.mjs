@@ -102,6 +102,11 @@ describe('position workspace builder (phase 1, root-only)', () => {
     assert.ok(sales.includes('justify-center'), 'tabs are centred, not left-pinned');
     assert.ok(sales.includes('bg-[var(--bg-app)] px-4'), 'the sticky strip is fully opaque (no see-through gaps)');
     assert.ok(!sales.includes('bg-[var(--bg-app)]/95'), 'transparent sticky background is retired');
+    const head = fe('views/workspace/SalesHeadDashboard.tsx');
+    assert.ok(head.includes('sticky top-[57px] z-20'), 'the custom Sales dashboard shares the sticky strip');
+    assert.match(head, /justify-center/, 'its tabs are centred too');
+    assert.ok(head.includes('bg-[var(--bg-app)] px-4'), 'the strip is opaque on both sales surfaces');
+    assert.ok(head.includes('variant="segmented"'), 'both sales surfaces use the same segmented track');
     const modal = fe('components/Modal.tsx');
     assert.ok(modal.includes('createPortal'), 'every shared overlay escapes ancestor stacking contexts');
     assert.ok(modal.includes('document.body'), 'the portal target is the document body');
