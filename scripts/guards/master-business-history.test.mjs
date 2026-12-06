@@ -8,7 +8,9 @@
 //   • detail-only reads (LIST_COLUMNS/PATCH_COLUMNS never carry the column);
 //   • the read-only drawer section below Contact (no inputs, no setters);
 //   • migration 0211 column + the 0212 history seed + the 0213 notes seed
-//     (902 client remarks copied into notes without overwriting or duplicating).
+//     (902 client remarks copied into notes without overwriting or duplicating);
+//   • migration 0214 recovery: 3 KYP accounts created only after Zoho-id + exact
+//     name checks, 13 mapped remark updates, and 2 empty histories filled.
 //
 // Run: `node --test "scripts/guards/*.test.mjs"`
 import { describe, it } from 'node:test';
@@ -29,6 +31,7 @@ const SECTION = readFileSync(join(FRONTEND_SRC, 'components', 'master-data', 'cu
 const MIG_0211 = readFileSync(join(BACKEND_DIR, 'migrations', '0211_customer_business_history.sql'), 'utf8');
 const SEED_PATH = join(BACKEND_DIR, 'migrations', '0212_business_history_seed_20261206.sql');
 const REMARKS_PATH = join(BACKEND_DIR, 'migrations', '0213_client_remarks_seed_20261206.sql');
+const RECOVERY_PATH = join(BACKEND_DIR, 'migrations', '0214_kyp_client_recovery_20261206.sql');
 
 const FOUNDER_CATEGORIES = [
   'conveying_accessories',
@@ -162,6 +165,36 @@ describe('business history — detail-only persistence and read-only drawer', ()
 
   it('migration 0211 adds the exact TEXT column with the empty default', () => {
     assert.match(MIG_0211, /ALTER TABLE "core_customer" ADD COLUMN "business_history" TEXT NOT NULL DEFAULT '\{\}'/);
+  });
+});
+
+describe('business history — Zoho-id recovery seed', () => {
+  it('creates only the three absent accounts, never a duplicate id or exact name', () => {
+    assert.ok(existsSync(RECOVERY_PATH), 'run the 0214 recovery seed');
+    const sql = readFileSync(RECOVERY_PATH, 'utf8');
+    assert.match(sql, /Scope: the 16 KYP clients with remarks/);
+    assert.match(sql, /Zoho-id duplicates: 0\. Created: 3\. Existing under another id \/ name variant: 13/);
+    assert.ok(!/^(DELETE|DROP|ALTER|CREATE)\b/im.test(sql), 'recovery must never delete, drop or alter');
+    assert.ok(!/_backup_/.test(sql), 'recovery is not a book backup');
+    const inserts = sql.match(/^INSERT OR IGNORE INTO "core_customer"/gm) ?? [];
+    assert.equal(inserts.length, 3);
+    for (const id of ['1584229000000525057', '1584229000007540005', '1584229000000566270']) {
+      assert.ok(sql.includes("'" + id + "'"), 'missing created id ' + id);
+    }
+    assert.equal((sql.match(/WHERE NOT EXISTS \(SELECT 1 FROM "core_customer" WHERE "id" = '/g) ?? []).length, 3);
+    assert.equal((sql.match(/OR lower\(trim\("companyName"\)\) = lower\(trim\('/g) ?? []).length, 3);
+    assert.ok(!sql.includes("'1584229000000619592'"), 'the existing Kuber id must never be inserted');
+  });
+
+  it('appends remarks once and only fills empty histories', () => {
+    const sql = readFileSync(RECOVERY_PATH, 'utf8');
+    assert.equal((sql.match(/^UPDATE "core_customer" SET "notes" = CASE/gm) ?? []).length, 13);
+    assert.equal((sql.match(/^UPDATE "core_customer" SET "business_history" = '/gm) ?? []).length, 2);
+    assert.ok(sql.includes('WHEN INSTR("notes", '), 'remarks must use the no-duplicate append');
+    assert.ok(sql.includes('ELSE "notes" || char(10) || char(10) || '), 'remarks append with a blank line');
+    assert.ok(sql.includes("AND \"business_history\" = '{}';"), 'history fill is empty-only');
+    assert.ok(!/SET "companyName"/.test(sql), 'existing names are never rewritten');
+    assert.ok(!/SET "business_history" = '[^']+' WHERE "id" = '[^']+';/.test(sql), 'history is never overwritten');
   });
 });
 
