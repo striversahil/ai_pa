@@ -7,7 +7,7 @@ import { insertCalls } from '../device-calls/store';
 import { istDay } from '../device-calls/types';
 import { getConfig, pendingRowForNumber, settleQueueRow } from './queue';
 import { LIVE_STATES } from './types';
-import { capCallback, toKey } from './pure';
+import { capCallback, inPaymentWindow, toKey } from './pure';
 
 type Db = D1Database;
 const MAX_OFFLINE_DAYS = 90;
@@ -124,13 +124,22 @@ async function syncOneCall(
     const queueId = String(raw?.queueId ?? '').slice(0, 64) || null;
     const callbackAt = capCallback(isoOrNull(raw?.callbackAt), call.attemptAt, cfg.followUpMaxDays);
     if (disposition) {
+      const rowId = queueId ?? (fromPhone ? null : await pendingRowForNumber(db, device.telecallerId, call.numberE164));
+      const qrow: any = rowId
+        ? await db.prepare('SELECT purpose FROM DialerQueue WHERE id = ? AND telecallerId = ? LIMIT 1')
+          .bind(rowId, device.telecallerId).first().catch(() => null)
+        : null;
+      // The queue row is the source of truth (a normal lead borrowed for the
+      // payment window keeps purpose='payment'); the clock is only a fallback.
+      const purpose = qrow?.purpose === 'payment' ? 'payment'
+        : !qrow && rowId && inPaymentWindow(cfg, new Date()) ? 'payment' : 'lead';
       await db.prepare(
         `UPDATE DeviceCall SET disposition=?, remarks=?, callbackAt=?, queueId=COALESCE(?, queueId),
-                customerId=COALESCE(NULLIF(?, ''), customerId), manual=?, autoSaved=?, updatedAt=?
+                customerId=COALESCE(NULLIF(?, ''), customerId), manual=?, autoSaved=?, purpose=?, updatedAt=?
           WHERE idempotencyKey=?`,
       ).bind(
         disposition, String(raw?.remarks ?? '').slice(0, 500), callbackAt, queueId,
-        String(raw?.customerId ?? '').slice(0, 64), raw?.manual ? 1 : 0, raw?.autoSaved ? 1 : 0,
+        String(raw?.customerId ?? '').slice(0, 64), raw?.manual ? 1 : 0, raw?.autoSaved ? 1 : 0, purpose,
         new Date().toISOString(), call.idempotencyKey,
       ).run();
       // Settle the queue row once per call (settleQueueRow is idempotent by call key).
@@ -141,7 +150,6 @@ async function syncOneCall(
       // lead, so this attempt is logged but the lead stays open for that number.
       // No queue id (manual dial, older app): settle the agent's waiting row for
       // this number instead of leaving it to be dialed again.
-      const rowId = queueId ?? (fromPhone ? null : await pendingRowForNumber(db, device.telecallerId, call.numberE164));
       if (rowId && raw?.holdQueue !== true) {
         await settleQueueRow(db, cfg, device.telecallerId, rowId, disposition, callbackAt,
           { attemptAt: call.attemptAt, durationSec: call.durationSec, idempotencyKey: call.idempotencyKey });

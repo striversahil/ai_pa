@@ -47,7 +47,14 @@ export type CustomerContact = {
   updatedBy: string;
 };
 
-export type CustomerSeed = { customerName: string; phone?: string; email?: string; region?: string };
+export type CustomerSeed = {
+  customerName: string;
+  /** Legacy remarks path may already know the stored key. */
+  customerKey?: string;
+  phone?: string;
+  email?: string;
+  region?: string;
+};
 
 /** Human-friendly store: digits with country code where we can infer it. */
 export function normalizePhone(raw: unknown): string {
@@ -125,14 +132,18 @@ export async function ensureCustomers(seeds: CustomerSeed[], updatedBy = ''): Pr
   const byKey = new Map<string, any>();
   for (const row of rows) byKey.set(String(row.customerKey), row);
 
+  const seedKey = (seed: CustomerSeed): string => (
+    seed.customerKey ? normalizeCustomerKey(seed.customerKey) : customerKeyOf(seed.customerName)
+  );
+
   // The Sales Customer Master is loaded only when a seed needs a region
   // decision — a NEW client, a blank region, or a sheet-set region the
   // matcher should verify. One preload per call (18 keyset queries), never
   // per row, and nothing at all on a paste that only touches settled rows.
   const needsRegion = seeds.some((seed) => {
-    const name = normalizeCustomerName(seed.customerName);
+    const name = normalizeCustomerName(seed.customerName) || normalizeCustomerName(seed.customerKey || '');
     if (!name) return false;
-    const existing = byKey.get(customerKeyOf(name));
+    const existing = byKey.get(seedKey(seed));
     return !existing || !existing.region
       || existing.regionSource === '' || existing.regionSource === 'sheet';
   });
@@ -143,9 +154,10 @@ export async function ensureCustomers(seeds: CustomerSeed[], updatedBy = ''): Pr
   const writes: SqlStatement[] = [];
 
   for (const seed of seeds) {
-    const name = normalizeCustomerName(seed.customerName);
+    const name = normalizeCustomerName(seed.customerName) || normalizeCustomerName(seed.customerKey || '');
     if (!name) continue;
-    const key = customerKeyOf(name);
+    const key = seedKey(seed);
+    if (!key) continue;
     const phone = normalizePhone(seed.phone);
     const email = normalizeEmail(seed.email);
     const region = normalizeRegion(seed.region);

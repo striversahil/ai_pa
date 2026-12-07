@@ -25,6 +25,9 @@ export interface ResetResult { recalled: number; breaksClosed: number; callsDele
 export async function resetAgent(db: Db, bucket: Bucket, telecallerId: string, day: string, wipeToday: boolean): Promise<ResetResult> {
   const now = new Date();
   const recalled = await recallQueue(db, telecallerId);
+  // A reset during the payment window must let the next queue pull rebuild today's
+  // payment set (the run marker otherwise suppresses it).
+  await db.prepare('DELETE FROM DialerPaymentRun WHERE telecallerId = ? AND day = ?').bind(telecallerId, day).run().catch(() => undefined);
   const breaksClosed = await closeOpenBreaks(db, telecallerId, now);
   await db.prepare(
     `UPDATE DeviceRegistration SET liveState = 'idle', liveDetail = '', liveAt = ?, pendingSync = 0, updatedAt = ?

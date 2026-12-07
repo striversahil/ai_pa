@@ -5,8 +5,9 @@
 
 import type {
   CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, EditorEntry, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
-  MasterImportResult, MasterSummary, DuplicateReview, TypeBaseEntry,
+  MasterImportResult, MasterOutstanding, MasterSummary, DuplicateReview, TypeBaseEntry,
 } from "./types";
+import type { CustomerLedger } from "@/debtors-tracker/types";
 import { pagedUrl } from "@/lib/paging";
 
 async function jsonOrThrow<T>(res: Response): Promise<T> {
@@ -40,6 +41,32 @@ export async function getMasterCustomer(id: string): Promise<MasterCustomerDetai
   const res = await fetch(`/api/master-data/customers/${encodeURIComponent(id)}`, { cache: "no-store" });
   const body = await jsonOrThrow<{ customer: MasterCustomerDetail }>(res);
   return body.customer;
+}
+
+/** Live receivables row for the Business outstanding section (404/mismatch = null). */
+export async function getMasterOutstanding(id: string): Promise<MasterOutstanding> {
+  const res = await fetch(`/api/master-data/customers/${encodeURIComponent(id)}/outstanding`, { cache: "no-store" });
+  return jsonOrThrow<MasterOutstanding>(res);
+}
+
+/** Master-scoped ledger so a master-only viewer can open the statement. */
+export async function getMasterLedger(id: string, opts: { asOf?: string | null } = {}): Promise<CustomerLedger> {
+  const qs = opts.asOf ? `?asOf=${encodeURIComponent(opts.asOf)}` : "";
+  const res = await fetch(`/api/master-data/customers/${encodeURIComponent(id)}/ledger${qs}`, { cache: "no-store" });
+  return jsonOrThrow<CustomerLedger>(res);
+}
+
+/** Same situation/promise store as the Debtors tracker (one source, live-synced). */
+export async function saveMasterSituation(
+  id: string,
+  patch: { situation?: string; situationRemarks?: string; promisedDays?: number | null; promisedDate?: string | null },
+): Promise<{ ok: boolean; customerKey: string }> {
+  const res = await fetch(`/api/master-data/customers/${encodeURIComponent(id)}/situation`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  return jsonOrThrow<{ ok: boolean; customerKey: string }>(res);
 }
 
 export async function patchMasterCustomer(id: string, patch: CustomerPatch): Promise<MasterCustomerDetail> {

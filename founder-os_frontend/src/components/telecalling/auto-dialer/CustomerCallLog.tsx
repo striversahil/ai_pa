@@ -12,6 +12,14 @@ import { useLiveQuery } from "@/hooks/useLiveData";
 import { fmtIstDateTime, relAgo } from "@/lib/format";
 import { DIALER_EVENTS, dialerApi, fmtDuration, type ThreadCall } from "@/telecalling/dialer";
 
+type PurposeFilter = "all" | "lead" | "payment";
+
+const PURPOSE_TABS: { key: PurposeFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "lead", label: "Lead log" },
+  { key: "payment", label: "Payment log" },
+];
+
 function tone(c: ThreadCall): string {
   if (c.connected) return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
   if (!c.disposition) return "bg-zinc-500/10 text-zinc-600 dark:text-zinc-400";
@@ -28,6 +36,9 @@ function CallEntry({ c }: { c: ThreadCall }) {
       </span>
       <div className="flex flex-wrap items-center gap-1.5">
         <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${tone(c)}`}>{label}</span>
+        {c.purpose === "payment" && (
+          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Payment</span>
+        )}
         <span className="text-[11px] font-medium text-zinc-700 dark:text-zinc-300">{fmtIstDateTime(c.at)}</span>
         <span className="text-[10px] text-zinc-400">{relAgo(c.at)}</span>
       </div>
@@ -51,27 +62,43 @@ function CallEntry({ c }: { c: ThreadCall }) {
 
 export default function CustomerCallLog({ customerId, defaultOpen = false }: { customerId: string; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [filter, setFilter] = useState<PurposeFilter>("all");
   const q = useLiveQuery(() => dialerApi.customerCalls(customerId), { events: DIALER_EVENTS, deps: [customerId] });
   if (q.error && !q.data) return null; // no telecalling / master access: nothing to show
-  const calls = q.data?.calls ?? [];
+  const all = q.data?.calls ?? [];
   const contacts = q.data?.contacts ?? [];
+  const calls = filter === "all" ? all : all.filter((c) => (c.purpose === "payment" ? "payment" : "lead") === filter);
   const connected = calls.filter((c) => c.connected).length;
+  const payments = all.filter((c) => c.purpose === "payment").length;
 
   return (
     <section className="mt-4 rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
       <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between gap-2 text-left">
         <span className="inline-flex items-center gap-2 text-xs font-bold text-zinc-800 dark:text-zinc-100">
           <MessageSquareText className="h-4 w-4 text-indigo-500" />
-          Call log {q.loading ? "" : `(${calls.length})`}
+          Business history {q.loading ? "" : `(${all.length})`}
         </span>
         <span className="text-[11px] text-zinc-500">
-          {q.loading ? "Loading…" : calls.length ? `${connected} connected · last ${relAgo(calls[0].at)}` : "No calls yet"}
+          {q.loading ? "Loading…" : calls.length ? `${connected} connected · last ${relAgo(calls[0].at)}` : all.length ? "No calls in this view" : "No calls yet"}
           {" · "}{open ? "Hide" : "Open"}
         </span>
       </button>
 
       {open && (
         <div className="mt-3 space-y-3">
+          {/* Lead log vs Payment log: payment rows are the auto dialer's follow-up window calls. */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {PURPOSE_TABS.map((t) => {
+              const n = t.key === "all" ? all.length : t.key === "payment" ? payments : all.length - payments;
+              const on = filter === t.key;
+              return (
+                <button key={t.key} type="button" onClick={() => setFilter(t.key)}
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${on ? "bg-indigo-600 text-white" : "border border-zinc-300 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"}`}>
+                  {t.label} ({n})
+                </button>
+              );
+            })}
+          </div>
           {contacts.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {contacts.map((p, i) => (
@@ -86,7 +113,9 @@ export default function CustomerCallLog({ customerId, defaultOpen = false }: { c
             </div>
           )}
           {calls.length === 0 ? (
-            <p className="text-[11px] text-zinc-500">No dialer or phone calls to this customer yet.</p>
+            <p className="text-[11px] text-zinc-500">
+              {filter === "all" ? "No dialer or phone calls to this customer yet." : `No ${filter === "payment" ? "payment follow-up" : "lead"} calls yet.`}
+            </p>
           ) : (
             <ol className="max-h-[28rem] space-y-4 overflow-y-auto border-l border-zinc-200 pl-0 pr-1 dark:border-zinc-800">
               {calls.map((c) => <CallEntry key={c.id} c={c} />)}

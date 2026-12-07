@@ -49,13 +49,18 @@ function SummaryCard({ label, value, hint, tone }: { label: string; value: strin
 }
 
 /** Complete invoice + receipt statement for one company (used by modal + Ledger tab). */
+type LedgerLoader = (customerKey: string, opts: { asOf?: string | null }) => Promise<CustomerLedger>;
+
+/** The ledger loader is a prop: an inline arrow would re-fire the fetch on every render. */
 export default function CustomerLedgerView({
-  customer, onClose, asOf,
+  customer, onClose, asOf, loadLedger = getCustomerLedger,
 }: {
   customer: CustomerAgeingRow | null;
   onClose?: () => void;
   /** Show the statement at this date (historical mode); null = today. */
   asOf?: string | null;
+  /** Master drawer overrides this with the master-scoped endpoint. */
+  loadLedger?: LedgerLoader;
 }) {
   const key = customer?.customerKey ?? "";
   const [ledger, setLedger] = useState<CustomerLedger | null>(null);
@@ -68,12 +73,12 @@ export default function CustomerLedgerView({
     setLoading(true);
     setLedger(null);
     setErr(null);
-    getCustomerLedger(key, { asOf: asOf ?? null })
+    loadLedger(key, { asOf: asOf ?? null })
       .then((data) => { if (!cancelled) setLedger(data); })
       .catch((e: any) => { if (!cancelled) setErr(e?.message ?? "Could not load ledger"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [key, asOf]);
+  }, [key, asOf, loadLedger]);
 
   const unapplied = useMemo(
     () => new Set(ledger?.unappliedReceiptIds ?? []),

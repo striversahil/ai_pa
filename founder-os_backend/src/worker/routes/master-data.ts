@@ -32,6 +32,8 @@ import type { CustomerPatch, DuplicateReview } from '../../modules/master-data/t
 import {
   exportCustomers, getMasterSummary, listCustomersPaged, listDuplicateRows, parseCustomerFilters,
 } from '../../modules/master-data/list-query';
+import { getLedgerForMaster, getOutstandingForMaster, saveSituationForMaster } from '../../modules/master-data/outstanding';
+import { callViewer } from '../../modules/device-calls/scopes';
 import { parsePageQuery } from '../../shared/paging';
 import { requireViewer } from '../viewer';
 import { readBody, writeError } from '../http';
@@ -62,6 +64,31 @@ async function requireManager(c: any) {
   const me = await requireViewer(c);
   if (!isMasterManager(me)) throw new AuthError('FORBIDDEN', 'sales-head or root only', 403);
   return me;
+}
+
+/** The agent whose paired phone is currently on this master record (live drawer). */
+async function liveOnCustomer(c: any, id: string): Promise<boolean> {
+  const cv = await callViewer(c).catch(() => null);
+  if (!cv?.telecallerId) return false;
+  const row: any = await c.env.DB.prepare(
+    `SELECT liveCustomerId FROM DeviceRegistration WHERE telecallerId = ? AND status = 'active'
+      ORDER BY COALESCE(liveAt, '') DESC LIMIT 1`,
+  ).bind(cv.telecallerId).first().catch(() => null);
+  return String(row?.liveCustomerId ?? '') === id;
+}
+
+async function requireOutstandingView(c: any, id: string) {
+  const me = await requireViewer(c);
+  if (canViewMaster(me)) return me;
+  if (await liveOnCustomer(c, id)) return me;
+  throw new AuthError('FORBIDDEN', "Requires 'master-data' permission", 403);
+}
+
+async function requireOutstandingEdit(c: any, id: string) {
+  const me = await requireViewer(c);
+  if (canEditMaster(me)) return me;
+  if (await liveOnCustomer(c, id)) return me;
+  throw new AuthError('FORBIDDEN', 'Only appointed customer-master editors can change records', 403);
 }
 
 export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): void {
@@ -104,6 +131,38 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
       await requireView(c);
       const get = (k: string) => c.req.query(k);
       return c.json({ rows: await exportCustomers(parseCustomerFilters(get), parsePageQuery(get).q) });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  // ── Business outstanding (drawer section + live account) ─────────────────
+  // Read: master viewers, or the agent whose phone is on this record right now.
+  app.get('/api/master-data/customers/:id/outstanding', async (c) => {
+    try {
+      await requireOutstandingView(c, c.req.param('id'));
+      return c.json(await getOutstandingForMaster(c.req.param('id')));
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  app.get('/api/master-data/customers/:id/ledger', async (c) => {
+    try {
+      await requireOutstandingView(c, c.req.param('id'));
+      return c.json(await getLedgerForMaster(c.req.param('id'), c.req.query('asOf') ?? null));
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  app.put('/api/master-data/customers/:id/situation', async (c) => {
+    try {
+      const me = await requireOutstandingEdit(c, c.req.param('id'));
+      const body = await readBody(c);
+      const result = await saveSituationForMaster(c.req.param('id'), (body ?? {}) as Record<string, unknown>, actorOf(me).name);
+      notifyLive(c, { type: LiveEvent.Debtors });
+      return c.json({ ok: true, ...result });
     } catch (e) {
       return fail(c, e);
     }

@@ -7,6 +7,15 @@ export type {
   CustomerFieldType, CustomerFieldDef, CustomerSectionDef, CustomerTypeSchema,
 } from './extra';
 
+import type { CustomerAgeingRow } from "@/debtors-tracker/types";
+
+/** One master record's live receivables link (null = not in the debtors book). */
+export interface MasterOutstanding {
+  matched: boolean;
+  customerKey: string;
+  customer: CustomerAgeingRow | null;
+}
+
 export interface MasterRegion {
   region: string;
   zone: string;

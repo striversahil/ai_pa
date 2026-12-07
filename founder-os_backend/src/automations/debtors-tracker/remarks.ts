@@ -10,8 +10,8 @@
 import { prisma } from '../../shared/prisma';
 import { DebtorsTrackerError } from './errors';
 import { invalidateDebtorsCache } from './cache';
-import { normalizeCustomerName } from './types';
 import { todayIST } from './shared';
+import { ensureCustomers } from './customers';
 
 export interface CustomerRemark {
   id: string;
@@ -55,14 +55,15 @@ export async function addCustomerRemark(input: {
   let contact: any = await prisma.paymentCustomer.findFirst({ where: { customerKey: key } });
   if (!contact) {
     // Legacy customer rows can be missing when only invoices were imported.
-    contact = await prisma.paymentCustomer.create({
-      data: {
-        customerKey: key,
-        customerName: normalizeCustomerName(String(input.customerName || key)),
-        updatedBy: actor,
-      },
-    });
+    // Go through the region mapper (not a raw create) so a new client is
+    // auto-mapped into a Sales region exactly like a paste-seeded client.
+    await ensureCustomers([{
+      customerKey: key,
+      customerName: String(input.customerName || key),
+    }], actor);
+    contact = await prisma.paymentCustomer.findFirst({ where: { customerKey: key } });
   }
+  if (!contact) throw new DebtorsTrackerError('Customer could not be created', 500);
 
   const created: any = await prisma.paymentCustomerRemark.create({
     data: {

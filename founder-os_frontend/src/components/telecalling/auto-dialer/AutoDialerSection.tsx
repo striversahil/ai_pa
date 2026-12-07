@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from "react";
 import { PhoneCall } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { ConfirmDialog } from "@/components/ui";
-import { DIALER_EVENTS, dialerApi, istToday, type CallSource } from "@/telecalling/dialer";
+import { DIALER_EVENTS, dialerApi, inPaymentWindow, istToday, type CallSource } from "@/telecalling/dialer";
 import { PairRequests, type AgentOption } from "./PairRequests";
 import { LiveBoard } from "./LiveBoard";
 import { HourlyReport } from "./HourlyReport";
@@ -102,6 +102,12 @@ export default function AutoDialerSection() {
         onApprove={async (id, telecallerId) => { await dialerApi.approve(id, telecallerId); requests.refresh(); board.refresh(); }}
         onReject={(id) => run(() => dialerApi.reject(id))}
       />
+
+      {config && inPaymentWindow(config) && (
+        <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+          Payment follow-up window is open ({config.paymentFollowUpStart}–{config.paymentFollowUpEnd} IST): every paired phone is halted from lead calling and is dialling its region&apos;s overdue Business-outstanding clients.
+        </p>
+      )}
 
       <div className="space-y-2">
         <h4 className="text-xs font-bold uppercase tracking-wide text-zinc-500">Live board · today</h4>

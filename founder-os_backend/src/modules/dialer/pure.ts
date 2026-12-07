@@ -81,6 +81,12 @@ export function normalizeConfig(raw: any, actor = ''): DialerConfig {
   const shiftEnd = String(raw?.shiftEnd ?? DEFAULT_CONFIG.shiftEnd).trim();
   if (!HHMM_RE.test(shiftStart) || !HHMM_RE.test(shiftEnd)) throw new DialerError('shift times must be HH:MM');
   if (shiftStart >= shiftEnd) throw new DialerError('shift end must be after shift start');
+  const paymentFollowUpStart = String(raw?.paymentFollowUpStart ?? DEFAULT_CONFIG.paymentFollowUpStart).trim();
+  const paymentFollowUpEnd = String(raw?.paymentFollowUpEnd ?? DEFAULT_CONFIG.paymentFollowUpEnd).trim();
+  if (!HHMM_RE.test(paymentFollowUpStart) || !HHMM_RE.test(paymentFollowUpEnd)) {
+    throw new DialerError('payment follow-up times must be HH:MM');
+  }
+  if (paymentFollowUpStart >= paymentFollowUpEnd) throw new DialerError('payment follow-up end must be after start');
   return {
     dispositionSec: clampInt(raw?.dispositionSec, 5, 120, DEFAULT_CONFIG.dispositionSec),
     nextCallSec: clampInt(raw?.nextCallSec, 0, 30, DEFAULT_CONFIG.nextCallSec),
@@ -91,6 +97,9 @@ export function normalizeConfig(raw: any, actor = ''): DialerConfig {
     connectedMinSec: clampInt(raw?.connectedMinSec, 0, 600, DEFAULT_CONFIG.connectedMinSec),
     leadTimeMin: clampInt(raw?.leadTimeMin, 0, 120, DEFAULT_CONFIG.leadTimeMin),
     followUpMaxDays: clampInt(raw?.followUpMaxDays, 1, 365, DEFAULT_CONFIG.followUpMaxDays),
+    paymentFollowUpEnabled: raw?.paymentFollowUpEnabled === true,
+    paymentFollowUpStart,
+    paymentFollowUpEnd,
     dispositions: cleanDispositions(raw?.dispositions),
     breakReasons: cleanBreaks(raw?.breakReasons),
     scheduledBreaks: cleanScheduled(raw?.scheduledBreaks),
@@ -136,6 +145,7 @@ export function queueOutcome(
   callbackAt: string | null,
   now = Date.now(),
   talkSec = 0,
+  attemptCap = cfg.retryMax,
 ): { status: 'pending' | 'done' | 'unreachable'; source: string; dueAt: string | null } {
   const d = dispositionOf(cfg, dispositionKey);
   if (d?.callback && callbackAt && Number.isFinite(Date.parse(callbackAt))) {
@@ -145,7 +155,7 @@ export function queueOutcome(
   if (d?.retry && cfg.connectedMinSec > 0 && talkSec >= cfg.connectedMinSec) {
     return { status: 'done', source: '', dueAt: null };
   }
-  if (d?.retry && attempts < cfg.retryMax) {
+  if (d?.retry && attempts < attemptCap) {
     return { status: 'pending', source: 'retry', dueAt: new Date(now + cfg.retryGapMin * 60_000).toISOString() };
   }
   if (d?.retry) return { status: 'unreachable', source: '', dueAt: null };
@@ -232,4 +242,29 @@ export function breakOverrunSec(cfg: DialerConfig, reasonKey: string, durationSe
   const reason = cfg.breakReasons.find((r) => r.key === reasonKey);
   if (!reason || reason.maxMin <= 0) return 0;
   return Math.max(0, durationSec - reason.maxMin * 60);
+}
+
+/** IST minute-of-day (0-1439). */
+export function istMinuteOfDay(at: string | Date): number {
+  const ms = typeof at === 'string' ? Date.parse(at) : at.getTime();
+  if (!Number.isFinite(ms)) return 0;
+  const d = new Date(ms + 5.5 * 3600_000);
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+
+/** Is the Controller's daily payment follow-up window open at `at` (IST)? */
+export function inPaymentWindow(cfg: DialerConfig, at: string | Date = new Date()): boolean {
+  if (!cfg.paymentFollowUpEnabled) return false;
+  const [sh, sm] = cfg.paymentFollowUpStart.split(':').map(Number);
+  const [eh, em] = cfg.paymentFollowUpEnd.split(':').map(Number);
+  const start = sh * 60 + sm;
+  const end = eh * 60 + em;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return false;
+  const now = istMinuteOfDay(at);
+  return now >= start && now < end;
+}
+
+/** Payment follow-up keeps at least the three attempts the sales floor expects. */
+export function paymentAttemptCap(cfg: DialerConfig): number {
+  return Math.max(3, cfg.retryMax);
 }

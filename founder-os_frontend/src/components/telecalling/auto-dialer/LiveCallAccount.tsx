@@ -12,6 +12,7 @@ import { PhoneCall } from "lucide-react";
 import { useLiveQuery, type LiveQueryResult } from "@/hooks/useLiveData";
 import CustomerDrawer from "@/components/master-data/CustomerDrawer";
 import Sections from "@/components/master-data/customer-drawer/Sections";
+import BusinessOutstanding from "@/components/master-data/BusinessOutstanding";
 import { Drawer } from "@/components/master-data/ui";
 import { DIALER_EVENTS, LIVE_STATE_LABEL, dialerApi, type MyLiveCall } from "@/telecalling/dialer";
 
@@ -23,6 +24,8 @@ function ReadOnlyAccount({ data, onClose }: { data: MyLiveCall; onClose: () => v
       subtitle={<p className="text-xs text-zinc-500">{[c.city, c.state, c.zone].filter(Boolean).join(" · ")}</p>}>
       <Sections shown={c} detail={c} draft={null} editing={false} set={() => undefined}
         typeBases={[]} canManage={false} extraSections={[]} typeError={null} />
+      {/* The live agent may set the situation on the account they are calling. */}
+      <BusinessOutstanding customerId={c.id} allowSituation />
     </Drawer>
   );
 }

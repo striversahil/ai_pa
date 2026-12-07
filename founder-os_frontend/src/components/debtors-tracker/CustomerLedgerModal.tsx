@@ -1,15 +1,16 @@
 "use client";
 
-import type { CustomerAgeingRow } from "@/debtors-tracker/types";
+import type { CustomerAgeingRow, CustomerLedger } from "@/debtors-tracker/types";
 import CustomerLedgerView from "./CustomerLedgerView";
 
 /** Accounts/sales: complete invoice + receipt statement with CSV/print. */
 export default function CustomerLedgerModal({
-  customer, onClose, asOf,
+  customer, onClose, asOf, loadLedger,
 }: {
   customer: CustomerAgeingRow | null;
   onClose: () => void;
   asOf?: string | null;
+  loadLedger?: (customerKey: string, opts: { asOf?: string | null }) => Promise<CustomerLedger>;
 }) {
   if (!customer) return null;
 
@@ -19,7 +20,7 @@ export default function CustomerLedgerModal({
         className="w-full max-w-6xl rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-800 dark:bg-zinc-950 sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <CustomerLedgerView customer={customer} onClose={onClose} asOf={asOf} />
+        <CustomerLedgerView customer={customer} onClose={onClose} asOf={asOf} loadLedger={loadLedger} />
       </div>
     </div>
   );
