@@ -9,6 +9,7 @@
 //   GET  /api/android/dialer/queue          due leads for this agent
 //   POST /api/android/dialer/sync           calls + dispositions + breaks + state
 // Controller side (/api/dialer/*, sales head / root):
+//   GET  /api/dialer/pair-agents    who a phone may be paired to (seats AND sales heads)
 //   GET  /api/dialer/pair-requests  ·  POST /api/dialer/pair-requests/:id/approve|reject
 //   GET|PUT /api/dialer/config  ·  GET /api/dialer/board  ·  GET /api/dialer/report?day=
 //   GET /api/dialer/batches?days=  ·  POST /api/dialer/batches/:id/remove (whole push batch off every agent's queue)
@@ -24,7 +25,8 @@ import { requireDevice, requireCallManager, callViewer } from '../../modules/dev
 import { istDay } from '../../modules/device-calls/types';
 import { cacheGet, cacheSet } from '../../shared/cache';
 import { invalidateDeviceCallCaches } from '../../automations/telecalling/device-calls';
-import { createPairRequest, listPendingRequests, approveRequest, rejectRequest, claimRequest, restoreByDevice } from '../../modules/dialer/pairing';
+import { createPairRequest, listPendingRequests, approveRequest, rejectRequest, claimRequest, restoreByDevice, resolvePairedManagerId } from '../../modules/dialer/pairing';
+import { listDialerPeople } from '../../modules/dialer/roster';
 import { getConfig, saveConfig, listDue, recallQueue, listUnreachable, listBatches, removeBatch } from '../../modules/dialer/queue';
 import { scheduledFor } from '../../modules/dialer/pure';
 import { applySync } from '../../modules/dialer/sync';
@@ -118,6 +120,15 @@ function registerPhoneRoutes(app: Hono<{ Bindings: Bindings }>): void {
 }
 
 function registerControllerRoutes(app: Hono<{ Bindings: Bindings }>): void {
+  // The pairing picker's ONE source. /api/telecallers is the sales-seat roster
+  // and structurally omits a sales head (no salesType), which is why their own
+  // phone could not be assigned (2026-12-07). Pairing and the backend gate share
+  // the same id space (employee id), so this list is also what approve accepts.
+  app.get('/api/dialer/pair-agents', async (c) => {
+    if (!(await manager(c))) return c.json({ error: 'sales-head or root only' }, 403);
+    return c.json({ agents: await listDialerPeople(c.env.DB) });
+  });
+
   app.get('/api/dialer/pair-requests', async (c) => {
     if (!(await manager(c))) return c.json({ error: 'sales-head or root only' }, 403);
     return c.json({ requests: await listPendingRequests(c.env.DB) });
@@ -241,6 +252,13 @@ async function selfTelecaller(c: any): Promise<string | null> {
   const v = await callViewer(c).catch(() => null);
   if (!v) return null;
   if (v.telecallerId) return v.telecallerId;
+  // A sales head owns no seat, so the seat resolver can never return them.
+  // When THEIR phone is paired they are the agent too: open their live lead.
+  if (v.isManager) {
+    const me: any = await requireViewer(c).catch(() => null);
+    const paired = await resolvePairedManagerId(c.env.DB, me?.user ?? null).catch(() => null);
+    if (paired) return paired;
+  }
   const { resolveSelfTelecaller } = await import('./automations');
   return (await resolveSelfTelecaller(c).catch(() => null)) ?? null;
 }

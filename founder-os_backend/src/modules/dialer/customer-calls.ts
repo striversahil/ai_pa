@@ -44,6 +44,8 @@ export interface ThreadCall {
   manual: boolean;
   autoSaved: boolean;
   origin: string;
+  /** 'payment' when the dial was a Business-outstanding follow-up, else 'lead'. */
+  purpose: string;
   contactName: string;
   designation: string;
 }
@@ -114,8 +116,11 @@ export async function callThread(db: Db, customerId: string): Promise<{ contacts
   const where = forms.length ? `d.customerId = ? OR d.numberE164 IN (${forms.map(() => '?').join(',')})` : 'd.customerId = ?';
   const res: any = await db.prepare(
     `SELECT d.id, d.attemptAt, d.numberE164, d.direction, d.status, d.durationSec, d.disposition, d.remarks,
-            d.callbackAt, d.manual, d.autoSaved, d.origin, t.name AS agentName, t.email AS agentEmail
-       FROM DeviceCall d LEFT JOIN Telecaller t ON t.id = d.telecallerId
+            d.callbackAt, d.manual, d.autoSaved, d.origin, d.purpose,
+            coalesce(t.name, h.name) AS agentName, coalesce(t.email, h.loginEmail, h.email) AS agentEmail
+       FROM DeviceCall d
+       LEFT JOIN Telecaller t ON t.id = d.telecallerId
+       LEFT JOIN HumanResourcesMember h ON h.id = d.telecallerId AND coalesce(h.deleted, 0) = 0
       WHERE ${where}
       ORDER BY d.attemptAt DESC LIMIT 200`,
   ).bind(id, ...forms).all().catch(() => ({ results: [] }));
@@ -140,6 +145,7 @@ export async function callThread(db: Db, customerId: string): Promise<{ contacts
       manual: !!r.manual,
       autoSaved: !!r.autoSaved,
       origin: String(r.origin ?? ''),
+      purpose: String(r.purpose ?? 'lead') === 'payment' ? 'payment' : 'lead',
       contactName: who?.name ?? '',
       designation: who?.designation ?? '',
     };

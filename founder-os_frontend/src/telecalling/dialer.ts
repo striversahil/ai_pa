@@ -51,6 +51,16 @@ export interface DialerConfig {
   updatedBy: string;
 }
 
+/** Who a phone may be paired to: a dialer seat OR a sales head (no seat). */
+export interface PairAgent {
+  id: string;
+  name: string;
+  /** '' — a sales head covers every region. */
+  region: string;
+  /** telecaller | team_lead | sales_head. */
+  type: string;
+}
+
 export interface PairRequest {
   id: string;
   code: string;
@@ -190,6 +200,8 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 export const dialerApi = {
+  /** Pairing destinations — the sales-seat roster PLUS sales heads (no salesType). */
+  pairAgents: () => call<{ agents: PairAgent[] }>("/api/dialer/pair-agents"),
   pairRequests: () => call<{ requests: PairRequest[] }>("/api/dialer/pair-requests"),
   approve: (id: string, telecallerId: string) =>
     call<{ ok: boolean; agentName: string }>(`/api/dialer/pair-requests/${encodeURIComponent(id)}/approve`, json("POST", { telecallerId })),

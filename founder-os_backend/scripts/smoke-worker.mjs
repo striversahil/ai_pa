@@ -98,6 +98,7 @@ const tests = [
   ['GET /api/android/dialer/queue no-token -> 401', '/api/android/dialer/queue'],
   ['POST /api/android/dialer/sync no-token -> 401', '/api/android/dialer/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }],
   ['GET /api/dialer/board no-auth -> 401', '/api/dialer/board'],
+  ['GET /api/dialer/pair-agents no-auth -> 401', '/api/dialer/pair-agents'],
   ['PUT /api/dialer/config no-auth -> 401', '/api/dialer/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' }],
   ['GET /api/dialer/call-source no-auth', '/api/dialer/call-source'],
   ['PUT /api/dialer/call-source no-auth', '/api/dialer/call-source', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"source":"manual"}' }],

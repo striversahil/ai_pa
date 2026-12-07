@@ -5,7 +5,7 @@
 // its own; this file re-exports the public surface.
 
 export { pushDb } from './store-parts/db';
-export { listDialerAgents, listDialerTeamLeads } from './store-parts/roster';
+export { listDialerAgents, listDialerTeamLeads, listDialerSalesHeads } from './store-parts/roster';
 export {
   listCustomersByState, listStateCounts, listDistrictCounts, listTypeCounts,
   lastLivePushes, lastDistrictPushes,

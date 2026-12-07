@@ -4,6 +4,7 @@
 // receives its device token exactly once. One active phone per agent.
 import { randomToken, hashToken } from '../device-calls/tokens';
 import { createDevice, findActiveAgent, findAgentName } from '../device-calls/store';
+import { pickCreatorRow } from '../enquiries/agent-match';
 import { DialerError } from './pure';
 import { closeOpenBreaks } from './reset';
 
@@ -46,6 +47,27 @@ export async function listPendingRequests(db: Db): Promise<any[]> {
        FROM DevicePairRequest WHERE status = 'pending' AND expiresAt > ? ORDER BY createdAt DESC LIMIT 50`,
   ).bind(new Date().toISOString()).all();
   return res?.results ?? [];
+}
+
+/**
+ * The sales head's own phone. A manager can pair and then OPEN their live lead,
+ * so the manager's login must resolve to the paired employee id even though
+ * their HR row has no sales seat (and therefore no Telecaller view row). Match
+ * email/name first; a shared inbox resolves only with the name, never by luck.
+ */
+export async function resolvePairedManagerId(db: Db, me: { email?: string; name?: string } | null): Promise<string | null> {
+  if (!me) return null;
+  const rows: any = await db.prepare(
+    `SELECT id, name, email, loginEmail FROM HumanResourcesMember
+      WHERE coalesce(deleted, 0) = 0 AND coalesce(active, 1) = 1
+        AND lower(trim(coalesce(designation, ''))) LIKE '%sales head%'`,
+  ).all().catch(() => ({ results: [] }));
+  const id = pickCreatorRow(((rows as any)?.results ?? []) as any[], String(me.email ?? ''), String(me.name ?? ''));
+  if (!id) return null;
+  const device: any = await db.prepare(
+    `SELECT id FROM DeviceRegistration WHERE telecallerId = ? AND status = 'active' LIMIT 1`,
+  ).bind(id).first().catch(() => null);
+  return device ? id : null;
 }
 
 async function pendingRow(db: Db, id: string): Promise<any> {

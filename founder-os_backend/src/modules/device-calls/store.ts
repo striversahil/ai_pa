@@ -53,8 +53,10 @@ export async function consumePairCode(db: Db, code: string): Promise<void> {
 export async function listDevices(db: Db): Promise<any[]> {
   const res: any = await db.prepare(
     `SELECT d.id, d.telecallerId, d.deviceId, d.label, d.status, d.loggingOnly, d.consentAt, d.lastSeenAt,
-            d.appVersion, d.createdAt, t.name AS agentName, t.region AS region
-       FROM DeviceRegistration d LEFT JOIN Telecaller t ON t.id = d.telecallerId
+            d.appVersion, d.createdAt, coalesce(t.name, h.name) AS agentName, t.region AS region
+       FROM DeviceRegistration d
+       LEFT JOIN Telecaller t ON t.id = d.telecallerId
+       LEFT JOIN HumanResourcesMember h ON h.id = d.telecallerId AND coalesce(h.deleted, 0) = 0
       ORDER BY CASE d.status WHEN 'active' THEN 0 ELSE 1 END, d.createdAt DESC`,
   ).all();
   return (res as any)?.results ?? [];
@@ -83,17 +85,37 @@ export async function touchDevice(db: Db, id: string, appVersion?: string): Prom
     .bind(new Date().toISOString(), appVersion ?? null, id).run();
 }
 
-/** Display name of a roster agent (pairing response). Null when unknown. */
+/**
+ * Display name of a paired person. The roster view is the first source; a
+ * sales head has no sales seat, so the register row (id = roster id) is the
+ * fallback that keeps the board and pairing response from printing a raw id.
+ */
 export async function findAgentName(db: Db, telecallerId: string): Promise<string | null> {
-  const agent: any = await db.prepare('SELECT name FROM Telecaller WHERE id = ? LIMIT 1').bind(telecallerId).first();
+  const agent: any = await db.prepare(
+    `SELECT coalesce(
+       (SELECT name FROM Telecaller WHERE id = ? LIMIT 1),
+       (SELECT name FROM HumanResourcesMember WHERE id = ? AND coalesce(deleted, 0) = 0 LIMIT 1)
+     ) AS name`,
+  ).bind(telecallerId, telecallerId).first();
   return agent?.name ? String(agent.name) : null;
 }
 
-/** Live roster row for pairing gates. Null when missing or soft-deleted. */
+/**
+ * Who may own a phone. A dialer agent is a roster seat (telecaller / team
+ * lead) OR an active SALES HEAD employee — the sales head works their own
+ * phone (report 2026-12-07) and owns no sales seat. Not every employee: an HR
+ * or accounts login must never become a dialer target by id. The id space is
+ * shared: mig 0177 re-pointed every history table at the employee id.
+ */
 export async function findActiveAgent(db: Db, telecallerId: string): Promise<{ id: string } | null> {
   const tc: any = await db.prepare('SELECT id, deleted FROM Telecaller WHERE id = ? LIMIT 1').bind(telecallerId).first();
-  if (!tc || tc.deleted) return null;
-  return { id: String(tc.id) };
+  if (tc && !tc.deleted) return { id: String(tc.id) };
+  const emp: any = await db.prepare(
+    `SELECT id FROM HumanResourcesMember
+      WHERE id = ? AND coalesce(deleted, 0) = 0 AND coalesce(active, 1) = 1
+        AND lower(trim(coalesce(designation, ''))) LIKE '%sales head%' LIMIT 1`,
+  ).bind(telecallerId).first().catch(() => null);
+  return emp ? { id: String(emp.id) } : null;
 }
 
 /** Consent accept + audit row (best-effort callers swallow failures). */
@@ -218,7 +240,7 @@ function view(row: any) {
   return {
     id: row.id,
     telecallerId: row.telecallerId,
-    agentName: row.agentName ?? '',
+    agentName: row.agentName ?? row.agentRegisterName ?? '',
     deviceLabel: row.deviceLabel ?? '',
     direction: row.direction,
     number: row.numberE164,
@@ -245,9 +267,10 @@ function view(row: any) {
 export async function listCalls(db: Db, f: ListFilters): Promise<any[]> {
   const where = whereFor(f);
   const res: any = await db.prepare(
-    `SELECT c.*, t.name AS agentName, d.label AS deviceLabel
+    `SELECT c.*, t.name AS agentName, h.name AS agentRegisterName, d.label AS deviceLabel
        FROM DeviceCall c
        LEFT JOIN Telecaller t ON t.id = c.telecallerId
+       LEFT JOIN HumanResourcesMember h ON h.id = c.telecallerId AND coalesce(h.deleted, 0) = 0
        LEFT JOIN DeviceRegistration d ON d.deviceId = c.deviceId
       WHERE ${where.sql}
       ORDER BY c.attemptAt DESC

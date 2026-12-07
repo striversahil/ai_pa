@@ -109,7 +109,7 @@ export default function SalesControllerPanel() {
         refreshAll={refreshAll}
       />
       <EnquiryNumberingSection />
-  <AutoDialerSection rosterRows={roster.data?.telecallers ?? []} />
+      <AutoDialerSection />
       <CustomerPushSection />
       <RehomeEstimateSection
         busy={busy}

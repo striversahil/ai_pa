@@ -8,7 +8,7 @@ import { ConfirmDialog, Badge } from "@/components/ui";
 import { relActive } from "@/lib/format";
 import type { PairRequest } from "@/telecalling/dialer";
 
-export interface AgentOption { id: string; name: string; region?: string; paired: boolean }
+export interface AgentOption { id: string; name: string; region?: string; type?: string; paired: boolean }
 
 export function PairRequests({
   requests, agents, onApprove, onReject,
@@ -94,7 +94,7 @@ export function PairRequests({
               >
                 <option value="">Select an agent…</option>
                 {agents.map((a) => (
-                  <option key={a.id} value={a.id}>{a.name}{a.region ? ` · ${a.region}` : ""}{a.paired ? " (has a phone)" : ""}</option>
+                  <option key={a.id} value={a.id}>{a.name}{a.type === "sales_head" ? " · Sales Head" : a.region ? ` · ${a.region}` : ""}{a.paired ? " (has a phone)" : ""}</option>
                 ))}
               </select>
             </label>

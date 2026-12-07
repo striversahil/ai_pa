@@ -2,8 +2,7 @@
 import { breakOverrunSec, dispositionOf, istHour } from './pure';
 import { queueCounts } from './queue';
 import { NOT_DISPOSED, type DialerConfig } from './types';
-import { displayNameForEmail } from '../../shared/employee-name';
-import { loadEmployeeNameIndex } from '../../shared/employee-name-store';
+import { dialerPersonDirectory } from './roster';
 
 type Db = D1Database;
 
@@ -34,17 +33,17 @@ function reached(cfg: DialerConfig, row: any): boolean {
   return String(row.status) === 'CONNECTED';
 }
 
-export async function dayReport(db: Db, cfg: DialerConfig, day: string): Promise<{ day: string; agents: AgentDay[] }> {
-  const [calls, breaks, roster, employees] = await Promise.all([
+export async function dayReport(
+  db: Db, cfg: DialerConfig, day: string, directory = dialerPersonDirectory(db),
+): Promise<{ day: string; agents: AgentDay[] }> {
+  const [calls, breaks, people] = await Promise.all([
     db.prepare(`SELECT telecallerId, attemptAt, durationSec, status, disposition, manual, origin FROM DeviceCall WHERE day = ?`).bind(day).all(),
     db.prepare(`SELECT telecallerId, reason, note, startAt, endAt, durationSec FROM DialerBreak WHERE day = ? ORDER BY startAt`).bind(day).all(),
-    db.prepare(`SELECT id, name, email, region FROM Telecaller`).all(),
-    loadEmployeeNameIndex(),
+    // Seats AND sales heads: a head's calls used to report a raw employee id.
+    directory.listPeople(),
   ]);
   const names = new Map<string, { name: string; region: string }>();
-  for (const r of ((roster as any).results ?? []) as any[]) names.set(String(r.id), {
-    name: displayNameForEmail(employees, r.email, String(r.name ?? '')), region: String(r.region ?? ''),
-  });
+  for (const p of people) names.set(p.id, { name: p.name, region: p.region });
   const agents = new Map<string, AgentDay>();
   const agent = (id: string): AgentDay => {
     let a = agents.get(id);
@@ -86,29 +85,31 @@ export async function dayReport(db: Db, cfg: DialerConfig, day: string): Promise
 
 /** One row per active phone: who, live state, sync backlog, queue and today's totals. */
 export async function liveBoard(db: Db, cfg: DialerConfig, today: string): Promise<any[]> {
-  const [devices, counts, report] = await Promise.all([
+  const directory = dialerPersonDirectory(db);
+  const [devices, counts, report, people] = await Promise.all([
     db.prepare(
       `SELECT d.id, d.telecallerId, d.label, d.appVersion, d.lastSeenAt, d.liveState, d.liveDetail, d.liveAt, d.pendingSync,
-              d.liveMobile, d.liveCustomerId, cc.companyName AS liveClient,
-              t.name AS agentName, t.email AS agentEmail, t.region
-         FROM DeviceRegistration d LEFT JOIN Telecaller t ON t.id = d.telecallerId
-         LEFT JOIN core_customer cc ON d.liveCustomerId != '' AND cc.id = d.liveCustomerId
-        WHERE d.status = 'active' ORDER BY t.name`,
+              d.liveMobile, d.liveCustomerId, cc.companyName AS liveClient
+         FROM DeviceRegistration d LEFT JOIN core_customer cc ON d.liveCustomerId != '' AND cc.id = d.liveCustomerId
+        WHERE d.status = 'active'`,
     ).all(),
     queueCounts(db),
-    dayReport(db, cfg, today),
+    dayReport(db, cfg, today, directory),
+    directory.listPeople(),
   ]);
   const byAgent = new Map(report.agents.map((a) => [a.telecallerId, a]));
-  const employees = await loadEmployeeNameIndex();
+  const byPerson = new Map(people.map((p) => [p.id, p]));
   return (((devices as any).results ?? []) as any[]).map((d) => {
     const day = byAgent.get(String(d.telecallerId));
+    const person = byPerson.get(String(d.telecallerId));
     const openBreak = day?.breaks.find((b) => !b.endAt) ?? null;
     const q = counts.get(String(d.telecallerId)) ?? { due: 0, later: 0 };
     return {
       deviceId: String(d.id),
       telecallerId: String(d.telecallerId),
-      agentName: displayNameForEmail(employees, d.agentEmail, String(d.agentName ?? '')),
-      region: String(d.region ?? ''),
+      // A sales head's phone has no roster join — name it from the directory.
+      agentName: person?.name ?? day?.name ?? String(d.telecallerId),
+      region: person?.region ?? day?.region ?? '',
       label: String(d.label ?? ''),
       appVersion: String(d.appVersion ?? ''),
       lastSeenAt: d.lastSeenAt ?? null,

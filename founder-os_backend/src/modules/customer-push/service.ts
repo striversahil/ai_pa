@@ -15,8 +15,9 @@ import {
 } from './pure';
 import {
   getBatch, insertBatch, insertLeadRows, lastDistrictPushes, lastLivePushes,
-  listBatches, listCustomersByState, listDialerAgents, listDialerTeamLeads,
-  listDistrictCounts, listStateCounts, listTypeCounts, markOutcomes, markSkipped,
+  listBatches, listCustomersByState, listDialerAgents, listDialerSalesHeads,
+  listDialerTeamLeads, listDistrictCounts, listStateCounts, listTypeCounts,
+  markOutcomes, markSkipped,
   pushDb, recountBatch, updateBatch,
 } from './store';
 import { enqueueLeads } from '../dialer/queue';
@@ -29,13 +30,14 @@ export interface StatesPayload {
   clientType: string;
   agents: CampaignAgent[];
   teamLeads: CampaignAgent[];
+  salesHeads: CampaignAgent[];
   states: StateCount[];
   types: Array<{ base: string; total: number; withPhone: number }>;
 }
 
-/** Who receives this push. `single` names one agent (pair member or TL);
- *  `split` uses the region pair ONLY (a third bucket would reshuffle every
- *  re-push — see selection.assignAgents). */
+/** Who receives this push. `single` names one agent (pair member, Team Lead or
+ *  Sales Head); `split` uses the region pair ONLY (a third bucket would
+ *  reshuffle every re-push — see selection.assignAgents). */
 export function participantsFor(
   agents: CampaignAgent[],
   teamLeads: CampaignAgent[],
@@ -56,15 +58,16 @@ export function participantsFor(
 export async function getCustomerPushStates(regionRaw: unknown, clientTypeRaw: unknown): Promise<StatesPayload> {
   const region = normalizeRegion(regionRaw);
   const clientType = normalizeClientType(clientTypeRaw);
-  const [agents, teamLeads, states, types, lastPushed] = await Promise.all([
+  const [agents, teamLeads, salesHeads, states, types, lastPushed] = await Promise.all([
     listDialerAgents(region),
     listDialerTeamLeads(),
+    listDialerSalesHeads(),
     listStateCounts(region, clientType),
     listTypeCounts(region),
     lastLivePushes(region, clientType),
   ]);
   return {
-    region, clientType, agents, teamLeads, types,
+    region, clientType, agents, teamLeads, salesHeads, types,
     states: states.map((s) => ({
       ...s,
       lastPushedAt: lastPushed.get(s.state)?.at ?? null,
@@ -119,13 +122,15 @@ async function resolveSelection(input: {
   const clientType = normalizeClientType(input.clientType);
   const distribution = normalizeDistribution(input.distribution);
 
-  const [agents, teamLeads, rows] = await Promise.all([
+  const [agents, teamLeads, salesHeads, rows] = await Promise.all([
     listDialerAgents(region),
     listDialerTeamLeads(),
+    listDialerSalesHeads(),
     listCustomersByState(region, state, clientType, district),
   ]);
   const { leads, skipped } = selectLeads(rows, region, state);
-  const participants = participantsFor(agents, teamLeads, distribution, input.agentKey);
+  // A Sales Head is a full-copy target exactly like a Team Lead.
+  const participants = participantsFor(agents, [...teamLeads, ...salesHeads], distribution, input.agentKey);
   if (participants.length === 0) {
     throw new PushError(`No telecallers are seated in ${region} yet`, 409);
   }

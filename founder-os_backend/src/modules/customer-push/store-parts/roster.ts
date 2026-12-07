@@ -1,7 +1,13 @@
-// roster.ts — who a push can target: the region's telecallers and every Team
-// Lead, read from the live sales view over HumanResourcesMember (mig 0177).
-// One person = one row; there is no second roster table.
+// roster.ts — who a push can target: the region's telecallers, every Team Lead
+// and every Sales Head, read from the live sales view over HumanResourcesMember
+// (mig 0177). One person = one row; there is no second roster table.
+//
+// The Sales Head owns no sales seat, so the view never lists them — yet they run
+// their own dialer phone (report 2026-12-07) and must be able to receive a
+// region's book like anyone else. modules/dialer/roster-pure.ts holds the title
+// + region rules the dialer uses, so a head is an agent in BOTH surfaces.
 import type { CampaignAgent } from '../types';
+import { isSalesHeadTitle } from '../../dialer/roster-pure';
 import { pushDb } from './db';
 import { tlRegions } from '../../../automations/telecalling/regions';
 
@@ -25,6 +31,28 @@ function toAgent(row: any, region: string, paired: Set<string>): DialerAgent {
     configured: true,
     source: paired.has(id) ? 'device' : 'none',
   };
+}
+
+/**
+ * Every active Sales Head. Their HR row carries no `salesType`, so they sit
+ * outside every region-roster read; `covers: []` records that they answer for
+ * any region (dialerPersonMatches).
+ */
+export async function listDialerSalesHeads(): Promise<DialerAgent[]> {
+  const db = pushDb();
+  if (!db) return [];
+  const [res, paired] = await Promise.all([
+    db.prepare(
+      `SELECT id, name, designation FROM HumanResourcesMember
+        WHERE coalesce(deleted, 0) = 0 AND coalesce(active, 1) = 1
+          AND lower(trim(coalesce(designation, ''))) LIKE '%sales head%'
+        ORDER BY id`,
+    ).all().catch(() => null),
+    pairedAgents(db),
+  ]);
+  return ((res?.results ?? []) as any[])
+    .filter((r) => isSalesHeadTitle(String(r.designation ?? '')))
+    .map((r) => ({ ...toAgent(r, '', paired), covers: [], kind: 'sales_head' as const }));
 }
 
 /** Region roster telecallers, sorted by id so the split buckets stay stable. */
@@ -53,5 +81,6 @@ export async function listDialerTeamLeads(): Promise<DialerAgent[]> {
   return ((res?.results ?? []) as any[]).map((r) => ({
     ...toAgent(r, String(r.region ?? ''), paired),
     covers: tlRegions({ region: r.region, regions: r.regions }),
+    kind: 'team_lead' as const,
   }));
 }

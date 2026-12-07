@@ -63,7 +63,7 @@ export interface DistrictCount {
  */
 export type Distribution = 'single' | 'split';
 
-/** One roster destination: a telecaller in the region, or a Team Lead. */
+/** One roster destination: a region telecaller, a Team Lead, or a Sales Head. */
 export interface CampaignAgent {
   /** Employee id (the dialer queue's telecallerId). */
   key: string;
@@ -76,9 +76,12 @@ export interface CampaignAgent {
   source: 'device' | 'none';
   /**
    * Roster regions this Team Lead covers (HumanResourcesMember.salesRegions).
-   * Hint only — a full-copy push is never blocked on it. Empty for pair agents.
+   * Hint only — a full-copy push is never blocked on it. Empty for pair agents
+   * and for a Sales Head (they answer for every region).
    */
   covers?: string[];
+  /** Full-copy target kind. Pair agents carry no kind. */
+  kind?: 'team_lead' | 'sales_head';
 }
 
 export interface CampaignAgentPlan extends CampaignAgent {

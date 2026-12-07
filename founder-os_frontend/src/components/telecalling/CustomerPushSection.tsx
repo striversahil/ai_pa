@@ -44,10 +44,11 @@ export default function CustomerPushSection() {
 
   const agents = states.data?.agents ?? [];
   const teamLeads = states.data?.teamLeads ?? [];
+  const salesHeads = states.data?.salesHeads ?? [];
   const stateName = state;
   const options = useMemo(
-    () => distributionOptions(agents, teamLeads, stateName),
-    [agents, teamLeads, stateName],
+    () => distributionOptions(agents, teamLeads, salesHeads, stateName),
+    [agents, teamLeads, salesHeads, stateName],
   );
   const option = options.find((o) => o.id === optionId) ?? options[0] ?? null;
 
@@ -233,7 +234,7 @@ export default function CustomerPushSection() {
                         onChange={() => { setOptionId(opt.id); setNotice(null); }}
                       />
                       <span className="font-semibold">{opt.label}</span>
-                      {opt.teamLead && <span className="ml-1.5 rounded bg-indigo-500/10 px-1 py-0.5 text-[9px] font-bold uppercase text-indigo-600 dark:text-indigo-300">TL</span>}
+                      {opt.copyTarget && <span className="ml-1.5 rounded bg-indigo-500/10 px-1 py-0.5 text-[9px] font-bold uppercase text-indigo-600 dark:text-indigo-300">{opt.roleLabel ?? "TL"}</span>}
                       <span className="mt-0.5 block pl-6 text-[10px] text-zinc-500">{opt.hint}</span>
                     </label>
                   ))}

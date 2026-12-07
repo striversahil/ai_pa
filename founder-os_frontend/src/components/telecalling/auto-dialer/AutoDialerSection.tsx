@@ -8,7 +8,6 @@ import { PhoneCall } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { ConfirmDialog } from "@/components/ui";
 import { DIALER_EVENTS, dialerApi, istToday, type CallSource } from "@/telecalling/dialer";
-import type { RosterRow } from "../../TelecallingDashboard";
 import { PairRequests, type AgentOption } from "./PairRequests";
 import { LiveBoard } from "./LiveBoard";
 import { HourlyReport } from "./HourlyReport";
@@ -22,7 +21,7 @@ type Pending = { kind: "reset" | "unpair" | "batch"; id: string; name: string } 
 
 const CONFIRM_TITLE = { reset: "Reset", unpair: "Unpair", batch: "Remove batch" } as const;
 
-export default function AutoDialerSection({ rosterRows }: { rosterRows: RosterRow[] }) {
+export default function AutoDialerSection() {
   const [day, setDay] = useState(istToday());
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Pending>(null);
@@ -30,6 +29,9 @@ export default function AutoDialerSection({ rosterRows }: { rosterRows: RosterRo
   const [wipeToday, setWipeToday] = useState(false);
 
   const opts = { events: DIALER_EVENTS };
+  // One list for the pair modal AND the scheduled-break picker: sales seats plus
+  // the sales head, who owns no seat and was therefore missing here (2026-12-07).
+  const pairAgents = useLiveQuery(dialerApi.pairAgents, opts);
   const requests = useLiveQuery(dialerApi.pairRequests, { ...opts, pollMs: 15_000 });
   // Polled too: "offline" is the absence of syncs, which emits no event.
   const board = useLiveQuery(dialerApi.board, { ...opts, pollMs: 60_000 });
@@ -43,15 +45,15 @@ export default function AutoDialerSection({ rosterRows }: { rosterRows: RosterRo
 
   const paired = useMemo(() => new Set((board.data?.agents ?? []).map((r) => r.telecallerId)), [board.data]);
   const agents: AgentOption[] = useMemo(
-    () => rosterRows.map((r) => ({ id: r.id, name: r.displayName || r.name, region: r.region, paired: paired.has(r.id) })),
-    [rosterRows, paired],
+    () => (pairAgents.data?.agents ?? []).map((a) => ({ ...a, paired: paired.has(a.id) })),
+    [pairAgents.data, paired],
   );
 
   const run = useCallback(async (fn: () => Promise<unknown>) => {
     setError(null);
     try { await fn(); } catch (e: any) { setError(e?.message ?? "Request failed"); }
-    requests.refresh(); board.refresh();
-  }, [requests, board]);
+    requests.refresh(); board.refresh(); pairAgents.refresh();
+  }, [requests, board, pairAgents]);
 
   const doConfirm = async () => {
     if (!confirm) return;

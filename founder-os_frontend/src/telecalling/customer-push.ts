@@ -47,6 +47,8 @@ export interface CampaignAgent {
   active: boolean;
   source: "device" | "none";
   covers?: string[];
+  /** Full-copy target kind. Pair agents carry no kind. */
+  kind?: "team_lead" | "sales_head";
 }
 
 export interface CampaignAgentPlan extends CampaignAgent {
@@ -58,6 +60,7 @@ export interface CampaignStatesPayload {
   clientType: string;
   agents: CampaignAgent[];
   teamLeads: CampaignAgent[];
+  salesHeads: CampaignAgent[];
   states: CampaignStateCount[];
   types: CampaignTypeCount[];
 }
@@ -162,9 +165,10 @@ export function pairLabel(agent: CampaignAgent): string {
 }
 
 /**
- * "Both agents — split evenly" vs one named agent vs a full copy to a TL.
- * The single-agent option carries the agent key in `agentKey`. TL entries
- * always mean the whole state copy (split stays pair-only — hash stability).
+ * "Both agents — split evenly" vs one named agent vs a full copy to a TL or
+ * Sales Head. The single-agent option carries the agent key in `agentKey`.
+ * Copy entries always mean the whole state copy (split stays pair-only —
+ * hash stability).
  */
 export interface DistributionOption {
   id: string;
@@ -173,14 +177,17 @@ export interface DistributionOption {
   distribution: Distribution;
   agentKey: string;
   disabled: boolean;
-  /** Set on Team-Lead options (full-copy coverage target). */
-  teamLead?: boolean;
+  /** Set on a Team Lead / Sales Head full-copy option. */
+  copyTarget?: boolean;
+  /** Badge on that option ("TL" / "Sales Head"). */
+  roleLabel?: string;
 }
 
-/** Build the selector options for a region's agent pair + Team-Lead copies. */
+/** Build the selector options for a region's agent pair + full-copy targets. */
 export function distributionOptions(
   agents: CampaignAgent[],
   teamLeads: CampaignAgent[],
+  salesHeads: CampaignAgent[],
   stateName: string,
 ): DistributionOption[] {
   const usable = agents.filter((a) => a.active);
@@ -207,22 +214,24 @@ export function distributionOptions(
     disabled: false,
   }));
 
-  const tls: DistributionOption[] = teamLeads
+  const copyTargets: DistributionOption[] = [...teamLeads, ...salesHeads]
     .filter((t) => t.active)
     .map((tl) => {
       const covers = (tl.covers ?? []).filter(Boolean);
+      const roleLabel = tl.kind === "sales_head" ? "Sales Head" : "TL";
       return {
         id: `single:${tl.key}`,
-        label: `Full copy to ${tl.name} (TL)`,
-        hint: `Every lead in ${stateName || "this state"} also goes to TL ${tl.name}${covers.length > 0 ? ` (covers ${covers.join("+")})` : ""} — coverage copy, agents keep theirs.`,
+        label: `Full copy to ${tl.name} (${roleLabel})`,
+        hint: `Every lead in ${stateName || "this state"} also goes to ${roleLabel} ${tl.name}${covers.length > 0 ? ` (covers ${covers.join("+")})` : ""} — coverage copy, agents keep theirs.`,
         distribution: "single" as Distribution,
         agentKey: tl.key,
         disabled: false,
-        teamLead: true,
+        copyTarget: true,
+        roleLabel,
       };
     });
 
-  return [both, ...singles, ...tls];
+  return [both, ...singles, ...copyTargets];
 }
 
 /** "Neha 59 / Arjun 59" — the preview's per-agent split. */

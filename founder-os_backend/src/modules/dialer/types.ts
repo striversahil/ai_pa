@@ -71,6 +71,21 @@ export interface DialerConfig {
   updatedBy: string;
 }
 
+/**
+ * A person who can own a dialer phone: a seated telecaller / team lead, or the
+ * sales head (they work their own phone — report 2026-12-07). Resolved by
+ * modules/dialer/roster.ts, which is the ONE directory the Controller, board,
+ * report, call log and device list read names and regions from.
+ */
+export interface DialerPerson {
+  id: string;
+  /** Display name (character name when the register has one). */
+  name: string;
+  /** '' — the sales head covers every region. */
+  region: string;
+  /** telecaller | team_lead | sales_head | employee. */
+  type: string;
+}
 /** System disposition written when the timer runs out on a call with talk time. */
 export const NOT_DISPOSED = 'NOT_DISPOSED';
 /** System disposition written when the timer runs out on a 0-second call. */
