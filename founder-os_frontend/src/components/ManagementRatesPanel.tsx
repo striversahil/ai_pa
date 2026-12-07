@@ -13,6 +13,7 @@ import type { KnownRateRow as KnownPick } from "@/enquiry/api";
 import { openLoops } from "@/enquiry/loops";
 import ItemRateForm from "@/components/ItemRateForm";
 import Lightbox from "@/components/Lightbox";
+import SalesClarification from "./management-rates-panel/SalesClarification";
 import type { ManagementRatesPanelProps, MarkupMode } from "./management-rates-panel/types";
 
 // Re-exported from @/enquiry/pricing (single home for pricing math); kept
@@ -22,7 +23,7 @@ export { RATE_STATUS_LABEL, fmtINR, ceil5 };
 /** Root-only rate review: vendor rates per item, markup decision, finalize.
  *  Finalize PATCHes items + rateStatus='finalized'; the live event pushes the
  *  updated rates to Sales automatically (same useLiveQuery subscription). */
-export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRatesPanelProps) {
+export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, closedSummary = true }: ManagementRatesPanelProps) {
   const baseItems = Array.isArray(enquiry.items) ? enquiry.items : [];
   // Staged Product Line imports: known rates appended locally per item until
   // Save/Finalize commits them through buildItems — same gates, same stamps,
@@ -711,7 +712,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
         const decided = items
           .map((it, i) => ({ it, i }))
           .filter(({ it }) => it.finalRate !== undefined && it.finalRate !== null);
-        if (decided.length === 0) return null;
+        if (decided.length === 0 || !closedSummary) return null;
         return (
           <div className="rounded-xl border border-[var(--border-card)] overflow-hidden">
             <div className="px-3 py-2.5 bg-[var(--surface-sunken)]">
@@ -796,6 +797,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
             // procurement queue's `visible = !rateAvailable && !internalRates`);
             // the item stays in D1 (rates/flag preserved) but this view shows
             // nothing. Once toggled off, the stored flag/rates reappear.
+            if (itemFilter && !itemFilter(i)) return null; // item split (ItemDeskTabs)
             if (it.rateAvailable) return null; // rate already available — skips Management entirely
             if ((it as any).notAvailable) {
               return (
@@ -993,6 +995,7 @@ export default function ManagementRatesPanel({ enquiry, onSave }: ManagementRate
                 )}
                 <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                 {flaggedBanner}
+                <SalesClarification item={it} />
                 <LoopCards
                   item={it}
                   mode="management"

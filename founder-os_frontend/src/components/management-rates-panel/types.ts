@@ -7,4 +7,9 @@ export type MarkupMode = "percent" | "final";
 export interface ManagementRatesPanelProps {
   enquiry: Enquiry;
   onSave: (items: EnquiryItem[], finalize: boolean) => Promise<void> | void;
+  /** Item split inside the enquiry (ItemDeskTabs): render only these item
+   *  cards. Omitted = every item. Saves still build from ALL items. */
+  itemFilter?: (index: number) => boolean;
+  /** Show the "Closed — decision made" summary (default true). */
+  closedSummary?: boolean;
 }

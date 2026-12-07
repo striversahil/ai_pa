@@ -18,9 +18,11 @@ const read = (...p) => readFileSync(join(FRONTEND_SRC, ...p), "utf8");
 
 describe("management review: client attachments are rendered", () => {
   it("mounts the enquiry-level client image strip in the review modal", () => {
-    const src = read("components", "ManagementReview.tsx");
+    // The enquiry opens in the side drawer (2026-12-07).
+    assert.ok(read("components", "ManagementReview.tsx").includes("<ReviewDrawer"), "review does not mount the drawer");
+    const src = read("components", "management-review", "ReviewDrawer.tsx");
     assert.ok(src.includes("import ClientAttachments"), "ClientAttachments is not imported");
-    assert.ok(src.includes("<ClientAttachments urls={sel.imageUrls} />"), "review modal does not mount client images");
+    assert.ok(src.includes("<ClientAttachments urls={sel.imageUrls} />"), "review drawer does not mount client images");
     const part = join(FRONTEND_SRC, "components", "management-review", "ClientAttachments.tsx");
     assert.ok(existsSync(part), "ClientAttachments component missing");
     const client = readFileSync(part, "utf8");

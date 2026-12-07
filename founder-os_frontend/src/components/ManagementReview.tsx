@@ -3,9 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveDashboard, useLiveEvent } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
-import ManagementRatesPanel from "@/components/ManagementRatesPanel";
-import Modal from "@/components/Modal";
-import EnquiryThreadsProvider from "@/components/enquiry-threads/EnquiryThreadsProvider";
 import ThreadInbox from "@/components/enquiry-threads/ThreadInbox";
 import { useDeskInbox } from "@/enquiry-threads/useThreads";
 import { Table, thClass, tdClass } from "@/components/ui/Table";
@@ -19,7 +16,9 @@ import { enquirySalesSignal } from "@/enquiry/sales-signal";
 import { preserveItemMedia } from "@/enquiry/merge";
 import { isManagementPending } from "./management-review/helpers";
 import { PageJumper } from "./management-review/PageJumper";
-import ClientAttachments from "./management-review/ClientAttachments";
+import ReviewDrawer from "./management-review/ReviewDrawer";
+import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
+import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
 
 // Pieces split into ./management-review/ (importable on their own); re-exported for compat.
 export { isManagementPending } from "./management-review/helpers";
@@ -36,6 +35,7 @@ export default function ManagementReview() {
   // (same pattern as every dashboard — mirrors backend canManageRates).
   const allowed = !!me && canView("enquiry-management");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const closeDrawer = useCallback(() => setSelectedId(null), []);
   // Queue tabs: Active (awaiting YOUR decision) / Query (sales asks — answer
   // or forward to procurement) / Pending from Sales (spec-flagged — ball with
   // sales) / Pending from Procurement (unquoted — ball with procurement) /
@@ -365,6 +365,12 @@ export default function ManagementReview() {
     ?? (pending.length > 0 ? "active"
       : salesBucket.length > 0 ? "fromSales"
       : procurementBucket.length > 0 ? "fromProcurement" : "history");
+  // The item split inside an enquiry opens on (and lists first) the desk this
+  // queue view is about — Pending from Sales → that enquiry's sales items.
+  const tabDesk: ItemBucket | null = tab === "active" ? "management"
+    : tab === "fromSales" ? "sales"
+      : tab === "fromProcurement" ? "procurement"
+        : tab === "history" ? "closed" : null;
   const tabs: Array<{ id: MgmtTab; label: string; count: number }> = [
     { id: "active", label: "Active", count: pending.length },
     { id: "conversations", label: "Queries", count: inbox.open.length },
@@ -642,6 +648,7 @@ export default function ManagementReview() {
         <td className={tdClass}>
           <span className="font-bold text-[var(--text-primary)]">{items.length} item{items.length === 1 ? "" : "s"}</span>{covBadge}
           <span className="block text-[11px] text-[var(--text-secondary)] truncate max-w-[22rem]">{itemNames(e)}</span>
+          <ItemDeskSummary buckets={itemBuckets(e, inbox.open)} items={items} focus={tabDesk} />
           {(() => {
             const sig = enquirySalesSignal(e as any);
             return sig ? (
@@ -881,105 +888,21 @@ export default function ManagementReview() {
       )}
 
       {sel && (
-        <Modal
-          title={sel.title || "Untitled enquiry"}
-          subtitle={`${enquiryLabel(sel)}${sel.clientCompany ? ` · ${sel.clientCompany}` : ""}${sel.estNumber ? ` · ${sel.estNumber}` : ""}`}
-          onClose={() => setSelectedId(null)}
-          wide
-        >
-          {/* Floating client details sit FLUSH under the modal header (gap 0):
-              first child + -mt-4 cancels the modal body's top padding, so no
-              transparent strip remains where scrolled text could show through.
-              Solid bg (no translucency) for the same reason. The old separate
-              client card below was removed (same fields live here) so opening
-              the enquiry shows details instantly. */}
-          {info.length > 0 && (
-            <div className="sticky top-0 z-10 -mx-5 -mt-4 px-5 py-3 bg-[var(--bg-card)] border-b border-[var(--border-card)]/50">
-              <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1.5 rounded-xl border border-[var(--border-card)]/60 bg-[var(--bg-input)]/30 p-3">
-                {info.map(([k, v]) => (
-                  <div key={k} className="min-w-0">
-                    <dt className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">{k}</dt>
-                    <dd className="text-xs font-semibold text-[var(--text-primary)] break-words">{v}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border ${
-              sel.priority === "high"
-                ? "bg-red-500/10 text-red-500 border-red-500/30"
-                : sel.priority === "low"
-                  ? "bg-zinc-500/10 text-zinc-500 border-zinc-500/30"
-                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30"
-            }`}>{sel.priority}</span>
-            {sel.status && (
-              <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[var(--bg-input)] text-[var(--text-secondary)] border border-[var(--border-card)]">
-                {sel.status}
-              </span>
-            )}
-            {(sel as any).sentRevisionAt && (
-              <>
-                <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30"
-                  title="Reopened for additional scope — new items loop procurement → management → sent again">
-                  Under revision
-                </span>
-                <button type="button" disabled={concludeBusy || revisePending.length > 0} onClick={() => void handleConclude(sel.id)}
-                  title={revisePending.length > 0
-                    ? revisePending.length + " line" + (revisePending.length === 1 ? "" : "s") + " added under revision still need a decision"
-                    : "Close this revision — the enquiry goes back out as Sent"}
-                  className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer border-0">
-                  {concludeBusy ? "Concluding…" : "Conclude revision"}
-                </button>
-              </>
-            )}
-            {sel.rateStatus === "sent" && !(sel as any).sentRevisionAt && (
-              <button type="button" disabled={reviseBusy} onClick={() => void handleRevise(sel.id)}
-                title="Reopen this sent enquiry for additional scope — drops to finalized so new items loop procurement → management → sent again"
-                className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-[11px] font-bold cursor-pointer border-0">
-                {reviseBusy ? "Reopening…" : "Reopen for revision"}
-              </button>
-            )}
-          </div>
-          {reviseError && (
-            <p className="text-xs font-semibold text-red-500">{reviseError}</p>
-          )}
-          {sel.description && (
-            <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">{sel.description}</p>
-          )}
-          <ClientAttachments urls={sel.imageUrls} />
-          {(sel.additionalRequirements ?? []).length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">
-                Additional Requirements ({(sel.additionalRequirements ?? []).length})
-              </p>
-              <ul className="space-y-1.5">
-                {(sel.additionalRequirements ?? []).map((r, i) => {
-                  const text = typeof r === "string" ? r : String(r?.text ?? "");
-                  const img = typeof r === "string" ? undefined : (r as any)?.imageUrl;
-                  if (!text.trim() && !img) return null;
-                  return (
-                    <li key={i} className="flex items-start gap-2.5 text-xs text-[var(--text-secondary)] font-medium bg-[var(--bg-input)]/25 p-2.5 rounded-lg border border-[var(--border-card)]/50">
-                      {img && (
-                        <a href={img} target="_blank" rel="noreferrer" className="flex-shrink-0">
-                          <img src={img} alt="Requirement attachment"
-                            className="w-14 h-14 rounded-lg object-cover border border-[var(--border-card)]" />
-                        </a>
-                      )}
-                      <span className="pt-1 whitespace-pre-wrap">{text}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-          <EnquiryThreadsProvider desk="management" enquiryId={sel.id}>
-            <ManagementRatesPanel
-              enquiry={sel}
-              onSave={(items, finalize) => handleSaveRates(sel.id, items, finalize)}
-            />
-          </EnquiryThreadsProvider>
-        </Modal>
+        <ReviewDrawer
+          key={sel.id}
+          sel={sel}
+          info={info}
+          preferred={tabDesk}
+          threads={inbox.open}
+          revisePending={revisePending}
+          reviseBusy={reviseBusy}
+          concludeBusy={concludeBusy}
+          reviseError={reviseError}
+          onRevise={() => void handleRevise(sel.id)}
+          onConclude={() => void handleConclude(sel.id)}
+          onSave={(items, finalize) => handleSaveRates(sel.id, items, finalize)}
+          onClose={closeDrawer}
+        />
       )}
     </div>
   );

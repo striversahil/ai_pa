@@ -149,7 +149,10 @@ describe("management desk exposes the conclusion", () => {
     assert.match(review, /import \{ revisionUndecidedItems \} from "@\/enquiry\/revise"/);
     assert.match(review, /updateEnquiry\(id, \{ concludeRevision: true \} as any\)/);
     assert.match(review, /const revisePending = sel \? revisionUndecidedItems\(sel\.items\) : \[\]/);
-    assert.match(review, /disabled=\{concludeBusy \|\| revisePending\.length > 0\}/);
-    assert.match(review, /\{concludeBusy \? "Concluding…" : "Conclude revision"\}/);
+    // The enquiry opens in the side drawer (2026-12-07): the button lives there.
+    const drawer = readFileSync(join(FRONTEND_SRC, "components", "management-review", "ReviewDrawer.tsx"), "utf8");
+    assert.match(review, /<ReviewDrawer[\s\S]*revisePending=\{revisePending\}[\s\S]*onConclude=\{\(\) => void handleConclude\(sel\.id\)\}/);
+    assert.match(drawer, /disabled=\{p\.concludeBusy \|\| p\.revisePending\.length > 0\}/);
+    assert.match(drawer, /\{p\.concludeBusy \? "Concluding…" : "Conclude revision"\}/);
   });
 });
