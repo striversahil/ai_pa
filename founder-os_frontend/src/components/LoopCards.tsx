@@ -81,11 +81,18 @@ export interface LoopCardsProps {
   /** Which kinds this surface may open (ask composer). */
   askKinds?: LoopKind[];
   askLabels?: Partial<Record<LoopKind, string>>;
+  /** Closed records (answered / withdrawn / rejected) fold behind a
+   *  "History (n)" toggle — the management pricing card (2026-12-07). */
+  collapseClosed?: boolean;
+  /** Render only the new-ask buttons/composer (the card's action footer). */
+  asksOnly?: boolean;
 }
 
 export default function LoopCards({
   item, mode, readOnly = false, onOpen, onAnswer, onForward, onWithdraw, onReject, onOpenLightbox, askKinds = [], askLabels = {},
+  collapseClosed = false, asksOnly = false,
 }: LoopCardsProps) {
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [answerOpenId, setAnswerOpenId] = useState<string | null>(null);
   const [answerText, setAnswerText] = useState("");
   const [answerMedia, setAnswerMedia] = useState<EnquiryMedia[]>([]);
@@ -94,7 +101,9 @@ export default function LoopCards({
   const [askMedia, setAskMedia] = useState<EnquiryMedia[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const records = allLoops(item).filter((l) => !(mode === "sales" && l.kind === "spec" && l.status === "open"));
+  const allRecords = asksOnly ? [] : allLoops(item).filter((l) => !(mode === "sales" && l.kind === "spec" && l.status === "open"));
+  const closedCount = collapseClosed ? allRecords.filter((l) => l.status !== "open").length : 0;
+  const records = collapseClosed && !historyOpen ? allRecords.filter((l) => l.status === "open") : allRecords;
   // Bypassed items run no quoting loop (rate available / not available /
   // internal handling) — new asks on them are pure noise no desk can clear
   // by quoting. Existing records keep their answer/withdraw actions; only
@@ -105,7 +114,7 @@ export default function LoopCards({
   const asksHidden = askKinds.length > askable.length;
   // A composer left open on a now-hidden kind never renders.
   const askShown = askKind && (askable as (LoopKind | null)[]).includes(askKind) ? askKind : null;
-  if (records.length === 0 && askable.length === 0) return null;
+  if (records.length === 0 && closedCount === 0 && askable.length === 0) return null;
 
   const resetAnswer = () => { setAnswerOpenId(null); setAnswerText(""); setAnswerMedia([]); };
   const resetAsk = () => { setAskKind(null); setAskText(""); setAskMedia([]); };
@@ -140,6 +149,12 @@ export default function LoopCards({
 
   return (
     <div className="space-y-2">
+      {closedCount > 0 && (
+        <button type="button" onClick={() => setHistoryOpen((v) => !v)}
+          className="px-0 py-0 bg-transparent border-0 text-[10px] font-bold text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer">
+          {historyOpen ? "▾ Hide" : "▸ Show"} earlier flags &amp; answers ({closedCount})
+        </button>
+      )}
       {records.map((l) => {
         const open = l.status === "open";
         const mine = open && l.holder === mode;

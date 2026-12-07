@@ -14,6 +14,7 @@ import { openLoops } from "@/enquiry/loops";
 import ItemRateForm from "@/components/ItemRateForm";
 import Lightbox from "@/components/Lightbox";
 import SalesClarification from "./management-rates-panel/SalesClarification";
+import SalesExtras, { StepLabel } from "./management-rates-panel/SalesExtras";
 import type { ManagementRatesPanelProps, MarkupMode } from "./management-rates-panel/types";
 
 // Re-exported from @/enquiry/pricing (single home for pricing math); kept
@@ -1005,37 +1006,31 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   onWithdraw={(id) => loopWithdrawNow(i, id)}
                   onReject={(id) => loopRejectNow(i, id)}
                   onOpenLightbox={openLightbox}
-                  askKinds={["spec", "rates"]}
-                  askLabels={{ spec: "Flag incorrect spec", rates: "Flag procurement" }}
+                  collapseClosed
                 />
-                <ItemQueries itemIndex={i} itemName={it.name} />
                 {(it as any).expectedRate !== undefined && (it as any).expectedRate !== null && (
                   <p className="text-[11px] font-extrabold text-sky-400">
                     🎯 Client expects ₹{Number((it as any).expectedRate).toLocaleString("en-IN")}
                     {(it as any).expectedNote ? ` — ${String((it as any).expectedNote)}` : ""}
                   </p>
                 )}
-                {!isItemLocked && (
-                  showKnown[i] ? (
-                    <div>
-                      <KnownRatesPicker
-                        itemName={it.name ?? ""}
-                        itemSpec={it.spec}
-                        itemQty={it.qty}
-                        selectLabel="Use this rate"
-                        onSelect={(r) => stageKnownRate(i, r)}
-                      />
-                      <button type="button" onClick={() => setShowKnown((prev) => ({ ...prev, [i]: false }))}
-                        className="mt-1 px-2 py-1 font-bold text-[11px] rounded-lg cursor-pointer border-0 bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                        Close
-                      </button>
-                    </div>
-                  ) : (
-                    <button type="button" onClick={() => setShowKnown((prev) => ({ ...prev, [i]: true }))}
-                      className="px-2 py-1 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 font-bold text-[11px] rounded-lg cursor-pointer border-0">
-                      📚 Known rates
+                {!isItemLocked && showKnown[i] && (
+                  <div>
+                    <KnownRatesPicker
+                      itemName={it.name ?? ""}
+                      itemSpec={it.spec}
+                      itemQty={it.qty}
+                      selectLabel="Use this rate"
+                      onSelect={(r) => stageKnownRate(i, r)}
+                    />
+                    <button type="button" onClick={() => setShowKnown((prev) => ({ ...prev, [i]: false }))}
+                      className="mt-1 px-2 py-1 font-bold text-[11px] rounded-lg cursor-pointer border-0 bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                      Close known rates
                     </button>
-                  )
+                  </div>
+                )}
+                {!isItemLocked && rates.length > 0 && (
+                  <StepLabel n={1} text={rates.length === 1 ? "Vendor quote" : `Pick the vendor quote (${rates.length})`} />
                 )}
                 {rates.length === 0 ? (
                   <div className="space-y-2">
@@ -1170,32 +1165,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     ))}
                   </div>
                 )}
-                {ri !== undefined && !isItemLocked && (
-                  <div className="space-y-1">
-                    <label className="block text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Unit for sales (shown with the rate)</label>
-                    <input
-                      value={rateUnits[i] ?? (it as any).rateUnit ?? ""}
-                      onChange={(e) => setRateUnits((prev) => ({ ...prev, [i]: e.target.value.slice(0, 24) }))}
-                      placeholder={String(rates[ri]?.size ?? "pc").slice(0, 24)}
-                      className="w-full px-2.5 py-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                    />
-                    <p className="text-[10px] text-[var(--text-tertiary)]">Defaults to the quote&apos;s own size — overwrite to send a clearer unit (pc, mtr, kg) with the final rate.</p>
-                  </div>
-                )}
-                {ri !== undefined && !isItemLocked && (
-                  <div className="space-y-1">
-                    <label className="block text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-wider">Note for sales (forwarded with final rate)</label>
-                    <textarea
-                      value={salesNotes[i] ?? (rates[ri] as any)?.salesNote ?? ""}
-                      onChange={(e) => setSalesNotes((prev) => ({ ...prev, [i]: e.target.value }))}
-                      placeholder="Forwarded to sales when this vendor is selected — e.g. delivery terms, warranty, validity…"
-                      rows={2}
-                      className="w-full px-2.5 py-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40 resize-y"
-                    />
-                    <p className="text-[10px] text-[var(--text-tertiary)]">Procurement's draft shows here — edit before finalizing, sales sees only the selected vendor's note.</p>
-                  </div>
-                )}
-                <div className="space-y-1.5">
+                <div className={isItemLocked || rates.length === 0 ? "space-y-1.5" : "space-y-2 rounded-xl border border-indigo-500/25 bg-indigo-500/[0.04] p-3"}>
+                  {!isItemLocked && rates.length > 0 && <StepLabel n={2} text="Set the price for sales" />}
                   {isItemLocked ? (
                     <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 space-y-1.5">
                       <p className="text-[11px] font-extrabold text-emerald-400">
@@ -1293,11 +1264,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         className="w-32 px-2 py-1 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
                       />
                     )}
-                    {preview !== null && (
-                      <span className="text-[11px] font-extrabold text-emerald-400">
-                        Final: {fmtINR(preview)}{wasRounded ? " (rounded ↑)" : ""}
-                      </span>
-                    )}
+                    <span className={`ml-auto rounded-lg px-3 py-1.5 text-sm font-extrabold ${preview !== null ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}
+                      title={wasRounded ? "Rounded up" : undefined}>
+                      {preview !== null ? `Sales price ${fmtINR(preview)}${wasRounded ? " ↑" : ""}` : "Enter markup or final ₹"}
+                    </span>
                   </div>
                   {(() => {
                     const disc = discountFor(i, it);
@@ -1320,6 +1290,15 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                       </>
                     );
                   })()}
+                  {ri !== undefined && (
+                    <SalesExtras
+                      unit={rateUnits[i] ?? (it as any).rateUnit ?? ""}
+                      unitPlaceholder={String(rates[ri]?.size ?? "pc").slice(0, 24)}
+                      onUnit={(v) => setRateUnits((prev) => ({ ...prev, [i]: v }))}
+                      note={salesNotes[i] ?? (rates[ri] as any)?.salesNote ?? ""}
+                      onNote={(v) => setSalesNotes((prev) => ({ ...prev, [i]: v }))}
+                    />
+                  )}
                   {(finalized || sent) && it.finalRate !== undefined && it.finalRate !== null && (
                     <span className="block text-[11px] text-[var(--text-tertiary)]">Locked at {fmtINR(it.finalRate)}</span>
                   )}
@@ -1338,7 +1317,15 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   )}
                 </div>
                 {(!locked || revise[i]) && (
+                <div className="space-y-2 border-t border-[var(--border-card)] pt-2">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">Other actions</p>
                 <div className="flex flex-wrap items-center gap-2">
+                  {!isItemLocked && !showKnown[i] && (
+                    <button type="button" onClick={() => setShowKnown((prev) => ({ ...prev, [i]: true }))}
+                      className="px-2.5 py-1.5 bg-transparent border border-[var(--border-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] font-bold text-[11px] rounded-lg cursor-pointer">
+                      📚 Known rates
+                    </button>
+                  )}
                   {reqOpen === i ? (
                     <div className="flex-1 min-w-[12rem] space-y-1.5 rounded-lg border border-dashed border-indigo-500/40 p-2">
                       <input
@@ -1361,8 +1348,9 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     </div>
                   ) : (
                     <button type="button" onClick={() => { setReqOpen(i); setReqNote(""); }}
-                      className="px-2.5 py-1.5 bg-transparent border border-indigo-500/40 text-indigo-400 hover:bg-indigo-500/10 font-bold text-[11px] rounded-lg cursor-pointer">
-                      Flag procurement
+                      title="Quote is wrong or another vendor is needed — sends procurement a request immediately"
+                      className="px-2.5 py-1.5 bg-transparent border border-[var(--border-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] font-bold text-[11px] rounded-lg cursor-pointer">
+                      Ask procurement for another quote
                     </button>
                   )}
                   {openLoops(it, 'rates').length > 0 && (
@@ -1402,12 +1390,23 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     </div>
                   ) : (
                     <button type="button" onClick={() => { setNotAvailableOpen(i); setNotAvailableReason(""); }}
-                      className="px-2.5 py-1.5 bg-transparent border border-[var(--border-card)] text-[var(--text-secondary)] hover:bg-zinc-700/40 font-bold text-[11px] rounded-lg cursor-pointer">
-                      Not Available
+                      className="px-2.5 py-1.5 bg-transparent border border-[var(--border-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] font-bold text-[11px] rounded-lg cursor-pointer">
+                      Mark not available
                     </button>
                   )}
                 </div>
+                <LoopCards
+                  item={it}
+                  mode="management"
+                  asksOnly
+                  onOpen={(kind, text, media) => saveLoopItems(i, (x: any) => ({ ...x, loopOpen: { kind, text, media } }))}
+                  onAnswer={(id, text, media) => loopAnswerNow(i, id, text, media)}
+                  askKinds={["spec"]}
+                  askLabels={{ spec: "Flag incorrect spec (ask sales)" }}
+                />
+                </div>
                 )}
+                <ItemQueries itemIndex={i} itemName={it.name} />
               </div>
             );
           })}

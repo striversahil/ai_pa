@@ -47,7 +47,9 @@ describe('one owner: Management', () => {
 describe('surfaces', () => {
   it('Management edits it with a note-style field', () => {
     const panel = readFe('components/ManagementRatesPanel.tsx');
-    assert.match(panel, /Unit for sales/);
+    // Folded into the "Sent to sales with the rate" box (2026-12-07).
+    assert.match(panel, /<SalesExtras[\s\S]*unit=\{rateUnits\[i\] \?\? \(it as any\)\.rateUnit \?\? ""\}/);
+    assert.match(readFe('components/management-rates-panel/SalesExtras.tsx'), /Unit \(defaults to the quote&apos;s size\)/);
     assert.match(panel, /out as any\)\.rateUnit = rateUnits\[i\]/);
   });
 
