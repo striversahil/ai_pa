@@ -71,13 +71,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   // unshare). Keyed vendor+rate so appended/dropped rows can't shift them.
   const [shareToggled, setShareToggled] = useState<Record<string, boolean>>({});
   // shareKey (vendor+rate identity) lives in @/enquiry/pricing.
-  // Bulk decisions: checkboxes select items, then one margin % applies to
-  // all, or one combined final ₹ splits proportionally across selected
-  // vendor rates (each ceil5; the computed total is shown).
-  const [checked, setChecked] = useState<Record<number, boolean>>({});
-  const [bulkPct, setBulkPct] = useState("");
-  const [bulkTotal, setBulkTotal] = useState("");
-  const [bulkError, setBulkError] = useState<string | null>(null);
   // Founder override on committed (finalized/sent) items: sales keeps the
   // previous rate until a revision is saved — revise unlocks one item at a
   // time, late quotes never auto-clear.
@@ -138,10 +131,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     setRateUnits(ru);
     setReqOpen(null);
     setReqNote("");
-    setChecked({});
-    setBulkPct("");
-    setBulkTotal("");
-    setBulkError(null);
     setRevise({});
     setConfirming(false);
     setStagedRates({});
@@ -615,57 +604,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     }
   };
 
-  const checkedIdx = items
-    .map((it, i) => ({ it, i }))
-    .filter(({ it, i }) => checked[i] && !isOpenSpecFlag(it) && !it.rateAvailable && !(it as any).notAvailable)
-    .map(({ i }) => i);
-
-  const applyBulkMargin = () => {
-    const p = parseSignedMoneyInput(bulkPct);
-    if (p === null) { setBulkError("Enter a valid margin % (negative allowed for net rates)."); return; }
-    if (checkedIdx.length === 0) { setBulkError("Select items first."); return; }
-    setBulkError(null);
-    setPctInputs((prev) => {
-      const next = { ...prev };
-      for (const i of checkedIdx) next[i] = String(p);
-      return next;
-    });
-    setModes((prev) => {
-      const next = { ...prev };
-      for (const i of checkedIdx) next[i] = "percent";
-      return next;
-    });
-  };
-
-  const applyBulkTotal = () => {
-    const total = parseMoneyInput(bulkTotal);
-    if (total === null) { setBulkError("Enter a valid combined final ₹."); return; }
-    if (checkedIdx.length === 0) { setBulkError("Select items first."); return; }
-    const weights = checkedIdx.map((i) => {
-      const ri = selRateIdx(i, items[i]);
-      return ri === undefined ? undefined : (items[i].rates ?? [])[ri]?.rate;
-    });
-    if (weights.some((w) => w === undefined)) {
-      setBulkError("Select a vendor for every checked item first.");
-      return;
-    }
-    const sum = (weights as number[]).reduce((a, b) => a + b, 0);
-    if (!(sum > 0)) { setBulkError("Vendor rates must be above zero."); return; }
-    setBulkError(null);
-    setFinalInputs((prev) => {
-      const next = { ...prev };
-      checkedIdx.forEach((idx, k) => {
-        next[idx] = String(Math.round(((total * (weights as number[])[k]) / sum) * 100) / 100);
-      });
-      return next;
-    });
-    setModes((prev) => {
-      const next = { ...prev };
-      for (const i of checkedIdx) next[i] = "final";
-      return next;
-    });
-  };
-
   const doSave = async (finalize: boolean) => {
     setBusy(true);
     setSaveError(null);
@@ -769,30 +707,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
               {items.filter((it) => it.rateAvailable).length} item{items.filter((it) => it.rateAvailable).length === 1 ? "" : "s"} with available rates — skipped (no decision needed).
             </p>
           )}
-          <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-2.5 space-y-2">
-            <p className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-300">Bulk — {checkedIdx.length} selected</p>
-            {locked ? (
-              <p className="text-[11px] text-[var(--text-tertiary)]">Locked — decisions are committed.</p>
-            ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <input value={bulkPct} onChange={(e) => setBulkPct(e.target.value)} placeholder="Margin %"
-                inputMode="decimal"
-                className="w-24 px-2 py-1.5 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
-              <button type="button" onClick={applyBulkMargin}
-                className="px-3 py-1.5 bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 font-bold text-[11px] rounded-lg cursor-pointer border-0">
-                Apply margin
-              </button>
-              <input value={bulkTotal} onChange={(e) => setBulkTotal(e.target.value)} placeholder="Combined final ₹"
-                inputMode="decimal"
-                className="w-36 px-2 py-1.5 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40" />
-              <button type="button" onClick={applyBulkTotal}
-                className="px-3 py-1.5 bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 font-bold text-[11px] rounded-lg cursor-pointer border-0">
-                Split final
-              </button>
-            </div>
-            )}
-            {bulkError && <p className="text-[11px] font-semibold text-red-400">{bulkError}</p>}
-          </div>
           {items.map((it, i) => {
             // Rate available / not available overrides everything — keep state hidden (like the
             // procurement queue's `visible = !rateAvailable && !internalRates`);
@@ -976,12 +890,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             return (
               <div key={i} className="rounded-xl border border-[var(--border-card)] p-3 space-y-2">
                 <div className="flex items-baseline justify-between gap-2">
-                  <label className="flex items-center gap-2 min-w-0 cursor-pointer">
-                    {!isItemLocked && (
-                    <input type="checkbox" checked={!!checked[i]}
-                      onChange={() => setChecked((prev) => ({ ...prev, [i]: !prev[i] }))}
-                      className="accent-indigo-500 h-3.5 w-3.5 flex-shrink-0" />
-                    )}
+                  <label className="flex items-center gap-2 min-w-0">
                     <span className="text-xs font-extrabold text-[var(--text-primary)] truncate">Item {i + 1}{it.name ? ` — ${it.name}` : ""}</span>
                   {it.internalRates && (
                     <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-violet-500/10 text-violet-400 border-violet-500/30 flex-shrink-0">
@@ -1320,12 +1229,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                 <div className="space-y-2 border-t border-[var(--border-card)] pt-2">
                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">Other actions</p>
                 <div className="flex flex-wrap items-center gap-2">
-                  {!isItemLocked && !showKnown[i] && (
-                    <button type="button" onClick={() => setShowKnown((prev) => ({ ...prev, [i]: true }))}
-                      className="px-2.5 py-1.5 bg-transparent border border-[var(--border-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] font-bold text-[11px] rounded-lg cursor-pointer">
-                      📚 Known rates
-                    </button>
-                  )}
                   {reqOpen === i ? (
                     <div className="flex-1 min-w-[12rem] space-y-1.5 rounded-lg border border-dashed border-indigo-500/40 p-2">
                       <input
@@ -1349,7 +1252,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   ) : (
                     <button type="button" onClick={() => { setReqOpen(i); setReqNote(""); }}
                       title="Quote is wrong or another vendor is needed — sends procurement a request immediately"
-                      className="px-2.5 py-1.5 bg-transparent border border-[var(--border-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] font-bold text-[11px] rounded-lg cursor-pointer">
+                      className="px-2.5 py-1.5 bg-sky-500/10 border border-sky-500/40 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 font-bold text-[11px] rounded-lg cursor-pointer">
                       Ask procurement for another quote
                     </button>
                   )}
@@ -1403,6 +1306,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   onAnswer={(id, text, media) => loopAnswerNow(i, id, text, media)}
                   askKinds={["spec"]}
                   askLabels={{ spec: "Flag incorrect spec (ask sales)" }}
+                  askButtonClass="bg-amber-500/10 border border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20"
                 />
                 </div>
                 )}

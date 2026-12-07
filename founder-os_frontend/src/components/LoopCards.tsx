@@ -86,11 +86,13 @@ export interface LoopCardsProps {
   collapseClosed?: boolean;
   /** Render only the new-ask buttons/composer (the card's action footer). */
   asksOnly?: boolean;
+  /** Colour classes for the new-ask buttons (default: dashed neutral). */
+  askButtonClass?: string;
 }
 
 export default function LoopCards({
   item, mode, readOnly = false, onOpen, onAnswer, onForward, onWithdraw, onReject, onOpenLightbox, askKinds = [], askLabels = {},
-  collapseClosed = false, asksOnly = false,
+  collapseClosed = false, asksOnly = false, askButtonClass,
 }: LoopCardsProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [answerOpenId, setAnswerOpenId] = useState<string | null>(null);
@@ -325,8 +327,8 @@ export default function LoopCards({
           <div className="flex flex-wrap gap-2">
             {askable.map((k) => (
               <button key={k} type="button" onClick={() => { setAskKind(k); setAskText(""); setAskMedia([]); }}
-                className="px-2.5 py-1.5 bg-transparent border border-dashed border-[var(--border-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-bold text-[11px] rounded-lg cursor-pointer">
-                + {askLabels[k] ?? KIND_LABEL[k]}
+                className={`px-2.5 py-1.5 font-bold text-[11px] rounded-lg cursor-pointer ${askButtonClass ?? "bg-transparent border border-dashed border-[var(--border-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
+                {askButtonClass ? "" : "+ "}{askLabels[k] ?? KIND_LABEL[k]}
               </button>
             ))}
           </div>
