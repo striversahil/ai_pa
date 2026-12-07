@@ -23,30 +23,28 @@ import { BACKEND_DIR, FRONTEND_SRC } from './_bundle.mjs';
 
 const read = (...p) => readFileSync(join(...p), 'utf8');
 const runner = read(BACKEND_DIR, 'src', 'worker', 'routes', 'runner.ts');
+const comments = read(BACKEND_DIR, 'src', 'worker', 'routes', 'estimate-comments.ts');
 const analyzer = read(FRONTEND_SRC, 'components', 'ZohoEstimates.tsx');
 
-function commentsHandler() {
-  const start = runner.indexOf("app.post('/api/runner/zoho/comments'");
-  assert.ok(start >= 0, 'comments handler missing');
-  const end = runner.indexOf("app.post('/api/runner/zoho/status'", start);
-  assert.ok(end > start, 'comments handler end marker missing');
-  return runner.slice(start, end);
-}
+// 2026-12-07: Zoho comments are no longer synced — follow-up notes are written
+// in-app (Sales → Follow up). The runner only READS them, so the only comment
+// broadcast left is the one real write, and the runner-side writer is gone.
+describe('comment writes broadcast', () => {
+  it('the retired Zoho comment writer stays retired', () => {
+    assert.doesNotMatch(runner, /app\.post\('\/api\/runner\/zoho\/comments'/);
+  });
 
-describe('comment sync broadcast', () => {
-  it('broadcasts estimates only when a comment actually changed', () => {
-    const block = commentsHandler();
-    assert.match(
-      block,
-      /if \(upserted > 0\) \{[\s\S]*?notifyLive\(c, \{ type: 'estimates' \}\);/,
-      'comments handler must notify inside `if (upserted > 0)`',
-    );
+  it('the in-app write invalidates the payload, then broadcasts once', () => {
+    const start = comments.indexOf("app.post('/api/estimates/:id/comments'");
+    assert.ok(start >= 0, 'follow-up comment handler missing');
+    const block = comments.slice(start, comments.indexOf("app.post('/api/runner/zoho/comments/read'", start));
+    assert.match(block, /invalidateDerivedEstimateCaches\(\);[\s\S]*?notifyLive\(c, \{ type: 'estimates'/);
     assert.equal((block.match(/notifyLive\(/g) || []).length, 1, 'exactly one broadcast in the handler');
   });
 
-  it('invalidates the estimates payload cache under the same guard', () => {
-    const block = commentsHandler();
-    assert.match(block, /if \(upserted > 0\) \{[\s\S]*?invalidateDerivedEstimateCaches\(\);/);
+  it('the runner read never broadcasts', () => {
+    const block = comments.slice(comments.indexOf("app.post('/api/runner/zoho/comments/read'"));
+    assert.doesNotMatch(block, /notifyLive\(|broadcastLive\(/);
   });
 });
 

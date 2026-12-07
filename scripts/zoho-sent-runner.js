@@ -8,9 +8,9 @@
  * retry policies, dates, org identities, change detection, and endpoint/key
  * contracts, also used by crm-runner.js):
  *
- *   fetch.js   — Zoho reads (All-status 2-page list + comments + roster + sales orders)
+ *   fetch.js   — Zoho reads (All-status 2-page list + roster + sales orders)
  *   diff.js    — pure change detection (fingerprint, metadata, transitions, work items)
- *   persist.js — worker writes (bulk-upsert, status, comments, classification)
+ *   persist.js — worker reads/writes (stored comments, bulk-upsert, status, classification)
  *   analyze.js — LLM classification + lead-details capture (AI spend, gated)
  *   comments.js — shared pure comment helpers
  *
@@ -19,7 +19,8 @@
  *  2. Fetch DB state, then all-status estimates (2 pages/org, newest-modified
  *     first, extended until every locally-sent row is covered) from Zoho.
  *  3. Fingerprint fast path (zero DB writes when unchanged).
- *  4. Comments for sent/transitioned rows only (drafts never burn Zoho reads).
+ *  4. Stored comments (in-app Follow up notes, read from D1 — Zoho comments
+ *     are no longer synced, 2026-12-07) for sent/transitioned rows only.
  *  5. Status transitions → /api/runner/zoho/status (credits conversion closes).
  *  6. Metadata convergence → /api/estimates/bulk-upsert (status excluded —
  *     flips must flow through step 5 or wins go uncredited).
@@ -99,22 +100,13 @@ async function main() {
   const maxCommentIdByEst = state.maxCommentIdByEstimate || {};
   const fetchedIds = new Set(estimates.map((e) => e.estimate_id));
 
-  // 3. Comments (network, before any fingerprint compare). NARROWED target
-  //    set (2026-09-29): steady closed rows (accepted/declined/draft, status
-  //    unchanged since DB) carry no new signal — their comments were analyzed
-  //    at transition time. Fetching 1300+ threads every tick to rebuild the
-  //    fingerprint throttles Zoho into 429s (seen live: transitional pass
-  //    burned 14 min + 429s on comment reads). Targets = sent now, DB-sent
+  // 3. Comments, before any fingerprint compare. Since 2026-12-07 they are
+  //    written IN-APP (Sales → Follow up) and read back from D1 — Zoho
+  //    comments are no longer fetched. Target set unchanged: sent now, DB-sent
   //    (close-out coverage incl. sent→draft/void), or status-changed
-  //    (transitions need their final comments). Post-close chatter on steady
-  //    closed rows is out of scope for the SENT analyzer.
-  //    NOTE (2026-09-26): a 20-min last_modified window gate lived here and
-  //    was REVERTED the same day — Zoho does NOT bump last_modified_time on
-  //    new comments (proven live: 11:30 comments with 10:58 modified time),
-  //    so any metadata-only gate is blind to intraday threads. Newcomer
-  //    detection requires the actual comment ids (see buildFingerprint).
-  //    Volume is controlled instead by concurrency-6 batching, the per-tick
-  //    AI cap, and the skip-gates (slow passes complete uninterrupted).
+  //    (transitions need their final comments). Newcomer detection still uses
+  //    the comment ids (fingerprint), so a new note re-enters the AI pass on
+  //    the next tick. A failed read throws → the tick fails loudly.
   const commentTargets = estimates.filter((est) => {
     if (String(est.status ?? '').toLowerCase() === 'sent') return true;
     const existing = existingByEstId.get(est.estimate_id);
@@ -123,18 +115,13 @@ async function main() {
     return String(existing.status ?? '') !== String(est.status ?? '');
   });
   const targetedIds = new Set(commentTargets.map((e) => e.estimate_id));
-  console.log(`zoho-sent-runner: fetching comments for ${commentTargets.length} sent-family rows`);
-  let commentFetchErrors = 0;
-  const fetchedByEst = await fetch.fetchCommentsFor(commentTargets, {
-    onError: (est, err) => { commentFetchErrors++; console.warn(`zoho-sent-runner: comment fetch failed for ${est.estimate_number}: ${err.message}`); },
-  });
+  console.log(`zoho-sent-runner: reading stored comments for ${commentTargets.length} sent-family rows`);
+  const fetchedByEst = await persist.getStoredComments(commentTargets.map((e) => e.estimate_id));
 
-  // 4. No-change fast path — identical payload → zero DB reads/writes.
-  // Requires ZERO comment-fetch failures: a partial fetch builds a partial
-  // fingerprint that could equal a stored partial one and skip with stale data.
+  // 4. No-change fast path — identical payload → zero further DB work.
   let prevByEst = null;
   let prevRawFp = null;
-  if (!forced && estimates.length > 0 && commentFetchErrors === 0) {
+  if (!forced && estimates.length > 0) {
     const current = diff.buildFingerprint(estimates, fetchedByEst);
     const fpRes = await persist.getFingerprint();
     prevRawFp = fpRes?.fingerprint ?? null;
@@ -214,7 +201,7 @@ async function main() {
   // baked into the fp — otherwise every later tick reads "no change" and the
   // deferred comments stay invisible forever (2026-09-28 incident: 49 real
   // sales comments skipped permanently by a capped run's fingerprint).
-  if (!capped && failed === 0 && commentFetchErrors === 0) {
+  if (!capped && failed === 0) {
     const { fp } = diff.buildFingerprint(estimates, fetchedByEst);
     await persist.postFingerprint(fp);
   } else if (capped) {
@@ -224,7 +211,7 @@ async function main() {
     // ids are in D1 now); deferred rows keep the old baseline and stay
     // visible. Requires a failure-free tick — a failed item's comments may be
     // only half-persisted, so its ids must NOT be baked in.
-    if (failed === 0 && commentFetchErrors === 0 && succeeded.length > 0) {
+    if (failed === 0 && succeeded.length > 0) {
       const merged = diff.mergeFingerprintForProcessed(prevRawFp, estimates, fetchedByEst, succeeded);
       await persist.postFingerprint(merged);
       console.log(`zoho-sent-runner: merged ${succeeded.length} processed rows into the fingerprint — they leave the work set next tick.`);

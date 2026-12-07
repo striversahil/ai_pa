@@ -156,33 +156,9 @@ async function fetchEstimatesAll(pages = 2, { coverIds = null, maxPages = 6 } = 
   return [...seen.values()];
 }
 
-async function fetchComments(zohoEstimateId, orgId) {
-  await ensureRuntime();
-  const ctx = zctx();
-  const org = orgId || ctx.orgId;
-  const cj = await zohoFetch(`${apiBase()}/estimates/${zohoEstimateId}/comments?organization_id=${org}`);
-  return orgs.normalizeCommentRows(cj.comments || [], org, ctx.orgId);
-}
-
-// Comment batches (Zoho reads, NOT LLM — concurrency stays high here).
-// Keyed by DB estimate id; each estimate carries its own _orgId/_zohoId.
-async function fetchCommentsFor(estimates, { concurrency = 6, onError } = {}) {
-  await ensureRuntime();
-  const out = new Map();
-  for (let i = 0; i < estimates.length; i += concurrency) {
-    await Promise.all(estimates.slice(i, i + concurrency).map(async (est) => {
-      try {
-        const ctx = zctx();
-        const org = est._orgId || ctx.orgId;
-        const zohoId = est._zohoId || est.estimate_id;
-        out.set(est.estimate_id, { comments: await fetchComments(zohoId, org), hasNew: false });
-      } catch (err) {
-        if (onError) onError(est, err);
-      }
-    }));
-  }
-  return out;
-}
+// Zoho comment reads (fetchComments / fetchCommentsFor) were retired
+// 2026-12-07: follow-up comments are written in-app (Sales → Follow up) and
+// the runner reads them from D1 via persist.getStoredComments.
 
 // Vanished-row fallback: a DB-tracked estimate missing from both list pages.
 // Takes the DB estimate id (namespaced for non-primary orgs) and resolves the
@@ -290,8 +266,6 @@ module.exports = {
   zohoFetch,
   buildEstimatesUrl,
   fetchEstimatesAll,
-  fetchComments,
-  fetchCommentsFor,
   fetchVanishedStatus,
   fetchAgentRoster,
   istDateString,

@@ -15,7 +15,9 @@ const API = Object.freeze({
   zohoState: '/api/runner/zoho/state',
   zohoFingerprint: '/api/runner/zoho/fingerprint',
   zohoStatus: '/api/runner/zoho/status',
-  zohoComments: '/api/runner/zoho/comments',
+  // Comments are written in-app (Sales → Follow up, 2026-12-07); the runner
+  // only READS them back for the AI pass — Zoho comments are no longer synced.
+  zohoCommentsRead: '/api/runner/zoho/comments/read',
   zohoClassification: '/api/runner/zoho/classification',
   leadDetails: '/api/runner/estimates/lead-details',
   agentRoster: '/api/runner/roster',

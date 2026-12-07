@@ -255,8 +255,8 @@ Text:
 
 async function processEstimate(job, agentRoster) {
   const { estId, custName, total, dateVal, fetched, closeOut } = job;
+  // Comments are already in D1 (written in-app, read back by the runner).
   const comments = fetched.comments || [];
-  await persist.postComments(estId, comments);
 
   const salesComments = extractSalesComments(comments);
   salesComments.sort(latestFirst);

@@ -12,7 +12,7 @@ import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { masterCapabilities } from "@/master-data/permissions";
 import { hasSalesManagerAccess } from "@/components/sales-controller-panel/helpers";
 
-export type SalesTab = "leaderboard" | "analyzer" | "enquiries" | "master" | "dispatch" | "field" | "objections" | "controller";
+export type SalesTab = "leaderboard" | "analyzer" | "followup" | "enquiries" | "master" | "dispatch" | "field" | "objections" | "controller";
 
 export interface SalesTabDef {
   key: SalesTab;
@@ -35,6 +35,9 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     if (canView(me, "telecalling")) out.push({ key: "leaderboard", label: "Leaderboard", icon: "🏆" });
     // Analyzer: Zoho sent-estimate analysis, same audience as the leaderboard.
     if (canView(me, "telecalling")) out.push({ key: "analyzer", label: "Analyzer", icon: "📊" });
+    // Follow up: sent estimates split by region + the in-app comment thread
+    // that now feeds the Analyzer AI (Zoho comments retired 2026-12-07).
+    if (canView(me, "telecalling")) out.push({ key: "followup", label: "Follow up", icon: "📞" });
     if (canView(me, "enquiry-tracker")) out.push({ key: "enquiries", label: "Enquiries", icon: "📋" });
     if (caps.canView) out.push({ key: "master", label: "Customer Master", icon: "👥" });
     // Dispatch reads are open to sales agents too (server-region-scoped; the

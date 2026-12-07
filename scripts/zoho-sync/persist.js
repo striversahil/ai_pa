@@ -4,7 +4,6 @@
 
 const { workerRequest } = require('../runner-lib');
 const { API } = require('../../founder-os_backend/src/shared/sync-core/contract');
-const { cleanHtml } = require('../../founder-os_backend/src/shared/sync-core/zoho-comments');
 
 // Estimates + max comment id per estimate + classifications (one call).
 async function getDbState() {
@@ -55,23 +54,25 @@ async function postStatusUpdates(transitions) {
   return transitions.length;
 }
 
-// Raw Zoho comments → D1 (batched; small requests).
-async function postComments(estimateId, comments) {
-  const toUpsert = comments.map((c) => ({
-    commentId: c.comment_id,
-    estimateId,
-    description: cleanHtml(c.description || ''),
-    commentedBy: c.commented_by,
-    date: c.date,
-    dateDescription: c.date_description,
-    dateFormatted: c.date_formatted || null,
-  }));
-  for (let i = 0; i < toUpsert.length; i += 50) {
-    await workerRequest(API.zohoComments, {
+// Stored comments (in-app Follow up notes + the historical Zoho thread) for
+// the AI pass, as a Map estimateId → { comments, hasNew } in the Zoho comment
+// shape sync-core reads. Every requested id gets a bucket (possibly empty) so
+// selectWorkItems never counts a quiet estimate as a fetch failure. Zoho
+// comments are no longer fetched or written (2026-12-07).
+async function getStoredComments(estimateIds) {
+  const ids = [...new Set(estimateIds)];
+  const out = new Map();
+  for (let i = 0; i < ids.length; i += 200) {
+    const res = await workerRequest(API.zohoCommentsRead, {
       method: 'POST',
-      body: { comments: toUpsert.slice(i, i + 50) },
+      body: { estimateIds: ids.slice(i, i + 200) },
     });
+    const byEstimate = res?.byEstimate || {};
+    for (const id of ids.slice(i, i + 200)) {
+      out.set(id, { comments: Array.isArray(byEstimate[id]) ? byEstimate[id] : [], hasNew: false });
+    }
   }
+  return out;
 }
 
 async function postClassification(estimateId, classification) {
@@ -110,7 +111,7 @@ module.exports = {
   postFingerprint,
   postMetadataUpserts,
   postStatusUpdates,
-  postComments,
+  getStoredComments,
   postClassification,
   postLeadDetails,
   advanceWatermark,

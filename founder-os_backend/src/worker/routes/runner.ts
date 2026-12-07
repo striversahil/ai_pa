@@ -232,60 +232,10 @@ export function registerRunnerRoutes(app: Hono<{ Bindings: Bindings }>): void {
     return c.json({ ok: true });
   });
 
-  app.post('/api/runner/zoho/comments', async (c) => {
-    if (!requireSecret(c)) return c.text('Unauthorized', 401);
-    const { prisma } = deps();
-    const body = await readBody(c);
-    const comments = Array.isArray(body.comments) ? body.comments : [];
-    const incoming = comments.filter((cm: any) => cm?.commentId);
-    const existing = new Map<string, any>();
-    for (let i = 0; i < incoming.length; i += 80) {
-      const chunk = incoming.slice(i, i + 80).map((cm: any) => String(cm.commentId));
-      try {
-        const rows = await prisma.comment.findMany({ where: { commentId: { in: chunk } } });
-        for (const r of rows as any[]) existing.set(String(r.commentId), r);
-      } catch (e: any) {
-        console.warn({ err: e?.message }, 'zoho/comments dedupe read failed — falling back to full upsert');
-      }
-    }
-    let upserted = 0;
-    for (const cm of incoming) {
-      const prev = existing.get(String(cm.commentId));
-      const next = {
-        estimateId: cm.estimateId,
-        description: cm.description || '',
-        commentedBy: cm.commentedBy || '',
-        date: cm.date || '',
-        dateDescription: cm.dateDescription || '',
-        dateFormatted: cm.dateFormatted || null,
-      };
-      const unchanged =
-        prev &&
-        prev.estimateId === next.estimateId &&
-        prev.description === next.description &&
-        prev.commentedBy === next.commentedBy &&
-        prev.date === next.date &&
-        prev.dateDescription === next.dateDescription &&
-        (prev.dateFormatted ?? null) === next.dateFormatted;
-      if (unchanged) continue;
-      await prisma.comment.upsert({
-        where: { commentId: cm.commentId },
-        update: next,
-        create: { commentId: cm.commentId, ...next },
-      });
-      upserted++;
-    }
-    // Only a real change is a live change. The runner POSTs comments every
-    // 15 min — and again for every retried AI item — even with zero deltas, so
-    // an unconditional broadcast made every open dashboard refetch the whole
-    // estimates payload ~10× a tick for nothing (guard `analyzer-refresh`).
-    if (upserted > 0) {
-      notifyLive(c, { type: 'estimates' });
-      const { invalidateDerivedEstimateCaches } = require('../../shared/estimates-cache');
-      await invalidateDerivedEstimateCaches();
-    }
-    return c.json({ ok: true, count: upserted, skipped: incoming.length - upserted });
-  });
+  // Zoho comment writes (POST /api/runner/zoho/comments) were retired
+  // 2026-12-07: comments are written in-app from Sales → Follow up and the
+  // runner reads them via POST /api/runner/zoho/comments/read
+  // (routes/estimate-comments.ts).
 
   app.post('/api/runner/zoho/status', async (c) => {
     if (!requireSecret(c)) return c.text('Unauthorized', 401);
