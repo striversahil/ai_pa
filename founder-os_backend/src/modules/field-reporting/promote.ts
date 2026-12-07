@@ -7,6 +7,7 @@ import { normalizeEmail, normalizePhone } from "../master-data/parse";
 import type { CustomerPatch, MasterCustomerDetail } from "../master-data/types";
 import type { CustomerTypeSchema } from "../master-data/customer-schema";
 import { valueForTarget } from "./parse";
+import { emptyBusinessHistory } from "../master-data/business-history";
 import {
   STANDARD_TARGET_LABELS, isStandardTarget, type FieldReportDraft,
   type PromotionChange, type PromotionPreview,
@@ -48,6 +49,7 @@ function blankCustomer(): MasterCustomerDetail {
     duplicateReview: "open", hasNote: false, extra: {}, cityZoho: "",
     cityVerified: "", citySource: "", locationBasis: "", notes: "",
     reviewedBy: "", reviewedAt: "", updatedAt: "",
+    businessHistory: emptyBusinessHistory(),
   } as MasterCustomerDetail;
 }
 

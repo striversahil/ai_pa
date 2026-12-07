@@ -14,6 +14,7 @@ import type {
 } from './types';
 import { isDuplicateReview } from './types';
 import { customerTypesFromRow, mergeExtraValues } from './customer-schema';
+import { parseBusinessHistory } from './business-history';
 
 /** Trim + collapse whitespace; null/undefined → "". */
 export function cleanText(v: unknown, max = 400): string {
@@ -186,6 +187,7 @@ export function toCustomer(row: any): MasterCustomer {
     zone: cleanText(row?.zone, 40),
     subArea: cleanText(row?.subArea, 80),
     state: cleanText(row?.state, 80),
+    country: cleanText(row?.country, 80),
     district: cleanText(row?.district, 80),
     city: cleanText(row?.cityVerified, 80) || cleanText(row?.cityZoho, 80),
     pincode: cleanText(row?.pincode, 12),
@@ -235,6 +237,7 @@ export function toCustomerDetail(row: any): MasterCustomerDetail {
     reviewedBy: cleanText(row?.reviewedBy, 120),
     reviewedAt: normalizeDate(row?.reviewedAt),
     updatedAt: cleanText(row?.updatedAt, 40),
+    businessHistory: parseBusinessHistory(row?.business_history),
   };
 }
 

@@ -13,6 +13,7 @@
 //   edit    → a user the sales-head appointed (`master-data-edit` direct scope)
 //             or sales-head / root
 //   appoint → sales-head / root only
+//   create  → sales-head / root only (manual new client, like import)
 //   import  → sales-head / root only (bulk replace, not a correction)
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
@@ -28,12 +29,14 @@ import {
 import {
   canEditMaster, canViewMaster, isMasterManager, isSalesHead, listEditors, setEditor,
 } from '../../modules/master-data/editors';
-import type { CustomerPatch, DuplicateReview } from '../../modules/master-data/types';
+import type { CreateCustomerInput, CustomerPatch, DuplicateReview } from '../../modules/master-data/types';
+import { createCustomer } from '../../modules/master-data/create';
 import {
   exportCustomers, getMasterSummary, listCustomersPaged, listDuplicateRows, parseCustomerFilters,
 } from '../../modules/master-data/list-query';
 import { getLedgerForMaster, getOutstandingForMaster, saveSituationForMaster } from '../../modules/master-data/outstanding';
 import { callViewer } from '../../modules/device-calls/scopes';
+import { buildCustomerExport, exportFilename, exportFormat } from '../../modules/master-data/export';
 import { parsePageQuery } from '../../shared/paging';
 import { requireViewer } from '../viewer';
 import { readBody, writeError } from '../http';
@@ -53,7 +56,7 @@ async function requireView(c: any) {
 }
 
 async function requireEdit(c: any) {
-  const me = await requireViewer(c);
+  const me = await requireView(c);
   if (!canEditMaster(me)) {
     throw new AuthError('FORBIDDEN', 'Only appointed customer-master editors can change records', 403);
   }
@@ -109,7 +112,11 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
   app.get('/api/master-data/summary', async (c) => {
     try {
       await requireView(c);
-      return c.json(await getMasterSummary(String(c.req.query('region') ?? ''), String(c.req.query('state') ?? '')));
+      return c.json(await getMasterSummary(
+        String(c.req.query('region') ?? ''),
+        String(c.req.query('state') ?? ''),
+        String(c.req.query('country') ?? ''),
+      ));
     } catch (e) {
       return fail(c, e);
     }
@@ -125,12 +132,22 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
     }
   });
 
-  // ── CSV export: every row the current filters match (a download) ─────────
+  // ── Multi-format export: every row the current filters match (a download).
+  // Editors only — exporting the book is a write-adjacent capability, and the
+  // business history/notes are excluded from the projection entirely.
   app.get('/api/master-data/export', async (c) => {
     try {
-      await requireView(c);
+      await requireEdit(c);
       const get = (k: string) => c.req.query(k);
-      return c.json({ rows: await exportCustomers(parseCustomerFilters(get), parsePageQuery(get).q) });
+      const format = exportFormat(get('format'));
+      const rows = await exportCustomers(parseCustomerFilters(get), parsePageQuery(get).q);
+      const built = buildCustomerExport(rows, format);
+      return c.body(built.body, 200, {
+        'Content-Type': built.contentType,
+        'Content-Disposition': `attachment; filename="${exportFilename(format)}"`,
+        'Cache-Control': 'no-store',
+        'X-Export-Rows': String(rows.length),
+      });
     } catch (e) {
       return fail(c, e);
     }
@@ -247,6 +264,19 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
     }
   });
 
+  // ── Manual new client (sales-head/root only, beside the JSON import) ───────
+  app.post('/api/master-data/customers', async (c) => {
+    try {
+      const me = await requireManager(c);
+      const body = await readBody(c);
+      const customer = await createCustomer((body ?? {}) as CreateCustomerInput, actorOf(me));
+      notifyLive(c, { type: LiveEvent.MasterData, id: customer.id, created: true });
+      return c.json({ customer }, 201);
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
   // ── Record delete (sales-head only — even root delegates here) ─────────────
   app.delete('/api/master-data/customers/:id', async (c) => {
     try {
@@ -326,6 +356,7 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
       return c.json({
         canEdit: canEditMaster(me),
         canAppoint: isMasterManager(me),
+        canCreate: isMasterManager(me),
         canImport: isMasterManager(me),
         canDelete: isSalesHead(me),
       });

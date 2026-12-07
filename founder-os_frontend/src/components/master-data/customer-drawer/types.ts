@@ -26,6 +26,7 @@ export interface Draft {
   secondaryContacts: DraftContact[];
   gstin: string;
   zone: string;
+  country: string;
   state: string;
   cityZoho: string;
   pincode: string;

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 interface ModalProps {
   title: React.ReactNode;
@@ -11,7 +12,14 @@ interface ModalProps {
 }
 
 // Generic overlay modal: ESC/backdrop close, body scroll lock, roomy panel.
+// The panel is PORTALED to <body>: a sticky/backdrop-filtered ancestor creates
+// a stacking context, which used to let page actions (e.g. Add items) paint
+// above this overlay. A portal puts every modal above the page in one layer.
 export default function Modal({ title, subtitle, onClose, children, wide = false }: ModalProps) {
+  const [host, setHost] = useState<HTMLElement | null>(null);
+
+  useEffect(() => { setHost(document.body); }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -23,7 +31,8 @@ export default function Modal({ title, subtitle, onClose, children, wide = false
     };
   }, [onClose]);
 
-  return (
+  if (!host) return null;
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/60 backdrop-blur-sm animate-fade-in"
       onClick={onClose}
@@ -52,6 +61,7 @@ export default function Modal({ title, subtitle, onClose, children, wide = false
           {children}
         </div>
       </div>
-    </div>
+    </div>,
+    host,
   );
 }

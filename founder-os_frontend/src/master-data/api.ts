@@ -4,7 +4,7 @@
  */
 
 import type {
-  CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, EditorEntry, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
+  CreateCustomerInput, CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, EditorEntry, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
   MasterImportResult, MasterOutstanding, MasterSummary, DuplicateReview, TypeBaseEntry,
 } from "./types";
 import type { CustomerLedger } from "@/debtors-tracker/types";
@@ -20,8 +20,8 @@ async function jsonOrThrow<T>(res: Response): Promise<T> {
 export const CUSTOMERS_URL = "/api/master-data/customers";
 
 /** Header, region tabs, KPI tiles + filter options (COUNT/GROUP BY, cached). */
-export async function getMasterSummary(region: string | undefined, state: string): Promise<MasterSummary> {
-  const res = await fetch(pagedUrl("/api/master-data/summary", { region, state }), { cache: "no-store" });
+export async function getMasterSummary(region: string | undefined, state: string, country = ""): Promise<MasterSummary> {
+  const res = await fetch(pagedUrl("/api/master-data/summary", { region, country, state }), { cache: "no-store" });
   return jsonOrThrow<MasterSummary>(res);
 }
 
@@ -31,10 +31,24 @@ export async function getDuplicateRows(region: string): Promise<MasterCustomer[]
   return (await jsonOrThrow<{ rows: MasterCustomer[] }>(res)).rows ?? [];
 }
 
-/** Every row the current filters match — for the CSV export only. */
-export async function exportCustomers(params: Record<string, string | number | undefined>): Promise<MasterCustomer[]> {
-  const res = await fetch(pagedUrl("/api/master-data/export", params), { cache: "no-store" });
-  return (await jsonOrThrow<{ rows: MasterCustomer[] }>(res)).rows ?? [];
+/** Editor-only multi-format download. The server streams the file and the
+ *  browser saves it; the JSON/CSV/TSV projection never includes business
+ *  history, notes or internal counters. */
+export async function downloadCustomers(
+  params: Record<string, string | number | undefined>,
+  format: "csv" | "json" | "tsv",
+): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(pagedUrl("/api/master-data/export", { ...params, format }), { cache: "no-store" });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as any)?.error || `Export failed (${res.status})`);
+  }
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  return {
+    blob: await res.blob(),
+    filename: match?.[1] || `customer-master.${format}`,
+  };
 }
 
 export async function getMasterCustomer(id: string): Promise<MasterCustomerDetail> {
@@ -67,6 +81,18 @@ export async function saveMasterSituation(
     body: JSON.stringify(patch),
   });
   return jsonOrThrow<{ ok: boolean; customerKey: string }>(res);
+}
+
+/** Manual new client (sales-head/root) — returns the created record so the
+ *  drawer can open on it immediately. */
+export async function createMasterCustomer(input: CreateCustomerInput): Promise<MasterCustomerDetail> {
+  const res = await fetch(CUSTOMERS_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const body = await jsonOrThrow<{ customer: MasterCustomerDetail }>(res);
+  return body.customer;
 }
 
 export async function patchMasterCustomer(id: string, patch: CustomerPatch): Promise<MasterCustomerDetail> {

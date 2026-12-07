@@ -3,6 +3,12 @@
 // MIRROR: founder-os_backend/src/modules/master-data/types.ts (same field names;
 // the backend is the source of truth — change both together).
 
+import type { BusinessHistory } from './business-history';
+
+export type {
+  BusinessHistory, BusinessHistoryAccepted, BusinessHistoryDeclined,
+  BusinessHistoryYear, DisplayCategory,
+} from './business-history';
 export type {
   CustomerFieldType, CustomerFieldDef, CustomerSectionDef, CustomerTypeSchema,
 } from './extra';
@@ -51,6 +57,8 @@ export interface MasterCustomer {
   zone: string;
   subArea: string;
   state: string;
+  /** Resolved country from the backfill/import (never guessed: 'Unknown'). */
+  country: string;
   /** District within the state (founder file 2026-11-14). '' = unplaced. */
   district: string;
   city: string;
@@ -80,6 +88,8 @@ export interface MasterCustomerDetail extends MasterCustomer {
   reviewedBy: string;
   reviewedAt: string;
   updatedAt: string;
+  /** Per-year accepted/declined history (read-only; mig 0211/0212). */
+  businessHistory: BusinessHistory;
 }
 
 /** Region-scoped KPI tiles — COUNT/SUM over the whole region, never a page.
@@ -100,6 +110,9 @@ export interface RowSummary {
 
 export interface FilterOptions {
   types: string[];
+  /** Countries present in the book. */
+  countries: string[];
+  /** States/provinces for the selected country (empty until one is picked). */
   states: string[];
   /** City values for the selected state (the transformed `location.district`). */
   districts: string[];
@@ -145,6 +158,8 @@ export interface CustomerPatch {
   region?: string;
   subArea?: string;
   state?: string;
+  /** Manager-only geography, like state/subArea. */
+  country?: string;
   /** Manager-only geography, like state/subArea. */
   district?: string;
   customerType?: string;
@@ -204,6 +219,30 @@ export interface MasterImportResult {
 export interface MasterCapabilities {
   canEdit: boolean;
   canAppoint: boolean;
+  canCreate: boolean;
   canImport: boolean;
   canDelete: boolean;
+}
+
+/** Manual new-client form — mirrors backend CreateCustomerInput. The server
+ *  assigns the synthetic MANUAL-<uuid> identity. */
+export interface CreateCustomerInput {
+  companyName?: string;
+  customerTypes?: string[];
+  status?: string;
+  contactPerson?: string;
+  designation?: string;
+  phones?: string[];
+  emails?: string[];
+  gstin?: string;
+  zone?: string;
+  country?: string;
+  state?: string;
+  cityZoho?: string;
+  pincode?: string;
+  shippingAddress?: string;
+  billingAddress?: string;
+  officeAddress?: string;
+  factoryAddress?: string;
+  notes?: string;
 }

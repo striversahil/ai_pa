@@ -9,6 +9,12 @@
 // persistence in store.ts, read/write lifecycles in service.ts. The per-type
 // additional-information shapes live in customer-schema.ts (re-exported here).
 
+import type { BusinessHistory } from './business-history';
+
+export type {
+  BusinessHistory, BusinessHistoryAccepted, BusinessHistoryDeclined,
+  BusinessHistoryYear, DisplayCategory,
+} from './business-history';
 export type {
   CustomerFieldType, CustomerFieldDef, CustomerSectionDef, CustomerTypeSchema,
 } from './customer-schema';
@@ -51,6 +57,9 @@ export interface MasterCustomer {
   zone: string;
   subArea: string;
   state: string;
+  /** Resolved country (backfill + import); never guessed — 'Unknown' when the
+   *  source row has no geography evidence. */
+  country: string;
   /** The legacy manager-only district (India Post mapping, 2026-11-14).
    *  '' = unplaced. Imports never write it; the drawer shows City instead. */
   district: string;
@@ -97,6 +106,8 @@ export interface MasterCustomerDetail extends MasterCustomer {
   reviewedBy: string;
   reviewedAt: string;
   updatedAt: string;
+  /** Per-year accepted/declined history (read-only; mig 0211/0212). */
+  businessHistory: BusinessHistory;
 }
 
 export type DuplicateReview = 'open' | 'keep-master' | 'ignored';
@@ -125,6 +136,9 @@ export interface MasterRowSummary {
 
 export interface MasterFilterOptions {
   types: string[];
+  /** Every country present in the live book. */
+  countries: string[];
+  /** States/provinces for the selected country (empty until one is picked). */
   states: string[];
   /** City values for the selected state (the transformed `location.district`). */
   districts: string[];
@@ -180,6 +194,8 @@ export interface CustomerPatch {
   region?: string;
   subArea?: string;
   state?: string;
+  /** Resolved country, manager-only geography like state/subArea. */
+  country?: string;
   /** Manager-only geography, like state/subArea. */
   district?: string;
   customerType?: string;
@@ -193,11 +209,34 @@ export interface CustomerPatch {
   typeTag?: string;
 }
 
+/** Manual new-client form (POST /api/master-data/customers). The server owns
+ *  the synthetic MANUAL-<uuid> identity and validates the type vocabulary. */
+export interface CreateCustomerInput {
+  companyName?: string;
+  customerTypes?: string[];
+  status?: string;
+  contactPerson?: string;
+  designation?: string;
+  phones?: string[];
+  emails?: string[];
+  gstin?: string;
+  zone?: string;
+  country?: string;
+  state?: string;
+  cityZoho?: string;
+  pincode?: string;
+  shippingAddress?: string;
+  billingAddress?: string;
+  officeAddress?: string;
+  factoryAddress?: string;
+  notes?: string;
+}
+
 /** Audit log row (insert-only) — who changed what, when. */
 export interface MasterDataAuditEntry {
   actorId: string;
   actorName: string;
-  action: 'editor-grant' | 'editor-revoke' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import' | 'field-report-update' | 'field-report-create';
+  action: 'editor-grant' | 'editor-revoke' | 'customer-create' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import' | 'field-report-update' | 'field-report-create';
   entityId: string;
   detail?: Record<string, unknown>;
 }
@@ -229,6 +268,7 @@ export interface ImportCustomer {
   zone: string;
   subArea: string;
   state: string;
+  country: string;
   pincode: string;
   displayName: string;
   companyName: string;

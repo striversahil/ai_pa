@@ -7,3 +7,4 @@ export const CustomerDrawer = dynamic(() => import("../CustomerDrawer"), { ssr: 
 export const EditorsPanel = dynamic(() => import("../EditorsPanel"), { ssr: false });
 
 export const ImportModal = dynamic(() => import("../ImportModal"), { ssr: false });
+export const CreateCustomerModal = dynamic(() => import("../CreateCustomerModal"), { ssr: false });

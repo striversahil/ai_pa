@@ -50,17 +50,20 @@ export default function SalesWorkspace() {
         </div>
       </header>
 
-      {/* Sticky section switch: one segmented track that stays visible while
-          the board scrolls (scrolls sideways on narrow screens). */}
-      <div className="sticky top-0 z-10 -mx-1 bg-[var(--bg-app)]/95 px-1 py-2 backdrop-blur">
-        <TabBar
-          ariaLabel="Sales sections"
-          variant="segmented"
-          items={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon }))}
-          active={active}
-          onChange={(k) => setActive(k as typeof active)}
-          className="w-fit"
-        />
+      {/* Sticky section switch: one left-pinned segmented track on an OPAQUE
+          full-bleed strip. A translucent bar let the scrolled board peek
+          through the padding; the portal-based Modal owns every overlay. */}
+      <div className="sticky top-[57px] z-20 -mx-4 border-b border-[var(--border-card)]/70 bg-[var(--bg-app)] px-4 py-2.5 md:top-0 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
+        <div className="flex min-w-0 justify-start">
+          <TabBar
+            ariaLabel="Sales sections"
+            variant="segmented"
+            items={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon }))}
+            active={active}
+            onChange={(k) => setActive(k as typeof active)}
+            className="w-fit max-w-full"
+          />
+        </div>
       </div>
 
       <div>
