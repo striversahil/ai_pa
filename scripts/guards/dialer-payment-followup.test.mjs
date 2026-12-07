@@ -100,7 +100,11 @@ describe("wiring", () => {
     assert.match(fe, /grossDue/);
     assert.match(fe, /getMasterLedger/);
     assert.match(fe, /saveMasterSituation/);
-    assert.match(read(join(FE, "components", "master-data", "CustomerDrawer.tsx")), /BusinessOutstanding/);
+    // Mounted by the record body, directly under the year-wise Business history.
+    const sections = read(join(FE, "components", "master-data", "customer-drawer", "Sections.tsx"));
+    assert.match(sections, /<BusinessOutstanding customerId=\{detail\.id\}/);
+    assert.ok(sections.indexOf("BusinessOutstanding customerId") > sections.indexOf("<BusinessHistorySection"),
+      "Business outstanding must sit below Business history");
     const log = read(join(FE, "components", "telecalling", "auto-dialer", "CustomerCallLog.tsx"));
     assert.match(log, /Payment log/);
   });

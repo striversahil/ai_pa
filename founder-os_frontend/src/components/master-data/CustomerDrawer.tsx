@@ -11,7 +11,6 @@ import { toDraft, draftToPatch } from "./customer-drawer/helpers";
 import Sections from "./customer-drawer/Sections";
 import RecordHero, { type CopyState } from "./customer-drawer/RecordHero";
 import FieldReportsCard from "@/components/field-reporting/FieldReportsCard";
-import BusinessOutstanding from "./BusinessOutstanding";
 import type { Draft } from "./customer-drawer/types";
 
 export default function CustomerDrawer({
@@ -247,10 +246,8 @@ export default function CustomerDrawer({
             canManage={canManage}
             extraSections={extraSections}
             typeError={typeError}
+            canEdit={canEdit}
           />
-
-          {/* Business outstanding sits under Business history and only while money is overdue. */}
-          {detail ? <BusinessOutstanding customerId={detail.id} allowSituation={canEdit} /> : null}
 
           {detail ? <FieldReportsCard customerId={detail.id} /> : null}
 

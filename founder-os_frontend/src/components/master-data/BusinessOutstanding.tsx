@@ -9,6 +9,7 @@ import { BookOpen, IndianRupee, Wallet } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { getMasterLedger, getMasterOutstanding, saveMasterSituation } from "@/master-data/api";
 import CustomerLedgerModal from "@/components/debtors-tracker/CustomerLedgerModal";
+import SectionCard from "@/components/master-data/customer-drawer/SectionCard";
 import { CUSTOMER_SITUATIONS, CUSTOMER_SITUATION_LABELS, formatINR, shortDate } from "@/debtors-tracker/types";
 import { PROMISE_PRESET_DAYS, formatPromiseDate, promiseDateFromDays, promiseStatusLabel, todayIST } from "@/debtors-tracker/promise";
 
@@ -77,17 +78,18 @@ export default function BusinessOutstanding({ customerId, allowSituation = false
 
   return (
     <>
-      <section className="mt-4 rounded-2xl border border-amber-500/40 bg-amber-500/5 px-4 py-3 shadow-sm dark:border-amber-500/30">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-            <Wallet className="h-4 w-4" /> Business outstanding
-          </h3>
+      <SectionCard
+        icon={Wallet}
+        tone="amber"
+        title="Business outstanding"
+        hint="What this client still owes us — overdue receivables, ledger and follow-up situation"
+        action={
           <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
             Receivable pending
           </span>
-        </div>
-
-        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+        }
+      >
+        <div className="grid gap-2 sm:grid-cols-3">
           <Metric label="Total receivable" value={formatINR(customer.totalReceivable)} hint={`${customer.invoiceCount} invoice${customer.invoiceCount === 1 ? "" : "s"}`} />
           <Metric label="Overdue" value={formatINR(customer.grossDue)} hint="Older than the due date" tone="text-rose-600 dark:text-rose-400" />
           <Metric label="Net after advances" value={formatINR(customer.netDue)} hint={`Advance ${formatINR(customer.advanceReceived)} applied`} />
@@ -146,7 +148,7 @@ export default function BusinessOutstanding({ customerId, allowSituation = false
           )}
           {err && <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">{err}</p>}
         </div>
-      </section>
+      </SectionCard>
 
       {ledgerOpen && <CustomerLedgerModal customer={customer} asOf={null} loadLedger={loadLedger} onClose={() => setLedgerOpen(false)} />}
     </>

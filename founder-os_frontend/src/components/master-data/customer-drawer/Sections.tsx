@@ -17,14 +17,16 @@ import SectionCard from "./SectionCard";
 import { AdditionalContactsSection, PrimaryContactSection } from "./ContactSections";
 import { AddressesSection, LocationTaxSection } from "./ProfileSections";
 import CustomerCallLog from "@/components/telecalling/auto-dialer/CustomerCallLog";
+import BusinessOutstanding from "@/components/master-data/BusinessOutstanding";
 
 export default function Sections({
-  shown, detail, draft, editing, set, typeBases, canManage, extraSections, typeError,
+  shown, detail, draft, editing, set, typeBases, canManage, extraSections, typeError, canEdit = false,
 }: {
   shown: MasterCustomer & Partial<MasterCustomerDetail>;
   detail: MasterCustomerDetail | null;
   draft: Draft | null;
   editing: boolean;
+  canEdit?: boolean;
   set: (key: keyof Draft, value: unknown) => void;
   typeBases: TypeBaseEntry[];
   canManage: boolean;
@@ -90,6 +92,10 @@ export default function Sections({
       <PrimaryContactSection shown={shown} draft={draft} editing={editing} set={set} />
 
       <BusinessHistorySection history={detail?.businessHistory} />
+
+      {/* Business outstanding sits directly below Business history and renders
+          only while this client still owes us money (overdue receivables). */}
+      {detail ? <BusinessOutstanding customerId={detail.id} allowSituation={canEdit} /> : null}
 
       <SectionCard icon={StickyNote} tone="amber" title="Notes" hint={editing ? "Saved with the record" : "Context the next caller should know"}>
         {editing && draft ? (

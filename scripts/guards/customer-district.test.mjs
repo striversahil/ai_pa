@@ -70,7 +70,9 @@ describe('frontend mirrors district', () => {
     // Filtering moved server-side 2026-11-21 (founder paging standard): the
     // district predicate lives in list-query.ts, the FE only sends the param.
     assert.ok(beListQuery.includes("eq(CITY, f.district)"), 'server list filter must read the transformed City');
-    assert.ok(/state \? distinct\(CITY,/.test(beListQuery), 'summary district options must read the transformed City');
+    // 2026-12-06 keeps the option list inside the selected country too, so the
+    // `state ? distinct(CITY, …)` query now sits on the following line.
+    assert.ok(/state\s+\?\s+distinct\(CITY,/.test(beListQuery), 'summary district options must read the transformed City');
     assert.ok(feFilters.includes('district: f.district'), 'filterParams must send district');
     assert.ok(feTypes.includes('districts: string[]'), 'FilterOptions missing districts');
     assert.ok(feView.includes('label="District / city"'), 'MasterDataView missing District filter');
