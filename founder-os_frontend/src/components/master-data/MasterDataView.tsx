@@ -28,6 +28,7 @@ import { GhostButton, PrimaryButton } from "./ui";
 import { SearchPanel } from "./master-data-view/SearchPanel";
 import CustomersTab from "./CustomersTab";
 import AccountRequestsPanel from "./AccountRequestsPanel";
+import ChangeRequestsPanel from "./ChangeRequestsPanel";
 import { Kpi } from "./master-data-view/Kpi";
 import { CreateCustomerModal, CustomerDrawer, EditorsPanel, ImportModal } from "./master-data-view/helpers";
 
@@ -306,6 +307,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
       </div>
 
       <AccountRequestsPanel />
+      <ChangeRequestsPanel onOpen={(id) => setDrawerId(id)} />
 
       <SearchPanel
         list={list}

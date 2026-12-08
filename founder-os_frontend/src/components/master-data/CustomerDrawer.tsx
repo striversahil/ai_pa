@@ -12,15 +12,20 @@ import Sections from "./customer-drawer/Sections";
 import RecordHero, { type CopyState } from "./customer-drawer/RecordHero";
 import FieldReportsCard from "@/components/field-reporting/FieldReportsCard";
 import AuditTrail from "./customer-drawer/AuditTrail";
+import PendingChanges from "./customer-drawer/PendingChanges";
+import { proposeCustomerChange } from "@/customer-records/changes";
 import type { Draft } from "./customer-drawer/types";
 
 export default function CustomerDrawer({
-  customerId, seed, canEdit, canManage, canDelete, onClose, onSaved, onDeleted,
+  customerId, seed, canEdit, canManage, canDelete, canPropose = !canEdit, onClose, onSaved, onDeleted,
 }: {
   customerId: string | null;
   seed: MasterCustomer | null;
   canEdit: boolean;
   canManage: boolean;
+  /** Read-only viewers (telecallers) may suggest an edit; a team lead of the
+   *  region or the sales head approves it before it reaches the master. */
+  canPropose?: boolean;
   /** Sales-head only (server-enforced) — the danger zone stays hidden otherwise. */
   canDelete: boolean;
   onClose: () => void;
@@ -40,7 +45,12 @@ export default function CustomerDrawer({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [copyState, setCopyState] = useState<CopyState>("idle");
+  const [reason, setReason] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
   const copyTimer = useRef<number | null>(null);
+  // Propose mode = a non-editor editing a draft that is sent for approval.
+  const proposing = !canEdit && canPropose && editing;
+  const formManage = canManage || proposing;
   const titleId = useId();
 
   useEffect(() => {
@@ -54,6 +64,8 @@ export default function CustomerDrawer({
     setSaveError(null);
     setConfirmDelete(false);
     setCopyState("idle");
+    setReason("");
+    setNotice(null);
     getMasterCustomer(customerId)
       .then((c) => {
         if (!alive) return;
@@ -95,8 +107,8 @@ export default function CustomerDrawer({
 
   const original = useMemo(() => (detail ? toDraft(detail) : null), [detail]);
   const patch = useMemo(
-    () => (draft && original ? draftToPatch(draft, original, canManage) : {}),
-    [draft, original, canManage],
+    () => (draft && original ? draftToPatch(draft, original, formManage) : {}),
+    [draft, original, formManage],
   );
   const changedKeys = Object.keys(patch);
   const shown: (MasterCustomer & Partial<MasterCustomerDetail>) | null = detail ?? seed;
@@ -137,6 +149,21 @@ export default function CustomerDrawer({
     if (patch.extra || patch.customerTypes) body.extra = checked.values;
     setSaving(true);
     setSaveError(null);
+    setNotice(null);
+    if (proposing) {
+      try {
+        await proposeCustomerChange(detail.id, body, reason.trim());
+        setDraft(toDraft(detail));
+        setEditing(false);
+        setReason("");
+        setNotice("Sent for approval — the master changes once a team lead or the sales head approves it.");
+      } catch (e: any) {
+        setSaveError(e?.message || "Could not send the change for approval");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     try {
       const updated = await patchMasterCustomer(detail.id, body);
       setDetail(updated);
@@ -187,9 +214,24 @@ export default function CustomerDrawer({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
             {footerNote}
-            {!canEdit && <span> · Read-only</span>}
+            {!canEdit && !canPropose && <span> · Read-only</span>}
           </p>
-          {canEdit ? (
+          {!canEdit && canPropose ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {editing ? (
+                <>
+                  <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (optional)"
+                    className="min-w-[160px] rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" />
+                  <GhostButton onClick={() => { setDraft(original); setEditing(false); setSaveError(null); }}>Cancel</GhostButton>
+                  <PrimaryButton onClick={() => void save()} disabled={saving || changedKeys.length === 0 || !!typeError || schemaLoading}>
+                    {saving ? "Sending…" : "Send for approval"}
+                  </PrimaryButton>
+                </>
+              ) : (
+                <PrimaryButton onClick={() => { setNotice(null); setEditing(true); }} disabled={loading || !detail}>Suggest changes</PrimaryButton>
+              )}
+            </div>
+          ) : canEdit ? (
             <div className="flex items-center gap-2">
               {editing ? (
                 <>
@@ -237,6 +279,12 @@ export default function CustomerDrawer({
         </div>
       ) : (
         <>
+          {notice && (
+            <p role="status" className="mb-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[13px] text-emerald-700 dark:text-emerald-300">
+              {notice}
+            </p>
+          )}
+          {detail ? <PendingChanges customerId={detail.id} /> : null}
           <Sections
             shown={shown}
             detail={detail}
@@ -244,7 +292,7 @@ export default function CustomerDrawer({
             editing={editing}
             set={set}
             typeBases={typeBases}
-            canManage={canManage}
+            canManage={formManage}
             extraSections={extraSections}
             typeError={typeError}
             canEdit={canEdit}
