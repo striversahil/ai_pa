@@ -274,6 +274,7 @@ One gateway serves the Worker, every GitHub runner, the playground and the copil
 - `429` → cool that key and rotate; `401/403` → disable the key; `404` → quarantine the whole provider for 5 min; `1015` → cool + rotate; a hang → first-token deadline 20 s / first-byte 30 s, then rotate.
 - Budgets: 120 s per streamed leg; buffered callers 60 s; the playground stream caps at 120 s (5 min max). Timeouts are per-attempt, not per-request.
 - **No request ever sends `max_tokens`** (founder rule). `req.maxTokens` is accepted and deliberately ignored; the model's own maximum applies.
+- **Buffered calls pin `stream: false`**. OpenAI's default is buffered, but a compatible server may stream whenever `stream` is omitted — DeepAI Code's `/deepai_code/chat/completions` answered SSE, so `res.json()` died on `data: {...}` (2026-12-08). The buffered path always asks for one JSON body; the streamed path already sends `stream: true`.
 - JSON callers stream (`completeJsonStream`): a buffered completion only emits its first byte when the whole answer is ready, which the first-byte deadline would kill. When a provider refuses streaming (`503 service is busy`), the gateway falls back to the buffered call.
 - Failover happens on any failure or deadline breach, but never after a delta has been delivered (the consumer must retry) and never blamed on the caller's abort.
 

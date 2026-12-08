@@ -358,9 +358,11 @@ describe('ai-pool-controls: provider default headers', () => {
 
   it('sends them on the wire next to the rotated Authorization', async () => {
     let seen = null;
+    let body = null;
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (_url, init) => {
       seen = init?.headers ?? null;
+      body = JSON.parse(String(init?.body ?? '{}'));
       return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], usage: {} }), {
         status: 200, headers: { 'content-type': 'application/json' },
       });
@@ -378,5 +380,9 @@ describe('ai-pool-controls: provider default headers', () => {
     assert.equal(seen['X-Title'], 'Founder OS');
     assert.equal(seen['api-key'], 'plain-header-secret');
     assert.match(seen.Authorization, /^Bearer sk-/, 'key rotation still owns Authorization');
+    // Buffered calls must ASK for one JSON body: some compatible servers
+    // (DeepAI Code) stream whenever `stream` is omitted, and res.json()
+    // then dies on "data: {...}" (RCA 2026-12-08).
+    assert.equal(body.stream, false, 'buffered path pins stream:false');
   });
 });

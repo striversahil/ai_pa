@@ -690,6 +690,11 @@ export class AiGateway {
       model,
       messages: req.messages,
       temperature: req.temperature ?? 0.2,
+      // Explicit stream:false. OpenAI's default is buffered, but some
+      // compatible servers stream whenever `stream` is omitted (DeepAI Code's
+      // /deepai_code/chat/completions answered SSE and res.json() died on
+      // "data: {...}" — RCA 2026-12-08). This path parses ONE JSON body.
+      stream: false,
       ...(Array.isArray(req.tools) && req.tools.length > 0 ? { tools: req.tools } : {}),
       ...(req.toolChoice ? { tool_choice: req.toolChoice } : {}),
       ...provider.extraParams,
