@@ -42,7 +42,17 @@ export async function resolveAiChain(
     } catch { /* settings unavailable: no legs */ }
     health = gw.health();
     const cfg = parseAiProvidersJson(String(settings?.['ai:providers'] ?? ''));
-    if (cfg) order = cfg.providers.map((p) => ({ id: p.id, models: p.models?.length ? p.models : [p.model] }));
+    if (cfg) {
+      // A provider switched off in Settings contributes no legs. Its keys stay
+      // registered (toggling back on is instant), but a leg must never be
+      // built from a disabled provider: when its key is cooling, `select()`
+      // can otherwise borrow the next provider's key and send this provider's
+      // model slug with it (free slug + paid key = 404 + paid-provider
+      // quarantine, production 2026-12-08).
+      order = cfg.providers
+        .filter((p) => p.enabled !== false)
+        .map((p) => ({ id: p.id, models: p.models?.length ? p.models : [p.model] }));
+    }
   } catch {
     return [];
   }

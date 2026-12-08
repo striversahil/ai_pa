@@ -287,9 +287,7 @@ export class AiGateway {
     }
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (Date.now() >= deadline) break;
-      const key = req.keyId
-        ? this.findKey(req.keyId) ?? this.pool.select(req.provider, req.sessionKey, req.ignoreCooldown === true)
-        : this.pool.select(req.provider, req.sessionKey, req.ignoreCooldown === true);
+      const key = this.selectKey(req, req.ignoreCooldown === true);
       if (!key) {
         const waitMs = this.pool.earliestCooldownMs();
         const retryAfter = waitMs > 0 ? Math.min(waitMs, 60_000) : 60_000;
@@ -446,9 +444,11 @@ export class AiGateway {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (Date.now() >= deadline) break;
       const attemptStartedAt = Date.now();
-      const key = req.keyId ? this.findKey(req.keyId) ?? this.pool.select(req.provider, req.sessionKey) : this.pool.select(req.provider, req.sessionKey);
+      const key = this.selectKey(req);
       if (!key) {
-        if (attempt === 0) throw new AiGatewayError('No AI key available (pool empty or all disabled)');
+        if (attempt === 0) throw new AiGatewayError(req.provider
+          ? `No AI key available for provider "${req.provider}"`
+          : 'No AI key available (pool empty or all disabled)');
         break;
       }
       const provider = PROVIDERS[key.provider];
@@ -467,8 +467,18 @@ export class AiGateway {
         ...provider.extraParams, ...(req.extraParams ?? {}), stream: true,
       };
       if (req.json && provider.jsonMode) body.response_format = provider.jsonMode;
-      if (provider.reasoningObject && !req.reasoningOff) (body as any).reasoning = { enabled: true };
-      else if (provider.supportsReasoning && req.reasoningEffort && !req.reasoningOff) (body as any).reasoning_effort = req.reasoningEffort;
+      if (provider.reasoningObject) {
+        // `reasoningOff` must be an EXPLICIT switch for OpenRouter: omitting
+        // `reasoning` leaves a thinking-by-default model reasoning (20-60 s,
+        // billed) and the intake's post-response window then kills the run.
+        if (req.reasoningOff) {
+          if (/openrouter\.ai/i.test(provider.baseURL)) (body as any).reasoning = { enabled: false };
+        } else {
+          (body as any).reasoning = { enabled: true };
+        }
+      } else if (provider.supportsReasoning && req.reasoningEffort && !req.reasoningOff) {
+        (body as any).reasoning_effort = req.reasoningEffort;
+      }
       const url = this.gatewayBaseURL(provider);
       const payload = JSON.stringify(body);
 
@@ -630,6 +640,19 @@ export class AiGateway {
     return parseGatewayJson<T>(content, 'streamed');
   }
 
+  /** Choose the key for one attempt. A provider-named leg never borrows a
+   *  key from a different provider: that leg also pins the provider's model,
+   *  and a free model slug sent on the paid key 404s and quarantines the paid
+   *  provider (production 2026-12-08). Pool-wide callers (no req.provider)
+   *  still degrade across providers by design. */
+  private selectKey(req: CompletionRequest, ignoreCooldown = false): AiKey | null {
+    const key = req.keyId
+      ? this.findKey(req.keyId) ?? this.pool.select(req.provider, req.sessionKey, ignoreCooldown)
+      : this.pool.select(req.provider, req.sessionKey, ignoreCooldown);
+    if (key && req.provider && key.provider !== req.provider) return null;
+    return key;
+  }
+
   private findKey(id: string): AiKey | null {
     return (this.pool as any)['keys']?.find((k: AiKey) => k.id === id) ?? null;
   }
@@ -667,9 +690,15 @@ export class AiGateway {
     if (req.json && provider.jsonMode) {
       body.response_format = provider.jsonMode;
     }
-    if (provider.reasoningObject && !req.reasoningOff) {
-      // OpenAI-compatible reasoning switch.
-      body.reasoning = { enabled: true };
+    if (provider.reasoningObject) {
+      // `reasoningOff` must be an EXPLICIT switch for OpenRouter: omitting
+      // `reasoning` leaves a thinking-by-default model reasoning (20-60 s,
+      // billed) and the intake's post-response window then kills the run.
+      if (req.reasoningOff) {
+        if (/openrouter\.ai/i.test(provider.baseURL)) body.reasoning = { enabled: false };
+      } else {
+        body.reasoning = { enabled: true };
+      }
     } else if (provider.supportsReasoning && req.reasoningEffort && !req.reasoningOff) {
       body.reasoning_effort = req.reasoningEffort;
     }

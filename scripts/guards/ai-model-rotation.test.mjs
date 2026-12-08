@@ -122,4 +122,15 @@ describe('chain legs', () => {
     assert.match(src, /modelsOf/, 'the resolver must read the provider model list');
     assert.match(src, /sessionKey/, 'callers may pin a model for cache affinity');
   });
+
+  it('a disabled provider contributes no chain legs', () => {
+    const src = readFileSync(join(BACKEND_DIR, 'src', 'shared', 'intake-chain.ts'), 'utf8');
+    assert.match(src, /filter\(\(p\) => p\.enabled !== false\)/, 'Setting providers[].enabled=false must drop its legs (2026-12-08 free-key 429 → paid-key 404 cascade)');
+  });
+
+  it('a provider-named leg never borrows another provider key', () => {
+    const src = readFileSync(join(BACKEND_DIR, 'src', 'shared', 'ai-gateway-parts', 'io.ts'), 'utf8');
+    assert.match(src, /selectKey\(req/, 'both complete and stream must use the strict leg selector');
+    assert.match(src, /key\.provider !== req\.provider/, 'a free model slug must never be sent on the paid key');
+  });
 });
