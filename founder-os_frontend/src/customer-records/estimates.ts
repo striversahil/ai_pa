@@ -40,8 +40,7 @@ export async function fetchCustomerEstimates(id: string): Promise<CustomerEstima
   return ((body as any).estimates ?? []) as CustomerEstimate[];
 }
 
-const INR = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
-export const inr = (n: number): string => INR.format(Number(n) || 0);
+export { inr } from "@/lib/format";
 
 /** "12 pcs" / "3" — quantity with its unit when Zoho has one. */
 export function qtyLabel(it: EstimateItem): string {

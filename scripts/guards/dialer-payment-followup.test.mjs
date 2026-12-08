@@ -57,7 +57,9 @@ describe("wiring", () => {
     assert.match(r, /\/customers\/:id\/outstanding/);
     assert.match(r, /\/customers\/:id\/ledger/);
     assert.match(r, /\/customers\/:id\/situation/);
-    assert.match(r, /callViewer/);
+    // The live-agent gate lives in the shared record-access helper (core-log, 2026-12-08).
+    assert.match(r, /requireRecordView/);
+    assert.match(read(join(SRC, "worker", "routes", "master-data-access.ts")), /callViewer/);
     assert.match(read(join(SRC, "modules", "master-data", "outstanding.ts")), /updateCustomerSituation/);
   });
 
