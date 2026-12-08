@@ -67,7 +67,7 @@ export function registerSettingsRoutes(app: Hono<{ Bindings: Bindings }>): void 
             ...(settings as any),
             'ai:providers': JSON.stringify({
               strategy: (settings as any)['ai:strategy'] || cfg.strategy || 'least-used-first',
-              providers: cfg.providers.map((p) => ({ id: p.id, baseUrl: p.baseUrl, model: p.model, keys: p.keys.length })),
+              providers: cfg.providers.map((p) => ({ id: p.id, baseUrl: p.baseUrl, model: p.model, headers: p.headers ?? {}, keys: p.keys.length })),
             }),
           };
         } else {

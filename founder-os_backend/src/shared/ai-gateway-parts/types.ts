@@ -7,6 +7,10 @@ export interface ProviderConfig {
   id: string;
   baseURL: string;
   extraParams?: Record<string, unknown>;
+  /** Operator default headers (OpenAI SDK `default_headers`): merged into every
+   *  outbound request for this provider. Auth/transport headers are owned by
+   *  the gateway and rejected by the Setting validator. */
+  headers?: Record<string, string>;
   supportsReasoning: boolean;
   /** Reasoning object switch (`reasoning: { enabled: true }`). */
   reasoningObject?: boolean;

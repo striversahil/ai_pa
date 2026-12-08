@@ -48,6 +48,11 @@ export function normalizeModels(input: string | string[] | null | undefined, max
   return out;
 }
 
+// ── Provider default headers ─────────────────────────────────────────────────
+// The rule lives in ./headers (pure + sync); re-exported so ai-gateway.ts keeps
+// one public surface and app-settings/routes import the same validator.
+export { AI_HEADERS_MAX, normalizeProviderHeaders } from "./headers";
+
 // ── Errors + provider detection ──────────────────────────────────────────────
 export class AiGatewayError extends Error {
   constructor(
@@ -168,17 +173,21 @@ export class KeyPool {
 
   /** Register a Setting-defined OpenAI-compatible provider + its models + keys.
    * `model` accepts the legacy single string or the ordered `models` list. */
-  registerProvider(id: string, baseURL: string, model: string | string[], keys: Array<{ key: string; label?: string; enabled?: boolean }>, enabled = true): void {
+  registerProvider(id: string, baseURL: string, model: string | string[], keys: Array<{ key: string; label?: string; enabled?: boolean }>, enabled = true, headers?: Record<string, string> | null): void {
     const pid = String(id ?? '').trim();
     const url = String(baseURL ?? '').trim().replace(/\/+$/, '');
     if (!pid || !url) return;
     const list = normalizeModels(model);
+    // Default headers are the whole set for this provider: a header the
+    // operator removed in Settings disappears on the next configure().
+    const hdrs = headers && Object.keys(headers).length > 0 ? { ...headers } : undefined;
     // The Setting is authoritative: an existing id (e.g. a provider that
     // used to be env-seeded) must pick up the operator's base URL/models.
     const cfg = PROVIDERS[pid];
     if (cfg) {
       cfg.baseURL = url + '/chat/completions';
       if (list.length > 0) { cfg.models = list; cfg.defaultModel = list[0]; }
+      if (hdrs) cfg.headers = hdrs; else delete cfg.headers;
     } else {
       PROVIDERS[pid] = {
         id: pid,
@@ -187,6 +196,7 @@ export class KeyPool {
         reasoningObject: true,
         defaultModel: list[0] || 'default',
         models: list.length > 0 ? list : ['default'],
+        ...(hdrs ? { headers: hdrs } : {}),
       };
     }
     this.setProviderEnabled(pid, enabled !== false);

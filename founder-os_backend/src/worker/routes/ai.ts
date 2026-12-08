@@ -12,18 +12,20 @@ import { notifyLive, type Bindings } from '../context';
 import { LiveEvent } from '../../live';
 import { readBody } from '../http';
 import { getAppSetting, setAppSetting, parseAiProvidersJson, validateAiProvidersJson, normalizeProviderModels, type AiProvidersCfg } from '../../shared/app-settings';
+import { normalizeProviderHeaders } from '../../shared/ai-gateway-parts/pure';
 import { authorized, rootOnly, gatewayForRequest } from './ai-shared';
 import { registerAiControlRoutes } from './ai-controls';
 import { registerAiPlaygroundRoutes } from './ai-playground';
 import { loadRedactedProviders } from '../ai-gateway-health';
 
 /** Redacted config for responses: ids + key counts, never key material. */
-function redacted(cfg: { providers: Array<{ id: string; baseUrl: string; model: string; models?: string[]; keys: unknown[] }> } | null) {
+function redacted(cfg: { providers: Array<{ id: string; baseUrl: string; model: string; models?: string[]; keys: unknown[]; headers?: Record<string, string> }> } | null) {
   if (!cfg) return { providers: [] as Array<unknown> };
   return {
     providers: cfg.providers.map((p) => ({
       id: p.id, baseUrl: p.baseUrl, model: p.model,
       models: Array.isArray(p.models) && p.models.length > 0 ? p.models : [p.model],
+      headers: p.headers ?? {},
       keys: p.keys.length,
     })),
   };
@@ -79,6 +81,12 @@ export function registerAiRoutes(app: Hono<{ Bindings: Bindings }>): void {
         );
         const model = models[0] ?? '';
         if (!id || !baseUrl || !model) return c.json({ error: 'id, baseUrl, models required' }, 400);
+        // Default headers are OPTIONAL and only rewritten when the caller says
+        // anything about them (an older editor never wipes them). `{}` clears.
+        const hasHeaders = !!(body as any) && ('headers' in (body as any) || 'defaultHeaders' in (body as any));
+        const headers = hasHeaders
+          ? normalizeProviderHeaders((body as any).headers ?? (body as any).defaultHeaders)
+          : undefined;
         const ex = cur.providers.find((p) => p.id.toLowerCase() === id.toLowerCase());
         if (ex) { ex.baseUrl = baseUrl; ex.model = model; ex.models = models; }
         else {
@@ -87,6 +95,7 @@ export function registerAiRoutes(app: Hono<{ Bindings: Bindings }>): void {
         }
         // Optional keys in the same call (atomic create + fill).
         const target = cur.providers.find((p) => p.id.toLowerCase() === id.toLowerCase())!;
+        if (hasHeaders) { if (headers) target.headers = headers; else delete target.headers; }
         const fresh = Array.isArray((body as any)?.keys) ? (body as any).keys : [];
         if (fresh.length > 0) {
           if (target.keys.length + fresh.length > 10) return c.json({ error: 'max 10 keys per provider' }, 400);

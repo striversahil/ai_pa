@@ -171,7 +171,7 @@ export class AiGateway {
           : [p?.model];
         if (!id || !baseUrl || models.every((m: unknown) => !String(m ?? '').trim()) || keys.length === 0) continue;
         const use = keys.slice(0, 10);
-        this.pool.registerProvider(id, baseUrl, models as string[], use, p?.enabled !== false);
+        this.pool.registerProvider(id, baseUrl, models as string[], use, p?.enabled !== false, p?.headers ?? null);
         for (const k of use) {
           const kv = String((k as any)?.key ?? '').trim();
           if (kv) keep.add(kv);
@@ -457,7 +457,13 @@ export class AiGateway {
       // (vision keeps the explicit vision override first).
       const model = req.model || (wantsVision ? this.visionModelOverride || provider.visionModel || this.pool.selectModel(provider.id, req.sessionKey) : this.pool.selectModel(provider.id, req.sessionKey));
       this.pool.recordModelAttempt(provider.id, model);
-      const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key.key, 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' };
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json', Authorization: 'Bearer ' + key.key,
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        // Operator default headers last: this provider's own extras win over
+        // the defaults above (auth/transport names are rejected on save).
+        ...provider.headers,
+      };
       // Founder rule (2026-11-27): every call runs to the model's own maximum
       // output — max_tokens is never sent; req.maxTokens is intentionally ignored.
       const body: Record<string, unknown> = {
@@ -675,6 +681,8 @@ export class AiGateway {
       Authorization: `Bearer ${key.key}`,
       // Browser-like UA: some providers/WAFs block bare Workers/undici UAs.
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      // Operator default headers last (OpenAI SDK `default_headers`).
+      ...provider.headers,
     };
     // Founder rule (2026-11-27): every call runs to the model's own maximum
     // output — max_tokens is never sent; req.maxTokens is intentionally ignored.

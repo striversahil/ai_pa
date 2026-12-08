@@ -6,6 +6,8 @@
 // or intake. Writes are root-only (worker/routes/settings.ts); values are
 // plain enums — key material NEVER lives here (secrets stay secrets).
 import { prisma } from './prisma';
+// One definition of the provider-header rule (also used by the gateway pool).
+import { normalizeProviderHeaders } from './ai-gateway-parts/pure';
 
 export interface AppSettingSpec {
   key: string;
@@ -171,6 +173,10 @@ export interface AiProviderCfg {
   keys: AiProviderKeyCfg[];
   /** Provider-level switch; absent/true = in the pool. */
   enabled?: boolean;
+  /** Default HTTP headers for every request to this provider (the OpenAI-compatible
+   * SDK's `default_headers`) — for gateways needing X-Title / HTTP-Referer /
+   * api-key style extras. Auth + transport headers are refused. */
+  headers?: Record<string, string>;
 }
 export interface AiProvidersCfg {
   strategy?: string;
@@ -271,8 +277,12 @@ export function validateAiProvidersJson(raw: string): AiProvidersCfg {
       if (reset) entry.healthResetAt = reset.slice(0, 40);
       kout.push(entry);
     }
+    // Default headers survive every round-trip (UI save, health sweep write).
+    // Both the Setting spelling and the SDK spelling are accepted on input.
+    const headers = normalizeProviderHeaders(p?.headers ?? p?.defaultHeaders ?? p?.default_headers);
     const pout: AiProviderCfg = { id, baseUrl, model, models, keys: kout };
     if ((p as any)?.enabled === false) pout.enabled = false;
+    if (headers) pout.headers = headers;
     out.push(pout);
   }
   const strategy = String((parsed as any)?.strategy ?? '').trim();

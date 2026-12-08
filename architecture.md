@@ -257,11 +257,13 @@ One gateway serves the Worker, every GitHub runner, the playground and the copil
 { "providers": [ { "id": "openrouter", "baseURL": "https://openrouter.ai/api/v1",
                     "model": "vendor/model-a",
                     "models": [ "vendor/model-a", "vendor/model-b" ], "enabled": true,
+                    "headers": { "X-Title": "Founder OS" },
                     "keys": [ { "key": "sk-…", "label": "or-1", "enabled": true } ] } ] }
 ```
 
 - Environment variables (`AI_KEYS`, `GROQ_*`, `OPENROUTER_*`, `REQUESTLY_*`, `LLM_*`) are **ignored**; an empty Setting means an empty pool. Groq keys are never loaded.
 - `providers[].enabled` and `keys[].enabled` are persisted operator filters; a runtime `401/403` disables the key for the isolate.
+- **`providers[].headers` = the OpenAI-compatible SDK's `default_headers`**: extra HTTP headers carried on **every** request to that one account, for gateways that want `X-Title` / `HTTP-Referer` / `api-key` style extras. Set on the add form or the provider card in Integrations → AI providers; `{}` clears them. Headers the gateway owns are refused with a 400 (`authorization` — key rotation IS that header, plus `content-type`, `content-length`, `host`, `connection`, `transfer-encoding`, `upgrade`, `accept-encoding`); names must be HTTP tokens, values single-line, ≤20 headers, value ≤1000 chars. They survive every Setting round-trip (the health sweep rewrites the same JSON through `validateAiProvidersJson`), and `registerProvider` re-applies the whole set, so a header removed in the UI disappears from a warm isolate too.
 
 **Selection and failover.**
 

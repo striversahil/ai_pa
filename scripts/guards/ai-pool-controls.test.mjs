@@ -328,3 +328,55 @@ describe('streamed JSON calls', () => {
     }
   });
 });
+// ── Provider default headers (OpenAI-compatible `default_headers`) ──────────
+// A provider account may carry extra HTTP headers (X-Title / HTTP-Referer /
+// api-key style gateways). They ride the Setting, reach the wire on every
+// call, and never replace the Authorization the key rotation owns.
+describe('ai-pool-controls: provider default headers', () => {
+  it('normalizes, trims, and refuses gateway-owned or unsafe headers', () => {
+    assert.deepEqual(mod.normalizeProviderHeaders({ ' X-Title ': ' Founder OS ' }), { 'X-Title': 'Founder OS' });
+    assert.equal(mod.normalizeProviderHeaders({}), undefined);
+    assert.equal(mod.normalizeProviderHeaders(null), undefined);
+    assert.throws(() => mod.normalizeProviderHeaders({ Authorization: 'Bearer x' }), /owned by the gateway/);
+    assert.throws(() => mod.normalizeProviderHeaders({ 'Content-Type': 'text/plain' }), /owned by the gateway/);
+    assert.throws(() => mod.normalizeProviderHeaders({ 'Bad Header': 'x' }), /bad name/);
+    assert.throws(() => mod.normalizeProviderHeaders({ 'X-A': 'a\nb' }), /one line/);
+  });
+
+  it('rides the Setting into the provider registry and is dropped when removed', () => {
+    const gw = new mod.AiGateway({});
+    const write = (headers) => gw.configureFromSettings({
+      'ai:providers': JSON.stringify({ providers: [{
+        id: 'hdr-vendor-1', baseUrl: 'https://hdr.invalid/v1', model: 'm', keys: [{ key: A }], ...(headers ? { headers } : {}),
+      }] }),
+    });
+    write({ 'X-Title': 'Founder OS' });
+    assert.deepEqual(mod.PROVIDERS['hdr-vendor-1'].headers, { 'X-Title': 'Founder OS' });
+    write(null);
+    assert.equal(mod.PROVIDERS['hdr-vendor-1'].headers, undefined, 'a removed header must not linger in a warm isolate');
+  });
+
+  it('sends them on the wire next to the rotated Authorization', async () => {
+    let seen = null;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (_url, init) => {
+      seen = init?.headers ?? null;
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }], usage: {} }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    };
+    try {
+      const gw = new mod.AiGateway({});
+      gw.configureFromSettings({
+        'ai:providers': JSON.stringify({ providers: [{
+          id: 'hdr-vendor-2', baseUrl: 'https://hdr.invalid/v1', model: 'm', keys: [{ key: A }],
+          headers: { 'X-Title': 'Founder OS', 'api-key': 'plain-header-secret' },
+        }] }),
+      });
+      await gw.complete({ messages: [{ role: 'user', content: 'hi' }], provider: 'hdr-vendor-2', maxAttempts: 1 });
+    } finally { globalThis.fetch = realFetch; }
+    assert.equal(seen['X-Title'], 'Founder OS');
+    assert.equal(seen['api-key'], 'plain-header-secret');
+    assert.match(seen.Authorization, /^Bearer sk-/, 'key rotation still owns Authorization');
+  });
+});

@@ -238,6 +238,7 @@ export function redactedProviderConfig(cfg: AiProvidersCfg | null) {
       model: p.model,
       models: Array.isArray(p.models) && p.models.length > 0 ? p.models : [p.model],
       enabled: p.enabled !== false,
+      headers: p.headers ?? {},
       keys: (p.keys ?? []).map((k) => ({
         id: keyFingerprintId(p.id, k.key),
         label: k.label ?? '',

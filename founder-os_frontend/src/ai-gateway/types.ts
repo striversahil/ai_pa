@@ -32,6 +32,9 @@ export interface AiProviderInfo {
   /** Ordered models for this account; rotation walks them on `ai:strategy`. */
   models?: string[];
   enabled: boolean;
+  /** Default headers sent with every request to this provider (the
+   *  OpenAI-compatible SDK's `default_headers`). */
+  headers?: Record<string, string>;
   keys: AiKeyInfo[];
 }
 

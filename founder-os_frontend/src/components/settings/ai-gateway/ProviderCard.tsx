@@ -5,6 +5,7 @@ import type { AiHealthConfig, AiKeyInfo, AiProviderInfo, AiRuntimeProvider } fro
 import { manageAiProvider } from "@/api/ai-providers";
 import { setKeyEnabled, setProviderEnabled } from "@/ai-gateway/api";
 import { effectiveModels, parseModels } from "@/ai-gateway/models";
+import { formatHeaders, parseHeaders } from "@/ai-gateway/headers";
 import { HealthBadge } from "./HealthBadge";
 
 const INPUT = "px-3 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-[11px] font-mono text-[var(--text-primary)] disabled:opacity-50 w-full";
@@ -29,11 +30,14 @@ export function ProviderCard({ provider, runtime, cfg, onChanged, onError }: {
  const savedModels = effectiveModels(provider);
  const [baseUrl, setBaseUrl] = useState(provider.baseUrl);
  const [modelsText, setModelsText] = useState(savedModels.join("\n"));
+ const [headersText, setHeadersText] = useState(formatHeaders(provider));
  const [newKeys, setNewKeys] = useState("");
  const [busy, setBusy] = useState(false);
  const models = parseModels(modelsText);
+ const savedHeaders = formatHeaders(provider);
  const dirty = baseUrl.trim() !== provider.baseUrl
- || models.join("|") !== savedModels.join("|");
+ || models.join("|") !== savedModels.join("|")
+ || headersText.trim() !== savedHeaders.trim();
 
  const run = async (fn: () => Promise<unknown>) => {
  setBusy(true); onError(null);
@@ -90,11 +94,16 @@ export function ProviderCard({ provider, runtime, cfg, onChanged, onError }: {
  <p className="text-[10px] text-[var(--text-tertiary)]">
  Every model is a leg of the AI chain; rotation follows ai:strategy. The first model is the default for unpinned calls.
  </p>
+ <label className="block">
+ <span className="text-[10px] font-bold text-[var(--text-tertiary)]">Default headers (one <span className="font-mono">Name: value</span> per line, sent with every request)</span>
+ <textarea value={headersText} disabled={busy} onChange={(e) => setHeadersText(e.target.value)} rows={2} spellCheck={false}
+ placeholder="X-Title: Founder OS" className={`${INPUT} resize-y`} />
+ </label>
  {dirty && (
  <button type="button" disabled={busy || models.length === 0}
- onClick={() => void run(() => manageAiProvider("upsert-provider", { id: provider.id, baseUrl: baseUrl.trim(), model: models[0], models }))}
+ onClick={() => void run(() => manageAiProvider("upsert-provider", { id: provider.id, baseUrl: baseUrl.trim(), model: models[0], models, headers: parseHeaders(headersText) }))}
  className="px-3 py-1.5 bg-brand-indigo/10 text-brand-indigo hover:bg-brand-indigo/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 disabled:opacity-40">
- Save URL / models (keys kept)
+ Save URL / models / headers (keys kept)
  </button>
  )}
 
