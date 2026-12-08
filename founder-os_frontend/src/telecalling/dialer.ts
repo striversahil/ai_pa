@@ -42,10 +42,6 @@ export interface DialerConfig {
   leadTimeMin: number;
   /** mirror: backend types.ts — follow-ups/callbacks at most this many days ahead. */
   followUpMaxDays: number;
-  /** mirror: backend modules/dialer/types.ts — daily IST payment follow-up window. */
-  paymentFollowUpEnabled: boolean;
-  paymentFollowUpStart: string;
-  paymentFollowUpEnd: string;
   dispositions: Disposition[];
   breakReasons: BreakReason[];
   scheduledBreaks: ScheduledBreak[];
@@ -337,15 +333,3 @@ export function hourLabel(h: number): string {
   return `${twelve}${suffix}`;
 }
 
-/** Mirror: backend modules/dialer/pure.ts#inPaymentWindow — IST minute-of-day. */
-export function inPaymentWindow(cfg: DialerConfig, at: Date = new Date()): boolean {
-  if (!cfg.paymentFollowUpEnabled) return false;
-  const [sh, sm] = cfg.paymentFollowUpStart.split(':').map(Number);
-  const [eh, em] = cfg.paymentFollowUpEnd.split(':').map(Number);
-  const start = sh * 60 + sm;
-  const end = eh * 60 + em;
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return false;
-  const d = new Date(at.getTime() + 5.5 * 3600_000);
-  const now = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return now >= start && now < end;
-}

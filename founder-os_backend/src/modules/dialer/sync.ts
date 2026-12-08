@@ -7,7 +7,7 @@ import { insertCalls } from '../device-calls/store';
 import { istDay } from '../device-calls/types';
 import { getConfig, pendingRowForNumber, settleQueueRow } from './queue';
 import { LIVE_STATES } from './types';
-import { capCallback, inPaymentWindow, toKey } from './pure';
+import { capCallback, toKey } from './pure';
 
 type Db = D1Database;
 const MAX_OFFLINE_DAYS = 90;
@@ -129,16 +129,15 @@ async function syncOneCall(
         ? await db.prepare('SELECT purpose FROM DialerQueue WHERE id = ? AND telecallerId = ? LIMIT 1')
           .bind(rowId, device.telecallerId).first().catch(() => null)
         : null;
-      // The queue row is the source of truth (a normal lead borrowed for the
-      // payment window keeps purpose='payment'); the clock is only a fallback.
-      const purpose = qrow?.purpose === 'payment' ? 'payment'
-        : !qrow && rowId && inPaymentWindow(cfg, new Date()) ? 'payment' : 'lead';
+      // The queue row is the only source of truth (a lead borrowed by a
+      // payment/estimate campaign carries that campaign's purpose).
+      const purpose = ['payment', 'estimate'].includes(String(qrow?.purpose ?? '')) ? String(qrow.purpose) : 'lead';
       await db.prepare(
         `UPDATE DeviceCall SET disposition=?, remarks=?, callbackAt=?, queueId=COALESCE(?, queueId),
                 customerId=COALESCE(NULLIF(?, ''), customerId), manual=?, autoSaved=?, purpose=?, updatedAt=?
           WHERE idempotencyKey=?`,
       ).bind(
-        disposition, String(raw?.remarks ?? '').slice(0, 500), callbackAt, queueId,
+        disposition, String(raw?.remarks ?? '').slice(0, 500), callbackAt, rowId,
         String(raw?.customerId ?? '').slice(0, 64), raw?.manual ? 1 : 0, raw?.autoSaved ? 1 : 0, purpose,
         new Date().toISOString(), call.idempotencyKey,
       ).run();

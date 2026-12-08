@@ -18,6 +18,7 @@ import { TabBar } from "@/components/ui";
 // dispatch bundle at once. Next dynamic() keeps each in its own chunk.
 const TelecallingDashboard = dynamic(() => import("./TelecallingDashboard"), { ssr: false });
 const Analyzer = dynamic(() => import("./ZohoEstimates"), { ssr: false });
+const CampaignsPanel = dynamic(() => import("./campaigns/CampaignsPanel"), { ssr: false });
 const FollowUpBoard = dynamic(() => import("./follow-up/FollowUpBoard"), { ssr: false });
 const EnquiryTracker = dynamic(() => import("./EnquiryTracker"), { ssr: false });
 const MasterDataView = dynamic(() => import("./master-data/MasterDataView"), { ssr: false });
@@ -69,6 +70,7 @@ export default function SalesWorkspace() {
 
       <div>
         {active === "leaderboard" && <TelecallingDashboard />}
+        {active === "campaigns" && <CampaignsPanel />}
         {active === "analyzer" && <Analyzer />}
         {active === "followup" && <FollowUpBoard />}
         {active === "enquiries" && <EnquiryTracker />}

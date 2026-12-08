@@ -33,7 +33,7 @@ function Check({ checked, onChange, label }: { checked: boolean; onChange: (v: b
 }
 
 export function DialerSettings({ config, agents, onSave }: { config: DialerConfig; agents: AgentOption[]; onSave: (cfg: DialerConfig) => Promise<void> }) {
-  const withDefaults = (c: DialerConfig): DialerConfig => ({ ...c, scheduledBreaks: c.scheduledBreaks ?? [], trackPhoneCalls: c.trackPhoneCalls ?? true, connectedMinSec: c.connectedMinSec ?? 15, leadTimeMin: c.leadTimeMin ?? 10, followUpMaxDays: c.followUpMaxDays ?? 30, paymentFollowUpEnabled: c.paymentFollowUpEnabled ?? false, paymentFollowUpStart: c.paymentFollowUpStart || "16:00", paymentFollowUpEnd: c.paymentFollowUpEnd || "17:00" });
+  const withDefaults = (c: DialerConfig): DialerConfig => ({ ...c, scheduledBreaks: c.scheduledBreaks ?? [], trackPhoneCalls: c.trackPhoneCalls ?? true, connectedMinSec: c.connectedMinSec ?? 15, leadTimeMin: c.leadTimeMin ?? 10, followUpMaxDays: c.followUpMaxDays ?? 30 });
   const [draft, setDraft] = useState<DialerConfig>(withDefaults(config));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -90,24 +90,6 @@ export function DialerSettings({ config, agents, onSave }: { config: DialerConfi
         <NumberField id="dl-followup" label="Follow-ups up to" value={draft.followUpMaxDays} min={1} max={365} suffix="days ahead" onChange={(v) => set("followUpMaxDays", v)} />
       </div>
 
-      {/* Payment follow-up: one daily IST window in which every paired phone
-          drops pushed leads and dials its region's overdue debtors instead. */}
-      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2">
-        <div className="flex flex-wrap items-end gap-4">
-          <label className="flex flex-col gap-1">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Payment follow-up window (IST)</span>
-            <span className="flex items-center gap-1">
-              <input id="dl-pay-start" type="time" value={draft.paymentFollowUpStart} onChange={(e) => set("paymentFollowUpStart", e.target.value)} className={input} disabled={!draft.paymentFollowUpEnabled} />
-              <span className="text-[11px] text-zinc-500">to</span>
-              <input id="dl-pay-end" type="time" value={draft.paymentFollowUpEnd} onChange={(e) => set("paymentFollowUpEnd", e.target.value)} className={input} disabled={!draft.paymentFollowUpEnabled} />
-            </span>
-          </label>
-          <Check checked={draft.paymentFollowUpEnabled} onChange={(v) => set("paymentFollowUpEnabled", v)} label="halt lead calling in this window" />
-        </div>
-        <p className="mt-1 text-[11px] text-zinc-500">
-          While the window is open every paired phone stops receiving pushed leads and calls its region&apos;s overdue clients instead (Business outstanding, skipped for Disputed clients), with at least {Math.max(3, draft.retryMax)} not-connected tries. Outside it the pushed queue resumes. Re-save to retry the day if the debtor list was built before the overdue clients were imported; Reset gives an agent a fresh payment list.
-        </p>
-      </div>
       <p className="text-[11px] text-zinc-500">
         Lead time: after a call the agent can tap <b>Lead time</b> once to stop auto-dialing for this long; the disposition continues when it ends. It shows on the live board and in the report as a &quot;Lead time&quot; break.
         Follow-ups: the phone&apos;s date picker stops at this many days ahead (app 1.2.5+), and later dates sent by older apps are cut to the limit.

@@ -23,6 +23,7 @@ import { WorkspaceRenderer } from "@/workspaces/registry";
 // Same chunks as SalesWorkspace — one network copy, two compositions.
 const TelecallingDashboard = dynamic(() => import("@/components/TelecallingDashboard"), { ssr: false });
 const Analyzer = dynamic(() => import("@/components/ZohoEstimates"), { ssr: false });
+const CampaignsPanel = dynamic(() => import("@/components/campaigns/CampaignsPanel"), { ssr: false });
 const FollowUpBoard = dynamic(() => import("@/components/follow-up/FollowUpBoard"), { ssr: false });
 const EnquiryTracker = dynamic(() => import("@/components/EnquiryTracker"), { ssr: false });
 const MasterDataView = dynamic(() => import("@/components/master-data/MasterDataView"), { ssr: false });
@@ -33,6 +34,7 @@ const SalesControllerPanel = dynamic(() => import("@/components/SalesControllerP
 
 const PANELS: Record<SalesTab, React.ComponentType> = {
   leaderboard: TelecallingDashboard,
+  campaigns: CampaignsPanel,
   analyzer: Analyzer,
   followup: FollowUpBoard,
   enquiries: EnquiryTracker,

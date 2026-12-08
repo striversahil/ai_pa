@@ -3,7 +3,8 @@
 // sales/tabs.ts — ONE home for the Sales tab definitions (extracted verbatim
 // from SalesWorkspace; both it and the Sales Head dashboard render these).
 // Same gates, same order, same persisted pick — add a section once here and
-// both surfaces gain it. Pure hook: no fetch, no panels (hosts map keys to
+// both surfaces gain it. No panels; the one fetch is the team-lead check for
+// Campaigns (team leads are roster rows, not a scope) (hosts map keys to
 // their own dynamic imports, so chunks stay split per surface).
 import { useMemo } from "react";
 import { useAuth } from "@/auth/AuthContext";
@@ -11,8 +12,9 @@ import { canView } from "@/auth/permissions";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { masterCapabilities } from "@/master-data/permissions";
 import { hasSalesManagerAccess } from "@/components/sales-controller-panel/helpers";
+import { useCampaignAccess } from "@/campaigns/api";
 
-export type SalesTab = "leaderboard" | "analyzer" | "followup" | "enquiries" | "master" | "dispatch" | "field" | "objections" | "controller";
+export type SalesTab = "leaderboard" | "campaigns" | "analyzer" | "followup" | "enquiries" | "master" | "dispatch" | "field" | "objections" | "controller";
 
 export interface SalesTabDef {
   key: SalesTab;
@@ -28,11 +30,15 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
   const caps = masterCapabilities(me);
   const canManage = hasSalesManagerAccess(me);
   const [storedTab, setStoredTab] = useLocalStorage<SalesTab>(SALES_TAB_STORAGE_KEY, "leaderboard");
+  const campaignAccess = useCampaignAccess(!canManage && canView(me, "telecalling"));
+  const canCampaigns = canManage || !!campaignAccess?.canView;
 
   const tabs = useMemo<SalesTabDef[]>(() => {
     const out: SalesTabDef[] = [];
     // Leaderboard: everyone on the `sales` automation holds `telecalling`.
     if (canView(me, "telecalling")) out.push({ key: "leaderboard", label: "Leaderboard", icon: "🏆" });
+    // Campaigns: timed dialer campaigns — sales head / root and team leads only.
+    if (canCampaigns) out.push({ key: "campaigns", label: "Campaigns", icon: "🎯" });
     // Analyzer: Zoho sent-estimate analysis, same audience as the leaderboard.
     if (canView(me, "telecalling")) out.push({ key: "analyzer", label: "Analyzer", icon: "📊" });
     // Follow up: sent estimates split by region + the in-app comment thread
@@ -59,7 +65,7 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     // Controller is root/sales-head only and sits LAST so agents' tabs never shift.
     if (canManage) out.push({ key: "controller", label: "Controller", icon: "🎛️" });
     return out;
-  }, [me, caps.canView, canManage]);
+  }, [me, caps.canView, canManage, canCampaigns]);
 
   // Never land on a tab this user cannot open. The pick persists across
   // reloads so the highlight always matches the view.

@@ -30,7 +30,9 @@ const types = read(join(moduleDir, 'types.ts'));
 const book = read(join(moduleDir, 'store-parts', 'book.ts'));
 
 const feDomain = read(join(FE, 'telecalling', 'customer-push.ts'));
-const panel = read(join(FE, 'components', 'SalesControllerPanel.tsx'));
+// Moved from the Controller into Sales → Campaigns → Manual push (2026-12-08).
+const panel = read(join(FE, 'components', 'campaigns', 'CampaignsPanel.tsx'));
+const controller = read(join(FE, 'components', 'SalesControllerPanel.tsx'));
 const section = read(join(FE, 'components', 'telecalling', 'CustomerPushSection.tsx'));
 
 describe('customer push ledger (0189)', () => {
@@ -106,11 +108,11 @@ describe('route wiring', () => {
 });
 
 describe('frontend mirror', () => {
-  it('the Controller mounts the section after the Auto Dialer', () => {
+  it('Campaigns mounts the section as Manual push (no longer in the Controller)', () => {
     assert.ok(/import CustomerPushSection/.test(panel), 'import missing');
-    const dialer = panel.indexOf('<AutoDialerSection');
-    const push = panel.indexOf('<CustomerPushSection');
-    assert.ok(push > dialer && dialer > -1, 'Customer push must mount after Auto Dialer');
+    assert.ok(/<CustomerPushSection/.test(panel), 'Manual push must mount the section');
+    assert.ok(/Manual push/.test(panel), 'tab label missing');
+    assert.ok(!/CustomerPushSection/.test(controller), 'the Controller no longer mounts Customer push');
     assert.ok(/customerPushApi\.push/.test(section), 'section must push through the API module');
     assert.ok(!/fetch\(/.test(section), 'components never fetch directly');
   });

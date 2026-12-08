@@ -62,14 +62,6 @@ export interface DialerConfig {
   leadTimeMin: number;
   /** Follow-ups / callbacks can be set at most this many days ahead. */
   followUpMaxDays: number;
-  /**
-   * Payment follow-up window (IST, HH:MM). While active, every paired phone
-   * gets its region's overdue debtors instead of pushed leads; outside it the
-   * pushed queue resumes. Disabled by default.
-   */
-  paymentFollowUpEnabled: boolean;
-  paymentFollowUpStart: string;
-  paymentFollowUpEnd: string;
   dispositions: Disposition[];
   breakReasons: BreakReason[];
   scheduledBreaks: ScheduledBreak[];
@@ -132,9 +124,6 @@ export const DEFAULT_CONFIG: DialerConfig = {
   connectedMinSec: 15,
   leadTimeMin: 10,
   followUpMaxDays: 30,
-  paymentFollowUpEnabled: false,
-  paymentFollowUpStart: '16:00',
-  paymentFollowUpEnd: '17:00',
   dispositions: DEFAULT_DISPOSITIONS,
   breakReasons: DEFAULT_BREAK_REASONS,
   scheduledBreaks: [],

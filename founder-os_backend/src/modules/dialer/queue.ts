@@ -1,8 +1,7 @@
 // ── Dialer config + per-agent queue persistence (D1) ────────────────────────
 import { CONFIG_KEY, type DialerBatchView, type DialerConfig, type QueueItemView } from './types';
-import { inPaymentWindow, last10, leadContacts, normalizeConfig, parseStoredConfig, paymentAttemptCap, queueOutcome } from './pure';
-import { ensurePaymentMode } from './payment-followup';
-import { istDay } from '../device-calls/types';
+import { last10, leadContacts, normalizeConfig, parseStoredConfig, queueOutcome } from './pure';
+import { campaignAttemptCap, ensureCampaignMode, liveCampaignByAgent } from '../campaigns/engine';
 import { displayNameForEmail } from '../../shared/employee-name';
 import { loadEmployeeNameIndex } from '../../shared/employee-name-store';
 
@@ -19,11 +18,6 @@ export async function saveConfig(db: Db, raw: unknown, actor: string): Promise<D
     `INSERT INTO Setting(key, value, updatedAt) VALUES(?,?,?)
      ON CONFLICT(key) DO UPDATE SET value=excluded.value, updatedAt=excluded.updatedAt`,
   ).bind(CONFIG_KEY, JSON.stringify(cfg), cfg.updatedAt).run();
-  // Re-saving the settings is the advertised way to retry today's payment run
-  // (the run marker stops a phone re-materialising the same day). Clearing it
-  // is safe: materialise() reuses a waiting row for the same number instead of
-  // inserting a duplicate.
-  await db.prepare('DELETE FROM DialerPaymentRun WHERE day = ?').bind(istDay(new Date())).run().catch(() => undefined);
   return cfg;
 }
 
@@ -60,21 +54,21 @@ export async function enqueueLeads(db: Db, rows: EnqueueRow[]): Promise<{ queued
 
 /** Due work for one agent: callbacks first, then due retries, then pushes in push order. */
 export async function listDue(db: Db, telecallerId: string, limit = 50): Promise<{ items: QueueItemView[]; waiting: number }> {
-  const cfg = await getConfig(db);
-  const purpose = await ensurePaymentMode(db, cfg, telecallerId);
+  // A live campaign owns the phone for its window; otherwise the manual-push queue.
+  const campaignId = await ensureCampaignMode(db, telecallerId);
   const now = new Date().toISOString();
   const res: any = await db.prepare(
     `SELECT q.id, q.customerId, q.mobile, q.name, q.source, q.attempts, q.dueAt, q.lastDisposition,
             c.companyName, c.region, c.state, c.district, c.customerTypeBase,
             c.contactPerson, c.designation, c.phonesJson, c.secondaryContactsJson
        FROM DialerQueue q LEFT JOIN core_customer c ON c.id = q.customerId
-      WHERE q.telecallerId = ? AND q.purpose = ? AND q.status = 'pending' AND q.dueAt <= ?
+      WHERE q.telecallerId = ? AND q.campaignId = ? AND q.status = 'pending' AND q.dueAt <= ?
       ORDER BY CASE q.source WHEN 'callback' THEN 0 WHEN 'retry' THEN 1 ELSE 2 END, q.dueAt, q.position
       LIMIT ?`,
-  ).bind(telecallerId, purpose, now, Math.max(1, Math.min(limit, 200))).all();
+  ).bind(telecallerId, campaignId, now, Math.max(1, Math.min(limit, 200))).all();
   const later: any = await db.prepare(
-    `SELECT COUNT(*) AS n FROM DialerQueue WHERE telecallerId = ? AND purpose = ? AND status = 'pending' AND dueAt > ?`,
-  ).bind(telecallerId, purpose, now).first();
+    `SELECT COUNT(*) AS n FROM DialerQueue WHERE telecallerId = ? AND campaignId = ? AND status = 'pending' AND dueAt > ?`,
+  ).bind(telecallerId, campaignId, now).first();
   const items = ((res?.results ?? []) as any[]).map((r) => ({
     id: String(r.id),
     customerId: String(r.customerId ?? ''),
@@ -108,12 +102,13 @@ export async function settleQueueRow(
   call: { attemptAt: string; durationSec: number; idempotencyKey: string },
 ): Promise<void> {
   const row: any = await db.prepare(
-    `SELECT id, attempts, status, settledBy, purpose FROM DialerQueue WHERE id = ? AND telecallerId = ? LIMIT 1`,
+    `SELECT id, attempts, status, settledBy, campaignId FROM DialerQueue WHERE id = ? AND telecallerId = ? LIMIT 1`,
   ).bind(queueId, telecallerId).first();
   if (!row || row.status !== 'pending') return;
   if (call.idempotencyKey && String(row.settledBy ?? '') === call.idempotencyKey) return;
   const attempts = Number(row.attempts ?? 0) + 1;
-  const cap = row.purpose === 'payment' ? paymentAttemptCap(cfg) : cfg.retryMax;
+  // A campaign row drops after the campaign's own not-connected limit.
+  const cap = (await campaignAttemptCap(db, String(row.campaignId ?? ''))) ?? cfg.retryMax;
   const next = queueOutcome(cfg, disposition, attempts, callbackAt, Date.now(), call.durationSec, cap);
   const now = new Date().toISOString();
   await db.prepare(
@@ -157,7 +152,7 @@ export async function listBatches(db: Db, sinceIso: string): Promise<DialerBatch
             SUM(CASE WHEN q.status = 'recalled' THEN 1 ELSE 0 END) AS removed,
             b.region, b.state, b.requestedByName
        FROM DialerQueue q LEFT JOIN CustomerPushBatch b ON b.id = q.batchId
-      WHERE q.batchId <> '' AND q.batchId NOT LIKE 'payment:%' AND q.createdAt >= ?
+      WHERE q.batchId <> '' AND q.batchId NOT LIKE 'payment:%' AND q.batchId NOT LIKE 'camp:%' AND q.createdAt >= ?
       GROUP BY q.batchId ORDER BY createdAt DESC LIMIT 100`,
   ).bind(sinceIso).all();
   return ((res?.results ?? []) as any[]).map((r) => ({
@@ -199,15 +194,18 @@ export async function listUnreachable(db: Db, sinceIso: string): Promise<any[]> 
 /** Waiting counts per agent (due now / scheduled later) for the board. */
 export async function queueCounts(db: Db): Promise<Map<string, { due: number; later: number }>> {
   const now = new Date().toISOString();
-  // The board must show the queue the phones are actually working: during the
-  // payment window that is the payment rows, never the halted lead backlog.
-  const cfg = await getConfig(db);
-  const purpose = inPaymentWindow(cfg, new Date()) ? 'payment' : 'lead';
+  // The board must show the queue the phones are actually working: inside a
+  // live campaign that is the campaign's rows, never the manual backlog.
+  const live = await liveCampaignByAgent(db).catch(() => new Map<string, string>());
   const res: any = await db.prepare(
-    `SELECT telecallerId, SUM(CASE WHEN dueAt <= ? THEN 1 ELSE 0 END) AS due, SUM(CASE WHEN dueAt > ? THEN 1 ELSE 0 END) AS later
-       FROM DialerQueue WHERE status = 'pending' AND purpose = ? GROUP BY telecallerId`,
-  ).bind(now, now, purpose).all();
+    `SELECT telecallerId, campaignId, SUM(CASE WHEN dueAt <= ? THEN 1 ELSE 0 END) AS due, SUM(CASE WHEN dueAt > ? THEN 1 ELSE 0 END) AS later
+       FROM DialerQueue WHERE status = 'pending' GROUP BY telecallerId, campaignId`,
+  ).bind(now, now).all();
   const out = new Map<string, { due: number; later: number }>();
-  for (const r of (res?.results ?? []) as any[]) out.set(String(r.telecallerId), { due: Number(r.due ?? 0), later: Number(r.later ?? 0) });
+  for (const r of (res?.results ?? []) as any[]) {
+    const agent = String(r.telecallerId);
+    if (String(r.campaignId ?? '') !== (live.get(agent) ?? '')) continue;
+    out.set(agent, { due: Number(r.due ?? 0), later: Number(r.later ?? 0) });
+  }
   return out;
 }
