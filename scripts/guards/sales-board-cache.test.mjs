@@ -153,3 +153,17 @@ describe('sales board — indexes exist for the read paths', () => {
     }
   });
 });
+
+// 5. The client-type matcher reads the Customer Master LEAN (2026-12-08): it
+//    paged the whole book through listAllCustomers (every list column, 500 rows
+//    a call) — ~18 sequential D1 calls and ~11 MB per classify at 8.7k clients,
+//    9 s per board and 84 s for the sales-head week view.
+describe('client-segment master read', () => {
+  const SEG_IO = join(BACKEND_DIR, 'src', 'automations', 'telecalling', 'client-segments-parts', 'io.ts');
+  it('loadMasterEntries is one lean query, shared per isolate, never the paged list', () => {
+    const src = read(SEG_IO);
+    assert.doesNotMatch(src, /listAllCustomers\(|import \{[^}]*listAllCustomers/);
+    assert.match(src, /SELECT id, displayName, companyName, customerTypeBase, region, state FROM core_customer/);
+    assert.match(src, /MASTER_MEMO_MS/);
+  });
+});

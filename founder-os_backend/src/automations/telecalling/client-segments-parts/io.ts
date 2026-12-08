@@ -2,7 +2,6 @@
 // client-segments.ts re-exports everything public here, so existing imports keep working.
 import { getD1Database } from "../../../shared/prisma-d1";
 import { logger } from "../../../shared/logger";
-import { listAllCustomers } from "../../../modules/master-data/store";
 import { cacheDelPrefix } from "../../../shared/cache";
 import type { ClientSegmentKind, MasterEntry, ClientClass, ClientQueueRow } from "./types";
 import { isValidSegment, normalizeClientKey, buildMasterIndex, defaultSegmentFor, toCandidate, tokensOf } from "./pure";
@@ -43,18 +42,40 @@ export async function loadManuals(): Promise<Map<string, any>> {
   return out;
 }
 
+// The matcher reads only these six columns. It used to page the whole book
+// through listAllCustomers (every list column, 500 rows per call): at 8.7k
+// clients that is ~18 sequential D1 calls and ~11 MB per classify, run up to
+// twice per leaderboard compute — 9 s per board, 84 s for the sales-head view
+// (2026-12-08). One lean query is 35 ms / 1.5 MB, and parallel computes in the
+// same isolate share it for MASTER_MEMO_MS.
+const MASTER_MEMO_MS = 60_000;
+let masterMemo: { at: number; rows: Promise<MasterEntry[]> } | null = null;
+
+async function readMasterEntries(): Promise<MasterEntry[]> {
+  const db = getD1Database() as any;
+  if (!db) return [];
+  const res = await db.prepare(
+    `SELECT id, displayName, companyName, customerTypeBase, region, state FROM core_customer
+     WHERE ("status" IS NULL OR "status" <> 'DELETED')`,
+  ).all();
+  return ((res?.results ?? []) as any[]).map((r) => ({
+    id: String(r?.id ?? ''),
+    displayName: String(r?.displayName ?? ''),
+    companyName: String(r?.companyName ?? ''),
+    typeBase: String(r?.customerTypeBase ?? ''),
+    region: String(r?.region ?? ''),
+    state: String(r?.state ?? ''),
+  })).filter((r) => r.id && (r.displayName || r.companyName));
+}
+
 export async function loadMasterEntries(): Promise<MasterEntry[]> {
+  if (masterMemo && Date.now() - masterMemo.at < MASTER_MEMO_MS) return masterMemo.rows;
+  const memo = { at: Date.now(), rows: readMasterEntries() };
+  masterMemo = memo;
   try {
-    const rows = await listAllCustomers();
-    return ((rows ?? []) as any[]).map((r) => ({
-      id: String(r?.id ?? ''),
-      displayName: String(r?.displayName ?? ''),
-      companyName: String(r?.companyName ?? ''),
-      typeBase: String(r?.customerTypeBase ?? r?.typeBase ?? ''),
-      region: String(r?.region ?? ''),
-      state: String(r?.state ?? ''),
-    })).filter((r) => r.id && (r.displayName || r.companyName));
+    return await memo.rows;
   } catch (e: any) {
+    if (masterMemo === memo) masterMemo = null; // never pin a failed read
     logger.warn({ err: e?.message }, 'client-segments: master list read failed');
     return [];
   }

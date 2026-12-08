@@ -663,7 +663,7 @@ One ingestion job rides this dispatch: `ingestion-batch` in the 5-minute workflo
 | `position-workspace` | `/workspace` + `/session` person previews stay root/dev-only; staff sheets unchanged. |
 | `queue-mirror` | Backend ↔ frontend queue predicates agree on a shared fixture corpus. |
 | `rewrite-ratchet` | Duplication never exceeds the baseline. |
-| `sales-board-cache` | Board cache key, revisions, drill isolation. |
+| `sales-board-cache` | Board cache key, revisions, drill isolation; the client-type matcher reads the Customer Master as one lean query (never the paged list — 84 s sales-head board, 2026-12-08). |
 | `sales-range` | Custom range validation and the resolved-period cache token. |
 | `sales-redaction` | Sales never receives vendor or margin fields. |
 | `sales-staff-single-master` | The HR employee row is the sales profile; `Telecaller` is a view. |
