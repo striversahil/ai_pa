@@ -22,8 +22,10 @@ function errText(e: unknown): string {
 }
 import HistoryTable from "./customer-push/HistoryTable";
 
-export default function CustomerPushSection() {
-  const [region, setRegion] = useState<string>(REGION_CODES[0]);
+/** `regions` limits the picker (a team lead pushes only the regions they cover); undefined = every region. */
+export default function CustomerPushSection({ regions }: { regions?: string[] } = {}) {
+  const regionCodes = regions ? REGION_CODES.filter((r) => regions.includes(r)) : [...REGION_CODES];
+  const [region, setRegion] = useState<string>(regionCodes[0] ?? REGION_CODES[0]);
   const [clientType, setClientType] = useState("");
   const [state, setState] = useState("");
   const [district, setDistrict] = useState("");
@@ -112,7 +114,7 @@ export default function CustomerPushSection() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-950">
-            {REGION_CODES.map((code) => (
+            {regionCodes.map((code) => (
               <button
                 key={code}
                 onClick={() => pickRegion(code)}

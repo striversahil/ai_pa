@@ -315,6 +315,19 @@ export function registerEstimatesRoutes(app: Hono<{ Bindings: Bindings }>): void
       const ids = Array.isArray(estimates) ? estimates.map((e: any) => String(e?.estimateId ?? '')).filter(Boolean) : [];
       if (ids.length) await mirrorLeadsForEstimates(ids);
     } catch { /* non-fatal */ }
+    // Open (sent/draft) estimates that have no Customer Master link yet are
+    // matched off the response path — campaigns, Business History and
+    // Business Outstanding all key on that link (modules/client-link).
+    if (upserted > 0) {
+      const mapping = (async () => {
+        try {
+          const { mapOpenEstimates } = await import('../../modules/client-link/estimates');
+          await mapOpenEstimates(c.env.DB);
+        } catch (e) { console.error('[client-link] estimate mapping failed', (e as Error)?.message); }
+      })();
+      if (c.executionCtx?.waitUntil) c.executionCtx.waitUntil(mapping);
+      else await mapping;
+    }
     notifyLive(c, { type: 'estimates' });
     if (upserted > 0 || lastSyncAt) {
       const { invalidateDerivedEstimateCaches } = require('../../shared/estimates-cache');

@@ -4,7 +4,8 @@
 // campaigns (Lead Generation / Payment Follow up / Estimate Follow up) with
 // their KPIs. Sales head / root manage every region; a team lead sees every
 // campaign and manages the regions they cover. The old Controller "Customer
-// push" lives here as **Manual push** (sales head / root): its leads dial only
+// push" lives here as **Manual push** (sales head / root; team leads for their
+// own regions since 2026-12-08): its leads dial only
 // while no campaign window is open for that agent.
 import React, { useState } from "react";
 import { Button, ConfirmDialog, EmptyState, ErrorState, SkeletonCard, TabBar } from "@/components/ui";
@@ -52,7 +53,7 @@ export default function CampaignsPanel() {
   const tabs = [
     { key: "active", label: "Campaigns" },
     { key: "ended", label: "Ended" },
-    ...(access?.manageAll ? [{ key: "push", label: "Manual push" }] : []),
+    ...(canCreate ? [{ key: "push", label: "Manual push" }] : []),
   ];
 
   return (
@@ -77,7 +78,7 @@ export default function CampaignsPanel() {
           <p className="rounded-[var(--radius-control)] bg-[var(--surface-soft)] px-3 py-2 text-xs text-[var(--text-secondary)]">
             Manual push is the optional activity for when no campaign is running: pushed leads wait in each agent&apos;s manual queue and are dialled only outside campaign windows.
           </p>
-          <CustomerPushSection />
+          <CustomerPushSection regions={access?.manageAll ? undefined : access?.regions} />
         </div>
       ) : loading ? (
         <div className="grid gap-3"><SkeletonCard /><SkeletonCard /></div>

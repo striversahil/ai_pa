@@ -17,7 +17,8 @@ import { istDayKey } from '../../modules/enquiries/types';
 import { NUMBERING_MAX, numbersAtOrAbove, parseSerial, planRebase } from '../../modules/enquiries/numbering';
 import { getAppSetting, setAppSetting } from '../../shared/app-settings';
 import { requireSalesManager } from './sales-access';
-import { readBody } from '../http';
+import { readBody, writeError } from '../http';
+import { applyClientLink, planClientLink } from '../../modules/client-link/service';
 
 // Fire-and-forget queue-cache bust (never blocks the response): the next
 // queues read recomputes once, coalesced across isolates.
@@ -551,6 +552,17 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const me = await enquiryMe(c);
     if (!me) return c.json({ error: 'Authentication required' }, 401);
     const body = await readBody(c);
+    // Every new enquiry names its Customer Master account (founder decision
+    // 2026-12-08): an existing account, or a new-account request a team lead /
+    // the sales head approves. Checked BEFORE the row exists so a refusal never
+    // leaves an unmapped enquiry behind.
+    let linkPlan: Awaited<ReturnType<typeof planClientLink>>;
+    try {
+      linkPlan = await planClientLink(c.env.DB, body?.clientLink);
+    } catch (e) { return writeError(c, e, 'client account required'); }
+    if (!String(body?.clientCompany ?? '').trim()) {
+      body.clientCompany = linkPlan.mode === 'existing' ? linkPlan.name : linkPlan.account.name;
+    }
     // Lead auto-detect: no selector in the form — the creator's roster row
     // (matched by login email, telecalling creator-first pattern) owns it.
     if (!String(body?.assignedAgentId ?? '').trim()) {
@@ -571,6 +583,10 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     // No executionCtx in tests/smoke — fall back to inline there.
     if ((r as any).status === 201 && (r.body as any)?.id) {
       const newId = String((r.body as any).id);
+      try {
+        const linked = await applyClientLink(c.env.DB, newId, linkPlan, me);
+        (r.body as any).clientLink = linked;
+      } catch (e) { console.error('[client-link] enquiry link failed', newId, (e as Error)?.message); }
       const after = (async () => {
         await runEnquiryAi(c, newId, true);
         bustQueues(c);

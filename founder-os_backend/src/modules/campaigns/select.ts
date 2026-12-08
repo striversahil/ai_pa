@@ -54,21 +54,31 @@ export async function leadGenCandidates(db: Db, c: Campaign): Promise<Candidate[
   return out;
 }
 
-/** Sent estimates in the region with a contact phone, stalest note first. */
+/**
+ * Open (sent + draft) estimates in the region, stalest note first. The
+ * Customer Master link (modules/client-link) names the account — so the call
+ * opens its Business History / Outstanding — and supplies the phone when the
+ * estimate itself carries none (every Zoho draft).
+ * (The first cut read `e.id`; Estimate's key is `estimateId`, the error was
+ * swallowed and every estimate run queued 0.)
+ */
 export async function estimateCandidates(db: Db, c: Campaign): Promise<Candidate[]> {
   const res: any = await db.prepare(
-    `SELECT e.id, e.customerName, e.contactPhone,
-            (SELECT MAX(m.id) FROM Comment m WHERE m.estimateId = e.id) AS lastNote
-       FROM Estimate e WHERE e.status = 'sent' AND e.region = ? AND TRIM(COALESCE(e.contactPhone,'')) <> ''
-      ORDER BY lastNote IS NOT NULL, lastNote ASC`,
-  ).bind(c.region).all().catch(() => ({ results: [] }));
+    `SELECT e.estimateId, e.customerName, e.contactPhone, l.customerId, cu.phonesJson,
+            (SELECT MAX(m.date) FROM Comment m WHERE m.estimateId = e.estimateId) AS lastNote
+       FROM Estimate e
+       LEFT JOIN ClientLink l ON l.kind = 'estimate' AND l.refId = e.estimateId AND l.customerId <> ''
+       LEFT JOIN core_customer cu ON cu.id = l.customerId
+      WHERE e.status IN ('sent','draft') AND e.region = ?
+      ORDER BY lastNote IS NOT NULL, lastNote ASC, e.estimateId ASC`,
+  ).bind(c.region).all();
   const seen = new Set<string>();
   const out: Candidate[] = [];
   for (const r of (res?.results ?? []) as any[]) {
-    const mobile = toIndianMobile(r.contactPhone);
+    const mobile = toIndianMobile(r.contactPhone) || (parseList(r.phonesJson).map(toIndianMobile).find(Boolean) as string | undefined);
     if (!mobile || seen.has(mobile)) continue;
     seen.add(mobile);
-    out.push({ customerId: '', mobile, name: String(r.customerName ?? 'Customer').slice(0, 160), rank: 0, valuePaise: 0 });
+    out.push({ customerId: String(r.customerId ?? ''), mobile, name: String(r.customerName ?? 'Customer').slice(0, 160), rank: 0, valuePaise: 0 });
   }
   return out;
 }

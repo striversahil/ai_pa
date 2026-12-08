@@ -91,9 +91,9 @@ describe('backend module is dialer-only', () => {
 });
 
 describe('route wiring', () => {
-  it('is registered and gated for sales-head/root', () => {
+  it('is registered and gated per region (sales head/root all, team lead own regions — 2026-12-08)', () => {
     assert.ok(/registerCustomerPushRoutes\(app\)/.test(worker), 'route not registered');
-    const gates = route.match(/requireSalesManager\(c\)/g) ?? [];
+    const gates = route.match(/pushAllowed\(c, /g) ?? [];
     assert.ok(gates.length >= 5, `expected 5 gated endpoints, saw ${gates.length}`);
     for (const path of ['states', 'districts', 'preview', 'push', 'batches']) {
       assert.ok(route.includes(`/api/customer-push/${path}`), `${path} endpoint missing`);

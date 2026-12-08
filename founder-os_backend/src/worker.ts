@@ -62,6 +62,7 @@ import { registerRecordingMp3Routes } from './worker/routes/recording-mp3';
 import { registerDialerRoutes } from './worker/routes/dialer';
 import { registerCustomerPushRoutes } from './worker/routes/customer-push';
 import { registerCampaignRoutes } from './worker/routes/campaigns';
+import { registerClientLinkRoutes } from './worker/routes/client-link';
 import { registerFieldStaffRoutes } from './worker/routes/field-staff';
 import { registerFieldReportingRoutes } from './worker/routes/field-reporting';
 import { registerIngestRoutes } from './worker/routes/ingest';
@@ -133,6 +134,7 @@ registerRecordingMp3Routes(app);
 registerDialerRoutes(app);
 registerCustomerPushRoutes(app);
 registerCampaignRoutes(app);
+registerClientLinkRoutes(app);
 registerFieldStaffRoutes(app);
 registerFieldReportingRoutes(app);
 // Integration hub: the public webhook door first, then the root-only console.

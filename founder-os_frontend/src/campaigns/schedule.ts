@@ -32,3 +32,18 @@ export function pct(part: number, whole: number): string {
 export function istToday(): string {
   return new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 }
+
+/**
+ * True when a campaign starting today has a window that already closed (IST):
+ * it will not dial until its next run day. The first test campaign (2026-12-08)
+ * was saved at 15:16 for a 15:00–15:15 window and never ran.
+ */
+export function todaysWindowClosed(c: Pick<Campaign, "startDate" | "windowEnd">, now = Date.now()): boolean {
+  const ist = new Date(now + 5.5 * 3600_000).toISOString();
+  return c.startDate <= ist.slice(0, 10) && c.windowEnd <= ist.slice(11, 16);
+}
+
+/** Role suffix for a caller in the agent picker. */
+export function callerLabel(a: { name: string; role?: string }): string {
+  return a.role === "team_lead" ? `${a.name} · Team lead` : a.role === "sales_head" ? `${a.name} · Sales head` : a.name;
+}

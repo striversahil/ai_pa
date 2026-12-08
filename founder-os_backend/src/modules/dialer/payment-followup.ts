@@ -40,6 +40,24 @@ export function pickPaymentRows(rows: CustomerAgeingRow[], region: string, today
   });
 }
 
+/** Customer Master id → its first phone (fallback for a debtor sheet row with none). */
+export async function masterPhonesFor(db: Db, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 80) {
+    const slice = ids.slice(i, i + 80);
+    const res: any = await db.prepare(
+      `SELECT id, phonesJson FROM core_customer WHERE id IN (${slice.map(() => '?').join(',')})`,
+    ).bind(...slice).all().catch(() => ({ results: [] }));
+    for (const row of (res?.results ?? []) as any[]) {
+      let phones: unknown = [];
+      try { phones = JSON.parse(String(row.phonesJson ?? '[]')); } catch { /* keep [] */ }
+      const first = (Array.isArray(phones) ? phones : []).map((p) => String(p ?? '')).find((p) => last10(p));
+      if (first) out.set(String(row.id), first);
+    }
+  }
+  return out;
+}
+
 /** Debtors customerKey → Customer Master id (the call log + drawer link). */
 export async function masterIdsFor(db: Db, keys: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();

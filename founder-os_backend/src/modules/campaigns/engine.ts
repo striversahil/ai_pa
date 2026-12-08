@@ -11,9 +11,10 @@
 // callbacks keep their campaign and come back on its next window.
 import { getDebtorsTrackerData } from '../../automations/debtors-tracker/payload';
 import { last10 } from '../dialer/pure';
-import { masterIdsFor, pickPaymentRows } from '../dialer/payment-followup';
+import { masterIdsFor, masterPhonesFor, pickPaymentRows } from '../dialer/payment-followup';
 import { agentForNumber, campaignBatchId, CAMPAIGN_BATCH_PREFIX, istDayOf, isLive } from './pure';
 import { estimateCandidates, leadGenCandidates, type Candidate } from './select';
+import { mapOpenEstimates } from '../client-link/estimates';
 import { claimRun, dropRun, finishRun, listCampaigns, regionAgents, setCycle } from './store';
 import { KIND_PURPOSE, type Campaign } from './types';
 
@@ -95,12 +96,20 @@ async function candidatesFor(db: Db, c: Campaign, agents: string[], day: string)
     return { rows, cycle, note };
   }
   if (c.kind === 'estimate') {
+    // Link any estimate the last sync brought in before picking (no-op when none).
+    await mapOpenEstimates(db).catch((e) => console.error('campaign estimate mapping failed', (e as Error)?.message ?? e));
     const list = await estimateCandidates(db, c);
     return { rows: list.map((cand) => ({ ...cand, telecallerId: agentForNumber(cand.mobile, agents) })), cycle: c.cycle, note: '' };
   }
   const data = await getDebtorsTrackerData();
-  const picked = pickPaymentRows(data.customers ?? [], c.region, day);
-  const ids = await masterIdsFor(db, picked.map((r) => r.customerKey));
+  // A debtor row with no phone on the accounts sheet still has its Customer
+  // Master account (PaymentCustomer.masterCustomerId): dial the master phone.
+  const inRegion = (data.customers ?? []).filter((r) => String(r.region || '') === c.region && Number(r.grossDue ?? 0) > 0.005);
+  const ids = await masterIdsFor(db, inRegion.map((r) => r.customerKey));
+  const phoneless = [...new Set(inRegion.filter((r) => !last10(r.phone)).map((r) => ids.get(r.customerKey) ?? '').filter(Boolean))];
+  const masterPhones = await masterPhonesFor(db, phoneless);
+  const filled = inRegion.map((r) => (last10(r.phone) ? r : { ...r, phone: masterPhones.get(ids.get(r.customerKey) ?? '') ?? '' }));
+  const picked = pickPaymentRows(filled, c.region, day);
   const rows: Assigned[] = [];
   for (const r of picked) {
     const mobile = last10(r.phone);

@@ -558,6 +558,9 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       imageUrls: enquiry.imageUrls || [], activities: enquiry.activities || [],
       additionalRequirements: enquiry.additionalRequirements || [],
       items: enquiry.items || [],
+      fieldStaffId: (enquiry as any).fieldStaffId || '',
+      // Customer Master account (picked or requested) — required on create.
+      clientLink: (enquiry as any).clientLink,
     });
     setEnquiriesSynced([toEnquiry(saved), ...enquiriesRef.current]);
     return saved;

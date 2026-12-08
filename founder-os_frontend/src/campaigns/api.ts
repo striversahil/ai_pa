@@ -62,7 +62,8 @@ export interface CampaignDetail {
 }
 
 export interface CampaignAccess { canView: boolean; manageAll: boolean; regions: string[]; name: string; id: string }
-export interface CampaignOptions { agents: Record<string, Array<{ id: string; name: string }>>; clientTypes: string[] }
+export type CallerRole = "telecaller" | "team_lead" | "sales_head";
+export interface CampaignOptions { agents: Record<string, Array<{ id: string; name: string; role: CallerRole }>>; clientTypes: string[] }
 export type CampaignDraft = Omit<Campaign, "id" | "cycle" | "createdByName" | "updatedByName" | "createdAt" | "updatedAt">;
 
 export const fetchCampaigns = () => api.get<{ campaigns: CampaignView[]; access: CampaignAccess }>("/campaigns");

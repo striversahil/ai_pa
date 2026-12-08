@@ -2,7 +2,8 @@
 //
 // Picks a region's customer book (state → district → client type), shows the
 // exact queue, and lands it in the Founder OS auto dialer. Worker-only;
-// access is sales-head / root (scope OR role, same gate as the region model).
+// access: sales head / root for every region, a team lead for the regions they
+// cover (2026-12-08 — the same rule as Sales → Campaigns, where it is mounted).
 //
 // Endpoints:
 //   GET  /api/customer-push/states?region=R1[&clientType=...]
@@ -19,7 +20,16 @@ import {
   createCustomerPush, getCustomerPushBatches, getCustomerPushDistricts,
   getCustomerPushPreview, getCustomerPushStates,
 } from '../../modules/customer-push/service';
-import { requireSalesManager } from './sales-access';
+import { campaignAccess, canManageRegion } from '../../modules/campaigns/access';
+
+/** Sales head / root: any region; a team lead: only the regions they cover (2026-12-08). */
+async function pushAllowed(c: any, region: unknown): Promise<boolean> {
+  const me = await requireViewer(c).catch(() => null);
+  const access = await campaignAccess(me);
+  return access.canView && canManageRegion(access, String(region ?? '').trim().toUpperCase());
+}
+
+const deny = (c: any) => c.json({ error: 'sales head, or a team lead of this region, only' }, 403);
 
 function fail(c: any, e: unknown) {
   const known = (e as any)?.name === 'PushError';
@@ -29,7 +39,7 @@ function fail(c: any, e: unknown) {
 
 export function registerCustomerPushRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/customer-push/states', async (c) => {
-    if (!(await requireSalesManager(c))) return c.json({ error: 'sales-head or root only' }, 403);
+    if (!(await pushAllowed(c, c.req.query('region')))) return deny(c);
     try {
       return c.json(await getCustomerPushStates(c.req.query('region'), c.req.query('clientType')));
     } catch (e) {
@@ -38,7 +48,7 @@ export function registerCustomerPushRoutes(app: Hono<{ Bindings: Bindings }>): v
   });
 
   app.get('/api/customer-push/districts', async (c) => {
-    if (!(await requireSalesManager(c))) return c.json({ error: 'sales-head or root only' }, 403);
+    if (!(await pushAllowed(c, c.req.query('region')))) return deny(c);
     try {
       return c.json(await getCustomerPushDistricts(c.req.query('region'), c.req.query('state'), c.req.query('clientType')));
     } catch (e) {
@@ -47,7 +57,7 @@ export function registerCustomerPushRoutes(app: Hono<{ Bindings: Bindings }>): v
   });
 
   app.get('/api/customer-push/preview', async (c) => {
-    if (!(await requireSalesManager(c))) return c.json({ error: 'sales-head or root only' }, 403);
+    if (!(await pushAllowed(c, c.req.query('region')))) return deny(c);
     try {
       const preview = await getCustomerPushPreview({
         region: c.req.query('region'),
@@ -64,10 +74,10 @@ export function registerCustomerPushRoutes(app: Hono<{ Bindings: Bindings }>): v
   });
 
   app.post('/api/customer-push/push', async (c) => {
-    if (!(await requireSalesManager(c))) return c.json({ error: 'sales-head or root only' }, 403);
     try {
       const me: any = await requireViewer(c);
       const body = await readBody(c);
+      if (!(await pushAllowed(c, body?.region))) return deny(c);
       const batch = await createCustomerPush({
         region: body?.region,
         state: body?.state,
@@ -88,7 +98,7 @@ export function registerCustomerPushRoutes(app: Hono<{ Bindings: Bindings }>): v
   });
 
   app.get('/api/customer-push/batches', async (c) => {
-    if (!(await requireSalesManager(c))) return c.json({ error: 'sales-head or root only' }, 403);
+    if (!(await pushAllowed(c, c.req.query('region')))) return deny(c);
     try {
       return c.json({ batches: await getCustomerPushBatches(c.req.query('region'), c.req.query('limit')) });
     } catch (e) {

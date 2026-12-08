@@ -2,6 +2,9 @@ import React, { useState } from "react";
 import { Agent, Enquiry, EnquiryItem } from "../types";
 import ItemBoxList from "./ItemBoxList";
 import SourcePicker, { isMarketingChannel } from "./enquiry-modal/source-picker";
+import ClientAccountPicker from "./enquiry-modal/ClientAccountPicker";
+import EnquiryClientLink from "./enquiry-modal/EnquiryClientLink";
+import { clientLinkError, type ClientLinkInput } from "@/client-link/api";
 
 interface EnquiryModalProps {
   isOpen: boolean;
@@ -26,6 +29,8 @@ interface EnquiryModalProps {
     description: string;
     imageUrls: string[];
     items: EnquiryItem[];
+    /** Create only: the Customer Master account (picked or requested). */
+    clientLink?: ClientLinkInput;
   }) => void;
   isSaving?: boolean;
   saveError?: string | null;
@@ -66,6 +71,8 @@ export default function EnquiryModal({
   const sourceGroup = isMarketingChannel(formSource) || formSource === "Marketing" ? "Marketing" : formSource;
   const [formFieldStaffId, setFormFieldStaffId] = useState<string>(() => editingEnquiry?.fieldStaffId || "");
   const [attribError, setAttribError] = useState<string | null>(null);
+  const [clientLink, setClientLink] = useState<ClientLinkInput | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
   // Active field staff from the sales roster (the agents list is already
   // filtered to not-deleted, not-absent staff by the backend).
   const fieldStaffOptions = agents.filter((a) => a.type === 'field_staff');
@@ -144,6 +151,9 @@ export default function EnquiryModal({
       return;
     }
     setAttribError(null);
+    const linkMsg = isCreate ? clientLinkError(clientLink) : null;
+    setLinkError(linkMsg);
+    if (linkMsg) return;
 
     // Unstructured intake: AI splits items + extracts lead fields afterwards.
     // Manual item boxes stay available on modify.
@@ -169,6 +179,7 @@ export default function EnquiryModal({
       // banner above); edits pass the stored imageUrls through untouched.
       imageUrls: isCreate ? [] : (editingEnquiry?.imageUrls || []),
       items,
+      clientLink: isCreate && clientLink ? clientLink : undefined,
     });
   };
 
@@ -204,9 +215,9 @@ export default function EnquiryModal({
                 className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)] resize-y min-h-[160px]"
               />
             </div>
-
+            <ClientAccountPicker value={clientLink} onChange={(v) => { setClientLink(v); setLinkError(null); }} error={linkError} />
             </>
-            ) : null}
+            ) : !redacted && editingEnquiry ? <EnquiryClientLink enquiryId={editingEnquiry.id} /> : null}
             {(!isCreate && !redacted) && (
             <div className="space-y-1">
               <label className="block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">Company Name</label>
@@ -264,13 +275,8 @@ export default function EnquiryModal({
               {!isCreate && !redacted && (
               <div className="space-y-1">
                 <label className="block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">Contact Person</label>
-                <input 
-                  type="text" 
-                  placeholder="e.g. Sanjay Singhal" 
-                  value={formContactName} 
-                  onChange={(e) => setFormContactName(e.target.value)} 
-                  className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)]"
-                />
+                <input type="text" placeholder="e.g. Sanjay Singhal" value={formContactName} onChange={(e) => setFormContactName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)]" />
               </div>
               )}
             </div>
@@ -279,24 +285,14 @@ export default function EnquiryModal({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">
                 <label className="block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">Contact Email</label>
-                <input 
-                  type="email" 
-                  placeholder="e.g. sanjay.s@rajdhaniflour.in" 
-                  value={formContactEmail} 
-                  onChange={(e) => setFormContactEmail(e.target.value)} 
-                  className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)]"
-                />
+                <input type="email" placeholder="e.g. sanjay.s@rajdhaniflour.in" value={formContactEmail} onChange={(e) => setFormContactEmail(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)]" />
               </div>
               
               <div className="space-y-1">
                 <label className="block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">Contact Phone</label>
-                <input 
-                  type="text" 
-                  placeholder="e.g. +91 98110 44521" 
-                  value={formContactPhone} 
-                  onChange={(e) => setFormContactPhone(e.target.value)} 
-                  className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)]"
-                />
+                <input type="text" placeholder="e.g. +91 98110 44521" value={formContactPhone} onChange={(e) => setFormContactPhone(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)]" />
               </div>
             </div>
             )}

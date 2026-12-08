@@ -1,0 +1,86 @@
+// enquiry-modal/ClientAccountPicker.tsx — every new enquiry names its Customer
+// Master account (founder decision 2026-12-08): pick an existing account, or
+// request a new one that a team lead of the region / the sales head approves.
+import React, { useState } from "react";
+import { useClientSearch, useClientTypes } from "@/client-link/hooks";
+import { EMPTY_ACCOUNT, type ClientLinkInput, type ClientSearchHit, type NewAccountInput } from "@/client-link/api";
+
+const INPUT = "w-full px-3 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-sm text-[var(--text-primary)]";
+const LABEL = "block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider";
+
+interface Props {
+  value: ClientLinkInput | null;
+  onChange: (v: ClientLinkInput | null) => void;
+  error?: string | null;
+}
+
+export default function ClientAccountPicker({ value, onChange, error }: Props) {
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState<ClientSearchHit | null>(null);
+  const { hits, loading } = useClientSearch(picked || (value && "newAccount" in value) ? "" : q);
+  const types = useClientTypes();
+  const account = value && "newAccount" in value ? value.newAccount : null;
+
+  const pick = (hit: ClientSearchHit) => { setPicked(hit); onChange({ customerId: hit.id }); };
+  const clear = () => { setPicked(null); onChange(null); };
+  const startRequest = () => { setPicked(null); onChange({ newAccount: { ...EMPTY_ACCOUNT, name: q.trim() } }); };
+  const setField = (k: keyof NewAccountInput, v: string) => account && onChange({ newAccount: { ...account, [k]: v } });
+
+  return (
+    <div className="space-y-1.5">
+      <label className={LABEL}>Client account (Customer Master) <span className="text-rose-500">*</span></label>
+
+      {picked && value && "customerId" in value ? (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{picked.name}</p>
+            <p className="truncate text-[11px] text-[var(--text-tertiary)]">{[picked.city, picked.state, picked.zone, picked.type].filter(Boolean).join(" · ")}</p>
+          </div>
+          <button type="button" onClick={clear} className="shrink-0 text-xs font-bold text-brand-indigo bg-transparent border-0 cursor-pointer">Change</button>
+        </div>
+      ) : account ? (
+        <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold text-amber-700 dark:text-amber-300">New account request — a team lead or the sales head approves it</p>
+            <button type="button" onClick={clear} className="text-xs font-bold text-brand-indigo bg-transparent border-0 cursor-pointer">Search instead</button>
+          </div>
+          <input className={INPUT} placeholder="Company name *" value={account.name} onChange={(e) => setField("name", e.target.value)} />
+          <div className="grid grid-cols-2 gap-2">
+            <input className={INPUT} placeholder="Phone (10 digits) *" value={account.phone} onChange={(e) => setField("phone", e.target.value)} />
+            <input className={INPUT} placeholder="Contact person" value={account.contactName} onChange={(e) => setField("contactName", e.target.value)} />
+            <input className={INPUT} placeholder="Email" value={account.email} onChange={(e) => setField("email", e.target.value)} />
+            <select className={INPUT} value={account.customerType} onChange={(e) => setField("customerType", e.target.value)}>
+              <option value="">Client type…</option>
+              {types.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+            <input className={INPUT} placeholder="City" value={account.city} onChange={(e) => setField("city", e.target.value)} />
+            <input className={INPUT} placeholder="State" value={account.state} onChange={(e) => setField("state", e.target.value)} />
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1">
+          <input className={INPUT} placeholder="Search client name or phone…" value={q} onChange={(e) => setQ(e.target.value)} />
+          {q.trim().length >= 2 && (
+            <div className="max-h-56 overflow-y-auto rounded-lg border border-[var(--border-card)] divide-y divide-[var(--border-card)]">
+              {loading && hits.length === 0 && <p className="px-3 py-2 text-[11px] text-[var(--text-tertiary)]">Searching…</p>}
+              {!loading && hits.length === 0 && <p className="px-3 py-2 text-[11px] text-[var(--text-tertiary)]">No client matches “{q.trim()}”.</p>}
+              {hits.map((h) => (
+                <button type="button" key={h.id} onClick={() => pick(h)}
+                  className="block w-full text-left px-3 py-2 hover:bg-[var(--bg-input)] bg-transparent border-0 cursor-pointer">
+                  <span className="block text-sm font-semibold text-[var(--text-primary)] truncate">{h.name}</span>
+                  <span className="block text-[11px] text-[var(--text-tertiary)] truncate">
+                    {[h.city, h.state, h.zone, h.type, h.phoneTail ? `…${h.phoneTail}` : ""].filter(Boolean).join(" · ")}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          <button type="button" onClick={startRequest} className="text-[11px] font-bold text-brand-indigo bg-transparent border-0 cursor-pointer p-0">
+            Client not in Customer Master? Request a new account
+          </button>
+        </div>
+      )}
+      {error && <p className="text-[11px] font-semibold text-rose-500">{error}</p>}
+    </div>
+  );
+}

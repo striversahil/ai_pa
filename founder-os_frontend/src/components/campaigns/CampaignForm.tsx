@@ -7,14 +7,14 @@ import React, { useState } from "react";
 import { Button, Drawer } from "@/components/ui";
 import { createCampaign, KIND_LABEL, updateCampaign, type CampaignDraft, type CampaignKind, type CampaignView } from "@/campaigns/api";
 import { useCampaignOptions } from "@/campaigns/useCampaigns";
-import { istToday, WEEKDAYS } from "@/campaigns/schedule";
+import { callerLabel, istToday, todaysWindowClosed, WEEKDAYS } from "@/campaigns/schedule";
 
 const REGIONS = ["R1", "R2", "R3", "R4"];
 const input = "h-9 w-full rounded-[var(--radius-control)] border border-[var(--border-card)] bg-[var(--bg-input)] px-2.5 text-sm text-[var(--text-primary)]";
 const KIND_HELP: Record<CampaignKind, string> = {
   lead_gen: "Calls the region's client book, a daily quota per agent, continuing along the list each run until every client is covered — then a new cycle starts.",
   payment: "Calls the region's overdue debtors (Disputed clients excluded), promised dates first.",
-  estimate: "Calls clients with a sent estimate in the region, the stalest follow-up note first.",
+  estimate: "Calls clients with an open (sent or draft) estimate in the region, the stalest follow-up note first. The phone comes from the estimate, else from its Customer Master account.",
 };
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
@@ -102,8 +102,8 @@ export default function CampaignForm({ editing, regions, onClose, onSaved }: {
             </select>
           </Field>
         </div>
-        <Field label="Agents" hint="None picked = every telecaller seated in the region.">
-          {agents.length ? <Chips options={agents.map((a) => ({ value: a.id, label: a.name }))} value={d.agents} onChange={(v) => set("agents", v)} />
+        <Field label="Callers" hint="None picked = every telecaller seated in the region. Team leads and the sales head dial only when picked.">
+          {agents.length ? <Chips options={agents.map((a) => ({ value: a.id, label: callerLabel(a) }))} value={d.agents} onChange={(v) => set("agents", v)} />
             : <span className="text-xs text-[var(--text-tertiary)]">No telecaller is seated in {d.region}.</span>}
         </Field>
 
@@ -149,6 +149,11 @@ export default function CampaignForm({ editing, regions, onClose, onSaved }: {
           <Field label="End date (optional)"><input type="date" className={input} value={d.endDate ?? ""} onChange={(e) => set("endDate", e.target.value || null)} /></Field>
         </div>
 
+        {d.status === "active" && todaysWindowClosed(d) && (
+          <p className="rounded-[var(--radius-control)] bg-[var(--surface-soft)] px-3 py-2 text-xs text-[var(--color-warning,#b45309)]">
+            Today&apos;s {d.windowStart}–{d.windowEnd} window has already closed — this campaign first dials on its next run day.
+          </p>
+        )}
         {error && <p className="rounded-[var(--radius-control)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] px-3 py-2 text-xs text-[var(--color-danger)]">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

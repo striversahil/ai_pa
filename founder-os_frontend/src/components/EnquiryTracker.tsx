@@ -190,6 +190,7 @@ export default function EnquiryTracker() {
           description: data.description, priority: data.priority, status: data.status,
           assignedAgentId: data.assignedAgentId || "", fieldStaffId: data.fieldStaffId || "", imageUrls: data.imageUrls || [],
           activities: data.activities || [], additionalRequirements, items: data.items || [],
+          clientLink: data.clientLink,
           id: "", createdAt: "", updatedAt: "",
         } as any);
         newId = saved?.id || null;

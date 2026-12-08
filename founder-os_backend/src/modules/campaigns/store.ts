@@ -1,5 +1,7 @@
 // ── Dialer campaigns: persistence only (raw D1, mig 0216) ───────────────────
 import type { Campaign } from './types';
+import { listDialerPeople } from '../dialer/roster';
+import { tlRegions } from '../../automations/telecalling/regions';
 
 type Db = D1Database;
 
@@ -107,6 +109,37 @@ export async function agentRegions(db: Db): Promise<Map<string, string>> {
 }
 
 /** Seated telecallers of one region (the default campaign audience), id-sorted. */
+export type CallerRole = 'telecaller' | 'team_lead' | 'sales_head';
+export interface Caller { id: string; name: string; role: CallerRole }
+
+/**
+ * Everyone who may be put on a campaign of `region` (founder 2026-12-08: team
+ * leads and the sales head dial in campaigns too): the region's telecallers,
+ * the team leads covering it, and every sales head (pairable since 2026-12-07).
+ * The default "everyone" of a campaign stays the telecallers only.
+ */
+export async function regionCallers(db: Db, region: string): Promise<Caller[]> {
+  const [tcs, leads, people] = await Promise.all([
+    regionAgents(db, region),
+    db.prepare(`SELECT id, name, region, region2, regions FROM Telecaller WHERE type = 'team_lead' AND (deleted IS NULL OR deleted = 0) ORDER BY name`)
+      .all().catch(() => ({ results: [] })),
+    listDialerPeople(db).catch(() => []),
+  ]);
+  const out: Caller[] = tcs.map((a) => ({ ...a, role: 'telecaller' as const }));
+  const seen = new Set(out.map((a) => a.id));
+  for (const r of ((leads as any)?.results ?? []) as any[]) {
+    if (seen.has(String(r.id)) || !tlRegions(r).includes(region as any)) continue;
+    out.push({ id: String(r.id), name: String(r.name ?? ''), role: 'team_lead' });
+    seen.add(String(r.id));
+  }
+  for (const p of people) {
+    if (p.type !== 'sales_head' || seen.has(p.id)) continue;
+    out.push({ id: p.id, name: p.name, role: 'sales_head' });
+    seen.add(p.id);
+  }
+  return out;
+}
+
 export async function regionAgents(db: Db, region: string): Promise<Array<{ id: string; name: string }>> {
   const res: any = await db.prepare(
     `SELECT id, name FROM Telecaller

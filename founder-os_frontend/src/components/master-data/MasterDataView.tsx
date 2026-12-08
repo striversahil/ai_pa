@@ -27,6 +27,7 @@ import { pct, relativeTime } from "@/master-data/normalize";
 import { GhostButton, PrimaryButton } from "./ui";
 import { SearchPanel } from "./master-data-view/SearchPanel";
 import CustomersTab from "./CustomersTab";
+import AccountRequestsPanel from "./AccountRequestsPanel";
 import { Kpi } from "./master-data-view/Kpi";
 import { CreateCustomerModal, CustomerDrawer, EditorsPanel, ImportModal } from "./master-data-view/helpers";
 
@@ -303,6 +304,8 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
         <Kpi label="With GSTIN" value={withGstin} accent="text-amber-600 dark:text-amber-400" icon={BadgeCheck}
           sub={summary.noGstin.toLocaleString("en-IN") + " not registered"} progress={share(withGstin)} barClass="bg-amber-500" />
       </div>
+
+      <AccountRequestsPanel />
 
       <SearchPanel
         list={list}

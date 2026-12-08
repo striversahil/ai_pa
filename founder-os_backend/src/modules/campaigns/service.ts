@@ -5,14 +5,21 @@ import { canManageRegion } from './access';
 import { campaignAgents, releaseCampaign } from './engine';
 import { breakdowns, coverage, kpisFor } from './kpis';
 import { isLive, istDayOf, nextRun, normalizeCampaign, schedulesCollide } from './pure';
-import { dropRun, getCampaign, listCampaigns, listRuns, regionAgents, saveCampaign } from './store';
+import { dropRun, getCampaign, listCampaigns, listRuns, regionAgents, regionCallers, saveCampaign, type Caller } from './store';
+import { listDialerPeople } from '../dialer/roster';
 import { CampaignError, KIND_LABEL, type Campaign, type CampaignAccess, type CampaignDetail, type CampaignStatus, type CampaignView } from './types';
 
 type Db = D1Database;
 
+/** Seats + sales heads (a head dials with no seat), by id. */
 async function agentNames(db: Db): Promise<Record<string, string>> {
-  const res: any = await db.prepare('SELECT id, name FROM Telecaller').all().catch(() => ({ results: [] }));
-  return Object.fromEntries(((res?.results ?? []) as any[]).map((r) => [String(r.id), String(r.name ?? '')]));
+  const [res, people] = await Promise.all([
+    db.prepare('SELECT id, name FROM Telecaller').all().catch(() => ({ results: [] })),
+    listDialerPeople(db).catch(() => []),
+  ]);
+  const out: Record<string, string> = Object.fromEntries((((res as any)?.results ?? []) as any[]).map((r) => [String(r.id), String(r.name ?? '')]));
+  for (const p of people) if (!out[p.id]) out[p.id] = p.name;
+  return out;
 }
 
 export async function listView(db: Db): Promise<CampaignView[]> {
@@ -62,15 +69,15 @@ export async function createCampaign(db: Db, body: any, access: CampaignAccess):
   return c;
 }
 
-/** Explicit agents must be seated in the campaign's region. */
+/** Explicit callers: the region's telecallers, its team leads, or a sales head. */
 async function assertAgents(db: Db, c: Campaign): Promise<void> {
   if (c.agents.length === 0) {
     if ((await regionAgents(db, c.region)).length === 0) throw new CampaignError(`No telecaller is seated in ${c.region}`);
     return;
   }
-  const seated = new Set((await regionAgents(db, c.region)).map((a) => a.id));
-  const stray = c.agents.filter((a) => !seated.has(a));
-  if (stray.length) throw new CampaignError(`Some agents are not seated in ${c.region}`);
+  const allowed = new Set((await regionCallers(db, c.region)).map((a) => a.id));
+  const stray = c.agents.filter((a) => !allowed.has(a));
+  if (stray.length) throw new CampaignError(`Some callers are not telecallers or team leads of ${c.region}, nor a sales head`);
 }
 
 export async function updateCampaign(db: Db, id: string, body: any, access: CampaignAccess): Promise<Campaign> {
@@ -114,10 +121,10 @@ export async function rerunToday(db: Db, id: string, access: CampaignAccess): Pr
   await dropRun(db, id, istDayOf(new Date()));
 }
 
-/** Form options: agents per region + the book's client types. */
-export async function options(db: Db): Promise<{ agents: Record<string, Array<{ id: string; name: string }>>; clientTypes: string[] }> {
+/** Form options: callers per region (telecallers, team leads, sales heads) + the book's client types. */
+export async function options(db: Db): Promise<{ agents: Record<string, Caller[]>; clientTypes: string[] }> {
   const regions = ['R1', 'R2', 'R3', 'R4'];
-  const lists = await Promise.all(regions.map((r) => regionAgents(db, r)));
+  const lists = await Promise.all(regions.map((r) => regionCallers(db, r)));
   const types: any = await db.prepare(
     `SELECT customerTypeBase AS t, COUNT(*) AS n FROM core_customer
       WHERE (status IS NULL OR status <> 'DELETED') AND TRIM(COALESCE(customerTypeBase,'')) <> ''
