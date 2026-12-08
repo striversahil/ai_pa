@@ -594,7 +594,10 @@ export class AiGateway {
         try { reader?.releaseLock(); } catch { /* ignore */ }
       }
     }
-    throw new AiGatewayError('All AI keys exhausted after ' + maxAttempts + ' stream attempts', lastErr, maxAttempts);
+    // Name the real cause: a bare "exhausted" hid the provider's own error
+    // (426 lane_version_unsupported, 401 auth_required, …) from the operator.
+    const why = lastErr ? ': ' + String((lastErr as any)?.message ?? lastErr).slice(0, 300) : '';
+    throw new AiGatewayError('All AI keys exhausted after ' + maxAttempts + ' stream attempts' + why, lastErr, maxAttempts);
   }
 
   /** Convenience: complete + parse JSON (falls back to extracting the first

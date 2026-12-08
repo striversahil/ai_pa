@@ -385,4 +385,18 @@ describe('ai-pool-controls: provider default headers', () => {
     // then dies on "data: {...}" (RCA 2026-12-08).
     assert.equal(body.stream, false, 'buffered path pins stream:false');
   });
+
+  // An operator who pastes the FULL endpoint must not get it doubled: the
+  // registry appends /chat/completions only to a plain base (RCA 2026-12-08).
+  it('keeps a pasted endpoint path instead of appending /chat/completions twice', () => {
+    const gw = new mod.AiGateway({});
+    gw.configureFromSettings({
+      'ai:providers': JSON.stringify({ providers: [
+        { id: 'ep-plain', baseUrl: 'https://ep.invalid/v1/', model: 'm', keys: [{ key: A }] },
+        { id: 'ep-full', baseUrl: 'https://ep.invalid/deepai_code/chat/completions', model: 'm', keys: [{ key: B }] },
+      ] }),
+    });
+    assert.equal(mod.PROVIDERS['ep-plain'].baseURL, 'https://ep.invalid/v1/chat/completions');
+    assert.equal(mod.PROVIDERS['ep-full'].baseURL, 'https://ep.invalid/deepai_code/chat/completions');
+  });
 });

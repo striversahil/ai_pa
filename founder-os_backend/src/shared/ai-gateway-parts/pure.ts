@@ -3,6 +3,7 @@
 import { logger } from "../logger";
 import { hashAI } from "./usage";
 import type { ProviderConfig, AiKey, KeyHealth, MessageContent, ImagePart } from "./types";
+import { providerEndpoint } from "./headers";
 
 // ── Model fallback ───────────────────────────────────────────────────────────
 // Advanced model first, safe model on hang: when the requested model stalls
@@ -185,13 +186,13 @@ export class KeyPool {
     // used to be env-seeded) must pick up the operator's base URL/models.
     const cfg = PROVIDERS[pid];
     if (cfg) {
-      cfg.baseURL = url + '/chat/completions';
+      cfg.baseURL = providerEndpoint(url);
       if (list.length > 0) { cfg.models = list; cfg.defaultModel = list[0]; }
       if (hdrs) cfg.headers = hdrs; else delete cfg.headers;
     } else {
       PROVIDERS[pid] = {
         id: pid,
-        baseURL: url + '/chat/completions',
+        baseURL: providerEndpoint(url),
         supportsReasoning: false,
         reasoningObject: true,
         defaultModel: list[0] || 'default',

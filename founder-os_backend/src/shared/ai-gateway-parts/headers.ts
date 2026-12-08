@@ -2,6 +2,14 @@
 // OpenAI-compatible SDK's `default_headers`). Pure + sync: no io, no fetch;
 // pure.ts re-exports it so `ai-gateway.ts` keeps one public surface.
 
+/** A base URL already naming the endpoint keeps it: registerProvider appends
+ *  /chat/completions to a plain base, and an operator who pasted the full
+ *  endpoint ("…/deepai_code/chat/completions") must not get it doubled. */
+export function providerEndpoint(baseURL: string): string {
+  const url = String(baseURL ?? '').trim().replace(/\/+$/, '');
+  return /\/(chat\/completions|completions|responses|messages)$/i.test(url) ? url : url + '/chat/completions';
+}
+
 /** One provider may carry this many default headers (server cap). */
 export const AI_HEADERS_MAX = 20;
 const AI_HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
