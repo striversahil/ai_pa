@@ -15,9 +15,10 @@
 //            visibility scope, never a write permission. Reopen of a
 //            floor-cancelled SO stays root-only.
 //
-// Region scoping: every read applies `region` server-side. Root/sales-head
-// see all regions (and an explicit chip filter); an agent is hard-locked to the
-// region on their Telecaller roster row. No roster row ⇒ no orders.
+// Region scoping: READS are open to every region for every reader (founder
+// decision 2026-12-08 — anyone in Sales may view any region's dispatch detail;
+// the optional `?region=` chip only filters). WRITES keep the own-region rule:
+// an agent acts only on the region of their Telecaller roster row.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
 import { deps, isApproved, requireAdminScope, adminScopeError, notifyLive, type Bindings } from '../context';
@@ -176,11 +177,11 @@ async function requireRootWrite(c: any): Promise<Viewer | Response> {
 /** Promise dates are floor writes now — same gate, same region rule. */
 const requirePromiseWrite = requireDispatchWrite;
 
-/** The region a read actually applies. `__none__` matches nothing — an agent
- *  with no roster region must never fall back to another region's orders. */
-function scopedRegion(c: any, v: Viewer): string {
-  if (v.isManager) return normalizeRegionFilter(c.req.query('region'));
-  return v.region || '__none__';
+/** The region a read applies: the caller's own chip filter, for EVERY reader
+ *  (founder decision 2026-12-08 — dispatch detail is viewable across regions;
+ *  the UI opens an agent on their own region by default). */
+function scopedRegion(c: any): string {
+  return normalizeRegionFilter(c.req.query('region'));
 }
 
 function viewerMeta(v: Viewer) {
@@ -208,7 +209,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const v = await requireRead(c);
     if (v instanceof Response) return v;
     const view = normalizeView(c.req.query('view'));
-    const region = scopedRegion(c, v);
+    const region = scopedRegion(c);
     try {
       const paged = await listOrdersPaged({ view, region }, parsePageQuery((k) => c.req.query(k)));
       return c.json({ ...paged, view, region, viewer: viewerMeta(v) });
@@ -221,16 +222,10 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/crm/summary', async (c) => {
     const v = await requireRead(c);
     if (v instanceof Response) return v;
-    const region = scopedRegion(c, v);
+    const region = scopedRegion(c);
     try {
+      // The region facet feeds every reader's chips (all regions are viewable).
       const counts = await dispatchSummary(undefined, region);
-      // The region facet feeds the manager chips. An agent is locked to one
-      // region (or none at all), so exposing every region's pipeline here would
-      // leak the rest of the company's order book — keep only their own slice.
-      if (!v.isManager) {
-        const own = v.region || '';
-        counts.regions = own && counts.regions?.[own] ? { [own]: counts.regions[own] } : {};
-      }
       return c.json({ counts, region, viewer: viewerMeta(v) });
     } catch (e) {
       return fail(c, e);
@@ -248,7 +243,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const window = await scheduleWindow({
         from: c.req.query('from'),
         to: c.req.query('to'),
-        region: scopedRegion(c, v),
+        region: scopedRegion(c),
       });
       return c.json(window);
     } catch (e) {
@@ -263,10 +258,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     try {
       const order = await getOrder(c.req.param('id'));
       if (!order) return c.json({ error: 'Sales order not found.' }, 404);
-      // Agents may only open their OWN region's orders (never another region's).
-      if (!v.isManager && String(order.region ?? '') !== v.region) {
-        return c.json({ error: 'Sales order not found.' }, 404);
-      }
+      // Any reader may open any region's order (2026-12-08); writes stay own-region.
       return c.json({ order, viewer: viewerMeta(v) });
     } catch (e) {
       return fail(c, e);

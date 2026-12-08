@@ -11,11 +11,12 @@
 //   Completed  — paid in full (Zoho `paid_status = paid`, or a closed order
 //                with nothing outstanding).
 //
-// Region ownership is SERVER-side: an agent is locked to the region on their
-// roster row and may only set tentative dispatch dates (the promise) on those
-// orders. Root / sales-head see every region and can filter with chips.
-// Dispatching, rescheduling and removals stay with the dispatch floor.
-import React, { useMemo, useState } from "react";
+// Viewing is open (founder decision 2026-12-08): everyone sees every region's
+// orders through the region chips. An agent OPENS on their own roster region
+// and the other regions stay closed until they click a chip. Acting on an
+// order (promise dates etc.) stays own-region — the server enforces it, and
+// the card/panel only offer actions on the agent's own region.
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -53,6 +54,18 @@ export default function SalesDispatchPanel() {
   const counts = summary.data?.counts;
   const orders = list.rows;
   const regionCounts = counts?.regions ?? {};
+  const ownRegion = viewer?.region ?? "";
+  // Agents may act only on their own region's orders (server-enforced).
+  const canActOn = (order: CrmOrder) => canPromise && (isManager || String(order.region ?? "") === ownRegion);
+
+  // Open an agent on their own region once, the first time the viewer
+  // resolves; after that the chip they pick wins.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !viewer) return;
+    seeded.current = true;
+    if (!isManager && ownRegion) setRegion(ownRegion);
+  }, [viewer, isManager, ownRegion]);
 
   const chips = useMemo<Array<{ key: string; label: string; count: number }>>(() => {
     const items: Array<{ key: string; label: string; count: number }> = [
@@ -70,18 +83,7 @@ export default function SalesDispatchPanel() {
 
   const openPanel = (order: CrmOrder, mode: PanelMode) => setPanel({ order, mode });
 
-  if (viewer && !isManager && !viewer.region) {
-    return (
-      <div className={`${CARD} p-8 text-center`}>
-        <p className="text-sm font-semibold text-[var(--text-primary)]">No sales region is mapped to your login</p>
-        <p className="mx-auto mt-1 max-w-md text-xs text-[var(--text-secondary)]">
-          Dispatch is region-owned. Ask the sales-head to map you to R1–R4 on the telecalling roster, then refresh.
-        </p>
-      </div>
-    );
-  }
-
-  const regionControls: React.ReactNode = isManager ? (
+  const regionControls: React.ReactNode = (
     <div className="flex flex-wrap items-center gap-1.5">
       {chips.map((chip) => {
         const activeChip = region === chip.key;
@@ -98,6 +100,9 @@ export default function SalesDispatchPanel() {
             }`}
           >
             {chip.label}
+            {!isManager && chip.key === ownRegion && ownRegion && (
+              <span className={`text-[9px] font-semibold uppercase ${activeChip ? "text-white/80" : "text-[var(--text-tertiary)]"}`}>yours</span>
+            )}
             <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${activeChip ? "bg-white/25 text-white" : "bg-[var(--surface-soft)] text-[var(--text-tertiary)]"}`}>
               {chip.count}
             </span>
@@ -105,10 +110,6 @@ export default function SalesDispatchPanel() {
         );
       })}
     </div>
-  ) : (
-    <p className="text-[11px] font-semibold text-[var(--text-tertiary)]">
-      Region · {viewer?.region} {regionName(viewer?.region || "")}
-    </p>
   );
 
   return (
@@ -117,9 +118,9 @@ export default function SalesDispatchPanel() {
         <div>
           <h2 className="font-heading text-xl font-bold tracking-tight text-[var(--text-primary)]">Dispatch</h2>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            {isManager
+            {isManager || !ownRegion
               ? "Every region's sales orders in one place. Incomplete runs until payment is complete; completed means paid in full."
-              : `Your region's sales orders (${viewer?.region || "—"}). Set the dispatch date the floor should work to.`}
+              : `Opens on your region (${ownRegion}); pick another region to view its orders. Dispatch dates can be set on your region's orders.`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -171,7 +172,7 @@ export default function SalesDispatchPanel() {
         </div>
       </div>
 
-      {/* Region chips — managers only. Agents are locked server-side. */}
+      {/* Region chips — every reader; an agent opens on their own region. */}
       {regionControls}
 
       {!!list.error && (
@@ -210,8 +211,8 @@ export default function SalesDispatchPanel() {
                 order={order}
                 today={today}
                 bucket={bucket}
-                showRegion={isManager && !region}
-                canPromise={canPromise}
+                showRegion={!region || region === "unmapped"}
+                canPromise={canActOn(order)}
                 onOpen={openPanel}
               />
             ))}
@@ -227,7 +228,7 @@ export default function SalesDispatchPanel() {
         <OrderPanel
           order={panel.order}
           initialMode={panel.mode}
-          canWrite={canPromise}
+          canWrite={canActOn(panel.order)}
           promiseOnly={!viewer?.canWrite}
           onClose={() => setPanel(null)}
           onChanged={() => {
