@@ -374,6 +374,19 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
   // any LLM call). Never throws — a failed tick just retries next time.
   if (min % 15 === 0) {
     ctx.waitUntil(sweepStuckIntake(env));
+    // Client link (mig 0217): open (sent/draft) estimates without a Customer
+    // Master link are matched natively. One indexed SELECT when nothing is
+    // pending; the Zoho bulk-upsert only posts CHANGED rows, so this is what
+    // back-maps the book and catches anything a sync tick missed. D1-only.
+    ctx.waitUntil((async () => {
+      try {
+        const { mapOpenEstimates } = await import('../modules/client-link/estimates');
+        const r = await mapOpenEstimates(env.DB);
+        if (r.scanned) console.log(`[cron] client-link estimates scanned=${r.scanned} linked=${r.linked} unmatched=${r.unmatched}`);
+      } catch (e: any) {
+        console.error('[cron] client-link estimates failed', e?.message ?? e);
+      }
+    })());
   }
 
   // Accounts task threads (migration 0166) — native, deterministic, D1-only.
