@@ -174,7 +174,11 @@ export function toCustomer(row: any): MasterCustomer {
   return {
     id: String(row?.id ?? ''),
     zohoCustomerId: String(row?.zohoCustomerId ?? ''),
-    name: cleanText(row?.displayName, 200),
+    // `displayName` is the transformed `company-name`; three clients carry a
+    // blank one, so fall back to `companyName` (2026-12-08: those rows showed
+    // an empty label + a "?" avatar in the compact list while the record,
+    // which renders `company || name`, showed the company).
+    name: cleanText(row?.displayName, 200) || cleanText(row?.companyName, 200),
     company: cleanText(row?.companyName, 200),
     customerType: cleanText(row?.customerType, 120),
     customerTypes: customerTypesFromRow(row),

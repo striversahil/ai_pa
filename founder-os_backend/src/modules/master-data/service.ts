@@ -268,13 +268,16 @@ export async function deleteCustomer(
   if (!existing) throw new MasterDataError('customer not found', 404);
   const estCount = Number((existing as any).estimateCount ?? 0) || 0;
   const soCount = Number((existing as any).salesOrderCount ?? 0) || 0;
+  // `displayName` is blank on a few imported clients; name them the way the
+  // record does (company), never “”.
+  const label = cleanText((existing as any).displayName, 200) || cleanText((existing as any).companyName, 200) || key;
   if (estCount > 0 || soCount > 0) {
     throw new MasterDataError(
-      `“${String((existing as any).displayName ?? key)}” has ${estCount} estimate${estCount === 1 ? '' : 's'} and ${soCount} sales order${soCount === 1 ? '' : 's'} — set it Inactive instead of deleting`,
+      `“${label}” has ${estCount} estimate${estCount === 1 ? '' : 's'} and ${soCount} sales order${soCount === 1 ? '' : 's'} — set it Inactive instead of deleting`,
       400,
     );
   }
-  const name = String((existing as any).displayName ?? key);
+  const name = label;
   await deleteCustomerRow(key, { id: actor.id, reason: 'customer-delete' });
   await insertAudit({
     actorId: actor.id, actorName: actor.name, action: 'customer-delete', entityId: key,

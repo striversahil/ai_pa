@@ -38,6 +38,9 @@ export interface CustomerFilters {
 
 // ── Column expressions (toCustomer normalisation, in SQL) ────────────────────
 const T = (col: string) => `TRIM(COALESCE(${col}, ''))`;
+/** The label the record itself shows (`company || name`): `displayName` is the
+ *  transformed `company-name` and falls back to `companyName` when blank. */
+const NAME = `COALESCE(NULLIF(${T('displayName')}, ''), ${T('companyName')})`;
 const TYPE_BASE = `COALESCE(NULLIF(${T('customerTypeBase')}, ''), 'Unspecified')`;
 const CITY = `COALESCE(NULLIF(${T('cityVerified')}, ''), ${T('cityZoho')})`;
 const INACTIVE = `(LOWER(${T('status')}) LIKE 'inactive%')`;
@@ -56,7 +59,7 @@ const SEARCH_COLUMNS = [
 ];
 
 const SORT_SQL: Record<CustomerSortKey, string> = {
-  name: 'displayName COLLATE NOCASE',
+  name: `${NAME} COLLATE NOCASE`,
   region: `${T('region')} COLLATE NOCASE`,
   city: `${CITY} COLLATE NOCASE`,
   type: `${TYPE_BASE} COLLATE NOCASE`,
@@ -125,7 +128,7 @@ export function customerWhere(f: Partial<CustomerFilters>, q: string): { where: 
 
 function orderBy(f: Pick<CustomerFilters, 'sort' | 'dir'>): string {
   const dir = f.dir === 'desc' ? 'DESC' : 'ASC';
-  return `${SORT_SQL[f.sort] ?? SORT_SQL.name} ${dir}, displayName COLLATE NOCASE ASC, id ASC`;
+  return `${SORT_SQL[f.sort] ?? SORT_SQL.name} ${dir}, ${NAME} COLLATE NOCASE ASC, id ASC`;
 }
 
 /** One page of the book + the COUNT total for the same filters. */

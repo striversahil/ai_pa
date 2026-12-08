@@ -232,3 +232,29 @@ describe('a re-import keeps hand-typed fields', () => {
     assert.ok(!/\bdistrict\b/.test(upsert), 'the upsert must not touch district');
   });
 });
+
+// The compact list is what staff scan all day: a client must never render as a
+// blank row with a "?" avatar while the record (which prints `company || name`)
+// shows the company. A handful of imported clients carry a blank `displayName`
+// and a populated `companyName` (report 2026-12-08), so the read path falls back
+// to the company and the list sorts by that same label.
+describe('a blank displayName never blanks the client label', async () => {
+  const parse = await import(pathToFileURL(bundleToFile(join(SRC, 'modules', 'master-data', 'parse.ts'))).href);
+  const listQuery = readFileSync(join(SRC, 'modules', 'master-data', 'list-query.ts'), 'utf8');
+
+  it('toCustomer names the row after its company', () => {
+    const row = parse.toCustomer({ id: 'x', displayName: '   ', companyName: 'AR Tavargiri & RK Roller Flour Mill' });
+    assert.equal(row.name, 'AR Tavargiri & RK Roller Flour Mill');
+    assert.equal(row.company, 'AR Tavargiri & RK Roller Flour Mill');
+    assert.equal(parse.toCustomer({ id: 'y', displayName: 'Kalutla Agro Foods' }).name, 'Kalutla Agro Foods');
+    assert.equal(parse.toCustomer({ id: 'z' }).name, '', 'no name and no company stays empty, never invented');
+  });
+
+  it('the name sort is the same expression the row prints', () => {
+    assert.ok(
+      listQuery.includes("const NAME = `COALESCE(NULLIF(${T('displayName')}, ''), ${T('companyName')})`"),
+      'list-query must define the printed name once',
+    );
+    assert.match(listQuery, /name: `\$\{NAME\} COLLATE NOCASE`.+/, 'the name sort must use it');
+  });
+});
