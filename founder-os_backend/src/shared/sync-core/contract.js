@@ -19,6 +19,10 @@ const API = Object.freeze({
   // only READS them back for the AI pass — Zoho comments are no longer synced.
   zohoCommentsRead: '/api/runner/zoho/comments/read',
   zohoClassification: '/api/runner/zoho/classification',
+  // Estimate line items for the Customer Master (mig 0219): the worker names
+  // the stale ids, the runner fetches their Zoho detail and posts the items.
+  zohoEstimateItemsStale: '/api/runner/zoho/estimate-items/stale',
+  zohoEstimateItems: '/api/runner/zoho/estimate-items',
   leadDetails: '/api/runner/estimates/lead-details',
   agentRoster: '/api/runner/roster',
   salesOrdersToday: '/api/runner/zoho/salesorders-today',

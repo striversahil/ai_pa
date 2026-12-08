@@ -5,7 +5,7 @@ export type LinkKind = 'enquiry' | 'estimate';
 
 /** How a link was decided. The first group carries a customerId. */
 export type LinkMatchKind =
-  | 'picked' | 'approved' | 'enquiry' | 'segment'
+  | 'picked' | 'approved' | 'enquiry' | 'zoho' | 'segment'
   | 'exact' | 'stripped' | 'compact' | 'phone' | 'email' | 'fuzzy' | 'international'
   | 'suggested' | 'ambiguous' | 'unmatched';
 
@@ -82,6 +82,6 @@ export class ClientLinkError extends Error {
 
 /** Match kinds that carry a Customer Master id. */
 export const LINKED_KINDS: ReadonlySet<string> = new Set([
-  'picked', 'approved', 'enquiry', 'segment',
+  'picked', 'approved', 'enquiry', 'zoho', 'segment',
   'exact', 'stripped', 'compact', 'phone', 'email', 'fuzzy', 'international',
 ]);

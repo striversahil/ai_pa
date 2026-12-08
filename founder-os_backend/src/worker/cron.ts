@@ -386,6 +386,15 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
       } catch (e: any) {
         console.error('[cron] client-link estimates failed', e?.message ?? e);
       }
+      // Concluded estimates (accepted/declined since 2026-12-08) fold into the
+      // account's Business History once (mig 0219 marker) + a core_log row.
+      try {
+        const { appendClosedEstimates } = await import('../modules/client-link/history');
+        const h = await appendClosedEstimates(env.DB);
+        if (h.scanned) console.log(`[cron] business-history appended=${h.appended} noAccount=${h.noAccount}`);
+      } catch (e: any) {
+        console.error('[cron] business-history append failed', e?.message ?? e);
+      }
     })());
   }
 

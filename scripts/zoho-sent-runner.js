@@ -43,6 +43,7 @@ const fetch = require('./zoho-sync/fetch');
 const diff = require('./zoho-sync/diff');
 const persist = require('./zoho-sync/persist');
 const analyze = require('./zoho-sync/analyze');
+const items = require('./zoho-sync/items');
 
 const missing = [];
 if (!process.env.WORKER_URL) missing.push('WORKER_URL');
@@ -99,6 +100,11 @@ async function main() {
   for (const row of state.estimates || []) existingByEstId.set(row.estimateId, row);
   const maxCommentIdByEst = state.maxCommentIdByEstimate || {};
   const fetchedIds = new Set(estimates.map((e) => e.estimate_id));
+
+  // 2b. Line items for the Customer Master "Current estimates" section (mig
+  //     0219) — before the fast path, so a quiet tick still drains the item
+  //     backlog. Capped + paced inside; never fails the tick.
+  await items.syncEstimateItems(estimates);
 
   // 3. Comments, before any fingerprint compare. Since 2026-12-07 they are
   //    written IN-APP (Sales → Follow up) and read back from D1 — Zoho

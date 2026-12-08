@@ -13,6 +13,7 @@ import { Field, inputClass } from "../ui";
 import type { Draft } from "./types";
 import ExtraFields from "./ExtraFields";
 import BusinessHistorySection from "./BusinessHistory";
+import CurrentEstimates from "./CurrentEstimates";
 import SectionCard from "./SectionCard";
 import { AdditionalContactsSection, PrimaryContactSection } from "./ContactSections";
 import { AddressesSection, LocationTaxSection } from "./ProfileSections";
@@ -90,6 +91,10 @@ export default function Sections({
       ) : null}
 
       <PrimaryContactSection shown={shown} draft={draft} editing={editing} set={set} />
+
+      {/* Open Zoho estimates with items + prices, above Business History —
+          a concluded one leaves here and is appended to the history below. */}
+      {detail ? <CurrentEstimates customerId={detail.id} /> : null}
 
       <BusinessHistorySection history={detail?.businessHistory} />
 

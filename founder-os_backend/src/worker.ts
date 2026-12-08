@@ -64,6 +64,7 @@ import { registerCustomerPushRoutes } from './worker/routes/customer-push';
 import { registerCampaignRoutes } from './worker/routes/campaigns';
 import { registerClientLinkRoutes } from './worker/routes/client-link';
 import { registerCustomerLogRoutes } from './worker/routes/customer-log';
+import { registerEstimateItemRoutes } from './worker/routes/estimate-items';
 import { registerFieldStaffRoutes } from './worker/routes/field-staff';
 import { registerFieldReportingRoutes } from './worker/routes/field-reporting';
 import { registerIngestRoutes } from './worker/routes/ingest';
@@ -137,6 +138,7 @@ registerCustomerPushRoutes(app);
 registerCampaignRoutes(app);
 registerClientLinkRoutes(app);
 registerCustomerLogRoutes(app);
+registerEstimateItemRoutes(app);
 registerFieldStaffRoutes(app);
 registerFieldReportingRoutes(app);
 // Integration hub: the public webhook door first, then the root-only console.

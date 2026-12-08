@@ -177,6 +177,22 @@ async function fetchVanishedStatus(dbEstimateId) {
   }
 }
 
+// Full estimate (line items + customer id) for the Customer Master "Current
+// estimates" section (mig 0219). Takes the DB estimate id like the vanished
+// check; returns the raw Zoho `estimate` object or null on 404.
+async function fetchEstimateDetail(dbEstimateId) {
+  await ensureRuntime();
+  const ctx = zctx();
+  const { orgId: org, zohoId } = orgs.splitDbEstimateId(dbEstimateId, ctx.orgId);
+  try {
+    const detail = await zohoFetch(`${apiBase()}/estimates/${zohoId}?organization_id=${org}`);
+    return detail.estimate || null;
+  } catch (err) {
+    if (/Zoho 404/.test(err.message)) return null;
+    throw err;
+  }
+}
+
 // ── Sales-agent roster (for LLM attribution) ───────────────────────────────
 // The HR register is the only roster now; no call-portal report is involved.
 async function fetchAgentRoster() {
@@ -267,6 +283,7 @@ module.exports = {
   buildEstimatesUrl,
   fetchEstimatesAll,
   fetchVanishedStatus,
+  fetchEstimateDetail,
   fetchAgentRoster,
   istDateString,
   fetchSalesOrdersToday,
