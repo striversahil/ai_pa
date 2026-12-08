@@ -313,9 +313,8 @@ export async function runVisionIntake(
     const loopDone = loop.length === 0 ? mergedItems.length > 0 : done.length === loop.length;
     if (!loopDone) (updates as any).rateStatus = 'rates_received';
   }
-  let updated: any = existing;
   if (Object.keys(updates).length > 0) {
-    try { updated = await store.updateEnquiry(id, updates).catch(() => null) ?? existing; } catch {}
+    try { await store.updateEnquiry(id, updates).catch(() => null); } catch {}
   }
   try {
     await cacheSet(`enquiry:intake:${id}`, {
@@ -668,7 +667,10 @@ export async function runVisionIntake(
     const db: any = (env as any)?.DB;
     if (db) {
       const nowIso = new Date().toISOString();
-      const doneAt = String((updated as any)?.updatedAt ?? existing.updatedAt ?? nowIso);
+      // Phase-2 (classification) updates the row after phase-1, so a marker
+      // copied from `updated` stays older than the row and the 15-min sweep
+      // reads a finished intake as unprocessed. Stamp after the final write.
+      const doneAt = nowIso;
       const expired = new Date(Date.now() - 10 * 60 * 1000 - 1000).toISOString();
       const INTAKE_DONE = 'enquiry:intake:done:';
       const INTAKE_CLAIM = 'enquiry:intake:claim:';
