@@ -11,6 +11,7 @@ import { toDraft, draftToPatch } from "./customer-drawer/helpers";
 import Sections from "./customer-drawer/Sections";
 import RecordHero, { type CopyState } from "./customer-drawer/RecordHero";
 import FieldReportsCard from "@/components/field-reporting/FieldReportsCard";
+import AuditTrail from "./customer-drawer/AuditTrail";
 import type { Draft } from "./customer-drawer/types";
 
 export default function CustomerDrawer({
@@ -250,6 +251,8 @@ export default function CustomerDrawer({
           />
 
           {detail ? <FieldReportsCard customerId={detail.id} /> : null}
+
+          {detail ? <div className="mt-3"><AuditTrail customerId={detail.id} /></div> : null}
 
           {/* Danger zone — sales-head only. Pipeline rows are refused server-side. */}
           {canDelete && detail && (

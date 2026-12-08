@@ -70,7 +70,7 @@ export async function getCustomerDetail(id: string): Promise<MasterCustomerDetai
 
 // ── Writes ──────────────────────────────────────────────────────────────────
 
-function sanitizePatch(patch: CustomerPatch): { clean: Record<string, unknown>; changed: string[] } {
+export function sanitizePatch(patch: CustomerPatch): { clean: Record<string, unknown>; changed: string[] } {
   const clean: Record<string, unknown> = {};
   const changed: string[] = [];
   const put = (key: string, value: unknown) => {
@@ -149,6 +149,8 @@ export async function updateCustomer(
   actor: Actor,
   isManager: boolean,
   auditAction: 'customer-edit' | 'field-report-update' | 'field-report-create' = 'customer-edit',
+  /** Extra trail facts — e.g. the approved change request and who asked. */
+  audit?: { note?: string | null; meta?: Record<string, unknown> },
 ): Promise<MasterCustomerDetail> {
   const key = cleanText(id, 60);
   if (!key) throw new MasterDataError('customer id is required', 400);
@@ -217,9 +219,20 @@ export async function updateCustomer(
   }
   const { columns, values } = patchToColumns(clean);
   await updateCustomerRow(key, columns, values, { id: actor.id, reason: auditAction });
+  // The trail stores before AND after per field so the drawer's audit log can
+  // print "old → new" without diffing snapshots (core_log, mig 0218).
+  const afterRow: Record<string, unknown> = {};
+  columns.forEach((col, i) => { afterRow[col] = values[i]; });
   await insertAudit({
     actorId: actor.id, actorName: actor.name, action: auditAction, entityId: key,
-    detail: { fields: changed, before: Object.fromEntries(changed.map((k) => [k, (existing as any)[PATCH_COLUMNS[k]] ?? ''])) },
+    label: String((existing as any).displayName || (existing as any).companyName || ''),
+    note: audit?.note ?? null,
+    detail: {
+      fields: changed,
+      before: Object.fromEntries(changed.map((k) => [k, (existing as any)[PATCH_COLUMNS[k]] ?? ''])),
+      after: Object.fromEntries(changed.map((k) => [k, afterRow[PATCH_COLUMNS[k]] ?? ''])),
+      ...(audit?.meta ?? {}),
+    },
   });
   await invalidateMasterDataCache();
   // A type change re-maps the leaderboard's consumer/reseller split, which is

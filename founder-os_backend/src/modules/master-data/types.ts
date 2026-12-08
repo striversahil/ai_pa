@@ -236,8 +236,12 @@ export interface CreateCustomerInput {
 export interface MasterDataAuditEntry {
   actorId: string;
   actorName: string;
-  action: 'editor-grant' | 'editor-revoke' | 'customer-create' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import' | 'field-report-update' | 'field-report-create';
+  action: 'editor-grant' | 'editor-revoke' | 'customer-create' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import' | 'field-report-update' | 'field-report-create'
+    | 'change-requested' | 'change-approved' | 'change-rejected' | 'history-append';
   entityId: string;
+  /** Client name (or other label) carried on the core_log row. */
+  label?: string;
+  note?: string | null;
   detail?: Record<string, unknown>;
 }
 

@@ -5,6 +5,7 @@
 // keyset-paginated because D1 caps rows per query; the dashboard payload is
 // KV-cached (service.ts), so this cost is paid once per cache window.
 import { getD1Database } from '../../shared/prisma-d1';
+import { writeLog } from '../../shared/core-log';
 import type { ImportCustomer, MasterDataAuditEntry, MasterRegion, DuplicateReview } from './types';
 import { toRegion } from './parse';
 
@@ -328,20 +329,29 @@ export async function upsertRegions(regions: MasterRegion[]): Promise<void> {
   );
 }
 
+/** Customer Master audit → the shared core_log (mig 0218; MasterDataAudit is
+ *  now a read-only view of it). `refLabel` carries the client name so the
+ *  trail reads without a join. */
 export async function insertAudit(entry: MasterDataAuditEntry): Promise<void> {
-  const db = masterDb();
-  if (!db) return;
-  const id =
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  await db
-    .prepare(
-      `INSERT INTO MasterDataAudit (id, actorId, actorName, action, entityId, detail, createdAt)
-       VALUES (?,?,?,?,?,?,?)`,
-    )
-    .bind(id, entry.actorId, entry.actorName, entry.action, entry.entityId, JSON.stringify(entry.detail ?? {}), new Date().toISOString())
-    .run();
+  await writeLog(masterDb(), {
+    domain: 'master-data',
+    entityType: auditEntityType(entry.action),
+    entityId: entry.entityId,
+    refLabel: entry.label ?? '',
+    action: entry.action,
+    actorId: entry.actorId,
+    actorName: entry.actorName,
+    note: entry.note ?? null,
+    changes: (entry.detail ?? {}) as Record<string, unknown>,
+  });
+}
+
+function auditEntityType(action: string): string {
+  if (action.startsWith('editor-')) return 'user';
+  if (action === 'customer-schema') return 'customer-schema';
+  if (action === 'duplicate-review') return 'duplicate-group';
+  if (action === 'import' || action === 'wipe') return 'book';
+  return 'customer';
 }
 
 /** Last import/edit stamp for the header ("updated X ago"). */

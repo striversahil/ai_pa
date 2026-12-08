@@ -10,6 +10,8 @@ import type { EstimateRegionIndex } from "../region";
 import { deriveLifecycle, effectiveQty, effectiveName, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, nextItemStateOnAmend, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
 import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry, AmendQtyChange, AmendRename, AmendRemove, AmendAdd } from "../scheduling";
 import { logger } from "../../../shared/logger";
+import { writeLog } from "../../../shared/core-log";
+import { getD1Database } from "../../../shared/prisma-d1";
 import { ITEM_BATCH, toItemView, str, toOrderView, num, iso, proofFile, CrmError, isPdfFile, isImageFile, assertWorkable, PROOF_DOC_SLOTS, PROOF_DOC_RULES, REGION_LOOKUP_BATCH, dayAdd, FLOOR_WINDOW_DAYS, SCORE_STAGES, STAGE_COMPLETION, isCompleteInZoho, orderStage, STAGE_DEPT, ORDER_COLS, sqlValue, ITEM_COLS, isChargeLine, lineKeyFor } from "./pure";
 import type { ListArgs, ProofFile, ActionResult, ProofDocSlot, SyncedOrder, SyncVerify, SyncResult, ScoreStage } from "./types";
 import { cachedFloorRows, cachedFloorSummary, invalidateCrmFloorCache } from "./cache";
@@ -552,26 +554,23 @@ export async function writeEvent(args: {
   qty?: number | null;
   day?: string;
 }): Promise<void> {
-  try {
-    await prisma.crmScheduleEvent.create({
-      data: {
-        id: crypto.randomUUID(),
-        soId: args.soId,
-        soNumber: args.soNumber || '',
-        itemId: args.itemId ?? null,
-        kind: args.kind,
-        fromDate: args.fromDate ?? null,
-        toDate: args.toDate ?? null,
-        reason: args.reason ?? null,
-        actor: args.actor || '',
-        qty: args.qty ?? null,
-        day: args.day || istToday(),
-      },
-    });
-  } catch (e: any) {
-    // The audit is important but must never fail the action itself.
-    logger.warn({ err: e?.message, kind: args.kind, so: args.soNumber }, 'crm: schedule event write failed');
-  }
+  // The dispatch audit lives in the shared core_log (mig 0218; CrmScheduleEvent
+  // is now a read-only view of it). writeLog never throws, so the audit can
+  // never fail the action itself.
+  await writeLog(getD1Database(), {
+    domain: 'crm-dispatch',
+    entityType: 'sales_order',
+    entityId: args.soId,
+    refLabel: args.soNumber || '',
+    refId: args.itemId ?? null,
+    action: args.kind,
+    fromValue: args.fromDate ?? null,
+    toValue: args.toDate ?? null,
+    note: args.reason ?? null,
+    actorName: args.actor || '',
+    qty: args.qty ?? null,
+    day: args.day || istToday(),
+  });
 }
 
 export async function refreshLifecycle(orderRow: any, items: any[]): Promise<Lifecycle> {

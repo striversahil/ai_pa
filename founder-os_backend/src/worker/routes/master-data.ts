@@ -35,7 +35,7 @@ import {
   exportCustomers, getMasterSummary, listCustomersPaged, listDuplicateRows, parseCustomerFilters,
 } from '../../modules/master-data/list-query';
 import { getLedgerForMaster, getOutstandingForMaster, saveSituationForMaster } from '../../modules/master-data/outstanding';
-import { callViewer } from '../../modules/device-calls/scopes';
+import { requireRecordEdit, requireRecordView } from './master-data-access';
 import { buildCustomerExport, exportFilename, exportFormat } from '../../modules/master-data/export';
 import { parsePageQuery } from '../../shared/paging';
 import { requireViewer } from '../viewer';
@@ -69,30 +69,8 @@ async function requireManager(c: any) {
   return me;
 }
 
-/** The agent whose paired phone is currently on this master record (live drawer). */
-async function liveOnCustomer(c: any, id: string): Promise<boolean> {
-  const cv = await callViewer(c).catch(() => null);
-  if (!cv?.telecallerId) return false;
-  const row: any = await c.env.DB.prepare(
-    `SELECT liveCustomerId FROM DeviceRegistration WHERE telecallerId = ? AND status = 'active'
-      ORDER BY COALESCE(liveAt, '') DESC LIMIT 1`,
-  ).bind(cv.telecallerId).first().catch(() => null);
-  return String(row?.liveCustomerId ?? '') === id;
-}
-
-async function requireOutstandingView(c: any, id: string) {
-  const me = await requireViewer(c);
-  if (canViewMaster(me)) return me;
-  if (await liveOnCustomer(c, id)) return me;
-  throw new AuthError('FORBIDDEN', "Requires 'master-data' permission", 403);
-}
-
-async function requireOutstandingEdit(c: any, id: string) {
-  const me = await requireViewer(c);
-  if (canEditMaster(me)) return me;
-  if (await liveOnCustomer(c, id)) return me;
-  throw new AuthError('FORBIDDEN', 'Only appointed customer-master editors can change records', 403);
-}
+const requireOutstandingView = requireRecordView;
+const requireOutstandingEdit = requireRecordEdit;
 
 export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // ── Paged list (founder paging standard 2026-11-21) ──────────────────────
