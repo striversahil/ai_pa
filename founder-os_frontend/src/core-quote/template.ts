@@ -47,27 +47,64 @@ export function safeImageUrl(raw: unknown): string {
   return "";
 }
 
-export const FONT_FAMILIES = ["Arial", "Helvetica", "Georgia", "Times New Roman", "Courier New", "Inter", "Verdana"] as const;
+/** The document face list — every stack is a system font family, so a print
+ *  never waits for a webfont and the preview cannot drift from the paper. */
+export const FONT_FAMILIES = [
+  "Arial", "Helvetica", "Verdana", "Tahoma", "Trebuchet MS", "Segoe UI", "Calibri", "Inter", "system-ui",
+  "Georgia", "Times New Roman", "Cambria", "Garamond", "Palatino Linotype", "Book Antiqua",
+  "Courier New", "Consolas", "Lucida Console",
+] as const;
+/** The picker's grouping — presentation order only, never a second list. */
+export const TEXT_FACE_GROUPS: Array<{ label: string; faces: string[] }> = [
+  { label: "Sans-serif", faces: ["Arial", "Helvetica", "Verdana", "Tahoma", "Trebuchet MS", "Segoe UI", "Calibri", "Inter", "system-ui"] },
+  { label: "Serif", faces: ["Georgia", "Times New Roman", "Cambria", "Garamond", "Palatino Linotype", "Book Antiqua"] },
+  { label: "Monospace", faces: ["Courier New", "Consolas", "Lucida Console"] },
+];
+/** Quick size steps every text block offers beside the free number box. */
+export const TEXT_SIZE_PRESETS = [7, 8, 9, 10, 12, 14, 16, 19, 24];
 export const FONT_STACKS: Record<string, string> = {
   Arial: "Arial, Helvetica, sans-serif",
   Helvetica: "Helvetica, Arial, sans-serif",
+  Verdana: "Verdana, Geneva, sans-serif",
+  Tahoma: "Tahoma, Verdana, Geneva, sans-serif",
+  "Trebuchet MS": "'Trebuchet MS', 'Lucida Grande', Tahoma, sans-serif",
+  "Segoe UI": "'Segoe UI', Tahoma, Geneva, sans-serif",
+  Calibri: "Calibri, 'Segoe UI', Tahoma, sans-serif",
+  Inter: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif",
+  "system-ui": "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
   Georgia: "Georgia, 'Times New Roman', serif",
   "Times New Roman": "'Times New Roman', Times, serif",
+  Cambria: "Cambria, Georgia, 'Times New Roman', serif",
+  Garamond: "Garamond, 'Times New Roman', serif",
+  "Palatino Linotype": "'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif",
+  "Book Antiqua": "'Book Antiqua', Palatino, Georgia, serif",
   "Courier New": "'Courier New', Courier, monospace",
-  Inter: "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif",
-  Verdana: "Verdana, Geneva, sans-serif",
+  Consolas: "Consolas, 'Courier New', monospace",
+  "Lucida Console": "'Lucida Console', Monaco, 'Courier New', monospace",
 };
+/** Every text block starts at the sheet's own defaults; the builder edits the
+ *  copy and the renderer falls back to these when a field is blank. */
+export const DEFAULT_TEXT_STYLES = {
+  title: { family: "", size: 19, color: "", bold: true, align: "" },
+  meta: { family: "", size: 7.3, color: "", bold: false, align: "" },
+  parties: { family: "", size: 8.6, color: "", bold: false, align: "" },
+  totals: { family: "", size: 8, color: "", bold: false, align: "" },
+  section: { family: "", size: 7.2, color: "", bold: false, align: "" },
+} as const;
 
 export const DEFAULT_LABELS: QuoteColumnLabels = {
   no: "Items No.", name: "Item Name", rate: "Rate", qty: "Qty", gst: "GST", amount: "Amount",
 };
+const ALIGNS = ["left", "center", "right"] as const;
+export const alignOf = (v: unknown): TemplateColumn["align"] =>
+  (ALIGNS as readonly string[]).includes(String(v)) ? (v as TemplateColumn["align"]) : "";
 export const DEFAULT_COLUMNS: TemplateColumn[] = [
-  { key: "no", compute: "", label: "Items No.", visible: true, width: 8 },
-  { key: "name", compute: "", label: "Item Name", visible: true, width: 40 },
-  { key: "qty", compute: "", label: "Qty", visible: true, width: 10 },
-  { key: "rate", compute: "", label: "Rate", visible: true, width: 14 },
-  { key: "gst", compute: "", label: "GST", visible: true, width: 8 },
-  { key: "amount", compute: "", label: "Amount", visible: true, width: 20 },
+  { key: "no", compute: "", label: "Items No.", visible: true, width: 8, align: "" },
+  { key: "name", compute: "", label: "Item Name", visible: true, width: 40, align: "" },
+  { key: "qty", compute: "", label: "Qty", visible: true, width: 10, align: "" },
+  { key: "rate", compute: "", label: "Rate", visible: true, width: 14, align: "" },
+  { key: "gst", compute: "", label: "GST", visible: true, width: 8, align: "" },
+  { key: "amount", compute: "", label: "Amount", visible: true, width: 20, align: "" },
 ];
 
 export const DEFAULT_COLUMN = (key: BoundColumnKey): TemplateColumn => DEFAULT_COLUMNS.find((c) => c.key === key)!;
@@ -87,12 +124,12 @@ export function normalizeColumns(raw: unknown): TemplateColumn[] {
       if (!computed.has(compute)) computed.set(compute, {
         key: "", compute: compute as ColumnCompute,
         label: String(item?.label ?? "").slice(0, 30) || DEFAULT_COMPUTE_LABEL[compute as ComputedKey],
-        visible: item.visible !== false, width: Number(item.width) || 8,
+        visible: item.visible !== false, width: Number(item.width) || 8, align: alignOf(item?.align),
       });
     } else if (isBound(key)) {
-      if (!bound.has(key)) bound.set(key, { ...DEFAULT_COLUMN(key), ...item, key, compute: '', label: String(item.label ?? '').slice(0, 30) || DEFAULT_COLUMN(key).label, visible: item.visible !== false, width: Number(item.width) || DEFAULT_COLUMN(key).width });
+      if (!bound.has(key)) bound.set(key, { ...DEFAULT_COLUMN(key), ...item, key, compute: '', label: String(item.label ?? '').slice(0, 30) || DEFAULT_COLUMN(key).label, visible: item.visible !== false, width: Number(item.width) || DEFAULT_COLUMN(key).width, align: alignOf(item?.align) });
     } else if (!key && custom.length < MAX_CUSTOM_COLUMNS) {
-      custom.push({ key: "", compute: "", label: String(item?.label ?? "").slice(0, 30), visible: item?.visible !== false, width: Number(item?.width) || 10 });
+      custom.push({ key: "", compute: "", label: String(item?.label ?? "").slice(0, 30), visible: item?.visible !== false, width: Number(item?.width) || 10, align: alignOf(item?.align) });
     }
   }
   const out: TemplateColumn[] = [];
@@ -135,12 +172,12 @@ const DEFAULT_DESIGN: QuoteTemplateDesign = {
     showLogo: true, logoUrl: "/bui_logo.png", logoScale: 1,
     fields: { name: true, address: true, gstin: true, phone: false, email: false, website: false },
     companyName: "Brindavan Udyog India", addressFormat: "{address}\nGSTIN: {gstin}", address: "", gstin: "",
-    phone: "", email: "", website: "", nameColor: "#0F3456", nameSize: 15, nameFamily: "", nameAlign: "left",
+    phone: "", email: "", website: "", nameColor: "#0F3456", nameSize: 15, nameFamily: "", nameAlign: "left", logoPlacement: "left",
   },
   parties: { showBillTo: true, billToLabel: "Bill To", showShipTo: true, shipToLabel: "Ship To", fields: { contact: true, phone: true, email: true, address: false } },
   meta: { title: "QUOTATION", showMeta: true, meta: { quoteNo: true, date: true, validTill: true, reference: true, salesperson: true }, labels: { quoteNo: "Quotation No.", date: "Date", validTill: "Valid Till", reference: "Reference", salesperson: "Salesperson" }, subject: "", description: "" },
-  table: { columns: DEFAULT_COLUMNS, headerFill: "#0F3456", headerText: "#FFFFFF", borderColor: "#D1D5DB", zebra: false, fontSize: 9, padding: 1.5, showDescription: true, showUnit: true, qtyDecimals: 2 },
-  totals: { enabled: true, labels: { subTotal: "Sub Total", taxDetails: "Tax Details", total: "Total" }, currencyBefore: true, showAmountInWords: false, showTotalQty: false, showDiscount: true, discountLabel: "Discount" },
+  table: { columns: DEFAULT_COLUMNS, headerFill: "#0F3456", headerText: "#FFFFFF", borderColor: "#D1D5DB", zebra: false, fontSize: 9, padding: 1.5, showDescription: true, showUnit: true, qtyDecimals: 2, singlePageMaxItems: 15 },
+  totals: { enabled: true, labels: { subTotal: "Sub Total", taxDetails: "Tax Details", total: "Total" }, currencyBefore: true, showAmountInWords: false, showTotalQty: false, showDiscount: true, discountLabel: "Discount", currency: "INR" },
   other: {
     notes: { enabled: false, label: "Notes", text: "", fontSize: 8, imageUrl: "", showName: false, name: "", imageScale: 1 },
     bank: { enabled: true, label: "Bank Details", text: "", fontSize: 8, imageUrl: "", showName: false, name: "", imageScale: 1 },
@@ -148,6 +185,7 @@ const DEFAULT_DESIGN: QuoteTemplateDesign = {
     signature: { enabled: true, label: "For", text: "", fontSize: 8, imageUrl: "", showName: true, name: "", imageScale: 1 },
   },
   paymentQr: { enabled: false, imageUrl: "", caption: "", size: 24 },
+  textStyles: DEFAULT_TEXT_STYLES,
 };
 
 export const DEFAULT_TEMPLATE: QuoteTemplate = {

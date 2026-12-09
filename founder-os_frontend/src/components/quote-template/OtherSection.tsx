@@ -4,6 +4,7 @@ import React from "react";
 import type { TemplateSection } from "@/core-quote/types";
 import { Accordion, Field, NumberInput, SectionIntro, ToggleRow } from "./controls";
 import TemplateAssetField from "./TemplateAssetField";
+import TextStyleControl from "./TextStyleControl";
 import type { SectionProps } from "./builder-types";
 
 type TextKey = "notes" | "bank" | "terms";
@@ -32,6 +33,11 @@ export default function OtherSection({ design, update }: SectionProps) {
     <div className="space-y-3">
       <SectionIntro title="Other details" text="Closing blocks under the totals: notes, payment details, a scan-to-pay QR, terms and the authorised signature." />
       {META.map((m) => <TextBlock key={m.key} blockKey={m.key} label={m.label} hint={m.hint} rows={m.rows} section={o[m.key]} update={update} />)}
+
+      <Accordion title="Section headings" subtitle={`${design.textStyles.section.size}pt`}>
+        <TextStyleControl value={design.textStyles.section} onChange={(p) => update((d) => { Object.assign(d.textStyles.section, p); })} />
+        <p className="text-[10px] leading-snug text-[var(--text-tertiary)]">Applies to the Notes, Bank details, Terms and signature headings. Each block keeps its own body size.</p>
+      </Accordion>
 
       <Accordion title="Payment QR code" subtitle={design.paymentQr.enabled ? (design.paymentQr.imageUrl ? "Printed beside bank details" : "Upload a QR image") : "Hidden"}>
         <ToggleRow label="Print a scan-to-pay QR" description="Sits beside the bank details (or above the signature when there are none), so a client can pay online instead of typing account numbers." checked={design.paymentQr.enabled} onChange={(v) => update((d) => { d.paymentQr.enabled = v; })} />

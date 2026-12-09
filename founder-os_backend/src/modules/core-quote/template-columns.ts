@@ -21,13 +21,16 @@ export const DEFAULT_COMPUTE_LABEL: Record<Exclude<ColumnCompute, ''>, string> =
 };
 
 export const DEFAULT_COLUMNS: TemplateColumn[] = [
-  { key: 'no', compute: '', label: 'Items No.', visible: true, width: 8 },
-  { key: 'name', compute: '', label: 'Item Name', visible: true, width: 40 },
-  { key: 'qty', compute: '', label: 'Qty', visible: true, width: 10 },
-  { key: 'rate', compute: '', label: 'Rate', visible: true, width: 14 },
-  { key: 'gst', compute: '', label: 'GST', visible: true, width: 8 },
-  { key: 'amount', compute: '', label: 'Amount', visible: true, width: 20 },
+  { key: 'no', compute: '', label: 'Items No.', visible: true, width: 8, align: '' },
+  { key: 'name', compute: '', label: 'Item Name', visible: true, width: 40, align: '' },
+  { key: 'qty', compute: '', label: 'Qty', visible: true, width: 10, align: '' },
+  { key: 'rate', compute: '', label: 'Rate', visible: true, width: 14, align: '' },
+  { key: 'gst', compute: '', label: 'GST', visible: true, width: 8, align: '' },
+  { key: 'amount', compute: '', label: 'Amount', visible: true, width: 20, align: '' },
 ];
+const ALIGNS = ['left', 'center', 'right'] as const;
+const alignOf = (v: unknown): TemplateColumn['align'] =>
+  (ALIGNS as readonly string[]).includes(String(v)) ? (v as TemplateColumn['align']) : '';
 
 export const DEFAULT_COLUMN = (key: BoundColumnKey): TemplateColumn => DEFAULT_COLUMNS.find((c) => c.key === key)!;
 export const isBound = (v: unknown): v is BoundColumnKey => BOUND_COLUMN_KEYS.includes(String(v) as BoundColumnKey);
@@ -52,6 +55,7 @@ export function normalizeColumns(raw: any, legacyLabels: any): TemplateColumn[] 
         label: txt(item?.label, 30) || DEFAULT_COMPUTE_LABEL[compute as Exclude<ColumnCompute, ''>],
         visible: bool(item?.visible, true),
         width: clamp(item?.width, 2, 40, 8),
+        align: alignOf(item?.align),
       });
       continue;
     }
@@ -63,11 +67,15 @@ export function normalizeColumns(raw: any, legacyLabels: any): TemplateColumn[] 
         label: txt(item?.label, 30) || d.label,
         visible: bool(item?.visible, true),
         width: clamp(item?.width, 2, 80, d.width),
+        align: alignOf(item?.align),
       });
       continue;
     }
     if (key || custom.length >= MAX_CUSTOM_COLUMNS) continue;
-    custom.push({ key: '', compute: '', label: txt(item?.label, 30), visible: bool(item?.visible, true), width: clamp(item?.width, 3, 60, 10) });
+    custom.push({
+      key: '', compute: '', label: txt(item?.label, 30), visible: bool(item?.visible, true),
+      width: clamp(item?.width, 3, 60, 10), align: alignOf(item?.align),
+    });
   }
   const out: TemplateColumn[] = [];
   for (const item of list) {

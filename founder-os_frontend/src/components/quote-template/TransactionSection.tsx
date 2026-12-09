@@ -4,6 +4,7 @@ import React from "react";
 import { META_FIELDS } from "@/core-quote/types";
 import type { MetaField } from "@/core-quote/types";
 import { Accordion, Field, SectionIntro, TextInput, ToggleRow } from "./controls";
+import TextStyleControl from "./TextStyleControl";
 import type { SectionProps } from "./builder-types";
 
 const META_HINTS: Record<MetaField, string> = {
@@ -26,6 +27,14 @@ export default function TransactionSection({ design, update }: SectionProps) {
         <ToggleRow label="Show metadata column" description="QTN no., date, validity and salesperson beside the parties." checked={m.showMeta} onChange={(v) => update((d) => { d.meta.showMeta = v; })} />
       </Accordion>
 
+      <Accordion title="Heading text" subtitle={`${design.textStyles.title.size}pt`}>
+        <TextStyleControl value={design.textStyles.title} onChange={(p) => update((d) => { Object.assign(d.textStyles.title, p); })} />
+      </Accordion>
+
+      <Accordion title="Metadata text" subtitle={`${design.textStyles.meta.size}pt`}>
+        <TextStyleControl value={design.textStyles.meta} onChange={(p) => update((d) => { Object.assign(d.textStyles.meta, p); })} />
+      </Accordion>
+
       <Accordion title="Parties" subtitle={[p.showBillTo ? p.billToLabel : "", p.showShipTo ? p.shipToLabel : ""].filter(Boolean).join(" · ") || "Both hidden"} defaultOpen>
         <ToggleRow label="Bill To block" checked={p.showBillTo} onChange={(v) => update((d) => { d.parties.showBillTo = v; })} />
         <Field label="Bill To label"><TextInput value={p.billToLabel} maxLength={40} onChange={(e) => update((d) => { d.parties.billToLabel = e.target.value; })} /></Field>
@@ -37,6 +46,10 @@ export default function TransactionSection({ design, update }: SectionProps) {
         <div className="h-px bg-[var(--border-card)]" />
         <ToggleRow label="Ship To block" description="Uses the quotation's shipping address." checked={p.showShipTo} onChange={(v) => update((d) => { d.parties.showShipTo = v; })} />
         <Field label="Ship To label"><TextInput value={p.shipToLabel} maxLength={40} onChange={(e) => update((d) => { d.parties.shipToLabel = e.target.value; })} /></Field>
+      </Accordion>
+
+      <Accordion title="Parties text" subtitle={`${design.textStyles.parties.size}pt`}>
+        <TextStyleControl value={design.textStyles.parties} onChange={(p2) => update((d) => { Object.assign(d.textStyles.parties, p2); })} />
       </Accordion>
 
       <Accordion title="Metadata" subtitle={`${META_FIELDS.filter((k) => m.meta[k]).length} of ${META_FIELDS.length} shown`}>

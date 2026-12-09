@@ -4,7 +4,8 @@ import React, { useState } from "react";
 import { Settings2 } from "lucide-react";
 import { FONT_FAMILIES, GALLERY, safeImageUrl } from "@/core-quote/template";
 import { BRAND_FIELDS } from "@/core-quote/types";
-import type { BrandField, TemplateBand } from "@/core-quote/types";
+import type { BrandField, LogoPlacement, TemplateBand } from "@/core-quote/types";
+import { LOGO_PLACEMENTS } from "@/core-quote/types";
 import { Accordion, ColorInput, Field, NumberInput, SectionIntro, Segmented, Select, ToggleRow } from "./controls";
 import TemplateAssetField from "./TemplateAssetField";
 import AddressFormatModal from "./AddressFormatModal";
@@ -13,6 +14,7 @@ import type { SectionProps } from "./builder-types";
 
 type Side = "header" | "footer";
 const BRAND_LABELS: Record<BrandField, string> = { name: "Company name", address: "Address", gstin: "GSTIN", phone: "Phone", email: "Email", website: "Website" };
+const LOGO_LABELS: Record<LogoPlacement, string> = { left: "Left of name", right: "Right of name", top: "Above name", bottom: "Below name" };
 
 export default function HeaderFooterSection({ design, update }: SectionProps) {
   const [side, setSide] = useState<Side>("header");
@@ -57,6 +59,10 @@ export default function HeaderFooterSection({ design, update }: SectionProps) {
         <ToggleRow label="Show logo" checked={b.showLogo} onChange={(v) => update((d) => { d.brand.showLogo = v; })} />
         <TemplateAssetField label="Logo image" value={b.logoUrl} onChange={(url) => update((d) => { d.brand.logoUrl = url; })} compact />
         <Field label="Logo scale"><NumberInput value={b.logoScale} min={0.4} max={3} step={0.1} suffix="×" onChange={(v) => update((d) => { d.brand.logoScale = v; })} /></Field>
+        <Field label="Company name position" hint="Where the company name sits relative to the logo. The name keeps its own style wherever it lands.">
+          <Segmented<LogoPlacement> value={b.logoPlacement} onChange={(v) => update((d) => { d.brand.logoPlacement = v; })} options={LOGO_PLACEMENTS.map((p) => ({ value: p, label: LOGO_LABELS[p] }))} size="xs" />
+        </Field>
+        <p className="rounded-md bg-[var(--bg-input)] px-2 py-1.5 text-[10px] leading-snug text-[var(--text-tertiary)]">Beside the logo the name wraps under it instead of squeezing, so a bigger logo can never squash or stretch the company name.</p>
       </Accordion>
 
       <Accordion title="Company information" subtitle={`${BRAND_FIELDS.filter((f) => b.fields[f]).length} fields shown`} defaultOpen>
@@ -75,7 +81,7 @@ export default function HeaderFooterSection({ design, update }: SectionProps) {
           <div className="mb-1.5 text-[11px] font-bold text-[var(--text-primary)]">Company name style</div>
           <div className="grid grid-cols-2 gap-2">
             <Field label="Font"><Select value={b.nameFamily} onChange={(v) => update((d) => { d.brand.nameFamily = v; })}><option value="">Document font</option>{FONT_FAMILIES.map((x) => <option key={x} value={x}>{x}</option>)}</Select></Field>
-            <Field label="Size"><NumberInput value={b.nameSize} min={9} max={24} step={0.5} suffix="pt" onChange={(v) => update((d) => { d.brand.nameSize = v; })} /></Field>
+            <Field label="Size"><NumberInput value={b.nameSize} min={9} max={36} step={0.5} suffix="pt" onChange={(v) => update((d) => { d.brand.nameSize = v; })} /></Field>
           </div>
           <Field label="Alignment">
             <Segmented<"left" | "center" | "right"> value={b.nameAlign} onChange={(v) => update((d) => { d.brand.nameAlign = v; })} options={[{ value: "left", label: "Left" }, { value: "center", label: "Centre" }, { value: "right", label: "Right" }]} />

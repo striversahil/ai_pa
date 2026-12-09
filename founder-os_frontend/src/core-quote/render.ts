@@ -20,6 +20,9 @@ export interface RenderedQuote {
   page: number;
   widthMm: number;
   heightMm: number;
+  /** Distance from the top of the sheet to the items table's header row (mm),
+   *  used by the builder to lay its column-drag grips over the preview. */
+  tableTopMm: number;
 }
 
 const normBase = (raw: string): string => {
@@ -44,7 +47,7 @@ export function renderQuoteHtml(doc: QuoteDocument, tpl: QuoteTemplate, opts: Re
     base ? `<base href="${escapeHtml(base)}">` : "",
     `<style>${renderCss(tpl.design)}${extraCss}</style></head><body>${sheets}</body></html>`,
   ].join("");
-  return { html, pageCount: total, page, widthMm: plan.size.w, heightMm: plan.size.h };
+  return { html, pageCount: total, page, widthMm: plan.size.w, heightMm: plan.size.h, tableTopMm: plan.tableTopMm };
 }
 
 /** Convenience for a single preview page; the drawer/print use no `page`. */

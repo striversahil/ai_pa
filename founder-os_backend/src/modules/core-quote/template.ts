@@ -10,10 +10,10 @@
 // into the same document instead of silently diverging.
 // ─────────────────────────────────────────────────────────────────────────────
 import type {
-  BrandField, GstMode, MetaField, QuoteColumnLabels, QuoteTemplate, QuoteTemplateDesign,
-  TemplateBand, TemplatePaymentQr, TemplateSection, TotalField,
+  BrandField, GstMode, LogoPlacement, MetaField, QuoteColumnLabels, QuoteTemplate, QuoteTemplateDesign,
+  TemplateBand, TemplatePaymentQr, TemplateSection, TemplateTextStyle, TextStyleKey, TotalField,
 } from './types';
-import { BRAND_FIELDS, META_FIELDS, TOTAL_FIELDS } from './types';
+import { BRAND_FIELDS, CURRENCY_CODES, LOGO_PLACEMENTS, META_FIELDS, TEXT_STYLE_KEYS, TOTAL_FIELDS } from './types';
 import { bool, clamp, color, num, txt } from './coerce';
 import { DEFAULT_COLUMNS, normalizeColumns } from './template-columns';
 
@@ -51,7 +51,21 @@ export function safeImageUrl(raw: unknown): string {
   return '';
 }
 
-export const FONT_FAMILIES = ['Arial', 'Helvetica', 'Georgia', 'Times New Roman', 'Courier New', 'Inter', 'Verdana'] as const;
+/** mirror: FE template.ts#FONT_FAMILIES — system faces only, so print and
+ *  preview always resolve the same stack. */
+export const FONT_FAMILIES = [
+  'Arial', 'Helvetica', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Segoe UI', 'Calibri', 'Inter', 'system-ui',
+  'Georgia', 'Times New Roman', 'Cambria', 'Garamond', 'Palatino Linotype', 'Book Antiqua',
+  'Courier New', 'Consolas', 'Lucida Console',
+] as const;
+
+export const DEFAULT_TEXT_STYLES: Record<TextStyleKey, TemplateTextStyle> = {
+  title: { family: '', size: 19, color: '', bold: true, align: '' },
+  meta: { family: '', size: 7.3, color: '', bold: false, align: '' },
+  parties: { family: '', size: 8.6, color: '', bold: false, align: '' },
+  totals: { family: '', size: 8, color: '', bold: false, align: '' },
+  section: { family: '', size: 7.2, color: '', bold: false, align: '' },
+};
 
 export const DEFAULT_LABELS: QuoteColumnLabels = {
   no: 'Items No.', name: 'Item Name', rate: 'Rate', qty: 'Qty', gst: 'GST', amount: 'Amount',
@@ -85,7 +99,7 @@ export const DEFAULT_DESIGN: QuoteTemplateDesign = {
     showLogo: true, logoUrl: '/bui_logo.png', logoScale: 1,
     fields: { name: true, address: true, gstin: true, phone: false, email: false, website: false },
     companyName: 'Brindavan Udyog India', addressFormat: '{address}\nGSTIN: {gstin}', address: '', gstin: '',
-    phone: '', email: '', website: '', nameColor: '#0F3456', nameSize: 15, nameFamily: '', nameAlign: 'left',
+    phone: '', email: '', website: '', nameColor: '#0F3456', nameSize: 15, nameFamily: '', nameAlign: 'left', logoPlacement: 'left',
   },
   parties: {
     showBillTo: true, billToLabel: 'Bill To', showShipTo: true, shipToLabel: 'Ship To',
@@ -94,9 +108,9 @@ export const DEFAULT_DESIGN: QuoteTemplateDesign = {
   meta: { title: 'QUOTATION', showMeta: true, meta: { quoteNo: true, date: true, validTill: true, reference: true, salesperson: true }, labels: DEFAULT_META_LABELS, subject: '', description: '' },
   table: {
     columns: DEFAULT_COLUMNS, headerFill: '#0F3456', headerText: '#FFFFFF', borderColor: '#D1D5DB',
-    zebra: false, fontSize: 9, padding: 1.5, showDescription: true, showUnit: true, qtyDecimals: 2,
+    zebra: false, fontSize: 9, padding: 1.5, showDescription: true, showUnit: true, qtyDecimals: 2, singlePageMaxItems: 15,
   },
-  totals: { enabled: true, labels: DEFAULT_TOTAL_LABELS, currencyBefore: true, showAmountInWords: false, showTotalQty: false, showDiscount: true, discountLabel: 'Discount' },
+  totals: { enabled: true, labels: DEFAULT_TOTAL_LABELS, currencyBefore: true, showAmountInWords: false, showTotalQty: false, showDiscount: true, discountLabel: 'Discount', currency: 'INR' },
   other: {
     notes: section({ label: 'Notes' }),
     bank: section({ enabled: true, label: 'Bank Details' }),
@@ -104,6 +118,7 @@ export const DEFAULT_DESIGN: QuoteTemplateDesign = {
     signature: section({ enabled: true, label: 'For', showName: true }),
   },
   paymentQr: { enabled: false, imageUrl: '', caption: '', size: 24 },
+  textStyles: DEFAULT_TEXT_STYLES,
 };
 
 export const DEFAULT_TEMPLATE: QuoteTemplate = {
@@ -141,6 +156,19 @@ function normalizeBand(raw: any, base: TemplateBand): TemplateBand {
   };
 }
 
+const ALIGNS = ['left', 'center', 'right'] as const;
+/** One text block's face/size/colour — blank means "keep the sheet default". */
+function normalizeTextStyle(raw: any, base: TemplateTextStyle): TemplateTextStyle {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  return {
+    family: (FONT_FAMILIES as readonly string[]).includes(String(r.family)) ? String(r.family) : '',
+    size: clamp(r.size, 6, 36, base.size),
+    color: r.color === undefined || r.color === '' ? base.color : color(r.color, base.color),
+    bold: bool(r.bold, base.bold),
+    align: (ALIGNS as readonly string[]).includes(String(r.align)) ? (r.align as TemplateTextStyle['align']) : '',
+  };
+}
+
 function normalizeQr(raw: any, base: TemplatePaymentQr): TemplatePaymentQr {
   const r = raw && typeof raw === 'object' ? raw : {};
   return {
@@ -163,6 +191,7 @@ function normalizeDesign(raw: any, legacy: any): QuoteTemplateDesign {
   const table = r.table && typeof r.table === 'object' ? r.table : {};
   const totals = r.totals && typeof r.totals === 'object' ? r.totals : {};
   const other = r.other && typeof r.other === 'object' ? r.other : {};
+  const rawText = r.textStyles && typeof r.textStyles === 'object' ? r.textStyles : {};
   const brandFields = b.fields && typeof b.fields === 'object' ? b.fields : {};
   const partyFields = p.fields && typeof p.fields === 'object' ? p.fields : {};
   const metaFlags = m.meta && typeof m.meta === 'object' ? m.meta : {};
@@ -237,6 +266,8 @@ function normalizeDesign(raw: any, legacy: any): QuoteTemplateDesign {
       nameSize: clamp(b.nameSize, 8, 28, d.brand.nameSize),
       nameFamily: (FONT_FAMILIES as readonly string[]).includes(String(b.nameFamily)) ? String(b.nameFamily) : '',
       nameAlign: (['left', 'center', 'right'] as const).includes(b.nameAlign) ? b.nameAlign : d.brand.nameAlign,
+      logoPlacement: (LOGO_PLACEMENTS as readonly string[]).includes(String(b.logoPlacement))
+        ? (b.logoPlacement as LogoPlacement) : d.brand.logoPlacement,
     },
     parties: {
       showBillTo: bool(p.showBillTo, d.parties.showBillTo),
@@ -269,6 +300,7 @@ function normalizeDesign(raw: any, legacy: any): QuoteTemplateDesign {
       showDescription: bool(table.showDescription, d.table.showDescription),
       showUnit: bool(table.showUnit, d.table.showUnit),
       qtyDecimals: Math.round(clamp(table.qtyDecimals, 0, 2, d.table.qtyDecimals)),
+      singlePageMaxItems: Math.round(clamp(table.singlePageMaxItems, 1, 60, d.table.singlePageMaxItems)),
     },
     totals: {
       enabled: bool(totals.enabled, d.totals.enabled),
@@ -278,9 +310,12 @@ function normalizeDesign(raw: any, legacy: any): QuoteTemplateDesign {
       showTotalQty: bool(totals.showTotalQty, d.totals.showTotalQty),
       showDiscount: bool(totals.showDiscount, d.totals.showDiscount),
       discountLabel: totals.discountLabel === undefined ? d.totals.discountLabel : txt(totals.discountLabel, 40),
+      currency: (CURRENCY_CODES as readonly string[]).includes(String(totals.currency))
+        ? String(totals.currency) : d.totals.currency,
     },
     other: { notes: sectionOf('notes'), bank: sectionOf('bank'), terms: sectionOf('terms'), signature: sectionOf('signature') },
     paymentQr: normalizeQr(r.paymentQr, d.paymentQr),
+    textStyles: Object.fromEntries(TEXT_STYLE_KEYS.map((k: TextStyleKey) => [k, normalizeTextStyle(rawText[k], d.textStyles[k])])) as Record<TextStyleKey, TemplateTextStyle>,
   };
 }
 

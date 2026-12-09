@@ -83,6 +83,28 @@ export const TABLE_COLUMN_KEYS: readonly TableColumnKey[] = ["no", "name", "qty"
 export type BoundColumnKey = "no" | "name" | "qty" | "rate" | "gst" | "amount";
 export const BOUND_COLUMN_KEYS: readonly BoundColumnKey[] = ["no", "name", "qty", "rate", "gst", "amount"];
 export const BRAND_FIELDS: readonly BrandField[] = ["name", "address", "gstin", "phone", "email", "website"];
+/** Where the logo sits relative to the company-name block. */
+export type LogoPlacement = "left" | "right" | "top" | "bottom";
+export const LOGO_PLACEMENTS: readonly LogoPlacement[] = ["left", "right", "top", "bottom"];
+/** Text elements whose face, size, colour and weight the builder owns. */
+export type TextStyleKey = "title" | "meta" | "parties" | "totals" | "section";
+export const TEXT_STYLE_KEYS: readonly TextStyleKey[] = ["title", "meta", "parties", "totals", "section"];
+export interface TemplateTextStyle {
+  /** A FONT_FAMILIES entry, or "" for the document face. */
+  family: string;
+  size: number;
+  /** "" keeps the element's own colour (accent / slate). */
+  color: string;
+  bold: boolean;
+  /** "" keeps the element's own alignment. */
+  align: "left" | "center" | "right" | "";
+}
+/** Currencies a quotation may be printed in (label + symbol live in
+ *  core-quote/currency.ts; the worker only stores the code). */
+export const CURRENCY_CODES = [
+  "INR", "USD", "EUR", "GBP", "AED", "SAR", "QAR", "KWD", "OMR", "SGD", "MYR", "THB",
+  "AUD", "NZD", "CAD", "CHF", "JPY", "CNY", "ZAR", "KES", "NGN", "BDT", "LKR", "NPR",
+] as const;
 export const META_FIELDS: readonly MetaField[] = ["quoteNo", "date", "validTill", "reference", "salesperson"];
 export const TOTAL_FIELDS: readonly TotalField[] = ["subTotal", "taxDetails", "total"];
 
@@ -130,6 +152,8 @@ export interface TemplateBrand {
   nameFamily: string;
   /** Where the company name sits on the letterhead. */
   nameAlign: "left" | "center" | "right";
+  /** Logo side relative to the name block (left/right = adjacent). */
+  logoPlacement: LogoPlacement;
 }
 export interface TemplateParties {
   showBillTo: boolean;
@@ -154,6 +178,8 @@ export interface TemplateColumn {
   label: string;
   visible: boolean;
   width: number;
+  /** Header + cell alignment ("" = by column type: amounts right, labels left). */
+  align: "left" | "center" | "right" | "";
 }
 export interface TemplateTable {
   columns: TemplateColumn[];
@@ -166,6 +192,9 @@ export interface TemplateTable {
   showDescription: boolean;
   showUnit: boolean;
   qtyDecimals: number;
+  /** Keep the whole quotation on ONE page; only a table longer than
+   *  `singlePageMaxItems` lines is allowed to spill to a second sheet. */
+  singlePageMaxItems: number;
 }
 export interface TemplateTotals {
   enabled: boolean;
@@ -176,6 +205,8 @@ export interface TemplateTotals {
   /** Discount is applied to the rate, so a discount line sits above the sub total. */
   showDiscount: boolean;
   discountLabel: string;
+  /** Printed currency (a CURRENCY_CODES entry). */
+  currency: string;
 }
 export interface TemplateSection {
   enabled: boolean;
@@ -207,6 +238,8 @@ export interface QuoteTemplateDesign {
   other: TemplateOther;
   /** Pay-online QR printed beside the bank block. */
   paymentQr: TemplatePaymentQr;
+  /** Face / size / colour of each text block — one reusable control. */
+  textStyles: Record<TextStyleKey, TemplateTextStyle>;
 }
 
 export interface TemplatePaymentQr {

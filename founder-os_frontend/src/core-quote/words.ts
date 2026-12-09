@@ -1,5 +1,6 @@
 // core-quote/words.ts — Indian-numbering amount in words for the PDF/template
 // totals block (pure; guard core-quote-template-builder).
+import { currencyDef } from "./currency";
 const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
 const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
 
@@ -28,12 +29,14 @@ function indianWords(n: number): string {
   ].filter(Boolean).join(" ");
 }
 
-/** 1234.5 → "Rupees One Thousand Two Hundred Thirty Four and Fifty Paise Only". */
-export function amountInWords(amount: number): string {
+/** 1234.5 → "Rupees One Thousand Two Hundred Thirty Four and Fifty Paise Only".
+ *  The unit/sub-unit names follow the template's currency (currency.ts). */
+export function amountInWords(amount: number, code = "INR"): string {
+  const def = currencyDef(code);
   const safe = Math.max(0, Math.round((Number(amount) || 0) * 100) / 100);
-  const rupees = Math.floor(safe);
-  const paise = Math.round((safe - rupees) * 100);
-  const parts = [`Rupees ${indianWords(rupees)}`];
-  if (paise) parts.push(`and ${below100(paise)} Paise`);
+  const whole = Math.floor(safe);
+  const frac = Math.round((safe - whole) * 100);
+  const parts = [`${def.unit || def.code} ${indianWords(whole)}`];
+  if (frac) parts.push(`and ${below100(frac)} ${def.sub}`);
   return `${parts.join(" ")} Only`;
 }

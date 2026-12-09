@@ -42,7 +42,7 @@ export default function TableSection({ design, update }: SectionProps) {
     const i = d.table.columns.findIndex((c) => colId(c) === id);
     if (i >= 0 && !d.table.columns[i].key) d.table.columns.splice(i, 1);
   });
-  const add = (patch: Pick<TemplateColumn, "key" | "compute" | "label" | "width">) => update((d) => {
+  const add = (patch: Pick<TemplateColumn, "key" | "compute" | "label" | "width" | "align">) => update((d) => {
     if (d.table.columns.length >= MAX_TABLE_COLUMNS) return;
     // Every new column (computed or free text) sits just before Amount, so a
     // discount reads next to the money it explains.
@@ -101,12 +101,12 @@ export default function TableSection({ design, update }: SectionProps) {
           {addOpen ? (
             <div className="space-y-1 border-t border-[var(--border-card)] p-2">
               {COMPUTED.map((c) => (
-                <button key={c.compute} type="button" disabled={!canAddComputed(c.compute)} onClick={() => add({ key: "", compute: c.compute, label: "", width: 8 })}
+                <button key={c.compute} type="button" disabled={!canAddComputed(c.compute)} onClick={() => add({ key: "", compute: c.compute, label: "", width: 8, align: "" })}
                   className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] disabled:opacity-40">
                   <span className="font-semibold">{c.label}</span><span className="text-[10px] text-[var(--text-tertiary)]">{c.hint}</span>
                 </button>
               ))}
-              <button type="button" disabled={customCount >= MAX_CUSTOM_COLUMNS || t.columns.length >= MAX_TABLE_COLUMNS} onClick={() => add({ key: "", compute: "", label: "New column", width: 10 })}
+              <button type="button" disabled={customCount >= MAX_CUSTOM_COLUMNS || t.columns.length >= MAX_TABLE_COLUMNS} onClick={() => add({ key: "", compute: "", label: "New column", width: 10, align: "" })}
                 className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] disabled:opacity-40">
                 <span className="font-semibold">Custom column</span><span className="text-[10px] text-[var(--text-tertiary)]">{customCount}/{MAX_CUSTOM_COLUMNS} · label only, filled per quotation</span>
               </button>
@@ -114,6 +114,12 @@ export default function TableSection({ design, update }: SectionProps) {
           ) : null}
         </div>
         <p className="rounded-md bg-[var(--bg-input)] px-2 py-1.5 text-[10px] leading-snug text-[var(--text-tertiary)]">Discount columns read the discount the sales head types on each quotation line (it already reduces the line rate, so totals never change). A custom column is a free heading — it prints empty until the quotation data carries a value for it. HSN/SAC still travels inside the item description.</p>
+      </Accordion>
+
+      <Accordion title="Pagination" subtitle={`1 page up to ${t.singlePageMaxItems} items`} defaultOpen>
+        <Field label="Items that still fit on one page" hint="The quotation stays on a single sheet until the table carries more lines than this; past it the table continues on the next page. Text is never shrunk to force a fit.">
+          <NumberInput value={t.singlePageMaxItems} min={1} max={60} step={1} suffix="lines" onChange={(v) => update((d) => { d.table.singlePageMaxItems = v; })} />
+        </Field>
       </Accordion>
 
       <Accordion title="Item rows" subtitle={t.showDescription ? "Name + description" : "Name only"} defaultOpen>

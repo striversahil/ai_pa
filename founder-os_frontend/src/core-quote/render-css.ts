@@ -27,9 +27,13 @@ body { font-family: ${stack}; font-size: ${d.type.fontSize}pt; -webkit-print-col
 .band-img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .band-content { position: relative; z-index: 1; padding: 2mm 3mm; height: 100%; overflow: hidden; }
 .body { position: absolute; left: ${ml}mm; right: ${mr}mm; overflow: hidden; z-index: 2; }
-.brand { display: flex; align-items: flex-start; gap: 4mm; margin-bottom: 3mm; }
-.brand-logo { width: auto; object-fit: contain; flex: 0 0 auto; }
-.brand-text { flex: 1 1 auto; }
+.brand { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 4mm; row-gap: 1.5mm; margin-bottom: 3mm; min-width: 0; }
+.brand-left, .brand-right { flex-wrap: nowrap; }
+.brand-top, .brand-bottom { flex-direction: column; align-items: flex-start; }
+.brand-bottom { flex-direction: column-reverse; }
+.brand-logo { width: auto; max-width: 100%; object-fit: contain; flex: 0 0 auto; }
+.brand-text { flex: 1 1 40mm; min-width: 0; overflow-wrap: anywhere; }
+.brand-top .brand-text, .brand-bottom .brand-text { flex: 0 1 auto; width: 100%; }
 .brand-name { font-weight: 700; line-height: 1.1; margin-bottom: 1.4mm; letter-spacing: .2pt; }
 .brand-addr, .brand-contact { font-size: 7.4pt; line-height: 1.45; color: #475569; }
 .brand-contact { margin-top: .8mm; }
@@ -47,7 +51,9 @@ body { font-family: ${stack}; font-size: ${d.type.fontSize}pt; -webkit-print-col
 .continuation { display: flex; justify-content: space-between; align-items: baseline; font-size: 9pt; font-weight: 700; color: ${d.type.accentColor}; margin-bottom: 2mm; }
 .continuation span { font-size: 7.5pt; color: #64748B; font-weight: 500; }
 table.items { border-collapse: collapse; table-layout: fixed; margin-top: 1mm; }
-table.items th, table.items td { border: .2mm solid ${d.table.borderColor}; padding: ${d.table.padding}mm 1.2mm; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
+table.items th, table.items td { border: .2mm solid ${d.table.borderColor}; padding: ${d.table.padding}mm 1.2mm; vertical-align: top; text-align: left; overflow-wrap: anywhere; word-break: break-word; }
+table.items th { overflow-wrap: anywhere; }
+table.items .nw { white-space: nowrap; }
 table.items th { font-weight: 700; font-size: ${Math.max(6.5, d.table.fontSize - .6)}pt; line-height: 1.25; }
 table.items tr:nth-child(even) td { background: ${d.table.zebra ? "#F8FAFC" : "transparent"}; }
 table.items td.num { text-align: right; white-space: nowrap; }

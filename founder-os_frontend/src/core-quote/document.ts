@@ -45,11 +45,8 @@ export function computeTotals(items: Array<Pick<CoreQuoteItem, "gstAmount" | "am
   return { subTotal: round2(total - gstTotal), gstTotal: round2(gstTotal), total: round2(total) };
 }
 
-/** Plain 2-decimal Indian grouping — the currency glyph is added once, from
- *  the design's `totals.currencyBefore` switch, in core-quote/render-parts.ts. */
-export function money(n: number): string {
-  return (Number(n) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
+/** Grouping only — core-quote/currency.ts owns the locale and the symbol. */
+export { money } from "./currency";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** ISO instant → "09 Dec 2026" in IST. */
@@ -66,6 +63,8 @@ export interface QuoteDocColumn {
   compute: TemplateColumn["compute"];
   label: string;
   width: number;
+  /** Horizontal alignment of the header + cells ("" = by column type). */
+  align: "left" | "center" | "right" | "";
 }
 
 export interface QuoteDocRow {
@@ -84,6 +83,8 @@ export interface QuoteDocRow {
   discountPct: number;
   /** qty × rate BEFORE the discount = amount + discount. */
   gross: number;
+  /** Optional per-line cell overrides (keyed by column id). */
+  align: Record<string, "left" | "center" | "right">;
 }
 
 export interface QuoteDocument {
@@ -94,6 +95,8 @@ export interface QuoteDocument {
   companyBlock: string;
   gstin: string;
   logoUrl: string;
+  /** Currency code every amount prints in (template choice). */
+  currency: string;
   quoteNo: string;
   quoteDate: string;
   validTill: string;
@@ -134,7 +137,8 @@ export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], tem
   const dated = quote.issuedAt || quote.createdAt;
   const rows: QuoteDocRow[] = items.map((it, i) => ({
     no: i + 1, name: it.name, description: it.description, rate: it.rate, qty: it.qty, unit: it.unit,
-    gstPct: it.gstPct, gstAmount: it.gstAmount, amount: it.amount, ...lineDiscount(it.discountPct, it.qty, it.rate),
+    gstPct: it.gstPct, gstAmount: it.gstAmount, amount: it.amount, align: {},
+    ...lineDiscount(it.discountPct, it.qty, it.rate),
   }));
   const bySlab = new Map<number, { taxable: number; gst: number }>();
   for (const r of rows) {
@@ -159,9 +163,13 @@ export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], tem
   const totalQty = rows.reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
   const tableColumns: QuoteDocColumn[] = normalizeColumns(design?.table?.columns)
     .filter((c) => c.visible)
-    .map((c) => ({ key: c.key, compute: c.compute, label: c.label, width: c.width }));
+    .map((c) => ({ key: c.key, compute: c.compute, label: c.label, width: c.width, align: c.align || "" }));
   const discount = round2(rows.reduce((s, r) => s + r.discount, 0));
+  // The template's currency wins; a quotation saved with its own code still
+  // prints in that code when the template was never touched.
+  const currency = String(design?.totals?.currency || quote.currency || "INR").toUpperCase();
   return {
+    currency,
     title: design?.meta?.title || template.title,
     subject: design?.meta?.subject || "",
     description: design?.meta?.description || "",
@@ -187,7 +195,7 @@ export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], tem
     ...totals,
     discount,
     totalQty,
-    amountInWords: amountInWords(totals.total),
+    amountInWords: amountInWords(totals.total, String(design?.totals?.currency || quote.currency || "INR")),
     bankDetails: template.bankDetails,
     terms: template.terms.split("\n").map((t) => t.trim()).filter(Boolean),
     footer: template.footer,

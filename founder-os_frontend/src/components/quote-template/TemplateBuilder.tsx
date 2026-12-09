@@ -77,6 +77,20 @@ export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
     finally { setSaving(false); }
   };
 
+  /** Column dividers dragged in the live preview write their widths back into
+   *  the visible columns, in print order, keeping every hidden column as it is. */
+  const setColumnWidths = useCallback((widths: number[]) => {
+    setTpl((prev) => {
+      if (!prev) return prev;
+      const next = cloneTemplate(prev);
+      const visible = next.design.table.columns.filter((c) => c.visible);
+      if (visible.length !== widths.length) return prev;
+      visible.forEach((c, i) => { c.width = widths[i]; });
+      return next;
+    });
+    setDirty(true); setNote(null);
+  }, []);
+
   const requestClose = () => { if (dirty) setConfirmClose(true); else onClose(); };
 
   if (loading) return <Modal full title="Edit Template" onClose={onClose} bodyClassName="min-h-0 flex-1 overflow-y-auto p-5"><SkeletonCard /><SkeletonCard /></Modal>;
@@ -131,7 +145,7 @@ export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
         </section>
 
         <div className="flex min-h-0 flex-col lg:h-full lg:overflow-hidden">
-          <TemplatePreview template={tpl} nonce={nonce} />
+          <TemplatePreview template={tpl} nonce={nonce} onColumnWidths={setColumnWidths} />
         </div>
       </div>
 

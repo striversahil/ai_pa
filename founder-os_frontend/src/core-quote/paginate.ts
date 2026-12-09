@@ -87,6 +87,8 @@ export interface PagePlan {
   pages: RenderPage[];
   size: { w: number; h: number };
   tableWidth: number;
+  /** Sheet-top → items header row (mm), for the builder's drag grips. */
+  tableTopMm: number;
 }
 
 function visibleColumns(design: QuoteTemplateDesign) {
@@ -142,6 +144,7 @@ export function planPages(doc: QuoteDocument, design: QuoteTemplateDesign): Page
   };
   pages.push(page);
   let used = brandHeight(design) + 9 + partyHeight(doc, design, tableWidth);
+  const tableTopMm = bodyBox(design, 0).top + used;
   if (cols.length) used += tableHeadHeight(design);
 
   const newPage = (withTable: boolean) => {
@@ -155,9 +158,11 @@ export function planPages(doc: QuoteDocument, design: QuoteTemplateDesign): Page
     if (withTable) used += tableHeadHeight(design);
   };
 
+  // One page unless the table really is long: spill only past the threshold.
+  const spill = doc.rows.length > Math.max(1, design.table.singlePageMaxItems);
   for (const row of doc.rows) {
     const h = rowHeight(row, design, tableWidth);
-    if (used + h > bodyBox(design, pageIndex).height && page.rows.length > 0) newPage(true);
+    if (spill && used + h > bodyBox(design, pageIndex).height && page.rows.length > 0) newPage(true);
     // A FIRST row that cannot fit the refined budget (the party block is an
     // estimate) starts page 1 instead of printing an item-less sheet whose
     // header alone overflows.
@@ -171,7 +176,7 @@ export function planPages(doc: QuoteDocument, design: QuoteTemplateDesign): Page
 
   if (design.totals.enabled) {
     const h = totalsHeight(doc, design);
-    if (used + h > bodyBox(design, pageIndex).height && used > 10) newPage(false);
+    if (spill && used + h > bodyBox(design, pageIndex).height && used > 10) newPage(false);
     page.showTotals = true;
     used += h;
   }
@@ -187,11 +192,11 @@ export function planPages(doc: QuoteDocument, design: QuoteTemplateDesign): Page
       while (queue.length && used + 5 + (list.length + 1) * lh <= bodyBox(design, pageIndex).height) {
         list.push(queue.shift()!);
       }
-      if (!list.length) { newPage(false); continue; }
+      if (!list.length) { newPage(spill); continue; }
       page.extras.push({ key, label: parsed.label, lines: list, first, signature: false, section: sec });
       used += 5 + list.length * lh;
       first = false;
-      if (queue.length) newPage(false);
+      if (queue.length) newPage(spill);
     }
   };
 
@@ -202,10 +207,10 @@ export function planPages(doc: QuoteDocument, design: QuoteTemplateDesign): Page
   const sig = design.other.signature;
   if (sig.enabled) {
     const sigH = 24 + (sig.imageUrl ? 10 * sig.imageScale : 0);
-    if (used + sigH > bodyBox(design, pageIndex).height) newPage(false);
+    if (spill && used + sigH > bodyBox(design, pageIndex).height) newPage(false);
     page.extras.push({ key: "signature", label: sig.label || "For", lines: [], first: true, signature: true, section: sig });
     used += sigH;
   }
 
-  return { pages, size, tableWidth };
+  return { pages, size, tableWidth, tableTopMm };
 }

@@ -24,6 +24,8 @@ const fe = await fePromise;
 const [templateMod, renderMod, documentMod, sampleMod, paginateMod] = fe;
 const be = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'core-quote', 'pure.ts'))).href);
 const asset = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'shared', 'quote-template-asset.ts'))).href);
+const dragMod = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'components', 'quote-template', 'ColumnDragBar.tsx'), { alias })).href);
+const { resizeColumns } = dragMod;
 
 const render = async (tpl, page) => {
   const doc = documentMod.buildQuoteDocument(sampleMod.sampleQuote(), sampleMod.SAMPLE_ITEMS, tpl);
@@ -212,3 +214,99 @@ describe('builder surface', () => {
     assert.match(read('components/quote-template/TemplateBuilder.tsx'), /withLegacyAliases/);
   });
 });
+describe('round 2: placement, resize, styles, currency, one page', () => {
+  it('the company name moves above / below / beside the logo', async () => {
+    for (const place of ['left', 'right', 'top', 'bottom']) {
+      const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+      tpl.design.brand.logoPlacement = place;
+      tpl.design.brand.logoScale = 2.4;
+      const out = await render(tpl);
+      assert.match(out.html, new RegExp('brand brand-' + place), place);
+      assert.match(out.html, new RegExp('brand brand-' + place), be.normalizeTemplate(templateMod.withLegacyAliases(tpl)).design.brand.logoPlacement);
+    }
+    const css = readFileSync(join(FRONTEND_SRC, 'core-quote', 'render-css.ts'), 'utf8');
+    assert.match(css, /flex-wrap: wrap/, 'a big logo wraps instead of squashing the name');
+    const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+    tpl.design.brand.logoPlacement = 'sideways';
+    assert.equal(be.normalizeTemplate(templateMod.withLegacyAliases(tpl)).design.brand.logoPlacement, 'left');
+  });
+
+  it('column widths print as a colgroup and stay at 100% while dragged', async () => {
+    const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+    tpl.design.table.columns.find((c) => c.key === 'name').width = 55;
+    const doc = documentMod.buildQuoteDocument(sampleMod.sampleQuote(), sampleMod.SAMPLE_ITEMS, tpl);
+    const out = renderMod.renderQuoteHtml(doc, tpl, { page: 0 });
+    assert.ok(out.html.includes('<colgroup><col style="width:'), 'a colgroup drives the widths');
+    const widths = [...out.html.matchAll(/<col style="width:([0-9.]+)%"/g)].map((m) => Number(m[1]));
+    assert.ok(widths.length >= 6, 'one <col> per visible column');
+    assert.ok(Math.abs(widths.reduce((s, w) => s + w, 0) - 100) < 0.5, 'every column shares the sheet width');
+    const before = templateMod.normalizeColumns(tpl.design.table.columns).filter((c) => c.visible).map((c) => c.width);
+    const after = resizeColumns(before, 1, 4);
+    assert.equal(after[1], before[1] + 4);
+    assert.equal(after[2], before[2] - 4);
+    assert.ok(Math.abs(after.reduce((s, w) => s + w, 0) - before.reduce((s, w) => s + w, 0)) < 0.001, 'width only moves between neighbours');
+    const squeezed = resizeColumns([10, 5, 85], 1, 40);
+    assert.ok(squeezed[1] >= 4 && squeezed[2] >= 4, 'no column is squeezed away');
+  });
+
+  it('a column alignment survives the normalizer and reaches the cells', async () => {
+    const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+    tpl.design.table.columns.find((c) => c.key === 'name').align = 'center';
+    assert.equal(be.normalizeTemplate(templateMod.withLegacyAliases(tpl)).design.table.columns.find((c) => c.key === 'name').align, 'center');
+    const out = await render(tpl);
+    assert.match(out.html, /text-align:center/);
+  });
+
+  it('long text wraps inside its column instead of leaving the sheet', () => {
+    const css = readFileSync(join(FRONTEND_SRC, 'core-quote', 'render-css.ts'), 'utf8');
+    const cellRule = css.slice(css.indexOf('table.items th, table.items td {')).slice(0, 400);
+    assert.match(cellRule, /overflow-wrap: anywhere/);
+    assert.match(cellRule, /word-break: break-word/);
+    assert.ok(css.includes('.sheet { position: relative;'), 'the sheet is still the clipping box');
+  });
+
+  it('the currency picks the symbol, the grouping and the words', async () => {
+    const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+    tpl.design.totals.currency = 'EUR';
+    assert.match((await render(tpl)).html, /\u20ac/, 'euro symbol');
+    tpl.design.totals.currency = 'AED';
+    assert.match((await render(tpl)).html, /AED/, 'a code-only currency prints its code');
+    tpl.design.totals.currency = 'INR';
+    tpl.design.totals.showAmountInWords = true;
+    assert.match((await render(tpl)).html, /Rupees/);
+    tpl.design.totals.currency = 'USD';
+    assert.match((await render(tpl)).html, /US Dollars/);
+    tpl.design.totals.currency = 'XYZ';
+    assert.equal(be.normalizeTemplate(templateMod.withLegacyAliases(tpl)).design.totals.currency, 'INR');
+  });
+
+  it('one reusable text style drives a block end to end', async () => {
+    const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+    tpl.design.textStyles.totals = { family: 'Georgia', size: 10.5, color: '#112233', bold: true, align: 'right' };
+    const out = await render(tpl);
+    const style = tpl.design.textStyles.totals;
+    for (const bit of ['font-family:Georgia', 'font-size:' + style.size + 'pt', 'font-weight:700', 'color:#112233', 'text-align:right']) assert.ok(out.html.includes(bit), bit);
+    assert.deepEqual(be.normalizeTemplate(templateMod.withLegacyAliases(tpl)).design.textStyles.totals, style);
+    tpl.design.textStyles.title = { family: 'Comic Sans', size: 999, color: 'red', bold: true, align: 'justify' };
+    const bad = be.normalizeTemplate(templateMod.withLegacyAliases(tpl)).design.textStyles.title;
+    assert.equal(bad.family, '');
+    assert.ok(bad.size <= 36);
+    assert.equal(bad.align, '');
+  });
+
+  it('one page until the table passes the item threshold', () => {
+    const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+    assert.equal(tpl.design.table.singlePageMaxItems, 15);
+    const doc = documentMod.buildQuoteDocument(sampleMod.sampleQuote(), sampleMod.SAMPLE_ITEMS, tpl);
+    const rowsOf = (n) => Array.from({ length: n }, (_, i) => ({ ...doc.rows[i % doc.rows.length], no: i + 1 }));
+    const twelve = { ...doc, rows: rowsOf(12) };
+    const below = paginateMod.planPages(twelve, { ...tpl.design, table: { ...tpl.design.table, singlePageMaxItems: 40 } });
+    assert.equal(below.pages[0].rows.length, twelve.rows.length, 'below the threshold the table never splits');
+    const over = { ...doc, rows: rowsOf(20) };
+    assert.ok(paginateMod.planPages(over, tpl.design).pages.length > 1, 'past the threshold the table spills to the next sheet');
+    assert.ok(paginateMod.planPages(over, { ...tpl.design, table: { ...tpl.design.table, singlePageMaxItems: 30 } }).pages[0].rows.length === 20, 'the threshold is what decides, not the row height');
+    tpl.design.table.singlePageMaxItems = 12;
+    assert.equal(be.normalizeTemplate(templateMod.withLegacyAliases(tpl)).design.table.singlePageMaxItems, 12);
+  });
+});
+
