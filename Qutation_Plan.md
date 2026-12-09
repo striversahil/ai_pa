@@ -4,7 +4,7 @@ Status: **approved** · Repo: `/home/sahildev/development/ai_pa`
 
 Single source of truth for the Sales **Quotation** build: plan, execution order, files, data model, guards, deploy, verification.
 
-> **Naming (founder, 2026-12-09):** the quotation entity is **`core_quote`** — the canonical document table and the `core_quote_*` children below. The earlier draft's `Quote` / `QuoteComment` / `CrmQuoteLink` names are replaced throughout; the module ships as `modules/core-quote/`.
+> **Naming (founder, 2026-12-09):** the quotation entity is **`core_quote`** — the canonical document table and the `core_quote_*` children below. The earlier draft's `Quote` / `QuoteComment` / `CrmQuoteLink` names are replaced throughout; the module ships as `modules/core-quote/`. The `core_` DDL carries the columns; `prisma/schema.prisma` declares the same fields — **no `@default`, no auto `DateTime`** — because d1-prisma binds model keys straight onto the table and a model-side default would land camel→camel `createdAt`/`updatedAt` next to `CREATE TABLE`'s snake `created_at`/`updated_at`.
 
 ## 1. What the founder asked for
 
@@ -236,7 +236,67 @@ No `fetch` in components (all via `core-quote/api.ts`), `ui/*` + `lib/format` re
 | Zoho vs app drift | Zoho rows are `source='zoho'`, rendered from Zoho, read-only; the app never writes back |
 | Template locked to sales-head | enforced server-side (403), not just hidden in the UI |
 | Name collision with `PriceQuote` | different system (DPP message prices); `core_quote*` never touches it |
+| `core_` DDL vs Prisma drift | all timestamps are explicit `TEXT` written by the app (ISO string); d1-prisma stores `DATE_FIELDS` members as `new Date()` → same text; no column relies on a SQL default |
+| prisma schema shape | models mirror the DDL field-for-field with **no `@default` and no auto dates**; `d1-prisma.ts` adds `PROP_COLS: []`, `DATE_FIELDS` (`createdAt/updatedAt/at/issuedAt/sentAt/acceptedAt/declinedAt` as ISO strings are excluded — only `Date`-valued ones listed), `ID_FIELDS` and camel getters (`coreQuote`, `coreQuoteItem`, `coreQuoteComment`, `coreQuoteSoLink`) |
 
 ## 10. Out of scope
 
 Auto-posting the local SO into Zoho Books · emailing the PDF from the app (download + share is in) · editing after accepted/declined · a read-only archive screen over `Enquiry_archive_20261209` · GST e-invoice/GSTR-1 export.
+
+## 11. Prisma + d1-prisma wiring (the one place `core_` and Prisma meet)
+
+The D1 Driver never renames columns: `buildData`/`buildWhere` bind model keys as-is and `deserialize` returns the row as stored. That is why `core_enquiry`/`core_so_line`/`core_sales_order` keep camelCase TEXT columns — their DDL declares them camelCase. `core_quote*` follows the same rule, and its Prisma models carry **no `@default`**:
+
+```prisma
+model core_quote {
+  id             String  @id
+  quoteNo        String
+  enquiryId      String  @default("")
+  org            String  @default("")
+  clientName     String  @default("")
+  contactName    String  @default("")
+  contactEmail   String  @default("")
+  contactPhone   String  @default("")
+  shipAddress    String  @default("")
+  currency       String  @default("INR")
+  status         String  @default("draft")
+  source         String  @default("app")
+  itemsJson      String  @default("[]")
+  gstPctDefault  Float   @default(18)
+  subTotal       Float   @default(0)
+  gstTotal       Float   @default(0)
+  total          Float   @default(0)
+  issuedAt       String  @default("")
+  issuedBy       String  @default("")
+  sentAt         String  @default("")
+  acceptedAt     String  @default("")
+  declinedAt     String  @default("")
+  soId           String  @default("")
+  soNumber       String  @default("")
+  zohoEstimateId String  @default("")
+  zohoStatus     String  @default("")
+  region         String  @default("")
+  createdBy      String  @default("")
+  createdAt      String
+  updatedAt      String
+}
+```
+
+(String columns may keep a `@default("")` — it matches the DDL exactly and never produces a second column. The rule that matters is: **no `@default(now())`, no `DateTime`**, because those are the two that would bind a different value than the declaration wrote.)
+
+`core_quote_item`, `core_quote_comment` and `core_quote_so_link` follow the same pattern (`createdAt`/`updatedAt`/`at` as `String`), and the register in `shared/d1-prisma.ts` adds:
+
+```ts
+// BOOL_FIELDS / FLOAT_FIELDS
+core_quote: [], core_quote_item: [], core_quote_comment: [], core_quote_so_link: [],
+// DATE_FIELDS — none (all timestamps are ISO TEXT)
+// ID_FIELDS
+core_quote: 'id', core_quote_item: 'id', core_quote_comment: 'id', core_quote_so_link: 'quoteId',
+// getters
+get coreQuote() { return this.model('core_quote'); }
+get coreQuoteItem() { return this.model('core_quote_item'); }
+get coreQuoteComment() { return this.model('core_quote_comment'); }
+get coreQuoteSoLink() { return this.model('core_quote_so_link'); }
+```
+
+The accept batch is the one place that needs cross-table atomicity, and `prisma.$d1.batch([...])` takes raw statements there (same shape `modules/crm/store-parts/io.ts#insertOrders` already uses) — every column named explicitly, never a model-side default.
