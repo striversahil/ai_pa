@@ -18,13 +18,12 @@ import {
   setNextEnquiryNumber,
   type EnquiryNumberingDay,
 } from "@/enquiry/numbering";
+import { SeriesNumberingCards } from "./SeriesNumberingCards";
 
 const BTN =
   "text-sm font-semibold rounded-lg px-4 py-2 disabled:opacity-50 bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-300 dark:hover:bg-zinc-700";
 const BTN_DARK =
   "text-sm font-bold rounded-lg px-4 py-2 disabled:opacity-50 bg-zinc-800 dark:bg-zinc-200 text-white dark:text-zinc-900 hover:bg-zinc-700 dark:hover:bg-zinc-300";
-const CARD =
-  "rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950";
 
 function hhmm(iso: string): string {
   const d = new Date(iso);
@@ -37,17 +36,12 @@ export function EnquiryNumberingSection() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [nextInput, setNextInput] = useState("");
-  const [startInput, setStartInput] = useState("");
-  const [confirming, setConfirming] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const d = await fetchEnquiryNumbering();
       setData(d);
       setError(null);
-      setNextInput((prev) => (prev === "" ? String(d.next) : prev));
-      setStartInput((prev) => (prev === "" ? String(d.next) : prev));
     } catch (e: any) {
       setError(e?.message ?? "Could not load enquiry numbering");
     }
@@ -74,27 +68,6 @@ export function EnquiryNumberingSection() {
     }
   };
 
-  const saveNext = () =>
-    run(async () => {
-      const n = Number(nextInput);
-      if (!Number.isInteger(n) || n < 1) throw new Error("Enter a whole number 1 or higher.");
-      const r = await setNextEnquiryNumber(n);
-      setNextInput(String(r.next));
-      return `The next enquiry will be No ${r.next}.`;
-    });
-
-  const doRebase = () =>
-    run(async () => {
-      const n = Number(startInput);
-      if (!Number.isInteger(n) || n < 1) throw new Error("Enter a whole number 1 or higher.");
-      const r = await rebaseEnquiryNumbers(n);
-      setConfirming(false);
-      setStartInput(String(r.next));
-      return r.renumbered === 0
-        ? `No numbered enquiries yet today — the next one will be No ${r.next}.`
-        : `Renumbered ${r.renumbered} enquir${r.renumbered === 1 ? "y" : "ies"} — the next one will be No ${r.next}.`;
-    });
-
   const toggleIntake = () =>
     run(async () => {
       const value = data?.intake === "on" ? "off" : "on";
@@ -104,9 +77,7 @@ export function EnquiryNumberingSection() {
         : "Integration lead intake paused — new submission is staged and skipped, nothing is created.";
     });
 
-  const series = data?.today ?? [];
-  const start = Number(startInput);
-  const end = Number.isFinite(start) && series.length ? start + series.length - 1 : start;
+  const series = (data?.today ?? []).map((r) => ({ id: r.id, label: `No ${r.dailyNo} · ${r.source} · ${hhmm(r.createdAt)}` }));
 
   return (
     <section className="space-y-4 rounded-xl border border-zinc-200 bg-zinc-50 p-5 dark:border-zinc-800 dark:bg-zinc-900">
@@ -144,71 +115,17 @@ export function EnquiryNumberingSection() {
             </button>
           </div>
 
-          <div className="grid gap-3 md:grid-cols-2">
-            <div className={CARD + " space-y-2"}>
-              <p className="text-sm font-semibold">Next enquiry number</p>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                Today's sequence is at No {data.counter}; the next enquiry will be issued No {data.next}.
-              </p>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={1}
-                  value={nextInput}
-                  onChange={(e) => setNextInput(e.target.value)}
-                  className="w-24 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-                  aria-label="Next enquiry number"
-                />
-                <button type="button" onClick={() => void saveNext()} disabled={busy} className={BTN_DARK}>
-                  Set next
-                </button>
-              </div>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                A number already used today is refused — use renumber below to re-base the running series.
-              </p>
-            </div>
-
-            <div className={CARD + " space-y-2"}>
-              <p className="text-sm font-semibold">Running series today</p>
-              {series.length === 0 ? (
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Nothing numbered yet today — the next enquiry opens the series.</p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {series.map((r) => (
-                    <span key={r.id} className="rounded-full bg-zinc-200 px-2 py-0.5 text-[11px] font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                      No {r.dailyNo} · {r.source} · {hhmm(r.createdAt)}
-                    </span>
-                  ))}
-                </div>
-              )}
-              <div className="flex items-center gap-2 pt-1">
-                <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Renumber from</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={startInput}
-                  onChange={(e) => { setStartInput(e.target.value); setConfirming(false); }}
-                  className="w-20 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-                  aria-label="Renumber running series starting at"
-                />
-                {!confirming ? (
-                  <button type="button" onClick={() => setConfirming(true)} disabled={busy} className={BTN}>
-                    Renumber running
-                  </button>
-                ) : (
-                  <>
-                    <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                      {series.length ? `No ${start} … No ${end} on ${series.length} enquir${series.length === 1 ? "y" : "ies"}?` : `Next = No ${start}?`}
-                    </span>
-                    <button type="button" onClick={() => setConfirming(false)} disabled={busy} className={BTN}>Cancel</button>
-                    <button type="button" onClick={() => void doRebase()} disabled={busy} className="text-sm font-bold rounded-lg bg-rose-600 px-4 py-2 text-white hover:bg-rose-500 disabled:opacity-50">
-                      Apply
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
+          <SeriesNumberingCards
+            noun="enquiry"
+            nounPlural="enquiries"
+            counter={data.counter}
+            next={data.next}
+            series={series}
+            busy={busy}
+            run={run}
+            onSetNext={setNextEnquiryNumber}
+            onRebase={rebaseEnquiryNumbers}
+          />
         </>
       )}
     </section>

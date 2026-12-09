@@ -114,9 +114,14 @@ describe('sales surfaces', () => {
     const section = readFe('components/sales-controller-panel/EnquiryNumberingSection.tsx');
     assert.match(section, /rebaseEnquiryNumbers/);
     assert.match(section, /setIntegrationIntake/);
-    assert.match(section, /Renumber running/);
-    assert.match(section, /Apply/);
+    // 2026-12-09: the two cards moved to SeriesNumberingCards (shared with
+    // the Quotation series); the confirm step lives there.
+    assert.match(section, /<SeriesNumberingCards/);
+    const cards = readFe('components/sales-controller-panel/SeriesNumberingCards.tsx');
+    assert.match(cards, /Renumber running/);
+    assert.match(cards, /Apply/);
     assert.doesNotMatch(section, /\bfetch\(/);
+    assert.doesNotMatch(cards, /\bfetch\(/);
   });
 
   it('the sales board keeps no intake banner (founder decision)', () => {
