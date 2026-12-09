@@ -1,0 +1,44 @@
+// modules/core-quote/accept-rows.ts — pure half of Accept (sync, no I/O):
+// the guard before an SO is created and the CRM rows one accepted quotation
+// becomes. accept.ts owns the claim → batch → stamp sequence. Guard
+// core-quote-accept-so.
+import { canTransition, httpError, round2 } from './pure';
+import type { CoreQuote, CoreQuoteItem } from './types';
+
+/** Refuse an SO that could never be dispatched. */
+export function assertAcceptable(q: Pick<CoreQuote, 'status'>, items: Array<Pick<CoreQuoteItem, 'qty' | 'rate' | 'name'>>): void {
+  if (!canTransition(q.status, 'accept')) throw httpError(`A ${q.status} quotation cannot be accepted`, 409);
+  if (!items.length) throw httpError('Add at least one item before accepting', 400);
+  const bad = items.find((it) => !(Number(it.qty) > 0) || !(Number(it.rate) >= 0));
+  if (bad) throw httpError(`Item "${bad.name}" needs a qty above 0 and a rate`, 400);
+}
+
+/** The CRM rows one accepted quotation becomes. */
+export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string }) {
+  const order = {
+    id: so.id, org: so.org, soNumber: so.soNumber, zohoId: '', customerName: q.clientName, customerId: '',
+    value: round2(q.total), currency: q.currency || 'INR', orderStatus: 'local', invoicedStatus: 'local',
+    shippedStatus: 'local', paidStatus: 'local', status: 'open', salesperson: so.actor,
+    referenceNumber: q.quoteNo, region: q.region, shippingAddress: q.shipAddress, createdDate: so.day,
+    lifecycle: 'unscheduled', sourceState: 'active', fingerprint: '', missCount: 0,
+    firstSeenAt: so.now, lastSeenAt: so.now, localCreatedAt: so.now, localCreatedBy: so.actor,
+    createdAt: so.now, updatedAt: so.now,
+  };
+  const lines = items.map((it) => ({
+    id: crypto.randomUUID(), soId: so.id, lineKey: `local:${it.no}`, name: it.name, sku: '',
+    description: it.description, qty: it.qty, unit: it.unit, rate: it.rate,
+    itemTotal: round2(it.amount - it.gstAmount), dispatchState: 'unscheduled', dispatchedQty: 0,
+    isLocalAdded: 0, createdAt: so.now, updatedAt: so.now,
+  }));
+  const action = {
+    id: crypto.randomUUID(), soNumber: so.soNumber, action: 'created-from-quotation', fromStage: null,
+    toStage: 'confirm', reason: `Quotation ${q.quoteNo} accepted`, actor: so.actor, day: so.day, createdAt: so.now,
+  };
+  return { order, lines, action };
+}
+
+/** One parameterised INSERT for a non-core CRM table. */
+export const insertSql = (table: string, row: Record<string, unknown>) => {
+  const cols = Object.keys(row);
+  return { sql: `INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, binds: cols.map((c) => row[c] ?? null) };
+};

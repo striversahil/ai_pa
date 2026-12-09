@@ -6,7 +6,7 @@
 // both surfaces gain it. No panels; the one fetch is the team-lead check for
 // Campaigns (team leads are roster rows, not a scope) (hosts map keys to
 // their own dynamic imports, so chunks stay split per surface).
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useAuth } from "@/auth/AuthContext";
 import { canView } from "@/auth/permissions";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
@@ -14,7 +14,7 @@ import { masterCapabilities } from "@/master-data/permissions";
 import { hasSalesManagerAccess } from "@/components/sales-controller-panel/helpers";
 import { useCampaignAccess } from "@/campaigns/api";
 
-export type SalesTab = "leaderboard" | "campaigns" | "analyzer" | "followup" | "enquiries" | "master" | "dispatch" | "field" | "objections" | "controller";
+export type SalesTab = "quotation" | "quick-capture" | "leaderboard" | "campaigns" | "analyzer" | "master" | "dispatch" | "field" | "objections" | "controller";
 
 export interface SalesTabDef {
   key: SalesTab;
@@ -24,27 +24,33 @@ export interface SalesTabDef {
 
 export const SALES_TAB_STORAGE_KEY = "sales_tab";
 
+/** One-time rename (2026-12-09): a pick stored under the old keys lands on the renamed tab. */
+export const LEGACY_SALES_TABS: Record<string, SalesTab> = { followup: "quotation", enquiries: "quick-capture" };
+
 /** Tabs this viewer may open (controller sits last so agent tabs never shift). */
 export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActive: (t: SalesTab) => void } {
   const { me } = useAuth();
   const caps = masterCapabilities(me);
   const canManage = hasSalesManagerAccess(me);
-  const [storedTab, setStoredTab] = useLocalStorage<SalesTab>(SALES_TAB_STORAGE_KEY, "leaderboard");
+  const [rawTab, setStoredTab] = useLocalStorage<SalesTab>(SALES_TAB_STORAGE_KEY, "leaderboard");
+  const storedTab = (LEGACY_SALES_TABS[rawTab as string] ?? rawTab) as SalesTab;
+  useEffect(() => { if (storedTab !== rawTab) setStoredTab(storedTab); }, [storedTab, rawTab, setStoredTab]);
   const campaignAccess = useCampaignAccess(!canManage && canView(me, "telecalling"));
   const canCampaigns = canManage || !!campaignAccess?.canView;
 
   const tabs = useMemo<SalesTabDef[]>(() => {
     const out: SalesTabDef[] = [];
+    // Quotation (was Follow up, 2026-12-09): open app quotations + Zoho-sent
+    // estimates by region; notes still feed the Analyzer AI.
+    if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotation", icon: "📄" });
+    // Quick Capture (was Enquiries): the enquiry tracker + Ready to quote.
+    if (canView(me, "enquiry-tracker")) out.push({ key: "quick-capture", label: "Quick Capture", icon: "⚡" });
     // Leaderboard: everyone on the `sales` automation holds `telecalling`.
     if (canView(me, "telecalling")) out.push({ key: "leaderboard", label: "Leaderboard", icon: "🏆" });
     // Campaigns: timed dialer campaigns — sales head / root and team leads only.
     if (canCampaigns) out.push({ key: "campaigns", label: "Campaigns", icon: "🎯" });
     // Analyzer: Zoho sent-estimate analysis, same audience as the leaderboard.
     if (canView(me, "telecalling")) out.push({ key: "analyzer", label: "Analyzer", icon: "📊" });
-    // Follow up: sent estimates split by region + the in-app comment thread
-    // that now feeds the Analyzer AI (Zoho comments retired 2026-12-07).
-    if (canView(me, "telecalling")) out.push({ key: "followup", label: "Follow up", icon: "📞" });
-    if (canView(me, "enquiry-tracker")) out.push({ key: "enquiries", label: "Enquiries", icon: "📋" });
     if (caps.canView) out.push({ key: "master", label: "Customer Master", icon: "👥" });
     // Dispatch reads are open to sales agents too (server-region-scoped; the
     // floor-only actions stay hidden inside the panel via the viewer flags).

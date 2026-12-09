@@ -167,3 +167,13 @@ export async function customerEstimates(db: Db, customerId: string): Promise<Cus
     };
   });
 }
+
+/** One Zoho estimate's own lines + totals (Sales → Quotation renders a
+ *  Zoho-sent quotation read-only from these). null = not fetched yet. */
+export async function estimateItems(db: Db, estimateId: string): Promise<{ items: EstimateItem[]; subTotal: number; total: number; currency: string; fetchedAt: string } | null> {
+  const r: any = await db.prepare(`SELECT itemsJson, subTotal, total, currency, fetchedAt FROM EstimateDetail WHERE estimateId = ?`).bind(estimateId).first();
+  if (!r) return null;
+  let items: EstimateItem[] = [];
+  try { items = normalizeItems(JSON.parse(String(r.itemsJson ?? '[]'))); } catch { items = []; }
+  return { items, subTotal: num(r.subTotal), total: num(r.total), currency: String(r.currency || 'INR'), fetchedAt: String(r.fetchedAt ?? '') };
+}

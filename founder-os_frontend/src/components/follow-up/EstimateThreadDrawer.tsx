@@ -9,6 +9,7 @@ import { Badge, Button, Drawer } from "@/components/ui";
 import { inr } from "@/lib/format";
 import { MAX_COMMENT_CHARS, sortedThread } from "@/follow-up/board";
 import type { Estimate } from "@/components/zoho/types";
+import ZohoQuoteLines from "@/components/core-quote/ZohoQuoteLines";
 
 function Field({ label, value }: { label: string; value?: React.ReactNode }) {
   if (value === undefined || value === null || value === "") return null;
@@ -76,6 +77,8 @@ export default function EstimateThreadDrawer({
           <Field label="Enquiry" value={e.enquiryNumber} />
           <Field label="Source" value={e.sourceLead} />
         </dl>
+
+        <ZohoQuoteLines estimateId={e.estimateId} />
 
         <section className="rounded-xl border border-[var(--border-card)] p-3">
           <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Analyzer read</h4>

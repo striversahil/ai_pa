@@ -75,12 +75,15 @@ describe('runner reads comments from the Worker, never Zoho', () => {
   });
 });
 
-describe('Follow up tab', () => {
-  it('sits right after Analyzer with the same audience', () => {
+// 2026-12-09: Follow up was renamed Quotation and moved first (Qutation_Plan.md);
+// the same audience still writes the notes the Analyzer reads.
+describe('Quotation tab (was Follow up)', () => {
+  it('is the first tab, with the Analyzer audience, and the old key migrates', () => {
     const tabs = read(FRONTEND_SRC, 'sales', 'tabs.ts');
+    const qt = tabs.indexOf('key: "quotation"');
     const a = tabs.indexOf('key: "analyzer"');
-    const f = tabs.indexOf('key: "followup"');
-    assert.ok(a > 0 && f > a, 'followup tab follows analyzer');
-    assert.match(tabs.slice(a, f + 80), /canView\(me, "telecalling"\)[^\n]*key: "followup"/);
+    assert.ok(qt > 0 && qt < a, 'quotation tab sits before analyzer');
+    assert.match(tabs, /canView\(me, "telecalling"\)\) out\.push\(\{ key: "quotation"/);
+    assert.match(tabs, /followup: "quotation"/);
   });
 });

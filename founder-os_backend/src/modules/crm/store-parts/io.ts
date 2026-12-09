@@ -1689,6 +1689,9 @@ export async function syncOrders(args: {
   for (const [key, row] of byKey) {
     if (seen.has(key)) continue;
     if (str(row.sourceState) !== 'active') continue;
+    // App-created orders (Quotation → Accept, mig 0222) never come from Zoho:
+    // their absence from a tick is expected, never a deletion.
+    if (str(row.localCreatedAt)) continue;
     // A row older than the floor window may simply be outside the scan — never
     // let the deletion detector flag history. An UNPARSEABLE created date is
     // equally untrustworthy: refuse to flag rather than risk deleting a live

@@ -35,6 +35,21 @@ export async function resolveSelfTelecallerId(me: any): Promise<string | null> {
   return fromSeat && (tcs as any[]).some((t) => String(t.id) === fromSeat) ? fromSeat : null;
 }
 
+/** Note author label: the roster name when the viewer is sales staff (the
+ *  Analyzer AI attributes notes by roster name), else the login's name /
+ *  e-mail. Moved from worker/routes/estimate-comments.ts (2026-12-09) so the
+ *  Quotation notes label authors the same way. */
+export async function rosterAuthorName(me: any): Promise<string> {
+  try {
+    const id = await resolveSelfTelecallerId(me);
+    if (id) {
+      const row: any = await (prisma as any).telecaller.findUnique({ where: { id }, select: { name: true } });
+      if (row?.name) return String(row.name);
+    }
+  } catch { /* fall back to the login identity */ }
+  return String(me?.user?.name || me?.user?.email || 'Sales');
+}
+
 /**
  * Active roster rows (not soft-deleted), region-match input for
  * crm/enquiries/telecalling viewer gates. One home for the

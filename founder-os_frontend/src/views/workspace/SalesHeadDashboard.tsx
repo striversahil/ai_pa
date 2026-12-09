@@ -24,8 +24,8 @@ import { WorkspaceRenderer } from "@/workspaces/registry";
 const TelecallingDashboard = dynamic(() => import("@/components/TelecallingDashboard"), { ssr: false });
 const Analyzer = dynamic(() => import("@/components/ZohoEstimates"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("@/components/campaigns/CampaignsPanel"), { ssr: false });
-const FollowUpBoard = dynamic(() => import("@/components/follow-up/FollowUpBoard"), { ssr: false });
-const EnquiryTracker = dynamic(() => import("@/components/EnquiryTracker"), { ssr: false });
+const QuotationBoard = dynamic(() => import("@/components/core-quote/QuotationBoard"), { ssr: false });
+const QuickCapturePanel = dynamic(() => import("@/components/core-quote/QuickCapturePanel"), { ssr: false });
 const MasterDataView = dynamic(() => import("@/components/master-data/MasterDataView"), { ssr: false });
 const SalesDispatchPanel = dynamic(() => import("@/components/SalesDispatchPanel"), { ssr: false });
 const FieldStaffPanel = dynamic(() => import("@/components/FieldStaffPanel"), { ssr: false });
@@ -33,11 +33,11 @@ const SalesObjectionsPanel = dynamic(() => import("@/components/SalesObjectionsP
 const SalesControllerPanel = dynamic(() => import("@/components/SalesControllerPanel"), { ssr: false });
 
 const PANELS: Record<SalesTab, React.ComponentType> = {
+  quotation: QuotationBoard,
+  "quick-capture": QuickCapturePanel,
   leaderboard: TelecallingDashboard,
   campaigns: CampaignsPanel,
   analyzer: Analyzer,
-  followup: FollowUpBoard,
-  enquiries: EnquiryTracker,
   master: MasterDataView,
   dispatch: SalesDispatchPanel,
   field: FieldStaffPanel,

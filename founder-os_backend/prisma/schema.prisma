@@ -2337,6 +2337,10 @@ model CrmSalesOrder {
   localCancelledAt        DateTime?
   localCancelledBy        String?
   localCancelReason       String?
+  // Set when the app created this order (Quotation → Accept, mig 0222). The
+  // Zoho sync's miss counter / deletion detector skips these rows.
+  localCreatedAt          String    @default("")
+  localCreatedBy          String    @default("")
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
@@ -2773,4 +2777,81 @@ model HlpIngestedData {
   @@index([source, externalEventId])
   @@index([status, deliveryMode, receivedAt])
   @@index([source, status, receivedAt])
+}
+
+// ── Sales → Quotation (mig 0222, Qutation_Plan.md) ──────────────────────────
+// core_quote family: model names = table names (d1-prisma binds keys as-is).
+// Timestamps are app-written ISO TEXT — no @default(now()), no DateTime.
+model core_quote {
+  id             String @id
+  quoteNo        String @unique
+  enquiryId      String @default("")
+  org            String @default("")
+  clientName     String @default("")
+  contactName    String @default("")
+  contactEmail   String @default("")
+  contactPhone   String @default("")
+  shipAddress    String @default("")
+  currency       String @default("INR")
+  status         String @default("draft")
+  source         String @default("app")
+  itemsJson      String @default("[]")
+  gstPctDefault  Float  @default(18)
+  subTotal       Float  @default(0)
+  gstTotal       Float  @default(0)
+  total          Float  @default(0)
+  issuedAt       String @default("")
+  issuedBy       String @default("")
+  sentAt         String @default("")
+  acceptedAt     String @default("")
+  declinedAt     String @default("")
+  soId           String @default("")
+  soNumber       String @default("")
+  zohoEstimateId String @default("")
+  zohoStatus     String @default("")
+  region         String @default("")
+  createdBy      String @default("")
+  createdAt      String
+  updatedAt      String
+
+  @@index([enquiryId])
+  @@index([status, createdAt])
+}
+
+model core_quote_item {
+  id          String @id
+  quoteId     String
+  no          Int    @default(0)
+  itemIndex   Int    @default(-1)
+  name        String @default("")
+  description String @default("")
+  qty         Float  @default(0)
+  unit        String @default("")
+  rate        Float  @default(0)
+  gstPct      Float  @default(18)
+  gstAmount   Float  @default(0)
+  amount      Float  @default(0)
+  rateSource  String @default("manual")
+  createdAt   String
+  updatedAt   String
+
+  @@index([quoteId, no])
+}
+
+model core_quote_comment {
+  id      String @id
+  quoteId String
+  author  String @default("")
+  text    String
+  kind    String @default("note")
+  at      String
+
+  @@index([quoteId, at])
+}
+
+model core_quote_so_link {
+  quoteId   String @id
+  soId      String
+  soNumber  String
+  createdAt String
 }

@@ -1,0 +1,74 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// modules/core-quote/admin.ts — sales-head controls for Sales → Quotation:
+// the ONE template every agent inherits (Setting `core_quote:template`) and
+// the quotation series (Setting counter `core_quote:daily:<IST day>`),
+// re-basable exactly like the enquiry numbering (modules/enquiries/numbering).
+// ─────────────────────────────────────────────────────────────────────────────
+import { prisma } from '../../shared/prisma';
+import { allocateCounter, readCounter, setCounterNext } from '../../shared/setting-counter';
+import { istDayKey } from '../enquiries/types';
+import { NUMBERING_MAX, parseSerial, planRebase } from '../enquiries/numbering';
+import { formatQuoteNo, httpError, normalizeTemplate, parseQuoteSerial } from './pure';
+import { dayQuotes, setQuoteNo } from './store';
+import type { QuoteTemplate } from './types';
+
+export const TEMPLATE_KEY = 'core_quote:template';
+export const dailyKey = (day: string) => `core_quote:daily:${day}`;
+
+// JSON Setting rows are read/written directly (app-settings only owns the
+// enum/model-id keys), the same way `dialer:config` is stored.
+export async function getTemplate(): Promise<QuoteTemplate> {
+  const row: any = await (prisma as any).setting.findUnique({ where: { key: TEMPLATE_KEY } }).catch(() => null);
+  let parsed: unknown = {};
+  try { parsed = row?.value ? JSON.parse(String(row.value)) : {}; } catch { parsed = {}; }
+  return normalizeTemplate(parsed);
+}
+
+export async function saveTemplate(raw: unknown, actor: string): Promise<QuoteTemplate> {
+  const tpl = normalizeTemplate({ ...(raw as any), updatedAt: new Date().toISOString(), updatedBy: actor });
+  const value = JSON.stringify(tpl);
+  await (prisma as any).setting.upsert({ where: { key: TEMPLATE_KEY }, update: { value }, create: { key: TEMPLATE_KEY, value } });
+  return tpl;
+}
+
+/** Next quotation number for today (atomic). */
+export async function allocateQuoteNo(now = new Date()): Promise<string> {
+  const day = istDayKey(now);
+  return formatQuoteNo(day, await allocateCounter(dailyKey(day)));
+}
+
+const todayPrefix = (day: string) => formatQuoteNo(day, 0).replace(/00$/, '');
+
+export async function numberingState() {
+  const day = istDayKey(new Date());
+  const counter = await readCounter(dailyKey(day));
+  const today = await dayQuotes(todayPrefix(day));
+  return { day, counter, next: counter + 1, today: today.map((r) => ({ ...r, serial: parseQuoteSerial(r.quoteNo) })) };
+}
+
+/** Point the counter at `next`. A jump into a number already used today is
+ *  refused (that is the rebase case, never a silent duplicate). */
+export async function setNextQuoteNo(raw: unknown): Promise<{ day: string; next: number }> {
+  const next = parseSerial(raw);
+  if (next === null) throw httpError(`next must be a whole number 1–${NUMBERING_MAX}`, 400);
+  const day = istDayKey(new Date());
+  const held = (await dayQuotes(todayPrefix(day))).map((r) => parseQuoteSerial(r.quoteNo)).filter((s) => s >= next);
+  if (held.length) throw Object.assign(httpError(`No ${next} is already in use today (${held.join(', ')}). Use "Renumber running" to re-base the series.`, 409), { used: held });
+  await setCounterNext(dailyKey(day), next);
+  return { day, next };
+}
+
+/** Re-base today's series oldest → newest from `start`. Two passes (park on a
+ *  unique temp label first) so a swap can never hit the quoteNo UNIQUE. */
+export async function rebaseQuoteNos(raw: unknown): Promise<{ day: string; next: number; renumbered: number }> {
+  const start = parseSerial(raw);
+  if (start === null) throw httpError(`start must be a whole number 1–${NUMBERING_MAX}`, 400);
+  const day = istDayKey(new Date());
+  const rows = (await dayQuotes(todayPrefix(day))).map((r) => ({ id: r.id, dailyNo: parseQuoteSerial(r.quoteNo) }));
+  const plan = planRebase(rows, start);
+  if (!plan) throw httpError(`The series would pass No ${NUMBERING_MAX}`, 400);
+  for (const r of plan.rows) await setQuoteNo(r.id, `${formatQuoteNo(day, r.dailyNo)}~${r.id.slice(0, 8)}`);
+  for (const r of plan.rows) await setQuoteNo(r.id, formatQuoteNo(day, r.dailyNo));
+  await setCounterNext(dailyKey(day), plan.next);
+  return { day, next: plan.next, renumbered: plan.rows.length };
+}

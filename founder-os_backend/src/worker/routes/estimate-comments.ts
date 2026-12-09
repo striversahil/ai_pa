@@ -8,25 +8,12 @@
 //   POST /api/runner/zoho/comments/read     — comments for the AI pass (runner)
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
-import { deps, requireSecret, notifyLive, type Bindings } from '../context';
+import { requireSecret, notifyLive, type Bindings } from '../context';
 import { getViewer } from '../viewer';
 import { readBody, writeError } from '../http';
-import { resolveSelfTelecallerId } from '../../modules/telecalling/self-roster';
+import { rosterAuthorName as authorFor } from '../../modules/telecalling/self-roster';
 import { addFollowUpComment, commentsForEstimates } from '../../modules/estimates/follow-up';
 import { invalidateDerivedEstimateCaches } from '../../shared/estimates-cache';
-
-/** Author label: the roster name when the viewer is sales staff (the AI
- *  attributes notes by roster name), else the login's name / e-mail. */
-async function authorFor(me: any): Promise<string> {
-  try {
-    const id = await resolveSelfTelecallerId(me);
-    if (id) {
-      const row: any = await deps().prisma.telecaller.findUnique({ where: { id }, select: { name: true } });
-      if (row?.name) return String(row.name);
-    }
-  } catch { /* fall back to the login identity */ }
-  return String(me?.user?.name || me?.user?.email || 'Sales');
-}
 
 export function registerEstimateCommentRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.post('/api/estimates/:id/comments', async (c) => {

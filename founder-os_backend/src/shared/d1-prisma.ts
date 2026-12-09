@@ -312,6 +312,10 @@ const ID_FIELDS: Record<string, string> = {
   CrmOrderAction: 'id',
   CrmSalesOrder: 'id',
   CrmSoItem: 'id',
+  core_quote: 'id',
+  core_quote_item: 'id',
+  core_quote_comment: 'id',
+  core_quote_so_link: 'quoteId',
   CrmScheduleEvent: 'id',
   CrmDispatchProof: 'id',
   TelecallerScoreEvent: 'id',
@@ -488,6 +492,11 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
 };
 
 const FLOAT_FIELDS: Record<string, string[]> = {
+  // Sales → Quotation (mig 0222). No DATE/BOOL fields: timestamps are ISO TEXT.
+  core_quote: ['gstPctDefault', 'subTotal', 'gstTotal', 'total'],
+  core_quote_item: ['qty', 'rate', 'gstPct', 'gstAmount', 'amount'],
+  core_quote_comment: [],
+  core_quote_so_link: [],
   Estimate: ['total'],
   PriceQuote: ['unitPrice'],
   VendorRate: ['pricePerUnit', 'discountPercent', 'baseRate', 'weightPerUnit'],
@@ -1245,6 +1254,11 @@ export class D1PrismaClient {
   get coreCredit() { return this.model('CoreCredit'); }
   get coreSalesOrder() { return this.model('CoreSalesOrder'); }
   get coreSoLine() { return this.model('CoreSoLine'); }
+  // Sales → Quotation (mig 0222) — model name = table name.
+  get coreQuote() { return this.model('core_quote'); }
+  get coreQuoteItem() { return this.model('core_quote_item'); }
+  get coreQuoteComment() { return this.model('core_quote_comment'); }
+  get coreQuoteSoLink() { return this.model('core_quote_so_link'); }
   get coreStageEvent() { return this.model('CoreStageEvent'); }
   get coreDispatchProof() { return this.model('CoreDispatchProof'); }
   get coreAttachment() { return this.model('CoreAttachment'); }

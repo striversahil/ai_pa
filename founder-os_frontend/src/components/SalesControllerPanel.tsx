@@ -19,6 +19,8 @@ import { UnmappedSection } from "./sales-controller-panel/UnmappedSection";
 import { HistoryResetSection } from "./sales-controller-panel/HistoryResetSection";
 import { ExportDataSection } from "./sales-controller-panel/ExportDataSection";
 import { EnquiryNumberingSection } from "./sales-controller-panel/EnquiryNumberingSection";
+import { QuotationTemplateSection } from "./sales-controller-panel/QuotationTemplateSection";
+import { QuotationNumberingSection } from "./sales-controller-panel/QuotationNumberingSection";
 
 // Pieces split into ./sales-controller-panel/ (importable on their own); re-exported for compat.
 export { hasSalesManagerAccess } from "./sales-controller-panel/helpers";
@@ -108,6 +110,8 @@ export default function SalesControllerPanel() {
         refreshAll={refreshAll}
       />
       <EnquiryNumberingSection />
+      <QuotationTemplateSection />
+      <QuotationNumberingSection />
       <AutoDialerSection />
       <RehomeEstimateSection
         busy={busy}

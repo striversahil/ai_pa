@@ -123,9 +123,12 @@ describe('position workspace builder (phase 1, root-only)', () => {
     assert.ok(!session.includes('PersonWorkspace'), 'tabbed pile retired with the single-dashboard home');
 
     const head = fe('views/workspace/SalesHeadDashboard.tsx');
-    for (const panel of ['TelecallingDashboard', 'ZohoEstimates', 'EnquiryTracker', 'MasterDataView', 'SalesDispatchPanel', 'FieldStaffPanel', 'SalesObjectionsPanel', 'SalesControllerPanel']) {
+    // 2026-12-09: Enquiries became Quick Capture — QuickCapturePanel mounts the
+    // real EnquiryTracker beside Ready to quote.
+    for (const panel of ['TelecallingDashboard', 'ZohoEstimates', 'QuickCapturePanel', 'QuotationBoard', 'MasterDataView', 'SalesDispatchPanel', 'FieldStaffPanel', 'SalesObjectionsPanel', 'SalesControllerPanel']) {
       assert.ok(head.includes(panel), `Sales Head page must compose the real ${panel} (never a copy)`);
     }
+    assert.ok(fe('components/core-quote/QuickCapturePanel.tsx').includes('import("@/components/EnquiryTracker")'), 'Quick Capture mounts the real EnquiryTracker');
     assert.ok(head.includes('NotificationDock'), 'delay bell rides the custom dashboard');
     assert.ok(head.includes('useWorkspaces') && head.includes('WorkspaceRenderer'), 'admin-granted sheets beyond Sales render as extra tabs (same renderer other roles get)');
     assert.ok(head.includes('IMPLIED_SCOPES'), 'root preview scopes extras to the sales-head bundle — never root omniscience');

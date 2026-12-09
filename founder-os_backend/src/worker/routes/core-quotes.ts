@@ -1,0 +1,92 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// routes/core-quotes.ts — Sales → Quotation (mig 0222, Qutation_Plan.md §5).
+// Audience: root/admin or the `telecalling` scope (modules/core-quote/scopes).
+//   GET   /api/core-quotes                 paged list (?status=a,b&region=&q=&page=&limit=)
+//   POST  /api/core-quotes                 create from a Quick Capture enquiry {enquiryId, items?}
+//   GET   /api/core-quotes/:id             quotation + items + notes + template
+//   PATCH /api/core-quotes/:id             header + individual items (draft/issued only)
+//   POST  /api/core-quotes/:id/comments    daily note (mirrored to Zoho-linked estimate)
+//   POST  /api/core-quotes/:id/(issue|send|accept|decline)
+// Accept creates ONE local unscheduled Sales Order (idempotent) and broadcasts
+// `crm` too, so the dispatch floor's Unscheduled tab shows it live.
+// ─────────────────────────────────────────────────────────────────────────────
+import type { Hono } from 'hono';
+import { createEnquiryStore, notifyLive, type Bindings } from '../context';
+import { getViewer } from '../viewer';
+import { readBody, writeError } from '../http';
+import { parsePageQuery } from '../../shared/paging';
+import { rosterAuthorName } from '../../modules/telecalling/self-roster';
+import { listQuotes } from '../../modules/core-quote/store';
+import { addNote, createFromEnquiry, patchQuote, quoteDetail, transitionQuote } from '../../modules/core-quote/service';
+import { canUseQuotes, QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
+import { QUOTE_STATUSES } from '../../modules/core-quote/types';
+import type { QuoteAction } from '../../modules/core-quote/pure';
+
+/** Signed-in quote user → author label (roster name for sales staff). */
+async function actorOr403(c: any): Promise<string> {
+  const viewer = await getViewer(c);
+  if (!viewer.me) throw Object.assign(new Error('Authentication required'), { status: 401 });
+  if (!canUseQuotes(viewer)) throw Object.assign(new Error('sales access required'), { status: 403 });
+  return rosterAuthorName(viewer.me);
+}
+
+const ACTIONS: QuoteAction[] = ['issue', 'send', 'accept', 'decline'];
+
+export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void {
+  app.get('/api/core-quotes', async (c) => {
+    try {
+      await actorOr403(c);
+      const status = String(c.req.query('status') ?? '').split(',').filter((s) => (QUOTE_STATUSES as readonly string[]).includes(s));
+      const page = await listQuotes(c.env.DB, parsePageQuery((k) => c.req.query(k)), { status, region: String(c.req.query('region') ?? '') });
+      return c.json(page);
+    } catch (e) { return writeError(c, e, 'quotations failed'); }
+  });
+
+  app.post('/api/core-quotes', async (c) => {
+    try {
+      const actor = await actorOr403(c);
+      const body = await readBody(c);
+      const enquiry = await createEnquiryStore(c.env).getEnquiry(String(body?.enquiryId ?? ''));
+      const quote = await createFromEnquiry(c.env.DB, enquiry, body, actor);
+      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'created', id: quote.id });
+      return c.json({ ok: true, quote });
+    } catch (e: any) {
+      return e?.quoteId ? c.json({ error: e.message, quoteId: e.quoteId }, 409) : writeError(c, e, 'create failed');
+    }
+  });
+
+  app.get('/api/core-quotes/:id', async (c) => {
+    try { await actorOr403(c); return c.json(await quoteDetail(c.env.DB, c.req.param('id'))); } catch (e) { return writeError(c, e, 'quotation failed'); }
+  });
+
+  app.patch('/api/core-quotes/:id', async (c) => {
+    try {
+      const actor = await actorOr403(c);
+      const detail = await patchQuote(c.env.DB, c.req.param('id'), await readBody(c), actor);
+      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'edited', id: detail.quote.id });
+      return c.json({ ok: true, ...detail });
+    } catch (e) { return writeError(c, e, 'save failed'); }
+  });
+
+  app.post('/api/core-quotes/:id/comments', async (c) => {
+    try {
+      const actor = await actorOr403(c);
+      const r = await addNote(c.env.DB, c.req.param('id'), (await readBody(c))?.text, actor);
+      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'comment', id: r.comment.quoteId });
+      if (r.mirrored) notifyLive(c, { type: 'estimates', comment: { quoteId: r.comment.quoteId } });
+      return c.json({ ok: true, ...r });
+    } catch (e) { return writeError(c, e, 'comment failed'); }
+  });
+
+  app.post('/api/core-quotes/:id/:action', async (c) => {
+    const action = c.req.param('action') as QuoteAction;
+    if (!ACTIONS.includes(action)) return c.json({ error: 'unknown action' }, 404);
+    try {
+      const actor = await actorOr403(c);
+      const r = await transitionQuote(c.env.DB, c.req.param('id'), action, actor, String((await readBody(c))?.reason ?? ''));
+      notifyLive(c, { type: QUOTE_LIVE_EVENT, action, id: r.quote.id });
+      if (r.so && !r.so.replay) notifyLive(c, { type: 'crm', action: 'created-from-quotation', soNumber: r.so.soNumber });
+      return c.json({ ok: true, ...r });
+    } catch (e) { return writeError(c, e, `${action} failed`); }
+  });
+}

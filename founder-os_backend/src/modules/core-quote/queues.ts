@@ -1,0 +1,74 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// modules/core-quote/queues.ts — which enquiries are ready to quote, which
+// quotations sit on the board, and the per-item prefill (pure, no I/O).
+//
+// MIRROR: founder-os_frontend/src/core-quote/queue.ts (guard core-quote-queue).
+//
+// Price visibility (plan §5): the prefill projects ONLY the decided sales price
+// (`finalRate`). `rates[]`, `selectedVendor`, `markup` and vendor identity are
+// never read into the output — a sales viewer gets a number, not a margin.
+// ─────────────────────────────────────────────────────────────────────────────
+import { parseQty, round2 } from './pure';
+import type { CoreQuoteItem, QuoteStatus, RateSource } from './types';
+
+interface ItemShape {
+  name?: string;
+  qty?: string;
+  spec?: string;
+  finalRate?: number;
+  rateUnit?: string;
+  rateAvailable?: boolean;
+  notAvailable?: boolean;
+}
+
+/** Statuses that sit on the Quotation board (accepted/declined leave it). */
+export const OPEN_QUOTE_STATUSES: readonly QuoteStatus[] = ['draft', 'issued', 'sent'];
+export const isOpenQuote = (s: string): boolean => (OPEN_QUOTE_STATUSES as readonly string[]).includes(s);
+
+/** A line the client can be quoted: management priced it, or it was marked
+ *  rate-available (the agent prices it). Not-available lines are left out. */
+export function isQuotableItem(it: ItemShape | null | undefined): boolean {
+  if (!it || it.notAvailable) return false;
+  return Number(it.finalRate) > 0 || it.rateAvailable === true;
+}
+
+/** Ready to quote = at least one quotable line and no line still waiting on
+ *  a price (every line is quotable or marked not available). */
+export function isReadyToQuote(e: { items?: ItemShape[] | null }): boolean {
+  const items = Array.isArray(e?.items) ? e.items : [];
+  if (!items.some(isQuotableItem)) return false;
+  return items.every((it) => isQuotableItem(it) || it?.notAvailable === true);
+}
+
+/** Per-item prefill: management final → rate-available (agent's own price,
+ *  starts blank) — qty/unit parsed from the enquiry, spec as description. */
+export function prefillItems(items: ItemShape[] | null | undefined, gstPct: number): Array<Omit<CoreQuoteItem, 'gstAmount' | 'amount'>> {
+  const out: Array<Omit<CoreQuoteItem, 'gstAmount' | 'amount'>> = [];
+  (Array.isArray(items) ? items : []).forEach((it, itemIndex) => {
+    if (!isQuotableItem(it)) return;
+    const { qty, unit } = parseQty(it.qty);
+    const priced = Number(it.finalRate) > 0;
+    const rateSource: RateSource = priced ? 'management' : 'rate-available';
+    out.push({
+      no: out.length + 1,
+      itemIndex,
+      name: String(it.name ?? '').trim().slice(0, 300),
+      description: String(it.spec ?? '').trim().slice(0, 1000),
+      qty: qty > 0 ? qty : 1,
+      unit: String(it.rateUnit ?? '').trim().slice(0, 24) || unit,
+      rate: priced ? round2(Number(it.finalRate)) : 0,
+      gstPct,
+      rateSource,
+    });
+  });
+  return out;
+}
+
+/** Days since the last note (null = never) — the board's stale rule, same as
+ *  Follow up's: quiet for 3+ days needs a follow-up. */
+export const STALE_AFTER_DAYS = 3;
+export function isStaleQuote(lastNoteAt: string | null | undefined, createdAt: string, now = Date.now()): boolean {
+  const t = Date.parse(String(lastNoteAt || createdAt || ''));
+  if (!Number.isFinite(t)) return true;
+  return Math.floor((now - t) / 86_400_000) >= STALE_AFTER_DAYS;
+}

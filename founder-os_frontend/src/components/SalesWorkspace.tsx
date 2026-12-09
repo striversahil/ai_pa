@@ -19,8 +19,8 @@ import { TabBar } from "@/components/ui";
 const TelecallingDashboard = dynamic(() => import("./TelecallingDashboard"), { ssr: false });
 const Analyzer = dynamic(() => import("./ZohoEstimates"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("./campaigns/CampaignsPanel"), { ssr: false });
-const FollowUpBoard = dynamic(() => import("./follow-up/FollowUpBoard"), { ssr: false });
-const EnquiryTracker = dynamic(() => import("./EnquiryTracker"), { ssr: false });
+const QuotationBoard = dynamic(() => import("./core-quote/QuotationBoard"), { ssr: false });
+const QuickCapturePanel = dynamic(() => import("./core-quote/QuickCapturePanel"), { ssr: false });
 const MasterDataView = dynamic(() => import("./master-data/MasterDataView"), { ssr: false });
 const SalesDispatchPanel = dynamic(() => import("./SalesDispatchPanel"), { ssr: false });
 const FieldStaffPanel = dynamic(() => import("./FieldStaffPanel"), { ssr: false });
@@ -69,11 +69,11 @@ export default function SalesWorkspace() {
       </div>
 
       <div>
+        {active === "quotation" && <QuotationBoard />}
+        {active === "quick-capture" && <QuickCapturePanel />}
         {active === "leaderboard" && <TelecallingDashboard />}
         {active === "campaigns" && <CampaignsPanel />}
         {active === "analyzer" && <Analyzer />}
-        {active === "followup" && <FollowUpBoard />}
-        {active === "enquiries" && <EnquiryTracker />}
         {active === "master" && <MasterDataView />}
         {active === "dispatch" && <SalesDispatchPanel />}
         {active === "field" && <FieldStaffPanel />}

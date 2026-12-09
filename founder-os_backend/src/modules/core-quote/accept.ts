@@ -1,0 +1,67 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// modules/core-quote/accept.ts — Accept → ONE local unscheduled Sales Order on
+// the CRM dispatch floor (founder decision #4, Qutation_Plan.md §5).
+//
+//  1 replay: a quotation that already owns a link returns that SO (idempotent)
+//  2 guard:  status draft|issued|sent, ≥1 line, qty > 0, rate ≥ 0
+//  3 claim:  core_quote_so_link (PK quoteId) is written FIRST, so a concurrent
+//            second Accept loses here and replays the winner's SO
+//  4 batch:  CrmSalesOrder + CrmSoItem×n + CrmOrderAction in one D1 batch
+//            (released link on failure, so a retry starts clean)
+//  5 stamp:  core_quote accepted + soId/soNumber, then the core mirror + floor
+//            cache bust (mirrorOrderTouch)
+//
+// The order is `localCreatedAt`-stamped and its lines carry `local:` keys, so
+// the Zoho sync never tombstones it nor touches its lines. Lifecycle starts
+// `unscheduled`: the floor's Unscheduled tab lists it with no reader change.
+// ─────────────────────────────────────────────────────────────────────────────
+import { allocateCounter } from '../../shared/setting-counter';
+import { istDayKey } from '../enquiries/types';
+import { formatSoNumber, httpError } from './pure';
+import { claimSoLink, dropSoLink, getSoLink, insertComment, listItems, updateQuote } from './store';
+import { assertAcceptable, buildOrderRows, insertSql } from './accept-rows';
+import type { CoreQuote } from './types';
+
+export { assertAcceptable, buildOrderRows } from './accept-rows';
+
+export const SO_COUNTER_KEY = 'so:local:next';
+
+export interface AcceptResult { soId: string; soNumber: string; replay: boolean }
+
+/** The org a local SO is filed under: the quotation's, else the floor's main org. */
+async function orderOrg(d1: any, q: CoreQuote): Promise<string> {
+  if (q.org) return q.org;
+  const r: any = await d1.prepare(`SELECT org FROM "CrmSalesOrder" GROUP BY org ORDER BY COUNT(*) DESC LIMIT 1`).first().catch(() => null);
+  return String(r?.org ?? '');
+}
+
+export async function acceptQuote(d1: any, q: CoreQuote, actor: string): Promise<AcceptResult> {
+  const prior = await getSoLink(q.id);
+  if (prior) return { ...prior, replay: true };
+  const items = await listItems(q.id);
+  assertAcceptable(q, items);
+  const now = new Date().toISOString();
+  const day = istDayKey(new Date());
+  const soNumber = formatSoNumber(day, await allocateCounter(SO_COUNTER_KEY));
+  const soId = crypto.randomUUID();
+  if (!(await claimSoLink(q.id, soId, soNumber, now))) {
+    const won = await getSoLink(q.id);
+    if (won) return { ...won, replay: true };
+    throw httpError('Accept is already in progress — try again', 409);
+  }
+  const rows = buildOrderRows(q, items, { id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor });
+  try {
+    const stmts = [insertSql('CrmSalesOrder', rows.order), ...rows.lines.map((l) => insertSql('CrmSoItem', l)), insertSql('CrmOrderAction', rows.action)];
+    await d1.batch(stmts.map((s) => d1.prepare(s.sql).bind(...s.binds)));
+  } catch (e) {
+    await dropSoLink(q.id);
+    throw e;
+  }
+  await updateQuote(q.id, { status: 'accepted', acceptedAt: now, soId, soNumber, updatedAt: now });
+  await insertComment({ id: crypto.randomUUID(), quoteId: q.id, author: actor, text: `Accepted — Sales Order ${soNumber} created (unscheduled)`, kind: 'status', at: now });
+  try {
+    const { mirrorOrderTouch } = await import('../crm/store-parts/io');
+    await mirrorOrderTouch(soId);
+  } catch { /* the floor read heals on the next sync tick */ }
+  return { soId, soNumber, replay: false };
+}

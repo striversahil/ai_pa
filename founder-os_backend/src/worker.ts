@@ -25,6 +25,8 @@ import { registerSystemRoutes, registerSseRoute } from './worker/routes/system';
 import { registerSettingsRoutes } from './worker/routes/settings';
 import { registerEstimatesRoutes } from './worker/routes/estimates';
 import { registerEstimateCommentRoutes } from './worker/routes/estimate-comments';
+import { registerCoreQuoteAdminRoutes } from './worker/routes/core-quotes-admin';
+import { registerCoreQuoteRoutes } from './worker/routes/core-quotes';
 import { registerTelecallingRoutes } from './worker/routes/telecalling';
 import { registerCrmAttachmentRoutes } from './worker/routes/crm-attachments';
 import { registerCrmRoutes } from './worker/routes/crm';
@@ -100,6 +102,9 @@ registerSettingsRoutes(app);
 registerSseRoute(app);
 registerEstimatesRoutes(app);
 registerEstimateCommentRoutes(app);
+// Sales → Quotation: fixed paths first so `/api/core-quotes/:id` never swallows them.
+registerCoreQuoteAdminRoutes(app);
+registerCoreQuoteRoutes(app);
 registerTelecallingRoutes(app);
 registerCrmAttachmentRoutes(app);
 registerCrmRoutes(app);
