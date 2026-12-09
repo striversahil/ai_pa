@@ -4,17 +4,16 @@
 // the PDF), per-item edits while draft/issued, PDF view + download, the status
 // path Issue → Sent → Accept/Decline, and the daily notes thread.
 // Accept creates ONE unscheduled Sales Order on the CRM dispatch floor.
-import React, { useEffect, useMemo, useState } from "react";
-import { Download, Eye } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Printer } from "lucide-react";
 import { Badge, Button, ConfirmDialog, Drawer, ErrorState, SkeletonCard, TabBar } from "@/components/ui";
-import PdfViewer from "@/components/PdfViewer";
 import { inr } from "@/lib/format";
 import { buildQuoteDocument } from "@/core-quote/document";
-import { downloadQuotePdf, quotePdfUrl } from "@/core-quote/pdf";
+import { printQuote } from "@/core-quote/print";
 import { quoteStatusLabel } from "@/core-quote/queue";
 import { useQuote } from "@/core-quote/useQuote";
 import type { CoreQuoteItem } from "@/core-quote/types";
-import QuotationDocument from "./QuotationDocument";
+import QuoteDocumentView from "./QuoteDocumentView";
 import QuoteItemEditor from "./QuoteItemEditor";
 import QuoteNotes from "./QuoteNotes";
 
@@ -39,12 +38,10 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"accept" | "decline" | null>(null);
   const [reason, setReason] = useState("");
-  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
 
   const detail = q.data;
   const doc = useMemo(() => (detail ? buildQuoteDocument(detail.quote, draft ?? detail.items, detail.template) : null), [detail, draft]);
   const editable = detail?.quote.status === "draft" || detail?.quote.status === "issued";
-  useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
 
   /** fn may return its own success text (e.g. the created SO number). */
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -71,8 +68,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
     >
       <div className="space-y-4 p-5">
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="secondary" icon={<Eye size={13} />} onClick={async () => setPdfUrl(await quotePdfUrl(doc))}>View PDF</Button>
-          <Button size="sm" variant="secondary" icon={<Download size={13} />} onClick={() => void downloadQuotePdf(doc)}>Download PDF</Button>
+          <Button size="sm" variant="secondary" icon={<Printer size={13} />} onClick={() => { if (!printQuote(doc, detail.template)) setMsg({ tone: "err", text: "Allow pop-ups for this site, then press Print / Save PDF again." }); }}>Print / Save PDF</Button>
           <span className="flex-1" />
           {quote.status === "draft" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("issue"), "Issued — the document is frozen as sent to the client.")}>Issue</Button> : null}
           {quote.status === "issued" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Marked sent to the client.")}>Mark sent</Button> : null}
@@ -107,7 +103,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
                 </div>
               </div>
             ) : (
-              <QuotationDocument doc={doc} />
+              <QuoteDocumentView doc={doc} template={detail.template} />
             )}
           </div>
 
@@ -155,7 +151,6 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
           }, action === "accept" ? "Accepted." : "Marked declined.");
         }}
       />
-      {pdfUrl ? <PdfViewer url={pdfUrl} name={doc.fileName} onClose={() => setPdfUrl(null)} /> : null}
     </Drawer>
   );
 }

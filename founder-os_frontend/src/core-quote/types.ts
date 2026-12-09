@@ -70,19 +70,147 @@ export interface QuoteColumnLabels {
   amount: string;
 }
 
+// ── Document design (WYSIWYG template builder) ─────────────────────────────
+// mirror: founder-os_backend/src/modules/core-quote/types.ts
+export type PaperSize = "A4" | "A5" | "Letter";
+export type PaperOrientation = "portrait" | "landscape";
+export type BrandField = "name" | "address" | "gstin" | "phone" | "email" | "website";
+export type MetaField = "quoteNo" | "date" | "validTill" | "reference" | "salesperson";
+export type TotalField = "subTotal" | "taxDetails" | "total";
+export type TableColumnKey = "no" | "name" | "qty" | "rate" | "gst" | "amount";
+export const TABLE_COLUMN_KEYS: readonly TableColumnKey[] = ["no", "name", "qty", "rate", "gst", "amount"];
+export const BRAND_FIELDS: readonly BrandField[] = ["name", "address", "gstin", "phone", "email", "website"];
+export const META_FIELDS: readonly MetaField[] = ["quoteNo", "date", "validTill", "reference", "salesperson"];
+export const TOTAL_FIELDS: readonly TotalField[] = ["subTotal", "taxDetails", "total"];
+
+export interface TemplatePaper {
+  size: PaperSize;
+  orientation: PaperOrientation;
+  marginTop: number;
+  marginRight: number;
+  marginBottom: number;
+  marginLeft: number;
+}
+export interface TemplateType {
+  fontFamily: string;
+  fontSize: number;
+  textColor: string;
+  accentColor: string;
+  pageBackground: string;
+}
+export interface TemplateBand {
+  enabled: boolean;
+  imageUrl: string;
+  fit: "contain" | "cover" | "fill" | "repeat";
+  placement: "left" | "center" | "right" | "top";
+  backgroundColor: string;
+  height: number;
+  html: string;
+  firstPageOnly: boolean;
+  pageNumbers: boolean;
+}
+export interface TemplateBrand {
+  showLogo: boolean;
+  logoUrl: string;
+  logoScale: number;
+  fields: Record<BrandField, boolean>;
+  companyName: string;
+  addressFormat: string;
+  address: string;
+  gstin: string;
+  phone: string;
+  email: string;
+  website: string;
+  nameColor: string;
+  nameSize: number;
+}
+export interface TemplateParties {
+  showBillTo: boolean;
+  billToLabel: string;
+  showShipTo: boolean;
+  shipToLabel: string;
+  fields: { contact: boolean; phone: boolean; email: boolean; address: boolean };
+}
+export interface TemplateMeta {
+  title: string;
+  showMeta: boolean;
+  meta: Record<MetaField, boolean>;
+  labels: Record<MetaField, string>;
+  subject: string;
+  description: string;
+}
+export interface TemplateColumn {
+  key: TableColumnKey;
+  label: string;
+  visible: boolean;
+  width: number;
+}
+export interface TemplateTable {
+  columns: TemplateColumn[];
+  headerFill: string;
+  headerText: string;
+  borderColor: string;
+  zebra: boolean;
+  fontSize: number;
+  padding: number;
+  showDescription: boolean;
+  showUnit: boolean;
+  qtyDecimals: number;
+}
+export interface TemplateTotals {
+  enabled: boolean;
+  labels: Record<TotalField, string>;
+  currencyBefore: boolean;
+  showAmountInWords: boolean;
+  showTotalQty: boolean;
+}
+export interface TemplateSection {
+  enabled: boolean;
+  label: string;
+  text: string;
+  fontSize: number;
+  imageUrl: string;
+  showName: boolean;
+  name: string;
+  imageScale: number;
+}
+export interface TemplateOther {
+  notes: TemplateSection;
+  bank: TemplateSection;
+  terms: TemplateSection;
+  signature: TemplateSection;
+}
+export interface QuoteTemplateDesign {
+  paper: TemplatePaper;
+  type: TemplateType;
+  watermark: { enabled: boolean; text: string; opacity: number };
+  header: TemplateBand;
+  footer: TemplateBand;
+  brand: TemplateBrand;
+  parties: TemplateParties;
+  meta: TemplateMeta;
+  table: TemplateTable;
+  totals: TemplateTotals;
+  other: TemplateOther;
+}
+
+/** Setting `core_quote:template`. `design` is the truth; the flat fields are
+ *  rollout aliases derived on save (keep an older open tab usable). */
 export interface QuoteTemplate {
+  schemaVersion: number;
+  design: QuoteTemplateDesign;
   companyName: string;
   companyBlock: string;
   gstin: string;
   logoUrl: string;
   title: string;
   columnLabels: QuoteColumnLabels;
-  defaultGstPct: number;
-  gstMode: GstMode;
-  validityDays: number;
   bankDetails: string;
   terms: string;
   footer: string;
+  defaultGstPct: number;
+  gstMode: GstMode;
+  validityDays: number;
   updatedAt: string;
   updatedBy: string;
 }

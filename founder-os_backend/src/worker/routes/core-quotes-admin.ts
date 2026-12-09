@@ -14,22 +14,11 @@ import type { Hono } from 'hono';
 import { createEnquiryStore, notifyLive, type Bindings } from '../context';
 import { getViewer } from '../viewer';
 import { readBody, writeError } from '../http';
-import { requireSalesManager } from './sales-access';
+import { managerOr403, viewerOr403 } from './core-quote-access';
 import { getTemplate, numberingState, rebaseQuoteNos, saveTemplate, setNextQuoteNo } from '../../modules/core-quote/admin';
 import { prefillFor, readyEnquiries } from '../../modules/core-quote/service';
-import { canUseQuotes, QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
+import { QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
 import { estimateItems } from '../../modules/client-link/estimate-items';
-
-type Ctx = any;
-const viewerOr403 = async (c: Ctx) => {
-  const viewer = await getViewer(c);
-  if (!viewer.me) throw Object.assign(new Error('Authentication required'), { status: 401 });
-  if (!canUseQuotes(viewer)) throw Object.assign(new Error('sales access required'), { status: 403 });
-  return viewer;
-};
-const managerOr403 = async (c: Ctx) => {
-  if (!(await requireSalesManager(c))) throw Object.assign(new Error('sales-head or root only'), { status: 403 });
-};
 
 export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/core-quotes/template', async (c) => {

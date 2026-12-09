@@ -206,8 +206,9 @@ Sync safety: the runner's miss-count tombstone and false-delete confirm **skip r
 |---|---|
 | `src/sales/tabs.ts` | rename + reorder: `quotation` ("Quotation" 📄), `quick-capture` ("Quick Capture" ⚡) first; one-time storage migration for `followup`/`enquiries` |
 | `SalesWorkspace.tsx`, `views/workspace/SalesHeadDashboard.tsx` | host map under the new keys |
-| `src/core-quote/` (new) | `api.ts`, `types.ts`, `queue.ts` (FE mirror), `document.ts` (pure), `pdf.ts` (jspdf), `template.ts` |
-| `components/core-quote/` (new) | `QuotationBoard`, `QuotationCard`, `QuotationDrawer`, `QuotationDocument`, `QuoteItemEditor`, `ZohoQuoteView` |
+| `src/core-quote/` (new) | `api.ts`, `types.ts`, `queue.ts` (FE mirror), `document.ts` (pure), `template.ts`, `render.ts` + `render-parts.ts` + `render-css.ts` + `paginate.ts` (the HTML renderer), `print.ts`, `sample.ts`, `words.ts`, `useTemplateAsset.ts` |
+| `components/core-quote/` (new) | `QuotationBoard`, `QuotationCard`, `QuotationDrawer`, `QuoteDocumentView` (the rendered document; jsPDF `QuotationDocument` deleted), `QuoteItemEditor`, `ZohoQuoteView` |
+| `components/quote-template/` (new) | `TemplateBuilder` (full-screen shell: 6-tab nav · accordion drawer with Layout/Labels · live preview), `GeneralSection`, `HeaderFooterSection`, `TransactionSection`, `TableSection`, `TotalsSection`, `OtherSection`, `LabelsPanel`, `TemplatePreview`, `TemplateAssetField`, `AddressFormatModal`, `RichContentModal`, `controls.tsx` |
 | `components/QuickCapturePanel.tsx` | today's boards + **Ready to quote** tab with **Create quotation** |
 | `components/SalesControllerPanel.tsx` | **Quotation template** + **Quotation numbering** sections |
 
@@ -215,7 +216,7 @@ No `fetch` in components (all via `core-quote/api.ts`), `ui/*` + `lib/format` re
 
 ## 7. Guards
 
-`core-quote-queue` (BE↔FE predicate parity) · `core-quote-document-parity` (one `QuoteDocument` input for HTML + PDF) · `core-quote-accept-so` (exactly one unscheduled SO, idempotent replay; decline writes nothing; `localCreatedAt` set) · `core-quote-edit-rules` (item edits allowed while draft/issued, refused after accepted/declined, GST clamps 0–100) · `core-quote-zoho-readonly` (Zoho-sourced rows never write back). Existing 632 tests must stay green.
+`core-quote-queue` (BE↔FE predicate parity) · `core-quote-document-parity` (one `QuoteDocument` input for HTML + PDF) · `core-quote-template-builder` (one renderer for preview/screen/print, paper + inch margins, 1 MB PNG/JPEG/BMP assets, design round-trip, builder surface) · `core-quote-accept-so` (exactly one unscheduled SO, idempotent replay; decline writes nothing; `localCreatedAt` set) · `core-quote-edit-rules` (item edits allowed while draft/issued, refused after accepted/declined, GST clamps 0–100) · `core-quote-zoho-readonly` (Zoho-sourced rows never write back). Existing 632 tests must stay green.
 
 ## 8. Execution order (with gates)
 
@@ -242,7 +243,9 @@ No `fetch` in components (all via `core-quote/api.ts`), `ui/*` + `lib/format` re
 
 ## 10. Out of scope
 
-Auto-posting the local SO into Zoho Books · emailing the PDF from the app (download + share is in) · editing after accepted/declined · a read-only archive screen over `Enquiry_archive_20261209` · GST e-invoice/GSTR-1 export.
+Auto-posting the local SO into Zoho Books · emailing the PDF from the app (download + share is in; Print / Save PDF is the browser's dialog) · editing after accepted/declined · a read-only archive screen over `Enquiry_archive_20261209` · GST e-invoice/GSTR-1 export.
+
+**Template builder (2026-12-09, shipped after the first release).** The template became `schemaVersion:2` + a nested `design` (one Setting, no migration, flat aliases still derived on save) and got the Zoho-Books-style **Edit Template** builder in Sales Controller: paper/orientation/margins, typography, watermark, header/footer letterhead bands with uploaded or built-in artwork and custom rich content, company + logo + address format, Bill To/Ship To, metadata labels, the column manager, totals, notes/bank/terms/signature. Preview, on-screen document and Print / Save PDF share ONE HTML renderer (`core-quote/render.ts`); jsPDF and `QuotationDocument.tsx` were deleted. Deliberately still out of scope because the quotation row has no such data: **HSN/SAC column, line-level discounts, shipping/SAC, a per-quote subject/description, place of supply and custom item fields** — the builder shows those controls disabled and says why instead of inventing a field or a money change.
 
 ## 11. Prisma + d1-prisma wiring (the one place `core_` and Prisma meet)
 

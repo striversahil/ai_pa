@@ -39,6 +39,13 @@ export const quoteAction = (id: string, action: "issue" | "send" | "accept" | "d
 export const fetchTemplate = () => req<{ template: QuoteTemplate }>("/api/core-quotes/template");
 export const saveTemplate = (template: QuoteTemplate) => req<{ template: QuoteTemplate }>("/api/core-quotes/template", json("PUT", { template }));
 
+export interface TemplateAsset { url: string; name: string; size: number; type: string }
+export async function uploadTemplateAsset(file: File): Promise<TemplateAsset> {
+  const body = new FormData();
+  body.append("file", file);
+  return req<TemplateAsset>("/api/core-quotes/template/assets", { method: "POST", body });
+}
+
 export interface QuoteNumberingDay { day: string; counter: number; next: number; today: Array<{ id: string; quoteNo: string; serial: number }> }
 export const fetchQuoteNumbering = () => req<QuoteNumberingDay>("/api/core-quotes/numbering");
 export const setNextQuoteNumber = (next: number) => req<{ next: number }>("/api/core-quotes/numbering", json("PUT", { next }));

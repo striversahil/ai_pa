@@ -69,7 +69,7 @@ describe('document', () => {
     const editor = readFileSync(join(FRONTEND_SRC, 'components', 'core-quote', 'QuoteItemEditor.tsx'), 'utf8');
     assert.doesNotMatch(editor, /saveTemplate/);
     const admin = readFileSync(join(BACKEND_DIR, 'src', 'worker', 'routes', 'core-quotes-admin.ts'), 'utf8');
-    assert.match(admin, /const managerOr403[^\n]*\n[^\n]*requireSalesManager/);
     assert.match(admin, /put\('\/api\/core-quotes\/template'[\s\S]{0,120}managerOr403/);
+    assert.match(readFileSync(join(BACKEND_DIR, 'src', 'worker', 'routes', 'core-quote-access.ts'), 'utf8'), /requireSalesManager/);
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 interface ModalProps {
@@ -9,55 +9,76 @@ interface ModalProps {
   onClose: () => void;
   children: React.ReactNode;
   wide?: boolean;
+  /** Edge-to-edge, viewport-height workspace (the template builder). */
+  full?: boolean;
+  /** Top-right actions (save / refresh / print) beside the close button. */
+  headerRight?: React.ReactNode;
+  /** Extra classes for the scrolling body; `full` defaults to no padding. */
+  bodyClassName?: string;
 }
 
-// Generic overlay modal: ESC/backdrop close, body scroll lock, roomy panel.
-// The panel is PORTALED to <body>: a sticky/backdrop-filtered ancestor creates
-// a stacking context, which used to let page actions (e.g. Add items) paint
-// above this overlay. A portal puts every modal above the page in one layer.
-export default function Modal({ title, subtitle, onClose, children, wide = false }: ModalProps) {
+// One stack for every modal in the tree: ESC closes only the topmost, so a
+// nested builder dialog never tears down the builder behind it.
+const modalStack: symbol[] = [];
+const scrollLock = { count: 0, previous: "" };
+
+export default function Modal({ title, subtitle, onClose, children, wide = false, full = false, headerRight, bodyClassName }: ModalProps) {
   const [host, setHost] = useState<HTMLElement | null>(null);
+  const id = useRef(Symbol("modal"));
 
   useEffect(() => { setHost(document.body); }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const key = id.current;
+    modalStack.push(key);
+    if (scrollLock.count === 0) {
+      scrollLock.previous = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    scrollLock.count += 1;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && modalStack[modalStack.length - 1] === key) onClose();
+    };
     window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
+      const at = modalStack.lastIndexOf(key);
+      if (at >= 0) modalStack.splice(at, 1);
+      scrollLock.count = Math.max(0, scrollLock.count - 1);
+      if (scrollLock.count === 0) document.body.style.overflow = scrollLock.previous;
     };
   }, [onClose]);
 
   if (!host) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/60 backdrop-blur-sm animate-fade-in"
+      className={`fixed inset-0 z-50 flex justify-center ${full ? "items-stretch p-0" : "items-end sm:items-center p-0 sm:p-6"} bg-black/60 backdrop-blur-sm animate-fade-in`}
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${wide ? "sm:max-w-4xl" : "sm:max-w-2xl"} max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] shadow-2xl`}
+        className={full
+          ? "flex h-[100dvh] max-h-[100dvh] w-full max-w-none flex-col overflow-hidden border-0 bg-[var(--bg-card)] shadow-2xl"
+          : `flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-[var(--border-card)] bg-[var(--bg-card)] shadow-2xl sm:rounded-2xl ${wide ? "sm:max-w-4xl" : "sm:max-w-2xl"}`}
       >
-        <div className="flex items-start gap-3 px-5 pt-4 pb-3 border-b border-[var(--border-card)] flex-shrink-0">
+        <div className={`flex flex-shrink-0 items-start gap-3 border-b border-[var(--border-card)] ${full ? "px-4 py-2.5 sm:px-5" : "px-5 pt-4 pb-3"}`}>
           <div className="min-w-0 flex-1">
-            <h2 className="font-heading font-extrabold text-base text-[var(--text-primary)] truncate">{title}</h2>
-            {subtitle && <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">{subtitle}</p>}
+            <h2 className="font-heading truncate text-base font-extrabold text-[var(--text-primary)]">{title}</h2>
+            {subtitle && <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">{subtitle}</p>}
           </div>
+          {headerRight ? <div className="flex flex-shrink-0 items-center gap-2">{headerRight}</div> : null}
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-bold cursor-pointer border-0"
+            className="flex h-8 w-8 flex-shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-[var(--bg-input)] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             ×
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4 space-y-4">
+        <div className={bodyClassName ?? `overflow-y-auto px-5 py-4 space-y-4 ${full ? "min-h-0 flex-1" : ""}`}>
           {children}
         </div>
       </div>

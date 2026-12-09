@@ -5,9 +5,7 @@
 // MONEY MIRROR: founder-os_frontend/src/core-quote/document.ts#computeLine /
 // computeTotals — same names, same rounding (guard core-quote-document-parity).
 // ─────────────────────────────────────────────────────────────────────────────
-import type {
-  CoreQuoteItem, GstMode, QuoteColumnLabels, QuoteStatus, QuoteTemplate, QuoteTotals, RateSource,
-} from './types';
+import type { CoreQuoteItem, GstMode, QuoteStatus, QuoteTotals, RateSource } from './types';
 
 export const MAX_ITEMS = 200;
 export const MAX_NOTE_CHARS = 2000;
@@ -122,48 +120,9 @@ export function formatSoNumber(dayKey: string, n: number): string {
 }
 
 // ── Template ───────────────────────────────────────────────────────────────
-export const DEFAULT_LABELS: QuoteColumnLabels = { no: 'Items No.', name: 'Item Name', rate: 'Rate', qty: 'Qty', gst: 'GST', amount: 'Amount' };
-export const DEFAULT_TEMPLATE: QuoteTemplate = {
-  companyName: 'Brindavan Udyog India',
-  companyBlock: '',
-  gstin: '',
-  logoUrl: '/bui_logo.png',
-  title: 'QUOTATION',
-  columnLabels: DEFAULT_LABELS,
-  defaultGstPct: 18,
-  gstMode: 'exclusive',
-  validityDays: 15,
-  bankDetails: '',
-  terms: 'Prices are ex-works. Freight and insurance extra unless stated.\nPayment: as agreed.',
-  footer: 'Thank you for your enquiry.',
-  updatedAt: '',
-  updatedBy: '',
-};
-
-export function normalizeTemplate(raw: any): QuoteTemplate {
-  const r = raw && typeof raw === 'object' ? raw : {};
-  const labels: any = r.columnLabels && typeof r.columnLabels === 'object' ? r.columnLabels : {};
-  const columnLabels = Object.fromEntries(
-    (Object.keys(DEFAULT_LABELS) as Array<keyof QuoteColumnLabels>).map((k) => [k, txt(labels[k], 30) || DEFAULT_LABELS[k]]),
-  ) as unknown as QuoteColumnLabels;
-  const validity = Math.floor(num(r.validityDays));
-  return {
-    companyName: txt(r.companyName, 120) || DEFAULT_TEMPLATE.companyName,
-    companyBlock: txt(r.companyBlock, 600),
-    gstin: txt(r.gstin, 20),
-    logoUrl: /^(\/|https:\/\/)/.test(String(r.logoUrl ?? '')) ? txt(r.logoUrl, 400) : DEFAULT_TEMPLATE.logoUrl,
-    title: txt(r.title, 40) || DEFAULT_TEMPLATE.title,
-    columnLabels,
-    defaultGstPct: clampGst(r.defaultGstPct, DEFAULT_TEMPLATE.defaultGstPct),
-    gstMode: r.gstMode === 'inclusive' ? 'inclusive' : 'exclusive',
-    validityDays: validity >= 1 && validity <= 365 ? validity : DEFAULT_TEMPLATE.validityDays,
-    bankDetails: txt(r.bankDetails, 600),
-    terms: r.terms === undefined ? DEFAULT_TEMPLATE.terms : txt(r.terms, 3000),
-    footer: r.footer === undefined ? DEFAULT_TEMPLATE.footer : txt(r.footer, 300),
-    updatedAt: txt(r.updatedAt, 40),
-    updatedBy: txt(r.updatedBy, 120),
-  };
-}
+// The v2 document-design normalizer lives in ./template.ts (one home for every
+// limit). Re-exported here so existing imports/guards keep the same entry.
+export { DEFAULT_LABELS, DEFAULT_TEMPLATE, normalizeTemplate } from './template';
 
 export function cleanNote(raw: unknown): string {
   const text = txt(raw, MAX_NOTE_CHARS + 1);

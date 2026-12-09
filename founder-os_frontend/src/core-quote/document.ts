@@ -1,7 +1,7 @@
 // core-quote/document.ts — the ONE quotation document model (pure).
 //
-// The on-screen document (components/core-quote/QuotationDocument.tsx) and the
-// PDF (core-quote/pdf.ts) both render `buildQuoteDocument(...)` — never their
+// The on-screen document (components/core-quote/QuoteDocumentView.tsx), the
+// template preview and Print / Save PDF all render `buildQuoteDocument(...)` — never their
 // own math or labels — so what the agent sees is what the client downloads
 // (guard core-quote-document-parity).
 //
@@ -9,6 +9,7 @@
 // #computeTotals / #clampGst — same names, same rounding. The server stores the
 // derived amounts; this copy prices the editor's live preview before a save.
 import type { CoreQuote, CoreQuoteItem, GstMode, QuoteColumnLabels, QuoteTemplate } from "./types";
+import { amountInWords } from "./words";
 
 export const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
 const num = (v: unknown): number => {
@@ -40,8 +41,8 @@ export function computeTotals(items: Array<Pick<CoreQuoteItem, "gstAmount" | "am
   return { subTotal: round2(total - gstTotal), gstTotal: round2(gstTotal), total: round2(total) };
 }
 
-/** Plain 2-decimal Indian grouping — no currency glyph (jsPDF's base fonts
- *  cannot draw ₹, so both renderers print "INR" in the header instead). */
+/** Plain 2-decimal Indian grouping — the currency glyph is added once, from
+ *  the design's `totals.currencyBefore` switch, in core-quote/render-parts.ts. */
 export function money(n: number): string {
   return (Number(n) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -69,13 +70,20 @@ export interface QuoteDocRow {
 
 export interface QuoteDocument {
   title: string;
+  subject: string;
+  description: string;
   companyName: string;
   companyBlock: string;
   gstin: string;
   logoUrl: string;
   quoteNo: string;
+  quoteDate: string;
+  validTill: string;
   meta: Array<{ label: string; value: string }>;
   billTo: string[];
+  shipTo: string;
+  salesperson: string;
+  region: string;
   columns: QuoteColumnLabels;
   gstMode: GstMode;
   rows: QuoteDocRow[];
@@ -83,6 +91,8 @@ export interface QuoteDocument {
   subTotal: number;
   gstTotal: number;
   total: number;
+  totalQty: number;
+  amountInWords: string;
   bankDetails: string;
   terms: string[];
   footer: string;
@@ -104,25 +114,44 @@ export function buildQuoteDocument(quote: CoreQuote, items: CoreQuoteItem[], tem
     bySlab.set(r.gstPct, s);
   }
   const totals = computeTotals(rows);
+  const design = template.design;
+  const labels = design?.meta?.labels ?? {
+    quoteNo: "Quotation No", date: "Date", validTill: "Valid till", reference: "Reference", salesperson: "Prepared by",
+  };
+  const on = design?.meta?.meta;
+  const allMeta = [
+    { key: "quoteNo" as const, label: labels.quoteNo, value: quote.quoteNo },
+    { key: "date" as const, label: labels.date, value: istDate(dated) },
+    { key: "validTill" as const, label: labels.validTill, value: istDate(dated, template.validityDays) },
+    { key: "reference" as const, label: labels.reference, value: quote.enquiryId },
+    { key: "salesperson" as const, label: labels.salesperson, value: quote.createdBy },
+  ];
+  const totalQty = rows.reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
   return {
-    title: template.title,
+    title: design?.meta?.title || template.title,
+    subject: design?.meta?.subject || "",
+    description: design?.meta?.description || "",
     companyName: template.companyName,
     companyBlock: template.companyBlock,
     gstin: template.gstin,
     logoUrl: template.logoUrl,
     quoteNo: quote.quoteNo,
-    meta: [
-      { label: "Quotation No", value: quote.quoteNo },
-      { label: "Date", value: istDate(dated) },
-      { label: "Valid till", value: istDate(dated, template.validityDays) },
-      ...(quote.createdBy ? [{ label: "Prepared by", value: quote.createdBy }] : []),
-    ],
-    billTo: [quote.clientName, quote.contactName, quote.contactPhone, quote.contactEmail, quote.shipAddress].filter((v) => String(v || "").trim()),
+    quoteDate: istDate(dated),
+    validTill: istDate(dated, template.validityDays),
+    meta: design?.meta?.showMeta === false ? [] : allMeta
+      .filter((m) => on?.[m.key] !== false && String(m.value || "").trim())
+      .map(({ label, value }) => ({ label, value: String(value) })),
+    billTo: [quote.clientName, quote.contactName, quote.contactPhone, quote.contactEmail].filter((v) => String(v || "").trim()),
+    shipTo: quote.shipAddress,
+    salesperson: quote.createdBy,
+    region: quote.region,
     columns: template.columnLabels,
     gstMode: template.gstMode,
     rows,
     slabs: [...bySlab.entries()].sort((a, b) => a[0] - b[0]).map(([pct, s]) => ({ pct, ...s })),
     ...totals,
+    totalQty,
+    amountInWords: amountInWords(totals.total),
     bankDetails: template.bankDetails,
     terms: template.terms.split("\n").map((t) => t.trim()).filter(Boolean),
     footer: template.footer,

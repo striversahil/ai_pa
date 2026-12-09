@@ -84,20 +84,160 @@ export interface QuoteColumnLabels {
   amount: string;
 }
 
-/** Setting `core_quote:template` — sales-head owned, every agent inherits it. */
+// ── Document design (WYSIWYG template builder) ─────────────────────────────
+// Mirror: founder-os_frontend/src/core-quote/types.ts. ONE normalizer owns
+// every limit (modules/core-quote/template.ts#normalizeTemplate).
+export type PaperSize = 'A4' | 'A5' | 'Letter';
+export type PaperOrientation = 'portrait' | 'landscape';
+export type BrandField = 'name' | 'address' | 'gstin' | 'phone' | 'email' | 'website';
+export type MetaField = 'quoteNo' | 'date' | 'validTill' | 'reference' | 'salesperson';
+export type TotalField = 'subTotal' | 'taxDetails' | 'total';
+export type TableColumnKey = 'no' | 'name' | 'qty' | 'rate' | 'gst' | 'amount';
+export const TABLE_COLUMN_KEYS: readonly TableColumnKey[] = ['no', 'name', 'qty', 'rate', 'gst', 'amount'];
+export const BRAND_FIELDS: readonly BrandField[] = ['name', 'address', 'gstin', 'phone', 'email', 'website'];
+export const META_FIELDS: readonly MetaField[] = ['quoteNo', 'date', 'validTill', 'reference', 'salesperson'];
+export const TOTAL_FIELDS: readonly TotalField[] = ['subTotal', 'taxDetails', 'total'];
+
+export interface TemplatePaper {
+  size: PaperSize;
+  orientation: PaperOrientation;
+  marginTop: number;
+  marginRight: number;
+  marginBottom: number;
+  marginLeft: number;
+}
+export interface TemplateType {
+  fontFamily: string;
+  fontSize: number;
+  textColor: string;
+  accentColor: string;
+  pageBackground: string;
+}
+export interface TemplateBand {
+  enabled: boolean;
+  imageUrl: string;
+  /** Image layer fill: contain | cover | fill | repeat. */
+  fit: 'contain' | 'cover' | 'fill' | 'repeat';
+  /** Where the image sits inside the band (repeat centres on top). */
+  placement: 'left' | 'center' | 'right' | 'top';
+  backgroundColor: string;
+  height: number;
+  html: string;
+  firstPageOnly: boolean;
+  /** Footer only: print "Page X of Y". */
+  pageNumbers: boolean;
+}
+export interface TemplateBrand {
+  showLogo: boolean;
+  logoUrl: string;
+  logoScale: number;
+  fields: Record<BrandField, boolean>;
+  companyName: string;
+  /** `{token}` address format, e.g. "{address}\nGSTIN: {gstin}". */
+  addressFormat: string;
+  address: string;
+  gstin: string;
+  phone: string;
+  email: string;
+  website: string;
+  nameColor: string;
+  nameSize: number;
+}
+export interface TemplateParties {
+  showBillTo: boolean;
+  billToLabel: string;
+  showShipTo: boolean;
+  shipToLabel: string;
+  fields: { contact: boolean; phone: boolean; email: boolean; address: boolean };
+}
+export interface TemplateMeta {
+  /** The quotation title ("QUOTATION"). */
+  title: string;
+  // NOTE: the legacy flat `title` alias reads/writes this same value.
+  showMeta: boolean;
+  meta: Record<MetaField, boolean>;
+  labels: Record<MetaField, string>;
+  subject: string;
+  description: string;
+}
+export interface TemplateColumn {
+  key: TableColumnKey;
+  label: string;
+  visible: boolean;
+  width: number;
+}
+export interface TemplateTable {
+  columns: TemplateColumn[];
+  headerFill: string;
+  headerText: string;
+  borderColor: string;
+  zebra: boolean;
+  fontSize: number;
+  padding: number;
+  /** Print the item description under its name. */
+  showDescription: boolean;
+  /** Print the unit beside the quantity. */
+  showUnit: boolean;
+  /** Decimals printed on quantities (0–2). */
+  qtyDecimals: number;
+}
+export interface TemplateTotals {
+  enabled: boolean;
+  labels: Record<TotalField, string>;
+  currencyBefore: boolean;
+  showAmountInWords: boolean;
+  showTotalQty: boolean;
+}
+export interface TemplateSection {
+  enabled: boolean;
+  label: string;
+  text: string;
+  fontSize: number;
+  imageUrl: string;
+  /** Signature only: also print the signatory name. */
+  showName: boolean;
+  name: string;
+  imageScale: number;
+}
+export interface TemplateOther {
+  notes: TemplateSection;
+  bank: TemplateSection;
+  terms: TemplateSection;
+  signature: TemplateSection;
+}
+export interface QuoteTemplateDesign {
+  paper: TemplatePaper;
+  type: TemplateType;
+  watermark: { enabled: boolean; text: string; opacity: number };
+  header: TemplateBand;
+  footer: TemplateBand;
+  brand: TemplateBrand;
+  parties: TemplateParties;
+  meta: TemplateMeta;
+  table: TemplateTable;
+  totals: TemplateTotals;
+  other: TemplateOther;
+}
+
+/** Setting `core_quote:template` — sales-head owned, every agent inherits it.
+ *  `schemaVersion 2` carries `design`; the flat fields below are the ROLLOUT
+ *  ALIASES (derived from design on save, so an older frontend tab that still
+ *  posts them lands in the same design — see template.ts#normalizeTemplate). */
 export interface QuoteTemplate {
+  schemaVersion: number;
+  design: QuoteTemplateDesign;
   companyName: string;
   companyBlock: string;
   gstin: string;
   logoUrl: string;
   title: string;
   columnLabels: QuoteColumnLabels;
-  defaultGstPct: number;
-  gstMode: GstMode;
-  validityDays: number;
   bankDetails: string;
   terms: string;
   footer: string;
+  defaultGstPct: number;
+  gstMode: GstMode;
+  validityDays: number;
   updatedAt: string;
   updatedBy: string;
 }
