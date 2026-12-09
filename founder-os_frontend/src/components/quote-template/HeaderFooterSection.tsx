@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { Settings2 } from "lucide-react";
-import { GALLERY, safeImageUrl } from "@/core-quote/template";
+import { FONT_FAMILIES, GALLERY, safeImageUrl } from "@/core-quote/template";
 import { BRAND_FIELDS } from "@/core-quote/types";
 import type { BrandField, TemplateBand } from "@/core-quote/types";
 import { Accordion, ColorInput, Field, NumberInput, SectionIntro, Segmented, Select, ToggleRow } from "./controls";
@@ -71,9 +71,17 @@ export default function HeaderFooterSection({ design, update }: SectionProps) {
           <Field label="Email"><input value={b.email} maxLength={80} onChange={(e) => update((d) => { d.brand.email = e.target.value; })} className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs" /></Field>
           <Field label="Website"><input value={b.website} maxLength={80} onChange={(e) => update((d) => { d.brand.website = e.target.value; })} className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs" /></Field>
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Name colour"><ColorInput value={b.nameColor} onChange={(v) => update((d) => { d.brand.nameColor = v; })} /></Field>
-          <Field label="Name size"><NumberInput value={b.nameSize} min={9} max={24} step={0.5} suffix="pt" onChange={(v) => update((d) => { d.brand.nameSize = v; })} /></Field>
+        <div className="rounded-lg border border-[var(--border-card)] p-2.5">
+          <div className="mb-1.5 text-[11px] font-bold text-[var(--text-primary)]">Company name style</div>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Font"><Select value={b.nameFamily} onChange={(v) => update((d) => { d.brand.nameFamily = v; })}><option value="">Document font</option>{FONT_FAMILIES.map((x) => <option key={x} value={x}>{x}</option>)}</Select></Field>
+            <Field label="Size"><NumberInput value={b.nameSize} min={9} max={24} step={0.5} suffix="pt" onChange={(v) => update((d) => { d.brand.nameSize = v; })} /></Field>
+          </div>
+          <Field label="Alignment">
+            <Segmented<"left" | "center" | "right"> value={b.nameAlign} onChange={(v) => update((d) => { d.brand.nameAlign = v; })} options={[{ value: "left", label: "Left" }, { value: "center", label: "Centre" }, { value: "right", label: "Right" }]} />
+          </Field>
+          <Field label="Colour"><ColorInput value={b.nameColor} onChange={(v) => update((d) => { d.brand.nameColor = v; })} /></Field>
+          <p className="mt-1 text-[10px] leading-snug text-[var(--text-tertiary)]">Alignment moves the whole company block (name, address and contacts) together; the logo keeps its own side.</p>
         </div>
         <div className="rounded-lg border border-[var(--border-card)] p-2.5">
           <div className="flex items-center justify-between gap-2">

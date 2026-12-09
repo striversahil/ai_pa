@@ -94,6 +94,9 @@ export type MetaField = 'quoteNo' | 'date' | 'validTill' | 'reference' | 'salesp
 export type TotalField = 'subTotal' | 'taxDetails' | 'total';
 export type TableColumnKey = 'no' | 'name' | 'qty' | 'rate' | 'gst' | 'amount';
 export const TABLE_COLUMN_KEYS: readonly TableColumnKey[] = ['no', 'name', 'qty', 'rate', 'gst', 'amount'];
+/** Columns that read one stored line value (absent = a free-text column). */
+export type BoundColumnKey = 'no' | 'name' | 'qty' | 'rate' | 'gst' | 'amount';
+export const BOUND_COLUMN_KEYS: readonly BoundColumnKey[] = ['no', 'name', 'qty', 'rate', 'gst', 'amount'];
 export const BRAND_FIELDS: readonly BrandField[] = ['name', 'address', 'gstin', 'phone', 'email', 'website'];
 export const META_FIELDS: readonly MetaField[] = ['quoteNo', 'date', 'validTill', 'reference', 'salesperson'];
 export const TOTAL_FIELDS: readonly TotalField[] = ['subTotal', 'taxDetails', 'total'];
@@ -142,6 +145,10 @@ export interface TemplateBrand {
   website: string;
   nameColor: string;
   nameSize: number;
+  /** Company-name face: a FONT_FAMILIES entry, or empty = the document face. */
+  nameFamily: string;
+  /** Where the company name sits on the letterhead. */
+  nameAlign: 'left' | 'center' | 'right';
 }
 export interface TemplateParties {
   showBillTo: boolean;
@@ -161,7 +168,10 @@ export interface TemplateMeta {
   description: string;
 }
 export interface TemplateColumn {
-  key: TableColumnKey;
+  /** Empty = a custom column (a computed one such as Discount is bound). */
+  key: TableColumnKey | '';
+  /** Bound to a computed value (Discount % / Amount, Amount Before Discount). */
+  compute: 'discountPct' | 'discountAmount' | 'gross' | '';
   label: string;
   visible: boolean;
   width: number;
@@ -187,6 +197,9 @@ export interface TemplateTotals {
   currencyBefore: boolean;
   showAmountInWords: boolean;
   showTotalQty: boolean;
+  /** Discount is applied to the rate, so a discount line sits above the sub total. */
+  showDiscount: boolean;
+  discountLabel: string;
 }
 export interface TemplateSection {
   enabled: boolean;
@@ -217,6 +230,16 @@ export interface QuoteTemplateDesign {
   table: TemplateTable;
   totals: TemplateTotals;
   other: TemplateOther;
+  /** Pay-online QR printed beside the bank block. */
+  paymentQr: TemplatePaymentQr;
+}
+
+export interface TemplatePaymentQr {
+  enabled: boolean;
+  imageUrl: string;
+  /** UPI id / account name / note under the QR. */
+  caption: string;
+  size: number;
 }
 
 /** Setting `core_quote:template` — sales-head owned, every agent inherits it.

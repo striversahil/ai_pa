@@ -96,7 +96,7 @@ function visibleColumns(design: QuoteTemplateDesign) {
 function rowHeight(row: QuoteDocRow, design: QuoteTemplateDesign, tableWidth: number): number {
   const cols = visibleColumns(design);
   const sum = cols.reduce((s, c) => s + c.width, 0) || 1;
-  const nameCol = cols.find((c) => c.key === "name");
+  const nameCol = cols.find((c) => c.key === "name" && !c.compute);
   const width = nameCol ? (nameCol.width / sum) * tableWidth : tableWidth;
   const lh = design.table.fontSize * 1.3 * PT_MM;
   const nameLines = nameCol ? wrapText(row.name, chars(width, design.table.fontSize)).length : 1;
@@ -110,7 +110,8 @@ const tableHeadHeight = (design: QuoteTemplateDesign): number =>
 
 function totalsHeight(doc: QuoteDocument, design: QuoteTemplateDesign): number {
   if (!design.totals.enabled) return 0;
-  const rows = 2 + doc.slabs.length + (design.totals.showTotalQty ? 1 : 0) + (design.totals.showAmountInWords ? 1 : 0);
+  const rows = 2 + doc.slabs.length + (design.totals.showTotalQty ? 1 : 0)
+    + (design.totals.showAmountInWords ? 1 : 0) + (design.totals.showDiscount && doc.discount > 0 ? 1 : 0);
   return 5 + rows * 5.2;
 }
 
@@ -157,6 +158,13 @@ export function planPages(doc: QuoteDocument, design: QuoteTemplateDesign): Page
   for (const row of doc.rows) {
     const h = rowHeight(row, design, tableWidth);
     if (used + h > bodyBox(design, pageIndex).height && page.rows.length > 0) newPage(true);
+    // A FIRST row that cannot fit the refined budget (the party block is an
+    // estimate) starts page 1 instead of printing an item-less sheet whose
+    // header alone overflows.
+    if (!page.rows.length && pageIndex === 0 && used + h > bodyBox(design, pageIndex).height) {
+      page.showBrand = false; page.showParties = false; page.showContinuation = true;
+      used = 7 + tableHeadHeight(design);
+    }
     page.rows.push(row);
     used += h;
   }

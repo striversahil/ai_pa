@@ -33,7 +33,7 @@ export default function TemplatePreview({ template, nonce }: { template: QuoteTe
   }, [widthPx]);
 
   return (
-    <div className="flex h-full min-w-0 flex-col bg-[var(--surface-soft)]">
+    <div className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--surface-soft)]">
       <div className="flex flex-shrink-0 items-center gap-2 border-b border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2">
         <FileText size={14} className="text-[var(--text-tertiary)]" />
         <span className="text-[11px] font-bold text-[var(--text-primary)]">Live preview</span>
@@ -43,7 +43,7 @@ export default function TemplatePreview({ template, nonce }: { template: QuoteTe
         <span className="min-w-[74px] text-center text-[10px] font-semibold text-[var(--text-secondary)]">Page {page + 1} of {rendered.pageCount}</span>
         <button type="button" onClick={() => setPage((p) => Math.min(rendered.pageCount - 1, p + 1))} disabled={page >= rendered.pageCount - 1} className="rounded-md border border-[var(--border-card)] p-1 text-[var(--text-secondary)] disabled:opacity-40" aria-label="Next page"><ChevronRight size={14} /></button>
       </div>
-      <div ref={box} className="min-h-0 flex-1 overflow-auto p-4">
+      <div ref={box} className="min-h-[320px] flex-1 overflow-auto overscroll-contain p-4 lg:min-h-0">
         <div style={{ height: heightPx * scale, width: widthPx * scale }} className="mx-auto">
           <iframe
             key={`${nonce}-${page}`}

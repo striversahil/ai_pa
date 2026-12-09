@@ -30,8 +30,17 @@ export default function OtherSection({ design, update }: SectionProps) {
   const o = design.other;
   return (
     <div className="space-y-3">
-      <SectionIntro title="Other details" text="Closing blocks under the totals: notes, payment details, terms and the authorised signature." />
+      <SectionIntro title="Other details" text="Closing blocks under the totals: notes, payment details, a scan-to-pay QR, terms and the authorised signature." />
       {META.map((m) => <TextBlock key={m.key} blockKey={m.key} label={m.label} hint={m.hint} rows={m.rows} section={o[m.key]} update={update} />)}
+
+      <Accordion title="Payment QR code" subtitle={design.paymentQr.enabled ? (design.paymentQr.imageUrl ? "Printed beside bank details" : "Upload a QR image") : "Hidden"}>
+        <ToggleRow label="Print a scan-to-pay QR" description="Sits beside the bank details (or above the signature when there are none), so a client can pay online instead of typing account numbers." checked={design.paymentQr.enabled} onChange={(v) => update((d) => { d.paymentQr.enabled = v; })} />
+        <TemplateAssetField label="QR image" value={design.paymentQr.imageUrl} onChange={(url) => update((d) => { d.paymentQr.imageUrl = url; })} compact hint="A UPI/bank QR as PNG or JPEG · max 1 MB" />
+        <Field label="Caption under the QR" hint="One line per row. The quotation total prints underneath automatically.">
+          <textarea value={design.paymentQr.caption} maxLength={160} rows={2} placeholder={"Scan to pay via UPI\nUPI ID: business@bank"} onChange={(e) => update((d) => { d.paymentQr.caption = e.target.value; })} className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs leading-relaxed" />
+        </Field>
+        <Field label="QR size"><NumberInput value={design.paymentQr.size} min={12} max={50} step={1} suffix="mm" onChange={(v) => update((d) => { d.paymentQr.size = v; })} /></Field>
+      </Accordion>
 
       <Accordion title="Signature" subtitle={o.signature.enabled ? (o.signature.imageUrl ? "Image + name" : "Blank line") : "Hidden"}>
         <ToggleRow label="Show signature block" checked={o.signature.enabled} onChange={(v) => update((d) => { d.other.signature.enabled = v; })} />

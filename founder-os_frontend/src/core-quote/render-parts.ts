@@ -1,8 +1,9 @@
 // core-quote/render-parts.ts — one HTML fragment builder for the quotation
 // document. Used by the builder preview, the quote drawer and the print window.
 import type { QuoteTemplate, QuoteTemplateDesign, TemplateBand, TemplateSection } from "./types";
-import type { QuoteDocument } from "./document";
+import type { QuoteDocColumn, QuoteDocRow, QuoteDocument } from "./document";
 import { bodyBox } from "./paginate";
+import { FONT_STACKS } from "./template";
 import type { ExtraChunk, RenderPage } from "./paginate";
 
 export const escapeHtml = (v: unknown): string => String(v ?? "")
@@ -40,7 +41,10 @@ export function addressLines(tpl: QuoteTemplate): string[] {
 function brandHtml(tpl: QuoteTemplate): string {
   const b = tpl.design.brand;
   const logo = b.showLogo && b.logoUrl ? `<img class="brand-logo" src="${escapeHtml(b.logoUrl)}" alt="" style="height:${13 * b.logoScale}mm" />` : "";
-  const name = b.fields.name ? `<div class="brand-name" style="color:${b.nameColor};font-size:${b.nameSize}pt">${escapeHtml(b.companyName)}</div>` : "";
+  const face = FONT_STACKS[b.nameFamily] ? `font-family:${FONT_STACKS[b.nameFamily]};` : "";
+  const name = b.fields.name
+    ? `<div class="brand-name" style="${face}color:${b.nameColor};font-size:${b.nameSize}pt">${escapeHtml(b.companyName)}</div>`
+    : "";
   const addr = addressLines(tpl).map((l) => `<div>${escapeHtml(l)}</div>`).join("");
   const contact: string[] = [];
   if (b.fields.phone && b.phone) contact.push(b.phone);
@@ -49,7 +53,9 @@ function brandHtml(tpl: QuoteTemplate): string {
   if (b.fields.gstin && b.gstin && !addr.includes(escapeHtml(b.gstin))) contact.push(`GSTIN: ${b.gstin}`);
   const contactHtml = contact.length ? `<div class="brand-contact">${contact.map(escapeHtml).join(" &nbsp;·&nbsp; ")}</div>` : "";
   if (!logo && !name && !addr && !contactHtml) return "";
-  return `<div class="brand">${logo}<div class="brand-text">${name}${addr ? `<div class="brand-addr">${addr}</div>` : ""}${contactHtml}</div></div>`;
+  // The alignment moves the whole text block (name + address + contact) so a
+  // centred or right-aligned letterhead never leaves stray left-aligned lines.
+  return `<div class="brand">${logo}<div class="brand-text" style="text-align:${b.nameAlign}">${name}${addr ? `<div class="brand-addr">${addr}</div>` : ""}${contactHtml}</div></div>`;
 }
 
 function bandHtml(band: TemplateBand, side: "header" | "footer", doc: QuoteDocument, tpl: QuoteTemplate, page: number): string {
@@ -82,26 +88,37 @@ function partiesHtml(doc: QuoteDocument, design: QuoteTemplateDesign): string {
   return blocks.length ? `<div class="parties">${blocks.join("")}${metaHtml(doc)}</div>` : metaHtml(doc);
 }
 
+/** One table cell: a bound line value, a computed value or an empty free-text
+ *  column (the renderer prints no placeholder). Shared by the header so a
+ *  column's alignment always matches its body cells. */
+export function cellHtml(col: QuoteDocColumn, row: QuoteDocRow, tpl: QuoteTemplate): string {
+  const before = tpl.design.totals.currencyBefore;
+  if (col.compute === "discountPct") return `<td class="num">${row.discountPct ? `${row.discountPct}%` : "\u2014"}</td>`;
+  if (col.compute === "discountAmount") return `<td class="num">${row.discount ? cur(row.discount, before) : "\u2014"}</td>`;
+  if (col.compute === "gross") return `<td class="num">${row.discount ? cur(row.gross, before) : "\u2014"}</td>`;
+  if (col.key === "no") return `<td class="num">${row.no}</td>`;
+  if (col.key === "name") {
+    const desc = tpl.design.table.showDescription && row.description ? `<div class="item-desc">${escapeHtml(row.description)}</div>` : "";
+    return `<td class="item-name">${escapeHtml(row.name)}${desc}</td>`;
+  }
+  if (col.key === "qty") return `<td class="num">${row.qty.toFixed(tpl.design.table.qtyDecimals)}${tpl.design.table.showUnit && row.unit ? ` <span class="unit">${escapeHtml(row.unit)}</span>` : ""}</td>`;
+  if (col.key === "rate") return `<td class="num">${cur(row.rate, before)}</td>`;
+  if (col.key === "gst") return `<td class="num">${row.gstPct}%<div class="tiny">${cur(row.gstAmount, before)}</div></td>`;
+  if (col.key === "amount") return `<td class="num">${cur(row.amount, before)}</td>`;
+  return "<td></td>";
+}
+
+export const isNumericColumn = (col: QuoteDocColumn): boolean =>
+  !!col.compute || ["no", "qty", "rate", "gst", "amount"].includes(col.key);
+
 function tableHtml(page: RenderPage, doc: QuoteDocument, tpl: QuoteTemplate, width: number): string {
-  const cols = tpl.design.table.columns.filter((c) => c.visible);
+  const cols = doc.tableColumns;
   if (!cols.length) return "";
   const sum = cols.reduce((s, c) => s + c.width, 0) || 1;
+  const label = (c: QuoteDocColumn) => escapeHtml(c.label) || "&nbsp;";
   const colgroup = cols.map((c) => `<col style="width:${(c.width / sum) * 100}%" />`).join("");
-  const head = cols.map((c) => `<th data-col="${c.key}">${escapeHtml(c.label)}</th>`).join("");
-  const rows = page.rows.map((r) => {
-    const cells = cols.map((c) => {
-      if (c.key === "no") return `<td class="num">${r.no}</td>`;
-      if (c.key === "name") {
-        const desc = tpl.design.table.showDescription && r.description ? `<div class="item-desc">${escapeHtml(r.description)}</div>` : "";
-        return `<td class="item-name">${escapeHtml(r.name)}${desc}</td>`;
-      }
-      if (c.key === "qty") return `<td class="num">${r.qty.toFixed(tpl.design.table.qtyDecimals)}${tpl.design.table.showUnit && r.unit ? ` <span class="unit">${escapeHtml(r.unit)}</span>` : ""}</td>`;
-      if (c.key === "rate") return `<td class="num">${cur(r.rate, tpl.design.totals.currencyBefore)}</td>`;
-      if (c.key === "gst") return `<td class="num">${r.gstPct}%<div class="tiny">${cur(r.gstAmount, tpl.design.totals.currencyBefore)}</div></td>`;
-      return `<td class="num">${cur(r.amount, tpl.design.totals.currencyBefore)}</td>`;
-    });
-    return `<tr>${cells.join("")}</tr>`;
-  }).join("");
+  const head = cols.map((c, i) => `<th data-col="${escapeHtml(c.key || c.compute || `custom-${i}`)}" class="${isNumericColumn(c) ? "num" : ""}">${label(c)}</th>`).join("");
+  const rows = page.rows.map((r) => `<tr>${cols.map((c) => cellHtml(c, r, tpl)).join("")}</tr>`).join("");
   return `<table class="items" style="width:${width}mm;font-size:${tpl.design.table.fontSize}pt;border-color:${tpl.design.table.borderColor}">` +
     `<colgroup>${colgroup}</colgroup><thead><tr style="background:${tpl.design.table.headerFill};color:${tpl.design.table.headerText}">${head}</tr></thead><tbody>${rows}</tbody></table>`;
 }
@@ -111,10 +128,13 @@ function totalsHtml(doc: QuoteDocument, tpl: QuoteTemplate): string {
   if (!t.enabled) return "";
   const before = t.currencyBefore;
   const taxRows = doc.slabs.map((s) => `<tr><td>GST @ ${s.pct}% <span class="muted">(on ${cur(s.taxable, before)})</span></td><td>${cur(s.gst, before)}</td></tr>`).join("");
+  const discount = t.showDiscount && doc.discount > 0
+    ? `<tr class="discount"><td>${escapeHtml(t.discountLabel || "Discount")}</td><td>− ${cur(doc.discount, before)}</td></tr>`
+    : "";
   return `<div class="totals"><div class="totals-note">` +
     (t.showTotalQty ? `<div>Total Qty: <b>${doc.totalQty.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</b></div>` : "") +
     (t.showAmountInWords ? `<div class="words"><b>Amount in words:</b> ${escapeHtml(doc.amountInWords)}</div>` : "") +
-    `</div><table class="total-table"><tbody><tr><td>${escapeHtml(t.labels.subTotal)}</td><td>${cur(doc.subTotal, before)}</td></tr>` +
+    `</div><table class="total-table"><tbody>${discount}<tr><td>${escapeHtml(t.labels.subTotal)}</td><td>${cur(doc.subTotal, before)}</td></tr>` +
     (doc.slabs.length ? `<tr><td colspan="2" class="tax-head">${escapeHtml(t.labels.taxDetails)}</td></tr>${taxRows}` : "") +
     `<tr class="grand"><td>${escapeHtml(t.labels.total)}</td><td>${cur(doc.total, before)}</td></tr></tbody></table></div>`;
 }
@@ -128,6 +148,16 @@ function extraHtml(block: ExtraChunk): string {
   const title = block.first ? block.label : `${block.label} (continued)`;
   return `<div class="extra"><div class="extra-title">${escapeHtml(title)}</div><div class="extra-text" style="font-size:${block.section.fontSize}pt">${block.lines.map((l) => escapeHtml(l) || "&nbsp;").join("<br>")}</div></div>`;
 }
+/** Pay-online QR (UPI, or any bank QR the sales head uploads) printed beside
+ *  the bank block so a client can scan instead of typing account details. */
+function qrHtml(doc: QuoteDocument, tpl: QuoteTemplate, row = false): string {
+  const qr = tpl.design.paymentQr;
+  if (!qr || !qr.enabled || !qr.imageUrl) return "";
+  const caption = (qr.caption || "Scan to pay").split("\n").filter(Boolean)
+    .concat(doc.total > 0 ? [`Total ${cur(doc.total, tpl.design.totals.currencyBefore)}`] : [])
+    .map(escapeHtml).join("<br>");
+  return `<div class="qr${row ? " qr-row" : ""}"><img class="qr-img" src="${escapeHtml(qr.imageUrl)}" alt="" style="width:${qr.size}mm;height:${qr.size}mm" /><div class="qr-cap">${caption}</div></div>`;
+}
 
 export function renderSheet(page: RenderPage, doc: QuoteDocument, tpl: QuoteTemplate, totalPages: number, tableWidth: number): string {
   const d = tpl.design;
@@ -139,7 +169,10 @@ export function renderSheet(page: RenderPage, doc: QuoteDocument, tpl: QuoteTemp
   const parties = page.showParties ? partiesHtml(doc, d) : "";
   const table = page.rows.length ? tableHtml(page, doc, tpl, tableWidth) : "";
   const totals = page.showTotals ? totalsHtml(doc, tpl) : "";
-  const extras = page.extras.map(extraHtml).join("");
+  // The QR shares the bank block's row; without a bank block it still prints
+  // on its own, after the text sections.
+  const bankAt = page.extras.findIndex((b) => b.key === "bank");
+  const extras = page.extras.map((b, i) => (i === bankAt ? `<div class="extra-row">${extraHtml(b)}${qrHtml(doc, tpl)}</div>` : extraHtml(b))).join("") + (bankAt >= 0 ? "" : qrHtml(doc, tpl, true));
   const watermark = d.watermark.enabled && d.watermark.text ? `<div class="watermark" style="opacity:${d.watermark.opacity}">${escapeHtml(d.watermark.text)}</div>` : "";
   const pageNo = d.footer.pageNumbers && d.footer.enabled && (!d.footer.firstPageOnly || page.index === 0) ? `<div class="page-no">Page ${page.index + 1} of ${totalPages}</div>` : "";
   const box = bodyBox(d, page.index);

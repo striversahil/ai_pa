@@ -73,6 +73,15 @@ table.items th:last-child, table.items td:last-child { text-align: right; }
 .sig-space { height: 16mm; border-bottom: .2mm solid #94A3B8; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 1mm; }
 .sig-img { width: auto; object-fit: contain; }
 .sig-name { font-size: 7.5pt; font-weight: 600; margin-top: 1.2mm; }
+.total-table tr.discount td { color: #64748B; }
+table.items th.num { text-align: right; }
+.extra-row { display: flex; align-items: flex-start; gap: 6mm; margin-top: 4mm; page-break-inside: avoid; }
+.extra-row .extra { margin-top: 0; flex: 1 1 auto; min-width: 0; }
+.qr { flex: 0 0 auto; text-align: center; margin-top: 4mm; page-break-inside: avoid; }
+.qr-row { margin-left: auto; width: max-content; }
+.extra-row .qr { margin-top: 0; }
+.qr-img { display: block; object-fit: contain; margin: 0 auto 1mm; }
+.qr-cap { font-size: 6.8pt; line-height: 1.35; color: #475569; white-space: pre-line; }
 .page-no { position: absolute; right: ${mr}mm; bottom: ${Math.max(0, mb - 2)}mm; font-size: 6.8pt; color: #64748B; z-index: 3; }
 @media print {
   html, body { background: #fff; }

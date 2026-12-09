@@ -95,8 +95,11 @@ export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
         <Button size="sm" variant="primary" icon={<Save size={13} />} disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button>
       </>}
     >
-      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[196px_minmax(340px,420px)_minmax(0,1fr)]">
-        <nav className="flex flex-shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-card)] bg-[var(--bg-card)] p-2 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r">
+      {/* The shell never scrolls as a whole: on desktop each pane owns its own
+          scroll area (nav, controls, preview) so the Save bar and the other two
+          panes stay in view; below lg the panes stack and the sheet scrolls. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[196px_minmax(340px,420px)_minmax(0,1fr)] lg:overflow-hidden">
+        <nav className="flex flex-shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-card)] bg-[var(--bg-card)] p-2 lg:min-h-0 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:border-b-0 lg:border-r">
           {TAB_LABELS.map((t) => (
             <button key={t.key} type="button" onClick={() => setTab(t.key)} className={`flex min-w-[132px] items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors lg:min-w-0 ${tab === t.key ? "bg-[var(--color-brand-indigo)] text-white" : "text-[var(--text-secondary)] hover:bg-[var(--surface-soft)]"}`}>
               <span className={tab === t.key ? "text-white/80" : "text-[var(--text-tertiary)]"}>{ICONS[t.key]}</span>
@@ -106,7 +109,7 @@ export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
           <div className="mt-auto hidden px-2 py-3 text-[10px] leading-relaxed text-[var(--text-tertiary)] lg:block">Changes apply to every new and existing quotation. Agents cannot change this design.</div>
         </nav>
 
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden border-b border-[var(--border-card)] lg:border-b-0 lg:border-r">
+        <section className="flex min-h-0 flex-shrink-0 flex-col overflow-hidden border-b border-[var(--border-card)] lg:h-full lg:border-b-0 lg:border-r">
           <div className="flex-shrink-0 border-b border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold text-[var(--text-primary)]">{active.label}</span>
@@ -114,7 +117,7 @@ export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
             </div>
             <div className="mt-2"><Segmented<"layout" | "labels"> size="xs" value={view} onChange={setView} options={[{ value: "layout", label: "Layout" }, { value: "labels", label: "Labels" }]} /></div>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <div className="max-h-[60vh] min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 lg:max-h-none">
             {error ? <div className="mb-2"><ErrorState message={error} onRetry={() => void load()} /></div> : null}
             {note ? <p className="mb-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">{note}</p> : null}
             {view === "labels" ? <LabelsPanel tab={tab} design={tpl.design} update={update} /> : null}
@@ -127,7 +130,9 @@ export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
           </div>
         </section>
 
-        <TemplatePreview template={tpl} nonce={nonce} />
+        <div className="flex min-h-0 flex-col lg:h-full lg:overflow-hidden">
+          <TemplatePreview template={tpl} nonce={nonce} />
+        </div>
       </div>
 
       <ConfirmDialog

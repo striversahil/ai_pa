@@ -8,8 +8,12 @@
 // MONEY MIRROR: founder-os_backend/src/modules/core-quote/pure.ts#computeLine /
 // #computeTotals / #clampGst — same names, same rounding. The server stores the
 // derived amounts; this copy prices the editor's live preview before a save.
-import type { CoreQuote, CoreQuoteItem, GstMode, QuoteColumnLabels, QuoteTemplate } from "./types";
+import type { CoreQuote, CoreQuoteItem, GstMode, QuoteColumnLabels, QuoteTemplate, TemplateColumn } from "./types";
+import { normalizeColumns } from "./template";
 import { amountInWords } from "./words";
+
+/** A quotation line plus the optional discount the editor may carry. */
+export type QuoteCoreLine = CoreQuoteItem & { discountPct?: number };
 
 export const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
 const num = (v: unknown): number => {
@@ -56,6 +60,14 @@ export function istDate(iso: string, addDays = 0): string {
   return `${String(d.getUTCDate()).padStart(2, "0")} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+export interface QuoteDocColumn {
+  /** Bound line value / computed value / neither (free text). */
+  key: TemplateColumn["key"];
+  compute: TemplateColumn["compute"];
+  label: string;
+  width: number;
+}
+
 export interface QuoteDocRow {
   no: number;
   name: string;
@@ -66,6 +78,12 @@ export interface QuoteDocRow {
   gstPct: number;
   gstAmount: number;
   amount: number;
+  /** Rupee discount folded into the rate (never stored on the line). */
+  discount: number;
+  /** Discount as a share of the undiscounted line value. */
+  discountPct: number;
+  /** qty × rate BEFORE the discount = amount + discount. */
+  gross: number;
 }
 
 export interface QuoteDocument {
@@ -85,10 +103,13 @@ export interface QuoteDocument {
   salesperson: string;
   region: string;
   columns: QuoteColumnLabels;
+  /** The printed table, in print order (design.table.columns). */
+  tableColumns: QuoteDocColumn[];
   gstMode: GstMode;
   rows: QuoteDocRow[];
   slabs: Array<{ pct: number; taxable: number; gst: number }>;
   subTotal: number;
+  discount: number;
   gstTotal: number;
   total: number;
   totalQty: number;
@@ -99,12 +120,21 @@ export interface QuoteDocument {
   fileName: string;
 }
 
+/** The discount a line can print: already folded into the rate, so it is
+ *  derived, never added to the total. */
+export function lineDiscount(pct: unknown, qty: number, rate: number): { discount: number; discountPct: number; gross: number } {
+  const p = Math.min(100, Math.max(0, num(pct)));
+  const gross = round2(num(rate) * num(qty));
+  const discount = round2((gross * p) / 100);
+  return { discount, discountPct: round2(p), gross };
+}
+
 /** Quotation + its lines + the sales-head template → the printable document. */
-export function buildQuoteDocument(quote: CoreQuote, items: CoreQuoteItem[], template: QuoteTemplate): QuoteDocument {
+export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], template: QuoteTemplate): QuoteDocument {
   const dated = quote.issuedAt || quote.createdAt;
   const rows: QuoteDocRow[] = items.map((it, i) => ({
     no: i + 1, name: it.name, description: it.description, rate: it.rate, qty: it.qty, unit: it.unit,
-    gstPct: it.gstPct, gstAmount: it.gstAmount, amount: it.amount,
+    gstPct: it.gstPct, gstAmount: it.gstAmount, amount: it.amount, ...lineDiscount(it.discountPct, it.qty, it.rate),
   }));
   const bySlab = new Map<number, { taxable: number; gst: number }>();
   for (const r of rows) {
@@ -127,6 +157,10 @@ export function buildQuoteDocument(quote: CoreQuote, items: CoreQuoteItem[], tem
     { key: "salesperson" as const, label: labels.salesperson, value: quote.createdBy },
   ];
   const totalQty = rows.reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+  const tableColumns: QuoteDocColumn[] = normalizeColumns(design?.table?.columns)
+    .filter((c) => c.visible)
+    .map((c) => ({ key: c.key, compute: c.compute, label: c.label, width: c.width }));
+  const discount = round2(rows.reduce((s, r) => s + r.discount, 0));
   return {
     title: design?.meta?.title || template.title,
     subject: design?.meta?.subject || "",
@@ -146,10 +180,12 @@ export function buildQuoteDocument(quote: CoreQuote, items: CoreQuoteItem[], tem
     salesperson: quote.createdBy,
     region: quote.region,
     columns: template.columnLabels,
+    tableColumns,
     gstMode: template.gstMode,
     rows,
     slabs: [...bySlab.entries()].sort((a, b) => a[0] - b[0]).map(([pct, s]) => ({ pct, ...s })),
     ...totals,
+    discount,
     totalQty,
     amountInWords: amountInWords(totals.total),
     bankDetails: template.bankDetails,

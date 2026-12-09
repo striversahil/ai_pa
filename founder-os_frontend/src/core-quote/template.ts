@@ -2,8 +2,18 @@
 // mirror: founder-os_backend/src/modules/core-quote/template.ts (guard
 // core-quote-template-builder). The worker normalizes; this file only keeps the
 // builder's draft save lossless and gives the renderer safe primitives.
-import type { QuoteColumnLabels, QuoteTemplate, QuoteTemplateDesign, TemplateColumn } from "./types";
-import { BRAND_FIELDS } from "./types";
+import type { BoundColumnKey, QuoteColumnLabels, QuoteTemplate, QuoteTemplateDesign, TemplateColumn } from "./types";
+import { BOUND_COLUMN_KEYS, BRAND_FIELDS } from "./types";
+
+/** mirror: founder-os_backend/src/modules/core-quote/template.ts#ColumnCompute */
+export type ColumnCompute = TemplateColumn["compute"];
+export const COLUMN_COMPUTES: readonly ColumnCompute[] = ["discountPct", "discountAmount", "gross"];
+type ComputedKey = Exclude<ColumnCompute, "">;
+export const DEFAULT_COMPUTE_LABEL: Record<ComputedKey, string> = {
+  discountPct: "Discount", discountAmount: "Discount", gross: "Gross Amount",
+};
+export const MAX_TABLE_COLUMNS = 12;
+export const MAX_CUSTOM_COLUMNS = 3;
 
 export const MAX_RICH_HTML = 20000;
 const ALLOWED_TAGS = new Set(["b", "strong", "i", "em", "u", "p", "br", "ul", "ol", "li", "div", "span"]);
@@ -52,13 +62,56 @@ export const DEFAULT_LABELS: QuoteColumnLabels = {
   no: "Items No.", name: "Item Name", rate: "Rate", qty: "Qty", gst: "GST", amount: "Amount",
 };
 export const DEFAULT_COLUMNS: TemplateColumn[] = [
-  { key: "no", label: "Items No.", visible: true, width: 8 },
-  { key: "name", label: "Item Name", visible: true, width: 40 },
-  { key: "qty", label: "Qty", visible: true, width: 10 },
-  { key: "rate", label: "Rate", visible: true, width: 14 },
-  { key: "gst", label: "GST", visible: true, width: 8 },
-  { key: "amount", label: "Amount", visible: true, width: 20 },
+  { key: "no", compute: "", label: "Items No.", visible: true, width: 8 },
+  { key: "name", compute: "", label: "Item Name", visible: true, width: 40 },
+  { key: "qty", compute: "", label: "Qty", visible: true, width: 10 },
+  { key: "rate", compute: "", label: "Rate", visible: true, width: 14 },
+  { key: "gst", compute: "", label: "GST", visible: true, width: 8 },
+  { key: "amount", compute: "", label: "Amount", visible: true, width: 20 },
 ];
+
+export const DEFAULT_COLUMN = (key: BoundColumnKey): TemplateColumn => DEFAULT_COLUMNS.find((c) => c.key === key)!;
+const isBound = (v: unknown): v is BoundColumnKey => BOUND_COLUMN_KEYS.includes(String(v) as BoundColumnKey);
+
+/** mirror: BE template.ts#normalizeColumns — a column is bound to a line
+ *  value (`key`), bound to a computed value (`compute`) or free text. */
+export function normalizeColumns(raw: unknown): TemplateColumn[] {
+  const list = Array.isArray(raw) ? (raw as TemplateColumn[]) : [];
+  const bound = new Map<BoundColumnKey, TemplateColumn>();
+  const computed = new Map<string, TemplateColumn>();
+  const custom: TemplateColumn[] = [];
+  for (const item of list) {
+    const key = String(item?.key ?? "");
+    const compute = COLUMN_COMPUTES.includes(item?.compute) ? String(item.compute) : "";
+    if (compute) {
+      if (!computed.has(compute)) computed.set(compute, {
+        key: "", compute: compute as ColumnCompute,
+        label: String(item?.label ?? "").slice(0, 30) || DEFAULT_COMPUTE_LABEL[compute as ComputedKey],
+        visible: item.visible !== false, width: Number(item.width) || 8,
+      });
+    } else if (isBound(key)) {
+      if (!bound.has(key)) bound.set(key, { ...DEFAULT_COLUMN(key), ...item, key, compute: '', label: String(item.label ?? '').slice(0, 30) || DEFAULT_COLUMN(key).label, visible: item.visible !== false, width: Number(item.width) || DEFAULT_COLUMN(key).width });
+    } else if (!key && custom.length < MAX_CUSTOM_COLUMNS) {
+      custom.push({ key: "", compute: "", label: String(item?.label ?? "").slice(0, 30), visible: item?.visible !== false, width: Number(item?.width) || 10 });
+    }
+  }
+  const out: TemplateColumn[] = [];
+  for (const item of list) {
+    const col = item.compute ? computed.get(item.compute) : isBound(item.key) ? bound.get(item.key) : undefined;
+    if (!col || out.includes(col)) continue;
+    out.push(col);
+    if (custom.includes(col)) custom.splice(custom.indexOf(col), 1);
+  }
+  for (const c of computed.values()) if (!out.includes(c)) out.push(c);
+  for (const c of bound.values()) if (!out.includes(c)) out.push(c);
+  // A standard column the saved design never mentioned comes back before any
+  // custom column, so the six known keys stay together.
+  for (const k of BOUND_COLUMN_KEYS) if (!out.some((c) => c.key === k)) out.push({ ...DEFAULT_COLUMN(k) });
+  for (const c of custom) if (!out.includes(c)) out.push(c);
+  const cols = out.length > MAX_TABLE_COLUMNS ? out.filter((c, i) => i < MAX_TABLE_COLUMNS || !c.visible) : out;
+  if (!cols.some((c) => c.visible)) cols[0].visible = true;
+  return cols;
+}
 
 export const GALLERY = [
   { id: "classic", label: "Classic", url: "/quote-templates/classic.svg" },
@@ -82,18 +135,19 @@ const DEFAULT_DESIGN: QuoteTemplateDesign = {
     showLogo: true, logoUrl: "/bui_logo.png", logoScale: 1,
     fields: { name: true, address: true, gstin: true, phone: false, email: false, website: false },
     companyName: "Brindavan Udyog India", addressFormat: "{address}\nGSTIN: {gstin}", address: "", gstin: "",
-    phone: "", email: "", website: "", nameColor: "#0F3456", nameSize: 15,
+    phone: "", email: "", website: "", nameColor: "#0F3456", nameSize: 15, nameFamily: "", nameAlign: "left",
   },
   parties: { showBillTo: true, billToLabel: "Bill To", showShipTo: true, shipToLabel: "Ship To", fields: { contact: true, phone: true, email: true, address: false } },
   meta: { title: "QUOTATION", showMeta: true, meta: { quoteNo: true, date: true, validTill: true, reference: true, salesperson: true }, labels: { quoteNo: "Quotation No.", date: "Date", validTill: "Valid Till", reference: "Reference", salesperson: "Salesperson" }, subject: "", description: "" },
   table: { columns: DEFAULT_COLUMNS, headerFill: "#0F3456", headerText: "#FFFFFF", borderColor: "#D1D5DB", zebra: false, fontSize: 9, padding: 1.5, showDescription: true, showUnit: true, qtyDecimals: 2 },
-  totals: { enabled: true, labels: { subTotal: "Sub Total", taxDetails: "Tax Details", total: "Total" }, currencyBefore: true, showAmountInWords: false, showTotalQty: false },
+  totals: { enabled: true, labels: { subTotal: "Sub Total", taxDetails: "Tax Details", total: "Total" }, currencyBefore: true, showAmountInWords: false, showTotalQty: false, showDiscount: true, discountLabel: "Discount" },
   other: {
     notes: { enabled: false, label: "Notes", text: "", fontSize: 8, imageUrl: "", showName: false, name: "", imageScale: 1 },
     bank: { enabled: true, label: "Bank Details", text: "", fontSize: 8, imageUrl: "", showName: false, name: "", imageScale: 1 },
     terms: { enabled: true, label: "Terms & Conditions", text: "Prices are ex-works. Freight and insurance extra unless stated.\nPayment: as agreed.", fontSize: 8, imageUrl: "", showName: false, name: "", imageScale: 1 },
     signature: { enabled: true, label: "For", text: "", fontSize: 8, imageUrl: "", showName: true, name: "", imageScale: 1 },
   },
+  paymentQr: { enabled: false, imageUrl: "", caption: "", size: 24 },
 };
 
 export const DEFAULT_TEMPLATE: QuoteTemplate = {

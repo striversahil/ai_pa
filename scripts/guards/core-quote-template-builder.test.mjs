@@ -145,6 +145,58 @@ describe('design round-trip', () => {
     assert.equal(/data-col="rate"/.test(out.html), false);
     assert.equal(/data-col="amount"/.test(out.html), true);
   });
+
+  it('column registry keeps computed + custom columns and drops duplicates', () => {
+    const cols = templateMod.normalizeColumns([
+      { key: 'no', label: 'No', visible: true, width: 6 },
+      { key: 'name', label: 'Item', visible: true, width: 34 },
+      { key: '', compute: 'discountPct', label: 'Disc %', visible: true, width: 8 },
+      { key: '', compute: 'discountPct', label: 'Duplicate', visible: true, width: 8 },
+      { key: '', compute: '', label: 'Remarks', visible: true, width: 8 },
+      { key: 'amount', label: 'Amount', visible: true, width: 16 },
+    ]);
+    assert.deepEqual(cols.filter((c) => c.compute === 'discountPct').length, 1, 'one discount column');
+    assert.equal(cols.filter((c) => c.key === 'qty').length, 1, 'a standard key left out is restored');
+    const order = cols.map((c) => c.key || c.compute || c.label);
+    for (const key of ['no', 'name', 'qty', 'rate', 'gst', 'amount']) assert.ok(order.includes(key), `${key} is restored`);
+    assert.equal(order[order.length - 1], 'Remarks', 'a custom column always prints last');
+  });
+  it('a discount column prints the per-line discount and the totals keep one discount row', async () => {
+    const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+    tpl.design.table.columns = templateMod.normalizeColumns([
+      ...tpl.design.table.columns,
+      { key: '', compute: 'discountPct', label: 'Disc %', visible: true, width: 8 },
+    ]);
+    const out = await render(tpl);
+    assert.match(out.html, /data-col="discountPct"/);
+    assert.match(out.html, /Disc %/);
+    assert.match(out.html, /5%/, 'sample line 1 carries a 5% discount');
+    assert.equal((out.html.match(/class="discount"/g) || []).length, 1, 'the totals discount never doubles');
+  });
+  it('the payment QR prints only when enabled, beside the bank block', async () => {
+    const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+    const off = await render(tpl);
+    assert.equal(off.html.includes('class="qr'), false);
+    tpl.design.paymentQr = { enabled: true, imageUrl: '/api/core-quotes/template/assets/qr.png', caption: 'Scan to pay', size: 24 };
+    const on = await render(tpl);
+    assert.match(on.html, /class="qr/);
+    assert.match(on.html, /qr\.png/);
+    assert.match(on.html, /extra-row/, 'the QR shares the bank row');
+  });
+  it('company name keeps its own face, size and alignment', async () => {
+    const tpl = templateMod.cloneTemplate(templateMod.DEFAULT_TEMPLATE);
+    tpl.design.brand.nameAlign = 'center';
+    tpl.design.brand.nameFamily = 'Georgia';
+    tpl.design.brand.nameSize = 20;
+    const out = await render(tpl);
+    assert.match(out.html, /text-align:center/);
+    assert.match(out.html, /font-family:Georgia/);
+    assert.match(out.html, /brand-name" style="[^"]*font-size:20pt/);
+    const saved = be.normalizeTemplate(templateMod.withLegacyAliases(tpl));
+    assert.equal(saved.design.brand.nameAlign, 'center');
+    assert.equal(saved.design.brand.nameFamily, 'Georgia');
+    assert.equal(saved.design.paymentQr.size, 24);
+  });
 });
 
 describe('builder surface', () => {

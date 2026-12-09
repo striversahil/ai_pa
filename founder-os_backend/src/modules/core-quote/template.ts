@@ -11,20 +11,15 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import type {
   BrandField, GstMode, MetaField, QuoteColumnLabels, QuoteTemplate, QuoteTemplateDesign,
-  TableColumnKey, TemplateBand, TemplateColumn, TemplateSection, TotalField,
+  TemplateBand, TemplatePaymentQr, TemplateSection, TotalField,
 } from './types';
-import { BRAND_FIELDS, META_FIELDS, TABLE_COLUMN_KEYS, TOTAL_FIELDS } from './types';
+import { BRAND_FIELDS, META_FIELDS, TOTAL_FIELDS } from './types';
+import { bool, clamp, color, num, txt } from './coerce';
+import { DEFAULT_COLUMNS, normalizeColumns } from './template-columns';
 
-const txt = (v: unknown, max: number): string => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
-const num = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0);
-const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
-const clamp = (v: unknown, min: number, max: number, fallback: number): number => {
-  if (v === undefined || v === null || v === '') return fallback;
-  const n = Math.round(num(v) * 100) / 100;
-  return Math.min(max, Math.max(min, Number.isFinite(n) ? n : fallback));
-};
-const color = (v: unknown, fallback: string): string =>
-  /^#[0-9a-f]{6}$/i.test(String(v ?? '')) ? String(v).toUpperCase() : fallback;
+// The column registry lives in template-columns.ts (shared with its FE mirror);
+// re-exported here so every existing importer keeps its one entry point.
+export { DEFAULT_COLUMNS, normalizeColumns } from './template-columns';
 
 export const MAX_RICH_HTML = 20000;
 const ALLOWED_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 'p', 'br', 'ul', 'ol', 'li', 'div', 'span']);
@@ -62,15 +57,6 @@ export const DEFAULT_LABELS: QuoteColumnLabels = {
   no: 'Items No.', name: 'Item Name', rate: 'Rate', qty: 'Qty', gst: 'GST', amount: 'Amount',
 };
 
-export const DEFAULT_COLUMNS: TemplateColumn[] = [
-  { key: 'no', label: 'Items No.', visible: true, width: 8 },
-  { key: 'name', label: 'Item Name', visible: true, width: 40 },
-  { key: 'qty', label: 'Qty', visible: true, width: 10 },
-  { key: 'rate', label: 'Rate', visible: true, width: 14 },
-  { key: 'gst', label: 'GST', visible: true, width: 8 },
-  { key: 'amount', label: 'Amount', visible: true, width: 20 },
-];
-
 const DEFAULT_META_LABELS: Record<MetaField, string> = {
   quoteNo: 'Quotation No.', date: 'Date', validTill: 'Valid Till', reference: 'Reference', salesperson: 'Salesperson',
 };
@@ -99,7 +85,7 @@ export const DEFAULT_DESIGN: QuoteTemplateDesign = {
     showLogo: true, logoUrl: '/bui_logo.png', logoScale: 1,
     fields: { name: true, address: true, gstin: true, phone: false, email: false, website: false },
     companyName: 'Brindavan Udyog India', addressFormat: '{address}\nGSTIN: {gstin}', address: '', gstin: '',
-    phone: '', email: '', website: '', nameColor: '#0F3456', nameSize: 15,
+    phone: '', email: '', website: '', nameColor: '#0F3456', nameSize: 15, nameFamily: '', nameAlign: 'left',
   },
   parties: {
     showBillTo: true, billToLabel: 'Bill To', showShipTo: true, shipToLabel: 'Ship To',
@@ -110,13 +96,14 @@ export const DEFAULT_DESIGN: QuoteTemplateDesign = {
     columns: DEFAULT_COLUMNS, headerFill: '#0F3456', headerText: '#FFFFFF', borderColor: '#D1D5DB',
     zebra: false, fontSize: 9, padding: 1.5, showDescription: true, showUnit: true, qtyDecimals: 2,
   },
-  totals: { enabled: true, labels: DEFAULT_TOTAL_LABELS, currencyBefore: true, showAmountInWords: false, showTotalQty: false },
+  totals: { enabled: true, labels: DEFAULT_TOTAL_LABELS, currencyBefore: true, showAmountInWords: false, showTotalQty: false, showDiscount: true, discountLabel: 'Discount' },
   other: {
     notes: section({ label: 'Notes' }),
     bank: section({ enabled: true, label: 'Bank Details' }),
     terms: section({ enabled: true, label: 'Terms & Conditions', text: 'Prices are ex-works. Freight and insurance extra unless stated.\nPayment: as agreed.' }),
     signature: section({ enabled: true, label: 'For', showName: true }),
   },
+  paymentQr: { enabled: false, imageUrl: '', caption: '', size: 24 },
 };
 
 export const DEFAULT_TEMPLATE: QuoteTemplate = {
@@ -154,28 +141,14 @@ function normalizeBand(raw: any, base: TemplateBand): TemplateBand {
   };
 }
 
-function normalizeColumns(raw: any, legacyLabels: any): TemplateColumn[] {
-  const byKey = new Map<TableColumnKey, TemplateColumn>();
-  const list = Array.isArray(raw) ? raw : [];
-  for (const item of list) {
-    const key = String(item?.key ?? '') as TableColumnKey;
-    if (!TABLE_COLUMN_KEYS.includes(key) || byKey.has(key)) continue;
-    byKey.set(key, {
-      key,
-      label: txt(item?.label, 30) || DEFAULT_COLUMNS.find((c) => c.key === key)!.label,
-      visible: bool(item?.visible, true),
-      width: clamp(item?.width, 2, 80, DEFAULT_COLUMNS.find((c) => c.key === key)!.width),
-    });
-  }
-  const cols = DEFAULT_COLUMNS.map((d) => byKey.get(d.key) ?? { ...d });
-  for (const key of ['no', 'name', 'qty', 'rate', 'gst', 'amount'] as const) {
-    if (legacyLabels && typeof legacyLabels[key] === 'string') {
-      const c = cols.find((x) => x.key === key)!;
-      c.label = txt(legacyLabels[key], 30) || c.label;
-    }
-  }
-  if (!cols.some((c) => c.visible)) cols[0].visible = true;
-  return cols;
+function normalizeQr(raw: any, base: TemplatePaymentQr): TemplatePaymentQr {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  return {
+    enabled: bool(r.enabled, base.enabled),
+    imageUrl: r.imageUrl === undefined ? base.imageUrl : safeImageUrl(r.imageUrl),
+    caption: r.caption === undefined ? base.caption : txt(r.caption, 160),
+    size: clamp(r.size, 12, 50, base.size),
+  };
 }
 
 function normalizeDesign(raw: any, legacy: any): QuoteTemplateDesign {
@@ -262,6 +235,8 @@ function normalizeDesign(raw: any, legacy: any): QuoteTemplateDesign {
       website: txt(b.website, 160),
       nameColor: color(b.nameColor, d.brand.nameColor),
       nameSize: clamp(b.nameSize, 8, 28, d.brand.nameSize),
+      nameFamily: (FONT_FAMILIES as readonly string[]).includes(String(b.nameFamily)) ? String(b.nameFamily) : '',
+      nameAlign: (['left', 'center', 'right'] as const).includes(b.nameAlign) ? b.nameAlign : d.brand.nameAlign,
     },
     parties: {
       showBillTo: bool(p.showBillTo, d.parties.showBillTo),
@@ -301,8 +276,11 @@ function normalizeDesign(raw: any, legacy: any): QuoteTemplateDesign {
       currencyBefore: bool(totals.currencyBefore, d.totals.currencyBefore),
       showAmountInWords: bool(totals.showAmountInWords, d.totals.showAmountInWords),
       showTotalQty: bool(totals.showTotalQty, d.totals.showTotalQty),
+      showDiscount: bool(totals.showDiscount, d.totals.showDiscount),
+      discountLabel: totals.discountLabel === undefined ? d.totals.discountLabel : txt(totals.discountLabel, 40),
     },
     other: { notes: sectionOf('notes'), bank: sectionOf('bank'), terms: sectionOf('terms'), signature: sectionOf('signature') },
+    paymentQr: normalizeQr(r.paymentQr, d.paymentQr),
   };
 }
 
