@@ -7,6 +7,7 @@
 import { useMemo, useState } from "react";
 import { inr } from "@/components/accounts/payment-calendar";
 import type { CashEntry, CashSummary } from "@/crm/types";
+import CashImportDialog from "./CashImportDialog";
 
 function todayIST(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).slice(0, 10);
@@ -23,6 +24,8 @@ export default function DispatchCash({
 }) {
   const [dirFilter, setDirFilter] = useState<"all" | "in" | "out">("all");
   const [showAdd, setShowAdd] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -75,13 +78,19 @@ export default function DispatchCash({
         ))}
         <div className="flex-1" />
         {canAdd && (
-          <button onClick={() => { setErr(null); setShowAdd(true); }} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500">
+          <button onClick={() => { setErr(null); setNotice(null); setShowImport(true); }} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-bold text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900">
+            Import expenses
+          </button>
+        )}
+        {canAdd && (
+          <button onClick={() => { setErr(null); setNotice(null); setShowAdd(true); }} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500">
             + Add entry
           </button>
         )}
       </div>
 
       {err && <div className="rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs text-rose-500">{err}</div>}
+      {notice && <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-600 dark:text-emerald-400">{notice}</div>}
 
       <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
         <table className="w-full text-xs">
@@ -129,6 +138,16 @@ export default function DispatchCash({
           </tbody>
         </table>
       </div>
+
+      {showImport && (
+        <CashImportDialog
+          onClose={() => setShowImport(false)}
+          onDone={(r) => {
+            setNotice(`Booked ${r.created} expense${r.created === 1 ? "" : "s"} · ${inr(r.total)}${r.skippedExisting ? ` · ${r.skippedExisting} already in the ledger` : ""}.`);
+            onRefresh();
+          }}
+        />
+      )}
 
       {showAdd && (
         <AddCashDialog busy={busy} onClose={() => setShowAdd(false)} onSave={async (body) => {

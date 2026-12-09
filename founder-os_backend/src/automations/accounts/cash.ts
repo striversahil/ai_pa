@@ -7,6 +7,9 @@
  */
 import { prisma } from '../../shared/prisma';
 import { invalidateAccountsCache, istDateStr } from './service';
+import {
+  CASH_IMPORT_MAX_ROWS, cashDedupeKey, cashEntryFor, parseCashSheet,
+} from './cash-import';
 
 export interface CashEntry {
   id: string;
@@ -173,4 +176,65 @@ export async function deleteCashEntry(id: string): Promise<void> {
     data: { deleted: true, updatedAt: new Date() },
   });
   await invalidateAccountsCache();
+}
+
+export interface CashImportResult {
+  created: number;
+  skippedExisting: number;
+  total: number;
+  skipped: Array<{ line: number; reason: string }>;
+}
+
+/**
+ * Book a pasted expense sheet (Excel copy) on ONE day. Every parsed row becomes
+ * one `out`/`expense` entry whose amount is the sheet's SUB TOTAL — the charge
+ * heads never add money. Rows identical to something already booked that day
+ * are skipped, so a re-paste (or a retry after a partial failure) can never
+ * double-book the cash. There is no import batch to undo; void an entry like
+ * any other ledger row.
+ */
+export async function importCashExpenses(input: any, enteredBy: string | null): Promise<CashImportResult> {
+  const day = String(input?.day || '').slice(0, 10);
+  if (!isDay(day)) throw new Error('day must be YYYY-MM-DD');
+  const text = String(input?.text ?? '');
+  if (!text.trim()) throw new Error('Paste the expense sheet first');
+  if (text.length > 1_000_000) throw new Error('Paste is too large — split the sheet');
+  const preview = parseCashSheet(text);
+  if (preview.problem) throw new Error(preview.problem);
+  if (preview.rows.length === 0) throw new Error('No expense rows found in the paste');
+  if (preview.rows.length > CASH_IMPORT_MAX_ROWS) {
+    throw new Error(`This paste has ${preview.rows.length} expense rows — the cap is ${CASH_IMPORT_MAX_ROWS}. Split the sheet.`);
+  }
+  // Validate every row BEFORE writing any, so a bad line never leaves half a sheet booked.
+  const drafts: Array<Record<string, unknown>> = preview.rows.map((row) => cleanCashInput(cashEntryFor(row, day), false));
+  const existing: any[] = await (prisma as any).dispatchCashEntry.findMany({
+    where: { deleted: false, day },
+    take: 5000,
+  }).catch(() => []);
+  const booked = new Set(existing.map((row) => cashDedupeKey(row)));
+  let created = 0;
+  let skippedExisting = 0;
+  let total = 0;
+  for (const draft of drafts) {
+    if (booked.has(cashDedupeKey(draft))) {
+      skippedExisting += 1;
+      continue;
+    }
+    await (prisma as any).dispatchCashEntry.create({
+      data: {
+        id: crypto.randomUUID(),
+        ...draft,
+        mode: '',
+        party: String(draft.party ?? ''),
+        purpose: String(draft.purpose ?? ''),
+        enteredBy: String(enteredBy || '').slice(0, 200),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    created += 1;
+    total = round2(total + Number(draft.amount));
+  }
+  if (created > 0) await invalidateAccountsCache();
+  return { created, skippedExisting, total, skipped: preview.skipped };
 }

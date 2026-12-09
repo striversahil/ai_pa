@@ -262,6 +262,14 @@ export interface CashSummary {
   count: number;
 }
 
+/** Result of an expense paste — counts only; the ledger is refetched live. */
+export interface CashImportResult {
+  created: number;
+  skippedExisting: number;
+  total: number;
+  skipped: Array<{ line: number; reason: string }>;
+}
+
 export const VIEW_LABELS: Record<View, string> = {
   "dispatch-floor": "Today's Dispatches",
   unscheduled: "To Schedule",

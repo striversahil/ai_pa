@@ -14,7 +14,7 @@ import type { Hono } from 'hono';
 import { notifyLive, LiveEvent, type Bindings } from '../context';
 import { ScopeKeys } from '../../modules/auth/types';
 import {
-  listCashEntries, createCashEntry, updateCashEntry, deleteCashEntry,
+  listCashEntries, createCashEntry, updateCashEntry, deleteCashEntry, importCashExpenses,
 } from '../../automations/accounts/cash';
 import { getViewerMe } from '../viewer';
 import { readBody, writeError } from '../http';
@@ -51,6 +51,18 @@ export function registerCrmCashRoutes(app: Hono<{ Bindings: Bindings }>): void {
       notifyLive(c, { type: LiveEvent.Accounts });
       return c.json(row, 201);
     } catch (e: any) { return writeError(c, e, 'create failed'); }
+  });
+
+  // ── Bulk expense paste (Excel copy) — SUB TOTAL is the money, the rest is description ──
+  app.post('/api/crm/cash/import', async (c) => {
+    const me = await requireCash(c);
+    if (me instanceof Response) return me;
+    const body = await readBody(c);
+    try {
+      const result = await importCashExpenses(body || {}, me?.user?.name ?? me?.user?.email ?? null);
+      notifyLive(c, { type: LiveEvent.Accounts });
+      return c.json(result, 201);
+    } catch (e: any) { return writeError(c, e, 'import failed'); }
   });
 
   app.patch('/api/crm/cash/:id', async (c) => {

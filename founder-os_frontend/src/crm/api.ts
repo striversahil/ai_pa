@@ -6,7 +6,7 @@
 // the client only echoes it back for rendering.
 import { api } from "@/api/client";
 import type { Paged } from "@/lib/paging";
-import type { CashEntry, CashSummary, CrmOrder, CrmSummary, CrmViewerMeta, ScheduleWindow, View } from "./types";
+import type { CashEntry, CashImportResult, CashSummary, CrmOrder, CrmSummary, CrmViewerMeta, ScheduleWindow, View } from "./types";
 
 /** Paged tab list (usePagedQuery base URL) — founder paging standard
  *  2026-11-21. "dispatch-floor" always returns every row on page 1. */
@@ -55,6 +55,10 @@ export const crmApi = {
 
   /** Dispatch cash ledger — the floor's own in/out book (floor + accounts). */
   cash: () => api.get<CashResponse>("/crm/cash"),
+
+  /** Book a pasted Excel expense sheet (one out/expense row per SUB TOTAL). */
+  importCash: (text: string, day: string) =>
+    api.post<CashImportResult>("/crm/cash/import", { text, day }),
 
   order: (id: string) => api.get<{ order: CrmOrder; viewer?: CrmViewerMeta }>(`/crm/orders/${encodeURIComponent(id)}`),
 
