@@ -130,7 +130,7 @@ export default function PunchSheet({
           <div className="success-ring"><CheckCircle2 size={34} /></div>
           <p className="eyebrow">Attendance recorded</p>
           <h3>{kind === "in" ? "You are checked in" : "You are checked out"}</h3>
-          <p className="punch-success-copy">{formatTime(kind === "in" ? result?.day?.inTime : result?.day?.outTime)} · {me.site.name}</p>
+          <p className="punch-success-copy">{formatTime(kind === "in" ? result?.day?.inTime : result?.day?.outTime)} · {me.site?.name ?? "Office"}</p>
           <div className="success-facts">
             <div><span>Location</span><strong>{result?.distanceM !== undefined ? `${Math.round(result.distanceM)} m from office` : "Verified"}</strong></div>
             <div><span>Accuracy</span><strong>{accuracyLabel(result?.accuracyM ?? fix?.accuracyM)}</strong></div>
@@ -171,7 +171,7 @@ export default function PunchSheet({
             </div>
           )}
 
-          {step === "confirm" && fix && (
+          {step === "confirm" && fix && me.site && (
             <div className="confirm-panel">
               <div className="confirm-head">
                 <div className="confirm-icon"><LocateFixed size={22} /></div>

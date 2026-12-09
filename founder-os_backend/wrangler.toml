@@ -53,6 +53,19 @@ new_sqlite_classes = ["AsyncTaskRunner"]
 tag = "v3"
 new_sqlite_classes = ["ChatRoomDO"]
 
+[[queues.producers]]
+# Attendance scanner events ride the shared `crm` queue (punch, device paired/
+# revoked). The Worker acks anything whose `source` is not attendance-system, so
+# this consumer never touches another producer's work.
+binding = "ATTENDANCE_QUEUE"
+queue = "crm"
+
+[[queues.consumers]]
+queue = "crm"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 3
+
 [observability]
 enabled = true
 

@@ -74,6 +74,9 @@ const BOOL_FIELDS: Record<string, string[]> = {
   HumanResourcesSalaryTemplate: ['isDefault', 'deleted'],
   HumanResourcesSalaryTemplateComponent: ['isBasic', 'deleted'],
   HumanResourcesAttendance: ['deleted'],
+  AttendanceSite: ['active'],
+  AttendanceQr: ['active'],
+  AttendanceDevice: ['revokedAt'],
   HumanResourcesLeave: ['deleted', 'paid'],
   HumanResourcesSalarySlip: [],
   HumanResourcesInventoryItem: ['deleted'],
@@ -178,6 +181,13 @@ const DATE_FIELDS: Record<string, string[]> = {
   HumanResourcesSalaryTemplate: ['createdAt', 'updatedAt'],
   HumanResourcesSalaryTemplateComponent: ['createdAt', 'updatedAt'],
   HumanResourcesAttendance: ['createdAt', 'updatedAt'],
+  AttendanceSite: ['createdAt', 'updatedAt'],
+  AttendanceQr: ['createdAt', 'rotatedAt'],
+  AttendancePairingCode: ['expiresAt', 'usedAt', 'createdAt'],
+  AttendanceDevice: ['createdAt', 'lastSeenAt', 'revokedAt'],
+  AttendancePunch: ['capturedAt', 'createdAt'],
+  AttendanceQueueOutbox: ['createdAt', 'lastAttemptAt', 'sentAt'],
+  AttendanceQueueEvent: ['receivedAt'],
   HumanResourcesLeave: ['createdAt', 'updatedAt', 'decidedAt'],
   HumanResourcesHoliday: ['createdAt', 'updatedAt'],
   HumanResourcesPolicy: ['createdAt', 'updatedAt'],
@@ -442,6 +452,9 @@ const ID_FIELDS: Record<string, string> = {
   HlpCursor: 'consumerKey',
   HlpIntegrationInstance: 'id',
   HlpIngestedData: 'id',
+  AttendancePairingCode: 'id',
+  AttendanceQueueOutbox: 'eventId',
+  AttendanceQueueEvent: 'eventId',
 };
 
 const UNIQUE_FIELDS: Record<string, string[]> = {
@@ -489,6 +502,10 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
   DeviceCall: ['idempotencyKey'],
   HlpIntegrationInstance: ['provider', 'instanceKey'],
   HlpIngestedData: ['source', 'externalEventId'],
+  AttendanceQr: ['token'],
+  AttendancePairingCode: ['codeHash'],
+  AttendanceDevice: ['tokenHash'],
+  AttendancePunch: ['punchId'],
 };
 
 const FLOAT_FIELDS: Record<string, string[]> = {
@@ -523,6 +540,9 @@ const FLOAT_FIELDS: Record<string, string[]> = {
   AccountsTaskLog: ['paidAmount'],
   DigitalMarketingAd: ['amountSpent'],
   CoreLead: ['expectedRateAmount', 'quotedRateAmount'],
+  // Attendance scanner (mig 0224): geofence + the device's GPS fix.
+  AttendanceSite: ['latitude', 'longitude'],
+  AttendancePunch: ['latitude', 'longitude', 'accuracyM', 'distanceM'],
 };
 
 const RELATIONS: Record<string, Record<string, { model: string; fk: string; one?: boolean }>> = {
@@ -1308,6 +1328,13 @@ export class D1PrismaClient {
   get humanResourcesInventoryItem() { return this.model('HumanResourcesInventoryItem'); }
   get humanResourcesInventoryTxn() { return this.model('HumanResourcesInventoryTxn'); }
   get humanResourcesHiringPosition() { return this.model('HumanResourcesHiringPosition'); }
+  get attendanceSite() { return this.model('AttendanceSite'); }
+  get attendanceQr() { return this.model('AttendanceQr'); }
+  get attendancePairingCode() { return this.model('AttendancePairingCode'); }
+  get attendanceDevice() { return this.model('AttendanceDevice'); }
+  get attendancePunch() { return this.model('AttendancePunch'); }
+  get attendanceQueueOutbox() { return this.model('AttendanceQueueOutbox'); }
+  get attendanceQueueEvent() { return this.model('AttendanceQueueEvent'); }
   get humanResourcesPositionDoc() { return this.model('HumanResourcesPositionDoc'); }
   get humanResourcesDocumentType() { return this.model('HumanResourcesDocumentType'); }
   get humanResourcesMemberDocument() { return this.model('HumanResourcesMemberDocument'); }

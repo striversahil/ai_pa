@@ -1,10 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveData";
 import { ATTENDANCE_STATUSES, ATTENDANCE_STATUS_LABEL, LEAVE_TYPE_LABEL, type AttendanceStatus, type HrAttendanceDay, type HrAttendanceSummaryRow } from "@/hr/types";
 import { jsonRequest, readError } from "@/hr/api";
 import { dateLabel, hoursLabel, initials, isSunday, shiftDate, todayIST } from "@/hr/format";
+import { fmtIstTime } from "@/lib/format";
+import { OfficeQr } from "@/components/attendance/OfficeQr";
+import { Devices as AttendanceDevices } from "@/components/attendance/Devices";
+import type { PunchPair } from "@/attendance/types";
 
 interface Draft { status: AttendanceStatus | ""; inTime: string; outTime: string; notes: string }
 
@@ -41,7 +45,73 @@ function minutesLabel(minutes: number): string {
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
+/** Attendance the phone verified at the office (QR + GPS). Evidence only: HR may
+ *  still type or correct a time, and a punch never erases what HR typed. */
+export function PunchChip({ punch }: { punch: PunchPair["in"] }) {
+  if (!punch) return null;
+  const at = fmtIstTime(punch.capturedAt);
+  const hint = `${punch.kind === "in" ? "Checked in" : "Checked out"} on the paired phone at ${at} IST · ${Math.round(punch.distanceM)} m from the office pin · ±${Math.round(punch.accuracyM)} m GPS`;
+  return (
+    <span title={hint} className="mt-1 inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+      📍 {at}
+    </span>
+  );
+}
+
 export default function AttendanceTab() {
+  const [tab, setTab] = useState<TabKey>("records");
+  // Today's roster feeds the pairing picker; the records view loads its own date.
+  const roster = useLiveDashboard<{ day: HrAttendanceDay }>(async () => {
+    const res = await fetch(`/api/human-resources/attendance?date=${todayIST()}`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`Attendance load failed (HTTP ${res.status})`);
+    return { day: await res.json() };
+  }, { events: ["human-resources"], pollMs: 60000 });
+  const employees = useMemo(
+    () => (roster.data?.day.rows ?? []).map((row) => ({
+      id: row.member.id,
+      name: row.member.displayName || row.member.name,
+      employeeCode: row.member.employeeCode ?? null,
+      designation: row.member.designation ?? null,
+    })),
+    [roster.data],
+  );
+
+  if (tab !== "records") {
+    return (
+      <div className="space-y-3">
+        <AttendanceSubTabs tab={tab} onTab={setTab} />
+        {tab === "qr" ? <OfficeQr /> : <AttendanceDevices employees={employees} />}
+      </div>
+    );
+  }
+
+  return <AttendanceRecords tab={tab} onTab={setTab} />;
+}
+
+type TabKey = "records" | "qr" | "devices";
+
+function AttendanceSubTabs({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => void }) {
+  const items: Array<{ key: TabKey; label: string }> = [
+    { key: "records", label: "Records" },
+    { key: "qr", label: "Office QR" },
+    { key: "devices", label: "Paired phones" },
+  ];
+  return (
+    <div className="flex gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800">
+      {items.map((item) => (
+        <button
+          key={item.key}
+          onClick={() => onTab(item.key)}
+          className={`whitespace-nowrap border-b-2 px-3 py-2 text-xs font-bold transition ${tab === item.key ? "border-indigo-500 text-indigo-600 dark:text-indigo-400" : "border-transparent text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"}`}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => void }) {
   const [date, setDate] = useState(todayIST());
   const dash = useLiveDashboard<{ day: HrAttendanceDay; summary: HrAttendanceSummaryRow[] }>(async () => {
     const [dayRes, sumRes] = await Promise.all([
@@ -135,6 +205,7 @@ export default function AttendanceTab() {
 
   return (
     <div className="space-y-3">
+      <AttendanceSubTabs tab={tab} onTab={onTab} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <button onClick={() => changeDate(shiftDate(date, -1))} className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-bold text-zinc-500 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">←</button>
@@ -209,6 +280,7 @@ export default function AttendanceTab() {
                     </td>
                     <td className="px-3 py-2">
                       <input type="time" value={d.inTime} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { inTime: e.target.value, status: d.status || "present" })} className={field} />
+                      <PunchChip punch={row.punches?.in ?? null} />
                       {!!row.attendance?.lateMinutes && (
                         <div className="mt-1 inline-flex rounded-full bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-bold text-orange-600 dark:text-orange-400">Late by {minutesLabel(row.attendance.lateMinutes)}</div>
                       )}
@@ -216,7 +288,10 @@ export default function AttendanceTab() {
                         <div className="mt-1 ml-1 inline-flex rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">Left {minutesLabel(row.attendance.earlyMinutes)} early</div>
                       )}
                     </td>
-                    <td className="px-3 py-2"><input type="time" value={d.outTime} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { outTime: e.target.value, status: d.status || "present" })} className={field} /></td>
+                    <td className="px-3 py-2">
+                      <input type="time" value={d.outTime} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { outTime: e.target.value, status: d.status || "present" })} className={field} />
+                      <PunchChip punch={row.punches?.out ?? null} />
+                    </td>
                     <td className="px-3 py-2"><input value={d.notes} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { notes: e.target.value })} placeholder="Optional" className={field} /></td>
                   </tr>
                 );

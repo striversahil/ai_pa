@@ -475,6 +475,17 @@ export async function cancelGitHubRun(runId: string, token: string): Promise<voi
 
 export const scheduled: ExportedHandlerScheduledHandler<Bindings, unknown> = async (event, env, ctx) => {
   console.log(`[cron] fired scheduledTime=${event.scheduledTime ?? 'n/a'}`);
+  // Attendance queue outbox: re-send anything the live path could not enqueue.
+  // Dynamic import keeps the queue code out of every other request path.
+  ctx.waitUntil((async () => {
+    try {
+      const { flushAttendanceOutbox } = await import('../automations/human-resources/attendance-queue');
+      const out = await flushAttendanceOutbox(env);
+      if (out.sent) console.log(`[attendance-queue] flushed ${out.sent} event(s)`);
+    } catch (e: any) {
+      console.error('[attendance-queue] flush failed:', e?.message);
+    }
+  })());
   try {
     await runScheduled(event, env, ctx);
   } catch (e: any) {

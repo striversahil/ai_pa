@@ -37,6 +37,8 @@ export type Bindings = {
   EVENT_HUB?: DurableObjectNamespace;
   ASYNC_RUNNER?: DurableObjectNamespace;
   CHAT_ROOM?: DurableObjectNamespace;
+  /** Shared `crm` queue producer (attendance scanner events). */
+  ATTENDANCE_QUEUE?: any;
   SHARED_SECRET?: string;
   ALLOWED_ORIGINS?: string;
   TOKEN_WEBHOOK_KEY?: string;
@@ -258,6 +260,10 @@ export const AUTH_EXEMPT = [
   // Android devices authenticate with a per-device bearer token (requireDevice)
   // instead of the Google session cookie.
   '/api/android/',
+  // Attendance scanner phones (HR → Attendance pairing code). Same model as the
+  // dialer: the device token is the credential; handlers in routes/
+  // attendance-device.ts verify it (authenticateAttendanceDevice) themselves.
+  '/api/attendance/',
 ];
 export function isAuthExempt(path: string): boolean {
   return AUTH_EXEMPT.some((p) => path.startsWith(p));

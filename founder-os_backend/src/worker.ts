@@ -38,6 +38,8 @@ import { registerTriggerRoutes } from './worker/routes/triggers';
 import { registerRunnerRoutes } from './worker/routes/runner';
 import { registerAutopilotRoutes } from './worker/routes/autopilot';
 import { registerAutomationRoutes } from './worker/routes/automations';
+import { registerHrAttendanceScannerRoutes } from './worker/routes/hr-attendance-scanner';
+import { registerAttendanceDeviceRoutes } from './worker/routes/attendance-device';
 import { registerMarketingRoutes } from './worker/routes/whatsapp-marketing';
 import { registerSessionRoutes } from './worker/routes/session';
 import { registerAccountsRoutes } from './worker/routes/accounts';
@@ -168,9 +170,17 @@ registerOrgChartRoutes(app);
 registerDashboardRoutes(app);
 registerLeadRoutes(app);
 registerAiRoutes(app);
+// Attendance scanner: HR tools (office QR + pairing codes) and the paired phone.
+registerHrAttendanceScannerRoutes(app);
+registerAttendanceDeviceRoutes(app);
 
 export default {
   fetch: app.fetch,
+  // The shared `crm` queue: ack anything that is not ours, dedupe the rest.
+  async queue(batch: any): Promise<void> {
+    const { handleAttendanceQueue } = await import('./automations/human-resources/attendance-queue');
+    await handleAttendanceQueue(batch);
+  },
   scheduled,
 };
 export { EventHub, AsyncTaskRunner, ChatRoomDO };

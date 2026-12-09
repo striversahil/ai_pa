@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, KeyRound, LockKeyhole, MapPin, ScanLine, ShieldCheck } from "lucide-react";
-import { api, ApiError } from "../lib/api";
-import { suggestDeviceLabel } from "../lib/storage";
-import type { PairResponse } from "../lib/types";
-import { Button, Field, Logo, Notice } from "./UI";
+import { api, ApiError } from "../../lib/api";
+import { suggestDeviceLabel } from "../../lib/storage";
+import type { PairResponse } from "../../lib/types";
+import { Button, Field, Logo, Notice } from "../UI";
 
 export default function PairScreen({ onPaired, notice }: { onPaired: (result: PairResponse) => void; notice?: string }) {
   const [code, setCode] = useState("");

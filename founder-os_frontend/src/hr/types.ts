@@ -240,11 +240,23 @@ export interface HrAttendanceRecord {
   effectiveStatus?: AttendanceStatus | null;
 }
 
+/** One verified punch from a paired phone (mirror of the backend `punchJson`). */
+export interface PunchEvidence {
+  id: string;
+  kind: "in" | "out";
+  distanceM: number;
+  accuracyM: number;
+  capturedAt: string;
+  deviceId: string | null;
+}
+
 export interface HrAttendanceRow {
   member: HrMember & { active: boolean };
   /** The expected window for this employee (own shift, else the type default). */
   shift: HrShift | null;
   attendance: HrAttendanceRecord | null;
+  /** Phone evidence for the day (QR + GPS punch); null entries when unused. */
+  punches?: { in: PunchEvidence | null; out: PunchEvidence | null } | null;
   leave: { id: string; leaveType: LeaveType; paid: boolean; startDate: string; endDate: string; reason: string | null } | null;
   holiday: { id: string; name: string } | null;
 }

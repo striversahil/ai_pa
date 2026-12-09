@@ -7,6 +7,8 @@ import { employeeDisplayName } from '../../shared/employee-name';
 import { deriveAttendanceStatus, earlyMinutes, lateMinutes, shiftWindow } from './shifts-parse';
 import { effectiveShift, shiftJson } from './shifts';
 import { holidayRuleFor, holidaySet } from './holidays';
+import { punchMerge } from './attendance-punch';
+import { punchesForDate } from './attendance-punch-service';
 import type { AttendanceStatus } from './types';
 
 function memberLite(row: any) {
@@ -53,6 +55,8 @@ export async function listAttendance(date: string) {
     holidayRuleFor(date),
     prisma.humanResourcesShift.findMany({ orderBy: { order: 'asc' } }) as Promise<any[]>,
   ]);
+  // Device evidence for the day: a punch beside the times HR can still edit.
+  const evidence = await punchesForDate(date);
   const recordBy = new Map(records.map((r) => [String(r.memberId), r]));
   const leaveBy = new Map<string, any>();
   for (const leave of leaves) {
@@ -79,6 +83,9 @@ export async function listAttendance(date: string) {
         // 'present' past the grace window is shown (and stored) as 'late'.
         effectiveStatus: status ? deriveAttendanceStatus(status, late) : null,
       } : null,
+      // Empty when nobody punched from a phone. Never a second source of truth:
+      // the times above stay HR's record.
+      punches: evidence.get(String(emp.id)) ?? null,
       leave: leave ? {
         id: String(leave.id), leaveType: leave.leaveType, paid: leave.paid !== false,
         startDate: leave.startDate, endDate: leave.endDate, reason: leave.reason ?? null,
@@ -105,6 +112,34 @@ export async function listAttendance(date: string) {
       holiday: holiday ? 1 : 0,
     },
   };
+}
+
+/**
+ * Fill whichever of inTime/outTime the HR row left blank from that day's verified
+ * punches. An "All present" style save (status only) therefore keeps a punched
+ * check-in instead of wiping it, and never overwrites what HR typed.
+ */
+async function punchFill(row: any, existing: any | null): Promise<{ inTime?: string; outTime?: string }> {
+  const punches = await prisma.attendancePunch.findMany({
+    where: { memberId: row.memberId, date: row.date },
+  }) as any[];
+  if (!punches.length) return {};
+  const timeOf = (kind: string) => {
+    const hit = punches.find((p) => String(p.kind) === kind);
+    if (!hit?.capturedAt) return null;
+    // 05:30 at the captured instant = IST HH:mm, independent of server tz.
+    const shifted = new Date(Date.parse(String(hit.capturedAt)) + 5.5 * 60 * 60 * 1000);
+    return shifted.toISOString().slice(11, 16);
+  };
+  const fill: { inTime?: string; outTime?: string } = {};
+  for (const kind of ['in', 'out'] as const) {
+    const time = timeOf(kind);
+    if (!time) continue;
+    const merged = punchMerge({ ...(existing ?? {}), ...row }, { kind, time });
+    if (merged.inTime) fill.inTime = merged.inTime;
+    if (merged.outTime) fill.outTime = merged.outTime;
+  }
+  return fill;
 }
 
 export async function saveAttendance(input: unknown, actor: string | null) {
@@ -141,14 +176,19 @@ export async function saveAttendance(input: unknown, actor: string | null) {
     const existing: any = await prisma.humanResourcesAttendance.findFirst({
       where: { memberId: row.memberId, date: row.date },
     });
+    // Punch evidence is never erased by a save: a blank inTime/outTime is filled
+    // from the verified punch, an HR-typed time always wins (punchMerge).
+    const fill = await punchFill(row, existing);
+    const merged = { ...row, status, ...fill };
+    const mergedStatus = deriveAttendanceStatus(merged.status, lateMinutes(merged.inTime, shift));
     if (existing) {
       await prisma.humanResourcesAttendance.update({
         where: { id: existing.id },
-        data: { ...row, status, deleted: false, updatedBy: actor },
+        data: { ...merged, status: mergedStatus, deleted: false, updatedBy: actor },
       });
     } else {
       await prisma.humanResourcesAttendance.create({
-        data: { ...row, status, createdBy: actor, updatedBy: actor },
+        data: { ...merged, status: mergedStatus, createdBy: actor, updatedBy: actor },
       });
     }
   }
