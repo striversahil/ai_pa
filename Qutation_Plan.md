@@ -59,7 +59,7 @@ UPDATE Setting SET value='0' WHERE key='enquiry:daily:'||date('now','+330 minute
 
 `Estimate`/`EstimateDetail`/`Comment` untouched; KV `enquiries:queues:v2` deleted; rollback = `INSERT INTO Enquiry SELECT * FROM Enquiry_archive_20261209;` (header comment).
 
-**Migration `0222_core_quote_20261209.sql`** — DDL first, then `prisma/schema.prisma` models + `shared/d1-prisma.ts` registry rows (PROP_COLS for the booleans, DATE_FIELDS, ID_FIELDS, camel getters) so the Worker can read/write them.
+**Migration `0222_core_quote_20261209.sql`** — DDL first, then `prisma/schema.prisma` models + `shared/d1-prisma.ts` registry rows (BOOL/FLOAT/DATE/ID fields + camel getters) so the Worker can read/write them. Exact wiring in §11 — **timestamps are ISO `String` TEXT, never `DateTime`**, so D1 never ends up with a camel `createdAt` beside the DDL's snake `created_at` (why every existing `core_*` table declares camelCase columns).
 
 ```sql
 CREATE TABLE IF NOT EXISTS core_quote (
@@ -145,7 +145,7 @@ Settings: `core_quote:template` (logo, company block, bank, **columnLabels**, **
 `core_quote_item` line shape — one shape for HTML **and** PDF:
 
 ```ts
-interface QuoteItem {
+interface CoreQuoteItem {
   no: number; itemIndex: number; name: string; description: string;
   qty: number; unit: string; rate: number; gstPct: number;
   gstAmount: number; amount: number;
@@ -154,6 +154,7 @@ interface QuoteItem {
 ```
 
 Derived on every write: `gstAmount = round(rate×qty×gstPct/100, 2)`, `amount = rate×qty + gstAmount`; header `subTotal`/`gstTotal`/`total` recomputed in the same batch.
+
 ## 5. Backend
 
 `founder-os_backend/src/modules/core-quote/` — `types · parse · queues · scopes · redaction · pure · update · store · routes` (≤400 lines each, `pure.ts` sync-only, handlers ≤20 lines). The directory sits beside `modules/core/` (same document-spine family as `core_sales_order`/`core_so_line`), and its store writes through `prisma.coreQuote*` (d1-prisma), never raw SQL.
@@ -237,7 +238,7 @@ No `fetch` in components (all via `core-quote/api.ts`), `ui/*` + `lib/format` re
 | Template locked to sales-head | enforced server-side (403), not just hidden in the UI |
 | Name collision with `PriceQuote` | different system (DPP message prices); `core_quote*` never touches it |
 | `core_` DDL vs Prisma drift | all timestamps are explicit `TEXT` written by the app (ISO string); d1-prisma stores `DATE_FIELDS` members as `new Date()` → same text; no column relies on a SQL default |
-| prisma schema shape | models mirror the DDL field-for-field with **no `@default` and no auto dates**; `d1-prisma.ts` adds `PROP_COLS: []`, `DATE_FIELDS` (`createdAt/updatedAt/at/issuedAt/sentAt/acceptedAt/declinedAt` as ISO strings are excluded — only `Date`-valued ones listed), `ID_FIELDS` and camel getters (`coreQuote`, `coreQuoteItem`, `coreQuoteComment`, `coreQuoteSoLink`) |
+| prisma schema shape | models mirror the DDL field-for-field with **no `@default(now())` and no `DateTime`**; `d1-prisma.ts` gets empty BOOL/FLOAT/DATE lists for the four models, its `ID_FIELDS`, and the camel getters (`coreQuote`, `coreQuoteItem`, `coreQuoteComment`, `coreQuoteSoLink`) — all timestamps stay ISO `String` TEXT (§11) |
 
 ## 10. Out of scope
 
