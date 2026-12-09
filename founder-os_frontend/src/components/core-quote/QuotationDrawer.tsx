@@ -20,6 +20,17 @@ import QuoteNotes from "./QuoteNotes";
 
 type Pane = "document" | "items";
 
+const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) : "");
+
+function Fact({ label, value, mono }: { label: string; value?: string; mono?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{label}</dt>
+      <dd className={`truncate text-xs text-[var(--text-primary)] ${mono ? "font-mono" : ""}`} title={value}>{value || "—"}</dd>
+    </div>
+  );
+}
+
 export default function QuotationDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuote(id);
   const [pane, setPane] = useState<Pane>("document");
@@ -43,7 +54,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
 
   if (!detail || !doc) {
     return (
-      <Drawer title="Quotation" onClose={onClose} width="max-w-4xl">
+      <Drawer title="Quotation" onClose={onClose} width="max-w-6xl">
         <div className="p-5">{q.error ? <ErrorState message="Could not load the quotation." onRetry={q.refresh} /> : <SkeletonCard />}</div>
       </Drawer>
     );
@@ -55,7 +66,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
       title={quote.clientName || "Quotation"}
       subtitle={`${quote.quoteNo} · ${inr(Number(quote.total) || 0)}`}
       onClose={onClose}
-      width="max-w-4xl"
+      width="max-w-6xl"
       headerRight={<Badge tone={quote.status === "accepted" ? "success" : quote.status === "declined" ? "danger" : "brand"}>{quoteStatusLabel(quote)}</Badge>}
     >
       <div className="space-y-4 p-5">
@@ -80,24 +91,47 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
         ) : null}
         {msg ? <p className={`text-xs font-semibold ${msg.tone === "ok" ? "text-emerald-600" : "text-[var(--color-danger)]"}`}>{msg.text}</p> : null}
 
-        {editable ? (
-          <TabBar<Pane> size="sm" variant="segmented" items={[{ key: "document", label: "Document" }, { key: "items", label: "Edit items" }]} active={pane} onChange={setPane} />
-        ) : null}
-
-        {pane === "items" && editable ? (
-          <div className="space-y-2">
-            <QuoteItemEditor items={draft ?? detail.items} onChange={setDraft} labels={detail.template.columnLabels} gstMode={detail.template.gstMode} defaultGst={detail.template.defaultGstPct} />
-            <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" disabled={!draft || busy} onClick={() => setDraft(null)}>Discard</Button>
-              <Button size="sm" variant="primary" disabled={!draft || busy} onClick={() => run(async () => { await q.saveItems(draft!); setDraft(null); }, "Items saved.")}>Save items</Button>
-            </div>
+        {/* Wide sheet (like Customer Master): the document takes the main
+            column, the quotation facts + follow-up notes sit beside it. */}
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-3">
+            {editable ? (
+              <TabBar<Pane> size="sm" variant="segmented" items={[{ key: "document", label: "Document" }, { key: "items", label: "Edit items" }]} active={pane} onChange={setPane} />
+            ) : null}
+            {pane === "items" && editable ? (
+              <div className="space-y-2">
+                <QuoteItemEditor items={draft ?? detail.items} onChange={setDraft} labels={detail.template.columnLabels} gstMode={detail.template.gstMode} defaultGst={detail.template.defaultGstPct} />
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="ghost" disabled={!draft || busy} onClick={() => setDraft(null)}>Discard</Button>
+                  <Button size="sm" variant="primary" disabled={!draft || busy} onClick={() => run(async () => { await q.saveItems(draft!); setDraft(null); }, "Items saved.")}>Save items</Button>
+                </div>
+              </div>
+            ) : (
+              <QuotationDocument doc={doc} />
+            )}
           </div>
-        ) : (
-          <QuotationDocument doc={doc} />
-        )}
 
-        <h4 className="pt-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Follow-up notes</h4>
-        <QuoteNotes comments={detail.comments} onAdd={q.addNote} linkedToZoho={!!quote.zohoEstimateId} />
+          <aside className="min-w-0 space-y-4">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-[var(--border-card)] p-3">
+              <Fact label="Quotation no." value={quote.quoteNo} mono />
+              <Fact label="Region" value={quote.region || "Unmapped"} />
+              <Fact label="Contact" value={quote.contactName} />
+              <Fact label="Phone" value={quote.contactPhone} />
+              <Fact label="Prepared by" value={quote.createdBy} />
+              <Fact label="Created" value={day(quote.createdAt)} />
+              {quote.issuedAt ? <Fact label="Issued" value={day(quote.issuedAt)} /> : null}
+              {quote.sentAt ? <Fact label="Sent" value={day(quote.sentAt)} /> : null}
+              {quote.acceptedAt ? <Fact label="Accepted" value={day(quote.acceptedAt)} /> : null}
+              {quote.declinedAt ? <Fact label="Declined" value={day(quote.declinedAt)} /> : null}
+              <Fact label="Sub total" value={inr(Number(quote.subTotal) || 0)} />
+              <Fact label="GST" value={inr(Number(quote.gstTotal) || 0)} />
+            </dl>
+            <div>
+              <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Follow-up notes</h4>
+              <QuoteNotes comments={detail.comments} onAdd={q.addNote} linkedToZoho={!!quote.zohoEstimateId} />
+            </div>
+          </aside>
+        </div>
       </div>
 
       <ConfirmDialog

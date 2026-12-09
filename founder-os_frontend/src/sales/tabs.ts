@@ -40,13 +40,14 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
 
   const tabs = useMemo<SalesTabDef[]>(() => {
     const out: SalesTabDef[] = [];
-    // Quotation (was Follow up, 2026-12-09): open app quotations + Zoho-sent
-    // estimates by region; notes still feed the Analyzer AI.
-    if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotation", icon: "📄" });
+    // Leaderboard leads (founder order 2026-12-10), then the two capture/quote
+    // desks. Everyone on the `sales` automation holds `telecalling`.
+    if (canView(me, "telecalling")) out.push({ key: "leaderboard", label: "Leaderboard", icon: "🏆" });
     // Quick Capture (was Enquiries): the enquiry tracker + Ready to quote.
     if (canView(me, "enquiry-tracker")) out.push({ key: "quick-capture", label: "Quick Capture", icon: "⚡" });
-    // Leaderboard: everyone on the `sales` automation holds `telecalling`.
-    if (canView(me, "telecalling")) out.push({ key: "leaderboard", label: "Leaderboard", icon: "🏆" });
+    // Quotation (was Follow up, 2026-12-09): open app quotations + Zoho-sent
+    // estimates in one floor-style list; notes still feed the Analyzer AI.
+    if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotation", icon: "📄" });
     // Campaigns: timed dialer campaigns — sales head / root and team leads only.
     if (canCampaigns) out.push({ key: "campaigns", label: "Campaigns", icon: "🎯" });
     // Analyzer: Zoho sent-estimate analysis, same audience as the leaderboard.
