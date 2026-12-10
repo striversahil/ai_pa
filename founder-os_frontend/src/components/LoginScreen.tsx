@@ -2,6 +2,7 @@
 
 import React from "react";
 import { useAuth } from "@/auth/AuthContext";
+import { setDeviceMode } from "@/attendance/storage";
 
 export default function LoginScreen() {
   const { login, loading } = useAuth();
@@ -29,6 +30,15 @@ export default function LoginScreen() {
         <p className="mt-5 text-caption text-[var(--text-tertiary)]">
           Access is restricted to authorized Google accounts.
         </p>
+        {/* The punch surface is not a page of its own: this turns the same app
+            into the employee's phone, paired with a code from HR → Attendance. */}
+        <button
+          type="button"
+          onClick={() => { setDeviceMode(true); window.location.reload(); }}
+          className="mt-3 text-caption text-[var(--text-tertiary)] underline hover:text-[var(--text-primary)]"
+        >
+          Check in / check out on this phone
+        </button>
       </div>
     </div>
   );

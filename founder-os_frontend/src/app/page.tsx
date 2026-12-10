@@ -11,6 +11,7 @@ import MobileNav from "../components/layout/MobileNav";
 import MobileDrawer from "../components/layout/MobileDrawer";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import LoginScreen from "@/components/LoginScreen";
+import { DeviceGate } from "@/attendance/DeviceGate";
 import UserAdmin from "@/components/UserAdmin";
 import { NAV_ITEMS, VIEW_TYPES, navTargetPath, type NavTarget, type ViewType } from "@/components/layout/nav";
 import { WorkspaceHostProvider } from "@/workspaces/WorkspaceHost";
@@ -38,10 +39,15 @@ const NotificationsDashboard = dynamic(() => import("../views/notifications/Noti
 const IntegrationsDashboard = dynamic(() => import("../views/integrations/IntegrationsDashboard"), { ssr: false });
 
 export default function Home() {
+  // One URL for the whole company: a paired phone is the SAME page in device
+  // mode (no /device route, no second dashboard). The gate decides before
+  // AuthProvider mounts, so a punch phone never asks for a Google session.
   return (
-    <AuthProvider>
-      <AppInner />
-    </AuthProvider>
+    <DeviceGate>
+      <AuthProvider>
+        <AppInner />
+      </AuthProvider>
+    </DeviceGate>
   );
 }
 

@@ -2,9 +2,9 @@
 
 // components/attendance/AttendanceDevice.tsx — the employee's PHONE (device mode).
 //
-// Opened from the same install (an installed home-screen shortcut to /device)
-// so there is no second app or dashboard: no account login, the device token is
-// the credential. Pairing comes from HR → Attendance → Devices (6 NUMERIC digits
+// Rendered by DeviceGate on the SAME dashboard URL — not a /device page and not
+// a second app (founder decision 2026-12-10): no account login, the device token
+// is the credential. Pairing comes from HR → Attendance → Devices (6 NUMERIC digits
 // — the keypad here never accepts a letter), punching needs the office QR *and*
 // a fresh GPS fix inside the geofence.
 import { useCallback, useEffect, useState } from "react";
@@ -15,7 +15,7 @@ import * as api from "@/attendance/api";
 import type { DeviceMe } from "@/attendance/types";
 import { PunchScreen } from "./PunchScreen";
 
-export function AttendanceDevice() {
+export function AttendanceDevice({ onExit }: { onExit?: () => void }) {
   const [device, setDevice] = useState<StoredDevice | null>(() => readDevice());
   const [me, setMe] = useState<DeviceMe | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +36,7 @@ export function AttendanceDevice() {
 
   useEffect(() => { if (device?.token) void load(device.token); }, [device?.token, load]);
 
-  if (!device) return <PairOnDevice onPaired={(d) => { saveDevice(d); setDevice(d); }} />;
+  if (!device) return <PairOnDevice onExit={onExit} onPaired={(d) => { saveDevice(d); setDevice(d); }} />;
 
   return (
     <PunchScreen
@@ -45,6 +45,7 @@ export function AttendanceDevice() {
       error={error}
       onPunched={() => void load(device.token)}
       onUnpaired={() => { clearDevice(); setDevice(null); setMe(null); }}
+      onExit={onExit}
     />
   );
 }
@@ -54,7 +55,7 @@ function onlyDigits(raw: string): string {
   return raw.replace(/\D+/g, "").slice(0, 6);
 }
 
-function PairOnDevice({ onPaired }: { onPaired: (d: StoredDevice) => void }) {
+function PairOnDevice({ onPaired, onExit }: { onPaired: (d: StoredDevice) => void; onExit?: () => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +99,11 @@ function PairOnDevice({ onPaired }: { onPaired: (d: StoredDevice) => void }) {
       />
       {error && <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">{error}</p>}
       <Button onClick={() => void submit()} disabled={busy || code.length !== 6}>{busy ? "Pairing…" : "Pair this phone"}</Button>
-      <a href="/" className="text-center text-xs text-zinc-500 underline">Back to the dashboard</a>
+      {onExit && (
+        <button type="button" onClick={onExit} className="text-center text-xs text-zinc-500 underline">
+          Back to the dashboard
+        </button>
+      )}
     </div>
   );
 }

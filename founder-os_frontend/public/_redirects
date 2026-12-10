@@ -8,4 +8,9 @@
 # deep link 404s at once.
 #
 # /api/* never matches this rule: functions/api/[[path]].ts runs first.
+#
+# /device existed until 2026-12-10. A phone is now the SAME URL in device mode
+# (DeviceGate), so an old shortcut or bookmark lands on / and shows the punch
+# screen instead of the dashboard — never a 404 and never a second app.
+/device    /    302
 /*    /index.html   200

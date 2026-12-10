@@ -11,7 +11,8 @@
 //      typed (`punchMerge` + the save path that applies it);
 //   4. the QR payload + fix validation are mirrored (BE pure ↔ FE), so the
 //      phone rejects the same fix the Worker would;
-//   5. the employee surface is the SAME Pages app at /device;
+//   5. the employee surface is the SAME dashboard URL in device mode — NO
+//      /device route and no second dashboard (founder decision 2026-12-10);
 //   6. the pairing code is NUMERIC only (the phone's keypad has no letters).
 //
 // Founder report 2026-12-10: HR issued an alphanumeric code into a phone field
@@ -140,14 +141,21 @@ describe('the phone mirrors the Worker so it rejects the same fix', () => {
 });
 
 describe('the employee surface is this app, not a second one', () => {
-  it('ships a real /device page with its own standalone manifest', () => {
-    for (const p of ['app/device/page.tsx', 'app/device/layout.tsx']) {
-      assert.ok(existsSync(join(FRONTEND_SRC, p)), `${p} is missing`);
-    }
-    const manifest = root('founder-os_frontend/public/manifest-attendance.webmanifest');
-    assert.ok(manifest.includes('"/device"'), 'manifest start_url is not /device');
-    assert.ok(manifest.includes('standalone'), 'manifest is not standalone');
-    assert.ok(fe('app/device/layout.tsx').includes('manifest-attendance.webmanifest'), 'the device route does not use its manifest');
+  it('renders the punch screen at the dashboard URL — there is no /device route', () => {
+    assert.ok(!existsSync(join(FRONTEND_SRC, 'app/device')), 'a /device route exists again');
+    assert.ok(
+      !existsSync(join(REPO_ROOT, 'founder-os_frontend/public/manifest-attendance.webmanifest')),
+      'the /device PWA manifest is back',
+    );
+    const page = fe('app/page.tsx');
+    assert.ok(page.includes('DeviceGate'), 'the app shell does not gate device mode');
+    assert.ok(!page.includes('components/attendance/AttendanceDevice'), 'page.tsx mounts the punch screen itself');
+    const gate = fe('attendance/DeviceGate.tsx');
+    assert.ok(gate.includes('isDeviceMode()'), 'the gate never reads device mode');
+    assert.ok(gate.includes('AttendanceDevice'), 'the gate does not mount the punch screen');
+    assert.ok(gate.includes('setDeviceMode(false)'), 'device mode cannot be exited');
+    assert.ok(fe('components/LoginScreen.tsx').includes('setDeviceMode(true)'), 'sign-in has no way into device mode');
+    assert.ok(root('founder-os_frontend/public/_redirects').includes('/device'), 'an old /device link has no redirect');
   });
 
   it('HR attendance is one tab set (records + QR + devices), not a new page', () => {

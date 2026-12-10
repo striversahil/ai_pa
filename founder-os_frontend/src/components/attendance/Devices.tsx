@@ -2,9 +2,11 @@
 
 // components/attendance/Devices.tsx — HR hands a phone its pairing code.
 //
-// Same idea as the dialer: the employee opens this app on their phone, taps
-// "Pair this phone", sees a 6-digit code, and HR types it here against the
-// employee. The phone is then paired until HR unpairs it (or the employee does).
+// Same idea as the dialer, minus a second app: HR issues the code here against
+// the employee, and the employee opens this SAME dashboard URL on their phone,
+// taps "Check in / check out on this phone", and types the code there (numbers
+// only). The phone then opens straight into the punch screen — same URL, device
+// mode — until HR unpairs it (or the employee does).
 import { useMemo, useState } from "react";
 import { Badge, Button, Card, CardHeader, ConfirmDialog } from "@/components/ui";
 import { fmtIstTime, relAgo } from "@/lib/format";

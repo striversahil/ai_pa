@@ -16,13 +16,15 @@ import type { StoredDevice } from "@/attendance/storage";
 import type { DeviceMe } from "@/attendance/types";
 
 export function PunchScreen({
-  device, me, error, onPunched, onUnpaired,
+  device, me, error, onPunched, onUnpaired, onExit,
 }: {
   device: StoredDevice;
   me: DeviceMe | null;
   error: string | null;
   onPunched: () => void;
   onUnpaired: () => void;
+  /** Leave device mode — the same URL shows the dashboard again. */
+  onExit?: () => void;
 }) {
   const [mode, setMode] = useState<"idle" | "scan">("idle");
   const [status, setStatus] = useState<string | null>(null);
@@ -69,9 +71,16 @@ export function PunchScreen({
         Keep location on.
       </p>
 
-      <button type="button" onClick={() => setUnpairOpen(true)} className="mt-auto text-center text-xs text-zinc-500 underline">
-        Unpair this phone
-      </button>
+      <div className="mt-auto flex flex-col gap-2">
+        <button type="button" onClick={() => setUnpairOpen(true)} className="text-center text-xs text-zinc-500 underline">
+          Unpair this phone
+        </button>
+        {onExit && (
+          <button type="button" onClick={onExit} className="text-center text-xs text-zinc-500 underline">
+            Exit attendance mode
+          </button>
+        )}
+      </div>
 
       {mode === "scan" && (
         <ScanSheet

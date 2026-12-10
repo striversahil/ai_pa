@@ -3,6 +3,9 @@
 // dialer app). Loss of the token = pair again with a fresh HR code.
 
 const KEY = "fos.attendance.device";
+// Device mode is a flag, not a route: the phone opens the same app URL and
+// DeviceGate renders the punch screen instead of the dashboard.
+const MODE = "fos.attendance.mode";
 
 export interface StoredDevice {
   token: string;
@@ -27,8 +30,24 @@ export function readDevice(): StoredDevice | null {
 
 export function saveDevice(device: StoredDevice): void {
   try { window.localStorage.setItem(KEY, JSON.stringify(device)); } catch { /* private mode */ }
+  setDeviceMode(true);
 }
 
 export function clearDevice(): void {
   try { window.localStorage.removeItem(KEY); } catch { /* private mode */ }
+  setDeviceMode(false);
+}
+
+/** Is this browser a paired attendance phone? */
+export function isDeviceMode(): boolean {
+  if (typeof window === "undefined") return false;
+  try { return window.localStorage.getItem(MODE) === "1"; } catch { return false; }
+}
+
+export function setDeviceMode(on: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (on) window.localStorage.setItem(MODE, "1");
+    else window.localStorage.removeItem(MODE);
+  } catch { /* private mode */ }
 }
