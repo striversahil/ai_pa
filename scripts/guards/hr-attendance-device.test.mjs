@@ -11,7 +11,12 @@
 //      typed (`punchMerge` + the save path that applies it);
 //   4. the QR payload + fix validation are mirrored (BE pure ↔ FE), so the
 //      phone rejects the same fix the Worker would;
-//   5. the employee surface is the SAME Pages app at /device.
+//   5. the employee surface is the SAME Pages app at /device;
+//   6. the pairing code is NUMERIC only (the phone's keypad has no letters).
+//
+// Founder report 2026-12-10: HR issued an alphanumeric code into a phone field
+// that only accepts digits, so the code could never be typed. Codes are now
+// digits only, on both the generator and the phone's input.
 //
 // Run: `node --test "scripts/guards/*.test.mjs"`
 import { describe, it } from 'node:test';
@@ -169,5 +174,39 @@ describe('the employee surface is this app, not a second one', () => {
       assert.ok(!src.includes('/api/attendance'), `${file} hardcodes the API path`);
     }
     assert.ok(fe('attendance/api.ts').includes('"/api/attendance"'), 'the domain api lost the device address');
+  });
+});
+
+describe('the pairing code is numeric only (phone keypad)', () => {
+  const devices = be('automations/human-resources/attendance-devices.ts');
+  const tokens = be('modules/device-calls/tokens.ts');
+
+  it('HR issues a 6-digit code, never the dialer alphanumeric one', () => {
+    assert.ok(/randomDigitCode\(6\)/.test(devices), 'attendance does not generate a 6-digit code');
+    assert.ok(!/randomPairCode\(/.test(devices), 'attendance still uses the alphanumeric dialog code');
+  });
+
+  it('the digit generator draws 0-9 only, without modulo bias', () => {
+    assert.ok(/DIGITS = '0123456789'/.test(tokens), 'the digit alphabet is not 0-9');
+    const body = tokens.slice(tokens.indexOf('randomDigitCode'), tokens.indexOf('normalizePairCode'));
+    assert.ok(/\[b % 10\]/.test(body), 'the generator does not reduce a byte to a digit');
+    assert.ok(/b < 250/.test(body), 'the generator is not rejection-sampled');
+  });
+
+  it("the phone's code field accepts digits only", () => {
+    const src = fe('components/attendance/AttendanceDevice.tsx');
+    for (const bit of ['type="tel"', 'inputMode="numeric"', 'pattern="[0-9]*"', 'maxLength={6}', 'autoComplete="one-time-code"']) {
+      assert.ok(src.includes(bit), `the code field is missing ${bit}`);
+    }
+    assert.ok(/function onlyDigits\(/.test(src), 'the phone has no digits-only normaliser');
+    assert.ok(src.includes('.replace(/\\D+/g, "")') && src.includes('.slice(0, 6)'), 'the normaliser does not strip letters and cap at 6');
+    assert.ok(!/setCode\(e\.target\.value\)/.test(src), 'the phone binds the raw input value');
+    assert.ok(/code: onlyDigits\(code\)/.test(src), 'the phone sends the raw code to the worker');
+  });
+
+  it('the worker refuses a non-numeric code with the "type six digits" message', () => {
+    const service = be('automations/human-resources/attendance-punch-service.ts');
+    assert.ok(/!\/\^\\d\{6\}\$\/\.test\(code\)/.test(service), 'the pair endpoint accepts a lettered code');
+    assert.ok(!/code\.length !== 6/.test(service), 'the pair endpoint still validates length only');
   });
 });

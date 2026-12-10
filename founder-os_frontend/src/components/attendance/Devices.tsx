@@ -40,7 +40,7 @@ export function Devices({ employees }: { employees: EmployeeOption[] }) {
       <Card>
         <CardHeader
           title="Pair a phone"
-          subtitle="Open this app on the employee's phone → Pair this phone → read out the 6-digit code it shows."
+          subtitle="Generate a 6-digit code here, then type it on the employee's phone (numbers only)."
         />
         <div className="flex flex-wrap items-end gap-2">
           <label className="min-w-[240px] flex-1 text-xs font-semibold text-zinc-500">
@@ -64,7 +64,7 @@ export function Devices({ employees }: { employees: EmployeeOption[] }) {
               Give this code to {issued.member?.name ?? label(issued.memberId)}
             </p>
             <p className="font-mono text-3xl font-bold tracking-[0.3em] text-zinc-900 dark:text-white">{issued.code}</p>
-            <p className="mt-1 text-[11px] text-zinc-500">Works once, for 10 minutes. Type it into the phone right now.</p>
+            <p className="mt-1 text-[11px] text-zinc-500">Digits only · works once · 10 minutes. Type it on the phone right now.</p>
           </div>
         )}
         {scanner.error && <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{scanner.error}</p>}

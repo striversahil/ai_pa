@@ -44,7 +44,9 @@ export async function authenticateAttendanceDevice(c: any): Promise<AttendanceDe
 /** Redeem a 6-digit code for a device token. Code is single-use and short-lived. */
 export async function redeemPairingCode(rawCode: unknown, meta: { label?: unknown; platform?: unknown }) {
   const code = normalizePairCode(rawCode);
-  if (code.length !== 6) throw new HrError('Enter the 6-digit code HR gave you');
+  // Digits only: a pairing code is six numbers typed on a keypad, so a stray
+  // letter is a typo (never a code that "expired") - say what to type instead.
+  if (!/^\d{6}$/.test(code)) throw new HrError('Enter the 6-digit code HR gave you');
   const row: any = await prisma.attendancePairingCode.findFirst({ where: { codeHash: await hashToken(code) } });
   if (!row || row.usedAt || String(row.expiresAt) <= nowIso()) {
     throw new HrError('That code is not valid any more. Ask HR for a new one.');

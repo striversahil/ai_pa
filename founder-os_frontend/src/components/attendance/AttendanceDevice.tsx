@@ -2,10 +2,11 @@
 
 // components/attendance/AttendanceDevice.tsx — the employee's PHONE (device mode).
 //
-// Opened from the same install (an installed home-screen shortcut to /#/device)
+// Opened from the same install (an installed home-screen shortcut to /device)
 // so there is no second app or dashboard: no account login, the device token is
-// the credential. Pairing comes from HR → Attendance (6-digit code), punching
-// needs the office QR *and* a fresh GPS fix inside the geofence.
+// the credential. Pairing comes from HR → Attendance → Devices (6 NUMERIC digits
+// — the keypad here never accepts a letter), punching needs the office QR *and*
+// a fresh GPS fix inside the geofence.
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui";
 import { deviceLabel } from "@/attendance/device";
@@ -48,6 +49,11 @@ export function AttendanceDevice() {
   );
 }
 
+/** Digits only, 6 max — HR issues a numeric code, so a letter never lands here. */
+function onlyDigits(raw: string): string {
+  return raw.replace(/\D+/g, "").slice(0, 6);
+}
+
 function PairOnDevice({ onPaired }: { onPaired: (d: StoredDevice) => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,7 +63,7 @@ function PairOnDevice({ onPaired }: { onPaired: (d: StoredDevice) => void }) {
     setBusy(true);
     setError(null);
     try {
-      const out = await api.pairDevice({ code, label: deviceLabel(), platform: navigator.platform || "web" });
+      const out = await api.pairDevice({ code: onlyDigits(code), label: deviceLabel(), platform: navigator.platform || "web" });
       onPaired({
         token: out.token, deviceId: out.device.id, memberId: out.member.id,
         memberName: out.member.name, label: out.device.label,
@@ -78,9 +84,15 @@ function PairOnDevice({ onPaired }: { onPaired: (d: StoredDevice) => void }) {
       </div>
       <input
         value={code}
-        onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        onChange={(e) => setCode(onlyDigits(e.target.value))}
+        onPaste={(e) => { e.preventDefault(); setCode(onlyDigits(code + e.clipboardData.getData("text"))); }}
+        onKeyDown={(e) => { if (e.key.length === 1 && !/[0-9]/.test(e.key)) e.preventDefault(); }}
+        type="tel"
         inputMode="numeric"
+        pattern="[0-9]*"
+        maxLength={6}
         autoComplete="one-time-code"
+        aria-label="6-digit pairing code"
         placeholder="123456"
         className="w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-center font-mono text-2xl tracking-[0.4em] text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white"
       />

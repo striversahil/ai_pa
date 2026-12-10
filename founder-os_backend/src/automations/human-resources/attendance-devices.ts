@@ -3,7 +3,7 @@
 // Office site + QR rotation, single-use pairing codes and the paired-phone
 // list. The employee path (redeem a code, punch) is attendance-punch-service.ts;
 // the rules are pure in attendance-punch.ts.
-import { randomToken, hashToken, randomPairCode } from '../../modules/device-calls/tokens';
+import { randomToken, hashToken, randomDigitCode } from '../../modules/device-calls/tokens';
 import { prisma } from '../../shared/prisma';
 import { HrError } from './errors';
 import { invalidateHumanResourcesCache } from './cache';
@@ -83,7 +83,9 @@ export async function createPairingCode(memberId: string, actor: string | null) 
   const member: any = await prisma.humanResourcesMember.findFirst({ where: { id: memberId, deleted: false } });
   if (!member) throw new HrError('Employee not found');
   if (member.active === false) throw new HrError('This employee is not active');
-  const code = randomPairCode(6);
+  // Digits only: the phone's keypad is numeric (randomPairCode is the DIALER's
+  // alphanumeric code and cannot be typed on that screen).
+  const code = randomDigitCode(6);
   const row: any = await prisma.attendancePairingCode.create({
     data: {
       memberId: String(member.id), codeHash: await hashToken(code),
