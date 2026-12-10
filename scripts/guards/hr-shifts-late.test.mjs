@@ -130,7 +130,9 @@ describe("hr shifts: assignment + storage", () => {
   it("saves the derived late status and validates the window against the shift", () => {
     assert.match(attendance, /deriveAttendanceStatus\(row\.status, lateMinutes\(row\.inTime, shift\)\)/);
     assert.match(attendance, /outTime must be after inTime for this shift/);
-    assert.match(attendance, /humanResourcesAttendance\.create\(\{\s*data: \{ \.\.\.row, status/);
+    // A punch fills blanks first, so the create ships the merged row.
+    assert.match(attendance, /const merged = \{ \.\.\.row, status, \.\.\.fill \}/);
+    assert.match(attendance, /humanResourcesAttendance\.create\(\{\s*data: \{ \.\.\.merged, status: mergedStatus/);
   });
 });
 

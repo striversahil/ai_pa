@@ -17,6 +17,7 @@ import {
   setDefaultTemplate, updateTemplate,
 } from '../../automations/human-resources/templates';
 import { attendanceSummary, listAttendance, saveAttendance } from '../../automations/human-resources/attendance';
+import { attendanceEvent, emitAttendanceEventSafe } from '../../automations/human-resources/attendance-queue';
 import { createShift, deleteShift, listShifts, updateShift } from '../../automations/human-resources/shifts';
 import { createLeave, deleteLeave, listLeaves, updateLeave } from '../../automations/human-resources/leaves';
 import {
@@ -211,6 +212,14 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     const body = await readBody(c);
     try {
       const out = await saveAttendance(body?.rows, actorLabel(a.me));
+      // HR typing a time is an attendance event too: the crm queue records the
+      // edit beside the device punches, so an audit can tell them apart.
+      emitAttendanceEventSafe(c, c.env, attendanceEvent('attendance.hr-edit', {
+        actor: actorLabel(a.me),
+        saved: out?.saved ?? 0,
+        date: String((body?.rows?.[0] as any)?.date ?? '').slice(0, 10),
+        memberIds: Array.isArray(body?.rows) ? [...new Set(body.rows.map((r: any) => String(r?.memberId ?? '')))] : [],
+      }));
       notifyLive(c, { type: LiveEvent.HumanResources });
       return c.json(out);
     } catch (e) { return errorResponse(c, e); }

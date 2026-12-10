@@ -1,0 +1,173 @@
+// hr-attendance-device.test.mjs — Guard: attendance lives INSIDE the HR
+// dashboard (one app, not a second one).
+//
+// Founder request 2026-12-09: device pairing + QR/GPS punch checking happen
+// under HR → Attendance (like the dialer's pairing code in Sales Controller),
+// so the standalone attendance app is retired instead of run beside Founder
+// OS. The invariants that make that safe:
+//   1. the shared `crm` queue is ACKED for other producers, never retried;
+//   2. /api/attendance/* is device-token auth (AUTH_EXEMPT), not a session;
+//   3. a punch is EVIDENCE — it fills a blank time and never clears one HR
+//      typed (`punchMerge` + the save path that applies it);
+//   4. the QR payload + fix validation are mirrored (BE pure ↔ FE), so the
+//      phone rejects the same fix the Worker would;
+//   5. the employee surface is the SAME Pages app at /device.
+//
+// Run: `node --test "scripts/guards/*.test.mjs"`
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { BACKEND_DIR, FRONTEND_SRC, REPO_ROOT } from './_bundle.mjs';
+
+const be = (p) => readFileSync(join(BACKEND_DIR, 'src', p), 'utf8');
+const fe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
+const root = (p) => readFileSync(join(REPO_ROOT, p), 'utf8');
+
+describe('attendance rides the shared crm queue', () => {
+  const queue = be('automations/human-resources/attendance-queue.ts');
+
+  it('binds a producer and a consumer on `crm`', () => {
+    const toml = readFileSync(join(BACKEND_DIR, 'wrangler.toml'), 'utf8');
+    assert.ok(/\[\[queues\.producers\]\]/.test(toml), 'no queue producer block');
+    assert.ok(/binding = "ATTENDANCE_QUEUE"/.test(toml), 'producer binding missing');
+    assert.ok(/\[\[queues\.consumers\]\]/.test(toml), 'no queue consumer block');
+    const producer = toml.split('[[queues.producers]]')[1]?.split('[[queues.consumers]]')[0] ?? '';
+    assert.ok(producer.includes('queue crm') || producer.includes('queue = "crm"'), 'producer is not on crm');
+    const consumer = toml.split('[[queues.consumers]]')[1] ?? '';
+    assert.ok(consumer.includes('crm'), 'consumer is not on crm');
+    assert.ok(be('worker/context.ts').includes('ATTENDANCE_QUEUE'), 'Bindings lost ATTENDANCE_QUEUE');
+  });
+
+  it('acks foreign events and only retries its own failure', () => {
+    assert.ok(queue.includes("ATTENDANCE_QUEUE_SOURCE = 'attendance-system'"), 'queue source renamed');
+    const foreign = queue.slice(queue.indexOf('body?.source !== ATTENDANCE_QUEUE_SOURCE'));
+    const branch = foreign.slice(0, foreign.indexOf('continue'));
+    assert.ok(branch.includes('message.ack()'), 'a foreign event is not acked');
+    assert.ok(!branch.includes('retry'), 'a foreign event must never be retried');
+    assert.ok(queue.includes('message.retry({ delaySeconds: 30 })'), 'own failures no longer retry');
+    assert.ok(be('worker.ts').includes('handleAttendanceQueue'), 'the queue handler is not wired');
+    const worker = be('worker.ts');
+    assert.ok(worker.includes("await import('./automations/human-resources/attendance-queue')"), 'queue code must load lazily');
+    assert.ok(!/^import .*attendance-queue/m.test(worker), 'queue module is a static import');
+  });
+
+  it('records every attendance event type it claims', () => {
+    for (const type of ['attendance.punch', 'attendance.hr-edit', 'attendance.device.paired', 'attendance.device.revoked']) {
+      assert.ok(queue.includes(`'${type}'`), `${type} not declared`);
+    }
+    assert.ok(be('worker/routes/human-resources.ts').includes("'attendance.hr-edit'"), 'an HR save emits no event');
+    assert.ok(be('worker/routes/attendance-device.ts').includes("'attendance.punch'"), 'a punch emits no event');
+  });
+});
+
+describe('the device API is token-authenticated, not session-authenticated', () => {
+  it('/api/attendance/ is AUTH_EXEMPT so a phone without a login can punch', () => {
+    const ctx = be('worker/context.ts');
+    const exempt = ctx.slice(ctx.indexOf('AUTH_EXEMPT'));
+    assert.ok(exempt.slice(0, 4000).includes("'/api/attendance/'"), '/api/attendance/ is not exempt');
+  });
+
+  it('refuses an unpaired/revoked device with one clear message', () => {
+    const route = be('worker/routes/attendance-device.ts');
+    assert.ok(route.includes('device_unauthorized'), 'no device_unauthorized code');
+    assert.ok(route.includes('Pair this device again'), 'the re-pair message is missing');
+    assert.ok(route.includes('registerAttendanceDeviceRoutes'));
+    assert.ok(be('worker.ts').includes('registerAttendanceDeviceRoutes(app)'), 'device routes not registered');
+    assert.ok(be('worker.ts').includes('registerHrAttendanceScannerRoutes(app)'), 'HR scanner routes not registered');
+  });
+
+  it('the HR side stays behind the human-resources gate', () => {
+    const route = be('worker/routes/hr-attendance-scanner.ts');
+    assert.ok(route.includes("from './hr-route-shared'"), 'HR scanner does not use the HR gate');
+    const calls = route.match(/await access\(c\)/g) ?? [];
+    const handlers = route.match(/app\.(get|put|post|delete)\(/g) ?? [];
+    assert.ok(calls.length >= handlers.length, 'a scanner route skips access()');
+  });
+});
+
+describe('a punch is evidence and never clears an HR record', () => {
+  const pure = be('automations/human-resources/attendance-punch.ts');
+
+  it('punchMerge only fills blanks', () => {
+    assert.ok(pure.includes("if (punch.kind === 'in' && !String(row.inTime ?? '').trim()) fill.inTime = punch.time"), 'inTime fill rule changed');
+    assert.ok(pure.includes("if (punch.kind === 'out' && !String(row.outTime ?? '').trim()) fill.outTime = punch.time"), 'outTime fill rule changed');
+    const writes = pure.split('\n').filter((l) => /fill\.(inTime|outTime) = /.test(l));
+    assert.equal(writes.length, 2, 'punchMerge gained an unguarded time write');
+    for (const line of writes) assert.ok(line.includes('!String(row.'), `unguarded time write: ${line.trim()}`);
+  });
+
+  it('the HR save path merges the punch instead of overwriting it', () => {
+    const attendance = be('automations/human-resources/attendance.ts');
+    assert.ok(attendance.includes('punchFill('), 'the save path no longer reads punch evidence');
+    assert.ok(attendance.includes('mergedStatus'), 'the merged status is not derived');
+    const save = attendance.slice(attendance.indexOf('const fill = await punchFill'));
+    assert.ok(save.slice(0, 600).includes('...fill'), 'the punch fill is not applied to the saved row');
+  });
+
+  it('a punch needs BOTH proofs: an active office QR and a fresh accurate fix', () => {
+    const service = be('automations/human-resources/attendance-punch-service.ts');
+    assert.ok(service.includes('parseQrPayload'), 'the QR proof is not parsed');
+    assert.ok(service.includes('validateFix'), 'the GPS proof is not validated');
+    assert.ok(service.includes('isFreshCapture'), 'freshness is not checked');
+    assert.ok(pure.includes('ATTENDANCE_QR_PREFIX = FOSA1.') || pure.includes("ATTENDANCE_QR_PREFIX = 'FOSA1.'"), 'QR prefix changed');
+  });
+});
+
+describe('the phone mirrors the Worker so it rejects the same fix', () => {
+  const bePunch = be('automations/human-resources/attendance-punch.ts');
+  const fePunch = fe('attendance/punch.ts');
+
+  it('carries the mirror comment naming the backend module', () => {
+    assert.ok(fePunch.includes('mirror: founder-os_backend/src/automations/human-resources/attendance-punch.ts'), 'mirror comment missing');
+  });
+
+  it('shares the QR prefix, accuracy floor and geofence verdicts', () => {
+    for (const name of ['ATTENDANCE_QR_PREFIX', 'parseQrPayload', 'validateFix', 'haversineM', 'isFreshCapture']) {
+      assert.ok(bePunch.includes(name), `${name} missing on the backend`);
+      assert.ok(fePunch.includes(name), `${name} missing on the frontend mirror`);
+    }
+    assert.ok(fePunch.includes('"FOSA1."') || fePunch.includes("'FOSA1.'"), 'FE QR prefix drifted');
+    for (const code of ['poor_accuracy', 'outside_radius', 'invalid_location']) {
+      assert.ok(bePunch.includes(code) && fePunch.includes(code), `${code} verdict drifted`);
+    }
+  });
+});
+
+describe('the employee surface is this app, not a second one', () => {
+  it('ships a real /device page with its own standalone manifest', () => {
+    for (const p of ['app/device/page.tsx', 'app/device/layout.tsx']) {
+      assert.ok(existsSync(join(FRONTEND_SRC, p)), `${p} is missing`);
+    }
+    const manifest = root('founder-os_frontend/public/manifest-attendance.webmanifest');
+    assert.ok(manifest.includes('"/device"'), 'manifest start_url is not /device');
+    assert.ok(manifest.includes('standalone'), 'manifest is not standalone');
+    assert.ok(fe('app/device/layout.tsx').includes('manifest-attendance.webmanifest'), 'the device route does not use its manifest');
+  });
+
+  it('HR attendance is one tab set (records + QR + devices), not a new page', () => {
+    const tab = fe('components/human-resources/AttendanceTab.tsx');
+    for (const key of ['records', 'qr', 'devices']) {
+      assert.ok(tab.includes(`"${key}"`) || tab.includes(`'${key}'`), `the ${key} sub-tab is missing`);
+    }
+    assert.ok(tab.includes('OfficeQr'), 'the office QR panel is not mounted');
+    assert.ok(tab.includes('AttendanceDevices'), 'the paired-device panel is not mounted');
+    assert.ok(tab.includes('PunchChip'), 'punch evidence is not rendered');
+  });
+
+  it('the dashboard shell keeps no device/punch UI of its own', () => {
+    const page = fe('app/page.tsx');
+    assert.ok(!page.includes('/api/attendance'), 'the app shell still talks to the device API');
+  });
+
+  it('attendance components never fetch directly (domain api.ts owns it)', () => {
+    const dir = join(FRONTEND_SRC, 'components/attendance');
+    assert.ok(existsSync(dir), 'components/attendance is missing');
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.tsx'))) {
+      const src = readFileSync(join(dir, file), 'utf8');
+      assert.ok(!/\bfetch\(/.test(src), `${file} fetches directly`);
+      assert.ok(!src.includes('/api/attendance'), `${file} hardcodes the API path`);
+    }
+    assert.ok(fe('attendance/api.ts').includes('"/api/attendance"'), 'the domain api lost the device address');
+  });
+});
