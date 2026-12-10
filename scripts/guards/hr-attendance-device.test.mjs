@@ -218,3 +218,59 @@ describe('the pairing code is numeric only (phone keypad)', () => {
     assert.ok(!/code\.length !== 6/.test(service), 'the pair endpoint still validates length only');
   });
 });
+
+describe('the standalone employee app connects through its own origin', () => {
+  const APP = join(REPO_ROOT, 'web/Attendence_System/frontend');
+  const app = (p) => readFileSync(join(APP, p), 'utf8');
+  const appExists = (p) => existsSync(join(APP, p));
+
+  it('serves the employee surface only — the passcode HR console is gone', () => {
+    assert.ok(appExists('src/App.tsx'), 'the attendance app is missing');
+    assert.ok(app('src/App.tsx').includes('EmployeeApp'), 'App.tsx does not mount the employee app');
+    for (const gone of ['components/hr', 'styles/hr.css', 'styles/hr-tabs.css']) {
+      assert.ok(!appExists('src/' + gone), 'the retired HR console is back: ' + gone);
+    }
+    assert.ok(!app('src/lib/api.ts').includes('/api/hr'), 'the app still calls the deleted HR API');
+  });
+
+  it('never bakes an API host (a retired worker made every call fail)', () => {
+    for (const file of ['src/lib/api.ts', 'src/vite-env.d.ts', 'vite.config.ts', 'index.html']) {
+      assert.ok(!app(file).includes('VITE_API_BASE'), file + ' still reads VITE_API_BASE');
+    }
+    const api = app('src/lib/api.ts');
+    for (const path of ['/api/attendance/pair', '/api/attendance/me', '/api/attendance/punch', '/api/attendance/unpair']) {
+      assert.ok(api.includes('"' + path + '"'), 'the app lost ' + path);
+    }
+    assert.ok(!/https?:\/\//.test(api), 'the app hardcodes an absolute API URL');
+  });
+
+  it('proxies /api/* from its own origin to the Founder OS worker', () => {
+    const fn = readFileSync(join(APP, 'functions/api/[[path]].ts'), 'utf8');
+    assert.ok(fn.includes('founder-os-worker.connect-bui2.workers.dev'), 'the proxy target is missing');
+    assert.ok(fn.includes('API_WORKER_URL'), 'the proxy cannot be repointed');
+    assert.ok(fn.includes('origin'), 'the proxy does not rewrite the origin header');
+    assert.ok(app('public/_routes.json').includes('"/api/*"'), '_routes.json does not route /api');
+  });
+
+  it('device auth is a Bearer token on the same four endpoints as the dashboard', () => {
+    assert.ok(app('src/lib/api.ts').includes('Bearer ${token}'), 'the app sends no Bearer token');
+    const domain = fe('attendance/api.ts');
+    assert.ok(domain.includes('const DEVICE = "/api/attendance"'), 'the dashboard lost the device base path');
+    for (const verb of ['pair', 'me', 'punch', 'unpair']) {
+      assert.ok(domain.includes('${DEVICE}/' + verb), 'the dashboard lost /' + verb);
+    }
+  });
+
+  it('sends /hr to the Founder OS desk and keeps the SPA fallback', () => {
+    const redirects = app('public/_redirects');
+    assert.ok(redirects.includes('founder-os-frontend.pages.dev/human-resources'), '/hr does not reach the HR desk');
+    assert.ok(/^\/\*\s+\/index\.html\s+200$/m.test(redirects), 'the SPA fallback is gone');
+  });
+
+  it('ships the office site + QR state the phone needs before offering a punch', () => {
+    const service = be('automations/human-resources/attendance-punch-service.ts');
+    assert.ok(service.includes('qrActive'), 'the device payload has no QR state');
+    assert.ok(/site: site\s*\n\s*\?/.test(service), 'the device payload has no office site');
+    assert.ok(service.includes('history:'), 'the device payload has no history for the recent-activity card');
+  });
+});

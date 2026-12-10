@@ -1,0 +1,5 @@
+# HR attendance lives in the Founder OS dashboard; this app is the employee
+# phone surface (pair once, then check in / check out).
+/hr            https://founder-os-frontend.pages.dev/human-resources  302
+/hr/*          https://founder-os-frontend.pages.dev/human-resources  302
+/*             /index.html   200

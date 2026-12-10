@@ -79,23 +79,78 @@ export async function redeemPairingCode(rawCode: unknown, meta: { label?: unknow
   };
 }
 
+/** Minutes between two HH:MM stamps; 0 when the pair does not describe a day. */
+function minutesBetween(start: string | null, end: string | null): number {
+  const parse = (value: string | null) => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(value ?? ''));
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const from = parse(start);
+  const to = parse(end);
+  if (from === null || to === null || to < from) return 0;
+  return to - from;
+}
+
+/** An earlier day of the employee's own record (the phone's history list). */
+function historyDayJson(row: any, punches: any[]) {
+  return {
+    id: String(row.id),
+    date: String(row.date),
+    inTime: row.inTime || null,
+    outTime: row.outTime || null,
+    status: String(row.status ?? 'present'),
+    notes: row.notes ?? null,
+    workedMinutes: minutesBetween(row.inTime, row.outTime),
+    updatedBy: row.updatedBy ?? null,
+    updatedAt: String(row.updatedAt ?? row.createdAt ?? ''),
+    punches,
+  };
+}
+
 /** The phone's home screen: today's state + the employee's shift window. */
 export async function attendanceDeviceToday(auth: AttendanceDeviceAuth) {
   const memberId = String(auth.member.id);
   const shift = effectiveShift(auth.member, await shifts());
   const ist = istParts();
   const date = attendanceDateFor(ist, shift);
-  const [record, punches, devices] = await Promise.all([
+  const [record, punches, devices, historyRows, site] = await Promise.all([
     prisma.humanResourcesAttendance.findFirst({ where: { memberId, date } }) as Promise<any>,
     prisma.attendancePunch.findMany({ where: { memberId, date } }) as Promise<any[]>,
     prisma.attendanceDevice.findMany({ where: { memberId, revokedAt: null } }) as Promise<any[]>,
+    prisma.humanResourcesAttendance.findMany({
+      where: { memberId, deleted: false, date: { lt: date } },
+      orderBy: { date: 'desc' },
+      take: 10,
+    }) as Promise<any[]>,
+    getAttendanceSite(),
   ]);
+  // A phone only offers the punch when HR has BOTH an office and a live QR; the
+  // app blocks the flow with the reason instead of letting a doomed scan start.
+  const qrActive = site
+    ? !!(await prisma.attendanceQr.findFirst({ where: { siteId: String(site.id), active: true } }))
+    : false;
+  const pastDays = historyRows.map((row) => String(row.date));
+  const pastPunches = pastDays.length
+    ? await prisma.attendancePunch.findMany({ where: { memberId, date: { in: pastDays } } }) as any[]
+    : [];
+  const punchesByDay = new Map<string, any[]>();
+  for (const punch of pastPunches) {
+    const day = String(punch.date);
+    const list = punchesByDay.get(day) ?? [];
+    list.push(punchJson(punch));
+    punchesByDay.set(day, list);
+  }
   const punchBy = new Map(punches.map((p) => [String(p.kind), punchJson(p)]));
   const late = lateFromPunch(record?.inTime, shift);
   return {
     member: memberLite(auth.member),
     deviceId: String(auth.device.id),
     devices: devices.length,
+    site: site
+      ? { id: String(site.id), name: site.name, radiusM: Number(site.radiusM), maxAccuracyM: Number(site.maxAccuracyM) }
+      : null,
+    qrActive,
+    history: historyRows.map((row) => historyDayJson(row, punchesByDay.get(String(row.date)) ?? [])),
     today: {
       date,
       nowIst: ist.time,
