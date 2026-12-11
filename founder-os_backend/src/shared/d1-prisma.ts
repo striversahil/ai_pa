@@ -453,6 +453,13 @@ const ID_FIELDS: Record<string, string> = {
   HlpIntegrationInstance: 'id',
   HlpIngestedData: 'id',
   AttendancePairingCode: 'id',
+  // The scanner's own rows are all created through prisma.create() with no
+  // explicit id (mig 0224). Without an entry here the INSERT lands id NULL and
+  // the create() read-back throws - pairing answered 500 "Request failed".
+  AttendanceSite: 'id',
+  AttendanceQr: 'id',
+  AttendanceDevice: 'id',
+  AttendancePunch: 'id',
   AttendanceQueueOutbox: 'eventId',
   AttendanceQueueEvent: 'eventId',
 };

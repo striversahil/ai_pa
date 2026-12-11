@@ -267,6 +267,17 @@ describe('the standalone employee app connects through its own origin', () => {
     assert.ok(/^\/\*\s+\/index\.html\s+200$/m.test(redirects), 'the SPA fallback is gone');
   });
 
+  it('registers every scanner table in the D1 shim id map', () => {
+    // AttendanceSite/Qr/Device/Punch are created through prisma.create() with no
+    // explicit id. The shim only mints a uuid when the model is listed in
+    // ID_FIELDS - without it the INSERT landed `id NULL` and create()'s read-back
+    // threw, so pairing answered 500 {"error":"Request failed"} (2026-12-10).
+    const shim = readFileSync(join(BACKEND_DIR, 'src/shared/d1-prisma.ts'), 'utf8');
+    const map = shim.slice(shim.indexOf('const ID_FIELDS'), shim.indexOf('const UNIQUE_FIELDS'));
+    for (const model of ['AttendanceSite', 'AttendanceQr', 'AttendanceDevice', 'AttendancePunch']) {
+      assert.ok(new RegExp(model + ":\\s*'id'").test(map), model + ' is missing from the D1 shim ID_FIELDS');
+    }
+  });
   it('ships the office site + QR state the phone needs before offering a punch', () => {
     const service = be('automations/human-resources/attendance-punch-service.ts');
     assert.ok(service.includes('qrActive'), 'the device payload has no QR state');
