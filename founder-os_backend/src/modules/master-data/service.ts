@@ -301,10 +301,12 @@ export async function deleteCustomer(
   return { id: key, name };
 }
 
-/** Re-import the master extract (same shape as data/master_data.json).
- *  Upsert-only: rows missing from the file are never deleted — a partial
- *  extract must not wipe the book. Local fields (notes, duplicate review)
- *  survive because the upsert does not touch them.
+/** Re-import the master extract (same shape as data/master_data.json) OR a
+ *  Customer Master JSON download. Upsert-only: rows missing from the file are
+ *  never deleted — a partial extract must not wipe the book. A matching id
+ *  OVERWRITES every field the file carries (empty values included); keys absent
+ *  from the file keep stored values. Business history, call logs and
+ *  receivables are never written by this path (founder decision 2026-12-10).
  *
  *  NO size limit of our own (founder decision 2026-11-27: the 12 MB cap is
  *  gone). The old check re-serialized the whole body just to measure it — a
@@ -317,6 +319,21 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
   const parsed = parseImportPayload(json);
   if (parsed.customers.length === 0) {
     throw new MasterDataError('no customers found — expected { summary, regions: { R1: [...] } }', 400);
+  }
+  // Additional information is typechecked against the selected client types'
+  // union schema, exactly like a drawer save (unknown keys dropped, violations
+  // reported per row). Only rows that CARRY the column are validated.
+  const extraErrors: string[] = [];
+  if (parsed.customers.some((c) => c.present?.includes('extra'))) {
+    const schemas = await listTypeSchemas();
+    for (const customer of parsed.customers) {
+      if (!customer.present?.includes('extra')) continue;
+      const cleaned = normalizeExtraValues(sectionsForTypes(schemas, customer.customerTypes), customer.extra ?? {});
+      customer.extra = cleaned.values;
+      if (cleaned.errors.length) {
+        extraErrors.push(`"${customer.displayName}": ${cleaned.errors.slice(0, 3).join('; ')}`);
+      }
+    }
   }
   const existing = await listCustomerIds();
   let inserted = 0;
@@ -350,6 +367,9 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
   const errors = parsed.skipped
     ? [`${parsed.skipped} record(s) skipped — ${parsed.skippedNoId} without a Zoho customer id, ${parsed.skippedNoName} without a name`]
     : [];
+  if (extraErrors.length) {
+    errors.push(`${extraErrors.length} row(s) had invalid additional information: ${extraErrors.slice(0, 5).join(' · ')}`);
+  }
   await insertAudit({
     actorId: actor.id, actorName: actor.name, action: 'import', entityId: 'master',
     detail: {

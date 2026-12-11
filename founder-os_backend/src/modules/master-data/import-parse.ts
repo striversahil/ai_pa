@@ -46,7 +46,7 @@ const EMAIL_KEYS = [
 const CONTACT_KEYS = ['Contact Person', 'Contact', 'Contact Name', 'Primary Contact', 'contactPerson'];
 // The transformed extract's billing card (the nested key) plus the flat spellings.
 const BILLING_KEYS = ['Billing Address', 'billingAddress'];
-const COMPANY_KEYS = ['company-name', 'Company Name', 'companyName'];
+const COMPANY_KEYS = ['company-name', 'Company Name', 'Company', 'companyName'];
 const SHIPPING_KEYS = ['Shipping Address', 'Dispatch Address', 'shippingAddress'];
 const OFFICE_KEYS = ['Office Address', 'officeAddress'];
 const FACTORY_KEYS = ['Factory Address', 'factoryAddress'];
@@ -54,13 +54,32 @@ const LAT_KEYS = ['lattitude', 'latitude', 'Latitude', 'lat'];
 const LONG_KEYS = ['longitute', 'longitude', 'Longitude', 'lng', 'long'];
 const DESIGNATION_KEYS = ['Designation', 'Contact Designation', 'Title', 'designation'];
 const GSTIN_KEYS = ['GSTIN', 'GSTIN/UIN', 'GST No', 'GST Number', 'GSTIN No', 'GST', 'gstin'];
-const CITY_KEYS = ['City (Zoho)', 'City', 'City Name', 'Town', 'cityZoho', 'city'];
+const CITY_ZOHO_KEYS = ['City (Zoho)', 'City', 'City Name', 'Town', 'cityZoho', 'city'];
+const CITY_VERIFIED_KEYS = ['City (Verified)', 'cityVerified'];
 const PINCODE_KEYS = ['Pincode', 'Pin Code', 'PIN', 'Postal Code', 'Zip', 'ZIP', 'pincode'];
 const COUNTRY_KEYS = ['Country', 'Country Name', 'country', 'countryName'];
+// The download's own labels, so a JSON export round-trips (2026-12-10).
+const ID_KEYS = ['Customer ID (Zoho)', 'zohoCustomerId', 'id', 'Customer Id', 'Customer ID'];
+const TYPE_KEYS = [
+  'Customer Types', 'customerTypes', 'Customer Type', 'customer-type', 'customerType',
+  'Client Types', 'Client Type(s)', 'Client Type',
+];
+const STATE_KEYS = ['State', 'state', 'State / Province', 'State/Province'];
+const SUB_AREA_KEYS = ['Sub-Area', 'Sub-area', 'Sub Area', 'subArea'];
+const DISTRICT_KEYS = ['District', 'district'];
+const NOTES_KEYS = ['Notes', 'notes', 'Product / Requirement'];
+const EXTRA_KEYS = ['Additional information', 'Additional Information', 'additionalInformation', 'extraJson', 'extra'];
 const CONTACT_LIST_KEYS = [
   'secondary_contact', 'Additional Contact Persons', 'Additional Contacts', 'Contact Persons',
   'Contacts', 'additionalContacts',
 ];
+
+/** Presence, not truthiness: a key that exists in the file (even as '' or [])
+ *  is authoritative; a missing key keeps the stored value. */
+function has(raw: any, keys: string[]): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  return keys.some((key) => raw[key] !== undefined);
+}
 
 /** First non-empty value among the accepted spellings of one column. */
 function pickFirst(raw: any, keys: string[]): any {
@@ -90,14 +109,33 @@ export function parseValueList(raw: unknown): string[] {
   return text.split(/[,;\n|]+/).map((x) => x.trim()).filter(Boolean);
 }
 
+/** The download renders extra people as "Name — Designation: phone; phone | …".
+ *  Accept that readable text so an export round-trips through import. */
+function parseContactsText(text: string): Array<{ name: string; designation: string; phones: string[]; emails: string[] }> {
+  if (!text.trim()) return [];
+  const out: Array<{ name: string; designation: string; phones: string[]; emails: string[] }> = [];
+  for (const part of text.split('|')) {
+    const at = part.indexOf(':');
+    const label = at >= 0 ? part.slice(0, at) : part;
+    const phones = at >= 0 ? parseValueList(part.slice(at + 1)).map(normalizePhone).filter(Boolean) : [];
+    const pieces = label.split(' — ');
+    const name = cleanText(pieces[0], 120);
+    const designation = cleanText(pieces.slice(1).join(' — '), 80);
+    if (name || phones.length) out.push({ name, designation, phones: uniqueList(phones), emails: [] });
+  }
+  return out;
+}
+
 /** Extra people on the account ("Additional Contact Persons"). Their phones
  *  and emails belong to the client, so they merge into the record's lists —
  *  the book stores one contact person, not a people table. */
 function importContacts(raw: any): Array<{ name: string; designation: string; phones: string[]; emails: string[] }> {
   const list = pickFirst(raw, CONTACT_LIST_KEYS);
+  if (typeof list === 'string') return parseContactsText(list);
   if (!Array.isArray(list)) return [];
   const out: Array<{ name: string; designation: string; phones: string[]; emails: string[] }> = [];
   for (const entry of list) {
+    if (typeof entry === 'string') { out.push(...parseContactsText(entry)); continue; }
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     // The transformed extract keeps these lowercase (`phone`, a number or a list).
     const phones = ['Phone', 'Mobile', 'Phones', 'Mobiles', 'Phone Number', 'Contact Number', 'phone', 'phones', 'mobile']
@@ -114,11 +152,27 @@ function importContacts(raw: any): Array<{ name: string; designation: string; ph
   return out;
 }
 
+/** Parse the additional-information column: an object, a JSON string, or an
+ *  explicit empty string (present = the file wants it cleared). */
+function parseExtraValue(raw: unknown): Record<string, unknown> | undefined {
+  if (raw === undefined) return undefined;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>;
+  if (typeof raw === 'string') {
+    const text = raw.trim();
+    if (!text) return {};
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch { /* not JSON — treated as an empty answer set */ }
+  }
+  return {};
+}
+
 /** One raw customer object (from the file) → the canonical import row. */
 export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustomer {
   // Multi-type clients: the transformed extract may carry an array or a
   // comma/plus separated string. Every family is kept; the first is primary.
-  const rawTypes = pickFirst(raw, ['Customer Types', 'customerTypes', 'Customer Type', 'customer-type', 'customerType']);
+  const rawTypes = pickFirst(raw, TYPE_KEYS);
   const typeKeys = uniqueList(normalizeCustomerTypes(rawTypes).map((v) => normalizeCustomerType(v).base));
   const type = normalizeCustomerType(normalizeCustomerTypes(rawTypes)[0] ?? '');
   const location = raw?.location && typeof raw.location === 'object' ? raw.location : {};
@@ -142,10 +196,10 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
   );
   const office = addressOf('office', OFFICE_KEYS);
   const factory = addressOf('factory', FACTORY_KEYS);
-  const zohoId = cleanText(pickFirst(raw, ['Customer ID (Zoho)', 'zohoCustomerId', 'id', 'Customer Id']), 40);
+  const zohoId = cleanText(pickFirst(raw, ID_KEYS), 40);
   const region = cleanText(raw?.Region ?? raw?.region, 8) || cleanText(fallbackRegion, 8);
   const contacts = importContacts(raw);
-  const state = cleanText(raw?.State ?? raw?.state ?? location?.state ?? location?.State, 80);
+  const state = cleanText(pickFirst(raw, STATE_KEYS) ?? location?.state ?? location?.State, 80);
   const phones = uniqueList([
     ...primaryPhones,
     ...parseValueList(pickFirst(raw, PHONE_KEYS)).map(normalizePhone),
@@ -158,8 +212,8 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
   ]);
   const explicitCountry = canonicalCountry(pickFirst(raw, COUNTRY_KEYS));
   // The older extract has no country. Derive it from the SAME evidence the
-  // backfill uses, so a re-import can never blank a correctly resolved country.
-  const country = explicitCountry || resolveCustomerCountry({
+  // backfill uses; a country key that IS present wins, even when emptied.
+  const country = (has(raw, COUNTRY_KEYS) ? explicitCountry : '') || resolveCustomerCountry({
     zone: raw?.Zone ?? raw?.zone,
     state,
     typeTag: type.tag,
@@ -167,6 +221,47 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     phones,
     emails,
   }).country;
+  // Presence map: only keys the file actually carries may overwrite the stored
+  // row (founder decision 2026-12-10). Derived columns follow their source.
+  const present = new Set<string>();
+  const mark = (field: string, carried: boolean) => { if (carried) present.add(field); };
+  mark('company', has(raw, COMPANY_KEYS) || has(raw, ['Display Name', 'displayName']));
+  mark('customerTypes', has(raw, TYPE_KEYS));
+  mark('status', has(raw, ['Status', 'status']));
+  mark('contactPerson', has(raw, CONTACT_KEYS) || has(primary, ['name']));
+  mark('designation', has(raw, DESIGNATION_KEYS) || has(primary, ['designation']));
+  mark('phones', has(raw, PHONE_KEYS) || has(primary, ['phone', 'phones']) || has(raw, CONTACT_LIST_KEYS));
+  mark('emails', has(raw, EMAIL_KEYS) || has(primary, ['email', 'emails']) || has(raw, CONTACT_LIST_KEYS));
+  mark('secondaryContacts', has(raw, CONTACT_LIST_KEYS));
+  mark('billingAddress', has(raw, BILLING_KEYS) || has(addresses, ['billing']));
+  mark('shippingAddress', has(raw, SHIPPING_KEYS) || has(addresses, ['shipping', 'dispatch']));
+  mark('officeAddress', has(raw, OFFICE_KEYS) || has(addresses, ['office']));
+  mark('factoryAddress', has(raw, FACTORY_KEYS) || has(addresses, ['factory']));
+  mark('latitude', has(raw, LAT_KEYS) || has(location, ['lattitude', 'latitude']));
+  mark('longitude', has(raw, LONG_KEYS) || has(location, ['longitute', 'longitude']));
+  mark('gstin', has(raw, GSTIN_KEYS));
+  mark('country', has(raw, COUNTRY_KEYS));
+  mark('state', has(raw, STATE_KEYS) || has(location, ['state', 'State']));
+  mark('district', has(raw, DISTRICT_KEYS));
+  mark('cityZoho', has(raw, CITY_ZOHO_KEYS) || has(location, ['city', 'district']));
+  mark('cityVerified', has(raw, CITY_VERIFIED_KEYS));
+  mark('citySource', has(raw, ['City Source', 'citySource']));
+  mark('locationBasis', has(raw, ['Location Basis', 'locationBasis']));
+  mark('pincode', has(raw, PINCODE_KEYS) || has(location, ['pincode', 'Pincode']));
+  mark('zone', has(raw, ['Zone', 'zone']));
+  mark('region', has(raw, ['Region', 'region']));
+  mark('subArea', has(raw, SUB_AREA_KEYS));
+  mark('owner', has(raw, ['Owner', 'owner']));
+  mark('pipelineStage', has(raw, ['Pipeline Stage', 'pipelineStage']));
+  mark('estimateCount', has(raw, ['# Estimates', 'estimateCount']));
+  mark('lastEstimateDate', has(raw, ['Last Estimate Date', 'lastEstimateDate']));
+  mark('salesOrderCount', has(raw, ['# Sales Orders', 'salesOrderCount']));
+  mark('lastSalesOrderDate', has(raw, ['Last Sales Order Date', 'lastSalesOrderDate']));
+  mark('duplicateGroup', has(raw, ['Duplicate Group', 'duplicateGroup']));
+  mark('duplicateConfidence', has(raw, ['Duplicate Confidence', 'duplicateConfidence']));
+  mark('suggestedAction', has(raw, ['Suggested Action', 'suggestedAction']));
+  mark('notes', has(raw, NOTES_KEYS));
+  mark('extra', has(raw, EXTRA_KEYS));
   // A record with no primary contact person still has people on it — the first
   // named one fills the column instead of leaving it blank.
   const named = contacts.find((c) => c.name);
@@ -175,7 +270,7 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     zohoCustomerId: zohoId,
     region,
     zone: cleanText(raw?.Zone ?? raw?.zone, 40),
-    subArea: cleanText(raw?.['Sub-Area'] ?? raw?.subArea, 80),
+    subArea: cleanText(pickFirst(raw, SUB_AREA_KEYS), 80),
     state,
     country,
     pincode: cleanText(pickFirst(raw, PINCODE_KEYS) ?? location?.pincode ?? location?.Pincode, 12),
@@ -183,7 +278,7 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
       pickFirst(raw, ['Display Name', 'displayName']) ?? pickFirst(raw, COMPANY_KEYS) ?? raw?.name, 200,
     ),
     companyName: cleanText(pickFirst(raw, COMPANY_KEYS) ?? raw?.['Display Name'] ?? raw?.displayName, 200),
-    customerType: cleanText(raw?.['customer-type'] ?? pickFirst(raw, ['Customer Type', 'customerType']) ?? typeKeys.join(' + '), 120),
+    customerType: cleanText(pickFirst(raw, TYPE_KEYS), 120) || typeKeys.join(' + '),
     customerTypes: typeKeys.length > 0 ? typeKeys : (type.base ? [type.base] : []),
     typeBase: type.base,
     typeTag: type.tag,
@@ -207,18 +302,20 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     salesOrderCount: toCount(raw?.['# Sales Orders'] ?? raw?.salesOrderCount),
     lastSalesOrderDate: normalizeDate(raw?.['Last Sales Order Date'] ?? raw?.lastSalesOrderDate),
     // The transformed extract has no city column: its `location.district` is
-    // the city-level name (New Delhi, Chandigarh). district itself stays a
-    // team-managed column and is NEVER written by an import.
-    cityZoho: cleanText(pickFirst(raw, CITY_KEYS) ?? location?.city ?? location?.district, 80),
-    cityVerified: cleanText(pickFirst(raw, ['City (Verified)', 'cityVerified']), 80),
+    // the city-level name (New Delhi, Chandigarh). `District` is its own
+    // manager column and is written only when the file carries that key.
+    district: cleanText(pickFirst(raw, DISTRICT_KEYS), 80),
+    cityZoho: cleanText(pickFirst(raw, CITY_ZOHO_KEYS) ?? location?.city ?? location?.district, 80),
+    cityVerified: cleanText(pickFirst(raw, CITY_VERIFIED_KEYS), 80),
     citySource: cleanText(raw?.['City Source'] ?? raw?.citySource, 120),
     locationBasis: cleanText(raw?.['Location Basis'] ?? raw?.locationBasis, 40),
     duplicateGroup: cleanText(raw?.['Duplicate Group'] ?? raw?.duplicateGroup, 20),
     duplicateConfidence: cleanText(raw?.['Duplicate Confidence'] ?? raw?.duplicateConfidence, 20),
     suggestedAction: cleanText(raw?.['Suggested Action'] ?? raw?.suggestedAction, 60),
-    // Lead notes (conveyor Product/Requirement). The store upsert only seeds
-    // this when the stored row has none — hand-written notes always win.
-    notes: cleanBlock(raw?.notes ?? raw?.['Product / Requirement'] ?? '', 2000),
+    // Lead notes (conveyor Product/Requirement) and the editable note column.
+    notes: cleanBlock(raw?.notes ?? raw?.Notes ?? raw?.['Product / Requirement'] ?? '', 2000),
+    extra: parseExtraValue(raw?.extra ?? raw?.['Additional information'] ?? raw?.['Additional Information'] ?? raw?.additionalInformation ?? raw?.extraJson),
+    present: [...present],
   };
 }
 

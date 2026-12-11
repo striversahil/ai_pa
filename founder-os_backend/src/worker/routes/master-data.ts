@@ -13,8 +13,9 @@
 //   edit    → a user the sales-head appointed (`master-data-edit` direct scope)
 //             or sales-head / root
 //   appoint → sales-head / root only
-//   create  → sales-head / root only (manual new client, like import)
-//   import  → sales-head / root only (bulk replace, not a correction)
+//   create  → sales-head / root only (manual new client)
+//   import  → ROOT ONLY (2026-12-10: data transfer is a root capability)
+//   export  → ROOT ONLY (plus the field picker endpoint)
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
 import { authStore, notifyLive, LiveEvent, type Bindings } from '../context';
@@ -34,9 +35,10 @@ import { createCustomer } from '../../modules/master-data/create';
 import {
   exportCustomers, getMasterSummary, listCustomersPaged, listDuplicateRows, parseCustomerFilters,
 } from '../../modules/master-data/list-query';
-import { getLedgerForMaster, getOutstandingForMaster, saveSituationForMaster } from '../../modules/master-data/outstanding';
+import { getLedgerForMaster, getOutstandingForMaster, outstandingIndex, saveSituationForMaster } from '../../modules/master-data/outstanding';
 import { requireRecordEdit, requireRecordView } from './master-data-access';
 import { buildCustomerExport, exportFilename, exportFormat } from '../../modules/master-data/export';
+import { exportFieldOptions, exportNeeds, resolveExportFields } from '../../modules/master-data/export-fields';
 import { parsePageQuery } from '../../shared/paging';
 import { requireViewer } from '../viewer';
 import { readBody, writeError } from '../http';
@@ -66,6 +68,14 @@ async function requireEdit(c: any) {
 async function requireManager(c: any) {
   const me = await requireViewer(c);
   if (!isMasterManager(me)) throw new AuthError('FORBIDDEN', 'sales-head or root only', 403);
+  return me;
+}
+
+/** Root only — export/import are data-transfer capabilities (founder decision
+ *  2026-12-10), not editor/manager powers. */
+async function requireRoot(c: any) {
+  const me = await requireViewer(c);
+  if (!me.isRoot) throw new AuthError('FORBIDDEN', 'root only', 403);
   return me;
 }
 
@@ -110,16 +120,36 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
     }
   });
 
+  // ── Export field registry (root only): groups, labels and the historical
+  //  default selection. The UI never hardcodes this list.
+  app.get('/api/master-data/export/fields', async (c) => {
+    try {
+      await requireRoot(c);
+      return c.json(exportFieldOptions());
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
   // ── Multi-format export: every row the current filters match (a download).
-  // Editors only — exporting the book is a write-adjacent capability, and the
-  // business history/notes are excluded from the projection entirely.
+  // Root only. `fields` = the picker's selected keys (omitted = the historical
+  // 22-column projection). Extra columns are read/joined only when requested.
   app.get('/api/master-data/export', async (c) => {
     try {
-      await requireEdit(c);
+      await requireRoot(c);
       const get = (k: string) => c.req.query(k);
+      const { keys, unknown } = resolveExportFields(get('fields'));
+      if (unknown.length) {
+        return c.json({ error: 'Unknown export field(s): ' + unknown.join(', ') }, 400);
+      }
       const format = exportFormat(get('format'));
-      const rows = await exportCustomers(parseCustomerFilters(get), parsePageQuery(get).q);
-      const built = buildCustomerExport(rows, format);
+      const needs = exportNeeds(keys);
+      const rows = await exportCustomers(parseCustomerFilters(get), parsePageQuery(get).q, needs);
+      if (needs.outstanding) {
+        const index = await outstandingIndex(rows);
+        for (const row of rows) row.outstanding = index.get(row.id) ?? null;
+      }
+      const built = buildCustomerExport(rows, format, keys);
       return c.body(built.body, 200, {
         'Content-Type': built.contentType,
         'Content-Disposition': `attachment; filename="${exportFilename(format)}"`,
@@ -285,10 +315,11 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
     }
   });
 
-  // ── Bulk re-import (managers only) ────────────────────────────────────────
+  // ── Bulk re-import (root only) — a matching id overwrites what the file
+  //  carries; business history, call logs and receivables are never touched.
   app.post('/api/master-data/import', async (c) => {
     try {
-      const me = await requireManager(c);
+      const me = await requireRoot(c);
       let json: unknown;
       try {
         json = await c.req.json();
@@ -335,7 +366,8 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
         canEdit: canEditMaster(me),
         canAppoint: isMasterManager(me),
         canCreate: isMasterManager(me),
-        canImport: isMasterManager(me),
+        canImport: !!me.isRoot,
+        canExport: !!me.isRoot,
         canDelete: isSalesHead(me),
       });
     } catch (e) {

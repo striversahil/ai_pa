@@ -301,12 +301,18 @@ describe("wire + storage", () => {
     assert.ok(!/DELETE\s+FROM\s+core_customer/i.test(store), "clients are tombstoned, never row-deleted");
   });
 
-  it("import reads every export spelling and never clobbers hand-entered extras", () => {
+  it("import reads every export spelling and carries extras only when the file does", () => {
     assert.match(importParse, /Customer Types/);
     assert.match(importParse, /customer-type/);
     assert.match(importParse, /location\?\.state/);
     assert.match(importParse, /addresses\?\.billing/);
-    assert.ok(!/extraJson/i.test(importParse), "import must not touch extras");
+    // 2026-12-10: additional information joined the data-transfer fields, but
+    // only a file that CARRIES the column may overwrite it (presence map).
+    assert.match(importParse, /const EXTRA_KEYS =/);
+    assert.match(importParse, /function parseExtraValue/);
+    assert.match(importParse, /mark\('extra', has\(raw, EXTRA_KEYS\)\)/);
+    assert.match(service, /customer\.present\?\.includes\('extra'\)/);
+    assert.match(service, /normalizeExtraValues\(sectionsForTypes\(schemas, customer\.customerTypes\)/);
   });
 });
 

@@ -51,9 +51,11 @@ describe('backend book serves district', () => {
     assert.ok(/MANAGER_ONLY_FIELDS = new Set\(\[[^\]]*'district'[^\]]*\]\)/.test(store), 'district must be manager-only');
   });
 
-  it('upsert never writes district (flat re-imports cannot wipe it)', () => {
-    const upsert = store.slice(store.indexOf('export function prepareUpsert'));
-    assert.ok(!/\bdistrict\b/.test(upsert), 'prepareUpsert must not touch district');
+  it('upsert writes district only when the file carries the key', () => {
+    const upsert = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'master-data', 'upsert.ts'), 'utf8');
+    assert.match(upsert, /'district'/, 'district must be one of the written columns');
+    assert.match(upsert, /overwrite\('district', 'district'\)/, 'district must be presence-gated (founder rule 2026-12-10)');
+    assert.match(upsert, /c\.district \?\? ''/, 'an absent District key keeps the stored value');
   });
 
   it('parse + types carry district, service sanitizes it', () => {

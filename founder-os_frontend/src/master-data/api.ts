@@ -4,7 +4,7 @@
  */
 
 import type {
-  CreateCustomerInput, CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, EditorEntry, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
+  CreateCustomerInput, CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, EditorEntry, ExportFieldOptions, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
   MasterImportResult, MasterOutstanding, MasterSummary, DuplicateReview, TypeBaseEntry,
 } from "./types";
 import type { CustomerLedger } from "@/debtors-tracker/types";
@@ -31,14 +31,25 @@ export async function getDuplicateRows(region: string): Promise<MasterCustomer[]
   return (await jsonOrThrow<{ rows: MasterCustomer[] }>(res)).rows ?? [];
 }
 
-/** Editor-only multi-format download. The server streams the file and the
- *  browser saves it; the JSON/CSV/TSV projection never includes business
- *  history, notes or internal counters. */
+/** Root-only field registry for the export picker (groups, labels, defaults). */
+export async function getExportFields(): Promise<ExportFieldOptions> {
+  const res = await fetch("/api/master-data/export/fields", { cache: "no-store" });
+  return jsonOrThrow<ExportFieldOptions>(res);
+}
+
+/** Root-only multi-format download. `fields` = the picker's selected keys;
+ *  omitted = the historical default projection. Business history, call logs
+ *  and receivables are never written by import; this only reads what was asked. */
 export async function downloadCustomers(
   params: Record<string, string | number | undefined>,
   format: "csv" | "json" | "tsv",
+  fields?: string[],
 ): Promise<{ blob: Blob; filename: string }> {
-  const res = await fetch(pagedUrl("/api/master-data/export", { ...params, format }), { cache: "no-store" });
+  const res = await fetch(pagedUrl("/api/master-data/export", {
+    ...params,
+    format,
+    fields: fields && fields.length ? fields.join(",") : undefined,
+  }), { cache: "no-store" });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error((body as any)?.error || `Export failed (${res.status})`);

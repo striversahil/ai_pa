@@ -11,6 +11,7 @@ export interface MasterCapabilitiesClient {
   canAppoint: boolean;
   canCreate: boolean;
   canImport: boolean;
+  canExport: boolean;
   canDelete: boolean;
 }
 
@@ -22,7 +23,9 @@ export function masterCapabilities(me: AuthUserMe | null): MasterCapabilitiesCli
     canEdit: isManager || scopes.has("master-data-edit"),
     canAppoint: isManager,
     canCreate: isManager,
-    canImport: isManager,
+    // Data transfer is root only (founder decision 2026-12-10).
+    canImport: !!me?.isRoot,
+    canExport: !!me?.isRoot,
     canDelete: masterIsSalesHead(me),
   };
 }

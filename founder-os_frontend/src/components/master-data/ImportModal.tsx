@@ -1,8 +1,10 @@
 "use client";
 
 // ImportModal — re-import the Zoho master extract (same shape as
-// data/master_data.json). Upsert-only: rows missing from the file are never
-// deleted and local edits (notes, duplicate review) survive.
+// data/master_data.json) or a Customer Master JSON download. A matching
+// Customer ID overwrites every field the file carries; business history, call
+// logs and outstanding receivables are never touched. Rows missing from the
+// file are never deleted.
 import { useMemo, useRef, useState } from "react";
 import { importMasterData } from "@/master-data/api";
 import type { MasterImportResult } from "@/master-data/types";
@@ -118,7 +120,7 @@ export default function ImportModal({
       open={open}
       onClose={close}
       title="Import customer master"
-      subtitle="Re-import the Zoho extract. Existing rows are updated in place — nothing is deleted."
+      subtitle="A matching Customer ID overwrites the record from the file — business history, call logs and outstanding are never touched."
       dismissable={!busy}
       footer={
         result ? (
@@ -166,7 +168,7 @@ export default function ImportModal({
             </p>
           )}
           <p className="text-[11px] text-[var(--text-secondary)]">
-            Notes and duplicate-review decisions were left untouched for every existing row.
+            Business history, call logs and outstanding receivables were left untouched for every row.
           </p>
         </div>
       ) : (
@@ -208,8 +210,9 @@ export default function ImportModal({
           )}
 
           <ul className="list-disc space-y-1 pl-5 text-[11px] text-[var(--text-secondary)]">
-            <li>Rows are matched on the Zoho customer id — re-importing the same file changes nothing.</li>
-            <li>Local notes, editor corrections and duplicate-review decisions are preserved.</li>
+            <li>Rows are matched on the Customer ID — a matching record is overwritten, not duplicated.</li>
+            <li>Every field the file carries overwrites the UI-editable value, even when empty. A field the file omits keeps the stored value.</li>
+            <li>Business history, call logs and outstanding receivables are never edited by an import.</li>
             <li>Rows missing from the file are kept, never deleted.</li>
           </ul>
         </div>

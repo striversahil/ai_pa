@@ -306,7 +306,15 @@ export interface ImportCustomer {
   duplicateGroup: string;
   duplicateConfidence: string;
   suggestedAction: string;
-  /** Lead requirement text (conveyor/trader imports). Seeded on insert only —
-   *  the upsert keeps hand-written notes (see store.prepareUpsert). */
+  /** Manager-owned district; written only when the file carries the key. */
+  district?: string;
+  /** Typed additional-information answers (only when the file carried them). */
+  extra?: Record<string, unknown>;
+  /** Canonical keys the source row actually CARRIED (key present, even empty).
+   *  The upsert overwrites only these; absent keys keep stored values
+   *  (founder decision 2026-12-10). */
+  present?: string[];
+  /** Lead requirement text (conveyor/trader imports). Seeded on insert; on update
+   *  it overwrites only when the file carries a notes key. */
   notes: string;
 }

@@ -220,8 +220,29 @@ export interface MasterCapabilities {
   canEdit: boolean;
   canAppoint: boolean;
   canCreate: boolean;
+  /** Root only — data transfer (2026-12-10). */
   canImport: boolean;
+  canExport: boolean;
   canDelete: boolean;
+}
+
+/** One export field the picker can toggle (served by /export/fields). */
+export interface ExportFieldOption {
+  key: string;
+  label: string;
+  defaults: boolean;
+}
+
+export interface ExportFieldGroup {
+  key: string;
+  label: string;
+  hint: string;
+  fields: ExportFieldOption[];
+}
+
+export interface ExportFieldOptions {
+  groups: ExportFieldGroup[];
+  defaultKeys: string[];
 }
 
 /** Manual new-client form — mirrors backend CreateCustomerInput. The server

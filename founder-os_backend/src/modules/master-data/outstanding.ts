@@ -56,6 +56,67 @@ export async function getOutstandingForMaster(id: string): Promise<MasterOutstan
   return { matched: !!customer, customerKey: key, customer };
 }
 
+/** Batch twin of getOutstandingForMaster for the export (2026-12-10).
+ *
+ *  The old resolver loaded the whole debtors payload per record; exporting a
+ *  few thousand clients would have made it N+1 over a multi-MB payload. This
+ *  reads PaymentCustomer + the cached tracker payload ONCE and resolves every
+ *  master row in memory with the SAME precedence: stored masterCustomerId →
+ *  exact normalized name key → a UNIQUE phone/e-mail hit. Never a fuzzy guess
+ *  when money is involved. */
+export async function outstandingIndex(
+  rows: Array<{ id: string; company?: string; name?: string; phones?: string[]; emails?: string[] }>,
+): Promise<Map<string, MasterOutstanding>> {
+  const out = new Map<string, MasterOutstanding>();
+  if (!rows.length) return out;
+  const debtors: any[] = await prisma.paymentCustomer.findMany({}) as any[];
+  if (!debtors.length) return out;
+
+  const byMaster = new Map<string, string>();
+  const keys = new Set<string>();
+  const byPhone = new Map<string, Set<string>>();
+  const byEmail = new Map<string, Set<string>>();
+  const addTo = (map: Map<string, Set<string>>, value: string, key: string) => {
+    if (!value || !key) return;
+    const bucket = map.get(value) ?? new Set<string>();
+    bucket.add(key);
+    map.set(value, bucket);
+  };
+  for (const row of debtors) {
+    const key = String(row?.customerKey || '');
+    if (row?.masterCustomerId) byMaster.set(String(row.masterCustomerId), key);
+    if (key) keys.add(key);
+    addTo(byPhone, last10(row?.phone), key);
+    addTo(byEmail, String(row?.email || '').trim().toLowerCase(), key);
+  }
+
+  const data = await getDebtorsTrackerData();
+  const byKey = new Map<string, CustomerAgeingRow>(
+    (data.customers ?? []).map((customer) => [customer.customerKey, customer] as const),
+  );
+
+  for (const row of rows) {
+    let key = byMaster.get(row.id) ?? '';
+    if (!key) {
+      const wanted = new Set([row.company, row.name].filter(Boolean).map((value) => customerKeyOf(String(value))));
+      key = [...wanted].find((candidate) => keys.has(candidate)) ?? '';
+    }
+    if (!key) {
+      const hits = new Set<string>();
+      for (const phone of new Set((row.phones ?? []).map(last10).filter(Boolean))) {
+        for (const candidate of byPhone.get(phone) ?? []) hits.add(candidate);
+      }
+      for (const email of new Set((row.emails ?? []).map((value) => String(value).trim().toLowerCase()).filter(Boolean))) {
+        for (const candidate of byEmail.get(email) ?? []) hits.add(candidate);
+      }
+      if (hits.size === 1) key = [...hits][0];
+    }
+    const customer = key ? byKey.get(key) ?? null : null;
+    out.set(row.id, { matched: !!customer, customerKey: key, customer });
+  }
+  return out;
+}
+
 export async function getLedgerForMaster(id: string, asOf?: string | null): Promise<CustomerLedger> {
   const { key } = await resolveDebtorKey(id);
   if (!key) throw new MasterDataError('This client is not linked to a receivables account', 404);

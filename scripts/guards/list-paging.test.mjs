@@ -60,12 +60,12 @@ describe('customer master is paged server-side', () => {
   const view = read(join(FRONTEND_SRC, 'components', 'master-data', 'MasterDataView.tsx'));
   const tab = read(join(FRONTEND_SRC, 'components', 'master-data', 'CustomersTab.tsx'));
 
-  it('list/summary/duplicates/export routes are view-gated', () => {
+  it('list/summary/duplicates/export routes are gated', () => {
     for (const p of ['/api/master-data/customers', '/api/master-data/summary', '/api/master-data/duplicates', '/api/master-data/export']) {
       const at = route.indexOf(`app.get('${p}'`);
       assert.ok(at >= 0, `missing ${p}`);
-      // Export is the one book read that is editor-only (2026-12-06).
-      const gate = p.endsWith('/export') ? 'requireEdit(c)' : 'requireView(c)';
+      // Export is root-only data transfer (2026-12-10); the book reads stay view-gated.
+      const gate = p.endsWith('/export') ? 'requireRoot(c)' : 'requireView(c)';
       assert.ok(route.slice(at, at + 400).includes(gate), `${p} must require ${gate}`);
     }
     assert.ok(lq.includes('pagedQuery') && lq.includes('LIVE_WHERE'), 'paged SQL over the live book');

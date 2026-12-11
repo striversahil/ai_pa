@@ -10,7 +10,9 @@
 // city fallback, inactive prefix, open review default).
 import { cached, cacheDelPrefix } from '../../shared/cache';
 import { likePattern, pagedQuery, searchClause, type Paged, type PageRequest } from '../../shared/paging';
-import { toCustomer } from './parse';
+import { cleanBlock, toCustomer } from './parse';
+import { parseBusinessHistory } from './business-history';
+import type { ExportCustomer } from './export-fields';
 import { LIST_COLUMNS, LIVE_WHERE, lastAuditAt, listRegions, masterDb } from './store';
 import type { MasterCustomer, MasterSummary } from './types';
 
@@ -140,14 +142,41 @@ export async function listCustomersPaged(req: PageRequest, f: CustomerFilters): 
   return { ...page, rows: page.rows.map(toCustomer) };
 }
 
-/** Every row matching the filters — the CSV export ("download exactly what
- *  the filters show"). A download, not a list screen, so it is not paged. */
-export async function exportCustomers(f: CustomerFilters, q: string): Promise<MasterCustomer[]> {
+/** Every row matching the filters — the download ("exactly what the filters
+ *  show"). A download, not a list screen, so it is not paged. Extra columns
+ *  are selected only when the chosen field depth needs them (notes, history,
+ *  additional information), so the default query is unchanged. */
+export async function exportCustomers(
+  f: CustomerFilters,
+  q: string,
+  needs: { extra: boolean; history: boolean } = { extra: false, history: false },
+): Promise<ExportCustomer[]> {
   const { where, binds } = customerWhere(f, q);
+  const extraColumns = [needs.extra ? 'extraJson' : '', needs.history ? 'business_history' : '']
+    .filter(Boolean).join(', ');
   const res = await masterDb()
-    .prepare(`SELECT ${LIST_COLUMNS} FROM core_customer WHERE ${where.join(' AND ')} ORDER BY ${orderBy(f)} LIMIT 20000`)
+    .prepare(
+      `SELECT ${LIST_COLUMNS}${extraColumns ? ', ' + extraColumns : ''}
+         FROM core_customer WHERE ${where.join(' AND ')}
+        ORDER BY ${orderBy(f)} LIMIT 20000`,
+    )
     .bind(...binds).all();
-  return ((res?.results ?? []) as any[]).map(toCustomer);
+  return ((res?.results ?? []) as any[]).map((row) => {
+    const customer = toCustomer(row) as ExportCustomer;
+    customer.notes = cleanBlock(row?.notes, 2000);
+    customer.cityZohoRaw = cleanBlock(row?.cityZoho, 80);
+    customer.cityVerifiedRaw = cleanBlock(row?.cityVerified, 80);
+    if (needs.extra) {
+      try {
+        const extra = JSON.parse(String(row?.extraJson ?? '') || '{}');
+        customer.extra = extra && typeof extra === 'object' && !Array.isArray(extra) ? extra : {};
+      } catch {
+        customer.extra = {};
+      }
+    }
+    if (needs.history) customer.businessHistory = parseBusinessHistory(row?.business_history);
+    return customer;
+  });
 }
 
 /** Duplicate-review rows for one region (the review tab groups them). */

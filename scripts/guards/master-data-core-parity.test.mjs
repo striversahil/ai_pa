@@ -207,29 +207,28 @@ describe('the transformed extract lands every field', async () => {
 });
 
 // A re-import is the repair path for a bad import: it matches on the Zoho id
-// and updates in place. Anything the TEAM typed that no Zoho export carries —
-// the free type tag, the verified city (+ source/basis) — must survive that
-// re-import instead of being blanked by an absent column.
-describe('a re-import keeps hand-typed fields', () => {
-  const store = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'master-data', 'store.ts'), 'utf8');
-  const upsert = store.slice(store.indexOf('export function prepareUpsert'), store.indexOf('export async function upsertCustomers'));
+// and updates in place. Since 2026-12-10 the file is authoritative for every
+// field it CARRIES (empty values clear), while keys absent from the file keep
+// the stored value. Business history, call logs and receivables stay outside
+// this write path entirely.
+describe('a re-import overwrites only the fields the file carries', () => {
+  const upsert = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'master-data', 'upsert.ts'), 'utf8');
 
   it('the upsert matches on the Zoho id, so a repeat updates instead of duplicating', () => {
     assert.match(upsert, /ON CONFLICT\(id\) DO UPDATE SET/, 'upsert must update on the id conflict');
   });
 
-  it('empty file columns cannot blank the hand-kept fields', () => {
-    for (const col of ['customerTypeTag', 'cityVerified', 'citySource', 'locationBasis']) {
-      const re = new RegExp(`${col} = CASE WHEN excluded\\.${col} = '' THEN core_customer\\.${col}`);
-      assert.match(upsert, re, `${col} must keep the stored value when the file has none`);
-      const plain = new RegExp(`${col} = excluded\\.${col},`);
-      assert.ok(!plain.test(upsert), `${col} must not be overwritten unconditionally`);
+  it('every mutable column is CASE-gated by the presence map', () => {
+    for (const col of ['customerTypeTag', 'cityVerified', 'citySource', 'locationBasis', 'district', 'notes']) {
+      assert.ok(upsert.includes(`overwrite('${col}', `), `${col} must be presence-gated`);
     }
+    const unconditional = [...upsert.matchAll(/'(\w+) = excluded\./g)].map((m) => m[1]);
+    assert.deepEqual(unconditional, ['updatedAt'], 'only updatedAt may be written unconditionally');
   });
 
-  it('notes keep the same rule and district is never written', () => {
-    assert.match(upsert, /notes = CASE WHEN core_customer\.notes IS NULL/, 'notes must stay hand-written');
-    assert.ok(!/\bdistrict\b/.test(upsert), 'the upsert must not touch district');
+  it('protected stores are never touched by the write path', () => {
+    assert.ok(!/business_history/.test(upsert), 'business history must never be written by an import');
+    assert.ok(!/DeviceCall|PaymentCustomer|DebtorInvoice/.test(upsert), 'call logs and receivables must never be written by an import');
   });
 });
 

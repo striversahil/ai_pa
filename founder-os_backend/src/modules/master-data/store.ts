@@ -6,7 +6,8 @@
 // KV-cached (service.ts), so this cost is paid once per cache window.
 import { getD1Database } from '../../shared/prisma-d1';
 import { writeLog } from '../../shared/core-log';
-import type { ImportCustomer, MasterDataAuditEntry, MasterRegion, DuplicateReview } from './types';
+import type { MasterDataAuditEntry, MasterRegion, DuplicateReview } from './types';
+export { prepareUpsert, upsertCustomers } from './upsert';
 import { toRegion } from './parse';
 
 /** D1 binding (null outside the Worker / before initD1). */
@@ -207,106 +208,6 @@ export async function deleteCustomerRow(id: string, actor?: { id: string; reason
     .bind(iso, actor?.id ?? '', actor?.reason ?? 'delete', iso, id)
     .run();
   return (Number((res as any)?.meta?.changes ?? (res as any)?.changes ?? 0) || 0) > 0;
-}
-
-/** Upsert one customer (source columns only — local review survives; notes are
- *  seeded only when the stored row has none, so hand-written notes always win
- *  while lead imports still land their requirement text on fresh rows).
- *
- *  Hand-kept fields — the type tag, the verified city (+ its source and basis) —
- *  are updated only when the file actually carries them. A Zoho export has no
- *  such columns, so a re-import used to blank every tag and verification the
- *  team had typed by hand. The district is not written here at all. */
-export function prepareUpsert(db: any, c: ImportCustomer): any {
-  const iso = new Date().toISOString();
-  // ONE column list drives both the placeholders and the bound values, so a
-  // newly imported field can never silently shift the bind order.
-  const cols = [
-    'id', 'zohoCustomerId', 'region', 'zone', 'subArea', 'state', 'country', 'pincode', 'displayName',
-    'companyName', 'customerType', 'customerTypesJson', 'extraJson', 'customerTypeBase',
-    'customerTypeTag', 'status', 'contactPerson', 'designation', 'phonesJson', 'emailsJson',
-    'secondaryContactsJson', 'shippingAddress', 'officeAddress', 'factoryAddress', 'latitude',
-    'longitude', 'billingAddress', 'gstin', 'owner', 'pipelineStage', 'estimateCount',
-    'lastEstimateDate', 'salesOrderCount', 'lastSalesOrderDate', 'cityZoho', 'cityVerified',
-    'citySource', 'locationBasis', 'duplicateGroup', 'duplicateConfidence', 'suggestedAction',
-    'notes', 'createdAt', 'updatedAt',
-  ];
-  return db
-    .prepare(
-      `INSERT INTO core_customer (${cols.join(', ')})
-       VALUES (${cols.map(() => '?').join(',')})
-       ON CONFLICT(id) DO UPDATE SET
-         region = excluded.region, zone = excluded.zone, subArea = excluded.subArea,
-         state = excluded.state,
-         country = CASE WHEN excluded.country IN ('', 'Unknown')
-                         AND core_customer.country NOT IN ('', 'Unknown')
-                        THEN core_customer.country ELSE excluded.country END,
-         pincode = excluded.pincode, displayName = excluded.displayName,
-         companyName = excluded.companyName, customerType = excluded.customerType,
-         customerTypesJson = CASE WHEN core_customer.customerTypesJson IS NULL
-                                    OR core_customer.customerTypesJson IN ('', '[]')
-                                  THEN excluded.customerTypesJson
-                                  ELSE core_customer.customerTypesJson END,
-         customerTypeBase = excluded.customerTypeBase,
-         status = excluded.status, contactPerson = excluded.contactPerson,
-         designation = excluded.designation, phonesJson = excluded.phonesJson,
-         emailsJson = excluded.emailsJson,
-         secondaryContactsJson = CASE WHEN excluded.secondaryContactsJson IN ('', '[]')
-           THEN core_customer.secondaryContactsJson ELSE excluded.secondaryContactsJson END,
-         shippingAddress = CASE WHEN excluded.shippingAddress = ''
-           THEN core_customer.shippingAddress ELSE excluded.shippingAddress END,
-         officeAddress = CASE WHEN excluded.officeAddress = ''
-           THEN core_customer.officeAddress ELSE excluded.officeAddress END,
-         factoryAddress = CASE WHEN excluded.factoryAddress = ''
-           THEN core_customer.factoryAddress ELSE excluded.factoryAddress END,
-         latitude = CASE WHEN excluded.latitude = ''
-           THEN core_customer.latitude ELSE excluded.latitude END,
-         longitude = CASE WHEN excluded.longitude = ''
-           THEN core_customer.longitude ELSE excluded.longitude END,
-         billingAddress = CASE WHEN excluded.billingAddress = ''
-           THEN core_customer.billingAddress ELSE excluded.billingAddress END,
-         gstin = excluded.gstin, owner = excluded.owner, pipelineStage = excluded.pipelineStage,
-         estimateCount = excluded.estimateCount, lastEstimateDate = excluded.lastEstimateDate,
-         salesOrderCount = excluded.salesOrderCount, lastSalesOrderDate = excluded.lastSalesOrderDate,
-         cityZoho = excluded.cityZoho,
-         cityVerified = CASE WHEN excluded.cityVerified = '' THEN core_customer.cityVerified
-                             ELSE excluded.cityVerified END,
-         citySource = CASE WHEN excluded.citySource = '' THEN core_customer.citySource
-                           ELSE excluded.citySource END,
-         locationBasis = CASE WHEN excluded.locationBasis = '' THEN core_customer.locationBasis
-                             ELSE excluded.locationBasis END,
-         customerTypeTag = CASE WHEN excluded.customerTypeTag = '' THEN core_customer.customerTypeTag
-                                ELSE excluded.customerTypeTag END,
-         duplicateGroup = excluded.duplicateGroup,
-         duplicateConfidence = excluded.duplicateConfidence,
-         suggestedAction = excluded.suggestedAction,
-         notes = CASE WHEN core_customer.notes IS NULL OR core_customer.notes = ''
-                      THEN excluded.notes ELSE core_customer.notes END,
-         updatedAt = excluded.updatedAt`,
-    )
-    .bind(
-      c.id, c.zohoCustomerId, c.region, c.zone, c.subArea, c.state, c.country, c.pincode,
-      c.displayName, c.companyName, c.customerType, JSON.stringify(c.customerTypes ?? []), '{}',
-      c.typeBase, c.typeTag, c.status,
-      c.contactPerson, c.designation, JSON.stringify(c.phones), JSON.stringify(c.emails),
-      JSON.stringify(c.secondaryContacts ?? []), c.shippingAddress, c.officeAddress,
-      c.factoryAddress, c.latitude, c.longitude, c.billingAddress, c.gstin, c.owner,
-      c.pipelineStage, c.estimateCount,
-      c.lastEstimateDate || null, c.salesOrderCount, c.lastSalesOrderDate || null,
-      c.cityZoho, c.cityVerified, c.citySource, c.locationBasis, c.duplicateGroup,
-      c.duplicateConfidence, c.suggestedAction, c.notes ?? '', iso, iso,
-    );
-}
-
-/** Batch upsert (chunks of 20 — well under D1 per-batch limits). */
-export async function upsertCustomers(customers: ImportCustomer[]): Promise<void> {
-  const db = masterDb();
-  if (!db) throw new Error('database not ready');
-  const CHUNK = 20;
-  for (let i = 0; i < customers.length; i += CHUNK) {
-    const batch = customers.slice(i, i + CHUNK).map((c) => prepareUpsert(db, c));
-    await db.batch(batch);
-  }
 }
 
 export async function upsertRegions(regions: MasterRegion[]): Promise<void> {

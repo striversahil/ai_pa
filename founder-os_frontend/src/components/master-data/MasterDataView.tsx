@@ -11,12 +11,12 @@
 // serves one page of 50 + a COUNT total (usePagedQuery); tiles and filter
 // options come from a cached COUNT/GROUP BY summary. Live `master-data` writes
 // refresh the summary and show a "new changes" banner on the list.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BadgeCheck, Check, Download, Mail, Phone, Plus, RefreshCw, Upload, UserCog, Users } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { usePagedQuery } from "@/hooks/usePagedQuery";
 import { useAuth } from "@/auth/AuthContext";
-import { CUSTOMERS_URL, downloadCustomers, getCapabilities, getMasterSummary } from "@/master-data/api";
+import { CUSTOMERS_URL, getCapabilities, getMasterSummary } from "@/master-data/api";
 import type { MasterCapabilities, MasterCustomer, MasterCustomerDetail, MasterSummary } from "@/master-data/types";
 import { masterCapabilities } from "@/master-data/permissions";
 import {
@@ -30,7 +30,7 @@ import CustomersTab from "./CustomersTab";
 import AccountRequestsPanel from "./AccountRequestsPanel";
 import ChangeRequestsPanel from "./ChangeRequestsPanel";
 import { Kpi } from "./master-data-view/Kpi";
-import { CreateCustomerModal, CustomerDrawer, EditorsPanel, ImportModal } from "./master-data-view/helpers";
+import { CreateCustomerModal, CustomerDrawer, EditorsPanel, ExportModal, ImportModal } from "./master-data-view/helpers";
 
 export default function MasterDataView({ onStats }: { onStats?: (total: number) => void }) {
   const { me } = useAuth();
@@ -41,12 +41,10 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [showEditors, setShowEditors] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showExport, setShowExport] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [toast, setToast] = useState<{ title: string; message: string } | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
-  const [exportBusy, setExportBusy] = useState<"" | "csv" | "json" | "tsv">("");
-  const exportMenuRef = useRef<HTMLDivElement>(null);
 
   const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
   const summaryQuery = useLiveQuery<MasterSummary>(
@@ -73,6 +71,8 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
   const canAppoint = serverCaps?.canAppoint ?? caps.canAppoint;
   const canCreate = serverCaps?.canCreate ?? caps.canCreate;
   const canImport = serverCaps?.canImport ?? caps.canImport;
+  // Data transfer is root-only; default hidden until the server confirms.
+  const canExport = serverCaps?.canExport ?? false;
   // Delete defaults to hidden until the server confirms sales-head — the
   // client mirror can only narrow, and a stale mirror must never show it.
   const canDelete = serverCaps?.canDelete ?? false;
@@ -110,46 +110,6 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
   // the screen can never ask for a city that belongs to another country.
   const setCountry = (country: string) =>
     setFilters((f) => ({ ...f, country, state: "", district: "" }));
-
-  useEffect(() => {
-    if (!exportOpen) return;
-    const close = (event: MouseEvent) => {
-      if (!exportMenuRef.current?.contains(event.target as Node)) setExportOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setExportOpen(false); };
-    document.addEventListener("mousedown", close);
-    window.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", escape);
-    };
-  }, [exportOpen]);
-
-  // Export = every row the server filters match (not just this page). Editors
-  // only; the server re-checks the gate and builds the file from the lean
-  // profile projection (never business history/notes).
-  const exportAs = async (format: "csv" | "json" | "tsv") => {
-    setExportOpen(false);
-    setExportBusy(format);
-    try {
-      const { blob, filename } = await downloadCustomers(
-        { ...filterParams(filters, sort), q: list.q.trim() },
-        format,
-      );
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (e) {
-      setToast({ title: "Export failed", message: e instanceof Error ? e.message : "Could not export" });
-    } finally {
-      setExportBusy("");
-    }
-  };
 
   const openRow = (row: MasterCustomer) => setDrawerId(row.id);
   const seed = useMemo(() => list.rows.find((r) => r.id === drawerId) ?? null, [list.rows, drawerId]);
@@ -239,41 +199,15 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
             >
               <RefreshCw className={"h-4 w-4 " + (loading || summaryQuery.refreshing || list.loading ? "animate-spin" : "")} />
             </button>
-            {canEdit && (
-              <div className="relative" ref={exportMenuRef}>
-                <GhostButton
-                  onClick={() => setExportOpen((open) => !open)}
-                  title="Download exactly what the filters show (every page)"
-                  disabled={!!exportBusy}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <Download className="h-3.5 w-3.5" />{exportBusy ? "Exporting " + exportBusy.toUpperCase() + "…" : "Export"}
-                  </span>
-                </GhostButton>
-                {exportOpen && (
-                  <div role="menu" aria-label="Export format" className="absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
-                    {([
-                      ["csv", "CSV", "Spreadsheet-friendly"],
-                      ["json", "JSON", "Structured records"],
-                      ["tsv", "TSV", "Tab-separated"],
-                    ] as const).map(([format, label, hint]) => (
-                      <button
-                        key={format}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => void exportAs(format)}
-                        className="flex w-full items-start justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800"
-                      >
-                        <span>
-                          <span className="block text-xs font-semibold text-zinc-800 dark:text-zinc-100">{label}</span>
-                          <span className="block text-[10px] text-zinc-500 dark:text-zinc-400">{hint}</span>
-                        </span>
-                        <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-zinc-400">.{format}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {canExport && (
+              <GhostButton
+                onClick={() => setShowExport(true)}
+                title="Download exactly what the filters show (every page) with the fields you pick"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Download className="h-3.5 w-3.5" />Export
+                </span>
+              </GhostButton>
             )}
             {canAppoint && (
               <GhostButton onClick={() => setShowEditors(true)}>
@@ -351,6 +285,13 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
         />
       )}
       {showEditors && <EditorsPanel open onClose={() => setShowEditors(false)} />}
+      {showExport && (
+        <ExportModal
+          open
+          onClose={() => setShowExport(false)}
+          params={{ ...filterParams(filters, sort), q: list.q.trim() }}
+        />
+      )}
       {showImport && (
         <ImportModal
           open
