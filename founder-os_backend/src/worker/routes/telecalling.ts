@@ -25,7 +25,8 @@ import {
   setManualSegment,
   setTypeRule,
 } from '../../automations/telecalling/client-segments';
-import { setEstimateSegment } from '../../modules/estimates/segment-override';
+import { loadSegmentOverrides, setEstimateSegment } from '../../modules/estimates/segment-override';
+import { getEstimateSegments } from '../../modules/estimates/segments';
 import { requireViewer } from '../viewer';
 import { listActiveTelecallers } from '../../modules/telecalling/self-roster';
 import { readBody } from '../http';
@@ -149,7 +150,17 @@ export function registerTelecallingRoutes(app: Hono<{ Bindings: Bindings }>): vo
       LIMIT ?`;
     try {
       const { results } = await c.env.DB.prepare(sql).bind(...params).all();
-      return c.json({ items: results ?? [] });
+      // Each hit carries the type it counts as RIGHT NOW (client decision, or
+      // the estimate's own pin) so the Controller can show it and pre-fill the
+      // picker beside the region — one resolver, never a second rule.
+      const rows = (results ?? []) as any[];
+      const [segments, pins] = await Promise.all([getEstimateSegments(), loadSegmentOverrides()]);
+      const items = rows.map((r) => ({
+        ...r,
+        segment: segments[r.estimateId] ?? '',
+        segmentSource: pins.has(r.estimateId) ? 'manual' : 'client',
+      }));
+      return c.json({ items });
     } catch (e: any) {
       return c.json({ error: e?.message || 'estimate search failed' }, 500);
     }

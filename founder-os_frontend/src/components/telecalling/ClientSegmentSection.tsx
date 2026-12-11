@@ -10,6 +10,7 @@
 // master family (Flour Mill, Chakki Mill, Maida Plant, …) at once; a manual
 // mark always wins and is the only stored row.
 
+import { segPill } from '@/telecalling/segment-pill';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Users } from 'lucide-react';
 
@@ -61,11 +62,6 @@ function fmtNum(n: number): string {
   return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(n);
 }
 
-function segPill(seg: string): string {
-  if (seg === 'consumer') return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
-  if (seg === 'reseller') return 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300';
-  return 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300';
-}
 
 export default function ClientSegmentSection({ refreshAll }: { refreshAll: () => void }) {
   const [clients, setClients] = useState<ClientRow[]>([]);
