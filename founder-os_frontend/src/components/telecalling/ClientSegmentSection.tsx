@@ -43,6 +43,10 @@ interface ClientRow {
     region: string;
     status: string;
     day: string;
+    /** What the CLIENT's own decision gives this estimate ('' = none). */
+    segment: 'consumer' | 'reseller' | '';
+    /** The per-estimate pin that outranks it ('' = none). */
+    override: 'consumer' | 'reseller' | '';
   }>;
 }
 
@@ -98,6 +102,29 @@ export default function ClientSegmentSection({ refreshAll }: { refreshAll: () =>
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ clientKey, segment, masterCustomerId: masterCustomerId ?? '' }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || `Save failed (${res.status})`);
+      await load();
+      refreshAll();
+    } catch (e: any) {
+      setError(e?.message ?? 'Save failed');
+    } finally {
+      setSaving(null);
+    }
+  }, [load, refreshAll]);
+
+  // Per-ESTIMATE pin: a single deal that is not its client's type. Saving it
+  // feeds the analyzer map + the leaderboard split (dashboard) on the next load;
+  // clearing it hands the deal back to the client's own decision.
+  const saveEstimate = useCallback(async (estimateId: string, segment: 'consumer' | 'reseller' | '') => {
+    setSaving('est:' + estimateId);
+    setError(null);
+    try {
+      const res = await fetch('/api/telecalling/estimate-segments', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estimateId, segment }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.error || `Save failed (${res.status})`);
@@ -300,12 +327,34 @@ export default function ClientSegmentSection({ refreshAll }: { refreshAll: () =>
                   <summary className="cursor-pointer hover:text-zinc-700 dark:hover:text-zinc-300">
                     {c.estimateCount} estimate{c.estimateCount === 1 ? '' : 's'}{c.estimateCount > c.estimates.length ? ` (showing ${c.estimates.length})` : ''}
                   </summary>
-                  <ul className="mt-1 space-y-0.5 font-mono">
-                    {c.estimates.map((e) => (
-                      <li key={e.estimateId} className="truncate">
-                        {e.estimateNumber} · ₹{fmtNum(e.total)} · {e.status}{e.region ? ` · ${e.region}` : ''}{e.day ? ` · ${e.day}` : ''}
-                      </li>
-                    ))}
+                  <ul className="mt-1 space-y-1">
+                    {c.estimates.map((e) => {
+                      const effective = e.override || e.segment;
+                      return (
+                        <li key={e.estimateId} className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono truncate">
+                            {e.estimateNumber} · ₹{fmtNum(e.total)} · {e.status}{e.region ? ` · ${e.region}` : ''}{e.day ? ` · ${e.day}` : ''}
+                          </span>
+                          <span
+                            className={`text-[9px] px-1.5 py-px rounded-full font-bold border ${segPill(effective)}`}
+                            title={e.override ? 'Pinned for this estimate only — overrides the client decision' : 'Follows the client decision above'}
+                          >
+                            {effective || 'unclassified'}{e.override ? ' · pinned' : ''}
+                          </span>
+                          <select
+                            value={e.override}
+                            disabled={saving === 'est:' + e.estimateId}
+                            onChange={(ev) => void saveEstimate(e.estimateId, ev.target.value as 'consumer' | 'reseller' | '')}
+                            className="text-[10px] font-bold rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-1 py-0.5"
+                            title="This estimate only — Consumer, Reseller, or follow the client"
+                          >
+                            <option value="">Follow client</option>
+                            <option value="consumer">Consumer</option>
+                            <option value="reseller">Reseller</option>
+                          </select>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </details>
               )}

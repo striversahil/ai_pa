@@ -25,6 +25,7 @@ import {
   setManualSegment,
   setTypeRule,
 } from '../../automations/telecalling/client-segments';
+import { setEstimateSegment } from '../../modules/estimates/segment-override';
 import { requireViewer } from '../viewer';
 import { listActiveTelecallers } from '../../modules/telecalling/self-roster';
 import { readBody } from '../http';
@@ -297,6 +298,27 @@ export function registerTelecallingRoutes(app: Hono<{ Bindings: Bindings }>): vo
       return c.json({ ok: true, ...result });
     } catch (e: any) {
       return c.json({ error: e?.message || 'failed to save client segment' }, 400);
+    }
+  });
+
+  // Per-ESTIMATE segment pin (Controller): one deal that is not its client's
+  // type. Same sales-head/root gate as the client-wide mark; '' clears it.
+  app.put('/api/telecalling/estimate-segments', async (c) => {
+    if (!(await requireSalesManager(c))) {
+      return c.json({ error: 'sales-head or root only' }, 403);
+    }
+    const me: any = await requireViewer(c).catch(() => null);
+    const body = await readBody(c);
+    try {
+      const result = await setEstimateSegment(body?.estimateId, body?.segment, {
+        decidedBy: String((me as any)?.user?.id ?? ''),
+        decidedByName: String((me as any)?.user?.name ?? (me as any)?.user?.email ?? ''),
+      });
+      notifyLive(c, { type: LiveEvent.Telecalling });
+      notifyLive(c, { type: LiveEvent.Estimates });
+      return c.json({ ok: true, ...result });
+    } catch (e: any) {
+      return c.json({ error: e?.message || 'failed to save the estimate segment' }, 400);
     }
   });
 

@@ -205,7 +205,7 @@ export async function loadClientQueue(from: string, to: string): Promise<{ clien
   // (Collapse 0136: MasterCustomer IS core_customer — single table, no shadow.
   // The locked shadowCompareCustomers stays defined until a human re-signs
   // the core lock, but nothing calls it anymore.)
-  const [rules] = await Promise.all([loadTypeRules()]);
+  const [rules, pins] = await Promise.all([loadTypeRules(), loadEstimatePins()]);
   // Unique master type bases for the rule editor (with master row counts).
   let master: MasterEntry[] = [];
   try { master = await loadMasterEntries(); } catch { /* already warned */ }
@@ -248,14 +248,17 @@ export async function loadClientQueue(from: string, to: string): Promise<{ clien
     const region = String(r?.region ?? '').trim();
     if (region && !g.regions.includes(region)) g.regions.push(region);
     if (g.estimates.length < 10) {
+      const estimateId = String(r?.estimateId ?? '');
       g.estimates.push({
-        estimateId: String(r?.estimateId ?? ''),
+        estimateId,
         estimateNumber: String(r?.estimateNumber ?? ''),
         customerName: String(r?.customerName ?? ''),
         total,
         region,
         status,
         day: String(r?.acceptedAt ?? r?.declinedAt ?? r?.date ?? '').slice(0, 10),
+        segment: cls?.segment ?? '',
+        override: pins.get(estimateId) ?? '',
       });
     }
   }
@@ -265,6 +268,25 @@ export async function loadClientQueue(from: string, to: string): Promise<{ clien
   return { clients, typeBases };
 }
 
+/** Per-ESTIMATE pins (Controller: one deal that is not its client's type).
+ *  Stored by segment-override.ts in this same table under `EST:<estimateId>`,
+ *  which never collides with a normalised client name — see that module for
+ *  why an estimate-level decision needs its own namespace. */
+async function loadEstimatePins(): Promise<Map<string, ClientSegmentKind>> {
+  const out = new Map<string, ClientSegmentKind>();
+  try {
+    const db = getD1Database() as any;
+    if (!db) return out;
+    const res = await db.prepare("SELECT clientKey, segment FROM ClientSegment WHERE clientKey LIKE 'EST:%'").all();
+    for (const r of (res?.results ?? []) as any[]) {
+      const id = String(r?.clientKey ?? '').slice(4);
+      if (id && isValidSegment(r?.segment) && r.segment) out.set(id, r.segment as ClientSegmentKind);
+    }
+  } catch (e: any) {
+    logger.warn({ err: e?.message }, 'client-segments: estimate pins read failed');
+  }
+  return out;
+}
 // ── Writes (sales-head / root only — routes enforce the gate) ────────────────
 
 export async function setTypeRule(

@@ -49,6 +49,10 @@ export interface ClientQueueRow {
     region: string;
     status: string;
     day: string;
+    /** The segment the client's own decision gives this estimate ('' = none). */
+    segment: ClientSegmentKind;
+    /** The sales head's per-estimate pin, which outranks `segment` ('' = none). */
+    override: ClientSegmentKind;
   }>;
 }
 
