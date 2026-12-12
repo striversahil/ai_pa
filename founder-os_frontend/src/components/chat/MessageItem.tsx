@@ -3,6 +3,7 @@
 import React, { useRef } from "react";
 import { CornerUpLeft, Pencil, Reply, SmilePlus, Trash2, FileText } from "lucide-react";
 import Markdown from "../Markdown";
+import { renderBodyWithMentions } from "./MentionHighlight";
 import {
   ChatAttachment,
   ChatMessage,
@@ -23,6 +24,8 @@ interface Props {
   prev: ChatMessage | null;
   settings: ChatSettings;
   selfIds: string[];
+  /** Mentioned-user directory (id → display name) for @ highlight. */
+  mentionNames: Map<string, string>;
   canModify: boolean;
   reactions: ChatReaction[];
   pickerOpen: boolean;
@@ -123,6 +126,7 @@ export default function MessageItem({
   prev,
   settings,
   selfIds,
+  mentionNames,
   canModify,
   reactions,
   pickerOpen,
@@ -287,7 +291,7 @@ export default function MessageItem({
               }
               style={{ fontSize: fontPx(settings) }}
             >
-              <Markdown text={m.body} />
+              {renderBodyWithMentions(m.body, m.mentions, mentionNames, selfIds)}
               {m.editedAt && <span className="ml-1 align-baseline text-[10px] text-[var(--chat-muted)]">(edited)</span>}
             </div>
           )}

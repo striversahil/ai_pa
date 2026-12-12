@@ -10,8 +10,10 @@ import {
 import Lightbox from "@/components/Lightbox";
 import MessageItem, { Avatar } from "./chat/MessageItem";
 import EmojiPopover from "./chat/EmojiPopover";
+import MentionPopover from "./chat/MentionPopover";
 import ContextMenu, { type ContextMenuItem } from "./chat/ContextMenu";
 import { chatListChanged, fetchChannels, fetchChannelMessages as fetchChannelMessagesApi, notifyChannelsChanged } from "./chat/api";
+import { filterMentionCandidates, findMentionQuery, insertMention, pruneMentions, type MentionQuery } from "./chat/mentions";
 import { useTheme } from "@/hooks/useTheme";
 import {
   Channel, ChatAttachment, ChatMessage, ChatReaction, ChatUser, LiveChatEvent,
@@ -174,6 +176,9 @@ export default function ChatRoom() {
     setReplyTo(null);
     setReactionPicker(null);
     setComposerPicker(null);
+    setMentionQuery(null);
+    setMentionAnchor(null);
+    setMentionIds([]);
     setEditingId(null);
     const unread = (channels.data ?? []).find((c) => c.id === selectedId)?.unread ?? 0;
     setFirstUnreadId(unread > 0 && cached ? [...cached].sort((a, b) => a.id - b.id).slice(-unread)[0]?.id ?? null : null);
@@ -280,6 +285,11 @@ export default function ChatRoom() {
   const [composer, setComposer] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
+  // @-mention autocomplete: detected token + picked user ids + highlight.
+  const [mentionQuery, setMentionQuery] = useState<MentionQuery | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionAnchor, setMentionAnchor] = useState<DOMRect | null>(null);
+  const [mentionIds, setMentionIds] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
@@ -369,6 +379,40 @@ export default function ChatRoom() {
   }, [me?.user.id]);
 
   const myName = selfName || me?.user.displayName || me?.user.name || "You";
+
+  /** @-mention directory: DM users + channel members + seen senders. */
+  const mentionNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of dmUsers) if (u?.id) map.set(u.id, u.name);
+    for (const u of memberPanel) if (u?.id) map.set(u.id, u.name);
+    for (const m of msgs) if (m?.senderId && !map.has(m.senderId)) map.set(m.senderId, m.senderName);
+    return map;
+  }, [dmUsers, memberPanel, msgs]);
+
+  const pickMention = (u: ChatUser) => {
+    const el = composerRef.current;
+    if (!mentionQuery || !el) return;
+    const { text, caret } = insertMention(composer, el.selectionStart ?? composer.length, mentionQuery.start, u.name);
+    setComposer(text);
+    setMentionIds((prev) => (prev.includes(u.id) ? prev : [...prev, u.id]));
+    setMentionQuery(null);
+    setMentionAnchor(null);
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caret, caret); });
+  };
+
+  const onComposerChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const v = e.target.value;
+    setComposer(v);
+    notifyTyping();
+    e.target.style.height = "auto";
+    e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`;
+    const q = findMentionQuery(v, e.target.selectionStart ?? v.length);
+    setMentionQuery(q);
+    setMentionIndex(0);
+    setMentionAnchor(q && composerRef.current ? composerRef.current.getBoundingClientRect() : null);
+  };
 
   const handleDragEnter = (e: React.DragEvent) => { e.preventDefault(); dragCounter.current += 1; setDragging(true); };
   const handleDragOver = (e: React.DragEvent) => { e.preventDefault(); };
@@ -506,6 +550,15 @@ export default function ChatRoom() {
     ? freshChannel.current
     : (channels.data ?? []).find((c) => c.id === selectedId) || null;
 
+  const mentionCandidates = useMemo(() => {
+    const base: ChatUser[] = active?.type === "dm"
+      ? (active.otherUser
+        ? [{ id: active.otherUser.id, name: active.otherUser.name, picture: active.otherUser.picture ?? null, email: active.otherUser.email ?? null }]
+        : [])
+      : memberPanel;
+    return filterMentionCandidates(base, mentionQuery?.query ?? "");
+  }, [active, memberPanel, mentionQuery]);
+
   const grouped = useMemo(() => {
     const map = new Map<string, Channel[]>();
     for (const c of channels.data ?? []) {
@@ -548,6 +601,7 @@ export default function ChatRoom() {
     const pendingFiles = files;
     if ((!body && pendingFiles.length === 0) || !selectedId || sending) return;
     setSending(true);
+    const mentionedUserIds = pruneMentions(body, mentionIds, mentionNames);
     const tempId = -Date.now();
     const temp: ChatMessage = {
       id: tempId,
@@ -560,6 +614,7 @@ export default function ChatRoom() {
       editedAt: null,
       deletedAt: null,
       attachments: [],
+      mentions: mentionedUserIds,
     };
     setMsgs((prev) => upsert(prev, temp));
     msgsCache.current.set(selectedId, upsert(msgsCache.current.get(selectedId) || [], temp));
@@ -580,11 +635,14 @@ export default function ChatRoom() {
       const res = await fetch(`/api/chat/channels/${selectedId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body, attachments, replyToId: replyTo?.id ?? null }),
+        body: JSON.stringify({ body, attachments, replyToId: replyTo?.id ?? null, mentionedUserIds }),
       });
       const real = await res.json();
       if (!res.ok) throw new Error(real.error || "send failed");
       setReplyTo(null);
+      setMentionIds([]);
+      setMentionQuery(null);
+      setMentionAnchor(null);
       setMsgs((prev) => prev.filter((m) => m.id !== tempId).concat([real]));
       msgsCache.current.set(selectedId, (msgsCache.current.get(selectedId) || []).filter((m) => m.id !== tempId).concat([real]));
     } catch {
@@ -625,10 +683,12 @@ export default function ChatRoom() {
     const body = editText.trim();
     if (!body) return;
     try {
+      const current = msgs.find((x) => x.id === editingId);
+      const mentionedUserIds = pruneMentions(body, current?.mentions ?? [], mentionNames);
       const res = await fetch(`/api/chat/messages/${editingId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body }),
+        body: JSON.stringify({ body, mentionedUserIds }),
       });
       const updated = await res.json();
       if (!res.ok) throw new Error(updated.error || "edit failed");
@@ -778,6 +838,15 @@ export default function ChatRoom() {
         {!!c.unread && (
           <span className="ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: "var(--color-brand-indigo)" }}>
             {c.unread > 99 ? "99+" : c.unread}
+          </span>
+        )}
+        {!!c.unread && !!c.mentioned && (
+          <span
+            title="You were mentioned"
+            className="shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold text-[var(--chat-accent)]"
+            style={{ backgroundColor: "color-mix(in srgb, var(--chat-accent) 16%, transparent)" }}
+          >
+            @
           </span>
         )}
         {isAdmin && !dm && (
@@ -1003,6 +1072,7 @@ export default function ChatRoom() {
                     prev={i > 0 ? msgs[i - 1] : null}
                     settings={settings}
                     selfIds={selfIds}
+                    mentionNames={mentionNames}
                     canModify={canModify(m)}
                     reactions={reactions[m.id] ?? []}
                     pickerOpen={reactionPicker?.messageId === m.id}
@@ -1114,13 +1184,14 @@ export default function ChatRoom() {
               ref={composerRef}
               value={composer}
               rows={1}
-              onChange={(e) => {
-                setComposer(e.target.value);
-                notifyTyping();
-                e.target.style.height = "auto";
-                e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`;
-              }}
+              onChange={onComposerChange}
               onKeyDown={(e) => {
+                if (mentionQuery && mentionAnchor) {
+                  if (e.key === "ArrowDown" && mentionCandidates.length > 0) { e.preventDefault(); setMentionIndex((i) => (i + 1) % mentionCandidates.length); return; }
+                  if (e.key === "ArrowUp" && mentionCandidates.length > 0) { e.preventDefault(); setMentionIndex((i) => (i - 1 + mentionCandidates.length) % mentionCandidates.length); return; }
+                  if ((e.key === "Enter" || e.key === "Tab") && mentionCandidates.length > 0) { e.preventDefault(); pickMention(mentionCandidates[mentionIndex] ?? mentionCandidates[0]); return; }
+                  if (e.key === "Escape") { e.preventDefault(); setMentionQuery(null); setMentionAnchor(null); return; }
+                }
                 if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); }
               }}
               placeholder={active ? (active.type === "dm" ? `Message @${active.otherUser?.name ?? ""}` : `Message #${active.name}`) : "Select a channel to chat"}
@@ -1147,6 +1218,16 @@ export default function ChatRoom() {
             </div>
             </div>
           </div>
+          {mentionQuery && mentionAnchor && (
+            <MentionPopover
+              rect={mentionAnchor}
+              candidates={mentionCandidates}
+              highlighted={mentionCandidates.length > 0 ? mentionIndex % mentionCandidates.length : 0}
+              onPick={pickMention}
+              onHover={setMentionIndex}
+              onClose={() => { setMentionQuery(null); setMentionAnchor(null); }}
+            />
+          )}
           <div className="h-0.5" />
         </footer>
       </main>

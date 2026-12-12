@@ -9,6 +9,8 @@ export interface Channel {
   createdAt: string;
   otherUser?: { id: string; name: string; picture: string | null; email?: string | null } | null;
   unread?: number;
+  /** An unread, non-own message in this channel tags me (mirror: BE store). */
+  mentioned?: boolean;
 }
 
 export interface ChatUser {
@@ -38,6 +40,8 @@ export interface ChatMessage {
   attachments: ChatAttachment[];
   replyToId?: number | null;
   replyTo?: { id: number; senderId?: string | null; senderName: string; body: string } | null;
+  /** @-mention target user ids (mirror: BE ChatMessage.mentions). */
+  mentions?: string[];
 }
 
 export interface ChatReaction {
