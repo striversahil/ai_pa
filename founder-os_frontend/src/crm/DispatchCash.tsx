@@ -5,8 +5,9 @@
 // markup is unchanged, the address is /api/crm/cash, the row types live in
 // crm/types.ts and CrmCashPanel feeds it from useCrmCash.
 import { useMemo, useState } from "react";
-import { inr } from "@/components/accounts/payment-calendar";
+import { inr } from "@/lib/format";
 import type { CashEntry, CashSummary } from "@/crm/types";
+import { crmApi } from "./api";
 import CashImportDialog from "./CashImportDialog";
 
 function todayIST(): string {
@@ -38,8 +39,7 @@ export default function DispatchCash({
     if (!window.confirm("Void this cash entry? The running balance will recompute.")) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/crm/cash/${encodeURIComponent(id)}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || `Delete failed (${res.status})`);
+      await crmApi.voidCash(id);
       onRefresh();
     } catch (e: any) {
       setErr(e?.message ?? "Delete failed");
@@ -153,8 +153,7 @@ export default function DispatchCash({
         <AddCashDialog busy={busy} onClose={() => setShowAdd(false)} onSave={async (body) => {
           setBusy(true);
           try {
-            const res = await fetch("/api/crm/cash", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-            if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || `Save failed (${res.status})`);
+            await crmApi.addCash(body);
             setShowAdd(false);
             onRefresh();
           } catch (e: any) {

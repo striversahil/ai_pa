@@ -56,6 +56,14 @@ export const crmApi = {
   /** Dispatch cash ledger — the floor's own in/out book (floor + accounts). */
   cash: () => api.get<CashResponse>("/crm/cash"),
 
+  /** Type one entry; the ledger (running balances) comes back refreshed. */
+  addCash: (body: Record<string, unknown>) =>
+    api.post<CashResponse>("/crm/cash", body),
+
+  /** Void one entry (the floor must be able to correct what it typed). */
+  voidCash: (id: string) =>
+    api.del<CashResponse>(`/crm/cash/${encodeURIComponent(id)}`),
+
   /** Book a pasted Excel expense sheet (one out/expense row per SUB TOTAL). */
   importCash: (text: string, day: string) =>
     api.post<CashImportResult>("/crm/cash/import", { text, day }),
