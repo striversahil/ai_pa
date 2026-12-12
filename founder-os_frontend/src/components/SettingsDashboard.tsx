@@ -9,6 +9,7 @@ interface SettingsPayload {
   spec: Record<string, { key: string; label: string; hint: string; kind: "enum" | "text" | "textlist" | "json" | "jsonlarge"; options: string[]; default: string }>;
   preview: {
     ai?: { strategy: string; keys: number; providers: Array<{ provider: string; usable: number; total: number }> };
+    backup?: { date: string; status: string; bytes: number; tables: number; kv: { backedUp: boolean; keys: number } } | null;
   };
 }
 
@@ -116,6 +117,23 @@ export default function SettingsDashboard() {
 
       {dash.data && (
         <>
+          {section("Database backup",
+            "Daily D1 export at 03:30 IST to the private R2 bucket founder-os-db-backups (30 daily + 12 monthly, KV snapshot on Sundays). A failed run turns red and alerts on Slack when the webhook secret is set.",
+            (() => {
+              const b = dash.data?.preview?.backup;
+              if (!b) return <p className="text-[11px] text-[var(--text-tertiary)]">No verified backup recorded yet — the first run lands after tonight&apos;s 03:30 IST slot.</p>;
+              const mb = (b.bytes / 1048576).toFixed(1);
+              const ok = b.status === "ok";
+              return (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span className={`text-xs font-extrabold ${ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"}`}>
+                    {ok ? "● Verified" : "● Failed"} · {b.date}
+                  </span>
+                  <span className="text-[11px] text-[var(--text-secondary)]">{b.tables} tables · {mb} MB gz{b.kv?.backedUp ? ` · KV ${b.kv.keys} keys` : ""}</span>
+                </div>
+              );
+            })()
+          )}
           {section("CRM dispatch floor",
             "The invoicing check on dispatch. The floor normally needs a fresh invoice PDF for every batch; with the gate off material can go out now and the invoice follows later — the batch is recorded either way.",
             <>

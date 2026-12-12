@@ -8,7 +8,7 @@ import type { Hono } from 'hono';
 import { notifyLive, type Bindings } from '../context';
 import { LiveEvent } from '../../live';
 import { ROOT_EMAIL } from '../../modules/auth/types';
-import { APP_SETTINGS, getAppSettings, setAppSetting } from '../../shared/app-settings';
+import { APP_SETTINGS, getAppSetting, getAppSettings, setAppSetting } from '../../shared/app-settings';
 import { getViewerMe } from '../viewer';
 import { readBody } from '../http';
 
@@ -77,11 +77,20 @@ export function registerSettingsRoutes(app: Hono<{ Bindings: Bindings }>): void 
     } catch {
       try { safeSettings = { ...(settings as any), 'ai:providers': '' }; } catch { /* ignore */ }
     }
+    // Backup health: the daily db-backup run writes Setting
+    // `db:backup:latest` (manifest JSON). Surfaced read-only so the Settings
+    // dashboard shows the last verified dump without touching R2.
+    let backup: any = null;
+    try {
+      const raw = await getAppSetting('db:backup:latest');
+      if (raw) backup = JSON.parse(raw);
+    } catch { /* no backup yet — null renders the empty state */ }
     return c.json({
       settings: safeSettings,
       spec: APP_SETTINGS,
       preview: {
         ai,
+        backup,
       },
     });
   });

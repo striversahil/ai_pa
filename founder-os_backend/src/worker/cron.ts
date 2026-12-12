@@ -8,6 +8,7 @@
 //   every-30min → minute % 30 == 0
 //   daily       → 02:30 / 13:30 / 19:30 / 21:30 UTC (one slot per job
 //                  family; the `slot` input tells the workflow which jobs run)
+//   db-backup   → 22:00 UTC (03:30 IST) — D1 export to R2, after retention
 //
 // Replaces the cPanel/web-server cron that used to fire workflow_dispatch.
 // Free-plan safe (1 Cron Trigger). Heavy AI still runs on the GH Actions runner.
@@ -34,6 +35,7 @@ const GITHUB_WORKFLOWS: Record<string, string> = {
   'every-15min': 'cron-every-15min.yml',
   'every-30min': 'cron-every-30min.yml',
   daily: 'cron-daily-ist.yml',
+  'db-backup': 'db-backup.yml',
 };
 
 /** Fire one GitHub Actions workflow_dispatch (best-effort; never throws). */
@@ -72,6 +74,8 @@ function isOpsWindow(now: Date): boolean {
 //   13:30 (19:00 IST) → eod-summary
 //   19:30 (01:00 IST) → baseline-freeze
 //   21:30 (03:00 IST) → data-retention + linkedin-daily (5 founder drafts)
+//   22:00 (03:30 IST) → db-backup (D1 export → R2; D1-only so quiet hours
+//     never gate it, same as the other native/D1 jobs)
 // The workflow gates each job on `inputs.slot` (default 'all' = manual runs
 // execute everything). Never gate on `github.event.schedule` — it is only set
 // for native `schedule:` events, which these workflows don't have, so such a
@@ -80,6 +84,9 @@ function isOpsWindow(now: Date): boolean {
 // model (founder, 2026-10-22): no individual holds → no EOD machinery.
 
 export const DAILY_SLOTS = [2 * 60 + 30, 13 * 60 + 30, 19 * 60 + 30, 21 * 60 + 30];
+
+/** D1 backup slot: 22:00 UTC (03:30 IST), after the 21:30 retention run. */
+export const DB_BACKUP_HHMM = 22 * 60;
 
 /** Which workflows to fire at the current UTC minute. */
 function dueWorkflows(now: Date): string[] {
@@ -90,6 +97,7 @@ function dueWorkflows(now: Date): string[] {
   if (min % 15 === 0) due.push('every-15min');
   if (min % 30 === 0) due.push('every-30min');
   if (DAILY_SLOTS.includes(hhmm)) due.push('daily');
+  if (hhmm === DB_BACKUP_HHMM) due.push('db-backup');
   return due;
 }
 
@@ -431,7 +439,8 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
   // every-15min (effort-sync + crm + zoho-sent-analyzer) is a pure Zoho job
   // → skipped whole. every-5min still fires for WhatsApp +
   // light triggers (it never pings Zoho — the Zoho jobs moved to every-15min).
-  // daily still fires (brief / telecalling / retention read D1).
+  // daily still fires (brief / telecalling / retention read D1), as does
+  // db-backup (D1 export + R2 upload — no Zoho, no shop-floor dependency).
   const ops = isOpsWindow(now);
   const runs: Promise<void>[] = [];
   for (const key of due) {
