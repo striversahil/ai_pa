@@ -9,6 +9,7 @@ import SalesHolidaysSection from "@/components/telecalling/SalesHolidaysSection"
 import ClientSegmentSection from "@/components/telecalling/ClientSegmentSection";
 import CustomerSchemaSection from "@/components/telecalling/CustomerSchemaSection";
 import FieldReportingSection from "@/components/field-reporting/FieldReportingSection";
+import PairingConsole from "@/components/field-logger/PairingConsole";
 import OrganizationTab from "@/components/human-resources/OrganizationTab";
 import SalesRegionsSection from "./sales-controller-panel/SalesRegionsSection";
 import { fetchSalesRegions } from "@/sales/regions";
@@ -137,6 +138,7 @@ export default function SalesControllerPanel() {
         </p>
       )}
       {regions.data && <SalesRegionsSection data={regions.data} onChanged={() => regions.refresh()} />}
+      {regions.data && <PairingConsole regions={regions.data} />}
     </div>
   );
 }

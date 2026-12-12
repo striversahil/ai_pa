@@ -17,6 +17,9 @@ import {
   getFieldPosting, listFieldDevices, listFieldPostings, listPendingFieldCodes,
   redeemFieldCode, revokeFieldDevice, setFieldPosting,
 } from "../../modules/field-logger/pairing";
+import { loadSalesRegions } from "../../modules/org/regions";
+import { zoneForRegion } from "../../modules/customer-push/pure";
+import { routeFor } from "../../modules/campaigns/route";
 
 function fieldError(c: any, e: unknown) {
   if (e instanceof FieldError) return c.json({ error: e.message }, e.status as any);
@@ -54,6 +57,25 @@ function bearer(c: any): string {
 }
 
 export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): void {
+  // ── Console: the regional route (city picker source) ────────────────────
+  app.get("/api/sales/field/route", async (c) => {
+    const me = await getViewerMe(c).catch(() => null);
+    if (!me) return c.json({ error: "Authentication required" }, 401);
+    const region = String(c.req.query("region") ?? "").toUpperCase();
+    const access = await campaignAccess(me).catch(() => null);
+    if (!access || (!access.manageAll && !canManageRegion(access, region))) {
+      return c.json({ error: "that region is outside your regions" }, 403);
+    }
+    try {
+      const regions = await loadSalesRegions(deps().prisma as any).catch(() => []);
+      if (!(regions as any[]).some((r) => String(r.code ?? "").toUpperCase() === region && r.active !== false)) {
+        return c.json({ error: "unknown region" }, 404);
+      }
+      const zone = zoneForRegion(region);
+      return c.json({ region, zone, districts: routeFor(zone) });
+    } catch (e) { return fieldError(c, e); }
+  });
+
   // ── Console: postings (region + city) ───────────────────────────────────
   app.get("/api/sales/field/postings", async (c) => {
     const me = await getViewerMe(c).catch(() => null);

@@ -77,6 +77,7 @@ describe('console and phone door are wired like the attendance split', () => {
     const routes = be('worker/routes/field-logger.ts');
     assert.ok(routes.includes('campaignAccess') && routes.includes('canManageRegion'), 'TL region gate missing');
     assert.ok(!routes.includes("requireSalesManager"), 'sales-head-only gate would lock out team leads');
+    assert.ok(routes.includes('/api/sales/field/route'), 'city picker has no route endpoint');
     const door = routes.slice(routes.indexOf('Phone door (AUTH_EXEMPT'));
     assert.ok(door.includes('authenticateFieldDevice'), 'door does not verify the device token');
     assert.ok(!door.includes('getViewerMe'), 'door must not read the session');
