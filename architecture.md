@@ -543,6 +543,11 @@ re-scopes the phone immediately. `FieldStaffPosting` is one row per member
 `modules/field-logger/visits.ts`) file into the same `FieldReportDraft`
 pipeline with an identity mapping — region/city forced from the posting, the
 collector stamped as staff, client search scoped to the posted city.
+A worker-shim rule the pairing console learned the hard way: every model the
+console/door touches needs its `D1PrismaClient` getter (`shared/d1-prisma.ts`)
+or the route 500s on first touch while the gates still answer 401 — the guard
+pins all five field getters. Flow e2e lives in
+`scripts/field-logger-e2e.mjs` (23 checks against the bundled worker).
 Daily expenses ride alongside (`FieldExpenseReport`, one/member/day, server
 paise totals, `FieldExpenseReceipt` bytes in R2 `FIELD_RECEIPTS`, console
 approve/reject-with-note, per-staff filter for the dashboard cards).
