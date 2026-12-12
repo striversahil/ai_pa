@@ -135,3 +135,89 @@ export function submitFieldVisit(token: string, body: VisitPayload): Promise<{ d
 export function fetchMyVisits(token: string): Promise<{ visits: Array<{ id: string; status: string; day: string }> }> {
   return fieldRequest(token, "/api/field-logger/visits");
 }
+
+// ── Expenses ──────────────────────────────────────────────────────────────
+
+export interface ExpenseReceipt {
+  id: string;
+  name: string;
+  mime: string;
+  bytes: number;
+}
+
+export interface FieldExpense {
+  id: string;
+  memberId: string;
+  day: string;
+  region: string;
+  city: string;
+  fromPlace: string;
+  toPlace: string;
+  dealerName: string;
+  localFares: number;
+  stationFares: number;
+  hotelStay: number;
+  outstationMeal: number;
+  total: number;
+  status: "pending" | "approved" | "rejected";
+  submittedAt: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  receipts: ExpenseReceipt[];
+}
+
+export interface ExpenseInput {
+  day: string;
+  fromPlace: string;
+  toPlace: string;
+  dealerName: string;
+  localFares?: string;
+  stationFares?: string;
+  hotelStay?: string;
+  outstationMeal?: string;
+}
+
+export function fetchMyExpenses(token: string): Promise<{ rows: FieldExpense[]; total: number }> {
+  return fieldRequest(token, "/api/field-logger/expenses");
+}
+
+export function submitFieldExpense(token: string, body: ExpenseInput): Promise<{ expense: FieldExpense; created: boolean }> {
+  return fieldRequest(token, "/api/field-logger/expenses", { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function uploadExpenseReceipt(token: string, expenseId: string, file: File): Promise<ExpenseReceipt> {
+  const res = await fetch(`/api/field-logger/expenses/${encodeURIComponent(expenseId)}/receipts`, {
+    method: "PUT",
+    headers: { ...fieldAuth(token), "content-type": file.type || "application/octet-stream", "x-file-name": file.name },
+    body: file,
+    cache: "no-store",
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(typeof body?.error === "string" && body.error ? body.error : `Upload failed (${res.status})`);
+  return body as ExpenseReceipt;
+}
+
+export async function openFieldReceipt(token: string, receiptId: string): Promise<string> {
+  const res = await fetch(`/api/field-logger/receipts/${encodeURIComponent(receiptId)}`, {
+    headers: fieldAuth(token),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Receipt unavailable (${res.status})`);
+  return URL.createObjectURL(await res.blob());
+}
+
+// ── Console (session-gated) ───────────────────────────────────────────────
+
+export function fetchConsoleExpenses(params: {
+  region?: string; status?: string; from?: string; to?: string; page?: number;
+}): Promise<{ rows: FieldExpense[]; total: number; page: number; limit: number }> {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v));
+  const suffix = q.toString();
+  return api.get(`/api/sales/field/expenses${suffix ? `?${suffix}` : ""}`);
+}
+
+export function reviewConsoleExpense(id: string, action: "approve" | "reject", note?: string): Promise<{ expense: FieldExpense }> {
+  return api.post<{ expense: FieldExpense }>(`/api/sales/field/expenses/${encodeURIComponent(id)}/review`, { action, note });
+}

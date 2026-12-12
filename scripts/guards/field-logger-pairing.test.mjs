@@ -142,3 +142,21 @@ describe('daily expenses (mig 0227)', () => {
     assert.ok(be('worker.ts').includes('registerFieldLoggerExpenseRoutes(app)'), 'expense routes not registered');
   });
 });
+
+describe('expense surfaces (phone tab + console review)', () => {
+  it('the phone mounts both tabs and the expense form totals live', () => {
+    assert.ok(fe('components/field-logger/FieldApp.tsx').includes('<ExpenseTab'), 'Expense tab is not mounted');
+    const tab = fe('components/field-logger/ExpenseTab.tsx');
+    assert.ok(tab.includes('Total expense'), 'no live total on the expense form');
+    assert.ok(tab.includes('uploadExpenseReceipt'), 'receipts cannot be attached');
+    assert.ok(!tab.includes('input?.total'), 'the phone can smuggle a total');
+  });
+
+  it('the console reviews with own-region scoping', () => {
+    assert.ok(fe('components/SalesControllerPanel.tsx').includes('<ExpenseReview'), 'review queue is not mounted');
+    const review = fe('components/field-logger/ExpenseReview.tsx');
+    assert.ok(review.includes('reviewConsoleExpense'), 'no approve/reject action');
+    assert.ok(review.includes('A reject needs a note'), 'reject without a note is allowed');
+    assert.ok(review.includes('/api/sales/field/receipts/'), 'receipts are not readable in review');
+  });
+});

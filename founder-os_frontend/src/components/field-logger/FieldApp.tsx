@@ -13,6 +13,7 @@ import {
   fetchFieldMe, pairFieldDevice, unpairFieldDevice, type FieldMe,
 } from "@/field-logger/api";
 import VisitTab from "./VisitTab";
+import ExpenseTab from "./ExpenseTab";
 
 function onlyDigits(raw: string): string {
   return raw.replace(/\D+/g, "").slice(0, 6);
@@ -74,7 +75,9 @@ export function FieldApp({ onExit }: { onExit?: () => void }) {
           ? <VisitTab token={device.token} me={me} onSubmitted={() => void load(device.token)} />
           : <p className="py-8 text-center text-xs text-zinc-500">Visits unlock as soon as your city posting is set.</p>
       ) : (
-        <p className="py-8 text-center text-xs text-zinc-500">Daily expenses arrive in the next update — visits first.</p>
+        me?.posting
+          ? <ExpenseTab token={device.token} today={me.today} />
+          : <p className="py-8 text-center text-xs text-zinc-500">Expenses unlock as soon as your city posting is set.</p>
       )}
 
       <div className="mt-auto flex flex-col gap-2">
