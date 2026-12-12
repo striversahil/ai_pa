@@ -543,7 +543,10 @@ re-scopes the phone immediately. `FieldStaffPosting` is one row per member
 `modules/field-logger/visits.ts`) file into the same `FieldReportDraft`
 pipeline with an identity mapping — region/city forced from the posting, the
 collector stamped as staff, client search scoped to the posted city.
-Guard `field-logger-pairing`.
+The phone UI is the same dashboard URL in field mode (`FieldGate`, like
+attendance's `DeviceGate`): pair screen, Client Visit tab (existing/new
+business, type override, dynamic schema form, my-visits history), Expense
+tab next. Guard `field-logger-pairing`.
 ---
 
 ## 6. Scheduled Execution & GitHub Actions Runners

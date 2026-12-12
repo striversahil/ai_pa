@@ -14,9 +14,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BACKEND_DIR, REPO_ROOT } from './_bundle.mjs';
+import { BACKEND_DIR, FRONTEND_SRC, REPO_ROOT } from './_bundle.mjs';
 
 const be = (p) => readFileSync(join(BACKEND_DIR, 'src', p), 'utf8');
+const fe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
 const mig = readFileSync(join(BACKEND_DIR, 'migrations/0226_field_logger_pairing.sql'), 'utf8');
 const schema = readFileSync(join(BACKEND_DIR, 'prisma/schema.prisma'), 'utf8');
 
@@ -93,5 +94,14 @@ describe('console and phone door are wired like the attendance split', () => {
     assert.ok(!visits.includes('body?.region') && !visits.includes('input?.region'), 'the phone can smuggle a region');
     assert.ok(visits.includes('buildVisitMapping'), 'no identity mapping for phone keys');
     assert.ok(visits.includes('getAllowedTypeBases'), 'client type is not validated');
+  });
+
+  it('the phone is the same URL in field mode, not a route', () => {
+    const page = fe('app/page.tsx');
+    assert.ok(page.includes('FieldGate'), 'the shell does not mount the field gate');
+    assert.ok(page.indexOf('<FieldGate>') > -1 && page.indexOf('<FieldGate>') < page.indexOf('<DeviceGate>'), 'field mode must win over attendance mode');
+    assert.ok(fe('field-logger/FieldGate.tsx').includes('isFieldMode()'), 'the gate never reads field mode');
+    assert.ok(fe('components/LoginScreen.tsx').includes('setFieldMode(true)'), 'sign-in has no way into field mode');
+    assert.ok(fe('field-logger/storage.ts').includes('fos.field.mode'), 'field mode flag missing');
   });
 });

@@ -3,6 +3,7 @@
 import React from "react";
 import { useAuth } from "@/auth/AuthContext";
 import { setDeviceMode } from "@/attendance/storage";
+import { setFieldMode } from "@/field-logger/storage";
 
 export default function LoginScreen() {
   const { login, loading } = useAuth();
@@ -38,6 +39,13 @@ export default function LoginScreen() {
           className="mt-3 text-caption text-[var(--text-tertiary)] underline hover:text-[var(--text-primary)]"
         >
           Check in / check out on this phone
+        </button>
+        <button
+          type="button"
+          onClick={() => { setFieldMode(true); window.location.reload(); }}
+          className="mt-1 text-caption text-[var(--text-tertiary)] underline hover:text-[var(--text-primary)]"
+        >
+          Open Field Logger on this phone
         </button>
       </div>
     </div>

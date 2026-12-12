@@ -14,6 +14,8 @@ import { campaignAccess, canManageRegion } from "../../modules/campaigns/access"
 import { parseRegionList } from "../../modules/org/types";
 import { searchCustomerChoices } from "../../modules/field-reporting/customers";
 import { listDrafts } from "../../modules/field-reporting/store";
+import { getAllowedTypeBases, listTypeSchemas } from "../../modules/master-data/type-bases";
+import { sectionsForTypes } from "../../modules/master-data/customer-schema";
 import {
   FieldError, authenticateFieldDevice, cancelFieldPairingCode, createFieldPairingCode,
   getFieldPosting, listFieldDevices, listFieldPostings, listPendingFieldCodes,
@@ -197,12 +199,33 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
   app.get("/api/field-logger/me", async (c) => {
     try {
       const { device, member, posting } = await authenticateFieldDevice(bearer(c));
+      const bases = await getAllowedTypeBases().catch(() => []);
       return c.json({
         device: { id: String(device.id), label: device.label ?? null },
         member: { id: String(member.id), name: member.name ?? "" },
         posting,
+        clientTypes: (bases as Array<{ base: string }>).map((b) => String(b.base)),
         today: new Date().toISOString().slice(0, 10),
       });
+    } catch (e) { return fieldError(c, e); }
+  });
+
+  // The visit form's dynamic fields: the union of the type's authored sections.
+  app.get("/api/field-logger/schema", async (c) => {
+    try {
+      await authenticateFieldDevice(bearer(c));
+      const clientType = String(c.req.query("clientType") ?? "").trim();
+      if (!clientType) return c.json({ sections: [] });
+      const schemas = await listTypeSchemas().catch(() => []);
+      const sections = sectionsForTypes(schemas, [clientType]).map((s) => ({
+        key: s.key, title: s.title,
+        fields: (s.fields ?? []).map((f) => ({
+          key: f.key, label: f.label || f.key, type: f.type,
+          options: Array.isArray((f as any).options) ? (f as any).options : [],
+          required: !!f.required,
+        })),
+      }));
+      return c.json({ sections });
     } catch (e) { return fieldError(c, e); }
   });
 
