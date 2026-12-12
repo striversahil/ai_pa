@@ -128,7 +128,6 @@ async function hmac(algorithm: 'SHA-1' | 'SHA-256', raw: string, secret: string)
 export function signatureHeaders(headers: Record<string, string>): string[] {
   return [
     'x-hub-signature-256', 'x-hub-signature',
-    'tally-signature', 'x-tally-signature',
     'x-alibaba-signature', 'x-tradeindia-signature', 'x-justdial-signature',
     'x-zoho-webhook-signature', 'x-ingest-signature', 'x-signature',
   ]

@@ -14,9 +14,6 @@ import { getProviderManifest } from '../integrations/gateway/manifest';
 import { mapInbound } from './mappers';
 import { normalizeIndianPhone } from './pure';
 import { getRow, markFailed, markProcessed } from './store';
-import { extractSubmission } from '../field-reporting/providers';
-import { createDraftFromSubmission } from '../field-reporting/drafts';
-import { sourceLookup } from '../field-reporting/sources';
 import type { CanonicalEmail, CanonicalEstimate, CanonicalLead, CanonicalMessage, IngestRow, SqlDb } from './types';
 
 export interface ProcessorContext {
@@ -28,10 +25,7 @@ export interface ProcessOutcome {
   ok: boolean;
   coreRefId?: string;
   error?: string;
-  /** Set by the configured-form branch so the webhook broadcasts the right */
-  /** live surface instead of the provider's generic enquiry event. */
   liveEvent?: string;
-  fieldReportDraftId?: string;
   skipped?: string;
 }
 
@@ -157,38 +151,9 @@ export async function processIngestedRow(ctx: ProcessorContext, id: string): Pro
     return { ok: false, error: 'raw payload is not JSON' };
   }
 
-  // Configured field-report form: this branch runs BEFORE lead mapping so a
-  // daily visit report can never fall into the enquiry intake (or its halt).
-  const providerKey = String(row.source).split(':')[0];
-  const accountKey = String(row.instanceKey || String(row.source).split(':')[1] || '');
-  let formSubmission: any = null;
-  try { formSubmission = extractSubmission(providerKey, payload); } catch { formSubmission = null; }
-  if (formSubmission) {
-    const lookup = await sourceLookup(ctx.db, providerKey, accountKey, String(formSubmission.formId ?? ''));
-    if (lookup.paused) {
-      await markProcessed(ctx.db, id, JSON.stringify({ skipped: 'source_paused', formId: formSubmission.formId }), '');
-      return { ok: true, liveEvent: 'integrations', skipped: 'source_paused' };
-    }
-    if (lookup.source) {
-      try {
-        const result = await createDraftFromSubmission(ctx.db, lookup.source, formSubmission, row.receivedAt);
-        await markProcessed(
-          ctx.db, id,
-          JSON.stringify({ kind: 'field_report', draftId: result.draft.id, created: result.created }),
-          result.draft.id,
-        );
-        return {
-          ok: true, coreRefId: result.draft.id, fieldReportDraftId: result.draft.id,
-          liveEvent: 'field-staff',
-        };
-      } catch (error: any) {
-        const message = String(error?.message ?? 'field report ingestion failed');
-        await markFailed(ctx.db, id, message);
-        return { ok: false, error: message };
-      }
-    }
-  }
-
+  // Inbound payloads map straight to leads (or nothing): form-shaped payloads
+  // are no longer special — the Field Logger phone files visits directly and
+  // there are no configured form sources left to match.
   const mapped = mapInbound(row.source, payload, {
     source: row.source,
     instanceKey: row.instanceKey,

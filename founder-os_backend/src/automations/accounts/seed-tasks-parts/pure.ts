@@ -41,7 +41,7 @@ export const SEED_TASKS: AccountsSeedTask[] = [
   },
   {
     "id": "seed-04",
-    "title": "Update Sales in Tally (Offline + Online)",
+    "title": "Update Sales in Books (Offline + Online)",
     "description": null,
     "frequency": "daily",
     "ownerRole": "junior",
@@ -275,7 +275,7 @@ export const SEED_TASKS: AccountsSeedTask[] = [
   },
   {
     "id": "seed-17",
-    "title": "GSTR - 2B Reconcilation With Tally ( Of All Companies)-",
+    "title": "GSTR - 2B Reconcilation ( Of All Companies)-",
     "description": null,
     "frequency": "monthly",
     "ownerRole": "junior",

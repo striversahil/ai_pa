@@ -12,12 +12,9 @@ import { AuthError, ScopeKeys } from "../../modules/auth/types";
 import { requireViewer } from "../viewer";
 import { readBody, writeError } from "../http";
 import { canEditMaster, isSalesHead } from "../../modules/master-data/editors";
-import { createDraftFromSubmission, discardDraft, reviewDraft } from "../../modules/field-reporting/drafts";
+import { discardDraft, reviewDraft } from "../../modules/field-reporting/drafts";
 import { confirmPromotion, previewPromotion } from "../../modules/field-reporting/promotions";
 import { getDraft, listDrafts } from "../../modules/field-reporting/store";
-import {
-  createSource, deactivateSource, fieldReportOptions, listSourcesWithCounts, updateSource,
-} from "../../modules/field-reporting/sources";
 import { customerFieldReports, searchCustomerChoices } from "../../modules/field-reporting/customers";
 import { listFieldStaff } from "../../modules/field-visits/store";
 
@@ -62,47 +59,6 @@ function summary(draft: any) {
 }
 
 export function registerFieldReportingRoutes(app: Hono<{ Bindings: Bindings }>): void {
-  app.get("/api/field-reporting/options", async (c) => {
-    try {
-      await requireManager(c);
-      return c.json(await fieldReportOptions(c.env.DB));
-    } catch (e) { return fail(c, e); }
-  });
-
-  app.get("/api/field-reporting/sources", async (c) => {
-    try {
-      await requireManager(c);
-      return c.json({ sources: await listSourcesWithCounts(c.env.DB) });
-    } catch (e) { return fail(c, e); }
-  });
-
-  app.post("/api/field-reporting/sources", async (c) => {
-    try {
-      const me = await requireManager(c);
-      const source = await createSource(c.env.DB, await readBody(c), actorOf(me));
-      notifyLive(c, { type: "integrations" as any, action: "source-created", id: source.id });
-      return c.json({ source }, 201);
-    } catch (e) { return fail(c, e); }
-  });
-
-  app.put("/api/field-reporting/sources/:id", async (c) => {
-    try {
-      const me = await requireManager(c);
-      const source = await updateSource(c.env.DB, c.req.param("id"), await readBody(c), actorOf(me));
-      notifyLive(c, { type: "integrations" as any, action: "source-updated", id: source.id });
-      return c.json({ source });
-    } catch (e) { return fail(c, e); }
-  });
-
-  app.delete("/api/field-reporting/sources/:id", async (c) => {
-    try {
-      const me = await requireManager(c);
-      const source = await deactivateSource(c.env.DB, c.req.param("id"), actorOf(me));
-      notifyLive(c, { type: "integrations" as any, action: "source-paused", id: source.id });
-      return c.json({ source });
-    } catch (e) { return fail(c, e); }
-  });
-
   app.get("/api/field-reporting/staff", async (c) => {
     try {
       await requireSales(c);
@@ -193,20 +149,6 @@ export function registerFieldReportingRoutes(app: Hono<{ Bindings: Bindings }>):
       const result = await customerFieldReports(c.req.param("id"));
       if (!result.customer) return c.json({ error: "customer not found" }, 404);
       return c.json(result);
-    } catch (e) { return fail(c, e); }
-  });
-
-  // Kept for the ingestion tests/tools: build a draft without a webhook.
-  app.post("/api/field-reporting/drafts", async (c) => {
-    try {
-      const me = await requireManager(c);
-      const body = await readBody(c);
-      const source = body?.source;
-      const submission = body?.submission;
-      if (!source || !submission) return c.json({ error: "source and submission required" }, 400);
-      const result = await createDraftFromSubmission(c.env.DB, source, submission, new Date().toISOString());
-      notifyLive(c, { type: "field-staff" as any, action: "draft-received", id: result.draft.id });
-      return c.json({ draft: result.draft, created: result.created }, result.created ? 201 : 200);
     } catch (e) { return fail(c, e); }
   });
 }

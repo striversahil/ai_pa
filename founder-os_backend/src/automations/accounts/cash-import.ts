@@ -1,7 +1,7 @@
 /**
  * Dispatch cash — expense-sheet paste parser (pure, no DB/framework imports).
  *
- * The floor books a Tally/Excel expense sheet by pasting it. Six columns are
+ * The floor books a pasted Excel expense sheet. Six columns are
  * DESCRIPTION (party, invoice, transporter, jhali charge, bilty charge, other
  * charges) and exactly one is money: SUB TOTAL. The charge heads are never
  * summed — the sheet's own total is what gets booked, so a corrected total is

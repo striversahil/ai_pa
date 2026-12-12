@@ -10,10 +10,9 @@ import { getCustomerRow } from "../master-data/store";
 import {
   buildReviewReasons, mapSubmission, normalizeDay, normalizeFieldRegion, rawSnapshot,
 } from "./parse";
-import { sourceStaffId } from "./sources";
 import {
   getDraft, getDraftByExternal, insertDraft, markDraftConfirmed,
-  markDraftDiscarded, touchSourceDelivery, updateDraftReview,
+  markDraftDiscarded, updateDraftReview,
 } from "./store";
 import {
   DRAFT_FIELDS, isDraftField, type FieldReportDraft, type FieldReportSource,
@@ -82,12 +81,25 @@ export async function createDraftFromSubmission(
     updatedBy: "", updatedByName: "", createdAt: now, updatedAt: now,
   };
   const created = await insertDraft(db, draft);
-  await touchSourceDelivery(db, source.id, now).catch(() => undefined);
   if (created) return { draft, created: true };
   const duplicate = await getDraftByExternal(
     db, source.provider, source.instanceKey, source.formId, submission.externalSubmissionId,
   );
   return { draft: duplicate ?? draft, created: false };
+}
+
+/** Region → staffer from the source's owner override, else the unique active
+ *  staffer. Phone visits carry an empty owner map, so they resolve here and
+ *  the collector is stamped on top in visits.ts. */
+export async function sourceStaffId(db: Db, source: FieldReportSource, region: string): Promise<string> {
+  const override = text(source.regionOwners[region]);
+  if (override) {
+    const member = await resolveFieldStaffRow(db, override).catch(() => null);
+    return member ? text((member as any).id) : "";
+  }
+  const staff = await listFieldStaff(db).catch(() => []);
+  const matching = (staff as any[]).filter((row) => text(row.region) === region);
+  return matching.length === 1 ? text(matching[0].id) : "";
 }
 
 async function resolveStaff(

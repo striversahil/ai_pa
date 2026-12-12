@@ -182,7 +182,7 @@ function base64Bytes(b64: string): Uint8Array | null {
   } catch { return null; }
 }
 
-/** Tally-Signature / X-Ingest-Signature = HMAC-SHA256 of the RAW body (base64). */
+/** X-Ingest-Signature = HMAC-SHA256 of the RAW body (base64). */
 export async function verifyHmac(raw: string, signature: string, secret: string): Promise<boolean> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify', 'sign']);
@@ -257,7 +257,7 @@ export async function ingest(input: IngestInput): Promise<IngestOutcome> {
   const config = safeJson(source.config);
   const secret = await getSecret(kv, source.id, 'hmac');
   if (secret && config.requireSignature !== false) {
-    const signature = headers['tally-signature'] || headers['x-ingest-signature'] || '';
+    const signature = headers['x-ingest-signature'] || '';
     if (!signature || !(await verifyHmac(raw, signature, secret))) {
       await recordDelivery(db, source.id, raw, 'rejected', 401, 'invalid signature', '').catch(() => '');
       return { status: 401, body: { ok: false, error: 'Invalid signature' } };

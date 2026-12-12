@@ -144,8 +144,8 @@ export interface PushBatch {
   target: PushTarget;
 }
 
-/** Per-agent tally inside a batch, derived from the ledger. */
-export interface AgentTally {
+/** Per-agent count inside a batch, derived from the ledger. */
+export interface AgentCount {
   agentKey: string;
   name: string;
   planned: number;

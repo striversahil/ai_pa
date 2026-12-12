@@ -20,7 +20,7 @@ const REMAP_ROWS_MAX = 5000;
 const CHANGE_SAMPLE = 100;
 
 /** Kinds a report counts, confident ones first. */
-function tally(report: RemapReport, kind: RegionMatchKind): void {
+function countKind(report: RemapReport, kind: RegionMatchKind): void {
   switch (kind) {
     case 'suggested': report.suggested++; break;
     case 'ambiguous': report.ambiguous++; break;
@@ -70,7 +70,7 @@ export async function remapDebtorRegions(opts: {
     if (report.scanned >= limit) break;
     report.scanned++;
     const match = resolveRegion({ customerName: row.customerName, phone: row.phone, email: row.email }, idx);
-    tally(report, match.kind);
+    countKind(report, match.kind);
     const plan = planRegionResolution(row, match);
     const region = plan ? plan.fields.region : row.region;
     after.set(row.customerKey, region);

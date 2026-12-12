@@ -1,8 +1,12 @@
 // api.ts — Worker field-reporting calls. Reads and writes emit live events
 // through the Worker; the inbox refetches from the event bus.
+//
+// Phone-native intake only: the Field Logger phone files visits straight
+// into drafts, so there is no source-configuration surface here (it was
+// removed with the external form-source path). Review/confirm/discard and
+// the customer pickers are all the inbox needs.
 import type {
-  CustomerChoice, FieldReportCapabilities, FieldReportDraft, FieldReportOptions,
-  FieldReportSource, FieldMapping, PromotionPreview,
+  CustomerChoice, FieldReportCapabilities, FieldReportDraft, PromotionPreview,
 } from "./types";
 
 async function req(path: string, init?: RequestInit): Promise<any> {
@@ -81,36 +85,4 @@ export async function fetchCustomerReports(customerId: string): Promise<{
 export async function fetchStaff(): Promise<Array<{ id: string; name: string; region: string }>> {
   const body = await req("/api/field-reporting/staff");
   return body.staff ?? [];
-}
-
-export async function fetchOptions(): Promise<FieldReportOptions> {
-  return req("/api/field-reporting/options");
-}
-
-export async function fetchSources(): Promise<{ sources: FieldReportSource[] }> {
-  return req("/api/field-reporting/sources");
-}
-
-export interface SourceBody {
-  label: string; provider: string; instanceKey: string; formId: string;
-  formName: string; clientType: string; active: boolean;
-  mapping: FieldMapping[]; regionOwners: Record<string, string>;
-}
-
-export async function createSource(body: SourceBody): Promise<{ source: FieldReportSource }> {
-  return req("/api/field-reporting/sources", json(body));
-}
-
-export async function updateSource(id: string, body: SourceBody): Promise<{ source: FieldReportSource }> {
-  return req(`/api/field-reporting/sources/${encodeURIComponent(id)}`, {
-    ...json(body), method: "PUT",
-  });
-}
-
-export async function pauseSource(id: string): Promise<{ source: FieldReportSource }> {
-  return req(`/api/field-reporting/sources/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
-export function providerLabel(provider: string): string {
-  return provider === "custom" ? "Custom webhook" : provider;
 }

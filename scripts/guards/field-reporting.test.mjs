@@ -1,6 +1,11 @@
-// field-reporting.test.mjs — guard for configured form intake: provider
-// extraction, draft mapping, existing-customer matcher reuse, safe promotion
-// and the Controller/Field-Visit/Customer surfaces.
+// field-reporting.test.mjs — guard for phone-native field intake: identity
+// mapping, existing-customer matcher reuse, safe promotion and the
+// Controller/Field-Staff/Customer surfaces.
+//
+// External form sources were removed (founder decision 2026-12-12 — the
+// Field Logger phone is the only intake): no source can be configured, so
+// this guard also pins that the sources path stays gone.
+// Run: `node --test "scripts/guards/*.test.mjs"`
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,97 +13,48 @@ import { join } from 'node:path';
 import { BACKEND_DIR, FRONTEND_SRC, bundleToFile } from './_bundle.mjs';
 
 const parse = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'field-reporting', 'parse.ts')));
-const providers = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'field-reporting', 'providers.ts')));
 const promote = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'field-reporting', 'promote.ts')));
 
 const readBe = (p) => readFileSync(join(BACKEND_DIR, 'src', p), 'utf8');
 const readFe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
 
-const sample = {
-  eventId: 'evt_1', eventType: 'FORM_RESPONSE',
-  data: {
-    formId: 'rDODa2', formName: 'Daily Field Staff Visit Report',
-    responseId: '2j0ep8L', submittedAt: '2026-12-04T10:15:00Z',
-    fields: [
-      { key: 'q_day', label: 'Visit date', type: 'INPUT_DATE', value: '2026-12-04' },
-      { key: 'q_region', label: 'Region', type: 'DROPDOWN', value: '0798b232-8031-4b11-8728-a5918f9fd3dc',
-        options: [{ id: '0798b232-8031-4b11-8728-a5918f9fd3dc', text: 'R2' }] },
-      { key: 'q_city', label: 'City', type: 'INPUT_TEXT', value: 'Agra' },
-      { key: 'q_mill', label: 'Mill name', type: 'INPUT_TEXT', value: 'B P Flour Mill Pvt Ltd' },
-      { key: 'q_contact', label: 'Key contact', type: 'INPUT_TEXT', value: 'Veibhav Agarwal' },
-      { key: 'q_phone', label: 'Phone', type: 'INPUT_PHONE_NUMBER', value: '+91 98765 43210' },
-      { key: 'q_roller', label: 'Roller plants', type: 'INPUT_NUMBER', value: '7' },
-      { key: 'q_atta', label: 'Atta chakkis', type: 'INPUT_NUMBER', value: '12' },
-      { key: 'q_size', label: 'Chakki size', type: 'INPUT_TEXT', value: '30"' },
-      { key: 'q_hours', label: 'Running hours', type: 'INPUT_NUMBER', value: '12' },
-      { key: 'q_age', label: 'Mill age', type: 'INPUT_NUMBER', value: '13' },
-      { key: 'q_brand', label: 'Machine brand', type: 'INPUT_TEXT', value: 'Buler' },
-      { key: 'q_req', label: 'Requirement', type: 'DROPDOWN', value: 'No' },
-      { key: 'q_notes', label: 'Remarks', type: 'TEXTAREA', value: 'Ashish Garg will place the order.' },
-      { key: 'q_extra', label: 'Plant area', type: 'INPUT_TEXT', value: '2 acres' },
-      { key: 'q_file', label: 'Photo', type: 'FILE_UPLOAD', value: 'https://files.example.com/private.jpg' },
-    ],
-  },
-};
+describe('phone intake builds safe submissions', () => {
+  const visits = readBe('modules/field-logger/visits.ts');
 
-const mapping = [
-  ['q_day', 'day', '', 'date', true],
-  ['q_region', 'region', '', 'text', true],
-  ['q_city', 'city', 'cityZoho', 'text', false],
-  ['q_mill', 'millName', 'companyName', 'text', true],
-  ['q_contact', 'keyContact', 'contactPerson', 'text', false],
-  ['q_phone', 'phone', 'phones', 'phone', false],
-  ['q_roller', 'rollerPlantNos', '', 'number', false],
-  ['q_atta', 'attaChakkiNos', '', 'number', false],
-  ['q_size', 'chakkiSize', '', 'text', false],
-  ['q_hours', 'runningTime', '', 'number', false],
-  ['q_age', 'millAgeYrs', '', 'number', false],
-  ['q_brand', 'machineBrand', '', 'text', false],
-  ['q_req', 'requirement', '', 'text', false],
-  ['q_notes', 'remarks', 'notes', 'text', false],
-].map(([sourceKey, draftField, customerTarget, transform, required]) => ({
-  sourceKey, sourceLabel: sourceKey, sourceType: 'text', draftField, customerTarget, transform, required,
-}));
-
-describe('provider extraction', () => {
-  it('reads the custom webhook envelope and resolves dropdown option ids', () => {
-    const submission = providers.extractSubmission('custom', sample);
-    assert.ok(submission);
-    assert.equal(submission.formId, 'rDODa2');
-    assert.equal(submission.formName, 'Daily Field Staff Visit Report');
-    assert.equal(submission.externalSubmissionId, '2j0ep8L');
-    assert.equal(submission.fields.find((f) => f.key === 'q_region').value, 'R2');
-    assert.equal(submission.fields.find((f) => f.key === 'q_phone').value, '+91 98765 43210');
+  it('maps phone keys with posting-forced region/city', () => {
+    assert.ok(visits.includes('buildVisitMapping'), 'no identity mapping for phone keys');
+    assert.ok(visits.includes("value: posting.region") && visits.includes("value: posting.city"), 'region/city are not posting-forced');
+    assert.ok(!visits.includes('body?.region') && !visits.includes('input?.region'), 'the phone can smuggle a region');
+    assert.ok(visits.includes('getAllowedTypeBases'), 'client type is not validated');
   });
 
-  it('never exposes a private upload URL from the payload', () => {
-    const submission = providers.extractSubmission('custom', sample);
-    assert.equal(submission.fields.find((f) => f.key === 'q_file').value, '');
-    assert.doesNotMatch(JSON.stringify(submission), /private\.jpg/);
-  });
-
-  it('keeps a generic provider adapter so a future form source needs no new draft', () => {
-    assert.deepEqual(providers.listFormProviders().map((p) => p.key), ['custom']);
-    const generic = providers.extractSubmission('custom', {
-      data: { formId: 'f1', submissionId: 's1', fields: [{ key: 'a', label: 'A', value: 'x' }] },
-    });
-    assert.equal(generic.provider, 'custom');
-    assert.equal(generic.fields[0].value, 'x');
-  });
-});
-
-describe('draft mapping', () => {
-  it('maps the field visit, normalises the region and keeps unmapped facts', () => {
-    const submission = providers.extractSubmission('custom', sample);
+  it('maps a phone-shaped submission through the shared mapping', () => {
+    const submission = {
+      provider: 'field-logger', formId: 'visit', formName: 'Field visit',
+      externalSubmissionId: 'v1', submittedAt: '2026-12-04T10:00:00Z',
+      fields: [
+        { key: 'millName', label: 'Mill name', type: 'text', value: 'B P Flour Mill Pvt Ltd' },
+        { key: 'region', label: 'Region', type: 'text', value: 'R2' },
+        { key: 'day', label: 'Visit date', type: 'date', value: '2026-12-04' },
+        { key: 'phone', label: 'Phone', type: 'phone', value: '+91 98765 43210' },
+        { key: 'rollerPlantNos', label: 'Roller plants', type: 'number', value: '7' },
+        { key: 'extra_note', label: 'Site note', type: 'text', value: 'Wants a quote' },
+      ],
+    };
+    const mapping = [
+      ['millName', 'millName', 'companyName', 'text', true],
+      ['region', 'region', '', 'text', true],
+      ['day', 'day', '', 'date', true],
+      ['phone', 'phone', 'phones', 'phone', false],
+      ['rollerPlantNos', 'rollerPlantNos', '', 'number', false],
+    ].map(([sourceKey, draftField, customerTarget, transform, required]) => ({
+      sourceKey, sourceLabel: sourceKey, sourceType: 'text', draftField, customerTarget, transform, required,
+    }));
     const result = parse.mapSubmission(submission, mapping);
-    assert.equal(result.day, '2026-12-04');
-    assert.equal(result.region, 'R2');
     assert.equal(result.mapped.millName, 'B P Flour Mill Pvt Ltd');
+    assert.equal(result.region, 'R2');
     assert.equal(result.mapped.rollerPlantNos, '7');
-    assert.equal(result.mapped.day, '2026-12-04');
-    assert.equal(result.extra.find((e) => e.key === 'q_extra').value, '2 acres');
-    assert.equal(result.extra.some((e) => e.key === 'q_file'), false);
-    assert.doesNotMatch(JSON.stringify(result), /private\.jpg/);
+    assert.ok(result.extra.some((e) => e.key === 'extra_note' && e.value === 'Wants a quote'));
   });
 
   it('normalises dates and region labels from the field', () => {
@@ -240,68 +196,56 @@ describe('confirmed draft match integrity', () => {
   });
 });
 
-describe('one ingestion path, before lead intake', () => {
+describe('no form-source path (external intake removed)', () => {
   const processor = readBe('modules/ingestion/processor.ts');
-  const webhook = readBe('worker/routes/webhooks.ts');
   const route = readBe('worker/routes/field-reporting.ts');
 
-  it('checks the configured form before mapInbound and the lead halt', () => {
-    const branch = processor.indexOf('if (formSubmission)');
-    const mapped = processor.indexOf('const mapped = mapInbound');
-    const halt = processor.indexOf("await intakePaused()", branch);
-    assert.ok(branch > 0 && mapped > branch, 'field-report branch must precede lead mapping');
-    assert.ok(halt > mapped, 'the halt must remain on the lead branch below the field-report branch');
-    assert.match(processor, /sourceLookup\(ctx\.db, providerKey, accountKey/);
-    assert.match(processor, /createDraftFromSubmission\(ctx\.db, lookup\.source/);
+  it('ingestion maps straight to leads with no draft branch', () => {
+    assert.ok(!processor.includes('../field-reporting/sources'), 'processor still reaches the sources module');
+    assert.ok(!processor.includes('../field-reporting/providers'), 'processor still reaches the form providers');
+    assert.ok(!processor.includes('sourceLookup'), 'a form source can still be looked up');
+    assert.ok(!processor.includes('extractSubmission'), 'a form submission can still be extracted');
+    assert.ok(!processor.includes('lookup.source'), 'a looked-up source can still become a draft');
+    assert.ok(!processor.includes("skipped: 'source_paused'"), 'paused-source ack is dead code');
+    assert.ok(processor.includes('const mapped = mapInbound'), 'lead mapping must remain the first step');
   });
 
-  it('a paused source is acknowledged and replayable without a draft', () => {
-    assert.match(processor, /skipped: 'source_paused'/);
-    assert.match(processor, /return \{ ok: true, liveEvent: 'integrations', skipped: 'source_paused' \}/);
+  it('no source can be configured, listed or paused', () => {
+    assert.ok(!route.includes('/api/field-reporting/sources'), 'a sources endpoint still exists');
+    assert.ok(!route.includes('/api/field-reporting/options'), 'the source console endpoint still exists');
+    assert.ok(!route.includes('createSource') && !route.includes('updateSource'), 'source writes still exist');
+    const store = readBe('modules/field-reporting/store.ts');
+    assert.ok(!store.includes('FieldReportSource'), 'source persistence still exists');
   });
 
-  it('routes the live event to field-staff and masters, not enquiries', () => {
-    assert.match(processor, /liveEvent: 'field-staff'/);
-    assert.match(webhook, /outcome\.liveEvent \|\| manifest\.inbound\.liveEvent \|\| 'integrations'/);
-    assert.match(route, /type: "master-data"/);
-    assert.match(route, /type: "field-staff"/);
-  });
-
-  it('source options merge optional columns across recent deliveries', () => {
-    const src = readBe('modules/field-reporting/sources.ts');
-    assert.match(src, /const byForm = new Map/);
-    assert.match(src, /form\.fields\.some\(\(known\) => known\.key === field\.key\)/);
-    assert.match(src, /const mergeable = row\.customerTarget === "phones" \|\| row\.customerTarget === "emails"/);
-  });
-
-  it('source configuration, create and discard are manager-only', () => {
-    assert.match(route, /app\.post\("\/api\/field-reporting\/sources",[\s\S]*?await requireManager\(c\)/);
-    assert.match(route, /app\.put\("\/api\/field-reporting\/sources\/:id",[\s\S]*?await requireManager\(c\)/);
+  it('the discard gate stays manager-only', () => {
     assert.match(route, /app\.post\("\/api\/field-reporting\/drafts\/:id\/discard",[\s\S]*?await requireManager\(c\)/);
     assert.match(route, /canConfirm: canEditMaster\(me\)/);
     assert.match(route, /canCreate: isSalesHead\(me\)/);
   });
+
+  it('the routes still broadcast to the field and master surfaces', () => {
+    assert.match(route, /type: "master-data"/);
+    assert.match(route, /type: "field-staff"/);
+  });
 });
 
 describe('sales surfaces', () => {
-  it('the Field Visit tab and Sales Controller share the draft inbox', () => {
+  it('the Field Staff tab reviews in the shared draft inbox', () => {
     assert.match(readFe('components/FieldStaffPanel.tsx'), /<DraftInbox title=\{`All /);
     assert.match(readFe('components/field-logger/StaffActivityCard.tsx'), /<DraftInbox title=\{`Reports — /);
-    assert.match(readFe('components/SalesControllerPanel.tsx'), /<FieldReportingSection \/>/);
-    assert.match(readFe('components/field-reporting/FieldReportingSection.tsx'), /<DraftInbox title="Incoming field reports"/);
+  });
+
+  it('the Controller carries no source console', () => {
+    assert.ok(!readFe('components/SalesControllerPanel.tsx').includes('FieldReportingSection'), 'the source console is still mounted');
+    assert.throws(() => readFe('components/field-reporting/SourceWizard.tsx'), /ENOENT/, 'SourceWizard still exists');
+    assert.throws(() => readFe('components/field-reporting/FieldReportingSection.tsx'), /ENOENT/, 'FieldReportingSection still exists');
   });
 
   it('the customer drawer carries the read-only provenance card', () => {
     assert.match(readFe('components/master-data/CustomerDrawer.tsx'), /<FieldReportsCard customerId=\{detail\.id\} \/>/);
     assert.match(readFe('components/field-reporting/FieldReportsCard.tsx'), /fetchCustomerReports/);
     assert.match(readFe('components/field-reporting/FieldReportsCard.tsx'), /draft\.extra\.filter/);
-  });
-
-  it('the wizard offers every standard target plus authored additional fields', () => {
-    const wizard = readFe('components/field-reporting/SourceWizard.tsx');
-    assert.match(wizard, /STANDARD_CUSTOMER_TARGETS\.map/);
-    assert.match(wizard, /extraFields\.map/);
-    assert.match(wizard, /DRAFT_FIELDS\.map/);
   });
 });
 

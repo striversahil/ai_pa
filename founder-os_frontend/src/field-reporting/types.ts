@@ -19,11 +19,6 @@ export const DRAFT_FIELD_LABELS: Record<DraftField, string> = {
   machineBrand: "Machine brand", requirement: "Requirement", remarks: "Remarks",
 };
 
-export const STANDARD_CUSTOMER_TARGETS = [
-  "companyName", "contactPerson", "designation", "phones", "emails",
-  "cityZoho", "state", "pincode", "gstin", "addresses", "notes",
-] as const;
-
 export const STANDARD_TARGET_LABELS: Record<string, string> = {
   companyName: "Company name", contactPerson: "Contact person",
   designation: "Designation", phones: "Phone numbers", emails: "E-mail addresses",
@@ -43,16 +38,6 @@ export interface FieldMapping {
 export interface SubmissionField {
   key: string; label: string; type: string; value: string;
   options?: Array<{ id: string; text: string }>;
-}
-
-export interface FieldReportSource {
-  id: string; label: string; provider: string; instanceKey: string;
-  formId: string; formName: string; clientType: string; active: boolean;
-  mapping: FieldMapping[]; regionOwners: Record<string, string>;
-  mappingVersion: number; lastDeliveryAt: string;
-  createdBy: string; createdByName: string; createdAt: string;
-  updatedBy: string; updatedByName: string; updatedAt: string;
-  counts?: Record<string, number>;
 }
 
 export interface ExtraAnswer { key: string; label: string; value: string; type: string; }
@@ -94,14 +79,6 @@ export interface PromotionPreview {
   action?: "update" | "create";
   changes: PromotionChange[]; errors: string[]; selectedTargets: string[];
   nextExtra: Record<string, unknown>;
-}
-
-export interface FieldReportOptions {
-  accounts: Array<{ provider: string; providerLabel: string; instanceKey: string; label: string; enabled: boolean }>;
-  forms: Array<{ provider: string; instanceKey: string; formId: string; formName: string; lastSeenAt: string; fields: SubmissionField[] }>;
-  clientTypes: Array<{ base: string; segment: string; count: number }>;
-  staff: Array<{ id: string; name: string; region: string }>;
-  extraFields: Array<{ key: string; label: string; type: string; typeKey: string }>;
 }
 
 export interface CustomerChoice {

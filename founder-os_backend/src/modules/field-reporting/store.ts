@@ -3,7 +3,7 @@
 // Rows keep snapshots (mappingJson, rawJson, mappedJson) so the review desk
 // sees what arrived even after Sales Controller changes the mapping.
 import type {
-  ExtraAnswer, FieldMapping, FieldReportDraft, FieldReportSource, MatchInfo,
+  ExtraAnswer, FieldMapping, FieldReportDraft, MatchInfo,
 } from "./types";
 
 type Db = any;
@@ -32,29 +32,6 @@ function parseObject(raw: unknown): Record<string, any> {
 
 export function parseMapping(raw: unknown): FieldMapping[] {
   return parseArray<FieldMapping>(raw).filter((row) => !!text(row?.sourceKey));
-}
-
-export function sourceFromRow(row: any): FieldReportSource {
-  return {
-    id: text(row.id),
-    label: text(row.label),
-    provider: text(row.provider),
-    instanceKey: text(row.instanceKey),
-    formId: text(row.formId),
-    formName: text(row.formName),
-    clientType: text(row.clientType),
-    active: Number(row.active) === 1,
-    mapping: parseMapping(row.mappingJson),
-    regionOwners: parseObject(row.regionOwnersJson) as Record<string, string>,
-    mappingVersion: Number(row.mappingVersion) || 1,
-    lastDeliveryAt: text(row.lastDeliveryAt),
-    createdBy: text(row.createdBy),
-    createdByName: text(row.createdByName),
-    createdAt: text(row.createdAt),
-    updatedBy: text(row.updatedBy),
-    updatedByName: text(row.updatedByName),
-    updatedAt: text(row.updatedAt),
-  };
 }
 
 export function draftFromRow(row: any): FieldReportDraft {
@@ -94,75 +71,6 @@ export function draftFromRow(row: any): FieldReportDraft {
     updatedByName: text(row.updatedByName),
     createdAt: text(row.createdAt), updatedAt: text(row.updatedAt),
   };
-}
-
-export async function listSources(db: Db): Promise<FieldReportSource[]> {
-  const res = await db.prepare('SELECT * FROM "FieldReportSource" ORDER BY "createdAt" DESC').all();
-  return ((res?.results ?? []) as any[]).map(sourceFromRow);
-}
-
-export async function getSource(db: Db, id: string): Promise<FieldReportSource | null> {
-  const row = await db.prepare('SELECT * FROM "FieldReportSource" WHERE "id" = ?').bind(id).first();
-  return row ? sourceFromRow(row) : null;
-}
-
-export async function findSource(db: Db, provider: string, instanceKey: string, formId: string): Promise<FieldReportSource | null> {
-  const row = await db.prepare(
-    'SELECT * FROM "FieldReportSource" WHERE "provider" = ? AND "instanceKey" = ? AND "formId" = ?',
-  ).bind(provider, instanceKey, formId).first();
-  return row ? sourceFromRow(row) : null;
-}
-
-export async function sourcesForAccount(db: Db, provider: string, instanceKey: string): Promise<FieldReportSource[]> {
-  const res = await db.prepare(
-    'SELECT * FROM "FieldReportSource" WHERE "provider" = ? AND "instanceKey" = ? ORDER BY "createdAt" ASC',
-  ).bind(provider, instanceKey).all();
-  return ((res?.results ?? []) as any[]).map(sourceFromRow);
-}
-
-const SOURCE_INSERT = 'INSERT INTO "FieldReportSource" (' +
-  '"id","label","provider","instanceKey","formId","formName","clientType","active",' +
-  '"mappingJson","regionOwnersJson","mappingVersion","lastDeliveryAt",' +
-  '"createdBy","createdByName","createdAt","updatedBy","updatedByName","updatedAt"' +
-  ') VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
-
-export async function insertSource(db: Db, source: FieldReportSource, actor: { id: string; name: string }, now: string): Promise<void> {
-  await db.prepare(SOURCE_INSERT).bind(
-    source.id, source.label, source.provider, source.instanceKey, source.formId,
-    source.formName, source.clientType, source.active ? 1 : 0,
-    JSON.stringify(source.mapping), JSON.stringify(source.regionOwners), source.mappingVersion,
-    source.lastDeliveryAt, actor.id, actor.name, now, actor.id, actor.name, now,
-  ).run();
-}
-
-const SOURCE_UPDATE = 'UPDATE "FieldReportSource" SET ' +
-  '"label"=?, "formName"=?, "clientType"=?, "active"=?, "mappingJson"=?, ' +
-  '"regionOwnersJson"=?, "mappingVersion"=?, "updatedBy"=?, "updatedByName"=?, "updatedAt"=? ' +
-  'WHERE "id"=?';
-
-export async function updateSourceRow(db: Db, source: FieldReportSource, actor: { id: string; name: string }, now: string): Promise<void> {
-  await db.prepare(SOURCE_UPDATE).bind(
-    source.label, source.formName, source.clientType, source.active ? 1 : 0,
-    JSON.stringify(source.mapping), JSON.stringify(source.regionOwners), source.mappingVersion,
-    actor.id, actor.name, now, source.id,
-  ).run();
-}
-
-export async function touchSourceDelivery(db: Db, id: string, now: string): Promise<void> {
-  await db.prepare('UPDATE "FieldReportSource" SET "lastDeliveryAt" = ? WHERE "id" = ?').bind(now, id).run();
-}
-
-export async function sourceDraftCounts(db: Db): Promise<Map<string, Record<string, number>>> {
-  const out = new Map<string, Record<string, number>>();
-  const res = await db.prepare(
-    'SELECT "sourceId", "status", COUNT(*) AS n FROM "FieldReportDraft" GROUP BY "sourceId", "status"',
-  ).all();
-  for (const row of ((res?.results ?? []) as any[])) {
-    const id = text(row.sourceId);
-    if (!out.has(id)) out.set(id, {});
-    out.get(id)![text(row.status)] = Number(row.n) || 0;
-  }
-  return out;
 }
 
 export interface DraftFilters {
