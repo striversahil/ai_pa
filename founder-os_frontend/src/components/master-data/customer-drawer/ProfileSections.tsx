@@ -8,7 +8,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Compass, MapPin, ReceiptText } from "lucide-react";
 import type { MasterCustomer, MasterCustomerDetail } from "@/master-data/types";
 import { Field, ReadOnlyValue, inputClass } from "../ui";
-import { COUNTRY_CHOICES, stateOptionsForCountry } from "@/master-data/countries";
+import { COUNTRY_CHOICES } from "@/master-data/countries";
+import { mergeCityOptions, mergeStateOptions } from "@/master-data/locations";
+import { useLocationOptions } from "@/master-data/useLocationOptions";
 import SectionCard from "./SectionCard";
 import type { Draft } from "./types";
 import {
@@ -24,6 +26,11 @@ type Props = {
   set: (key: keyof Draft, value: unknown) => void;
   canManage: boolean;
 };
+
+/** Read-only grey field — the extract owns pincode and coordinates, the
+ *  editor never types them (founder decision 2026-12-11). */
+const LOCKED =
+  "w-full cursor-not-allowed rounded-lg border border-zinc-200 bg-zinc-100 px-3 py-2 text-[13px] text-zinc-500 outline-none dark:border-zinc-800 dark:bg-zinc-800/70 dark:text-zinc-400";
 
 function RO({ label, children }: { label: string; children?: ReactNode }) {
   return (
@@ -139,15 +146,25 @@ export function AddressesSection({ shown, draft, editing, set }: Props) {
 }
 
 export function LocationTaxSection({ shown, draft, editing, set, canManage }: Props) {
-  const stateOptions = stateOptionsForCountry(draft?.country ?? "");
+  // State and city are pickers over the live book; pincode/coordinates stay
+  // exactly as the extract recorded them (read-only grey).
+  const locations = useLocationOptions(draft?.country ?? "", draft?.state ?? "");
+  const stateOptions = mergeStateOptions(draft?.country ?? "", locations.states, draft?.state ?? "");
+  const cityOptions = mergeCityOptions(locations.cities, draft?.cityZoho ?? "");
   const changeCountry = (country: string) => {
     if (!draft || country === draft.country) return;
     set("country", country);
-    // A state/province belongs to one country — never keep the old one.
+    // A state/city belongs to one country — never keep the old pair.
     set("state", "");
+    set("cityZoho", "");
+  };
+  const changeState = (state: string) => {
+    if (!draft || state === draft.state) return;
+    set("state", state);
+    set("cityZoho", "");
   };
   return (
-    <SectionCard icon={Compass} title="Location & tax" hint="Country and state are manager-only; the rest comes from the extract">
+    <SectionCard icon={Compass} title="Location & tax" hint="Country and state are manager-only; pincode and coordinates are read-only">
       {editing && draft ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Zone"><input className={inputClass} value={draft.zone} onChange={(e) => set("zone", e.target.value)} /></Field>
@@ -159,20 +176,20 @@ export function LocationTaxSection({ shown, draft, editing, set, canManage }: Pr
             </select>
           </Field>
           <Field label="State / province" hint={!canManage ? "Sales-head / root only" : !draft.country ? "Pick a country first" : undefined}>
-            <input
-              className={inputClass}
-              list="customer-state-options"
-              value={draft.state}
-              disabled={!canManage || !draft.country}
-              onChange={(e) => set("state", e.target.value)}
-              placeholder={draft.country ? "State or province" : "Pick a country first"}
-            />
-            <datalist id="customer-state-options">{stateOptions.map((state) => <option key={state} value={state} />)}</datalist>
+            <select className={inputClass} value={draft.state} disabled={!canManage || !draft.country} onChange={(e) => changeState(e.target.value)}>
+              <option value="">{draft.country ? "Select state" : "Pick a country first"}</option>
+              {stateOptions.map((state) => <option key={state} value={state}>{state}</option>)}
+            </select>
           </Field>
-          <Field label="City"><input className={inputClass} value={draft.cityZoho} onChange={(e) => set("cityZoho", e.target.value)} /></Field>
-          <Field label="Pincode"><input className={inputClass} value={draft.pincode} onChange={(e) => set("pincode", e.target.value)} /></Field>
-          <Field label="Latitude"><input className={inputClass} value={draft.latitude} onChange={(e) => set("latitude", e.target.value)} /></Field>
-          <Field label="Longitude"><input className={inputClass} value={draft.longitude} onChange={(e) => set("longitude", e.target.value)} /></Field>
+          <Field label="City" hint={!draft.state ? "Pick a state first" : undefined}>
+            <select className={inputClass} value={draft.cityZoho} disabled={!draft.state} onChange={(e) => set("cityZoho", e.target.value)}>
+              <option value="">{draft.state ? (locations.loading ? "Loading cities…" : "Select city") : "Pick a state first"}</option>
+              {cityOptions.map((city) => <option key={city} value={city}>{city}</option>)}
+            </select>
+          </Field>
+          <Field label="Pincode" hint="Read-only — from the extract"><input className={LOCKED} value={draft.pincode} disabled readOnly /></Field>
+          <Field label="Latitude" hint="Read-only — from the extract"><input className={LOCKED} value={draft.latitude} disabled readOnly /></Field>
+          <Field label="Longitude" hint="Read-only — from the extract"><input className={LOCKED} value={draft.longitude} disabled readOnly /></Field>
           <Field label="GSTIN" className="sm:col-span-2"><input className={inputClass} value={draft.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} /></Field>
         </div>
       ) : (

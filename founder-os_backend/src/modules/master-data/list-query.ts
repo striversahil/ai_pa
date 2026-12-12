@@ -14,6 +14,7 @@ import { cleanBlock, toCustomer } from './parse';
 import { parseBusinessHistory } from './business-history';
 import type { ExportCustomer } from './export-fields';
 import { LIST_COLUMNS, LIVE_WHERE, lastAuditAt, listRegions, masterDb } from './store';
+import { LOCATIONS_PREFIX } from './locations';
 import type { MasterCustomer, MasterSummary } from './types';
 
 export type CustomerSortKey = 'name' | 'region' | 'city' | 'type' | 'est' | 'lastEst' | 'so' | 'lastSo' | 'status';
@@ -193,6 +194,9 @@ const SUMMARY_TTL_MS = 5 * 60 * 1000;
 
 export async function invalidateMasterSummaries(): Promise<void> {
   try { await cacheDelPrefix(SUMMARY_PREFIX); } catch { /* best-effort */ }
+  // The form pickers read the same book — a write that changes a city or a
+  // state must re-seed them with the summary.
+  try { await cacheDelPrefix(LOCATIONS_PREFIX); } catch { /* best-effort */ }
 }
 
 const sortedText = (rows: any[]) => rows.map((r) => String(r.v ?? '')).filter(Boolean).sort((a, b) => a.localeCompare(b));

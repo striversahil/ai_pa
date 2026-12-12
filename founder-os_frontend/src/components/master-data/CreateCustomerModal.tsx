@@ -8,10 +8,13 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Building2, Check, Loader2, Plus } from "lucide-react";
 import { Modal } from "./ui";
 import { createMasterCustomer, getTypeBases } from "@/master-data/api";
-import { COUNTRY_CHOICES, stateOptionsForCountry } from "@/master-data/countries";
+import { COUNTRY_CHOICES } from "@/master-data/countries";
+import { mergeCityOptions, mergeStateOptions } from "@/master-data/locations";
+import { useLocationOptions } from "@/master-data/useLocationOptions";
 import type { CreateCustomerInput, MasterCustomerDetail } from "@/master-data/types";
 
 const FIELD = "h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
+const FIELD_LOCKED = "h-10 w-full cursor-not-allowed rounded-xl border border-zinc-200 bg-zinc-100 px-3 text-sm text-zinc-500 outline-none dark:border-zinc-800 dark:bg-zinc-800/70 dark:text-zinc-400";
 const AREA = "h-20 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
 const LABEL = "mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.1em] text-zinc-500 dark:text-zinc-400";
 const LABEL_TIGHT = "block text-[11px] font-semibold uppercase tracking-[0.1em] text-zinc-500 dark:text-zinc-400";
@@ -84,11 +87,23 @@ export function CreateCustomerModal({
   }, [zoneOptions]);
 
   const set = (key: keyof typeof form) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
-  const stateOptions = stateOptionsForCountry(form.country);
+  // State and city are selection fields: the book is the vocabulary (one
+  // cached read per country/state), never a free-text spelling.
+  const locations = useLocationOptions(form.country, form.state);
+  const stateOptions = mergeStateOptions(form.country, locations.states, form.state);
+  const cityOptions = mergeCityOptions(locations.cities, form.cityZoho);
   const changeCountry = (country: string) => setForm((current) => ({
     ...current,
     country,
     state: country === current.country ? current.state : "",
+    cityZoho: country === current.country ? current.cityZoho : "",
+    pincode: country === current.country ? current.pincode : "",
+  }));
+  const changeState = (state: string) => setForm((current) => ({
+    ...current,
+    state,
+    cityZoho: state === current.state ? current.cityZoho : "",
+    pincode: state === current.state ? current.pincode : "",
   }));
   const toggleType = (type: string) => {
     setSelected((current) => current.includes(type) ? current.filter((item) => item !== type) : [...current, type]);
@@ -196,11 +211,26 @@ export function CreateCustomerModal({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label><span className={LABEL}>Zone</span><select className={FIELD} value={form.zone} onChange={(e) => set("zone")(e.target.value)}><option value="">Select zone</option>{zoneChoices.map((zone) => <option key={zone}>{zone}</option>)}</select></label>
             <label><span className={LABEL}>Country</span><select className={FIELD} value={form.country} onChange={(e) => changeCountry(e.target.value)}><option value="">Select country</option>{COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}</select></label>
-            <label><span className={LABEL}>State / province</span><input className={FIELD} list="create-customer-states" value={form.state} disabled={!form.country} onChange={(e) => set("state")(e.target.value)} placeholder={form.country ? "State or province" : "Pick a country first"} /><datalist id="create-customer-states">{stateOptions.map((state) => <option key={state} value={state} />)}</datalist></label>
-            <label><span className={LABEL}>City</span><input className={FIELD} value={form.cityZoho} onChange={(e) => set("cityZoho")(e.target.value)} placeholder="City" /></label>
-            <label><span className={LABEL}>Pincode</span><input className={FIELD} inputMode="numeric" value={form.pincode} onChange={(e) => set("pincode")(e.target.value)} placeholder="Pincode" /></label>
+            <label>
+              <span className={LABEL}>State / province</span>
+              <select className={FIELD} value={form.state} disabled={!form.country} onChange={(e) => changeState(e.target.value)}>
+                <option value="">{form.country ? "Select state" : "Pick a country first"}</option>
+                {stateOptions.map((state) => <option key={state} value={state}>{state}</option>)}
+              </select>
+            </label>
+            <label>
+              <span className={LABEL}>City</span>
+              <select className={FIELD} value={form.cityZoho} disabled={!form.state} onChange={(e) => set("cityZoho")(e.target.value)}>
+                <option value="">{form.state ? (locations.loading ? "Loading cities…" : "Select city") : "Pick a state first"}</option>
+                {cityOptions.map((city) => <option key={city} value={city}>{city}</option>)}
+              </select>
+            </label>
+            <label><span className={LABEL}>Pincode</span><input className={FIELD_LOCKED} value={form.pincode} disabled readOnly placeholder="—" /></label>
+            <label><span className={LABEL}>Latitude</span><input className={FIELD_LOCKED} value="" disabled readOnly placeholder="—" /></label>
+            <label><span className={LABEL}>Longitude</span><input className={FIELD_LOCKED} value="" disabled readOnly placeholder="—" /></label>
             <label className="sm:col-span-2 lg:col-span-2"><span className={LABEL}>GSTIN</span><input className={FIELD + " uppercase"} value={form.gstin} onChange={(e) => set("gstin")(e.target.value)} placeholder="GST number (optional)" /></label>
           </div>
+          <p className="mt-2 text-[11px] text-zinc-400 dark:text-zinc-500">Pincode and coordinates are read-only — they stay as recorded in the Customer Master.</p>
         </section>
 
         <details className="border-t border-zinc-100 pt-4 dark:border-zinc-800">

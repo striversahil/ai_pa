@@ -9,6 +9,7 @@ import type {
 } from "./types";
 import type { CustomerLedger } from "@/debtors-tracker/types";
 import { pagedUrl } from "@/lib/paging";
+import type { LocationOptions } from "./locations";
 
 async function jsonOrThrow<T>(res: Response): Promise<T> {
   const body = await res.json().catch(() => ({}));
@@ -23,6 +24,13 @@ export const CUSTOMERS_URL = "/api/master-data/customers";
 export async function getMasterSummary(region: string | undefined, state: string, country = ""): Promise<MasterSummary> {
   const res = await fetch(pagedUrl("/api/master-data/summary", { region, country, state }), { cache: "no-store" });
   return jsonOrThrow<MasterSummary>(res);
+}
+
+/** State / city picker vocabulary (the live book, cached server-side). Read
+ *  by every signed-in viewer because the enquiry form has no master grant. */
+export async function getLocationOptions(country: string, state: string): Promise<LocationOptions> {
+  const res = await fetch(pagedUrl("/api/master-data/locations", { country, state }), { cache: "no-store" });
+  return jsonOrThrow<LocationOptions>(res);
 }
 
 /** Duplicate-review rows for one region (the review tab groups them). */

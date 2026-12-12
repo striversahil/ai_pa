@@ -4,6 +4,9 @@
 import React, { useState } from "react";
 import { useClientSearch, useClientTypes } from "@/client-link/hooks";
 import { EMPTY_ACCOUNT, type ClientLinkInput, type ClientSearchHit, type NewAccountInput } from "@/client-link/api";
+import { COUNTRY_CHOICES } from "@/master-data/countries";
+import { mergeCityOptions, mergeStateOptions } from "@/master-data/locations";
+import { useLocationOptions } from "@/master-data/useLocationOptions";
 
 const INPUT = "w-full px-3 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-sm text-[var(--text-primary)]";
 const LABEL = "block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider";
@@ -17,14 +20,30 @@ interface Props {
 export default function ClientAccountPicker({ value, onChange, error }: Props) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<ClientSearchHit | null>(null);
+  // Country is not part of the request payload (the server derives the zone
+  // from the requester's region), so it only narrows the state/city pickers.
+  const [country, setCountry] = useState("India");
   const { hits, loading } = useClientSearch(picked || (value && "newAccount" in value) ? "" : q);
   const types = useClientTypes();
   const account = value && "newAccount" in value ? value.newAccount : null;
+  const locations = useLocationOptions(account ? country : "", account?.state ?? "");
+  const stateOptions = mergeStateOptions(country, locations.states, account?.state ?? "");
+  const cityOptions = mergeCityOptions(locations.cities, account?.city ?? "");
 
   const pick = (hit: ClientSearchHit) => { setPicked(hit); onChange({ customerId: hit.id }); };
   const clear = () => { setPicked(null); onChange(null); };
   const startRequest = () => { setPicked(null); onChange({ newAccount: { ...EMPTY_ACCOUNT, name: q.trim() } }); };
   const setField = (k: keyof NewAccountInput, v: string) => account && onChange({ newAccount: { ...account, [k]: v } });
+  // A state/city belongs to one country — never keep a mismatched pair.
+  const changeCountry = (next: string) => {
+    setCountry(next);
+    if (account && (account.state || account.city)) {
+      onChange({ newAccount: { ...account, state: "", city: "" } });
+    }
+  };
+  const changeState = (next: string) => {
+    if (account) onChange({ newAccount: { ...account, state: next, city: "" } });
+  };
 
   return (
     <div className="space-y-1.5">
@@ -53,8 +72,18 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
               <option value="">Client type…</option>
               {types.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
-            <input className={INPUT} placeholder="City" value={account.city} onChange={(e) => setField("city", e.target.value)} />
-            <input className={INPUT} placeholder="State" value={account.state} onChange={(e) => setField("state", e.target.value)} />
+            <select className={INPUT} value={country} onChange={(e) => changeCountry(e.target.value)}>
+              {COUNTRY_CHOICES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <select className={INPUT} value={account.state} onChange={(e) => changeState(e.target.value)}>
+              <option value="">State / province…</option>
+              {stateOptions.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <select className={INPUT} value={account.city} disabled={!account.state}
+              onChange={(e) => setField("city", e.target.value)}>
+              <option value="">{account.state ? (locations.loading ? "Loading cities…" : "City…") : "Pick a state first"}</option>
+              {cityOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
           </div>
         </div>
       ) : (

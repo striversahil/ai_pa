@@ -35,6 +35,7 @@ import { createCustomer } from '../../modules/master-data/create';
 import {
   exportCustomers, getMasterSummary, listCustomersPaged, listDuplicateRows, parseCustomerFilters,
 } from '../../modules/master-data/list-query';
+import { getLocationOptions } from '../../modules/master-data/locations';
 import { getLedgerForMaster, getOutstandingForMaster, outstandingIndex, saveSituationForMaster } from '../../modules/master-data/outstanding';
 import { requireRecordEdit, requireRecordView } from './master-data-access';
 import { buildCustomerExport, exportFilename, exportFormat } from '../../modules/master-data/export';
@@ -104,6 +105,23 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
         String(c.req.query('region') ?? ''),
         String(c.req.query('state') ?? ''),
         String(c.req.query('country') ?? ''),
+      ));
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  // ── State / city picker vocabulary (2026-12-11) ─────────────────────────
+  // The manual New client form, the enquiry new-account request and the
+  // record drawer must offer the SAME values the book holds, so state/city
+  // are selection fields instead of free text. Any signed-in viewer may read
+  // it: the enquiry form is used by agents without a Customer Master grant.
+  app.get('/api/master-data/locations', async (c) => {
+    try {
+      await requireViewer(c);
+      return c.json(await getLocationOptions(
+        String(c.req.query('country') ?? ''),
+        String(c.req.query('state') ?? ''),
       ));
     } catch (e) {
       return fail(c, e);

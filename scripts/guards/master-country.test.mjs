@@ -23,6 +23,7 @@ const SEARCH = fe('components', 'master-data', 'master-data-view', 'SearchPanel.
 const PANEL = fe('components', 'master-data', 'master-data-view', 'FilterPanel.tsx');
 const DRAWER = fe('components', 'master-data', 'customer-drawer', 'ProfileSections.tsx');
 const MODAL = fe('components', 'master-data', 'CreateCustomerModal.tsx');
+const LOCATIONS = fe('master-data', 'locations.ts');
 
 describe('country vocabulary — backend and frontend are byte-identical', () => {
   it('ships the same JSON on both sides', () => {
@@ -97,10 +98,11 @@ describe('country picker order and dependent controls', () => {
     assert.match(PANEL, /disabled=\{!filters\.state\}/);
     assert.match(SEARCH, /setCountry\(/);
     assert.ok(SEARCH.indexOf('filters.country') < SEARCH.indexOf('filters.state'));
-    assert.match(DRAWER, /stateOptionsForCountry/);
+    assert.match(DRAWER, /mergeStateOptions/);
     assert.match(DRAWER, /changeCountry/);
-    assert.match(MODAL, /stateOptionsForCountry/);
+    assert.match(MODAL, /mergeStateOptions/);
     assert.match(MODAL, /disabled=\{!form\.country\}/);
+    assert.match(LOCATIONS, /stateOptionsForCountry/, 'the shared location vocabulary is the one state-option source');
   });
 
   it('the filter state and API carry country', () => {
