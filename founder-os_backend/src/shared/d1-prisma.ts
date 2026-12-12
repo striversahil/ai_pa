@@ -1358,6 +1358,11 @@ export class D1PrismaClient {
   get attendancePunch() { return this.model('AttendancePunch'); }
   get attendanceQueueOutbox() { return this.model('AttendanceQueueOutbox'); }
   get attendanceQueueEvent() { return this.model('AttendanceQueueEvent'); }
+  get fieldPairingCode() { return this.model('FieldPairingCode'); }
+  get fieldDevice() { return this.model('FieldDevice'); }
+  get fieldStaffPosting() { return this.model('FieldStaffPosting'); }
+  get fieldExpenseReport() { return this.model('FieldExpenseReport'); }
+  get fieldExpenseReceipt() { return this.model('FieldExpenseReceipt'); }
   get humanResourcesPositionDoc() { return this.model('HumanResourcesPositionDoc'); }
   get humanResourcesDocumentType() { return this.model('HumanResourcesDocumentType'); }
   get humanResourcesMemberDocument() { return this.model('HumanResourcesMemberDocument'); }

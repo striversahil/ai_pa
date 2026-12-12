@@ -220,3 +220,16 @@ describe('compact audit trail (Customer Master)', () => {
     assert.ok(trail.includes('actorName'), 'entries do not name who changed it');
   });
 });
+
+describe('worker shim exposes the field models', () => {
+  it('every field-logger model has a D1PrismaClient getter (else the worker 500s)', () => {
+    const shim = be('shared/d1-prisma.ts');
+    for (const model of ['FieldPairingCode', 'FieldDevice', 'FieldStaffPosting', 'FieldExpenseReport', 'FieldExpenseReceipt']) {
+      const getter = model[0].toLowerCase() + model.slice(1);
+      assert.ok(
+        shim.includes(`get ${getter}() { return this.model('${model}'); }`),
+        `prisma.${getter} is undefined in the worker — console/door writes 500`,
+      );
+    }
+  });
+});
