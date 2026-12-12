@@ -1,0 +1,35 @@
+# Field Logger (field phone app)
+
+`https://field-logger.pages.dev` (project `field-logger`) — the phone surface
+for field staff. A staffer pairs the phone once with a 6-digit code from the
+Sales Dashboard (Sales → Controller → Field Logger pairing, posted to one
+region + city), then files client visits and daily expenses. The paired phone
+only ever sees its posted city's customers.
+
+The Sales Dashboard keeps the console side (pairing, postings, review queues,
+tour map, per-staff activity). This app is the field side. There is no login:
+the `fl_` device token in this browser's `localStorage` is the credential.
+
+## How it talks to the server
+
+Static Vite build, same-origin `/api/field-logger/*`.
+`functions/api/[[path]].ts` proxies to the Founder OS worker (`API_WORKER_URL`,
+default `https://founder-os-worker.connect-bui2.workers.dev`). Nothing is
+baked into the build, so the app keeps working when the API host changes.
+
+## Build and deploy
+
+```bash
+npm install
+npm run build          # tsc --noEmit && vite build -> dist/
+npx wrangler pages deploy dist --project-name field-logger --branch main
+```
+
+`npm run dev` serves the app on `:5174` and proxies `/api` to the live worker.
+
+## Layout
+
+- `src/components/field/` — pair screen, home (posting header + tabs), visit tab, expense tab
+- `src/lib/api.ts` — the only place this app calls the server
+- `src/lib/storage.ts` — the paired device token, kept on the device only
+- `src/lib/types.ts` — server contracts (mirrors the worker's field-logger module)

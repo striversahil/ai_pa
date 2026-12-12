@@ -12,7 +12,6 @@ import MobileDrawer from "../components/layout/MobileDrawer";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import LoginScreen from "@/components/LoginScreen";
 import { DeviceGate } from "@/attendance/DeviceGate";
-import { FieldGate } from "@/field-logger/FieldGate";
 import UserAdmin from "@/components/UserAdmin";
 import { NAV_ITEMS, VIEW_TYPES, navTargetPath, type NavTarget, type ViewType } from "@/components/layout/nav";
 import { WorkspaceHostProvider } from "@/workspaces/WorkspaceHost";
@@ -40,18 +39,17 @@ const NotificationsDashboard = dynamic(() => import("../views/notifications/Noti
 const IntegrationsDashboard = dynamic(() => import("../views/integrations/IntegrationsDashboard"), { ssr: false });
 
 export default function Home() {
-  // One URL for the whole company: a paired phone is the SAME page in device
-  // mode (no /device route, no second dashboard). The gates decide before
-  // AuthProvider mounts, so a punch/field phone never asks for a Google session.
-  // Field mode wins when both flags are set — one browser, one phone role.
+  // One URL for the dashboard: a paired attendance phone renders the SAME
+  // page in device mode (no /device route). The Field Logger phone moved to
+  // its own website (web/field-logger), so there is no field gate here.
+  // The gate decides before AuthProvider mounts, so a punch phone never asks
+  // for a Google session.
   return (
-    <FieldGate>
-      <DeviceGate>
-        <AuthProvider>
-          <AppInner />
-        </AuthProvider>
-      </DeviceGate>
-    </FieldGate>
+    <DeviceGate>
+      <AuthProvider>
+        <AppInner />
+      </AuthProvider>
+    </DeviceGate>
   );
 }
 

@@ -25,6 +25,8 @@ local-runner.env
 .wrangler/
 founder-os_backend/dist-worker/
 founder-os_backend/.wrangler/
+# Static web builds (deploy from a local build, never commit the bundle)
+web/field-logger/frontend/dist/
 waba-worker/node_modules/
 waba-worker/.wrangler/
 waba-worker/package-lock.json

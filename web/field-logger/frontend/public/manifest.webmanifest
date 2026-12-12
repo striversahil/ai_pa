@@ -1,0 +1,10 @@
+{
+  "name": "BUI Field Logger",
+  "short_name": "Field Logger",
+  "description": "Daily client visits and expenses for Brindavan Udyog field staff.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f5ef",
+  "theme_color": "#1e1b4b",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

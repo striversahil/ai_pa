@@ -18,6 +18,7 @@ import { BACKEND_DIR, FRONTEND_SRC, REPO_ROOT } from './_bundle.mjs';
 
 const be = (p) => readFileSync(join(BACKEND_DIR, 'src', p), 'utf8');
 const fe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
+const web = (p) => readFileSync(join(REPO_ROOT, 'web/field-logger/frontend', p), 'utf8');
 const mig = readFileSync(join(BACKEND_DIR, 'migrations/0226_field_logger_pairing.sql'), 'utf8');
 const schema = readFileSync(join(BACKEND_DIR, 'prisma/schema.prisma'), 'utf8');
 
@@ -96,13 +97,16 @@ describe('console and phone door are wired like the attendance split', () => {
     assert.ok(visits.includes('getAllowedTypeBases'), 'client type is not validated');
   });
 
-  it('the phone is the same URL in field mode, not a route', () => {
+  it('the phone is its own website, not dashboard field mode', () => {
+    assert.throws(() => fe('field-logger/FieldGate.tsx'), /ENOENT/, 'dashboard field mode is back');
+    assert.throws(() => fe('field-logger/storage.ts'), /ENOENT/, 'dashboard field-mode flag is back');
     const page = fe('app/page.tsx');
-    assert.ok(page.includes('FieldGate'), 'the shell does not mount the field gate');
-    assert.ok(page.indexOf('<FieldGate>') > -1 && page.indexOf('<FieldGate>') < page.indexOf('<DeviceGate>'), 'field mode must win over attendance mode');
-    assert.ok(fe('field-logger/FieldGate.tsx').includes('isFieldMode()'), 'the gate never reads field mode');
-    assert.ok(fe('components/LoginScreen.tsx').includes('setFieldMode(true)'), 'sign-in has no way into field mode');
-    assert.ok(fe('field-logger/storage.ts').includes('fos.field.mode'), 'field mode flag missing');
+    assert.ok(!page.includes('FieldGate'), 'the shell still mounts the field gate');
+    assert.ok(!fe('components/LoginScreen.tsx').includes('Field Logger on this phone'), 'sign-in still offers field mode');
+    assert.ok(web('src/App.tsx').includes('FieldApp'), 'the web app has no phone surface');
+    assert.ok(web('src/lib/api.ts').includes('/api/field-logger/pair'), 'the web app cannot pair');
+    assert.ok(!web('src/lib/api.ts').includes('VITE_'), 'the web app bakes an API host');
+    assert.ok(web('functions/api/[[path]].ts').includes('API_WORKER_URL'), 'the proxy has no worker override');
   });
 });
 
@@ -143,12 +147,12 @@ describe('daily expenses (mig 0227)', () => {
   });
 });
 
-describe('expense surfaces (phone tab + console review)', () => {
-  it('the phone mounts both tabs and the expense form totals live', () => {
-    assert.ok(fe('components/field-logger/FieldApp.tsx').includes('<ExpenseTab'), 'Expense tab is not mounted');
-    const tab = fe('components/field-logger/ExpenseTab.tsx');
+describe('expense surfaces (web phone tab + console review)', () => {
+  it('the web phone mounts both tabs and the expense form totals live', () => {
+    assert.ok(web('src/components/field/FieldApp.tsx').includes('ExpenseTab'), 'Expense tab is not mounted');
+    const tab = web('src/components/field/ExpenseTab.tsx');
     assert.ok(tab.includes('Total expense'), 'no live total on the expense form');
-    assert.ok(tab.includes('uploadExpenseReceipt'), 'receipts cannot be attached');
+    assert.ok(tab.includes('uploadReceipt'), 'receipts cannot be attached');
     assert.ok(!tab.includes('input?.total'), 'the phone can smuggle a total');
   });
 

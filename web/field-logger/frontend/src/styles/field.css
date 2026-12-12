@@ -1,0 +1,141 @@
+/* field.css — Field Logger phone surfaces. One column, thumb-sized targets. */
+.fl-wrap {
+  margin: 0 auto;
+  max-width: 26rem;
+  min-height: 100vh;
+  padding: 1.25rem 1.25rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.fl-eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #78716c;
+}
+.fl-title { margin: 0.25rem 0 0; font-size: 1.25rem; font-weight: 800; }
+.fl-sub { margin: 0.25rem 0 0; font-size: 0.8rem; color: #78716c; }
+.fl-sub.warn { color: #b45309; font-weight: 600; }
+.fl-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid #e7e5e4;
+}
+.fl-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #78716c;
+  cursor: pointer;
+}
+.fl-tab.active { border-bottom-color: #4f46e5; color: #4f46e5; }
+.fl-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #78716c;
+}
+.fl-input, .fl-select, .fl-area {
+  width: 100%;
+  margin-top: 0.25rem;
+  border: 1px solid #d6d3d1;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: #1c1917;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.9rem;
+  outline: none;
+}
+.fl-input:focus, .fl-select:focus, .fl-area:focus { border-color: #4f46e5; }
+.fl-code {
+  text-align: center;
+  font-family: ui-monospace, monospace;
+  font-size: 1.75rem;
+  letter-spacing: 0.4em;
+  padding: 0.75rem;
+}
+.fl-btn {
+  width: 100%;
+  border: 0;
+  border-radius: 0.75rem;
+  background: #4f46e5;
+  color: #fff;
+  padding: 0.7rem;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.fl-btn:disabled { opacity: 0.5; cursor: default; }
+.fl-btn.ghost {
+  background: none;
+  color: #78716c;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+.fl-error { color: #dc2626; font-size: 0.85rem; font-weight: 600; }
+.fl-ok { color: #059669; font-size: 0.85rem; font-weight: 600; }
+.fl-card {
+  border: 1px solid #e7e5e4;
+  border-radius: 0.75rem;
+  background: #fff;
+  padding: 0.75rem;
+}
+.fl-code-big {
+  font-family: ui-monospace, monospace;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+}
+.fl-list { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.fl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+}
+.fl-meta { font-size: 0.7rem; color: #78716c; }
+.fl-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(79, 70, 229, 0.08);
+  border-radius: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  font-weight: 800;
+  color: #4338ca;
+}
+.fl-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.fl-section-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #78716c;
+}
+.fl-chip {
+  border: 1px solid #d6d3d1;
+  background: none;
+  border-radius: 9999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #57534e;
+  cursor: pointer;
+}
+.fl-spacer { flex: 1; }
+@media (prefers-color-scheme: dark) {
+  .fl-input, .fl-select, .fl-area, .fl-card { background: #1c1917; border-color: #44403c; color: #e7e5e4; }
+  .fl-tabs { border-bottom-color: #292524; }
+  .fl-code-big { color: #fff; }
+  .fl-total { color: #a5b4fc; }
+}

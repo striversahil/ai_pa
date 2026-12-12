@@ -565,10 +565,10 @@ route JSON) → one `StaffActivityCard` per staffer (posting + paired status,
 cheap limit-1 counts, shared `DraftInbox` + expense queue on expand); the
 legacy FieldVisit book is retired. The Customer Master audit trail already
 reads like the CRM order panel (compact 6 + show-all, old → new) — pinned, not rebuilt.
-Guard `field-logger-pairing`.
-attendance's `DeviceGate`): pair screen, Client Visit tab (existing/new
-business, type override, dynamic schema form, my-visits history), Expense
-tab next. Guard `field-logger-pairing`.
+The phone moved to its own website (`web/field-logger`, Vite + Pages, same
+`fl_` token — pair screen, Client Visit tab, Expense tab); the in-dashboard
+field mode was cut over on founder direction and the dashboard keeps only the
+console. Guard `field-logger-pairing`.
 ---
 
 ## 6. Scheduled Execution & GitHub Actions Runners
