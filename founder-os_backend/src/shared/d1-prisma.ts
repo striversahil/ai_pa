@@ -469,7 +469,6 @@ const ID_FIELDS: Record<string, string> = {
   FieldPairingCode: 'id',
   FieldDevice: 'id',
   FieldStaffPosting: 'id',
-  FieldExpenseReport: 'id',
   FieldExpenseReceipt: 'id',
   AttendanceQueueOutbox: 'eventId',
   AttendanceQueueEvent: 'eventId',
