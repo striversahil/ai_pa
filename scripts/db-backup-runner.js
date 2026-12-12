@@ -176,7 +176,19 @@ async function main() {
   if (free < need) throw new Error(`workdir ${workdir} has ${(free / 1048576).toFixed(0)} MB free, need ${(need / 1048576).toFixed(0)} MB`);
   const dumpPath = path.join(workdir, 'dump.sql');
   console.log(`db-backup: workdir=${workdir} exporting D1 (remote)…`);
-  wrangler(['d1', 'export', DB_NAME, '--remote', '--output', dumpPath]);
+  // D1 export takes a read snapshot; the live DB is written every minute, so
+  // a concurrent write can fail it with SQLITE_LOCKED. Transient — retry.
+  let exported = false;
+  for (let attempt = 1; attempt <= 5 && !exported; attempt++) {
+    try {
+      wrangler(['d1', 'export', DB_NAME, '--remote', '--output', dumpPath]);
+      exported = true;
+    } catch (e) {
+      console.error(`db-backup: export attempt ${attempt}/5 failed: ${String((e && e.message) || e).slice(0, 160)}`);
+      if (attempt === 5) throw new Error('D1 export failed 5x (last error above) — refusing to publish');
+      await new Promise((r) => setTimeout(r, 60_000));
+    }
+  }
   if (fs.statSync(dumpPath).size < 1024 * 1024) throw new Error('dump suspiciously small — refusing to publish');
 
   // Gate 1 — structure vs the live database.

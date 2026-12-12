@@ -60,6 +60,12 @@ describe('schedule', () => {
 });
 
 describe('runner', () => {
+  it('retries a locked export instead of failing the night', () => {
+    assert.match(runnerSrc, /attempt <= 5/);
+    assert.match(runnerSrc, /SQLITE_LOCKED/);
+    assert.match(runnerSrc, /setTimeout\(r, 60_000\)/);
+  });
+
   it('exports, verifies, then publishes to the private R2 bucket', () => {
     assert.match(runnerSrc, /'d1', 'export', DB_NAME, '--remote'/);
     assert.match(runnerSrc, /const BUCKET = 'founder-os-db-backups'/);
