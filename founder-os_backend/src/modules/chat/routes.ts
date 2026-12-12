@@ -1,4 +1,5 @@
 import { ChatAttachment, ChatStore } from "./store";
+import { diffMentions, sanitizeMentionIds } from "./mentions";
 import { isApproved } from "../auth/service";
 import type { MeResponse } from "../auth/types";
 import { LiveEvent } from "../../live";
@@ -97,15 +98,20 @@ export async function chatSendMessage(
   store: ChatStore,
   me: MeResponse,
   channelId: string,
-  payload: { body?: string; attachments?: ChatAttachment[]; replyToId?: number | null },
+  payload: { body?: string; attachments?: ChatAttachment[]; replyToId?: number | null; mentionedUserIds?: string[] },
 ): Promise<ChatResult> {
   if (!approved(me)) return err("Approval required before you can chat", 403);
   if (!(await store.canAccessChannel(channelId, me.user.id, me.isAdmin))) return err("You don't have access to this channel");
   const body = (payload.body || "").trim();
   const attachments = Array.isArray(payload.attachments) ? payload.attachments : [];
   if (!body && attachments.length === 0) return json(400, { error: "body or attachment required" });
+  const members = await store.listChannelMembers(channelId);
+  const mentionedUserIds = sanitizeMentionIds(payload.mentionedUserIds, {
+    memberIds: members.map((m) => m.id),
+    senderId: me.user.id,
+  });
   const replyToId = payload.replyToId ? Number(payload.replyToId) : null;
-  const message = await store.createMessage({ channelId, senderId: me.user.id, body, attachments, replyToId });
+  const message = await store.createMessage({ channelId, senderId: me.user.id, body, attachments, replyToId, mentionedUserIds });
   return {
     status: 201,
     body: message,
@@ -128,7 +134,7 @@ export async function chatUpdateMessage(
   store: ChatStore,
   me: MeResponse,
   id: string,
-  payload: { body?: string },
+  payload: { body?: string; mentionedUserIds?: string[] },
 ): Promise<ChatResult> {
   const msgId = parseInt(id, 10);
   if (!Number.isFinite(msgId)) return json(400, { error: "invalid id" });
@@ -138,11 +144,17 @@ export async function chatUpdateMessage(
   if (!me.isAdmin && existing.senderId !== me.user.id) return err("Only the author can edit this message");
   const body = (payload.body || "").trim();
   if (!body) return json(400, { error: "body required" });
-  const message = await store.updateMessage(msgId, body);
+  const members = await store.listChannelMembers(existing.channelId);
+  const mentionedUserIds = sanitizeMentionIds(payload.mentionedUserIds ?? existing.mentions ?? [], {
+    memberIds: members.map((m) => m.id),
+    senderId: existing.senderId,
+  });
+  const addedMentions = diffMentions(existing.mentions ?? [], mentionedUserIds);
+  const message = await store.updateMessage(msgId, body, mentionedUserIds);
   return {
     status: 200,
     body: message,
-    live: { type: LiveEvent.Chat, extra: { action: "updated", channelId: existing.channelId, message } },
+    live: { type: LiveEvent.Chat, extra: { action: "updated", channelId: existing.channelId, message, addedMentions } },
   };
 }
 

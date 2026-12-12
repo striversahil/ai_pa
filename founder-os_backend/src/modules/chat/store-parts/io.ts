@@ -36,10 +36,13 @@ export class MemoryChatStore implements ChatStore {
       return !!m && m.has(userId);
     }).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
+  async getChannel(channelId: string) {
+    return this.channels.get(channelId) ?? null;
+  }
   async listChannelsWithUnread(userId: string, isAdmin = false) {
     const channels = await this.listChannels(userId, isAdmin);
     const unread = await this.getUnreadCounts(userId);
-    return channels.map((c) => ({ ...c, unread: unread[c.id] || 0 }));
+    return channels.map((c) => ({ ...c, unread: unread[c.id] || 0, mentioned: false }));
   }
   async createChannel(input) {
     const channel: ChatChannel = { id: newId(), name: input.name, description: input.description, category: input.category, type: "channel", createdBy: input.createdBy, createdAt: new Date().toISOString() };
@@ -106,7 +109,7 @@ export class MemoryChatStore implements ChatStore {
   }
   async markChannelRead(userId: string, channelId: string, lastReadId: number) { /* noop for memory */ }
   async createMessage(input) {
-    const msg: ChatMessage = { id: this.seq++, channelId: input.channelId, senderId: input.senderId, senderName: input.senderId, senderPicture: null, body: input.body, createdAt: new Date().toISOString(), editedAt: null, deletedAt: null, attachments: input.attachments ?? [], replyToId: input.replyToId ?? null };
+    const msg: ChatMessage = { id: this.seq++, channelId: input.channelId, senderId: input.senderId, senderName: input.senderId, senderPicture: null, body: input.body, createdAt: new Date().toISOString(), editedAt: null, deletedAt: null, attachments: input.attachments ?? [], replyToId: input.replyToId ?? null, mentions: input.mentionedUserIds ?? [] };
     if (msg.replyToId) {
       const r = this.messages.find((x) => x.id === msg.replyToId);
       if (r) msg.replyTo = { id: r.id, senderId: r.senderId, senderName: r.senderName, body: r.body };
@@ -114,11 +117,12 @@ export class MemoryChatStore implements ChatStore {
     this.messages.push(msg);
     return msg;
   }
-  async updateMessage(id: number, body: string) {
+  async updateMessage(id: number, body: string, mentionedUserIds?: string[]) {
     const m = this.messages.find((x) => x.id === id);
     if (!m) return null;
     m.body = body;
     m.editedAt = new Date().toISOString();
+    if (mentionedUserIds) m.mentions = mentionedUserIds;
     return m;
   }
   async deleteMessage(id: number) {
@@ -247,6 +251,11 @@ export class D1ChatStore implements ChatStore {
     const mapped = await Promise.all(channels.map(async (r) => this.mapChannel(r, r.type === "dm" ? await this.otherUser(r.id, userId) : null)));
     // Root DMs (and orphaned DMs) are not a chat surface at all.
     return mapped.filter((c) => c.type !== "dm" || !!c.otherUser);
+  }
+  async getChannel(channelId: string) {
+    const row = await this.db.prepare("SELECT * FROM chat_channel WHERE id = ?").bind(channelId).first();
+    if (!row) return null;
+    return this.mapChannel(row, null);
   }
   async createChannel(input) {
     const channel: ChatChannel = { id: newId(), name: input.name, description: input.description, category: input.category, type: "channel", createdBy: input.createdBy, createdAt: new Date().toISOString() };
@@ -386,8 +395,8 @@ export class D1ChatStore implements ChatStore {
   }
   async createMessage(input) {
     await this.db
-      .prepare("INSERT INTO chat_message (channelId, senderId, body, createdAt, attachments, replyToId) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(input.channelId, input.senderId, input.body, new Date().toISOString(), JSON.stringify(input.attachments ?? []), input.replyToId ?? null)
+      .prepare("INSERT INTO chat_message (channelId, senderId, body, createdAt, attachments, replyToId, mentions) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(input.channelId, input.senderId, input.body, new Date().toISOString(), JSON.stringify(input.attachments ?? []), input.replyToId ?? null, JSON.stringify(input.mentionedUserIds ?? []))
       .run();
     const row = await this.db
       .prepare(
@@ -424,7 +433,7 @@ export class D1ChatStore implements ChatStore {
     const ids = await this.linkedIds(userId);
     await this.syncLinkedMemberships(ids);
     const ph = ids.map(() => "?").join(",");
-    const [chRows, unreadRows, dmRows] = await this.db.batch([
+    const [chRows, unreadRows, dmRows, mentionRows] = await this.db.batch([
       this.db
         .prepare(
           `SELECT * FROM chat_channel c
@@ -450,10 +459,24 @@ export class D1ChatStore implements ChatStore {
            WHERE m.channelId IN (SELECT id FROM chat_channel WHERE type = 'dm') AND m.userId NOT IN (${ph})`,
         )
         .bind(...ids),
+      // Unread messages tagging me (own + root rows never count) — drives @.
+      this.db
+        .prepare(
+          `SELECT m.channelId FROM chat_message m
+           LEFT JOIN (SELECT channelId, MAX(lastReadId) AS lastReadId FROM chat_read_state WHERE userId IN (${ph}) GROUP BY channelId) rs
+             ON rs.channelId = m.channelId
+           WHERE m.id > COALESCE(rs.lastReadId, 0) AND m.deletedAt IS NULL
+             AND m.senderId NOT IN (${ph})
+             AND m.senderId NOT IN (SELECT id FROM auth_user WHERE isRoot = 1)
+             AND (${ids.map(() => `(m.mentions LIKE '%' || ? || '%')`).join(" OR ")})
+           GROUP BY m.channelId`,
+        )
+        .bind(...ids, ...ids, ...ids.map((id) => `"${id}"`)),
     ]);
     const channels = ((chRows as any).results || []) as any[];
     const unread: Record<string, number> = {};
     for (const r of ((unreadRows as any).results || []) as any[]) unread[r.channelId] = Number(r.cnt) || 0;
+    const mentioned = new Set(((mentionRows as any).results || []).map((r: any) => r.channelId));
     const names = await this.nameLookup();
     const dmCounterpart: Record<string, ChatUser> = {};
     for (const r of ((dmRows as any).results || []) as any[]) {
@@ -470,7 +493,7 @@ export class D1ChatStore implements ChatStore {
     return channels
       .map((r: any) => {
         const ch = this.mapChannel(r, r.type === "dm" ? dmCounterpart[r.id] || null : null);
-        return { ...ch, unread: unread[r.id] || 0 };
+        return { ...ch, unread: unread[r.id] || 0, mentioned: mentioned.has(r.id) };
       })
       .filter((c) => c.type !== "dm" || !!c.otherUser);
   }
@@ -486,11 +509,14 @@ export class D1ChatStore implements ChatStore {
       ),
     );
   }
-  async updateMessage(id: number, body: string) {
-    const row = await this.db
-      .prepare("UPDATE chat_message SET body = ?, editedAt = ? WHERE id = ?")
-      .bind(body, new Date().toISOString(), id)
-      .run();
+  async updateMessage(id: number, body: string, mentionedUserIds?: string[]) {
+    const now = new Date().toISOString();
+    const row = mentionedUserIds
+      ? await this.db
+        .prepare("UPDATE chat_message SET body = ?, editedAt = ?, mentions = ? WHERE id = ?")
+        .bind(body, now, JSON.stringify(mentionedUserIds), id)
+        .run()
+      : await this.db.prepare("UPDATE chat_message SET body = ?, editedAt = ? WHERE id = ?").bind(body, now, id).run();
     if (!row.meta || !row.meta.changes) return null;
     return this.getMessage(id);
   }

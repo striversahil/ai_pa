@@ -738,6 +738,8 @@ model ChatMessage {
   replyToId   Int?
   replyTo     ChatMessage?  @relation("ChatReply", fields: [replyToId], references: [id])
   replies     ChatMessage[] @relation("ChatReply")
+  // @-mention target ids (JSON array of auth_user ids). Body keeps @Name text.
+  mentions    String?
 
   @@index([channelId, id])
 }

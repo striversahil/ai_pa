@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { ChatAttachment, ChatChannel, ChatMessage, ChatReaction, ChatStore, ChatUser } from "./store";
+import { parseMentionIds } from "./mentions";
 
 // Prisma-backed ChatStore for the Express / Postgres runtime. Kept in a separate
 // file so the Prisma client never enters the Cloudflare Worker bundle.
@@ -31,6 +32,7 @@ function mapMessage(row: any): ChatMessage {
     attachments: parseAttachments(row.attachments),
     replyToId: row.replyToId ?? null,
     replyTo,
+    mentions: parseMentionIds(row.mentions ?? null),
   };
 }
 
@@ -50,6 +52,10 @@ function mapChannel(row: any, other: ChatUser | null): ChatChannel {
 export class PrismaChatStore implements ChatStore {
   constructor(private prisma: PrismaClient) {}
 
+  async getChannel(channelId: string) {
+    const row = await this.prisma.chatChannel.findUnique({ where: { id: channelId } });
+    return row ? mapChannel(row, null) : null;
+  }
   async listChannels(userId: string, isAdmin = false) {
     const channels = await this.prisma.chatChannel.findMany({
       where: {
@@ -176,7 +182,17 @@ export class PrismaChatStore implements ChatStore {
   async listChannelsWithUnread(userId: string, isAdmin = false) {
     const channels = await this.listChannels(userId, isAdmin);
     const unread = await this.getUnreadCounts(userId);
-    return channels.map((c) => ({ ...c, unread: unread[c.id] || 0 }));
+    const withUnread = channels.filter((c) => (unread[c.id] || 0) > 0);
+    const mentioned = new Set<string>();
+    for (const c of withUnread) {
+      const lastRead = (await this.prisma.chatReadState.findUnique({ where: { userId_channelId: { userId, channelId: c.id } } }))?.lastReadId ?? 0;
+      const hit = await this.prisma.chatMessage.findFirst({
+        where: { channelId: c.id, id: { gt: lastRead }, deletedAt: null, senderId: { not: userId }, mentions: { contains: `"${userId}"` } },
+        select: { id: true },
+      });
+      if (hit) mentioned.add(c.id);
+    }
+    return channels.map((c) => ({ ...c, unread: unread[c.id] || 0, mentioned: mentioned.has(c.id) }));
   }
   async markChannelRead(userId: string, channelId: string, lastReadId: number) {
     await this.prisma.chatReadState.upsert({
@@ -185,7 +201,7 @@ export class PrismaChatStore implements ChatStore {
       create: { userId, channelId, lastReadId },
     });
   }
-  async createMessage(input: { channelId: string; senderId: string; body: string; attachments?: ChatAttachment[]; replyToId?: number | null }) {
+  async createMessage(input: { channelId: string; senderId: string; body: string; attachments?: ChatAttachment[]; replyToId?: number | null; mentionedUserIds?: string[] }) {
     const row = await this.prisma.chatMessage.create({
       data: {
         channelId: input.channelId,
@@ -193,6 +209,7 @@ export class PrismaChatStore implements ChatStore {
         body: input.body,
         attachments: JSON.stringify(input.attachments ?? []),
         replyToId: input.replyToId ?? null,
+        mentions: JSON.stringify(input.mentionedUserIds ?? []),
       },
       include: {
         sender: { select: { name: true, picture: true } },
@@ -201,10 +218,10 @@ export class PrismaChatStore implements ChatStore {
     });
     return mapMessage(row);
   }
-  async updateMessage(id: number, body: string) {
+  async updateMessage(id: number, body: string, mentionedUserIds?: string[]) {
     const row = await this.prisma.chatMessage.update({
       where: { id },
-      data: { body, editedAt: new Date() },
+      data: { body, editedAt: new Date(), ...(mentionedUserIds ? { mentions: JSON.stringify(mentionedUserIds) } : {}) },
       include: { sender: { select: { name: true, picture: true } } },
     });
     return mapMessage(row);

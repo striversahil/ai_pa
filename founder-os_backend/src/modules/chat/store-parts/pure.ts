@@ -1,6 +1,7 @@
 // Extracted verbatim from store.ts by scripts/refactor/split-module.mjs.
 // store.ts re-exports everything public here, so existing imports keep working.
 import type { ChatAttachment, ChatMessage } from "./types";
+import { parseMentionIds } from "../mentions";
 
 export const newId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -42,5 +43,6 @@ export function mapMessage(row: any): ChatMessage | null {
     attachments: parseAttachments(row.attachments ?? null),
     replyToId: row.replyToId ?? null,
     replyTo,
+    mentions: parseMentionIds(row.mentions ?? null),
   };
 }

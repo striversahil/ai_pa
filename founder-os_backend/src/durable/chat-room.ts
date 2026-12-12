@@ -23,6 +23,7 @@ export interface ChatRoomMsg {
   attachments: unknown[];
   replyToId: number | null;
   replyTo?: { id: number; senderId: string | null; senderName: string; body: string } | null;
+  mentions?: string[];
 }
 
 export class ChatRoomDO {
@@ -68,6 +69,7 @@ export class ChatRoomDO {
         replyTo: r.replyToId
           ? { id: r.replyToId, senderId: r.replyToSenderId ?? null, senderName: r.replyToSenderName || 'Unknown', body: r.replyToBody || '' }
           : null,
+        mentions: this.parseMentions(r.mentions ?? null),
       }));
     } catch {
       this.messages = [];
@@ -78,6 +80,12 @@ export class ChatRoomDO {
   parseAtt(raw: string | null): unknown[] {
     if (!raw) return [];
     try { const p = JSON.parse(raw); return Array.isArray(p) ? p : []; } catch { return []; }
+  }
+
+  parseMentions(raw: unknown): string[] {
+    if (Array.isArray(raw)) return raw.map((v) => String(v ?? "")).filter(Boolean);
+    if (typeof raw !== "string" || !raw) return [];
+    try { const p = JSON.parse(raw); return Array.isArray(p) ? p.map((v) => String(v ?? "")).filter(Boolean) : []; } catch { return []; }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -113,6 +121,7 @@ export class ChatRoomDO {
             replyTo: r.replyToId
               ? { id: r.replyToId, senderId: r.replyToSenderId ?? null, senderName: r.replyToSenderName || 'Unknown', body: r.replyToBody || '' }
               : null,
+            mentions: this.parseMentions(r.mentions ?? null),
           }));
           return new Response(JSON.stringify(rows2), { headers: { 'content-type': 'application/json' } });
         } catch { /* fall through to cache */ }
@@ -135,6 +144,7 @@ export class ChatRoomDO {
         deletedAt: null,
         attachments: Array.isArray(body.attachments) ? body.attachments : [],
         replyToId: body.replyToId ? Number(body.replyToId) : null,
+        mentions: this.parseMentions(body.mentionedUserIds ?? body.mentions ?? null),
       };
       // Resolve reply context from memory if present.
       if (msg.replyToId) {
@@ -144,9 +154,9 @@ export class ChatRoomDO {
       // Durable write-through.
       try {
         await this.env.DB.prepare(
-          'INSERT INTO chat_message (channelId, senderId, body, createdAt, attachments, replyToId) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO chat_message (channelId, senderId, body, createdAt, attachments, replyToId, mentions) VALUES (?, ?, ?, ?, ?, ?, ?)',
         )
-          .bind(msg.channelId, msg.senderId, msg.body, now, JSON.stringify(msg.attachments), msg.replyToId)
+          .bind(msg.channelId, msg.senderId, msg.body, now, JSON.stringify(msg.attachments), msg.replyToId, JSON.stringify(msg.mentions ?? []))
           .run();
         const row = await this.env.DB.prepare(
           'SELECT id FROM chat_message WHERE channelId = ? ORDER BY id DESC LIMIT 1',

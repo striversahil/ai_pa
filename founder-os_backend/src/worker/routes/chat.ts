@@ -6,7 +6,26 @@ import type { Hono } from 'hono';
 import { chatMe, chatSend, ChatRoutes, createChatStore, resolveLinkedSender, broadcastLive, LiveEvent, isApproved, MAX_ATTACHMENT_BYTES, type Bindings } from '../context';
 import { readBody } from '../http';
 import { isRootId, loadD1ChatNameLookup, presentChatMessage } from '../../modules/chat/display';
+import { sanitizeMentionIds } from '../../modules/chat/mentions';
+import { notifyMentioned } from '../../modules/chat/mention-notify';
+import type { ChatChannel } from '../../modules/chat/store';
 type ChatApp = Hono<{ Bindings: Bindings }>;
+
+/** Best-effort mention bell without delaying the send response. */
+function queueMentionNotify(c: any, work: Promise<void>): void {
+  if (c.executionCtx?.waitUntil) c.executionCtx.waitUntil(work.catch(() => {}));
+  else void work;
+}
+
+async function channelLabelForNotify(store: any, channelId: string): Promise<string> {
+  try {
+    const ch = (await store.getChannel(channelId)) as ChatChannel | null;
+    if (!ch) return "team chat";
+    return ch.type === "dm" ? "a direct message" : `#${ch.name}`;
+  } catch {
+    return "team chat";
+  }
+}
 
 export function registerChatRoutes(app: ChatApp): void {
 
@@ -102,9 +121,17 @@ export function registerChatRoutes(app: ChatApp): void {
       return c.json({ error: "You don't have access to this channel" }, 403);
     }
 
+    // @-mentions: member-only, never self/root (sanitized once for both paths).
+    const sender = await resolveLinkedSender(c.env.DB, me.user);
+    const members = await store.listChannelMembers(channelId);
+    const mentionedUserIds = sanitizeMentionIds(body.mentionedUserIds, {
+      memberIds: members.map((m) => m.id),
+      senderId: sender.senderId,
+      rootIds: names.rootIds,
+    });
+
     // Fast path: write through the ChatRoom DO (in-memory + durable D1).
     if (c.env.CHAT_ROOM) {
-      const sender = await resolveLinkedSender(c.env.DB, me.user);
       const doId = c.env.CHAT_ROOM.idFromName(channelId);
       const stub = c.env.CHAT_ROOM.get(doId);
       const payload = {
@@ -112,6 +139,7 @@ export function registerChatRoutes(app: ChatApp): void {
         senderName: names.byId.get(String(sender.senderId)) ?? sender.senderName,
         senderPicture: sender.senderPicture, body: text, attachments,
         replyToId: body.replyToId ? Number(body.replyToId) : null,
+        mentionedUserIds,
       };
       const r = await stub.fetch(new Request(`https://room/messages?channelId=${encodeURIComponent(channelId)}`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
@@ -119,11 +147,17 @@ export function registerChatRoutes(app: ChatApp): void {
       if (r.ok) {
         const msg = presentChatMessage(await r.json(), names);
         broadcastLive(c, LiveEvent.Chat, { action: 'created', channelId, message: msg });
+        queueMentionNotify(c, (async () => {
+          const label = await channelLabelForNotify(store, channelId);
+          await notifyMentioned(c.env.DB, {
+            channelLabel: label, messageId: msg.id, senderId: sender.senderId,
+            senderName: msg.senderName || sender.senderName, body: text, mentionedIds: mentionedUserIds,
+          });
+        })());
         return c.json(msg, 201);
       }
     }
     // Fallback to the store (DO unavailable / dev).
-    const sender = await resolveLinkedSender(c.env.DB, me.user);
     const meAsSender = {
       ...me,
       user: {
@@ -133,9 +167,18 @@ export function registerChatRoutes(app: ChatApp): void {
         picture: sender.senderPicture,
       },
     };
-    const r = await ChatRoutes.chatSendMessage(store, meAsSender, channelId, body);
+    const r = await ChatRoutes.chatSendMessage(store, meAsSender, channelId, { ...body, mentionedUserIds });
     const presented = r.status === 201 ? presentChatMessage(r.body, names) : r.body;
     chatSend(c, { ...r, body: presented });
+    if (r.status === 201 && mentionedUserIds.length > 0) {
+      queueMentionNotify(c, (async () => {
+        const label = await channelLabelForNotify(store, channelId);
+        await notifyMentioned(c.env.DB, {
+          channelLabel: label, messageId: presented.id, senderId: sender.senderId,
+          senderName: presented.senderName || sender.senderName, body: text, mentionedIds: mentionedUserIds,
+        });
+      })());
+    }
     return c.json(presented, r.status as any);
   });
   app.post('/api/chat/channels/:id/read', async (c) => {
@@ -171,8 +214,23 @@ export function registerChatRoutes(app: ChatApp): void {
   app.patch('/api/chat/messages/:id', async (c) => {
     const me = await chatMe(c);
     if (!me) return c.json({ error: 'Authentication required' }, 401);
-    const r = await ChatRoutes.chatUpdateMessage(createChatStore(c.env), me, c.req.param('id') ?? '', await readBody(c));
+    const store = createChatStore(c.env);
+    const r = await ChatRoutes.chatUpdateMessage(store, me, c.req.param('id') ?? '', await readBody(c));
     chatSend(c, r);
+    // Edits only notify freshly added tags (removed tags stay silent).
+    const added = (r.live?.extra as any)?.addedMentions as string[] | undefined;
+    if (r.status === 200 && Array.isArray(added) && added.length > 0) {
+      queueMentionNotify(c, (async () => {
+        const extra = (r.live?.extra ?? {}) as { channelId?: string };
+        const label = await channelLabelForNotify(store, extra.channelId ?? '');
+        const names = await loadD1ChatNameLookup(c.env.DB);
+        await notifyMentioned(c.env.DB, {
+          channelLabel: label, messageId: r.body?.id, senderId: me.user.id,
+          senderName: names.byId.get(String(me.user.id)) ?? me.user.name ?? me.user.email,
+          body: String(r.body?.body ?? ''), mentionedIds: added,
+        });
+      })());
+    }
     return c.json(r.body, r.status as any);
   });
   app.delete('/api/chat/messages/:id', async (c) => {
