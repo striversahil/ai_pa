@@ -8,13 +8,10 @@
 // reads; full lists only mount on expand.
 import { useState } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { inr } from "@/lib/format";
 import DraftInbox from "@/components/field-reporting/DraftInbox";
 import { fetchDraftList } from "@/field-reporting/api";
 import { fetchConsoleExpenses, type FieldExpense } from "@/field-logger/api";
-
-function inr(n: number): string {
-  return `₹${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
-}
 
 function ExpenseList({ staffId }: { staffId: string }) {
   const q = useLiveQuery(() => fetchConsoleExpenses({ staffId, page: 1 }), {

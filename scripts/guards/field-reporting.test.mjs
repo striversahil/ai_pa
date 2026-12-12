@@ -285,7 +285,8 @@ describe('one ingestion path, before lead intake', () => {
 
 describe('sales surfaces', () => {
   it('the Field Visit tab and Sales Controller share the draft inbox', () => {
-    assert.match(readFe('components/FieldStaffPanel.tsx'), /<DraftInbox title="Field reports"/);
+    assert.match(readFe('components/FieldStaffPanel.tsx'), /<DraftInbox title=\{`All /);
+    assert.match(readFe('components/field-logger/StaffActivityCard.tsx'), /<DraftInbox title=\{`Reports — /);
     assert.match(readFe('components/SalesControllerPanel.tsx'), /<FieldReportingSection \/>/);
     assert.match(readFe('components/field-reporting/FieldReportingSection.tsx'), /<DraftInbox title="Incoming field reports"/);
   });
