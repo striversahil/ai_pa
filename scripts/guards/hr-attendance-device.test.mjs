@@ -165,7 +165,7 @@ describe('the employee surface is this app, not a second one', () => {
     }
     assert.ok(tab.includes('OfficeQr'), 'the office QR panel is not mounted');
     assert.ok(tab.includes('AttendanceDevices'), 'the paired-device panel is not mounted');
-    assert.ok(tab.includes('PunchChip'), 'punch evidence is not rendered');
+    assert.ok(!tab.includes('PunchChip'), 'the duplicate location chip below the filled time is back');
   });
 
   it('the dashboard shell keeps no device/punch UI of its own', () => {

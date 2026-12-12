@@ -5,10 +5,8 @@ import { useLiveDashboard } from "@/hooks/useLiveData";
 import { ATTENDANCE_STATUSES, ATTENDANCE_STATUS_LABEL, LEAVE_TYPE_LABEL, type AttendanceStatus, type HrAttendanceDay, type HrAttendanceSummaryRow } from "@/hr/types";
 import { jsonRequest, readError } from "@/hr/api";
 import { dateLabel, hoursLabel, initials, isSunday, shiftDate, todayIST } from "@/hr/format";
-import { fmtIstTime } from "@/lib/format";
 import { OfficeQr } from "@/components/attendance/OfficeQr";
 import { Devices as AttendanceDevices } from "@/components/attendance/Devices";
-import type { PunchPair } from "@/attendance/types";
 
 interface Draft { status: AttendanceStatus | ""; inTime: string; outTime: string; notes: string }
 
@@ -46,17 +44,9 @@ function minutesLabel(minutes: number): string {
 }
 
 /** Attendance the phone verified at the office (QR + GPS). Evidence only: HR may
- *  still type or correct a time, and a punch never erases what HR typed. */
-export function PunchChip({ punch }: { punch: PunchPair["in"] }) {
-  if (!punch) return null;
-  const at = fmtIstTime(punch.capturedAt);
-  const hint = `${punch.kind === "in" ? "Checked in" : "Checked out"} on the paired phone at ${at} IST · ${Math.round(punch.distanceM)} m from the office pin · ±${Math.round(punch.accuracyM)} m GPS`;
-  return (
-    <span title={hint} className="mt-1 inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
-      📍 {at}
-    </span>
-  );
-}
+ *  still type or correct a time, and a punch never erases what HR typed.
+ *  The punch time is the filled time itself — no separate location chip is
+ *  rendered below it (it duplicated the time already shown in the input). */
 
 export default function AttendanceTab() {
   const [tab, setTab] = useState<TabKey>("records");
@@ -280,7 +270,6 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
                     </td>
                     <td className="px-3 py-2">
                       <input type="time" value={d.inTime} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { inTime: e.target.value, status: d.status || "present" })} className={field} />
-                      <PunchChip punch={row.punches?.in ?? null} />
                       {!!row.attendance?.lateMinutes && (
                         <div className="mt-1 inline-flex rounded-full bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-bold text-orange-600 dark:text-orange-400">Late by {minutesLabel(row.attendance.lateMinutes)}</div>
                       )}
@@ -290,7 +279,6 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
                     </td>
                     <td className="px-3 py-2">
                       <input type="time" value={d.outTime} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { outTime: e.target.value, status: d.status || "present" })} className={field} />
-                      <PunchChip punch={row.punches?.out ?? null} />
                     </td>
                     <td className="px-3 py-2"><input value={d.notes} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { notes: e.target.value })} placeholder="Optional" className={field} /></td>
                   </tr>
