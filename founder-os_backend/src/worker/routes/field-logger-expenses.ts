@@ -101,12 +101,13 @@ export function registerFieldLoggerExpenseRoutes(app: Hono<{ Bindings: Bindings 
         if (!region) region = access.regions[0] ?? "";
       }
       const page = await listExpenses({
+        memberId: String(c.req.query("staffId") ?? c.req.query("memberId") ?? "") || undefined,
         region: region || undefined,
         status: String(c.req.query("status") ?? "") || undefined,
         from: String(c.req.query("from") ?? "") || undefined,
         to: String(c.req.query("to") ?? "") || undefined,
         page: Number(c.req.query("page") ?? 1),
-        limit: Number(c.req.query("limit") ?? 20),
+        limit: Number(c.req.query("limit") ?? 50),
       });
       return c.json(page);
     } catch (e) { return fieldError(c, e); }

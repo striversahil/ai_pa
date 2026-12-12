@@ -1,162 +1,109 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
-import { useAuth } from "@/auth/AuthContext";
-import { useLiveDashboard } from "@/hooks/useLiveData";
-import { hasSalesManagerAccess } from "./SalesControllerPanel";
-import { fetchFieldStaff, istToday, logExpenseDay, twoWeeksAgo } from "@/field-staff/api";
-import { compareVisits, type FieldStaffData, type FieldVisit } from "@/field-staff/types";
-import FieldExpenseCalendar from "./FieldExpenseCalendar";
-import { CheckInBar } from "./field-staff-panel/CheckInBar";
-import { VisitCard } from "./field-staff-panel/VisitCard";
-import { OpenVisitBanner } from "./field-staff-panel/OpenVisitBanner";
-import { MillList } from "./field-staff-panel/MillList";
-import { FollowupBox } from "./field-staff-panel/FollowupBox";
-import DraftInbox from "./field-reporting/DraftInbox";
+// FieldStaffPanel — the Field Staff tab after the Field Logger rebuild.
+//
+// Region tabs (R1–R4 from the catalog, never hardcoded) → the region's tour
+// map → one activity card per field staffer (posting + paired status +
+// contribution counts, DraftInbox + expense queue on expand). The legacy
+// visit/mill/follow-up book (old FieldVisit tables, FieldExpenseCalendar) is
+// retired: visits file from the phone into FieldReportDraft and review in the
+// shared DraftInbox; expenses review in the Controller's ExpenseReview.
+import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useLiveQuery } from "@/hooks/useLiveData";
+import { fetchSalesRegions } from "@/sales/regions";
+import DraftInbox from "@/components/field-reporting/DraftInbox";
+import { fetchFieldDevices, fetchFieldPostings, fetchFieldRoute } from "@/field-logger/api";
+import StaffActivityCard from "@/components/field-logger/StaffActivityCard";
+
+const RouteMap = dynamic(() => import("@/components/field-logger/RouteMap"), { ssr: false });
 
 export default function FieldStaffPanel() {
-  const { me } = useAuth();
-  const canManage = hasSalesManagerAccess(me as any);
-  const [staffId, setStaffId] = useState("");
-  const [from, setFrom] = useState(twoWeeksAgo());
-  const [to, setTo] = useState(istToday());
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [expenseStaffId, setExpenseStaffId] = useState("");
-  const [msg, setMsg] = useState("");
+  const regions = useLiveQuery(fetchSalesRegions, { events: ["telecalling"], pollMs: 60000 });
+  const [tab, setTab] = useState("");
+  const current = tab || regions.data?.regions.find((r) => r.active)?.code
+    || regions.data?.regions[0]?.code || "";
 
-  const query = useLiveDashboard(
-    useCallback(() => fetchFieldStaff({ from, to, staffId: staffId || undefined }), [from, to, staffId]),
-    { events: ["field-staff", "enquiries"], deps: [from, to, staffId] },
-  );
-  const data: FieldStaffData | null = query.data ?? null;
-  const visits = useMemo(() => [...(data?.visits ?? [])].sort(compareVisits), [data]);
-  const selected: FieldVisit | null = useMemo(
-    () => visits.find((v) => v.id === selectedId) ?? visits[0] ?? null,
-    [visits, selectedId],
-  );
-  const globalFollowups = useMemo(() => {
-    const rows = data?.openFollowups ?? [];
-    return [...rows].sort((a, b) => String(a.dueDate ?? "").localeCompare(String(b.dueDate ?? "")));
-  }, [data]);
+  const postings = useLiveQuery(fetchFieldPostings, { events: ["human-resources", "telecalling"], pollMs: 60000 });
+  const devices = useLiveQuery(fetchFieldDevices, { events: ["human-resources", "telecalling"], pollMs: 60000 });
+  const [route, setRoute] = useState<{ zone: string; districts: string[] } | null>(null);
+  useEffect(() => {
+    if (!current) return;
+    setRoute(null);
+    fetchFieldRoute(current).then(setRoute).catch(() => setRoute(null));
+  }, [current]);
 
-  // Keep the expense staffer in sync with the visit filter (manual override wins).
-  const staffList = data?.staff ?? [];
-  const effectiveExpenseStaff = expenseStaffId || staffId || "";
-  const pickStaff = (id: string) => {
-    setStaffId(id);
-    setExpenseStaffId(id);
-    setSelectedId(null);
-  };
+  const postingByMember = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of postings.data?.postings ?? []) map.set(p.memberId, p.city);
+    return map;
+  }, [postings.data]);
+  const deviceByMember = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of devices.data?.devices ?? []) {
+      if (!map.has(d.memberId)) map.set(d.memberId, d.label || d.platform || "Phone");
+    }
+    return map;
+  }, [devices.data]);
+
+  const staff = useMemo(() => {
+    const region = regions.data?.regions.find((r) => r.code === current);
+    return (region?.staff.members ?? []).filter((m) => m.type === "field_staff");
+  }, [regions.data, current]);
+
+  if (regions.loading && !regions.data) {
+    return <p className="py-8 text-center text-xs text-zinc-500">Loading field staff…</p>;
+  }
+  if (!regions.data || regions.data.regions.length === 0) {
+    return <p className="py-8 text-center text-xs text-zinc-500">No sales regions configured yet.</p>;
+  }
 
   return (
     <div className="space-y-3">
-      <DraftInbox title="Field reports" staffId={staffId || undefined} />
-      <CheckInBar
-        staff={data?.staff ?? []}
-        staffId={staffId}
-        setStaffId={pickStaff}
-        from={from} to={to} setFrom={setFrom} setTo={setTo}
-        onDone={(m) => { setMsg(m); query.refresh(); }}
-        onCheckedIn={(id) => { setSelectedId(id); query.refresh(); }}
-      />
-      {msg && <p className="text-[11px] text-[var(--text-secondary)]">{msg}</p>}
-      {query.error ? <p className="text-xs text-red-600">Load failed: {String(query.error)} — <button className="underline" onClick={() => query.refresh()}>retry</button></p> : null}
-
-      {/* Horizontal staffer tabs — toggle any individual field visit book. */}
-      <div className="flex max-w-full items-center gap-1.5 overflow-x-auto pb-1">
-        <button
-          onClick={() => pickStaff("")}
-          className={`flex-shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold ring-1 transition ${
-            !staffId ? "bg-brand-indigo text-white ring-brand-indigo shadow" : "bg-[var(--bg-card)] text-[var(--text-secondary)] ring-[var(--border-card)]"
-          }`}
-        >
-          All staff
-        </button>
-        {(data?.staff ?? []).map((s) => (
+      <div className="flex gap-1 overflow-x-auto border-b border-zinc-200 dark:border-zinc-800">
+        {regions.data.regions.map((r) => (
           <button
-            key={s.id}
-            onClick={() => pickStaff(s.id)}
-            title={s.region ? `Region ${s.region}` : s.name}
-            className={`flex-shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold ring-1 transition ${
-              staffId === s.id
-                ? "bg-brand-indigo text-white ring-brand-indigo shadow"
-                : "bg-[var(--bg-card)] text-[var(--text-secondary)] ring-[var(--border-card)] hover:ring-brand-indigo/50"
+            key={r.code}
+            onClick={() => setTab(r.code)}
+            className={`whitespace-nowrap border-b-2 px-3 py-2 text-xs font-bold transition ${
+              current === r.code
+                ? "border-indigo-500 text-indigo-600 dark:text-indigo-400"
+                : "border-transparent text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300"
             }`}
           >
-            {s.name}{s.region ? ` · ${s.region}` : ""}
+            {r.code} · {r.name}{r.active ? "" : " · off"}
           </button>
         ))}
-        {(data?.staff ?? []).length === 0 && !query.loading && (
-          <span className="text-[11px] text-[var(--text-tertiary)]">No field staff yet — seat them on the Field Staff chart position in Sales Controller → Sales team.</span>
-        )}
       </div>
 
-      {data && (
-        <div className="flex flex-wrap gap-2 text-[11px] font-bold text-[var(--text-secondary)]">
-          <span className="rounded-full bg-[var(--bg-card)] px-2.5 py-1 ring-1 ring-[var(--border-card)]">{data.totals.visits} visits</span>
-          <span className="rounded-full bg-[var(--bg-card)] px-2.5 py-1 ring-1 ring-[var(--border-card)]">{data.totals.mills} mills</span>
-          <span className="rounded-full bg-[var(--bg-card)] px-2.5 py-1 ring-1 ring-[var(--border-card)]">₹{Math.round(data.totals.expenses).toLocaleString("en-IN")} expenses</span>
-          <span className="rounded-full bg-amber-500/10 px-2.5 py-1 text-amber-600 ring-1 ring-amber-500/30 dark:text-amber-400">{data.totals.openFollowups} open follow-ups</span>
-        </div>
+      {route && route.districts.length > 0 && (
+        <section className="rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
+          <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-zinc-500">
+            {current} tour · {route.districts.length} stops
+          </h2>
+          <RouteMap region={current} districts={route.districts} />
+        </section>
       )}
 
-      <div className="grid gap-3 lg:grid-cols-[280px_minmax(0,1fr)_300px]">
-        <section className="space-y-2">
-          <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">Visits</h2>
-          {visits.length === 0 && !query.loading && (
-            <p className="rounded-xl border border-dashed border-[var(--border-card)] p-4 text-center text-[11px] text-[var(--text-tertiary)]">
-              No visits in this window. Check in above to start the day.
-            </p>
-          )}
-          <div className="space-y-2 border-l-2 border-[var(--border-card)] pl-3">
-            {visits.map((v) => (
-              <VisitCard
-                key={v.id}
-                v={v}
-                active={selected?.id === v.id}
-                canManage={canManage}
-                onPick={() => setSelectedId(v.id)}
-                onChanged={() => query.refresh()}
-              />
-            ))}
-          </div>
-        </section>
+      {staff.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-zinc-300 py-8 text-center text-xs text-zinc-500 dark:border-zinc-700">
+          No field staff seated in {current}. Seat them on the Sales team chart in the Controller first.
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {staff.map((m) => (
+            <StaffActivityCard
+              key={m.id}
+              staffId={m.id}
+              name={m.name}
+              city={postingByMember.get(m.id) ?? null}
+              pairedLabel={deviceByMember.get(m.id) ?? null}
+            />
+          ))}
+        </ul>
+      )}
 
-        <section className="space-y-2">
-          <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">
-            Mills{selected ? ` — ${selected.city} (${selected.day})` : ""}
-          </h2>
-          {!selected && <p className="text-[11px] text-[var(--text-tertiary)]">Pick a visit to see its mills.</p>}
-          {selected && (
-            <OpenVisitBanner visit={selected} onDone={(m) => { setMsg(m); query.refresh(); }} />
-          )}
-          {selected && (
-            <MillList visit={selected} canManage={canManage} onDone={(m) => { if (m) setMsg(m); query.refresh(); }} />
-          )}
-        </section>
-
-        <section className="space-y-2">
-          <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">Follow-ups (global)</h2>
-          <FollowupBox
-            open={globalFollowups}
-            onDone={() => query.refresh()}
-          />
-        </section>
-      </div>
-
-      <section className="space-y-2">
-        <h2 className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">Day-wise expenses</h2>
-        <FieldExpenseCalendar
-          expenses={data?.expenses ?? []}
-          staff={staffList}
-          expenseStaffId={effectiveExpenseStaff}
-          onExpenseStaffChange={(id) => setExpenseStaffId(id)}
-          onLog={async ({ day, staffId: sid, amount, description }) => {
-            await logExpenseDay({ day, staffId: sid, amount, description });
-            query.refresh();
-          }}
-        />
-      </section>
+      <DraftInbox title={`All ${current} field reports`} />
     </div>
   );
 }

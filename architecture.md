@@ -545,8 +545,14 @@ pipeline with an identity mapping — region/city forced from the posting, the
 collector stamped as staff, client search scoped to the posted city.
 Daily expenses ride alongside (`FieldExpenseReport`, one/member/day, server
 paise totals, `FieldExpenseReceipt` bytes in R2 `FIELD_RECEIPTS`, console
-approve/reject-with-note).
-The phone UI is the same dashboard URL in field mode (`FieldGate`, like
+approve/reject-with-note, per-staff filter for the dashboard cards).
+The Field Staff tab is region tabs (R1–R4 catalog) → the region's tour map
+(`RouteMap`, Leaflet + OSM, hub + numbered stops, geo vendored from the India
+route JSON) → one `StaffActivityCard` per staffer (posting + paired status,
+cheap limit-1 counts, shared `DraftInbox` + expense queue on expand); the
+legacy FieldVisit book is retired. The Customer Master audit trail already
+reads like the CRM order panel (compact 6 + show-all, old → new) — pinned, not rebuilt.
+Guard `field-logger-pairing`.
 attendance's `DeviceGate`): pair screen, Client Visit tab (existing/new
 business, type override, dynamic schema form, my-visits history), Expense
 tab next. Guard `field-logger-pairing`.

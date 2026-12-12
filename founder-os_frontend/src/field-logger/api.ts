@@ -210,7 +210,7 @@ export async function openFieldReceipt(token: string, receiptId: string): Promis
 // ── Console (session-gated) ───────────────────────────────────────────────
 
 export function fetchConsoleExpenses(params: {
-  region?: string; status?: string; from?: string; to?: string; page?: number;
+  region?: string; status?: string; from?: string; to?: string; page?: number; staffId?: string;
 }): Promise<{ rows: FieldExpense[]; total: number; page: number; limit: number }> {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v) q.set(k, String(v));

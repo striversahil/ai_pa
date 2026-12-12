@@ -160,3 +160,63 @@ describe('expense surfaces (phone tab + console review)', () => {
     assert.ok(review.includes('/api/sales/field/receipts/'), 'receipts are not readable in review');
   });
 });
+
+describe('field dashboard (region tabs + per-staff activity)', () => {
+  it('retires the legacy visit book and composes the logger pipeline', () => {
+    const panel = fe('components/FieldStaffPanel.tsx');
+    assert.ok(!panel.includes('field-staff-panel/'), 'legacy visit cards are still mounted');
+    assert.ok(!panel.includes('<FieldExpenseCalendar'), 'legacy expense calendar is still mounted');
+    assert.ok(!panel.includes('fetchFieldStaff'), 'legacy check-in book is still read');
+    assert.ok(panel.includes('fetchSalesRegions'), 'region tabs are not catalog-driven');
+    assert.ok(!panel.includes('"R1"') && !panel.includes("'R1'"), 'region codes are hardcoded');
+    assert.ok(panel.includes('StaffActivityCard'), 'no per-staff activity sections');
+    assert.ok(panel.includes('DraftInbox'), 'visit review does not reuse DraftInbox');
+    assert.ok(panel.includes('RouteMap'), 'the tour map is not on the dashboard');
+  });
+
+  it('per-staff cards count cheaply and review lazily', () => {
+    const card = fe('components/field-logger/StaffActivityCard.tsx');
+    assert.ok(card.includes('fetchDraftList'), 'visit counts do not come from the draft queue');
+    assert.ok(card.includes('limit: 1'), 'counts fetch full lists instead of a limit-1 read');
+    assert.ok(card.includes('DraftInbox'), 'report review does not reuse DraftInbox');
+    assert.ok(card.includes('fetchConsoleExpenses'), 'expenses are not tracked per staffer');
+  });
+
+  it('the console expenses list filters to one staffer', () => {
+    assert.ok(be('worker/routes/field-logger-expenses.ts').includes('staffId'), 'no per-staff expense filter');
+    assert.ok(fe('field-logger/api.ts').includes('staffId'), 'console fetcher cannot ask for one staffer');
+  });
+});
+
+describe('tour map (Leaflet + OpenStreetMap)', () => {
+  it('renders numbered stops with hub start/end and no keys', () => {
+    const map = fe('components/field-logger/RouteMap.tsx');
+    assert.ok(map.includes('tile.openstreetmap.org'), 'tiles are not OpenStreetMap');
+    assert.ok(!map.includes('apiKey') && !map.includes('API_KEY') && !map.includes('token'), 'the map needs no keys');
+    assert.ok(map.includes('HUB'), 'no hub start marker');
+    assert.ok(map.includes('fitBounds'), 'the tour is not framed on region switch');
+    assert.ok(map.includes('scrollWheelZoom'), 'page scroll is hijacked by the map');
+    assert.ok(map.includes('resolveStop'), 'stops do not resolve through the geo index');
+  });
+
+  it('every visiting-order stop lands on the geo index', () => {
+    const geo = readFileSync(join(FRONTEND_SRC, 'field-logger/route-geo.ts'), 'utf8');
+    assert.ok(geo.includes('GENERATED from resources/json/india_route_districts_by_region.json'), 'geo source untracked');
+    const route = JSON.parse(readFileSync(join(BACKEND_DIR, 'src/modules/campaigns/route-districts.json'), 'utf8'));
+    const names = new Set();
+    for (const zone of Object.keys(route)) for (const d of route[zone]) names.add(JSON.stringify(d));
+    const missing = [...names].filter((q) => !geo.includes(q));
+    assert.deepEqual(missing, [], `stops off the geo index: ${missing.slice(0, 5).join(', ')}`);
+  });
+});
+
+describe('compact audit trail (Customer Master)', () => {
+  it('reads like the CRM order panel trail: what, who, when, old → new', () => {
+    const trail = fe('components/master-data/customer-drawer/AuditTrail.tsx');
+    assert.ok(trail.includes('order panel'), 'trail is not modeled on the CRM audit block');
+    assert.ok(trail.includes('COLLAPSED'), 'the trail renders unbounded instead of compact');
+    assert.ok(trail.includes('Show all'), 'there is no expand for the full trail');
+    assert.ok(trail.includes('rowDiffs'), 'no field-level old → new lines');
+    assert.ok(trail.includes('actorName'), 'entries do not name who changed it');
+  });
+});
