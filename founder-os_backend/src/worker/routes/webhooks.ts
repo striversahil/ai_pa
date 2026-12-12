@@ -98,7 +98,7 @@ export function registerWebhookRoutes(app: Hono<{ Bindings: any }>): void {
       secrets: instance.secrets,
     });
     if (!check.ok) {
-      // Mirror the failure reason into logs (never the header VALUE): Tally's
+      // Mirror the failure reason into logs (never the header VALUE): the
       // portal only shows the status code, so this is the only way to tell an
       // unsigned delivery from a wrong signing secret.
       console.log(JSON.stringify({

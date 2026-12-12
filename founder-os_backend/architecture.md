@@ -539,16 +539,17 @@ Then create a new view in `founder-os_frontend` and rebuild.
 ## 15. Integration Hub (one ingestion pipeline, any portal)
 
 Founder ask (2026-11-27): one sidebar service where **any** outside application —
-Tally forms, IndiaMART, TradeIndia, Meta (Facebook/Instagram) lead ads, a
+IndiaMART, TradeIndia, Meta (Facebook/Instagram) lead ads, a
 generic webhook, or a portal nobody has built yet — is connected once and every
 submission lands in ONE activity feed, with **no deploy** to add or remove one.
+(Tally.so forms were retired 2026-12-12; native Field Logger intake replaced them.)
 
 ### 15.1 Two nouns: service (type) vs connection (instance)
 
 - **Service / connector** (`CatalogEntry`, code in `modules/integrations/catalog.ts`
   or a D1 `IntegrationConnector` row) = HOW a payload becomes events: a mapping
-  preset, an auth kind, optional credential fields. Built-ins: `tally`,
-  `generic`, `indiamart`, `tradeindia`, `meta` (needs-setup), and `whatsapp`
+  preset, an auth kind, optional credential fields. Built-ins: `generic`,
+  `indiamart`, `tradeindia`, `meta` (needs-setup), and `whatsapp`
   which is `native` — it is LINKED, never duplicated (its own pipeline owns it).
 - **Connection / source** (`IntegrationSource`) = one wired-up account: a name,
   the service it uses, its own webhook token, its own config + mapping override.
@@ -568,14 +569,14 @@ in `CACHE_KV` (`integration:secret:<id>:token`) purely so the panel can show
 the URL again — same pattern as the Gmail OAuth tokens.
 
 Optional per-source HMAC (`integration:secret:<id>:hmac`) verifies
-`Tally-Signature` / `X-Ingest-Signature` over the RAW body (base64 or hex).
+`X-Ingest-Signature` over the RAW body (base64 or hex).
 Every call — accepted, rejected, paused, failed — writes an
 `IntegrationDelivery` row with the first 2 KB of the body, so the panel can
 show exactly what the service sent.
 
 Status codes: `202` stored (a retry is a no-op duplicate), `401` bad
 signature, `404` unknown source/token, `422` nothing to map, `500` internal
-(so Tally's retry schedule can finish the job). `UNIQUE(sourceId, externalId)`
+(so the portal's retry schedule can finish the job). `UNIQUE(sourceId, externalId)`
 is the dedupe key and the reason retries are safe.
 
 ### 15.3 Mapping is data, never code
@@ -619,6 +620,6 @@ error. Guard `view-wiring` now compares `NAV_ITEMS` to the `page.tsx` switch.
 
 ### 15.6 Not yet wired (next commits)
 
-Tally auto-connect + backfill of existing submissions, and per-source domain
-writes (Tally visit/expense → `FieldVisit`/`FieldExpense` via
+Native Field Logger intake (paired field staff → visits/expenses as drafts),
+and per-source domain writes (visit/expense → `FieldVisit`/`FieldExpense` via
 `config.staffId`). v1 is deliberately feed-first.

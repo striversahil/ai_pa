@@ -1,7 +1,7 @@
 // sources.ts — configured form sources: discovery, validation, persistence.
 //
 // Sales Controller picks an existing named integration account + a form that
-// already delivered once; no Tally API call and no second webhook URL. The
+// already delivered once; no provider API call and no second webhook URL. The
 // mapping and region owners are stored data, and every draft snapshots them.
 import { cached, cacheDelPrefix } from "../../shared/cache";
 import { getProviderManifest } from "../integrations/gateway/manifest";

@@ -112,5 +112,5 @@ export async function pauseSource(id: string): Promise<{ source: FieldReportSour
 }
 
 export function providerLabel(provider: string): string {
-  return provider === "tally" ? "Tally" : provider === "custom" ? "Custom webhook" : provider;
+  return provider === "custom" ? "Custom webhook" : provider;
 }

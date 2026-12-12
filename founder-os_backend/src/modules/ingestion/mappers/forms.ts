@@ -1,10 +1,12 @@
-// forms.ts — Tally and Google Forms submissions (fields[{label,value}]).
+// forms.ts — Google Forms submissions (fields[{label,value}]).
+//
+// Tally.so was retired 2026-12-12: native Field Logger intake replaced it, so
+// every form-shaped payload goes through the generic field-label mapper.
 
 import type { Mapper } from './types';
-import { mapTally } from './tally';
 import { genericMapper } from './generic';
 
 export const mapForms: Mapper = (payload, ctx) => {
   const base = String(ctx.source).split(':')[0];
-  return base === 'google_forms' ? genericMapper(base)(payload, ctx) : mapTally(payload, ctx);
+  return genericMapper(base)(payload, ctx);
 };

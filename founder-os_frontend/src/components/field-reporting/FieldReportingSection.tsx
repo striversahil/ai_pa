@@ -64,7 +64,7 @@ export default function FieldReportingSection() {
         <div>
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">Field reporting</h3>
           <p className="text-[10px] text-[var(--text-tertiary)]">
-            Tally forms and future form providers land here as reviewable drafts. Nothing writes to the Customer Master until a person confirms it.
+            Native Field Logger reports and connected custom webhooks land here as reviewable drafts. Nothing writes to the Customer Master until a person confirms it.
           </p>
         </div>
         <span className="flex-1" />

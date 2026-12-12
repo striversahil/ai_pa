@@ -1,8 +1,8 @@
 // types.ts — field-reporting contracts shared by ingestion, review and UI.
 //
 // A configured form is identified by (provider, account, formId). The mapping
-// is deliberately data, not code: a new Tally form or a future form provider
-// is connected from Sales Controller without a deploy.
+// is deliberately data, not code: a new custom form is connected from Sales
+// Controller without a deploy.
 
 export const DRAFT_FIELDS = [
   "day", "region", "city", "millName", "keyContact", "designation", "phone",

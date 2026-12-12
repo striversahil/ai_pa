@@ -7,7 +7,7 @@
 export type IngestSource =
   | 'zoho' | 'indiamart' | 'tradeindia' | 'justdial' | 'exportersindia'
   | 'alibaba' | 'whatsapp' | 'facebook' | 'instagram' | 'linkedin'
-  | 'telegram' | 'tally' | 'google_forms' | 'gmail' | 'custom';
+  | 'telegram' | 'google_forms' | 'gmail' | 'custom';
 
 export type IngestStatus = 'pending' | 'processing' | 'processed' | 'dead_letter';
 

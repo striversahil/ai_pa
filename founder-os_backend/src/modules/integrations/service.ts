@@ -4,7 +4,6 @@
 import * as store from './store';
 import { applyMapping, parseMapping, type DraftEvent, type MappingSpec } from './mapping';
 import { BUILTIN_CONNECTORS, addableConnectors, builtinConnector } from './catalog';
-import { normalizeTally } from './adapters/tally';
 import type { CatalogEntry, ConnectorRow, EventRow, SourceRow, SourceView } from './types';
 
 type Db = D1Database;
@@ -201,8 +200,7 @@ export async function verifyHmac(raw: string, signature: string, secret: string)
 
 // ── Preview ────────────────────────────────────────────────────────────────
 
-export function previewEvents(payload: unknown, connectorKey: string, spec: MappingSpec) {
-  if (connectorKey === 'tally') return normalizeTally(payload);
+export function previewEvents(payload: unknown, _connectorKey: string, spec: MappingSpec) {
   return applyMapping(payload, spec);
 }
 

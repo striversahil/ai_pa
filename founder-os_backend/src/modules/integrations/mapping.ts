@@ -1,9 +1,9 @@
 // mapping.ts — the ONE payload → event mapping DSL (pure; dual-runtime).
 //
 // A portal payload is DATA, never code: the panel edits JSON paths, so adding
-// a service in the future never means shipping an adapter. Built-in adapters
-// (Tally) normalize their own shape; everything else — IndiaMART, TradeIndia,
-// a custom CRM — is a MappingSpec stored on the connector or the source.
+// a service in the future never means shipping an adapter. Every service —
+// IndiaMART, TradeIndia, a custom CRM — is a MappingSpec stored on the
+// connector or the source.
 //
 // Paths accept dot + optional index syntax: `data.fields`, `leads[0].NAME`.
 

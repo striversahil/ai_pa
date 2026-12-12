@@ -924,68 +924,6 @@
         "liveEvent": "data-changed"
       }
     },
-    "tally": {
-      "label": "Tally.so Forms",
-      "category": "forms",
-      "direction": "inbound",
-      "multiInstance": true,
-      "description": "Real-time RFQ, dealer onboarding, and enquiry capture from Tally.so webhooks.",
-      "auth": {
-        "strategy": "webhook_secret",
-        "configFields": [
-          {
-            "key": "targetEntity",
-            "label": "Route Submissions To",
-            "type": "select",
-            "options": [
-              "core_lead",
-              "estimates"
-            ],
-            "default": "core_lead",
-            "required": true
-          }
-        ],
-        "secretFields": [
-          {
-            "key": "signingSecret",
-            "label": "Tally Signing Secret (Optional)",
-            "required": false
-          }
-        ]
-      },
-      "outbound": {
-        "supported": false
-      },
-      "inbound": {
-        "supported": true,
-        "transport": "webhook_post",
-        "defaultDeliveryMode": "realtime",
-        "allowedDeliveryModes": [
-          "realtime",
-          "batch"
-        ],
-        "verification": {
-          "signaturePost": {
-            "algorithm": "hmac-sha256",
-            "headerName": "Tally-Signature",
-            "encoding": "base64",
-            "secretKey": "signingSecret",
-            "optionalIfSecretUnset": true
-          }
-        },
-        "idempotencyKey": {
-          "strategy": "path",
-          "paths": [
-            "data.responseId",
-            "eventId"
-          ]
-        },
-        "mapper": "forms",
-        "canonicalType": "CanonicalLead",
-        "targetSink": "core_lead",
-        "liveEvent": "enquiries"
-      }
-    },
     "google_forms": {
       "label": "Google Forms",
       "category": "forms",

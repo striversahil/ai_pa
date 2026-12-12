@@ -130,7 +130,7 @@ export function AccountForm({
       <section className="space-y-3 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-4">
         <div>
           <h4 className="text-xs font-extrabold text-[var(--text-primary)]">Name this integration</h4>
-          <p className="mt-0.5 text-[10px] text-[var(--text-tertiary)]">Use the name you will recognise later — e.g. “Tally · Main website”. Every account of this provider needs its own name.</p>
+          <p className="mt-0.5 text-[10px] text-[var(--text-tertiary)]">Use the name you will recognise later — e.g. “IndiaMART · Main website”. Every account of this provider needs its own name.</p>
         </div>
         <div>
           <FieldLabel required hint="2–60 characters">Integration name</FieldLabel>

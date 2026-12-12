@@ -24,7 +24,7 @@ function kv(c: any) {
 }
 
 export function registerIngestRoutes(app: Hono<{ Bindings: Bindings }>): void {
-  // The webhook itself. 202 = stored (Tally retries only on non-2xx, and the
+  // The webhook itself. 202 = stored (portals retry only on non-2xx, and the
   // UNIQUE(sourceId, externalId) index makes a retry a no-op duplicate).
   app.post('/api/ingest/:sourceId/:token', async (c) => {
     const db = (c.env as any).DB;

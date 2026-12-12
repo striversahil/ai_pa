@@ -36,7 +36,7 @@ const sample = {
       { key: 'q_req', label: 'Requirement', type: 'DROPDOWN', value: 'No' },
       { key: 'q_notes', label: 'Remarks', type: 'TEXTAREA', value: 'Ashish Garg will place the order.' },
       { key: 'q_extra', label: 'Plant area', type: 'INPUT_TEXT', value: '2 acres' },
-      { key: 'q_file', label: 'Photo', type: 'FILE_UPLOAD', value: 'https://files.tally.so/private.jpg' },
+      { key: 'q_file', label: 'Photo', type: 'FILE_UPLOAD', value: 'https://files.example.com/private.jpg' },
     ],
   },
 };
@@ -61,8 +61,8 @@ const mapping = [
 }));
 
 describe('provider extraction', () => {
-  it('reads the Tally envelope and resolves dropdown option ids', () => {
-    const submission = providers.extractSubmission('tally', sample);
+  it('reads the custom webhook envelope and resolves dropdown option ids', () => {
+    const submission = providers.extractSubmission('custom', sample);
     assert.ok(submission);
     assert.equal(submission.formId, 'rDODa2');
     assert.equal(submission.formName, 'Daily Field Staff Visit Report');
@@ -72,13 +72,13 @@ describe('provider extraction', () => {
   });
 
   it('never exposes a private upload URL from the payload', () => {
-    const submission = providers.extractSubmission('tally', sample);
+    const submission = providers.extractSubmission('custom', sample);
     assert.equal(submission.fields.find((f) => f.key === 'q_file').value, '');
     assert.doesNotMatch(JSON.stringify(submission), /private\.jpg/);
   });
 
   it('keeps a generic provider adapter so a future form source needs no new draft', () => {
-    assert.deepEqual(providers.listFormProviders().map((p) => p.key), ['tally', 'custom']);
+    assert.deepEqual(providers.listFormProviders().map((p) => p.key), ['custom']);
     const generic = providers.extractSubmission('custom', {
       data: { formId: 'f1', submissionId: 's1', fields: [{ key: 'a', label: 'A', value: 'x' }] },
     });
@@ -89,7 +89,7 @@ describe('provider extraction', () => {
 
 describe('draft mapping', () => {
   it('maps the field visit, normalises the region and keeps unmapped facts', () => {
-    const submission = providers.extractSubmission('tally', sample);
+    const submission = providers.extractSubmission('custom', sample);
     const result = parse.mapSubmission(submission, mapping);
     assert.equal(result.day, '2026-12-04');
     assert.equal(result.region, 'R2');

@@ -24,7 +24,6 @@ describe('catalog: built-in services', () => {
       assert.ok(c.mapping && typeof c.mapping === 'object', `${c.key} needs a mapping preset`);
     }
     const addable = catalog.addableConnectors().map((c) => c.key);
-    assert.ok(addable.includes('tally'), 'Tally is the first live connector');
     assert.ok(addable.includes('generic'), 'a custom webhook must always be addable');
     assert.ok(!addable.includes('whatsapp'), 'WhatsApp is native — never duplicated');
   });
@@ -100,7 +99,7 @@ describe('file budget', () => {
   const files = [
     'src/modules/integrations/types.ts', 'src/modules/integrations/mapping.ts',
     'src/modules/integrations/catalog.ts', 'src/modules/integrations/store.ts',
-    'src/modules/integrations/service.ts', 'src/modules/integrations/adapters/tally.ts',
+    'src/modules/integrations/service.ts',
     'src/worker/routes/ingest.ts', 'src/worker/routes/integrations.ts',
   ];
   it('stays under 400 lines', () => {

@@ -1,7 +1,7 @@
 // catalog.ts — the built-in service catalog (one list for the panel + guards).
 //
-// A built-in connector is code: it knows its own payload (Tally) or ships a
-// preset mapping (IndiaMART, TradeIndia). Anything not listed here is added
+// A built-in connector is data: it ships a preset mapping (IndiaMART,
+// TradeIndia). Anything not listed here is added
 // from the panel as a CUSTOM connector — a name + a MappingSpec, no deploy.
 
 import type { CatalogEntry } from './types';
@@ -56,20 +56,6 @@ const GENERIC: MappingSpec = {
 };
 
 export const BUILTIN_CONNECTORS: CatalogEntry[] = [
-  {
-    key: 'tally',
-    name: 'Tally.so forms',
-    icon: '📋',
-    color: '#111111',
-    category: 'Forms',
-    authKind: 'webhook',
-    status: 'live',
-    docs: 'https://tally.so/help/webhooks',
-    hint: 'Every form submission arrives signed (HMAC-SHA256) and is stored with its answers.',
-    // Tally's payload is normalized by the built-in adapter (fields[] + options).
-    mapping: { fields: {} },
-    fields: [{ key: 'apiKey', label: 'Tally API key (optional — used to list forms)', secret: true, placeholder: 'tly-…' }],
-  },
   {
     key: 'generic',
     name: 'Custom webhook',

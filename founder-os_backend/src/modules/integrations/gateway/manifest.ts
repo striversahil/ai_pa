@@ -197,7 +197,7 @@ function signatureSpec(sig: RawSignature): VerificationSpec {
 }
 
 function normalizeVerification(inbound: RawInbound): VerificationSpec | undefined {
-  // Tally/Meta/custom nest the HMAC spec under `verification.signaturePost`;
+  // Meta/custom nest the HMAC spec under `verification.signaturePost`;
   // flat providers keep it at `inbound.signaturePost`. Both are supported.
   const nestedSignature = inbound.verification?.signaturePost;
   if (nestedSignature) return signatureSpec(nestedSignature);

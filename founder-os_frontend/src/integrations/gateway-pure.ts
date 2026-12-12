@@ -96,7 +96,7 @@ function typeError(field: ProviderField, value: unknown): string | null {
   return null;
 }
 
-/** "Tally — Main website" -> "tally-main-website"; mirrors the Worker's slug. */
+/** "IndiaMART — Main website" -> "indiamart-main-website"; mirrors the Worker's slug. */
 export function deriveKey(name: string): string {
   return String(name ?? "")
     .normalize("NFKD")
@@ -179,8 +179,8 @@ export function sourceFor(provider: string, instanceKey: string): string {
   return instanceKey && instanceKey !== "default" ? `${provider}:${instanceKey}` : provider;
 }
 
-/** Every account owns its own URL — the key is ALWAYS in the path, so ten
- *  Tally forms never share one endpoint. Mirrors manifest#resolveWebhookUrl. */
+/** Every account owns its own URL — the key is ALWAYS in the path, so two
+ *  forms never share one endpoint. Mirrors manifest#resolveWebhookUrl. */
 export function webhookUrl(manifest: ProviderManifest, instanceKey: string, origin: string): string {
   const path = manifest.webhookPath || `/api/webhooks/${manifest.provider}`;
   const base = origin.replace(/\/+$/, "");

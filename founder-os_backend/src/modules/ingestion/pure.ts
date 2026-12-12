@@ -79,7 +79,7 @@ export function normalizeInboundRequest(input: {
         ? (Array.isArray(parsed) ? { items: parsed } : parsed)
         : { value: parsed };
     } catch {
-      // Non-JSON form post (Tally can send urlencoded): keep pairs.
+      // Non-JSON form post (a form can send urlencoded): keep pairs.
       const params = new URLSearchParams(raw);
       payload = params.size ? Object.fromEntries(params.entries()) : { value: raw };
     }
@@ -173,12 +173,6 @@ export function extractExternalEventId(source: string, payload: Record<string, a
     const stamp = payload?.last_modified_time ?? payload?.estimate?.last_modified_time ?? '';
     if (id) return stamp ? `${id}:${stamp}` : String(id);
   }
-  if (base === 'tally') {
-    const responseId = payload?.data?.responseId ?? payload?.data?.submissionId ?? payload?.data?.response_id;
-    if (responseId) return String(responseId);
-    const eventId = payload?.eventId ?? payload?.event_id;
-    if (eventId) return String(eventId);
-  }
   const wanted = new Set([
     'leadid', 'lead_id', 'rfi_id', 'rfiid', 'requestid', 'request_id', 'inquiryid', 'inquiry_id',
     'submissionid', 'submission_id', 'responseid', 'response_id', 'eventid', 'event_id', 'id', 'uuid',
@@ -213,7 +207,6 @@ export function eventTypeOf(source: string, payload: Record<string, any>): strin
     return value?.messages ? 'message' : value?.statuses ? 'status' : 'webhook';
   }
   if (base === 'zoho') return payload?.estimate_id || payload?.estimate ? 'estimate.updated' : 'webhook';
-  if (base === 'tally') return payload?.eventType || payload?.event_type || 'form.response';
   return 'lead';
 }
 /**

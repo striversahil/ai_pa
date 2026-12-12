@@ -51,8 +51,9 @@ test('manifest.json v2.0.0 is the only provider list', () => {
   assert.equal(manifest.version, '2.0.0');
   assert.equal(manifest.defaults.maxRetriesBeforeDeadLetter, 3);
   const providers = Object.entries(manifest.providers);
-  assert.equal(providers.length, 18, `expected 18 providers after NeoDove removal, saw ${providers.length}`);
+  assert.equal(providers.length, 17, `expected 17 providers after Tally.so removal, saw ${providers.length}`);
   assert.ok(!manifest.providers.neodove, 'NeoDove must not be an integration provider');
+  assert.ok(!manifest.providers.tally, 'Tally.so must not be an integration provider');
   for (const [key, provider] of providers) {
     assert.ok(provider.label && provider.category, `${key}: label/category missing`);
     assert.ok(['inbound', 'outbound', 'bidirectional'].includes(provider.direction), `${key}: bad direction`);
@@ -109,7 +110,7 @@ test('nested verification envelopes are unwrapped for signatures + challenges', 
   const nested = Object.entries(manifest.providers)
     .filter(([, provider]) => provider.inbound?.verification?.signaturePost)
     .map(([key]) => key);
-  for (const provider of ['tally', 'whatsapp', 'facebook', 'instagram', 'custom']) {
+  for (const provider of ['whatsapp', 'facebook', 'instagram', 'custom']) {
     assert.ok(nested.includes(provider), `${provider}: signaturePost must stay nested under verification`);
   }
   assert.ok(manifest.providers.whatsapp.inbound.verification.challengeGet, 'Meta challenge must stay nested');

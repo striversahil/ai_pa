@@ -29,7 +29,7 @@ function normalizeKey(value: unknown): string {
   return String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40);
 }
 
-/** "Tally — Main Website" -> "tally-main-website". The name is the operator's;
+/** "IndiaMART — Main Website" -> "indiamart-main-website". The name is the operator's;
  *  the key is the permanent handle every inbound URL and call() uses. */
 function slugifyName(value: string): string {
   return String(value ?? '')

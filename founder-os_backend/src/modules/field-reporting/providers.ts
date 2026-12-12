@@ -1,8 +1,9 @@
 // providers.ts — provider-neutral form submission extraction.
 //
-// The ingestion branch must not know Tally. A provider contributes one
+// The ingestion branch knows form shapes, not vendors. A provider contributes one
 // extract() and the rest of the pipeline (source match, mapping, draft,
-// promotion) is identical. Tally's payload is the only one shipped today.
+// promotion) is identical. The generic webhook shape is the only one shipped:
+// native Field Logger intake posts here, not a third-party form platform.
 import type { FieldSubmission, SubmissionField } from "./types";
 
 export interface FormProvider {
@@ -117,24 +118,7 @@ function genericExtract(payload: Record<string, any>): FieldSubmission | null {
   };
 }
 
-function tallyExtract(payload: Record<string, any>): FieldSubmission | null {
-  const data = payload?.data && typeof payload.data === "object" ? payload.data : payload;
-  const fields = formFields(data);
-  if (fields.length === 0) return null;
-  const formId = pickString(payload, ["data.formId", "data.form.id"]);
-  const formName = pickString(payload, ["data.formName", "data.form.name"]);
-  const externalSubmissionId = pickString(payload, ["data.submissionId", "data.responseId", "data.eventId"]);
-  const submittedAt = pickString(payload, ["data.submittedAt", "data.createdAt", "data.completedAt"])
-    || new Date().toISOString();
-  return {
-    provider: "tally", formId, formName,
-    externalSubmissionId: externalSubmissionId || "auto_" + hash(JSON.stringify(payload)),
-    submittedAt, fields,
-  };
-}
-
 const PROVIDERS: FormProvider[] = [
-  { key: "tally", label: "Tally", extract: tallyExtract },
   { key: "custom", label: "Custom webhook", extract: genericExtract },
 ];
 

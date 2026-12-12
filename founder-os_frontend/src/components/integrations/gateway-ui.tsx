@@ -28,7 +28,6 @@ const BRAND_FILES: Record<string, string> = {
   instagram: "instagram.svg",
   linkedin: "linkedin.png",
   telegram: "telegram.svg",
-  tally: "tally.png",
   google_forms: "google_forms.svg",
   gmail: "gmail.svg",
   google_maps: "google_maps.svg",

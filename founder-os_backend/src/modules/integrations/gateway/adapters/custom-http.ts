@@ -36,7 +36,6 @@ const HOSTS: Record<string, HostDefaults> = {
   linkedin: { baseUrl: 'https://api.linkedin.com/v2', scheme: 'bearer' },
   telegram: { baseUrl: 'https://api.telegram.org', scheme: 'none' },
   google_forms: { baseUrl: 'https://forms.googleapis.com/v1', scheme: 'bearer' },
-  tally: { scheme: 'none' },
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -94,7 +93,7 @@ export function httpAdapterFor(provider: string, defaults: HostDefaults = {}): I
           });
           const text = await res.text();
           let data: any = text;
-          try { data = JSON.parse(text); } catch { /* keep text (Tally XML) */ }
+          try { data = JSON.parse(text); } catch { /* keep text (non-JSON fallback) */ }
           return { ok: res.ok, status: res.status, data: data as unknown };
         } finally {
           clearTimeout(timer);
@@ -133,5 +132,5 @@ export const customHttpAdapter = httpAdapterFor('custom', HOSTS.custom);
 /** Every provider whose outbound story is just HTTP + a host convention. */
 export const portalAdapters: IntegrationAdapter<CustomHttpClient>[] = [
   'indiamart', 'tradeindia', 'justdial', 'exportersindia', 'alibaba',
-  'facebook', 'instagram', 'linkedin', 'telegram', 'google_forms', 'tally',
+  'facebook', 'instagram', 'linkedin', 'telegram', 'google_forms',
 ].map((provider) => httpAdapterFor(provider, HOSTS[provider]));

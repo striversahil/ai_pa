@@ -36,7 +36,7 @@ export const NAV_ITEMS: NavItem[] = [
   // Notification engine: rules, dispatches, palette and the AI-authoring
   // material. Root/admin only (canView gates it; the API refuses others).
   { view: "notifications", label: "Notifications", icon: Bell, mobile: false },
-  // Ingestion hub: every outside service (Tally forms, IndiaMART, TradeIndia,
+  // Ingestion hub: every outside service (IndiaMART, TradeIndia,
   // Meta, custom webhooks) in one feed. ROOT ONLY — canView gates it.
   { view: "integrations", label: "Integrations", icon: Plug, mobile: false },
   // Employee delegation board — every approved login, HR or not.
