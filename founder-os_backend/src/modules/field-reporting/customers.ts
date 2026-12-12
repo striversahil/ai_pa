@@ -15,17 +15,24 @@ function text(value: unknown): string {
   return value === null || value === undefined ? "" : String(value).trim();
 }
 
-export async function searchCustomerChoices(q: string): Promise<CustomerChoice[]> {
+export async function searchCustomerChoices(q: string, city = ""): Promise<CustomerChoice[]> {
   const db = masterDb();
   const term = text(q);
   if (!db || term.length < 2) return [];
   const like = "%" + term.replace(/[%_]/g, "") + "%";
+  // A posted phone only ever sees its city: verified City wins, Zoho City is
+  // the fallback (the same CITY rule the book lists by).
+  const scope = text(city)
+    ? 'AND ("cityVerified" = ? OR ("cityVerified" = \'\' AND "cityZoho" = ?)) '
+    : "";
+  const binds = text(city) ? [like, like, like, text(city), text(city)] : [like, like, like];
   const res = await db.prepare(
     'SELECT "id","companyName","cityZoho","cityVerified","region","customerTypeBase" ' +
     'FROM core_customer WHERE "status" <> \'DELETED\' AND ' +
     '("companyName" LIKE ? OR "contactPerson" LIKE ? OR "phonesJson" LIKE ?) ' +
+    scope +
     'ORDER BY "companyName" ASC LIMIT 20',
-  ).bind(like, like, like).all();
+  ).bind(...binds).all();
   return ((res?.results ?? []) as any[]).map((row) => ({
     id: text(row.id), name: text(row.companyName), company: text(row.companyName),
     city: text(row.cityVerified) || text(row.cityZoho), region: text(row.region),

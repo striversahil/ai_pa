@@ -12,11 +12,14 @@ import { readBody } from "../http";
 import { deps } from "../context";
 import { campaignAccess, canManageRegion } from "../../modules/campaigns/access";
 import { parseRegionList } from "../../modules/org/types";
+import { searchCustomerChoices } from "../../modules/field-reporting/customers";
+import { listDrafts } from "../../modules/field-reporting/store";
 import {
   FieldError, authenticateFieldDevice, cancelFieldPairingCode, createFieldPairingCode,
   getFieldPosting, listFieldDevices, listFieldPostings, listPendingFieldCodes,
   redeemFieldCode, revokeFieldDevice, setFieldPosting,
 } from "../../modules/field-logger/pairing";
+import { submitVisit } from "../../modules/field-logger/visits";
 import { loadSalesRegions } from "../../modules/org/regions";
 import { zoneForRegion } from "../../modules/customer-push/pure";
 import { routeFor } from "../../modules/campaigns/route";
@@ -208,6 +211,40 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
       const { device } = await authenticateFieldDevice(bearer(c));
       await revokeFieldDevice(String(device.id));
       return c.json({ ok: true });
+    } catch (e) { return fieldError(c, e); }
+  });
+
+  // ── Phone door: visit intake (same FieldReportDraft pipeline as forms) ──
+  // Region/city always come from the posting, never the phone. The visit
+  // carries its own UUID so a retried submit cannot double-record.
+  app.get("/api/field-logger/customers/search", async (c) => {
+    try {
+      const { posting } = await authenticateFieldDevice(bearer(c));
+      const results = await searchCustomerChoices(
+        String(c.req.query("q") ?? ""), String(posting?.city ?? ""),
+      );
+      return c.json({ results });
+    } catch (e) { return fieldError(c, e); }
+  });
+
+  app.get("/api/field-logger/visits", async (c) => {
+    try {
+      const { member } = await authenticateFieldDevice(bearer(c));
+      const { rows } = await listDrafts(c.env.DB, {
+        staffId: String(member.id), limit: 20, page: 1,
+      } as any);
+      return c.json({ visits: rows });
+    } catch (e) { return fieldError(c, e); }
+  });
+
+  app.post("/api/field-logger/visits", async (c) => {
+    const body: any = (await readBody(c)) ?? {};
+    try {
+      const { member, posting } = await authenticateFieldDevice(bearer(c));
+      if (!posting) return c.json({ error: "You are not posted to a city yet" }, 403);
+      const out = await submitVisit(c.env.DB, member, posting, body ?? {});
+      notifyLive(c, { type: LiveEvent.HumanResources });
+      return c.json({ draft: out.draft, created: out.created }, out.created ? 201 : 200);
     } catch (e) { return fieldError(c, e); }
   });
 }

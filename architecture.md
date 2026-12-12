@@ -539,7 +539,11 @@ prefix, then hash, revocation, active `field_staff` seat). The phone door
 (`/api/field-logger/{pair,me,unpair}`, `AUTH_EXEMPT`) returns device + member +
 posting; visits/expenses read the posting on every call, so a re-posting
 re-scopes the phone immediately. `FieldStaffPosting` is one row per member
-(`memberId` UNIQUE). Guard `field-logger-pairing`.
+(`memberId` UNIQUE). Phone visits (`POST /api/field-logger/visits`,
+`modules/field-logger/visits.ts`) file into the same `FieldReportDraft`
+pipeline with an identity mapping — region/city forced from the posting, the
+collector stamped as staff, client search scoped to the posted city.
+Guard `field-logger-pairing`.
 ---
 
 ## 6. Scheduled Execution & GitHub Actions Runners

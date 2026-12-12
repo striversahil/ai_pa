@@ -78,8 +78,20 @@ describe('console and phone door are wired like the attendance split', () => {
     assert.ok(routes.includes('campaignAccess') && routes.includes('canManageRegion'), 'TL region gate missing');
     assert.ok(!routes.includes("requireSalesManager"), 'sales-head-only gate would lock out team leads');
     assert.ok(routes.includes('/api/sales/field/route'), 'city picker has no route endpoint');
+    for (const path of ['/api/field-logger/visits', '/api/field-logger/customers/search']) {
+      assert.ok(routes.includes(`"${path}"`), `${path} missing`);
+    }
     const door = routes.slice(routes.indexOf('Phone door (AUTH_EXEMPT'));
     assert.ok(door.includes('authenticateFieldDevice'), 'door does not verify the device token');
     assert.ok(!door.includes('getViewerMe'), 'door must not read the session');
+  });
+
+  it('visits reuse the draft pipeline with posting-forced region/city', () => {
+    const visits = be('modules/field-logger/visits.ts');
+    assert.ok(visits.includes('createDraftFromSubmission'), 'visits bypass the draft pipeline');
+    assert.ok(visits.includes('posting.region') && visits.includes('posting.city'), 'region/city are not posting-forced');
+    assert.ok(!visits.includes('body?.region') && !visits.includes('input?.region'), 'the phone can smuggle a region');
+    assert.ok(visits.includes('buildVisitMapping'), 'no identity mapping for phone keys');
+    assert.ok(visits.includes('getAllowedTypeBases'), 'client type is not validated');
   });
 });
