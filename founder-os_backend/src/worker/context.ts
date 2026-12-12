@@ -264,6 +264,10 @@ export const AUTH_EXEMPT = [
   // dialer: the device token is the credential; handlers in routes/
   // attendance-device.ts verify it (authenticateAttendanceDevice) themselves.
   '/api/attendance/',
+  // Field Logger phones (Sales Dashboard pairing code + region/city posting).
+  // Same model: the `fl_` device token is the credential; handlers in routes/
+  // field-logger.ts verify it (authenticateFieldDevice) themselves.
+  '/api/field-logger/',
 ];
 export function isAuthExempt(path: string): boolean {
   return AUTH_EXEMPT.some((p) => path.startsWith(p));

@@ -77,6 +77,7 @@ const BOOL_FIELDS: Record<string, string[]> = {
   AttendanceSite: ['active'],
   AttendanceQr: ['active'],
   AttendanceDevice: ['revokedAt'],
+  FieldDevice: ['revokedAt'],
   HumanResourcesLeave: ['deleted', 'paid'],
   HumanResourcesSalarySlip: [],
   HumanResourcesInventoryItem: ['deleted'],
@@ -184,6 +185,9 @@ const DATE_FIELDS: Record<string, string[]> = {
   AttendanceSite: ['createdAt', 'updatedAt'],
   AttendanceQr: ['createdAt', 'rotatedAt'],
   AttendancePairingCode: ['expiresAt', 'usedAt', 'createdAt'],
+  FieldPairingCode: ['expiresAt', 'usedAt', 'createdAt'],
+  FieldDevice: ['createdAt', 'lastSeenAt', 'revokedAt'],
+  FieldStaffPosting: ['assignedAt', 'createdAt', 'updatedAt'],
   AttendanceDevice: ['createdAt', 'lastSeenAt', 'revokedAt'],
   AttendancePunch: ['capturedAt', 'createdAt'],
   AttendanceQueueOutbox: ['createdAt', 'lastAttemptAt', 'sentAt'],
@@ -460,6 +464,9 @@ const ID_FIELDS: Record<string, string> = {
   AttendanceQr: 'id',
   AttendanceDevice: 'id',
   AttendancePunch: 'id',
+  FieldPairingCode: 'id',
+  FieldDevice: 'id',
+  FieldStaffPosting: 'id',
   AttendanceQueueOutbox: 'eventId',
   AttendanceQueueEvent: 'eventId',
 };
@@ -513,6 +520,9 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
   AttendancePairingCode: ['codeHash'],
   AttendanceDevice: ['tokenHash'],
   AttendancePunch: ['punchId'],
+  FieldPairingCode: ['codeHash'],
+  FieldDevice: ['tokenHash'],
+  FieldStaffPosting: ['memberId'],
 };
 
 const FLOAT_FIELDS: Record<string, string[]> = {

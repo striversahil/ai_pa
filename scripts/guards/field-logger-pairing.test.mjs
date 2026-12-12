@@ -1,0 +1,84 @@
+// field-logger-pairing.test.mjs — Guard: Field Logger pairing (mig 0226).
+//
+// Field staff pair a phone like attendance (6-digit numeric code, single-use,
+// 10 minutes, max 2 phones) but the console lives in the Sales Dashboard and
+// the pairing binds region + city. Invariants:
+//   1. three tables with no FKs, unique code/token hashes, one posting/member;
+//   2. pairing + shim + routes exist and the phone door is token-auth (exempt);
+//   3. `fl_` tokens can never pass as attendance `fc_` tokens and vice versa;
+//   4. only field_staff seats pair; the city must sit on the region's route;
+//   5. the console gates on sales-head-everywhere / team-lead-own-regions
+//      (campaigns/access), never on HR or a plain session check.
+// Run: `node --test "scripts/guards/*.test.mjs"`
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BACKEND_DIR, REPO_ROOT } from './_bundle.mjs';
+
+const be = (p) => readFileSync(join(BACKEND_DIR, 'src', p), 'utf8');
+const mig = readFileSync(join(BACKEND_DIR, 'migrations/0226_field_logger_pairing.sql'), 'utf8');
+const schema = readFileSync(join(BACKEND_DIR, 'prisma/schema.prisma'), 'utf8');
+
+describe('field pairing tables (mig 0226)', () => {
+  it('creates codes, devices and one posting per member', () => {
+    for (const table of ['"FieldPairingCode"', '"FieldDevice"', '"FieldStaffPosting"']) {
+      assert.ok(mig.includes(`CREATE TABLE IF NOT EXISTS ${table}`), `${table} missing`);
+    }
+    assert.ok(mig.includes('"FieldPairingCode_codeHash_key"'), 'code hash uniqueness missing');
+    assert.ok(mig.includes('"FieldDevice_tokenHash_key"'), 'token hash uniqueness missing');
+    assert.ok(mig.includes('"FieldStaffPosting_member_key"'), 'one posting per member missing');
+  });
+
+  it('prisma models mint uuids (no NULL id on create read-back)', () => {
+    for (const model of ['FieldPairingCode', 'FieldDevice', 'FieldStaffPosting']) {
+      assert.match(schema, new RegExp(`model ${model} \\{[\\s\\S]*?@id @default\\(uuid\\(\\)\\)`));
+    }
+    const shim = be('shared/d1-prisma.ts');
+    for (const model of ['FieldPairingCode', 'FieldDevice', 'FieldStaffPosting']) {
+      assert.match(shim, new RegExp(`${model}: 'id'`), `${model} missing from ID_FIELDS`);
+    }
+    assert.ok(shim.includes("FieldDevice: ['revokedAt']"), 'revokedAt null-check missing (BOOL_FIELDS)');
+    assert.ok(shim.includes("FieldDevice: ['tokenHash']"), 'token lookup missing (UNIQUE_FIELDS)');
+    assert.ok(shim.includes("FieldStaffPosting: ['memberId']"), 'posting lookup missing (UNIQUE_FIELDS)');
+  });
+});
+
+describe('pairing rules live in one module', () => {
+  const pairing = be('modules/field-logger/pairing.ts');
+
+  it('mints fl_ tokens and refuses every other namespace', () => {
+    assert.ok(pairing.includes("FIELD_TOKEN_PREFIX = 'fl_'"), 'field token namespace renamed');
+    assert.ok(pairing.includes("startsWith(FIELD_TOKEN_PREFIX)"), 'non-fl_ tokens are not refused');
+  });
+
+  it('codes are digits-only, short-lived, and phones are capped', () => {
+    assert.ok(pairing.includes('randomDigitCode(6)'), 'codes are not 6 digits');
+    assert.ok(pairing.includes('PAIR_CODE_TTL_MS = 10 * 60 * 1000'), 'code TTL drifted');
+    assert.ok(pairing.includes('MAX_FIELD_DEVICES_PER_MEMBER = 2'), 'phone cap drifted');
+    assert.ok(pairing.includes('usedAt: null'), 'code claim is not a single-use race');
+  });
+
+  it('only field_staff seats pair, and the city must sit on the route', () => {
+    assert.ok(pairing.includes("!== 'field_staff'"), 'non-field seats can pair');
+    assert.ok(pairing.includes('routeFor(zoneForRegion('), 'city is not validated against the route');
+  });
+});
+
+describe('console and phone door are wired like the attendance split', () => {
+  it('registers both halves and exempts only the phone door', () => {
+    assert.ok(be('worker.ts').includes('registerFieldLoggerRoutes(app)'), 'routes not registered');
+    const ctx = be('worker/context.ts');
+    assert.ok(ctx.includes("'/api/field-logger/'"), 'phone door is not AUTH_EXEMPT');
+    assert.ok(!ctx.includes("'/api/sales/field/'"), 'the console must stay behind the session');
+  });
+
+  it('the console gates on own-regions, the door on the Bearer token', () => {
+    const routes = be('worker/routes/field-logger.ts');
+    assert.ok(routes.includes('campaignAccess') && routes.includes('canManageRegion'), 'TL region gate missing');
+    assert.ok(!routes.includes("requireSalesManager"), 'sales-head-only gate would lock out team leads');
+    const door = routes.slice(routes.indexOf('Phone door (AUTH_EXEMPT'));
+    assert.ok(door.includes('authenticateFieldDevice'), 'door does not verify the device token');
+    assert.ok(!door.includes('getViewerMe'), 'door must not read the session');
+  });
+});

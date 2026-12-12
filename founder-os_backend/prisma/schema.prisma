@@ -2960,3 +2960,47 @@ model AttendanceQueueEvent {
   @@index([receivedAt])
 }
 
+/// Short-lived, single-use 6-digit pairing code for a field staffer's phone.
+/// Issued from the Sales Dashboard (sales head, or the team lead covering the
+/// staffer's region) — never from HR.
+model FieldPairingCode {
+  id        String    @id @default(uuid())
+  memberId  String
+  codeHash  String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  deviceId  String?
+  createdBy String?
+  createdAt DateTime  @default(now())
+
+  @@index([memberId, createdAt])
+}
+
+/// A paired field phone. Token namespace `fl_` (attendance uses `fc_`), hash only.
+model FieldDevice {
+  id         String    @id @default(uuid())
+  memberId   String
+  tokenHash  String    @unique
+  label      String?
+  platform   String?
+  pairedBy   String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([memberId, revokedAt])
+}
+
+/// One region + city posting per field staffer. Scopes the Customer Master
+/// rows the phone may see; changing it re-scopes the phone immediately.
+model FieldStaffPosting {
+  id         String   @id @default(uuid())
+  memberId   String   @unique
+  region     String
+  city       String
+  assignedBy String?
+  assignedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+

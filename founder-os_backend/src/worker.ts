@@ -40,6 +40,7 @@ import { registerAutopilotRoutes } from './worker/routes/autopilot';
 import { registerAutomationRoutes } from './worker/routes/automations';
 import { registerHrAttendanceScannerRoutes } from './worker/routes/hr-attendance-scanner';
 import { registerAttendanceDeviceRoutes } from './worker/routes/attendance-device';
+import { registerFieldLoggerRoutes } from './worker/routes/field-logger';
 import { registerMarketingRoutes } from './worker/routes/whatsapp-marketing';
 import { registerSessionRoutes } from './worker/routes/session';
 import { registerAccountsRoutes } from './worker/routes/accounts';
@@ -173,6 +174,8 @@ registerAiRoutes(app);
 // Attendance scanner: HR tools (office QR + pairing codes) and the paired phone.
 registerHrAttendanceScannerRoutes(app);
 registerAttendanceDeviceRoutes(app);
+// Field Logger: Sales Dashboard pairing console + the paired field phone.
+registerFieldLoggerRoutes(app);
 
 export default {
   fetch: app.fetch,
