@@ -105,3 +105,40 @@ describe('console and phone door are wired like the attendance split', () => {
     assert.ok(fe('field-logger/storage.ts').includes('fos.field.mode'), 'field mode flag missing');
   });
 });
+
+describe('daily expenses (mig 0227)', () => {
+  const mig = readFileSync(join(BACKEND_DIR, 'migrations/0227_field_logger_expenses.sql'), 'utf8');
+
+  it('keeps one report per staffer per day and metadata for R2 receipts', () => {
+    for (const table of ['"FieldExpenseReport"', '"FieldExpenseReceipt"']) {
+      assert.ok(mig.includes(`CREATE TABLE IF NOT EXISTS ${table}`), `${table} missing`);
+    }
+    assert.ok(mig.includes('"FieldExpenseReport_member_day_key"'), 'one report per day missing');
+    assert.ok(mig.includes('"FieldExpenseReceipt_r2key_key"'), 'receipt key uniqueness missing');
+    const shim = be('shared/d1-prisma.ts');
+    for (const model of ['FieldExpenseReport', 'FieldExpenseReceipt']) {
+      assert.match(schema, new RegExp(`model ${model} \\{[\\s\\S]*?@id @default\\(uuid\\(\\)\\)`));
+      assert.match(shim, new RegExp(`${model}: 'id'`), `${model} missing from ID_FIELDS`);
+    }
+  });
+
+  it('binds a private R2 bucket for receipts', () => {
+    const toml = readFileSync(join(BACKEND_DIR, 'wrangler.toml'), 'utf8');
+    assert.ok(toml.includes('binding = "FIELD_RECEIPTS"'), 'FIELD_RECEIPTS binding missing');
+    assert.ok(toml.includes('bucket_name = "founder-os-field-receipts"'), 'receipt bucket name missing');
+    assert.ok(be('worker/context.ts').includes('FIELD_RECEIPTS?: R2Bucket'), 'Bindings missing FIELD_RECEIPTS');
+  });
+
+  it('totals on the server and never rewrites a settled report', () => {
+    const expenses = be('modules/field-logger/expenses.ts');
+    assert.ok(expenses.includes('totalPaise: localPaise + stationPaise + hotelPaise + mealPaise'), 'total is not server-computed');
+    assert.ok(!expenses.includes('input?.total'), 'the phone can smuggle a total');
+    assert.ok(expenses.includes('already ${existing.status}'), 'settled reports are rewritable');
+    assert.ok(expenses.includes('A reject needs a note'), 'reject without a note is allowed');
+    assert.ok(expenses.includes('MAX_RECEIPT_BYTES'), 'receipt size is unbounded');
+  });
+
+  it('expense routes register beside pairing', () => {
+    assert.ok(be('worker.ts').includes('registerFieldLoggerExpenseRoutes(app)'), 'expense routes not registered');
+  });
+});

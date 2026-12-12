@@ -188,6 +188,8 @@ const DATE_FIELDS: Record<string, string[]> = {
   FieldPairingCode: ['expiresAt', 'usedAt', 'createdAt'],
   FieldDevice: ['createdAt', 'lastSeenAt', 'revokedAt'],
   FieldStaffPosting: ['assignedAt', 'createdAt', 'updatedAt'],
+  FieldExpenseReport: ['submittedAt', 'reviewedAt', 'createdAt', 'updatedAt'],
+  FieldExpenseReceipt: ['createdAt'],
   AttendanceDevice: ['createdAt', 'lastSeenAt', 'revokedAt'],
   AttendancePunch: ['capturedAt', 'createdAt'],
   AttendanceQueueOutbox: ['createdAt', 'lastAttemptAt', 'sentAt'],
@@ -401,7 +403,7 @@ const ID_FIELDS: Record<string, string> = {
   ManualCallLog: 'id',
   FieldVisit: 'id',
   FieldMillVisit: 'id',
-  FieldExpense: 'id',
+  FieldExpenseReport: 'id',
   FieldFollowup: 'id',
   DeviceRegistration: 'id',
   DeviceCall: 'id',
@@ -467,6 +469,8 @@ const ID_FIELDS: Record<string, string> = {
   FieldPairingCode: 'id',
   FieldDevice: 'id',
   FieldStaffPosting: 'id',
+  FieldExpenseReport: 'id',
+  FieldExpenseReceipt: 'id',
   AttendanceQueueOutbox: 'eventId',
   AttendanceQueueEvent: 'eventId',
 };
@@ -523,6 +527,8 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
   FieldPairingCode: ['codeHash'],
   FieldDevice: ['tokenHash'],
   FieldStaffPosting: ['memberId'],
+  FieldExpenseReceipt: ['r2Key'],
+  FieldExpenseReport: ['memberId', 'day'],
 };
 
 const FLOAT_FIELDS: Record<string, string[]> = {

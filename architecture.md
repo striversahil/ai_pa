@@ -543,6 +543,9 @@ re-scopes the phone immediately. `FieldStaffPosting` is one row per member
 `modules/field-logger/visits.ts`) file into the same `FieldReportDraft`
 pipeline with an identity mapping — region/city forced from the posting, the
 collector stamped as staff, client search scoped to the posted city.
+Daily expenses ride alongside (`FieldExpenseReport`, one/member/day, server
+paise totals, `FieldExpenseReceipt` bytes in R2 `FIELD_RECEIPTS`, console
+approve/reject-with-note).
 The phone UI is the same dashboard URL in field mode (`FieldGate`, like
 attendance's `DeviceGate`): pair screen, Client Visit tab (existing/new
 business, type override, dynamic schema form, my-visits history), Expense

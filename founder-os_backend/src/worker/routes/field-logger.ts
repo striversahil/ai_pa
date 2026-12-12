@@ -22,6 +22,9 @@ import {
   redeemFieldCode, revokeFieldDevice, setFieldPosting,
 } from "../../modules/field-logger/pairing";
 import { submitVisit } from "../../modules/field-logger/visits";
+import {
+  listExpenses, readReceipt, reviewExpense, submitExpense, uploadReceipt,
+} from "../../modules/field-logger/expenses";
 import { loadSalesRegions } from "../../modules/org/regions";
 import { zoneForRegion } from "../../modules/customer-push/pure";
 import { routeFor } from "../../modules/campaigns/route";

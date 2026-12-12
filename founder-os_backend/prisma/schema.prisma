@@ -3004,3 +3004,47 @@ model FieldStaffPosting {
   updatedAt  DateTime @updatedAt
 }
 
+/// One daily expense report per field staffer. Totals are server-computed
+/// paise; region/city are snapshotted so history never moves.
+model FieldExpenseReport {
+  id             String   @id @default(uuid())
+  memberId       String
+  day            String
+  region         String
+  city           String
+  fromPlace      String
+  toPlace        String
+  dealerName     String
+  localPaise     Int      @default(0)
+  stationPaise   Int      @default(0)
+  hotelPaise     Int      @default(0)
+  mealPaise      Int      @default(0)
+  totalPaise     Int      @default(0)
+  status         String   @default("pending")
+  submittedBy    String?
+  submittedAt    DateTime @default(now())
+  reviewedBy     String?
+  reviewedByName String?
+  reviewedAt     DateTime?
+  reviewNote     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([memberId, day])
+  @@index([region, day])
+}
+
+/// Expense receipt metadata; bytes live in R2 (FIELD_RECEIPTS).
+model FieldExpenseReceipt {
+  id         String   @id @default(uuid())
+  expenseId  String
+  r2Key      String   @unique
+  name       String
+  mime       String
+  bytes      Int      @default(0)
+  uploadedBy String?
+  createdAt  DateTime @default(now())
+
+  @@index([expenseId])
+}
+

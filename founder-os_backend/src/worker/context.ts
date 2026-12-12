@@ -34,6 +34,8 @@ export type Bindings = {
   CHAT_FILES?: KVNamespace;
   CACHE_KV?: KVNamespace;
   CALL_RECORDINGS?: R2Bucket;
+  /** Field expense receipts (private). Served only through the field routes. */
+  FIELD_RECEIPTS?: R2Bucket;
   EVENT_HUB?: DurableObjectNamespace;
   ASYNC_RUNNER?: DurableObjectNamespace;
   CHAT_ROOM?: DurableObjectNamespace;

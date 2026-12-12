@@ -34,6 +34,12 @@ id = "e30d130e7aab46daa5dadba451ddee4f"
 binding = "CALL_RECORDINGS"
 bucket_name = "founder-os-call-recordings"
 
+# Field expense receipts (private, never public). Served only through the
+# field expense routes (owner or own-region reviewer).
+[[r2_buckets]]
+binding = "FIELD_RECEIPTS"
+bucket_name = "founder-os-field-receipts"
+
 [durable_objects]
 bindings = [
   { name = "EVENT_HUB", class_name = "EventHub" },
