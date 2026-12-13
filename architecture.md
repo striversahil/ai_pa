@@ -861,16 +861,16 @@ The founder retired the standalone `Attendence_System` app (2026-12-09): *"I do 
 **Ops.** Apply `migrations/0224_attendance_device_punch.sql` before deploying. `qrcode` + `jsqr` are frontend dependencies (installed with `--legacy-peer-deps` because of the `@emoji-mart/react` React 18 peer). Guard `scripts/guards/hr-attendance-device.test.mjs` pins the queue ack rule, the `AUTH_EXEMPT` prefix, punch-never-clears, BE↔FE mirror parity, and the one-app device mode (no `/device` route).
 ---
 
-## 11. Core audit & event unification — Phase 1 (mig 0225)
+## 11. Core audit — `core_log` (migs 0218 table · 0225 envelope)
 
-`core_log` is the canonical, queryable history of business activity. One canonical
-log does not mean one table performs every logging job: `core_log` owns business
-activity and audit; an outbox owns reliable publication (only if the existing queue
-cannot carry it); a processing table owns consumer execution, retry and replay (only
-when a real consumer exists); `pino` owns application diagnostics and never business
-audit. Phase 1 creates neither the outbox nor the processing table — the
-preconditions are written down in `docs/operations-overhaul/01_CANONICAL_EVENT_CONTRACT.md`
-and unmet.
+`core_log` is the canonical, queryable history of business activity and the ONLY
+audit table (§11.1 records where every domain writes it). One canonical log does not
+mean one table performs every logging job: `core_log` owns business activity and
+audit; an outbox owns reliable publication (only if the existing queue cannot carry
+it); a processing table owns consumer execution, retry and replay (only when a real
+consumer exists); `pino` owns application diagnostics and never business audit. The
+outbox and processing table are still unbuilt — the preconditions are written down in
+`docs/operations-overhaul/01_CANONICAL_EVENT_CONTRACT.md` and unmet.
 
 **Envelope (mig 0225, additive).** `core_log` gains `eventId` (stable business
 identity, `UNIQUE` where present), `eventType`, `actorType`, `source`,
@@ -891,65 +891,96 @@ statements sequentially) and may never satisfy an audit requirement.
 
 **Catalogue.** `src/shared/audit-catalog.ts` is the ONE list of business events —
 key, domain, summary, `status` (`covered` | `planned` | `retired`) and `atomic`.
-It is honest about coverage: master-data and the CRM dispatch trail are covered;
-enquiry, estimate, notification, messaging and access are declared and blocked with
-the reason. `estimate.accepted` is explicitly never derived from `sent` or from a
-comment. The human mirror is `docs/operations-overhaul/02_EVENT_CATALOGUE.md`.
+Coverage is honest and, since 2026-12-13, near-total: master-data, the CRM dispatch
+trail, enquiries, estimates, quotations, calls, threads, stock, HR, debtors,
+accounts and field visits are `covered`; only `messaging` (WhatsApp) and `access`
+(role changes / view-as) are still `planned` with a written blocker.
+`estimate.accepted` is explicitly never derived from `sent` or from a comment.
+The full reference (schema, catalogue, emitters, read SQL) is
+`resources/markdown/core_log_ingestion.md`; the human mirror is
+`docs/operations-overhaul/02_EVENT_CATALOGUE.md`.
 
-**Read surface.** `GET /api/audit` (admin scope) returns one `createdAt`-cursor page
-filtered by `domain`, `eventType`, `actorId`, `entityType`, `entityId`,
+**Read surfaces.** `GET /api/audit` (admin scope) returns one `createdAt`-cursor
+page filtered by `domain`, `eventType`, `actorId`, `entityType`, `entityId`,
 `correlationId`, `day`; `GET /api/audit/catalogue` serves the same list the guards
-check. Read-only by construction — no write verb. A module's own trail keeps its
-narrower gate (the Customer Master drawer route is unchanged).
+check; `GET /api/master-data/customers/:id/log` is the per-record trail. All three
+are read-only by construction — no write verb.
 
 **Guard `core-log`** (`scripts/guards/core-log.test.mjs`) pins the contract rather
 than pretending a grep proves runtime coverage: catalogue keys unique and
-well-formed, every `covered` entry names a file that exists, every `planned` entry
-says what blocks it, `customer.*` / `access.*` may never be non-atomic, no
-`writeAuditOrFail` call site, no `$transaction` in audit code, mig 0225 additive
-(no `UPDATE` / `DELETE` / `INSERT`), and the audit route admin-gated and read-only.
+well-formed; every `covered` entry names a real emitter file; every `planned` entry
+says what blocks it; `customer.*` / `access.*` may never be non-atomic; no
+`writeAuditOrFail` call site; no `$transaction` in audit code; mig 0225 additive
+(no `UPDATE` / `DELETE` / `INSERT`); and the audit route admin-gated and read-only.
 It also **proves atomicity**: two statements in one batch, the second violating a
 constraint, and the first must be absent afterwards (fails if the rollback is
 removed). `core-guard` separately fails any `core_*` write outside
 `src/modules/core/` that is not on the reviewed exemption list.
 
-**Out of Phase 1 scope, deliberately:** dispatch, enquiry, estimate and `core_quote`
-writers; `core_domain_event`; `hlp_event_processing`; `core/orders.ts`;
-`worker/routes/work.ts`; `prisma/core/`; migrations 0125/0126; any backfill,
-deletion or legacy retirement. Enquiry → Estimate relationship design is deferred
-to Phase 3 and never inferred from estimate numbers, customer names, timestamps or
+**Deferred infrastructure, deliberately:** `core_domain_event`;
+`hlp_event_processing`; `core/orders.ts`; `worker/routes/work.ts`; `prisma/core/`;
+migrations 0125/0126; and any backfill, deletion or legacy retirement. The *writers*
+that were out of Phase 1 scope (dispatch, enquiry, estimate, `core_quote`) are now
+covered — see §11.1. Enquiry → Estimate relationship design remains deferred to
+Phase 3 and is never inferred from estimate numbers, customer names, timestamps or
 fuzzy matching.
 
 ### 11.1 Whole-application coverage (2026-12-13)
 
-Phase 1 declared the catalogue; this phase fills it. Every CRM domain now writes
-`core_log` through ONE small `src/<domain>/audit.ts` emitter: estimates
-(`estimate.created` on ingest, `status_changed` / `sent` / `accepted` / `declined`
-from the single status machine, `followup_added`), core-quote (`created` / `updated`
-/ `issued` / `sent` / `accepted` / `declined` / `comment_added`; Accept rides the
-Sales Order `db.batch` so `order.created` + `quote.accepted` commit with it),
-enquiries (`created` / `updated` / `concluded` / `reopened` / `deleted` /
-`comment_added` / `sent_for_rates` / `rates_received`), dialer calls (`call.logged`
-/ `call.dispositioned`, the bulk phone-log path batching the audit INSERTs in the
-same `db.batch`), enquiry threads (`opened` / `replied` / `resolved` / `reopened`),
-stock (`moved` / `approved` / `voided`), HR (`leave_requested` / `leave_decided` /
-`attendance_marked` / `task_completed` / `expense_posted` / `member_saved`),
-debtors (`imported` / `situation_changed`), accounts (`task_logged` / `cash_posted`
-/ `cash_updated` / `cash_voided`) and field visits (`received` / `reviewed` /
-`confirmed` / `discarded`). Operational rows (`DeviceCall` recordings, `Comment`
-prose, `EnquiryThread` messages, `StockMovement` lines) remain the payload store;
-`core_log` is the audit mirror, never a replacement for them.
+Phase 1 declared the catalogue; 11.1 fills it. Every CRM domain writes `core_log`
+through ONE small `src/<domain>/audit.ts` emitter — call sites never build a
+`core_log` row by hand and never write raw SQL:
 
-**One client trail.** `GET /api/master-data/customers/:id/log` now reads
+| Domain (`core_log.domain`) | Emitter | Events |
+|---|---|---|
+| `master-data` | `modules/master-data/store.ts` (`insertAudit`), `modules/client-link/history.ts` | `customer.created/updated/imported/deleted/change_requested/business_history.updated` |
+| `crm-dispatch` | `modules/crm/store-parts/io.ts` (`writeEvent`) | `order.created/scheduled/rescheduled/dispatched/amended/item_cancelled/item_removed` |
+| `enquiry` | `modules/enquiries/audit.ts` | `created/updated/sent_for_rates/rates_received/concluded/reopened/deleted/comment_added` |
+| `estimate` | `modules/estimates/audit.ts` | `created/sent/status_changed/accepted/declined/followup_added` |
+| `quote` | `modules/core-quote/audit.ts` | `created/updated/issued/sent/accepted/declined/comment_added` |
+| `call` | `modules/dialer/audit.ts` | `call.logged/call.dispositioned` |
+| `thread` | `modules/enquiry-threads/audit.ts` | `opened/replied/resolved/reopened` |
+| `stock` | `automations/stock/audit.ts` | `moved/approved/voided` |
+| `hr` | `automations/human-resources/audit.ts` | `leave_requested/leave_decided/attendance_marked/task_completed/expense_posted/member_saved` |
+| `debtor` | `automations/debtors-tracker/audit.ts` | `imported/situation_changed` |
+| `accounts` | `automations/accounts/audit.ts` | `task_logged/cash_posted/cash_updated/cash_voided` |
+| `fieldvisit` | `modules/field-reporting/audit.ts` | `received/reviewed/confirmed/discarded` |
+| `messaging` | — (planned) | `message.sent/failed`, `conversation.assigned` |
+| `access` | — (planned) | `role_changed`, `view_as_started` |
+
+**Atomicity where it matters.** `quote.accepted` and `order.created` are written
+inside the quotation-Accept `db.batch()` that creates the Sales Order, so the SO, its
+lines, the floor event and the quote event commit together or not at all. The bulk
+phone-log sync (`dialer/sync.ts#syncPhoneLogCalls`) appends its `call.logged` rows to
+the same `db.batch()` as the call inserts, so recording a day of calls costs no extra
+round trips. Everything else is `writeLog` (best-effort) at the domain's single write
+point (the status machine, the service, the CRUD boundary).
+
+**Operational tables vs audit — the boundary.** `core_log` is the audit mirror, never
+a replacement for the payload store. Bodies and binaries stay operational and are
+read by features; facts and state transitions become audit and are read by trails:
+
+| Operational table keeps | `core_log` records |
+|---|---|
+| `DeviceCall` — recording key/bytes, live state, sync idempotency | call duration, disposition, number |
+| `Comment` — estimate follow-up prose (Analyzer input) | author + text snippet |
+| `EnquiryThread` — message bodies + attachments, desk visibility | lifecycle only |
+| `StockMovement` — lines, balances, WAC | movement posted/approved/voided |
+| `core_quote` / `Estimate` / `HumanResources*` / `FieldReportDraft` / debtors | `quote.*` / `estimate.*` / `hr.*` / `fieldvisit.*` / `debtor.*` |
+
+**One client trail.** `GET /api/master-data/customers/:id/log` reads
 `listEntityTrail` (`shared/core-log.ts`), which unions `entityId | refId |
-correlationId` **across all domains**, so a client's edits, calls and field visits
-appear in one stream with no second audit table. The drawer's `AuditTrail` labels
-each row by its `eventType` (falling back to the legacy `action`) and refetches on
-`master-data` + `device-calls`.
+correlationId` **across all domains**, so a client's edits (entity), calls
+(ref/correlation) and field visits appear in one stream — no second bespoke audit
+table. The drawer's `AuditTrail` labels each row by `eventType` (falling back to the
+legacy `action`) and refetches on `master-data` + `device-calls`.
 
-**Guard additions.** Every `covered` key must appear as a string literal in a
+**Added guard tests.** Every `covered` key must appear as a string literal in a
 backend writer (the catalogue file is excluded, so the check is not circular); the
-per-domain audit modules must exist and route through `shared/core-log` with no raw
-`core_log` SQL; and the client route must use the cross-domain `listEntityTrail`.
+per-domain `audit.ts` modules must exist and route through `shared/core-log` with no
+raw `core_log` SQL; and the client route must use the cross-domain `listEntityTrail`.
+
+Full reference (schema, envelope, every key, read SQL, add-an-event checklist):
+`resources/markdown/core_log_ingestion.md`.
 
 _Historical context, retired behaviour and the reasoning behind past decisions live in `docs/rewrite-log.md`. Rules and dated founder decisions live in `AGENTS.md`._
