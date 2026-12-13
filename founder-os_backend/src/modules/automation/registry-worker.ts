@@ -147,6 +147,28 @@ const RULES: Record<string, Partial<AutomationDefinition>> = {
   },
 };
 
+/**
+ * Slugs that stay REGISTERED and running but never render as blocks in the
+ * /automations registry console nor in the admin dashboard/scope assignment
+ * (founder decision 2026-12-13). They are background jobs or secondary
+ * dashboards folded out of the root console; `AutomationEngine` still serves
+ * them, and `/session` still opens the ones that own a dashboard.
+ *
+ * `GET /api/automations` is the ONE list both the registry console and the
+ * Users & Permissions dashboard picker read, so filtering there hides them
+ * from both. Deleting the registry entry instead would stop the job /
+ * dashboard, which is not what this is — it is visibility only.
+ */
+export const REGISTRY_HIDDEN_SLUGS = new Set<string>([
+  // background jobs (no dashboard)
+  'data-retention', 'morning-queue-drain', 'notification-batcher',
+  'orphaned-message-recovery', 'outbound-intent-recovery', 'sla-monitor',
+  // secondary dashboards
+  'telecalling-agent-analysis', 'wa-engine-monitor', 'whatsapp-marketing',
+  'whatsapp-autopilot', 'sahil-overview', 'samarth-overview', 'linkedin',
+  'ai-usage', 'reporting-sheet',
+]);
+
 /** slug → permission scope, from the RULES map (mirrors rule.json `scope`). */
 export const AUTOMATION_SCOPES: Record<string, string> = {
   ...Object.fromEntries(
