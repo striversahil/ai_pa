@@ -164,8 +164,13 @@ test('the audit read surface is admin-gated and read-only', () => {
 // shape: every declared key has a writer in code, and the client trail reads
 // core_log across domains instead of a second bespoke table.
 test('every covered catalogue key is a realised literal somewhere in the backend', () => {
+  // The catalogue file itself carries every key, so it must be EXCLUDED or the
+  // check is circular. A covered key has to appear in a real writer.
   const src = [];
-  for (const f of walk(join(BE, 'src'))) src.push(readFileSync(f, 'utf8'));
+  for (const f of walk(join(BE, 'src'))) {
+    if (f.endsWith(join('shared', 'audit-catalog.ts'))) continue;
+    src.push(readFileSync(f, 'utf8'));
+  }
   const all = src.join('\n');
   const missing = catalogueEntries()
     .filter((e) => e.status === 'covered')

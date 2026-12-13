@@ -8,6 +8,7 @@ import type { Hono } from 'hono';
 import { deps, requireSecret, adminGuard, notifyLive, LiveEvent, kolkataDateStr, getEstimatesPayload, type Bindings } from '../context';
 import { getViewerMe } from '../viewer';
 import { readBody } from '../http';
+import { logEstimateCreated } from '../../modules/estimates/audit';
 
 export function registerEstimatesRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // ── Runner roster (Zoho sync agent attribution) ────────────────────────────
@@ -270,6 +271,11 @@ export function registerEstimatesRoutes(app: Hono<{ Bindings: Bindings }>): void
               await recordConversionClose(String(est.estimateId));
             } catch { /* non-fatal — the board reads acceptedAt, not the ledger */ }
           }
+          // New estimate → audit fact (core_log, domain 'estimate'). Fire-and-
+          // forget so a bulk backfill is never slowed by the audit write.
+          void logEstimateCreated({
+            estimateId: String(est.estimateId), estimateNumber: est.estimateNumber, customerName: est.customerName,
+          });
         } else {
           // EXISTING row: metadata only. Status is owned by applyStatusUpdates
           // (stamps acceptedAt + credits the close). Silently writing status

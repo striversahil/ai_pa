@@ -64,3 +64,24 @@ export async function logEstimateFollowUp(a: {
     createdAt: a.createdAt,
   });
 }
+
+/** A new estimate row landed (Zoho ingest / future app create). */
+export async function logEstimateCreated(a: {
+  estimateId: string;
+  estimateNumber?: string;
+  customerName?: string;
+  source?: EventSource;
+}): Promise<void> {
+  await writeLog(getD1Database(), {
+    domain: 'estimate',
+    entityType: 'estimate',
+    entityId: String(a.estimateId),
+    refLabel: String(a.estimateNumber || a.customerName || ''),
+    action: 'created',
+    eventType: 'estimate.created',
+    actorType: 'INTEGRATION',
+    source: a.source ?? 'ZOHO',
+    note: a.customerName ? String(a.customerName).slice(0, 300) : null,
+    correlationId: String(a.estimateId),
+  });
+}

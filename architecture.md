@@ -919,4 +919,36 @@ deletion or legacy retirement. Enquiry → Estimate relationship design is defer
 to Phase 3 and never inferred from estimate numbers, customer names, timestamps or
 fuzzy matching.
 
+### 11.1 Whole-application coverage (2026-12-13)
+
+Phase 1 declared the catalogue; this phase fills it. Every CRM domain now writes
+`core_log` through ONE small `src/<domain>/audit.ts` emitter: estimates
+(`estimate.created` on ingest, `status_changed` / `sent` / `accepted` / `declined`
+from the single status machine, `followup_added`), core-quote (`created` / `updated`
+/ `issued` / `sent` / `accepted` / `declined` / `comment_added`; Accept rides the
+Sales Order `db.batch` so `order.created` + `quote.accepted` commit with it),
+enquiries (`created` / `updated` / `concluded` / `reopened` / `deleted` /
+`comment_added` / `sent_for_rates` / `rates_received`), dialer calls (`call.logged`
+/ `call.dispositioned`, the bulk phone-log path batching the audit INSERTs in the
+same `db.batch`), enquiry threads (`opened` / `replied` / `resolved` / `reopened`),
+stock (`moved` / `approved` / `voided`), HR (`leave_requested` / `leave_decided` /
+`attendance_marked` / `task_completed` / `expense_posted` / `member_saved`),
+debtors (`imported` / `situation_changed`), accounts (`task_logged` / `cash_posted`
+/ `cash_updated` / `cash_voided`) and field visits (`received` / `reviewed` /
+`confirmed` / `discarded`). Operational rows (`DeviceCall` recordings, `Comment`
+prose, `EnquiryThread` messages, `StockMovement` lines) remain the payload store;
+`core_log` is the audit mirror, never a replacement for them.
+
+**One client trail.** `GET /api/master-data/customers/:id/log` now reads
+`listEntityTrail` (`shared/core-log.ts`), which unions `entityId | refId |
+correlationId` **across all domains**, so a client's edits, calls and field visits
+appear in one stream with no second audit table. The drawer's `AuditTrail` labels
+each row by its `eventType` (falling back to the legacy `action`) and refetches on
+`master-data` + `device-calls`.
+
+**Guard additions.** Every `covered` key must appear as a string literal in a
+backend writer (the catalogue file is excluded, so the check is not circular); the
+per-domain audit modules must exist and route through `shared/core-log` with no raw
+`core_log` SQL; and the client route must use the cross-domain `listEntityTrail`.
+
 _Historical context, retired behaviour and the reasoning behind past decisions live in `docs/rewrite-log.md`. Rules and dated founder decisions live in `AGENTS.md`._
