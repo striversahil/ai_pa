@@ -10,6 +10,7 @@ import { DebtorsTrackerError } from './errors';
 import { invalidateDebtorsCache } from './cache';
 import { normalizeCustomerKey, normalizeCustomerName } from './types';
 import { isValidCustomerSituationInput, normalizeCustomerSituation } from './situation';
+import { logDebtor } from './audit';
 import {
   MAX_PROMISE_DAYS, normalizePromiseDays, promiseDateFromDays, promiseDaysFromDate,
 } from './promise';
@@ -374,5 +375,11 @@ export async function updateCustomerSituation(
 
   const updated: any = await prisma.paymentCustomer.update({ where: { customerKey: key }, data });
   await invalidateDebtorsCache();
+  await logDebtor({
+    entityType: 'customer', entityId: String(updated.id ?? key), refLabel: String((updated as any).customerName ?? ''),
+    eventType: 'debtor.situation_changed', actorName: updatedBy, source: 'UI',
+    note: String((updated as any).situation ?? '') || undefined,
+    changes: { promiseDate: (updated as any).promisedDate ?? null, situation: (updated as any).situation ?? '' },
+  }).catch(() => {});
   return contactView(updated);
 }

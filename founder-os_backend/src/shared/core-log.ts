@@ -210,3 +210,28 @@ export async function listLogs(
   ).bind(...(before ? [q.domain, q.entityId, before, limit] : [q.domain, q.entityId, limit])).all();
   return ((res?.results ?? []) as any[]).map(toLogRow);
 }
+
+/**
+ * Every core_log row about ONE entity — the record itself (entityId), a sub-row
+ * it owns (refId) or a journey it anchors (correlationId), across ALL domains.
+ *
+ * This is what the Customer Master drawer's single client trail reads: one
+ * table, so a call, a field-visit and a client edit appear in the same stream
+ * without a second bespoke audit table. Newest first, paged by `before`.
+ */
+export async function listEntityTrail(
+  db: D1Database,
+  id: string,
+  q: { limit?: number; before?: string } = {},
+): Promise<LogRow[]> {
+  const entityId = String(id ?? '').trim();
+  if (!entityId) return [];
+  const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
+  const before = String(q.before ?? '').trim();
+  const res: any = await db.prepare(
+    `SELECT * FROM core_log
+      WHERE (entityId = ? OR refId = ? OR correlationId = ?) ${before ? 'AND createdAt < ?' : ''}
+      ORDER BY createdAt DESC LIMIT ?`,
+  ).bind(...(before ? [entityId, entityId, entityId, before, limit] : [entityId, entityId, entityId, limit])).all();
+  return ((res?.results ?? []) as any[]).map(toLogRow);
+}

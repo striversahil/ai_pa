@@ -7,6 +7,7 @@
  */
 import { prisma } from '../../shared/prisma';
 import { invalidateAccountsCache, istDateStr } from './service';
+import { logAccounts } from './audit';
 import {
   CASH_IMPORT_MAX_ROWS, cashDedupeKey, cashEntryFor, parseCashSheet,
 } from './cash-import';
@@ -145,6 +146,13 @@ export async function createCashEntry(input: any, enteredBy: string | null): Pro
   });
   await invalidateAccountsCache();
   const { entries } = await listCashEntries();
+  await logAccounts({
+    entityType: 'cash', entityId: String(row.id), refLabel: String((row as any).party ?? ''),
+    eventType: 'accounts.cash_posted', actorName: String(enteredBy || ''), source: 'UI',
+    note: String((row as any).purpose ?? '') || undefined,
+    to: String((row as any).direction === 'in' ? 'in' : 'out'),
+    changes: { amount: (row as any).amount ?? null, kind: (row as any).kind ?? '' },
+  }).catch(() => {});
   return entries.find((e) => e.id === String(row.id)) ?? toCashEntry(row, 0);
 }
 
@@ -163,6 +171,11 @@ export async function updateCashEntry(id: string, input: any): Promise<CashEntry
   const { entries } = await listCashEntries();
   const found = entries.find((e) => e.id === String(existing.id));
   if (!found) throw new Error('cash entry not found');
+  await logAccounts({
+    entityType: 'cash', entityId: String(existing.id), refLabel: String((existing as any).party ?? ''),
+    eventType: 'accounts.cash_updated', source: 'UI',
+    changes: { fields: Object.keys(data) },
+  }).catch(() => {});
   return found;
 }
 
@@ -176,6 +189,10 @@ export async function deleteCashEntry(id: string): Promise<void> {
     data: { deleted: true, updatedAt: new Date() },
   });
   await invalidateAccountsCache();
+  await logAccounts({
+    entityType: 'cash', entityId: String(existing.id), refLabel: String((existing as any).party ?? ''),
+    eventType: 'accounts.cash_voided', source: 'UI',
+  }).catch(() => {});
 }
 
 export interface CashImportResult {

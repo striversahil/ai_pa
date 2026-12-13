@@ -10,6 +10,7 @@
 //     approved; everything else applies immediately.
 import { exec, newId, rows, runBatch, type Stmt } from './db';
 import { invalidateStock } from './cache';
+import { logStock } from './audit';
 import { loadItemRow, resolveOrCreateVariant } from './items';
 import { movementSign, nextAvgCost } from './pure';
 import { MOVEMENT_KINDS, type PostMovementsInput, type StockItemRow } from './types';
@@ -167,6 +168,17 @@ export async function postMovements(input: PostMovementsInput, actor: { name?: s
   }
   await runBatch(stmts);
   await invalidateStock();
+  // One audit row per movement line (core_log, domain 'stock'): the movement is
+  // a business fact. Read the ids straight off the prepared INSERTs so no second
+  // id source exists. Best-effort — the posting already committed.
+  for (const s of stmts) {
+    if (!s.sql.startsWith('INSERT INTO StockMovement')) continue;
+    await logStock({
+      movementId: String(s.params[0]), itemId: String(s.params[1]), kind: String(s.params[3]),
+      qty: Number(s.params[4]), day, eventType: 'stock.moved',
+      actorName: createdBy, source: 'UI',
+    }).catch(() => {});
+  }
   return { posted: stmts.filter((s) => s.sql.startsWith('INSERT INTO StockMovement')).length, created, items: usedItems };
 }
 
@@ -193,6 +205,10 @@ export async function approveMovement(id: string, actor: { name?: string; id?: s
   ];
   await runBatch(stmts);
   await invalidateStock();
+  await logStock({
+    movementId: String(id), itemId: String(mv.itemId), kind: String(mv.kind), qty,
+    day, eventType: 'stock.approved', actorName: String(actor.name ?? ''), source: 'UI',
+  }).catch(() => {});
   return { approved: true };
 }
 
@@ -203,6 +219,11 @@ export async function voidMovement(id: string): Promise<void> {
   if (mv.status === 'approved') throw new Error('approved movements cannot be voided — post a reversing entry');
   await exec('DELETE FROM StockMovement WHERE id = ?', String(id));
   await invalidateStock();
+  await logStock({
+    movementId: String(id), itemId: String(mv.itemId), kind: String(mv.kind),
+    eventType: 'stock.voided', source: 'UI',
+  }).catch(() => {
+  });
 }
 
 export async function reserveStock(input: any, actor: { name?: string } = {}): Promise<{ id: string }> {

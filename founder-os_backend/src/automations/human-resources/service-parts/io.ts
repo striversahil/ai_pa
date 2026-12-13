@@ -2,13 +2,11 @@
 // service.ts re-exports everything public here, so existing imports keep working.
 import type { HrSelf, HrScope } from "../types";
 import { prisma } from "../../../shared/prisma";
-import { istTimeStr, taskSort, isValidDate, istDateStr, normalizeMonth, istMonthStr, cleanMemberCreate, cleanMemberPatch, cleanTaskCreate, cleanTaskPatch, cleanExpenseCreate, cleanExpensePatch, cleanFundTxnCreate, cleanFundTxnPatch } from "../parse";
+import { istTimeStr, taskSort, isValidDate, istDateStr, normalizeMonth, istMonthStr, cleanTaskCreate, cleanTaskPatch, cleanExpenseCreate, cleanExpensePatch, cleanFundTxnCreate, cleanFundTxnPatch } from "../parse";
 import { getInventorySnapshot } from "../inventory";
 import { taskJson } from "../task-json";
 import { cached } from "../../../shared/cache";
 import { DATA_CACHE_PREFIX, DATA_TTL_MS, invalidateHumanResourcesCache } from "../cache";
-import { createWithEmployeeCode } from "../employee-codes";
-import { mirrorRosterRow } from "../../../modules/core/sync";
 import { HrError } from "../errors";
 import { appendTaskLog, completedInWindow } from "../task-logs";
 import { reopenRequiresReason } from "../delegation-parse";
@@ -16,6 +14,7 @@ import { listPendingLeaveRequests } from "../leave-requests";
 import { normId, emailTokens, expenseJson, fundTxnJson, splitTaskBuckets } from "./pure";
 import { employeeDisplayName } from "../../../shared/employee-name";
 import { resolveExpenseCategory } from "../lookups";
+import { logExpensePosted } from "../audit";
 export async function resolveSelfHumanResourcesMember(
   asId: unknown,
   me: { user?: { email?: string | null; name?: string | null } } | null,
@@ -218,25 +217,7 @@ export async function listMembers(includeDeleted = false) {
   });
 }
 
-export async function createMember(input: Record<string, any>) {
-  const data = cleanMemberCreate(input);
-  const row = await createWithEmployeeCode((employeeCode) =>
-    prisma.humanResourcesMember.create({ data: { ...data, employeeCode } }),
-  );
-  await invalidateHumanResourcesCache();
-  await mirrorRosterRow('human_resources_member', row);
-  return row;
-}
-
-export async function updateMember(id: string, input: Record<string, any>) {
-  const patch = cleanMemberPatch(input);
-  const current: any = await prisma.humanResourcesMember.findUnique({ where: { id } });
-  if (!current || current.deleted) throw new HrError('member not found', 404);
-  const row = await prisma.humanResourcesMember.update({ where: { id }, data: patch });
-  await invalidateHumanResourcesCache();
-  await mirrorRosterRow('human_resources_member', row);
-  return row;
-}
+export { createMember, updateMember } from "./members";
 
 export async function ensureAssignableMember(id: string | null) {
   if (!id) throw new HrError('assignedToId is required');
@@ -314,6 +295,7 @@ export async function createExpense(input: Record<string, any>, actor: string | 
     data: { ...data, createdBy: actor, updatedBy: actor },
   });
   await invalidateHumanResourcesCache();
+  await logExpensePosted(row, actor);
   return row;
 }
 

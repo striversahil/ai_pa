@@ -13,6 +13,7 @@ import {
   buildAppComment, cleanCommentText, httpError, toRunnerComment,
   type CommentRow, type RunnerComment,
 } from './follow-up-pure';
+import { logEstimateFollowUp } from './audit';
 
 export * from './follow-up-pure';
 
@@ -29,6 +30,11 @@ export async function addFollowUpComment(input: {
     rand: Math.random().toString(36).slice(2, 8),
   });
   await prisma.comment.create({ data: row });
+  // The Comment row is the prose store; the audit trail records the fact (who
+  // noted what on which estimate). Best-effort, never blocks the save.
+  await logEstimateFollowUp({
+    estimateId, author: String(input.author ?? ''), text, createdAt: String(row.dateFormatted ?? row.date ?? new Date().toISOString()),
+  }).catch(() => {});
   return row;
 }
 

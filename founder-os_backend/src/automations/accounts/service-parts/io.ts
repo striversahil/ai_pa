@@ -8,6 +8,7 @@ import { mirrorRosterRow } from "../../../modules/core/sync";
 import { isDueOn, slotsFor, slotKey, SLOT_MAIN, SLOT_SENIOR, SLOT_JUNIOR, normName, LANE_SLOTS, addDays, istDateStr, DATA_CACHE_PREFIX, DUES_SIG_KEY, DUE_SYNC_TTL_MS, UNSCHEDULED_RULES, parseRule, windowGraceStart, toAttachmentJson, missStreak, summarizePayments, DATA_TTL_MS, ISO_DAY, diffDays, fmtMins, normId, cleanTemplateInput, toPaymentAttachment, toPaymentRow, mondayOf } from "./pure";
 import type { LaneScope, PaymentAttachment, PaymentDueRow } from "./types";
 import { getThreadsForDashboard, materialiseMisses, MAINTENANCE_LOOKBACK_DAYS } from "../thread-io";
+import { logAccounts } from "../audit";
 
 export async function ensureSeedTemplates(): Promise<void> {
   try {
@@ -951,6 +952,13 @@ export async function logTask(
   const row = await prisma.accountsTaskLog.update({ where: { id: logId }, data });
   await invalidateAccountsCache();
   await syncDueReceiptMirror().catch(() => null); // payDue funnel incl. — sig-gated no-op otherwise
+  await logAccounts({
+    entityType: 'task', entityId: String(logId), refLabel: String((row as any).templateId ?? ''),
+    eventType: 'accounts.task_logged', actorName: actor ?? undefined, source: 'UI',
+    from: String((current as any).status ?? ''), to: String(status),
+    note: remark ? String(remark).slice(0, 500) : undefined,
+    changes: { day: (row as any).dueDate ?? '', paidAmount: paidAmount ?? null },
+  }).catch(() => {});
   return row;
 }
 

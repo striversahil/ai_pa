@@ -20,6 +20,8 @@ import { istDayKey } from '../enquiries/types';
 import { formatSoNumber, httpError } from './pure';
 import { claimSoLink, dropSoLink, getSoLink, insertComment, listItems, updateQuote } from './store';
 import { assertAcceptable, buildOrderRows, insertSql } from './accept-rows';
+import { buildQuoteEntry } from './audit';
+import { logStatement } from '../../shared/core-log';
 import type { CoreQuote } from './types';
 
 export { assertAcceptable, buildOrderRows } from './accept-rows';
@@ -52,7 +54,20 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string): Promise
   const rows = buildOrderRows(q, items, { id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor });
   try {
     const stmts = [insertSql('CrmSalesOrder', rows.order), ...rows.lines.map((l) => insertSql('CrmSoItem', l)), insertSql('CrmOrderAction', rows.action)];
-    await d1.batch(stmts.map((s) => d1.prepare(s.sql).bind(...s.binds)));
+    // The SO creation and its audit rows commit together (D1 batch = one
+    // transaction): the floor trail gets `order.created`, the quote trail gets
+    // `quote.accepted` naming the SO it produced.
+    await d1.batch([
+      ...stmts.map((s) => d1.prepare(s.sql).bind(...s.binds)),
+      logStatement(d1, {
+        domain: 'crm-dispatch', entityType: 'sales_order', entityId: soId, refLabel: soNumber,
+        action: 'create', eventType: 'order.created', actorName: actor, source: 'UI', correlationId: soId,
+      }),
+      logStatement(d1, buildQuoteEntry({
+        quoteId: q.id, quoteNo: q.quoteNo, eventType: 'quote.accepted',
+        actorName: actor, source: 'UI', to: soNumber,
+      })),
+    ]);
   } catch (e) {
     await dropSoLink(q.id);
     throw e;

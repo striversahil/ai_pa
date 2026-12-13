@@ -22,6 +22,7 @@ import {
 import { IMPORT_ROWS_PER_CALL } from "./types";
 import type { ImportOptions, UnmatchedIndex } from "./types";
 import { pickUnmatched, invKeyOf, compositeKey, custKeyOf, resolveBaseReceived, collectionDedupKey, pickInvoiceForCollection, INVOICE_EDITABLE_FIELDS } from "./pure";
+import { logDebtor } from "../audit";
 
 export async function bookUnmatched(
   invoiceId: string,
@@ -262,6 +263,12 @@ export async function importDebtors(
   const pdfsRelinked = await relinkOrphanAttachments(liveNow).catch(() => 0);
   await invalidateDebtorsCache();
 
+  await logDebtor({
+    entityType: 'import', entityId: `invoices:${now}`,
+    eventType: 'debtor.imported', actorName: importedBy, source: 'UI',
+    note: `Invoices import — ${created} created, ${updated} updated, ${restored} restored`,
+    changes: { created, updated, rebooked, restored, conflicts: conflicts.length, parsed: rows.length },
+  }).catch(() => {});
   return {
     parsed: rows.length,
     created, updated, rebooked, restored, conflicts,

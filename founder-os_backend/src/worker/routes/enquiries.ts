@@ -19,6 +19,27 @@ import { getAppSetting, setAppSetting } from '../../shared/app-settings';
 import { requireSalesManager } from './sales-access';
 import { readBody, writeError } from '../http';
 import { applyClientLink, planClientLink } from '../../modules/client-link/service';
+import { logEnquiry } from '../../modules/enquiries/audit';
+
+/** Actor name for the audit trail (login name, else email). */
+function actorOf(me: any): string {
+  const n = String(me?.user?.name ?? '').trim();
+  return n || String(me?.user?.email ?? '').trim();
+}
+
+/** One PATCH = one 'enquiry.updated', plus the specific lifecycle event the
+ *  patch actually carries. Best-effort (never blocks the save). */
+async function recordEnquiryPatch(id: string, number: string, patchBody: any, actorName: string): Promise<void> {
+  const items = Array.isArray(patchBody?.items) ? patchBody.items : null;
+  const notes: Array<{ eventType: string; note?: string; from?: string; to?: string }> = [{ eventType: 'enquiry.updated' }];
+  if (patchBody && 'procurementSubmittedAt' in patchBody) notes.push({ eventType: 'enquiry.concluded' });
+  if (String(patchBody?.sentRevisionAt ?? '').trim()) notes.push({ eventType: 'enquiry.reopened' });
+  if (items && items.some((it: any) => Number(it?.finalRate) > 0)) notes.push({ eventType: 'enquiry.rates_received' });
+  if (String(patchBody?.rateStatus ?? '') === 'sent') notes.push({ eventType: 'enquiry.sent_for_rates' });
+  for (const n of notes) {
+    await logEnquiry({ enquiryId: id, enquiryNumber: number, eventType: n.eventType, actorName, source: 'UI', note: n.note }).catch(() => {});
+  }
+}
 
 // Fire-and-forget queue-cache bust (never blocks the response): the next
 // queues read recomputes once, coalesced across isolates.
@@ -587,10 +608,14 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
         const linked = await applyClientLink(c.env.DB, newId, linkPlan, me);
         (r.body as any).clientLink = linked;
       } catch (e) { console.error('[client-link] enquiry link failed', newId, (e as Error)?.message); }
+      await logEnquiry({
+        enquiryId: newId, enquiryNumber: String((r.body as any)?.enquiryNumber ?? ''),
+        eventType: 'enquiry.created', actorName: actorOf(me), source: 'UI',
+        note: String((r.body as any)?.clientCompany ?? '') || undefined,
+      }).catch(() => {});
       const after = (async () => {
         await runEnquiryAi(c, newId, true);
-        bustQueues(c);
-        // Phase 3c dual-write: project the new enquiry header (linked only).
+        bustQueues(c);        // Phase 3c dual-write: project the new enquiry header (linked only).
         try {
           const { mirrorEnquiries } = await import('../../modules/core/sales');
           await mirrorEnquiries([newId]);
@@ -617,6 +642,10 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
         && (patchBody as any).items.some((it: any) => it?.aiPending === true);
       const eid = String((r.body as any).id);
       const withIntake = (patchBody as any)?.description !== undefined || hasAiBulk;
+      // The state changes that matter are audit facts (core_log, domain
+      // 'enquiry'): a plain edit, plus the specific lifecycle move when the
+      // patch carries one (conclude / reopen / rates received / sent).
+      await recordEnquiryPatch(eid, String((r.body as any)?.enquiryNumber ?? ''), patchBody, actorOf(me));
       // AI enrichment runs OFF the response path (waitUntil): every item
       // micro-save (remark, delete, toggle) used to block on a full LLM
       // extraction pass, which is why saves felt stuck for 10-60s. The D1
@@ -657,6 +686,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const r = await EnquiryRoutes.enquiryDelete(createEnquiryStore(c.env), me, c.req.param('id') ?? '');
     enquirySend(c, r);
     if ((r as any).status === 200) {
+      await logEnquiry({ enquiryId: String(c.req.param('id') ?? ''), eventType: 'enquiry.deleted', actorName: actorOf(me), source: 'UI' }).catch(() => {});
       try {
         await cacheDel(`enquiry:redacted:${c.req.param('id') ?? ''}`);
       } catch { /* best-effort */ }
@@ -885,7 +915,10 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     if (!me) return c.json({ error: 'Authentication required' }, 401);
     const r = await EnquiryRoutes.enquiryAddComment(createEnquiryStore(c.env), me, c.req.param('id') ?? '', await readBody(c));
     enquirySend(c, r);
-    if ((r as any).status === 201) await runEnquiryAi(c, String(c.req.param('id') ?? ''), false);
+    if ((r as any).status === 201) {
+      await logEnquiry({ enquiryId: String(c.req.param('id') ?? ''), eventType: 'enquiry.comment_added', actorName: actorOf(me), source: 'UI' }).catch(() => {});
+      await runEnquiryAi(c, String(c.req.param('id') ?? ''), false);
+    }
     return c.json(r.body, r.status as any);
   });
   // B2B EST-No. Check & Assign button: check the Zoho estimate exists; if

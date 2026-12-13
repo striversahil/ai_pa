@@ -9,6 +9,7 @@ import { acceptQuote, type AcceptResult } from './accept';
 import { allocateQuoteNo, getTemplate } from './admin';
 import { canEditQuote, canTransition, cleanNote, computeTotals, httpError, normalizeItems, type QuoteAction } from './pure';
 import { isQuotableItem, isReadyToQuote, prefillItems } from './queues';
+import { logQuote } from './audit';
 import {
   getQuote, insertComment, insertQuote, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds, replaceItems, updateQuote,
 } from './store';
@@ -72,6 +73,7 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
   };
   await insertQuote(header, items);
   await insertComment(statusNote(header.id, actor, `Quotation ${header.quoteNo} created from enquiry ${s(e.enquiryNumber) || s(e.id)}`, now));
+  await logQuote({ quoteId: header.id, quoteNo: header.quoteNo, eventType: 'quote.created', actorName: actor, source: 'UI', correlationId: s(e.id) }).catch(() => {});
   return (await getQuote(d1, header.id)) ?? ({ ...header, zohoStatus: '' } as CoreQuote);
 }
 
@@ -107,6 +109,7 @@ export async function patchQuote(d1: any, id: string, body: any, actor: string) 
     if (q.status === 'issued') data.itemsJson = JSON.stringify(items);
   }
   await updateQuote(id, data);
+  await logQuote({ quoteId: id, quoteNo: q.quoteNo, eventType: 'quote.updated', actorName: actor, source: 'UI' }).catch(() => {});
   return quoteDetail(d1, id);
 }
 
@@ -133,6 +136,11 @@ export async function transitionQuote(d1: any, id: string, action: QuoteAction, 
   await updateQuote(id, data);
   const why = s(reason, 500);
   await insertComment(statusNote(id, actor, why ? `${STAMP[action].label} — ${why}` : STAMP[action].label, now));
+  await logQuote({
+    quoteId: id, quoteNo: q.quoteNo,
+    eventType: action === 'issue' ? 'quote.issued' : action === 'send' ? 'quote.sent' : 'quote.declined',
+    actorName: actor, source: 'UI', from: q.status, to: STAMP[action].status, note: why || undefined,
+  }).catch(() => {});
   return { quote: (await getQuote(d1, id))! };
 }
 
@@ -143,6 +151,7 @@ export async function addNote(d1: any, id: string, text: unknown, actor: string)
   if (!q) throw httpError('quotation not found', 404);
   const comment: QuoteComment = { id: crypto.randomUUID(), quoteId: id, author: actor, text: cleanNote(text), kind: 'note', at: new Date().toISOString() };
   await insertComment(comment);
+  await logQuote({ quoteId: id, quoteNo: q.quoteNo, eventType: 'quote.comment_added', actorName: actor, source: 'UI', note: comment.text }).catch(() => {});
   let mirrored = false;
   if (q.zohoEstimateId) {
     try { await addFollowUpComment({ estimateId: q.zohoEstimateId, text: comment.text, author: actor }); mirrored = true; } catch { /* note kept locally */ }

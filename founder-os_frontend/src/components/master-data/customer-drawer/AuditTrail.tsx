@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { ChevronDown, ScrollText } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
-import { actionLabel, fetchCustomerLog, fieldLabel, rowDiffs, type LogRow } from "@/customer-records/log";
+import { eventLabel, fetchCustomerLog, fieldLabel, rowDiffs, type LogRow } from "@/customer-records/log";
 import { fmtDayYear } from "@/lib/format";
 import SectionCard from "./SectionCard";
 
@@ -22,10 +22,13 @@ function Entry({ row }: { row: LogRow }) {
   const diffs = rowDiffs(row);
   const extra = row.changes as Record<string, unknown>;
   const requestedBy = typeof extra.requestedByName === "string" ? extra.requestedByName : "";
+  // Non-client domains (a call, a field visit) ride the same trail: the number /
+  // mill name is the refLabel, the duration rides qty (call rows).
+  const detail = row.domain === "call" && row.qty ? `${row.refLabel} · ${row.qty}s` : row.refLabel;
   return (
     <li className="rounded-xl border border-zinc-200/80 px-3 py-2 dark:border-zinc-800">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <span className="text-[12px] font-semibold text-zinc-900 dark:text-zinc-100">{actionLabel(row.action)}</span>
+        <span className="text-[12px] font-semibold text-zinc-900 dark:text-zinc-100">{eventLabel(row)}</span>
         <span className="text-[10px] tabular-nums text-zinc-500 dark:text-zinc-400">
           {row.createdAt ? `${fmtDayYear(row.createdAt)} · ${timeOf(row.createdAt)}` : row.day}
         </span>
@@ -33,6 +36,7 @@ function Entry({ row }: { row: LogRow }) {
       <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
         {row.actorName || "System"}
         {requestedBy ? ` · requested by ${requestedBy}` : ""}
+        {detail ? ` · ${detail}` : ""}
       </p>
       {diffs.length > 0 && (
         <ul className="mt-1.5 space-y-0.5">
@@ -51,12 +55,12 @@ function Entry({ row }: { row: LogRow }) {
 }
 
 export default function AuditTrail({ customerId }: { customerId: string }) {
-  const q = useLiveQuery(() => fetchCustomerLog(customerId), { events: ["master-data"], deps: [customerId] });
+  const q = useLiveQuery(() => fetchCustomerLog(customerId), { events: ["master-data", "device-calls"], deps: [customerId] });
   const [all, setAll] = useState(false);
   const rows = q.data ?? [];
   const shown = all ? rows : rows.slice(0, COLLAPSED);
   return (
-    <SectionCard icon={ScrollText} tone="zinc" title="Audit trail" hint="Every change to this client — who, when, old → new">
+    <SectionCard icon={ScrollText} tone="zinc" title="Audit trail" hint="Every interaction with this client — edits, calls, field visits — who, when, old → new">
       {q.loading && rows.length === 0 ? (
         <div className="h-16 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-800/60" />
       ) : q.error && rows.length === 0 ? (

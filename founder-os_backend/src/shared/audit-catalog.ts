@@ -60,59 +60,132 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'customer.deleted', domain: 'master-data', status: 'covered', atomic: true,
     summary: 'A client was removed from the Customer Master',
     file: 'src/modules/master-data/store.ts' },
+  { key: 'customer.change_requested', domain: 'master-data', status: 'covered', atomic: true,
+    summary: 'A reader without edit rights proposed a client change',
+    file: 'src/modules/master-data/change-requests.ts' },
   { key: 'customer.business_history.updated', domain: 'master-data', status: 'covered', atomic: true,
     summary: 'A client business history was written',
     file: 'src/modules/client-link/history.ts' },
 
 // ── Enquiries ───────────────────────────────────────────────────────────────
-// Chain: created → sent for rates → rates received → concluded. 'accepted' is
-// never inferred from 'sent' or from a comment: only a real acceptance.
-  { key: 'enquiry.created', domain: 'enquiry', status: 'planned', atomic: true,
+// Chain: created → sent for rates → rates received → concluded. 'concluded' is
+// procurement's own click; Zoho going non-draft no longer ends the work.
+  { key: 'enquiry.created', domain: 'enquiry', status: 'covered', atomic: false,
     summary: 'A sales enquiry was captured',
-    blockedBy: 'enquiry writers are out of Phase 1 scope' },
-  { key: 'enquiry.sent_for_rates', domain: 'enquiry', status: 'planned', atomic: true,
+    file: 'src/modules/enquiries/audit.ts' },
+  { key: 'enquiry.updated', domain: 'enquiry', status: 'covered', atomic: false,
+    summary: 'An enquiry was edited (fields, items, spec)',
+    file: 'src/modules/enquiries/audit.ts' },
+  { key: 'enquiry.sent_for_rates', domain: 'enquiry', status: 'covered', atomic: false,
     summary: 'An enquiry was sent to procurement for rates',
-    blockedBy: 'enquiry writers are out of Phase 1 scope' },
-  { key: 'enquiry.rates_received', domain: 'enquiry', status: 'planned', atomic: true,
+    file: 'src/modules/enquiries/audit.ts' },
+  { key: 'enquiry.rates_received', domain: 'enquiry', status: 'covered', atomic: false,
     summary: 'Procurement supplied vendor rates',
-    blockedBy: 'enquiry writers are out of Phase 1 scope' },
-  { key: 'enquiry.concluded', domain: 'enquiry', status: 'planned', atomic: true,
+    file: 'src/modules/enquiries/audit.ts' },
+  { key: 'enquiry.concluded', domain: 'enquiry', status: 'covered', atomic: false,
     summary: 'Procurement concluded the enquiry',
-    blockedBy: 'enquiry writers are out of Phase 1 scope' },
-  { key: 'enquiry.reopened', domain: 'enquiry', status: 'planned', atomic: true,
+    file: 'src/modules/enquiries/audit.ts' },
+  { key: 'enquiry.reopened', domain: 'enquiry', status: 'covered', atomic: false,
     summary: 'An enquiry was reopened (late quote or revision)',
-    blockedBy: 'enquiry writers are out of Phase 1 scope' },
+    file: 'src/modules/enquiries/audit.ts' },
+  { key: 'enquiry.deleted', domain: 'enquiry', status: 'covered', atomic: false,
+    summary: 'An enquiry was deleted',
+    file: 'src/modules/enquiries/audit.ts' },
+  { key: 'enquiry.comment_added', domain: 'enquiry', status: 'covered', atomic: false,
+    summary: 'A comment was added to an enquiry',
+    file: 'src/modules/enquiries/audit.ts' },
 
-// ── Estimates / quotations ──────────────────────────────────────────────────
-// The live estimate flow is the anchor: Zoho owns the document, the app records
-// what happened to it. `estimate.accepted` is a distinct business act and may
-// never be derived from `sent` or from a comment.
-  { key: 'estimate.created', domain: 'estimate', status: 'planned', atomic: false,
+// ── Estimates ───────────────────────────────────────────────────────────────
+// The estimate flow is app-owned now that Zoho is being eliminated: the status
+// machine is the anchor, and `accepted` is a distinct business act that is never
+// derived from `sent` or from a comment.
+  { key: 'estimate.created', domain: 'estimate', status: 'covered', atomic: false,
     summary: 'An estimate was created',
-    blockedBy: 'Zoho import path; needs the envelope at the ingest boundary' },
-  { key: 'estimate.updated', domain: 'estimate', status: 'planned', atomic: false,
-    summary: 'An estimate changed on the Zoho side',
-    blockedBy: 'Zoho import path; needs the envelope at the ingest boundary' },
-  { key: 'estimate.sent', domain: 'estimate', status: 'planned', atomic: false,
+    file: 'src/modules/estimates/audit.ts' },
+  { key: 'estimate.sent', domain: 'estimate', status: 'covered', atomic: false,
     summary: 'An estimate was sent to the client',
-    blockedBy: 'Zoho sync writes the sent status; a follow-up in Phase 2' },
-  { key: 'estimate.followup_added', domain: 'estimate', status: 'planned', atomic: true,
-    summary: 'A follow-up note was added to an estimate',
-    blockedBy: 'estimate comment writers are out of Phase 1 scope' },
-  { key: 'estimate.status_changed', domain: 'estimate', status: 'planned', atomic: false,
+    file: 'src/modules/estimates/audit.ts' },
+  { key: 'estimate.status_changed', domain: 'estimate', status: 'covered', atomic: false,
     summary: 'An estimate status changed',
-    blockedBy: 'Zoho sync owns the status; Phase 2' },
-  { key: 'estimate.accepted', domain: 'estimate', status: 'planned', atomic: true,
+    file: 'src/modules/estimates/audit.ts' },
+  { key: 'estimate.accepted', domain: 'estimate', status: 'covered', atomic: false,
     summary: 'A client accepted an estimate',
-    blockedBy: 'no acceptance writer exists yet — must never be inferred from sent' },
+    file: 'src/modules/estimates/audit.ts' },
+  { key: 'estimate.declined', domain: 'estimate', status: 'covered', atomic: false,
+    summary: 'A client declined an estimate',
+    file: 'src/modules/estimates/audit.ts' },
+  { key: 'estimate.followup_added', domain: 'estimate', status: 'covered', atomic: true,
+    summary: 'A follow-up note was added to an estimate',
+    file: 'src/modules/estimates/audit.ts' },
 
-// ── Sales orders / CRM dispatch floor ───────────────────────────────────────
-// The dispatch trail already writes (0218, domain 'crm-dispatch'): it is real
-// history, but it predates the envelope and carries no actorId. Phase 1 improves
-// attribution in place rather than rewriting the module.
-  { key: 'order.created', domain: 'crm-dispatch', status: 'planned', atomic: true,
+// ── Quotations (core_quote) ─────────────────────────────────────────────────
+// The app quotation is the document of record: draft → issued → sent → accepted
+// (creates one local Sales Order) | declined.
+  { key: 'quote.created', domain: 'quote', status: 'covered', atomic: false,
+    summary: 'A quotation was created',
+    file: 'src/modules/core-quote/audit.ts' },
+  { key: 'quote.updated', domain: 'quote', status: 'covered', atomic: false,
+    summary: 'A quotation header or its lines were edited',
+    file: 'src/modules/core-quote/audit.ts' },
+  { key: 'quote.issued', domain: 'quote', status: 'covered', atomic: false,
+    summary: 'A quotation was issued with a number',
+    file: 'src/modules/core-quote/audit.ts' },
+  { key: 'quote.sent', domain: 'quote', status: 'covered', atomic: false,
+    summary: 'A quotation was sent to the client',
+    file: 'src/modules/core-quote/audit.ts' },
+  { key: 'quote.accepted', domain: 'quote', status: 'covered', atomic: true,
+    summary: 'A quotation was accepted and a sales order created',
+    file: 'src/modules/core-quote/audit.ts' },
+  { key: 'quote.declined', domain: 'quote', status: 'covered', atomic: false,
+    summary: 'A quotation was declined',
+    file: 'src/modules/core-quote/audit.ts' },
+  { key: 'quote.comment_added', domain: 'quote', status: 'covered', atomic: false,
+    summary: 'A note was added to a quotation',
+    file: 'src/modules/core-quote/audit.ts' },
+
+// ── Telecalling / calls ─────────────────────────────────────────────────────
+// A connected/disposed call is a business fact (who spoke to which client, for
+// how long, how it ended). The recording bytes and audio stay in DeviceCall.
+  { key: 'call.logged', domain: 'call', status: 'covered', atomic: false,
+    summary: 'An outbound call was placed to a client',
+    file: 'src/modules/dialer/audit.ts' },
+  { key: 'call.dispositioned', domain: 'call', status: 'covered', atomic: false,
+    summary: 'A call was dispositioned by the agent',
+    file: 'src/modules/dialer/audit.ts' },
+
+// ── Enquiry threads (queries) ───────────────────────────────────────────────
+// The message bodies stay in EnquiryThread (attachments, desk visibility); the
+// log records the lifecycle — opened, replied, resolved, reopened.
+  { key: 'thread.opened', domain: 'thread', status: 'covered', atomic: false,
+    summary: 'A query thread was opened on an enquiry item',
+    file: 'src/modules/enquiry-threads/audit.ts' },
+  { key: 'thread.replied', domain: 'thread', status: 'covered', atomic: false,
+    summary: 'A message was added to a query thread',
+    file: 'src/modules/enquiry-threads/audit.ts' },
+  { key: 'thread.resolved', domain: 'thread', status: 'covered', atomic: false,
+    summary: 'A query thread was resolved',
+    file: 'src/modules/enquiry-threads/audit.ts' },
+  { key: 'thread.reopened', domain: 'thread', status: 'covered', atomic: false,
+    summary: 'A resolved query thread was reopened',
+    file: 'src/modules/enquiry-threads/audit.ts' },
+
+// ── Stock ───────────────────────────────────────────────────────────────────
+  { key: 'stock.moved', domain: 'stock', status: 'covered', atomic: false,
+    summary: 'A stock movement was posted',
+    file: 'src/automations/stock/audit.ts' },
+  { key: 'stock.approved', domain: 'stock', status: 'covered', atomic: false,
+    summary: 'A pending stock movement was approved',
+    file: 'src/automations/stock/audit.ts' },
+  { key: 'stock.voided', domain: 'stock', status: 'covered', atomic: false,
+    summary: 'A pending stock movement was voided',
+    file: 'src/automations/stock/audit.ts' },
+
+// ── CRM dispatch floor (Sales orders) ───────────────────────────────────────
+// The dispatch trail already writes (0218, domain 'crm-dispatch'); the legacy
+// rows predate the envelope and carry no actorId, read as LEGACY.
+  { key: 'order.created', domain: 'crm-dispatch', status: 'covered', atomic: false,
     summary: 'A sales order was created',
-    blockedBy: 'local orders batch their actions; Zoho orders arrive by sync' },
+    file: 'src/modules/crm/store-parts/io.ts' },
   { key: 'order.scheduled', domain: 'crm-dispatch', status: 'covered', atomic: false,
     summary: 'A dispatch line was scheduled',
     file: 'src/modules/crm/store-parts/io.ts' },
@@ -132,15 +205,62 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
     summary: 'A dispatch line was removed from the floor',
     file: 'src/modules/crm/store-parts/io.ts' },
 
-// ── Notifications ───────────────────────────────────────────────────────────
-// core_domain_event stays notification-specific: queued ≠ delivered ≠ read,
-// and none of them is a business event. The log records the business fact.
-  { key: 'notification.queued', domain: 'notification', status: 'planned', atomic: false,
-    summary: 'A notification was queued for a user',
-    blockedBy: 'core_domain_event owns dispatch; logging it is Phase 2' },
-  { key: 'notification.read', domain: 'notification', status: 'planned', atomic: true,
-    summary: 'A user read a notification',
-    blockedBy: 'read state lives in notification infrastructure; Phase 2' },
+// ── Human resources ─────────────────────────────────────────────────────────
+  { key: 'hr.leave_requested', domain: 'hr', status: 'covered', atomic: false,
+    summary: 'An employee applied for leave',
+    file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.leave_decided', domain: 'hr', status: 'covered', atomic: false,
+    summary: 'HR approved or rejected a leave request',
+    file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.attendance_marked', domain: 'hr', status: 'covered', atomic: false,
+    summary: 'Attendance was marked for an employee',
+    file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.task_completed', domain: 'hr', status: 'covered', atomic: false,
+    summary: 'A delegated task was completed',
+    file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.expense_posted', domain: 'hr', status: 'covered', atomic: false,
+    summary: 'An expense was posted against the office fund',
+    file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.member_saved', domain: 'hr', status: 'covered', atomic: false,
+    summary: 'An employee record was created or edited',
+    file: 'src/automations/human-resources/audit.ts' },
+
+// ── Debtors tracker ─────────────────────────────────────────────────────────
+  { key: 'debtor.imported', domain: 'debtor', status: 'covered', atomic: false,
+    summary: 'Debtor invoices or collections were imported',
+    file: 'src/automations/debtors-tracker/audit.ts' },
+  { key: 'debtor.situation_changed', domain: 'debtor', status: 'covered', atomic: false,
+    summary: 'A debtor situation was set (paid promise, dispute, note)',
+    file: 'src/automations/debtors-tracker/audit.ts' },
+
+// ── Accounts ────────────────────────────────────────────────────────────────
+  { key: 'accounts.task_logged', domain: 'accounts', status: 'covered', atomic: false,
+    summary: 'An accounts task entry was logged',
+    file: 'src/automations/accounts/audit.ts' },
+  { key: 'accounts.cash_posted', domain: 'accounts', status: 'covered', atomic: false,
+    summary: 'A dispatch-cash entry was booked',
+    file: 'src/automations/accounts/audit.ts' },
+  { key: 'accounts.cash_updated', domain: 'accounts', status: 'covered', atomic: false,
+    summary: 'A dispatch-cash entry was edited',
+    file: 'src/automations/accounts/audit.ts' },
+  { key: 'accounts.cash_voided', domain: 'accounts', status: 'covered', atomic: false,
+    summary: 'A dispatch-cash entry was voided',
+    file: 'src/automations/accounts/audit.ts' },
+
+// ── Field visits ────────────────────────────────────────────────────────────
+// The draft row keeps the raw form payload; the log records the lifecycle.
+  { key: 'fieldvisit.received', domain: 'fieldvisit', status: 'covered', atomic: false,
+    summary: 'A field-visit report arrived from a configured form',
+    file: 'src/modules/field-reporting/audit.ts' },
+  { key: 'fieldvisit.reviewed', domain: 'fieldvisit', status: 'covered', atomic: false,
+    summary: 'A field-visit report was reviewed',
+    file: 'src/modules/field-reporting/audit.ts' },
+  { key: 'fieldvisit.confirmed', domain: 'fieldvisit', status: 'covered', atomic: false,
+    summary: 'A field-visit report was confirmed onto a client',
+    file: 'src/modules/field-reporting/audit.ts' },
+  { key: 'fieldvisit.discarded', domain: 'fieldvisit', status: 'covered', atomic: false,
+    summary: 'A field-visit report was discarded',
+    file: 'src/modules/field-reporting/audit.ts' },
 
 // ── Messaging (WhatsApp) ────────────────────────────────────────────────────
 // Business messages and delivery failures are audit; transport retries are not
@@ -180,4 +300,9 @@ export function isKnownEvent(key: string): boolean {
 /** Events that must ride their mutation's db.batch(). */
 export function criticalEvents(): AuditEventDef[] {
   return AUDIT_CATALOG.filter((d) => d.status === 'covered' && d.atomic);
+}
+
+/** Every domain with at least one covered event (the audit explorer's tabs). */
+export function coveredDomains(): string[] {
+  return [...new Set(AUDIT_CATALOG.filter((d) => d.status === 'covered').map((d) => d.domain))];
 }

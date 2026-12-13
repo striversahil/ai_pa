@@ -158,6 +158,44 @@ test('the audit read surface is admin-gated and read-only', () => {
   assert.doesNotMatch(route, /app\.(post|put|patch|delete)\(/);
   assert.match(read('founder-os_backend/src/worker.ts'), /registerAuditRoutes\(app\)/);
 });
+
+// ── Whole-application coverage (2026-12-13) ─────────────────────────────────
+// The founder wants ONE audit table for every CRM interaction. These lock the
+// shape: every declared key has a writer in code, and the client trail reads
+// core_log across domains instead of a second bespoke table.
+test('every covered catalogue key is a realised literal somewhere in the backend', () => {
+  const src = [];
+  for (const f of walk(join(BE, 'src'))) src.push(readFileSync(f, 'utf8'));
+  const all = src.join('\n');
+  const missing = catalogueEntries()
+    .filter((e) => e.status === 'covered')
+    .filter((e) => !all.includes(`'${e.key}'`) && !all.includes(`"${e.key}"`))
+    .map((e) => e.key);
+  assert.deepEqual(missing, [], `declared but never emitted: ${missing.join(', ')}`);
+});
+
+test('the per-domain audit writers exist and route through the shared helper', () => {
+  const modules = [
+    'src/modules/estimates/audit.ts', 'src/modules/core-quote/audit.ts', 'src/modules/enquiries/audit.ts',
+    'src/modules/dialer/audit.ts', 'src/modules/enquiry-threads/audit.ts', 'src/modules/field-reporting/audit.ts',
+    'src/automations/stock/audit.ts', 'src/automations/human-resources/audit.ts',
+    'src/automations/debtors-tracker/audit.ts', 'src/automations/accounts/audit.ts',
+  ];
+  for (const m of modules) {
+    assert.ok(existsSync(join(BE, m)), `missing audit module ${m}`);
+    const code = readFileSync(join(BE, m), 'utf8');
+    assert.match(code, /shared\/core-log/, `${m} must write through core-log.ts`);
+    assert.doesNotMatch(code, /INSERT\s+INTO\s+core_log/i, `${m} must not write raw core_log SQL`);
+  }
+});
+
+test('the client trail is one core_log stream across domains', () => {
+  const coreLog = read('founder-os_backend/src/shared/core-log.ts');
+  assert.match(coreLog, /export async function listEntityTrail\(/, 'core-log must export the entity trail reader');
+  assert.match(coreLog, /entityId = \? OR refId = \? OR correlationId = \?/, 'the trail unions the entity columns');
+  const route = read('founder-os_backend/src/worker/routes/customer-log.ts');
+  assert.match(route, /listEntityTrail/, 'the client log route must read the cross-domain trail');
+});
 // ── The atomicity proof (runs when a SQLite engine is available) ────────────
 // A structural check cannot show that a failed audit insert rolls the business
 // write back. This one does: two statements in ONE batch(), the second violating
