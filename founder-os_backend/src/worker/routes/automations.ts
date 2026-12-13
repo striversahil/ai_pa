@@ -13,6 +13,7 @@ import type { Hono } from 'hono';
 import { deps, DASHBOARD_SLUGS, type Bindings } from '../context';
 import { serveWorkspaceData } from '../workspace-data';
 import { AUTOMATION_SCOPES, accessScopesFor, listAutomationDefs } from '../../modules/automation/registry-worker';
+import { workspaceFor } from '../../modules/workspaces/catalog';
 
 function parseJson(value: string | null | undefined): unknown {
   if (!value) return null;
@@ -34,8 +35,13 @@ export function registerAutomationRoutes(app: Hono<{ Bindings: Bindings }>): voi
     const me = await getViewerMe(c);
     const isAdmin = !!me?.isAdmin;
     const rows = await listAutomationDefs(prisma);
+    // Internal providers (catalog `headless`: telecalling, master-data) are read
+    // by the Sales workspace panels, never opened as dashboards of their own.
+    // Keep them registered — the engine still serves their data — but hide them
+    // from the registry console so the root view only lists real dashboards.
+    const visibleRows = rows.filter((r: any) => !workspaceFor(r.slug)?.headless);
     const withDashboard = DASHBOARD_SLUGS;
-    const full = rows.map((r: any) => ({
+    const full = visibleRows.map((r: any) => ({
       id: r.id, slug: r.slug, name: r.name, description: r.description, type: r.type,
       enabled: r.enabled, cooldownMs: r.cooldownMs, lastRunAt: r.lastRunAt, runCount: r.runCount,
       hasDashboard: withDashboard.has(r.slug),

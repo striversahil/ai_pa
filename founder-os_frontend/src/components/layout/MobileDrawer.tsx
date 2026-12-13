@@ -12,7 +12,6 @@ import { applyOrder, dashKey, orderStorageKey, useSidebarOrder } from "@/hooks/u
 import { APP_THEMES, type AppThemeId } from "@/hooks/useTheme";
 import {
   LayoutGrid,
-  Tag,
   PhoneCall,
   Radio,
   Megaphone,
@@ -27,7 +26,6 @@ import {
 } from "lucide-react";
 
 const DASH_ICONS: Record<string, LucideIcon> = {
-  "dpp-prices-dashboard": Tag,
   "wa-engine-monitor": Radio,
   "whatsapp-marketing": Megaphone,
   "whatsapp-autopilot": Bot,

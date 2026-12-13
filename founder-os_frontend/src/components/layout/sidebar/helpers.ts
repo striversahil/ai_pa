@@ -1,10 +1,9 @@
 // Extracted verbatim from Sidebar.tsx by scripts/refactor/split-module.mjs.
 // Sidebar.tsx re-exports everything public here, so existing imports keep working.
-import { Tag, PhoneCall, Radio, Megaphone, Bot, Table2, TrendingUp, PackageCheck, ClipboardCheck, Crown } from "lucide-react";
+import { PhoneCall, Radio, Megaphone, Bot, Table2, TrendingUp, PackageCheck, ClipboardCheck, Crown } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 export const DASH_ICONS: Record<string, LucideIcon> = {
-  "dpp-prices-dashboard": Tag,
   "wa-engine-monitor": Radio,
   "whatsapp-marketing": Megaphone,
   "whatsapp-autopilot": Bot,

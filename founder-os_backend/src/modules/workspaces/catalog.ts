@@ -31,7 +31,6 @@ export interface WorkspaceDef {
 }
 
 export const WORKSPACES: readonly WorkspaceDef[] = [
-  { slug: 'dpp-prices-dashboard' },
   { slug: 'wa-engine-monitor' },
   { slug: 'whatsapp-marketing' },
   // Team-performance view; public since the login cookie is host-scoped and

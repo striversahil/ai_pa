@@ -17,7 +17,7 @@ const cat = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'works
 // minus zoho-sent-analyzer (retired as a standalone dashboard 2026-11-14 —
 // now the Analyzer tab inside Sales; see catalog.ts navAliases).
 const LEGACY_DASHBOARD_SLUGS = [
-  'dpp-prices-dashboard', 'wa-engine-monitor', 'whatsapp-marketing',
+  'wa-engine-monitor', 'whatsapp-marketing',
   'sales', 'accounts', 'digital-marketing', 'human-resources',
   'debtors-tracker', 'payment-tracker', 'whatsapp-autopilot', 'enquiry-procurement',
   'enquiry-management', 'reporting-sheet', 'crm', 'product-line', 'stock',
