@@ -42,7 +42,9 @@ export interface AuditEventDef {
   file?: string;
   /** Why it is not covered yet (planned only). */
   blockedBy?: string;
-}export const AUDIT_CATALOG: readonly AuditEventDef[] = [
+}
+
+export const AUDIT_CATALOG: readonly AuditEventDef[] = [
 // ── Master data (Customer Master) ───────────────────────────────────────────
 // The client book is the record every other module keys on: a wrong overwrite is
 // unrecoverable from the row alone, so every write is a CRITICAL mutation.
