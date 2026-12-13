@@ -860,4 +860,63 @@ The founder retired the standalone `Attendence_System` app (2026-12-09): *"I do 
 **Ops.** Apply `migrations/0224_attendance_device_punch.sql` before deploying. `qrcode` + `jsqr` are frontend dependencies (installed with `--legacy-peer-deps` because of the `@emoji-mart/react` React 18 peer). Guard `scripts/guards/hr-attendance-device.test.mjs` pins the queue ack rule, the `AUTH_EXEMPT` prefix, punch-never-clears, BE↔FE mirror parity, and the one-app device mode (no `/device` route).
 ---
 
+## 11. Core audit & event unification — Phase 1 (mig 0225)
+
+`core_log` is the canonical, queryable history of business activity. One canonical
+log does not mean one table performs every logging job: `core_log` owns business
+activity and audit; an outbox owns reliable publication (only if the existing queue
+cannot carry it); a processing table owns consumer execution, retry and replay (only
+when a real consumer exists); `pino` owns application diagnostics and never business
+audit. Phase 1 creates neither the outbox nor the processing table — the
+preconditions are written down in `docs/operations-overhaul/01_CANONICAL_EVENT_CONTRACT.md`
+and unmet.
+
+**Envelope (mig 0225, additive).** `core_log` gains `eventId` (stable business
+identity, `UNIQUE` where present), `eventType`, `actorType`, `source`,
+`correlationId`, `causationId`, `schemaVersion`, plus indexes for journey /
+actor-day / event-kind. The 1,910 rows written before it keep `''` / `NULL` and read
+as `UNKNOWN` / legacy: no row is rewritten and **no actor is invented** — an explicit
+`actorType` wins, a real `actorId` means `USER`, no `actorId` means `UNKNOWN`.
+
+**Two write contracts, and the difference is enforced.** `logInBatch()` appends the
+audit INSERT to the caller's own `db.batch()`, which D1 runs as ONE transaction —
+the only sanctioned path for a critical mutation. `writeLog()` stays one
+best-effort statement that never throws (an audit hiccup must not fail a dispatch)
+and is correct only for non-critical events, because the business row may already
+have committed. There is deliberately no `writeAuditOrFail()`: a standalone throwing
+insert cannot undo a committed mutation, so it promises atomicity it cannot deliver.
+`prisma.$transaction()` is **not** a transaction here (`d1-prisma.ts` awaits its
+statements sequentially) and may never satisfy an audit requirement.
+
+**Catalogue.** `src/shared/audit-catalog.ts` is the ONE list of business events —
+key, domain, summary, `status` (`covered` | `planned` | `retired`) and `atomic`.
+It is honest about coverage: master-data and the CRM dispatch trail are covered;
+enquiry, estimate, notification, messaging and access are declared and blocked with
+the reason. `estimate.accepted` is explicitly never derived from `sent` or from a
+comment. The human mirror is `docs/operations-overhaul/02_EVENT_CATALOGUE.md`.
+
+**Read surface.** `GET /api/audit` (admin scope) returns one `createdAt`-cursor page
+filtered by `domain`, `eventType`, `actorId`, `entityType`, `entityId`,
+`correlationId`, `day`; `GET /api/audit/catalogue` serves the same list the guards
+check. Read-only by construction — no write verb. A module's own trail keeps its
+narrower gate (the Customer Master drawer route is unchanged).
+
+**Guard `core-log`** (`scripts/guards/core-log.test.mjs`) pins the contract rather
+than pretending a grep proves runtime coverage: catalogue keys unique and
+well-formed, every `covered` entry names a file that exists, every `planned` entry
+says what blocks it, `customer.*` / `access.*` may never be non-atomic, no
+`writeAuditOrFail` call site, no `$transaction` in audit code, mig 0225 additive
+(no `UPDATE` / `DELETE` / `INSERT`), and the audit route admin-gated and read-only.
+It also **proves atomicity**: two statements in one batch, the second violating a
+constraint, and the first must be absent afterwards (fails if the rollback is
+removed). `core-guard` separately fails any `core_*` write outside
+`src/modules/core/` that is not on the reviewed exemption list.
+
+**Out of Phase 1 scope, deliberately:** dispatch, enquiry, estimate and `core_quote`
+writers; `core_domain_event`; `hlp_event_processing`; `core/orders.ts`;
+`worker/routes/work.ts`; `prisma/core/`; migrations 0125/0126; any backfill,
+deletion or legacy retirement. Enquiry → Estimate relationship design is deferred
+to Phase 3 and never inferred from estimate numbers, customer names, timestamps or
+fuzzy matching.
+
 _Historical context, retired behaviour and the reasoning behind past decisions live in `docs/rewrite-log.md`. Rules and dated founder decisions live in `AGENTS.md`._

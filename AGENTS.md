@@ -31,6 +31,7 @@ Founder OS: WhatsApp + Zoho Estimates + telecalling CRM behind a Next.js dashboa
 ## D1 / Prisma (live DB)
 - Runtime uses hand-rolled shim `src/shared/prisma-d1.ts`, not real Prisma client. After `prisma/schema.prisma` edits: `npx prisma generate` + register fields in shim's `BOOL_/DATE_/ID_FIELDS`, `RELATIONS`. A `String @id @default(uuid())` model created through `prisma.create()` with no explicit id MUST be in `ID_FIELDS`: SQLite's `TEXT PRIMARY KEY` accepts `id NULL`, and create()'s read-back then throws — that silently broke attendance device pairing (mig 0224 models, 2026-12-10).
 - Migrations `founder-os_backend/migrations/NNNN_*.sql` → remote via `wrangler d1 execute waba-worker --remote --file ...`.
+- **Audit = `core_log` only** (mig 0218, envelope 0225; `docs/operations-overhaul/`): business events go through `src/shared/core-log.ts` and must be declared in `src/shared/audit-catalog.ts`; a critical mutation rides `logInBatch()` in its own `db.batch()` (D1's one real transaction), never `writeLog()` and never `prisma.$transaction()` (not a transaction here); `pino` is diagnostics, never audit. Read via `GET /api/audit`; guard `core-log`.
 
 ## KV caching (`src/shared/cache.ts`)
 - `cached(key, ttl, compute)` — single-flight + stale-on-error, `kvx:` namespace. Invalidate via `cacheDel(Prefix)`.
