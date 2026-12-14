@@ -53,15 +53,22 @@ export async function upsertCustomerTypeSchemaRow(
     .run();
 }
 
-/** Live customers carrying this type — a schema delete is refused while the
- * recorded answers still belong to one (409 names the count). */
+/** Live customers carrying this type — primary base OR the JSON array. A
+ *  schema/type delete is refused (409 names the count) while clients carry it.
+ *  Tombstones are excluded: only the live book can keep a type alive. */
 export async function countCustomersWithType(typeKey: string): Promise<number> {
   const db = masterDb();
   if (!db) return 0;
+  const name = String(typeKey ?? '').trim();
+  if (!name) return 0;
   try {
     const row = await db
-      .prepare(`SELECT COUNT(*) AS n FROM core_customer WHERE ${LIVE_WHERE} AND instr(COALESCE(customerTypesJson, ''), ?) > 0`)
-      .bind(`"${typeKey}"`)
+      .prepare(
+        `SELECT COUNT(*) AS n FROM core_customer WHERE ${LIVE_WHERE} AND (` +
+        `"customerTypeBase" = ? COLLATE NOCASE OR ` +
+        `instr(LOWER(COALESCE("customerTypesJson", '')), LOWER(?) ) > 0)`,
+      )
+      .bind(name, `"${name.toLowerCase()}"`)
       .first();
     return Number((row as any)?.n ?? 0) || 0;
   } catch {

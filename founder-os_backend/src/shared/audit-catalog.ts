@@ -66,6 +66,9 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'customer.business_history.updated', domain: 'master-data', status: 'covered', atomic: true,
     summary: 'A client business history was written',
     file: 'src/modules/client-link/history.ts' },
+  { key: 'customer.client_type_changed', domain: 'master-data', status: 'covered', atomic: true,
+    summary: 'A client type was created or deleted (delete retypes carriers)',
+    file: 'src/modules/master-data/customer-types.ts' },
 
 // ── Enquiries ───────────────────────────────────────────────────────────────
 // Chain: created → sent for rates → rates received → concluded. 'concluded' is

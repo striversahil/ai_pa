@@ -239,6 +239,7 @@ const MASTER_EVENT: Record<string, string> = {
   'customer-delete': 'customer.deleted',
   'history-append': 'customer.business_history.updated',
   'change-requested': 'customer.change_requested',
+  'client-type-changed': 'customer.client_type_changed',
 };
 
 /** Customer Master audit → the shared core_log (mig 0218; MasterDataAudit is
@@ -262,6 +263,7 @@ export async function insertAudit(entry: MasterDataAuditEntry): Promise<void> {
 function auditEntityType(action: string): string {
   if (action.startsWith('editor-')) return 'user';
   if (action === 'customer-schema') return 'customer-schema';
+  if (action === 'client-type-changed') return 'customer-type';
   if (action === 'duplicate-review') return 'duplicate-group';
   if (action === 'import' || action === 'wipe') return 'book';
   return 'customer';

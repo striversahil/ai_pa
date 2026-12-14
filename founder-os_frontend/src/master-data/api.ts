@@ -212,6 +212,42 @@ export async function deleteTypeSchema(typeKey: string): Promise<{ typeKey: stri
   return jsonOrThrow<{ typeKey: string }>(res);
 }
 
+/** Controller create — a new allowed client type (sales-head/root). Zero
+ *  clients is fine: the type becomes pickable everywhere on the next read. */
+export async function createCustomerType(name: string): Promise<{ typeKey: string }> {
+  const res = await fetch("/api/master-data/customer-types", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  return jsonOrThrow<{ typeKey: string }>(res);
+}
+
+export interface DeleteTypeResult {
+  typeKey: string;
+  replacement: string | null;
+  clientsRetyped: number;
+  draftsRetyped: number;
+  campaignsRetyped: number;
+}
+
+/** Controller delete — while live clients carry the type, `replaceWith`
+ *  (another allowed type) is required and every carrier moves to it in the
+ *  same call. The 409 carries `requiresReplacement` + `inUse` for the dialog. */
+export async function deleteCustomerType(typeKey: string, replaceWith?: string): Promise<DeleteTypeResult> {
+  const qs = replaceWith ? `?replaceWith=${encodeURIComponent(replaceWith)}` : "";
+  const res = await fetch("/api/master-data/customer-types/" + encodeURIComponent(typeKey) + qs, { method: "DELETE" });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw Object.assign(new Error((body as any)?.error || `Delete failed (${res.status})`), {
+      status: res.status,
+      requiresReplacement: !!(body as any)?.requiresReplacement,
+      inUse: Number((body as any)?.inUse ?? 0) || 0,
+    });
+  }
+  return res.json();
+}
+
 export async function getTypeBases(): Promise<TypeBaseEntry[]> {
   const res = await fetch("/api/master-data/type-bases", { cache: "no-store" });
   const body = await jsonOrThrow<{ bases: TypeBaseEntry[] }>(res);
