@@ -534,3 +534,112 @@ describe('bulk paste — the write plan is batched, not per-row', () => {
     assert.ok(vendor.sql.includes(', 1, '), 'active literal = 1');
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2026-12-14: nested specs (parentKey) + conditional gates (hide/require).
+// Step 1: pure gate math + BE↔FE missing mirror on a gated fixture.
+// ─────────────────────────────────────────────────────────────────────────────
+const gatesMod = await import(
+  pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'spec-gates.ts'))).href
+);
+const kypMod = await import(
+  pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'kyp-schema.ts'))).href
+);
+
+describe('spec gates — nested + conditional required/visibility', () => {
+  const contract = {
+    props: { mount_style: {}, rubber_hardness_shore_a: {}, stud_bolt_size_mm: {}, supported_grains: {}, wheat_pct: {} },
+    required: ['mount_style'],
+    parents: { rubber_hardness_shore_a: 'mount_style' },
+    gates: [
+      { key: 'rubber_hardness_shore_a', whenKey: 'mount_style', op: 'eq', whenValue: 'rubber_metal_bobbin', hide: true, require: true },
+      { key: 'wheat_pct', whenKey: 'supported_grains', op: 'has', whenValue: 'wheat', hide: true, require: true },
+    ],
+  };
+
+  it('parses only gate-shaped rules and drops bounds-only objects', () => {
+    assert.deepEqual(gatesMod.parseGates([
+      { whenKey: 'grade', whenValue: 'GG', key: 'grade_number', min: 6, max: 74 },
+      { key: 'wheat_pct', whenKey: 'supported_grains', op: 'has', whenValue: 'wheat', hide: true, require: true },
+      { key: 'x' },
+    ]).length, 1);
+    assert.equal(gatesMod.parseGate({ key: 'a', whenKey: 'b', op: 'nope', hide: true }), null);
+    assert.equal(gatesMod.parseGate({ key: 'a', whenKey: 'b', op: 'eq', hide: false, require: false }), null);
+  });
+
+  it('gate truth table: eq / has / notempty, blank trigger never matches', () => {
+    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'eq', whenValue: 'v' }, { t: 'v' }), true);
+    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'eq', whenValue: 'v' }, { t: 'other' }), false);
+    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'eq', whenValue: 'v' }, {}), false);
+    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'has', whenValue: 'wheat' }, { t: ['rice', 'wheat'] }), true);
+    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'has', whenValue: 'wheat' }, { t: ['rice'] }), false);
+    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'notempty' }, { t: 'x' }), true);
+    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'notempty' }, {}), false);
+  });
+
+  it('hide gates conceal until triggered; require gates add to required', () => {
+    const hidden = gatesMod.visibleKeys(contract, { mount_style: 'leveling_wedge', supported_grains: ['rice'] });
+    assert.ok(!hidden.has('rubber_hardness_shore_a'), 'unmet hide gate stays hidden');
+    assert.ok(!hidden.has('wheat_pct'), 'unmet array hide gate stays hidden');
+    const shown = gatesMod.visibleKeys(contract, { mount_style: 'rubber_metal_bobbin', supported_grains: ['wheat', 'rice'] });
+    assert.ok(shown.has('rubber_hardness_shore_a') && shown.has('wheat_pct'), 'met gates reveal');
+    assert.deepEqual(gatesMod.requiredKeys(contract, { mount_style: 'leveling_wedge', supported_grains: ['rice'] }), ['mount_style']);
+    assert.deepEqual(
+      gatesMod.requiredKeys(contract, { mount_style: 'rubber_metal_bobbin', supported_grains: ['wheat'] }),
+      ['mount_style', 'rubber_hardness_shore_a', 'wheat_pct'],
+    );
+  });
+
+  it('fixed point: grandchild of a hidden child hides too, at arbitrary depth', () => {
+    const deep = {
+      props: { a: {}, b: {}, c: {} },
+      required: [],
+      parents: { b: 'a', c: 'b' },
+      gates: [{ key: 'a', whenKey: 't', op: 'eq', whenValue: 'x', hide: true }],
+    };
+    const vis = gatesMod.visibleKeys(deep, { t: 'other' });
+    assert.ok(!vis.has('a') && !vis.has('b') && !vis.has('c'), 'hiding cascades down the chain');
+  });
+
+  it('validator keeps hidden values but neither counts nor blocks on them', () => {
+    const product = {
+      key: 'anti_vibration_mount',
+      label: 'Anti Vibration Mount',
+      category: 'miscellaneous_mill_spares',
+      categories: ['miscellaneous_mill_spares'],
+      aliases: [],
+      ask: [],
+      props: {
+        mount_style: { type: 'string', label: 'Mount Style', enum: ['rubber_metal_bobbin', 'leveling_wedge'] },
+        rubber_hardness_shore_a: { type: 'integer', label: 'Rubber Hardness Shore A', min: 20, max: 95 },
+      },
+      required: ['mount_style'],
+      rules: [],
+      parents: { rubber_hardness_shore_a: 'mount_style' },
+      gates: [{ key: 'rubber_hardness_shore_a', whenKey: 'mount_style', op: 'eq', whenValue: 'rubber_metal_bobbin', hide: true, require: true }],
+    };
+    const hidden = kypMod.validateSpecsFor(product, { mount_style: 'leveling_wedge', rubber_hardness_shore_a: 10 });
+    assert.equal(hidden.ok, true, 'out-of-range hidden value does not block');
+    assert.deepEqual(hidden.missing, [], 'hidden child is not missing');
+    assert.equal(hidden.specs.rubber_hardness_shore_a, 10, 'hidden value is kept, not dropped');
+    const shown = kypMod.validateSpecsFor(product, { mount_style: 'rubber_metal_bobbin' });
+    assert.deepEqual(shown.missing, ['rubber_hardness_shore_a'], 'triggered gate adds to missing');
+    const badShown = kypMod.validateSpecsFor(product, { mount_style: 'rubber_metal_bobbin', rubber_hardness_shore_a: 10 });
+    assert.equal(badShown.ok, false, 'visible gated value still typechecks');
+  });
+
+  it('BE and FE missing agree on a gated fixture', () => {
+    const prod = {
+      props: { mount_style: { label: 'Mount Style' }, rubber_hardness_shore_a: { label: 'Rubber Hardness Shore A' } },
+      required: ['mount_style'],
+      parents: { rubber_hardness_shore_a: 'mount_style' },
+      gates: [{ key: 'rubber_hardness_shore_a', whenKey: 'mount_style', op: 'eq', whenValue: 'rubber_metal_bobbin', hide: true, require: true }],
+    };
+    const hiddenRate = { attrValues: { mount_style: 'leveling_wedge' }, unit: 'pcs', moq: '1', pricePerUnit: 10, deliveryDays: 1, quotedAt: '2026-12-01' };
+    const shownRate = { attrValues: { mount_style: 'rubber_metal_bobbin' }, unit: 'pcs', moq: '1', pricePerUnit: 10, deliveryDays: 1, quotedAt: '2026-12-01' };
+    assert.deepEqual(beMissing.missingFieldsFor(hiddenRate, prod), filters.missingFields(hiddenRate, prod));
+    assert.deepEqual(beMissing.missingFieldsFor(hiddenRate, prod), [], 'hidden child adds no label');
+    assert.deepEqual(beMissing.missingFieldsFor(shownRate, prod), filters.missingFields(shownRate, prod));
+    assert.deepEqual(beMissing.missingFieldsFor(shownRate, prod), ['Rubber Hardness Shore A']);
+  });
+});

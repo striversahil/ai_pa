@@ -871,12 +871,14 @@ model KypGuide {
   sortOrder  Int         @default(0)
   isRequired Boolean     @default(true)
   condition  String? // JSON text, nullable
+  parentKey  String?
   active     Boolean     @default(true)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 
   @@unique([productId, attrKey])
   @@index([productId, sortOrder])
+  @@index([productId, parentKey])
 }
 
 // Vendor master: one row per supplier (dropdown source, no free text).

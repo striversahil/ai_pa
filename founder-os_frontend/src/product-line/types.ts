@@ -35,6 +35,8 @@ export interface KypProduct {
   props: Record<string, KypSpec>;
   required: string[];
   rules: KypRule[];
+  parents?: Record<string, string>;
+  gates?: SpecGate[];
   active: boolean;
 }
 
@@ -54,6 +56,15 @@ export interface ProductRow {
   bestPrice: number | null;
 }
 
+export interface SpecGate {
+  key: string;
+  whenKey: string;
+  op: "eq" | "has" | "notempty" | "neq";
+  whenValue?: string;
+  hide?: boolean;
+  require?: boolean;
+}
+
 export interface GuideRow {
   id: string;
   productId: string;
@@ -63,6 +74,7 @@ export interface GuideRow {
   sortOrder: number;
   isRequired: boolean;
   condition: Record<string, unknown> | null;
+  parentKey?: string | null;
   type?: string | null;
   enumJson?: string | null;
   minNum?: number | null;

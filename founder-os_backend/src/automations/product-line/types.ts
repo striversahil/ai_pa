@@ -20,6 +20,8 @@ export interface GuideRow {
   sortOrder: number;
   isRequired: boolean;
   condition: Record<string, unknown> | null;
+  /** Nested under this sibling attrKey (same product; null = root). */
+  parentKey?: string | null;
   active: boolean;
 }
 

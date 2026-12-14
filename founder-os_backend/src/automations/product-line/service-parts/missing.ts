@@ -8,9 +8,13 @@
 // mirror: founder-os_frontend/src/product-line/filters.ts#missingFields
 // (guard `kyp-schema` compares both implementations on the same fixture).
 
+import { requiredKeys, visibleKeys, type SpecGate } from '../spec-gates';
+
 export interface MissingContract {
   props: Record<string, { label?: string }>;
   required: string[];
+  parents?: Record<string, string>;
+  gates?: SpecGate[];
 }
 
 export interface MissingRateInput {
@@ -49,12 +53,17 @@ function specDoc(raw: MissingRateInput['attrValues']): Record<string, unknown> {
   }
 }
 
-/** Human labels of every unanswered required field — specs first, then envelope. */
+/** Human labels of every unanswered required field — specs first, then envelope.
+ * Gate-aware: hidden specs are ignored, require-gates add to the list. */
 export function missingFieldsFor(rate: MissingRateInput, product: MissingContract | null): string[] {
   const doc = specDoc(rate.attrValues);
   const out: string[] = [];
   if (product) {
-    for (const key of product.required) {
+    const hasGates = (product.gates?.length ?? 0) > 0 || (product.parents && Object.keys(product.parents).length > 0);
+    const keys = hasGates
+      ? requiredKeys({ props: product.props ?? {}, required: product.required ?? [], parents: product.parents, gates: product.gates }, doc)
+      : (product.required ?? []).filter((k) => visibleKeys({ props: product.props ?? {}, parents: product.parents, gates: product.gates }, doc).has(k));
+    for (const key of keys) {
       if (!hasValue(doc[key])) out.push(product.props?.[key]?.label ?? key);
     }
   }

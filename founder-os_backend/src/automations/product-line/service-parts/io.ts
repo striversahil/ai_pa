@@ -40,6 +40,7 @@ export async function getProductLineData(): Promise<ProductLineData> {
         sortOrder: Number(g.sortOrder ?? 0),
         isRequired: g.isRequired === true || g.isRequired === 1,
         condition: parseCondition(g.condition),
+        parentKey: (g as any).parentKey != null ? String((g as any).parentKey) : null,
         active: g.active !== false && g.active !== 0,
       });
     }
@@ -215,6 +216,7 @@ export async function getProductDetail(id: string): Promise<ProductDetail> {
       sortOrder: Number(g.sortOrder ?? 0),
       isRequired: g.isRequired === true || g.isRequired === 1,
       condition: parseCondition(g.condition),
+      parentKey: (g as any).parentKey != null ? String((g as any).parentKey) : null,
       active: g.active !== false && g.active !== 0,
     }));
     const rateRows: RateRow[] = ((rates as any[]) ?? []).map((r) => toRateRow(r, {

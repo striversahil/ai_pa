@@ -13,6 +13,13 @@ import {
   type KypSpecRule,
   type KypSpecType,
 } from './kyp-catalog';
+import { requiredKeys, visibleKeys, type SpecGate } from './spec-gates';
+
+/** Live-catalogue extras: nesting + gates (compiled seed rows omit both). */
+export interface GatedProduct extends KypProduct {
+  parents?: Record<string, string>;
+  gates?: SpecGate[];
+}
 
 export { KYP_CATEGORIES, KYP_PRODUCTS };
 export type { KypProduct, KypSpecProp, KypSpecRule, KypSpecType };
@@ -145,12 +152,14 @@ export function validateSpecs(productKey: string | null, raw: unknown): SpecChec
  * Unknown keys are rejected (schema uses additionalProperties:false); the three
  * envelope extras (brand/material/machine_make_model) are accepted everywhere.
  */
-export function validateSpecsFor(product: KypProduct | null, raw: unknown): SpecCheck {
+export function validateSpecsFor(product: (KypProduct & Partial<GatedProduct>) | null, raw: unknown): SpecCheck {
   const productKey = product?.key ?? null;
   const errors: SpecIssue[] = [];
   const specs: Record<string, SpecValue> = {};
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const allowed = new Set<string>([...EXTRA_SPEC_KEYS, ...Object.keys(product?.props ?? {})]);
+  const gated = product as GatedProduct | null | undefined;
+  const contract = gated ? { props: gated.props ?? {}, required: gated.required ?? [], parents: gated.parents, gates: gated.gates } : null;
 
   for (const [key, value] of Object.entries(src)) {
     if (isBlank(value)) continue;
@@ -167,22 +176,53 @@ export function validateSpecsFor(product: KypProduct | null, raw: unknown): Spec
     if (clean !== undefined) specs[key] = clean;
   }
 
+  // Visibility first: hidden values are kept but never block the save and
+  // never count as missing (founder call: keep it, ignore it).
+  const visible = contract ? visibleKeys(contract, specs as Record<string, unknown>) : new Set(Object.keys(product?.props ?? {}));
+  // Preserve hidden raws that failed typecheck so a later un-hide restores
+  // them instead of silently dropping data on save.
+  for (const [key, value] of Object.entries(src)) {
+    if (isBlank(value)) continue;
+    if (!allowed.has(key)) continue;
+    if (!(key in (product?.props ?? {}))) continue;
+    if (specs[key] !== undefined) continue;
+    if (visible.has(key)) continue;
+    if (Array.isArray(value)) {
+      const list = value.map((v) => String(v).trim()).filter(Boolean);
+      if (list.length) specs[key] = list;
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
+      specs[key] = value;
+    } else if (typeof value === 'boolean') {
+      specs[key] = value;
+    } else {
+      const s = String(value).trim();
+      if (s) specs[key] = s;
+    }
+  }
+  const visibleErrors = errors.filter((e) => visible.has(e.field) || !(e.field in (product?.props ?? {})));
+
   // if/then bounds: e.g. grade=GG bounds grade_number to 6..74.
+  // Skipped when the trigger or the target is hidden.
   for (const rule of product?.rules ?? []) {
+    if (!visible.has(rule.key)) continue;
+    if (!visible.has(rule.whenKey) && rule.whenKey in (product?.props ?? {})) continue;
     if (specs[rule.whenKey] === undefined) continue;
     if (String(specs[rule.whenKey]) !== rule.whenValue) continue;
     const v = specs[rule.key];
     if (typeof v !== 'number') continue;
     if (rule.min !== undefined && v < rule.min) {
-      errors.push({ field: rule.key, message: `${product!.props[rule.key]?.label ?? rule.key}: must be at least ${rule.min} when ${rule.whenKey} is ${rule.whenValue}` });
+      visibleErrors.push({ field: rule.key, message: `${product!.props[rule.key]?.label ?? rule.key}: must be at least ${rule.min} when ${rule.whenKey} is ${rule.whenValue}` });
     }
     if (rule.max !== undefined && v > rule.max) {
-      errors.push({ field: rule.key, message: `${product!.props[rule.key]?.label ?? rule.key}: must be at most ${rule.max} when ${rule.whenKey} is ${rule.whenValue}` });
+      visibleErrors.push({ field: rule.key, message: `${product!.props[rule.key]?.label ?? rule.key}: must be at most ${rule.max} when ${rule.whenKey} is ${rule.whenValue}` });
     }
   }
 
-  const missing = (product?.required ?? []).filter((k) => specs[k] === undefined);
-  return { ok: errors.length === 0, errors, missing, specs };
+  const effectiveRequired = contract && (contract.gates?.length || (contract.parents && Object.keys(contract.parents).length))
+    ? requiredKeys(contract, specs as Record<string, unknown>)
+    : (product?.required ?? []).filter((k) => visible.has(k));
+  const missing = effectiveRequired.filter((k) => specs[k] === undefined);
+  return { ok: visibleErrors.length === 0, errors: visibleErrors, missing, specs };
 }
 
 /** Envelope check for a vendor quote (the schema's non-spec columns). */
