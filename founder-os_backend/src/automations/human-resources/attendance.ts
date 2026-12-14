@@ -9,6 +9,7 @@ import { effectiveShift, shiftJson } from './shifts';
 import { holidayRuleFor, holidaySet } from './holidays';
 import { punchMerge } from './attendance-punch';
 import { punchesForDate } from './attendance-punch-service';
+import { logHr } from './audit';
 import type { AttendanceStatus } from './types';
 
 function memberLite(row: any) {
@@ -193,6 +194,16 @@ export async function saveAttendance(input: unknown, actor: string | null) {
     }
   }
   await invalidateHumanResourcesCache();
+  // One audit row per marked employee (core_log, domain 'hr'). Best-effort.
+  for (const row of rows) {
+    const member = memberBy.get(String(row.memberId));
+    await logHr({
+      entityType: 'attendance', entityId: `${String(row.memberId)}|${String(row.date)}`,
+      refId: String(row.memberId), refLabel: String(member?.name ?? `${String(row.date)}`),
+      eventType: 'hr.attendance_marked', actorName: actor ?? undefined, source: 'UI',
+      to: String(row.status ?? ''),
+    }).catch(() => {});
+  }
   return { saved: rows.length, warnings };
 }
 

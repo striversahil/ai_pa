@@ -542,6 +542,20 @@ export async function loadRawItems(soId: string): Promise<any[]> {
   return (await prisma.crmSoItem.findMany({ where: { soId }, orderBy: { lineKey: 'asc' } })) as any[];
 }
 
+/** EventKind → catalogue key (shared/audit-catalog.ts, order.*). Unknown kinds
+ *  keep an empty eventType (they still have their free-text action). */
+const ORDER_EVENT: Record<string, string> = {
+  create: 'order.created',
+  schedule: 'order.scheduled',
+  reschedule: 'order.rescheduled',
+  dispatch: 'order.dispatched',
+  partial_dispatch: 'order.dispatched',
+  amend: 'order.amended',
+  item_amended: 'order.amended',
+  item_cancelled: 'order.item_cancelled',
+  item_removed: 'order.item_removed',
+};
+
 export async function writeEvent(args: {
   soId: string;
   soNumber: string;
@@ -564,6 +578,9 @@ export async function writeEvent(args: {
     refLabel: args.soNumber || '',
     refId: args.itemId ?? null,
     action: args.kind,
+    // The catalogue key for this kind (shared/audit-catalog.ts), so the audit
+    // explorer can group/read events instead of printing the raw kind.
+    eventType: ORDER_EVENT[String(args.kind)] || '',
     fromValue: args.fromDate ?? null,
     toValue: args.toDate ?? null,
     note: args.reason ?? null,

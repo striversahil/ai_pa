@@ -10,14 +10,12 @@ import type { AutomationDefinition, AutomationModule } from './types';
 import { AutomationEngine } from './engine';
 
 import * as dataRetention from '../../automations/data-retention';
-import * as dppPricesDashboard from '../../automations/dpp-prices-dashboard';
 import * as morningQueueDrain from '../../automations/morning-queue-drain';
 import * as notificationBatcher from '../../automations/notification-batcher';
 import * as orphanedMessageRecovery from '../../automations/orphaned-message-recovery';
 import * as outboundIntentRecovery from '../../automations/outbound-intent-recovery';
 import * as slaMonitor from '../../automations/sla-monitor';
 import * as telecallingAgentAnalysis from '../../automations/telecalling-agent-analysis';
-import * as telecallingEnquiryToDpp from '../../automations/telecalling-enquiry-to-dpp';
 import * as waEngineMonitor from '../../automations/wa-engine-monitor';
 import * as whatsappMarketing from '../../automations/whatsapp-marketing';
 import * as telecalling from '../../automations/telecalling';
@@ -37,14 +35,12 @@ import * as stock from '../../automations/stock';
 
 const MODULES: Record<string, AutomationModule> = {
   'data-retention': dataRetention as AutomationModule,
-  'dpp-prices-dashboard': dppPricesDashboard as AutomationModule,
   'morning-queue-drain': morningQueueDrain as AutomationModule,
   'notification-batcher': notificationBatcher as AutomationModule,
   'orphaned-message-recovery': orphanedMessageRecovery as AutomationModule,
   'outbound-intent-recovery': outboundIntentRecovery as AutomationModule,
   'sla-monitor': slaMonitor as AutomationModule,
   'telecalling-agent-analysis': telecallingAgentAnalysis as AutomationModule,
-  'telecalling-enquiry-to-dpp': telecallingEnquiryToDpp as AutomationModule,
   'wa-engine-monitor': waEngineMonitor as AutomationModule,
   'whatsapp-marketing': whatsappMarketing as AutomationModule,
   'telecalling': telecalling as AutomationModule,
@@ -73,15 +69,6 @@ const RULES: Record<string, Partial<AutomationDefinition>> = {
   'enquiry-management': {
     id: 'enquiry-management', name: 'Management Review', description: 'Pending-only rate review: rated items awaiting markup + finalize. No daily pipeline — just what needs a decision now.', type: 'handler', trigger: { type: 'manual' }, scope: 'enquiry-management', enabled: true,
   },
-  'dpp-prices-dashboard': {
-    id: 'dpp-prices-dashboard', name: 'DPP Prices → Dashboard', description: 'Parse DPP price messages into PriceQuote rows and compute KRA/KPI for the dashboard.', type: 'rule',
-    trigger: { type: 'event_plus_scan', event: 'whatsapp.message.inbound', fallbackCron: '* * * * *' },
-    condition: { all: [{ field: 'chatId', op: 'eq', value: '{{config.dppChatId}}' }] }, dedupField: 'wahaMessageId',
-    actions: [{ type: 'custom:storePrices' }], config: { dppChatId: '' }, scope: 'dpp', enabled: true,
-  },
-  'eod-summary': {
-    id: 'eod-summary', name: 'Evening EOD Summary', description: 'Daily at 7:00 PM IST, generate and save the end-of-day summary.', type: 'handler', trigger: { type: 'schedule', cron: '0 19 * * *' }, enabled: true,
-  },
   'morning-queue-drain': {
     id: 'morning-queue-drain', name: 'Morning Queue Drain', description: 'Every minute, send due deferred WhatsApp messages (drain-locked, 60/cycle cap).', type: 'handler', trigger: { type: 'schedule', cron: '* * * * *' }, enabled: true,
   },
@@ -100,14 +87,6 @@ const RULES: Record<string, Partial<AutomationDefinition>> = {
   'telecalling-agent-analysis': {
     id: 'telecalling-agent-analysis', name: 'Telecalling Agents → Dashboard', description: 'Reads the Telecalling Agents Google Sheet and computes per-agent metrics.', type: 'handler', trigger: { type: 'schedule', cron: '*/30 * * * *' },
     config: { sheetUrl: 'https://docs.google.com/spreadsheets/d/1OsQevXQpPT1x2iJgcg0lgUcOInxjZh3tvfNjxAbcENs/edit', range: 'A1:Z1000', maxDailySO: 50 }, scope: 'sheet-analysis', enabled: true,
-  },
-  'telecalling-enquiry-to-dpp': {
-    id: 'telecalling-enquiry-to-dpp', name: 'Telecalling Enquiry → Forward to DPP', description: 'Forward telecalling-group enquiries to DPP via WhatsApp within 5 minutes.', type: 'rule',
-    trigger: { type: 'event_plus_scan', event: 'whatsapp.group.message', fallbackCron: '* * * * *' },
-    condition: { all: [{ field: 'chatId', op: 'eq', value: '{{config.teleGroupChatId}}' }, { field: 'sender', op: 'neq', value: '{{config.dppChatId}}' }] },
-    dedupField: 'wahaMessageId',
-    actions: [{ type: 'whatsapp_send', chatId: '{{config.dppChatId}}', body: '📞 Enquiry ({{timestamp}})\nFrom: {{sender}}\n\n{{body}}', allowNonAllowlisted: true }],
-    config: { teleGroupChatId: '', dppChatId: '' }, enabled: true,
   },
   'wa-engine-monitor': {
     id: 'wa-engine-monitor', name: 'WA Engine Pro Monitor', description: 'Every 5 minutes, check WA Engine Pro API connectivity and audit sustained outages.', type: 'handler', trigger: { type: 'schedule', cron: '*/5 * * * *' }, config: { windowDays: 7 }, scope: 'wa-engine', enabled: true,
@@ -168,14 +147,33 @@ const RULES: Record<string, Partial<AutomationDefinition>> = {
   },
 };
 
-/** slug → permission scope, from the RULES map (mirrors rule.json `scope`).
- *  zoho-sent-analyzer is a GH-Actions-heavy automation (not worker-registered)
- *  but still serves a dashboard, so its scope is declared here too. */
+/**
+ * Slugs that stay REGISTERED and running but never render as blocks in the
+ * /automations registry console nor in the admin dashboard/scope assignment
+ * (founder decision 2026-12-13). They are background jobs or secondary
+ * dashboards folded out of the root console; `AutomationEngine` still serves
+ * them, and `/session` still opens the ones that own a dashboard.
+ *
+ * `GET /api/automations` is the ONE list both the registry console and the
+ * Users & Permissions dashboard picker read, so filtering there hides them
+ * from both. Deleting the registry entry instead would stop the job /
+ * dashboard, which is not what this is — it is visibility only.
+ */
+export const REGISTRY_HIDDEN_SLUGS = new Set<string>([
+  // background jobs (no dashboard)
+  'data-retention', 'morning-queue-drain', 'notification-batcher',
+  'orphaned-message-recovery', 'outbound-intent-recovery', 'sla-monitor',
+  // secondary dashboards
+  'telecalling-agent-analysis', 'wa-engine-monitor', 'whatsapp-marketing',
+  'whatsapp-autopilot', 'sahil-overview', 'samarth-overview', 'linkedin',
+  'ai-usage', 'reporting-sheet',
+]);
+
+/** slug → permission scope, from the RULES map (mirrors rule.json `scope`). */
 export const AUTOMATION_SCOPES: Record<string, string> = {
   ...Object.fromEntries(
     Object.entries(RULES).flatMap(([slug, r]) => (r.scope ? [[slug, r.scope]] : [])),
   ),
-  'zoho-sent-analyzer': 'zoho',
 };
 
 /** Dashboards with more than one granting scope (legacy aliases). Reads use

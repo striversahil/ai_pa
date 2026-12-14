@@ -230,6 +230,17 @@ export async function upsertRegions(regions: MasterRegion[]): Promise<void> {
   );
 }
 
+/** action → catalogue key (shared/audit-catalog.ts, customer.*). Unknown legacy
+ *  actions keep an empty eventType (they still carry their free-text action). */
+const MASTER_EVENT: Record<string, string> = {
+  'customer-create': 'customer.created',
+  'customer-edit': 'customer.updated',
+  import: 'customer.imported',
+  'customer-delete': 'customer.deleted',
+  'history-append': 'customer.business_history.updated',
+  'change-requested': 'customer.change_requested',
+};
+
 /** Customer Master audit → the shared core_log (mig 0218; MasterDataAudit is
  *  now a read-only view of it). `refLabel` carries the client name so the
  *  trail reads without a join. */
@@ -240,6 +251,7 @@ export async function insertAudit(entry: MasterDataAuditEntry): Promise<void> {
     entityId: entry.entityId,
     refLabel: entry.label ?? '',
     action: entry.action,
+    eventType: MASTER_EVENT[entry.action] || '',
     actorId: entry.actorId,
     actorName: entry.actorName,
     note: entry.note ?? null,

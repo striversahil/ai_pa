@@ -10,6 +10,7 @@ export interface LogRow {
   refId: string | null;
   refLabel: string;
   action: string;
+  eventType?: string;
   actorId: string;
   actorName: string;
   note: string | null;
@@ -53,6 +54,29 @@ export const FIELD_LABELS: Record<string, string> = {
 
 export function actionLabel(action: string): string {
   return ACTION_LABELS[action] ?? action.replace(/[-_]/g, " ");
+}
+
+/** Catalogue event labels (shared/audit-catalog.ts) — the single client trail
+ *  mixes domains now (client edits, calls, field visits), so the row is labelled
+ *  by its eventType with the legacy action as the fallback. */
+export const EVENT_LABELS: Record<string, string> = {
+  "customer.created": "Client created",
+  "customer.updated": "Record edited",
+  "customer.imported": "Clients imported",
+  "customer.deleted": "Client deleted",
+  "customer.change_requested": "Change requested",
+  "customer.business_history.updated": "Business history updated",
+  "call.logged": "Call logged",
+  "call.dispositioned": "Call dispositioned",
+  "fieldvisit.received": "Field visit received",
+  "fieldvisit.reviewed": "Field visit reviewed",
+  "fieldvisit.confirmed": "Field visit confirmed",
+  "fieldvisit.discarded": "Field visit discarded",
+};
+
+export function eventLabel(row: LogRow): string {
+  const key = String(row.eventType || "");
+  return EVENT_LABELS[key] || actionLabel(row.action);
 }
 
 export function fieldLabel(key: string): string {

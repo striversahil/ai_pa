@@ -1,6 +1,6 @@
 {
   "signedBy": "striversahil@gmail.com",
-  "signedAt": "2026-11-12T02:07:49.913Z",
+  "signedAt": "2026-12-13T13:50:50.383Z",
   "files": {
     "migrations/0125_core_foundation.sql": "3a2779be49f5e08160da2981b30ee924188f2cba2189074051bbfed24ec36fdc",
     "migrations/0126_core_identity.sql": "c4766e18acbea714405aaec811dee9c4f38896063d4f32195cb0477937044699",
@@ -29,6 +29,6 @@
     "src/modules/core/stock.ts": "132ee61c05c6ec2e6e717e6790abae1831ed538cb71d3f9784b3acda03f16778",
     "src/modules/core/sync.ts": "23f3cf2dbade835e2f1d4385498d3513f57469f72df63f88574fa18b470c9f51",
     "src/worker/routes/work.ts": "f8552c5eab1286e35104f8c4b07dc90c025fdb12065bdf59417b3b32bc2b4754",
-    "scripts/core-guard.mjs": "cc65f1e903bd2f2e3555c178ccacd2776c099f9707bbec73a7782d593bc03837"
+    "scripts/core-guard.mjs": "ba57ab979418a0379cff9e95f01ed089a820cc2b91bfe75ccc19edb48f885fe8"
   }
 }

@@ -61,7 +61,7 @@ export async function appendClosedEstimates(db: Db, limit = 50): Promise<History
       logStatement(db, {
         domain: 'master-data', entityType: 'customer', entityId: customerId,
         refId: String(r.estimateId), refLabel: String(cust.displayName || cust.companyName || ''),
-        action: 'history-append', actorName: 'Zoho sync',
+        action: 'history-append', eventType: 'customer.business_history.updated', actorName: 'Zoho sync',
         note: `${r.estimateNumber} ${status === 'accepted' ? 'converted' : 'declined'} — added to ${out.year} business history`,
         changes: { estimateNumber: r.estimateNumber, status, year: out.year, categories: out.categories },
         createdAt: at,

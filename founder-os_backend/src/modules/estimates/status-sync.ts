@@ -12,6 +12,7 @@
 // longer needs a manual "Mark as sent" button — Zoho is the source of truth.
 import { prisma } from '../../shared/prisma';
 import { istDate } from '../../automations/telecalling/util';
+import { logEstimateStatus } from './audit';
 
 export interface StatusTransition {
   estimateId: string;
@@ -61,6 +62,12 @@ export async function applyStatusUpdates(
       data.declinedAt = null;
     }
     await (prisma as any).estimate.update({ where: { estimateId }, data });
+    // Every move in any direction is an audit fact (core_log, domain 'estimate'):
+    // accepted/declined/sent carry their own catalogue key, anything else is a
+    // plain status_changed. Best-effort — never fails the sync.
+    await logEstimateStatus({
+      estimateId, from: String(prev?.status ?? ''), to: nextStatus, source: 'ZOHO',
+    }).catch(() => {});
     if (isClose) {
       try {
         const { recordConversionClose } = await import('../../automations/telecalling/service');

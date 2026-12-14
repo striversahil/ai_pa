@@ -10,6 +10,7 @@ import { getCustomerRow } from "../master-data/store";
 import {
   buildReviewReasons, mapSubmission, normalizeDay, normalizeFieldRegion, rawSnapshot,
 } from "./parse";
+import { logFieldVisit } from "./audit";
 import {
   getDraft, getDraftByExternal, insertDraft, markDraftConfirmed,
   markDraftDiscarded, updateDraftReview,
@@ -81,7 +82,13 @@ export async function createDraftFromSubmission(
     updatedBy: "", updatedByName: "", createdAt: now, updatedAt: now,
   };
   const created = await insertDraft(db, draft);
-  if (created) return { draft, created: true };
+  if (created) {
+    await logFieldVisit({
+      draftId: draft.id, sourceLabel: source.label, eventType: 'fieldvisit.received',
+      source: 'API', note: draft.mapped.millName || draft.formName || undefined,
+    }).catch(() => {});
+    return { draft, created: true };
+  }
   const duplicate = await getDraftByExternal(
     db, source.provider, source.instanceKey, source.formId, submission.externalSubmissionId,
   );
@@ -212,6 +219,11 @@ export async function reviewDraft(
   draft.updatedByName = actor.name;
   draft.updatedAt = now;
   await updateDraftReview(db, draft, actor, now);
+  await logFieldVisit({
+    draftId: draft.id, customerId: draft.confirmedCustomerId || draft.match.masterId || undefined,
+    sourceLabel: draft.sourceLabel, eventType: 'fieldvisit.reviewed', actorName: actor.name, source: 'UI',
+    note: draft.status,
+  }).catch(() => {});
   return (await getDraft(db, draft.id)) ?? draft;
 }
 
@@ -227,6 +239,10 @@ export async function discardDraft(
   if (draft.status === "confirmed") throw Object.assign(new Error("A confirmed report cannot be discarded"), { status: 409 });
   const changed = await markDraftDiscarded(db, draft.id, reason || "No reason given", actor, new Date().toISOString());
   if (!changed) throw Object.assign(new Error("This report is already closed"), { status: 409 });
+  await logFieldVisit({
+    draftId: draft.id, sourceLabel: draft.sourceLabel, eventType: 'fieldvisit.discarded',
+    actorName: actor.name, source: 'UI', note: reason || undefined,
+  }).catch(() => {});
 }
 
 export async function confirmDraftRow(
@@ -243,6 +259,10 @@ export async function confirmDraftRow(
     if (fresh?.status === "confirmed") return fresh;
     throw Object.assign(new Error("This report is already closed"), { status: 409 });
   }
+  await logFieldVisit({
+    draftId: draft.id, customerId, sourceLabel: draft.sourceLabel, eventType: 'fieldvisit.confirmed',
+    actorName: actor.name, source: 'UI', note: action,
+  }).catch(() => {});
   return (await getDraft(db, draft.id)) ?? draft;
 }
 

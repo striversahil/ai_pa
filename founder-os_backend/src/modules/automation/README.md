@@ -150,8 +150,8 @@ Templating downstream: no `as` → `{{ai.<field>}}` (e.g. `{{ai.priority}}`); wi
 ```ts
 type Scanner = (ctx: AutomationContext) => Promise<ScanRecord[]>;
 ```
-Custom scanners come from the automation's `index.ts` (e.g. telecalling-enquiry-to-dpp
-queries recent group messages from PostgreSQL).
+Custom scanners come from the automation's `index.ts` (a rule automation's
+scanner queries the source it needs).
 
 ## Extensibility — adding the 100th automation & integration
 

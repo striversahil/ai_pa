@@ -37,14 +37,9 @@ src/automations/
 ├── telecalling-agent-analysis/   # */30 — Google Sheet per-agent metrics (index.ts)
 │
 │  ── orchestrators (own schedule; platform services do the work) ──
-├── email-brain-index/            # */30 — email sync + brain re-index
 ├── morning-queue-drain/          # * * * * * — send due deferred messages
 ├── outbound-intent-recovery/     # * * * * * — re-deferral Redis-down intents
-├── orphaned-message-recovery/    # */2 — re-enqueue unclassified messages
-│
-│  ── new rule automations (declarative + in-folder scanner/actions) ──
-├── telecalling-enquiry-to-dpp/   # event + 1-min scan → WhatsApp to DPP
-└── dpp-prices-dashboard/         # event + 1-min scan → PriceQuote + KPI data
+└── orphaned-message-recovery/    # */2 — re-enqueue unclassified messages
 ```
 
 **Hard rule:** every automation folder **must** contain a `README.md`. The registry

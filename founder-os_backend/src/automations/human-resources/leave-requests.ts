@@ -14,6 +14,7 @@ import {
 } from './leave-requests-parse';
 import { LEAVE_REQUEST_STATUSES } from './types';
 import { loadDisplayNameIndex } from '../../shared/employee-name-store';
+import { logHr } from './audit';
 
 const REQUESTS_TAKE = 500;
 
@@ -114,6 +115,12 @@ export async function applyLeaveRequest(
     prisma.humanResourcesMember.findUnique({ where: { id: String(memberId) } }) as Promise<any>,
     loadDisplayNameIndex(),
   ]);
+  await logHr({
+    entityType: 'leave', entityId: String(row.id), refId: String(memberId),
+    refLabel: String(member?.name ?? ''), eventType: 'hr.leave_requested',
+    actorName: actor ?? undefined, source: 'UI',
+    note: `${String(clean.startDate)} → ${String(clean.endDate)} (${String(clean.leaveType ?? '')})`,
+  }).catch(() => {});
   return leaveJson({ ...row, member }, undefined, names);
 }
 
@@ -194,5 +201,11 @@ export async function decideLeaveRequest(opts: {
     prisma.humanResourcesMember.findUnique({ where: { id: String(updated.memberId) } }) as Promise<any>,
     loadDisplayNameIndex(),
   ]);
+  await logHr({
+    entityType: 'leave', entityId: String(updated.id), refId: String(updated.memberId),
+    refLabel: String(member?.name ?? ''), eventType: 'hr.leave_decided',
+    actorName: opts.actor ?? undefined, source: 'UI', from: 'pending',
+    to: action === 'approve' ? 'approved' : 'rejected', note: note || undefined,
+  }).catch(() => {});
   return leaveJson({ ...updated, member }, undefined, names);
 }

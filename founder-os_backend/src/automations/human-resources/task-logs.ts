@@ -4,6 +4,7 @@
 import { prisma } from '../../shared/prisma';
 import { addDays, istDateStr } from './parse';
 import { taskLogJson } from './task-json';
+import { logHr } from './audit';
 
 export interface TaskLogInput {
   taskId: string;
@@ -35,9 +36,17 @@ export async function appendTaskLog(input: TaskLogInput) {
       authorMemberId: input.authorMemberId ?? null,
     },
   });
+  // A task reaching 'done' is a business fact (core_log, domain 'hr'). This is
+  // the ONE journal writer both the HR dashboard and the employee board call, so
+  // the audit row is written exactly once per completion.
+  if (kind === 'status' && String(input.status) === 'done') {
+    await logHr({
+      entityType: 'task', entityId: String(input.taskId), refId: input.memberId ?? undefined,
+      eventType: 'hr.task_completed', actorName: input.authorName ?? undefined, source: 'UI',
+    }).catch(() => {});
+  }
   return taskLogJson(row);
 }
-
 export async function listTaskLogs(taskId: string, limit = 100) {
   const rows: any[] = await (prisma as any).humanResourcesTaskLog.findMany({
     where: { taskId: String(taskId) },

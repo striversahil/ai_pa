@@ -17,6 +17,7 @@ import {
   readMemberName, saveThreadState,
 } from './store';
 import type { EnquiryThread, ThreadActor, ThreadDesk, ThreadResult } from './types';
+import { logThread } from './audit';
 
 type D1 = any;
 type Res<T> = ThreadResult<T>;
@@ -79,6 +80,10 @@ export async function startThread(db: D1, me: MeResponse | null, body: any): Pro
     attachments: body?.attachments, category: body?.category,
   });
   if (r.ok) await insertThread(db, r.value);
+  if (r.ok) await logThread({
+    threadId: r.value.id, enquiryId, itemName: r.value.itemName, category: r.value.category ?? null,
+    eventType: 'thread.opened', actorName: r.value.openedBy, source: 'UI',
+  }).catch(() => {});
   return r;
 }
 
@@ -118,6 +123,11 @@ export async function actOnThread(db: D1, me: MeResponse | null, id: string, bod
     ? await stampProcurementReply(db, thread, r.value)
     : r.value;
   if (next !== thread) await saveThreadState(db, next);
+  if (next !== thread) await logThread({
+    threadId: next.id, enquiryId: next.enquiryId, itemName: next.itemName, category: next.category ?? null,
+    eventType: op === 'reply' ? 'thread.replied' : op === 'resolve' ? 'thread.resolved' : 'thread.reopened',
+    actorName: actor.name, source: 'UI',
+  }).catch(() => {});
   return { ok: true, value: serveForDesk(next, g.value) as EnquiryThread };
 }
 
