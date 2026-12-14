@@ -9,7 +9,12 @@ interface SettingsPayload {
   spec: Record<string, { key: string; label: string; hint: string; kind: "enum" | "text" | "textlist" | "json" | "jsonlarge"; options: string[]; default: string }>;
   preview: {
     ai?: { strategy: string; keys: number; providers: Array<{ provider: string; usable: number; total: number }> };
-    backup?: { date: string; status: string; bytes: number; tables: number; kv: { backedUp: boolean; keys: number } } | null;
+    backup?: {
+      date: string; status: string; bytes: number; tables: number;
+      kv: { backedUp: boolean; keys: number };
+      retention?: { dailyDays: number; weeklyWeeks: number; monthlyMonths: number; yearlyYears: number };
+      lifecycle?: { applied?: boolean; rules?: Array<{ id: string; deleteObjectsTransition?: { condition: { maxAge: number } } }> };
+    } | null;
   };
 }
 
@@ -189,6 +194,15 @@ export default function SettingsDashboard() {
                     {ok ? "● Verified" : "● Failed"} · {b.date}
                   </span>
                   <span className="text-[11px] text-[var(--text-secondary)]">{b.tables} tables · {mb} MB gz{b.kv?.backedUp ? ` · KV ${b.kv.keys} keys` : ""}</span>
+                  {Array.isArray(b.lifecycle?.rules) && (
+                    <span className="w-full text-[10px] text-[var(--text-tertiary)]">
+                      Applied R2 windows:{" "}
+                      {b.lifecycle.rules
+                        .filter((r) => r.deleteObjectsTransition)
+                        .map((r) => `${r.id} ${Math.round((r.deleteObjectsTransition?.condition.maxAge ?? 0) / 86400)}d`)
+                        .join(" · ")}
+                    </span>
+                  )}
                 </div>
               );
             })()

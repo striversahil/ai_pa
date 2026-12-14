@@ -25,6 +25,7 @@ const read = (...p) => readFileSync(join(...p), 'utf8');
 const workflow = read(REPO_ROOT, '.github', 'workflows', 'db-backup.yml');
 const cron = read(BACKEND_DIR, 'src', 'worker', 'cron.ts');
 const runnerSrc = read(REPO_ROOT, 'scripts', 'db-backup-runner.js');
+const retentionSrc = read(REPO_ROOT, 'scripts', 'db-backup-retention.js');
 const restoreSrc = read(REPO_ROOT, 'scripts', 'db-restore-sql.js');
 const settingsRoute = read(BACKEND_DIR, 'src', 'worker', 'routes', 'settings.ts');
 const appSettings = read(BACKEND_DIR, 'src', 'shared', 'app-settings.ts');
@@ -34,6 +35,7 @@ const architecture = read(REPO_ROOT, 'architecture.md');
 const agents = read(REPO_ROOT, 'AGENTS.md');
 
 const { dumpStats, reorderDump, workdirFor, hasSqlite3 } = require(join(REPO_ROOT, 'scripts', 'db-restore-sql.js'));
+const { tierMaxAgeDays, lifecyclePolicy } = require(join(REPO_ROOT, 'scripts', 'db-backup-retention.js'));
 
 describe('schedule', () => {
   it('fires at one fixed slot: 22:00 UTC (03:30 IST), after retention', () => {
@@ -235,9 +237,33 @@ describe('retention (GFS)', () => {
 
   it('applies the ladder as an R2 lifecycle policy, never per-object deletes', () => {
     assert.match(runnerSrc, /'r2', 'bucket', 'lifecycle', 'set'/);
-    assert.match(runnerSrc, /deleteObjectsTransition/);
-    assert.match(runnerSrc, /abortMultipartUploadsTransition/);
+    assert.match(runnerSrc, /lifecyclePolicy\(retention\)/);
+    assert.match(retentionSrc, /deleteObjectsTransition/);
+    assert.match(retentionSrc, /abortMultipartUploadsTransition/);
+    // Neither file may issue an object delete — retention is lifecycle-only.
     assert.doesNotMatch(runnerSrc, /r2', 'object', 'delete'/);
+    assert.doesNotMatch(retentionSrc, /'object', 'delete'/);
+  });
+
+  it('pins monthly/yearly to the calendar, not 30/365 days', () => {
+    // 2026-12-14 IST: keep 12 months = Jan..Dec 2026 → cutoff 2026-01-01.
+    // daysBetween(2026-01-01, 2026-12-14) = 347, +1 day grace = 348.
+    assert.equal(tierMaxAgeDays('monthly', 12, new Date('2026-12-14T00:00:00Z')), 348);
+    // Keep 5 years = 2022..2026 → cutoff 2022-01-01.
+    // 2022-01-01..2026-12-14 = 1808 days (2024 is a leap year), +1 = 1809.
+    assert.equal(tierMaxAgeDays('yearly', 5, new Date('2026-12-14T00:00:00Z')), 1809);
+    // Rolling into the next month drops exactly one monthly.
+    assert.equal(tierMaxAgeDays('monthly', 12, new Date('2027-01-01T00:00:00Z')), 335);
+    // Daily/weekly are fixed-length; 0 = tier off (drain in a day).
+    assert.equal(tierMaxAgeDays('daily', 14, new Date()), 14);
+    assert.equal(tierMaxAgeDays('weekly', 8, new Date()), 56);
+    assert.equal(tierMaxAgeDays('monthly', 0, new Date()), 1);
+  });
+
+  it('always emits the multipart-abort rule (lifecycle set replaces the policy)', () => {
+    const rules = lifecyclePolicy({ dailyDays: 14, weeklyWeeks: 8, monthlyMonths: 12, yearlyYears: 5 }).rules;
+    assert.ok(rules.some((r) => r.id === 'abort-multipart' && r.abortMultipartUploadsTransition));
+    assert.equal(rules.filter((r) => r.deleteObjectsTransition).length, 4);
   });
 
   it('reads the configurable Setting through the secret runner endpoint', () => {

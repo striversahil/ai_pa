@@ -100,7 +100,7 @@ export const APP_SETTINGS: Record<string, AppSettingSpec> = {
   'db:backup:retention': {
     key: 'db:backup:retention',
     label: 'Database backup retention (GFS)',
-    hint: 'JSON: {"dailyDays":14,"weeklyWeeks":8,"monthlyMonths":12,"yearlyYears":5}. Daily snapshots are kept dailyDays; one weekly for weeklyWeeks, one monthly for monthlyMonths, one yearly for yearlyYears. 0 turns a tier off (no new copies; existing ones drain within a day). Enforced by R2 lifecycle — lowering a value permanently expires older snapshots on the next nightly run.',
+    hint: 'JSON: {"dailyDays":14,"weeklyWeeks":8,"monthlyMonths":12,"yearlyYears":5}. Daily snapshots are kept dailyDays; one weekly for weeklyWeeks, one monthly for monthlyMonths, one yearly for yearlyYears (months/years are calendar-exact, not 30/365). 0 turns a tier off (no new copies; existing ones drain within a day). Enforced by R2 lifecycle — lowering a value permanently expires older snapshots on the next nightly run.',
     kind: 'json',
     options: [],
     default: '{"dailyDays":14,"weeklyWeeks":8,"monthlyMonths":12,"yearlyYears":5}',

@@ -30,11 +30,14 @@
  * (this script NEVER deletes an object). Setting `db:backup:retention` holds
  * {dailyDays, weeklyWeeks, monthlyMonths, yearlyYears}. On its cadence the
  * runner also promotes a copy into `weekly/YYYY-MM-DD.sql.gz` (Sundays),
- * `monthly/YYYY-MM.sql.gz` (1st) and `yearly/YYYY.sql.gz` (Jan 1), then writes
- * the matching R2 lifecycle policy (one age rule per prefix + the multipart
- * abort rule). A tier set to 0 writes no new copies and drains its prefix
- * within a day. The ladder is read from the Worker (`/api/runner/backup-config`)
- * so manual and cron runs agree; unreachable = compiled defaults, never a fail.
+ * `monthly/YYYY-MM-01.sql.gz` (1st) and `yearly/YYYY.sql.gz` (Jan 1), then
+ * writes the matching R2 lifecycle policy (one age rule per prefix + the
+ * multipart abort rule). Daily/weekly windows are fixed-length; monthly/yearly
+ * are calendar-pinned (real month lengths and leap years, not 30/365) in
+ * scripts/db-backup-retention.js. A tier set to 0 writes no new copies and
+ * drains its prefix within a day. The ladder is read from the Worker
+ * (`/api/runner/backup-config`) so manual and cron runs agree; unreachable =
+ * compiled defaults, never a fail.
  *
  * The run result lands in Setting `db:backup:latest` (+ `db:backup:<date>`),
  * which GET /api/settings surfaces as preview.backup for the Settings
@@ -56,6 +59,7 @@ const { createReadStream, createWriteStream } = require('node:fs');
 const { pipeline } = require('node:stream/promises');
 const { createGzip } = require('node:zlib');
 const { dumpStats, reorderDump, replayVerify, hasSqlite3, workdirFor } = require('./db-restore-sql');
+const { DEFAULT_RETENTION, clampRetention, lifecyclePolicy } = require('./db-backup-retention');
 
 const DB_NAME = 'waba-worker';
 const BUCKET = 'founder-os-db-backups';
@@ -70,18 +74,8 @@ const DRILL_MAX_SQL_BYTES = 95_000;
 const DRILL_FREE_BYTES = 1400 * 1024 * 1024; // + ordered.sql (~450 MB)
 const WRANGLER = ['npx', '--yes', 'wrangler@4'];
 
-// GFS ladder defaults + bounds. Mirror of founder-os_backend/src/shared/
-// app-settings.ts#DEFAULT_BACKUP_RETENTION / BACKUP_RETENTION_LIMITS; the
-// Worker validates on write, and we re-clamp here so a bad endpoint response
-// can never widen retention.
-const DEFAULT_RETENTION = { dailyDays: 14, weeklyWeeks: 8, monthlyMonths: 12, yearlyYears: 5 };
-const RETENTION_LIMITS = {
-  dailyDays: [1, 365],
-  weeklyWeeks: [0, 520],
-  monthlyMonths: [0, 120],
-  yearlyYears: [0, 100],
-};
-const DAY_SECONDS = 86_400;
+// The GFS ladder (defaults, clamping, calendar math and the R2 lifecycle
+// policy) lives in scripts/db-backup-retention.js so the guard can pin it.
 
 const root = path.join(__dirname, '..');
 const backendDir = path.join(root, 'founder-os_backend');
@@ -126,44 +120,11 @@ async function loadRetention() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.json();
     const cfg = body?.retention && typeof body.retention === 'object' ? body.retention : {};
-    const out = { ...DEFAULT_RETENTION };
-    for (const key of Object.keys(RETENTION_LIMITS)) {
-      const n = Number(cfg[key]);
-      const [min, max] = RETENTION_LIMITS[key];
-      if (Number.isInteger(n) && n >= min && n <= max) out[key] = n;
-    }
-    return { ...out, source: 'setting' };
+    return { ...clampRetention(cfg), source: 'setting' };
   } catch (e) {
     console.error(`db-backup: retention config unavailable (${String((e && e.message) || e).slice(0, 120)}), using defaults`);
     return { ...DEFAULT_RETENTION, source: 'defaults' };
   }
-}
-
-/** R2 lifecycle policy for the ladder. One age rule per prefix; a disabled
- *  tier (0) expires within a day so its remaining copies drain. `latest.*`
- *  has no prefix and is never expired; a 7-day multipart-abort rule keeps
- *  aborted uploads from lingering. This REPLACES the whole bucket policy. */
-function buildLifecycle(retention) {
-  const expire = (id, prefix, days) => ({
-    id,
-    enabled: true,
-    conditions: { prefix },
-    deleteObjectsTransition: { condition: { type: 'Age', maxAge: Math.max(1, days) * DAY_SECONDS } },
-  });
-  return {
-    rules: [
-      expire('daily', 'daily/', retention.dailyDays),
-      expire('weekly', 'weekly/', retention.weeklyWeeks > 0 ? retention.weeklyWeeks * 7 : 1),
-      expire('monthly', 'monthly/', retention.monthlyMonths > 0 ? retention.monthlyMonths * 30 : 1),
-      expire('yearly', 'yearly/', retention.yearlyYears > 0 ? retention.yearlyYears * 365 : 1),
-      {
-        id: 'abort-multipart',
-        enabled: true,
-        conditions: {},
-        abortMultipartUploadsTransition: { condition: { type: 'Age', maxAge: 7 * DAY_SECONDS } },
-      },
-    ],
-  };
 }
 
 function freeBytes(dir) {
@@ -342,13 +303,18 @@ async function main() {
   // Retention: replace the bucket lifecycle policy to match the ladder. This
   // is the ONLY thing that expires objects — the script never deletes one.
   // Non-fatal: a policy failure leaves the previous (safer) rules in place.
+  const policy = lifecyclePolicy(retention);
   let lifecycle = { applied: false, error: null };
   try {
     const lcPath = path.join(workdir, 'lifecycle.json');
-    fs.writeFileSync(lcPath, JSON.stringify(buildLifecycle(retention), null, 2));
+    fs.writeFileSync(lcPath, JSON.stringify(policy, null, 2));
     wrangler(['r2', 'bucket', 'lifecycle', 'set', BUCKET, '--file', lcPath, '--force']);
     lifecycle = { applied: true, error: null };
-    console.log('db-backup: lifecycle policy applied');
+    const windows = policy.rules
+      .filter((r) => r.deleteObjectsTransition)
+      .map((r) => `${r.id}=${Math.round(r.deleteObjectsTransition.condition.maxAge / 86_400)}d`)
+      .join(' ');
+    console.log(`db-backup: lifecycle policy applied ${windows}`);
   } catch (e) {
     lifecycle = { applied: false, error: String((e && e.message) || e).slice(0, 200) };
     console.error(`db-backup: lifecycle policy FAILED (backup still valid): ${lifecycle.error}`);
@@ -377,7 +343,7 @@ async function main() {
     dumpBytes: stats.bytes, bytes: fs.statSync(gzPath).size, sha256: sha,
     tables: stats.tables, inserts: stats.inserts,
     integrity: replay ? replay.integrity : 'skipped',
-    retention, lifecycle, weeklyKey, monthlyKey, yearlyKey, kv, drill,
+    retention, lifecycle: { ...lifecycle, rules: policy.rules }, weeklyKey, monthlyKey, yearlyKey, kv, drill,
     finishedAt: new Date().toISOString(), ms: Date.now() - t0,
   };
   const manifestPath = path.join(workdir, 'manifest.json');
