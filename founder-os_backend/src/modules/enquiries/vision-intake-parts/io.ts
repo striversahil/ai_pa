@@ -9,6 +9,7 @@ import { cacheSet } from "../../../shared/cache";
 import { matchGradeRule } from "../intake-grade-rules";
 import type { LiveCatalog, KypKey } from "./types";
 import { normTok, ROUTER_SYSTEM, isRateLimited, lookupDeterministic, lookupToken, LOOKUP_FALLBACK_SYSTEM, buildLookupList, SPEC_CHECK_SYSTEM } from "./pure";
+import { matchStoredToLines, normPhaseName } from "./match";
 
 // Intake runs on free-tier models that routinely take 60-90 s for a real
 // enquiry. The gateway owns the per-attempt cap and key failover; a second
@@ -271,12 +272,33 @@ export async function runVisionIntake(
   // category/kyp* merge in phase 2. Same result path the runner used
   // (fill-empty-only fields, bulk-merge items, KV intake for UI).
   const tSplit = Date.now();
-  const splitItems = lines.map((l: any) => ({
-    name: l.name || l.verbatim.split('|')[0].trim().slice(0, 300) || l.verbatim.slice(0, 300),
-    qty: l.qty,
-    spec: [l.dims, l.spec].filter(Boolean).join(' | ').slice(0, 2000),
-    verbatim: l.verbatim.slice(0, 500),
-  }));
+  // The description is the ONLY source of truth for what the client wrote, so
+  // every stored row keeps it verbatim. Deriving it from the line name (old
+  // behaviour) threw the client's own wording away — and with it the sizes and
+  // quantities the invoice/quotation/brief print — while phase 2 then matched
+  // stored rows to lines by THAT name. When the description has nothing to add
+  // (already exactly the adapted line, or no description at all) the phase-1
+  // name is kept, so stored name === line name and phase 2 matches by index.
+  const descTokens = new Map<string, number>();
+  if (!aiBulkText) {
+    const raw = String(enquiry.description || '');
+    for (const t of raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ')) {
+      if (t) descTokens.set(t, (descTokens.get(t) ?? 0) + 1);
+    }
+  }
+  const splitItems = lines.map((l: any) => {
+    const verbatim = String(l.verbatim || l.name || '').slice(0, 500);
+    const name = String(l.name || l.verbatim || '').slice(0, 300);
+    const adapts = normTok(`${verbatim} ${l.dims} ${l.qty}`)
+      .split(' ')
+      .some((t) => (descTokens.get(t) ?? 0) === 0);
+    return {
+      name: descTokens.size === 0 || adapts ? name : verbatim,
+      qty: l.qty,
+      spec: [l.dims, l.spec].filter(Boolean).join(' | ').slice(0, 2000),
+      verbatim,
+    };
+  });
   // RETIRED: Pinecone price-memory removed — pricing comes exclusively from
   // live product-line VendorRates via the sales chat matcher. Suggestions and
   // candidates stay empty; the KV shape is unchanged for the sales UI.
@@ -343,7 +365,10 @@ export async function runVisionIntake(
   let nGrade = 0;
   let nLlm = 0;
   let nMisses = 0;
-  const kypHits: (KypKey | null)[] = lines.map((l: any) => {
+  const missLine: boolean[] = [];
+  // `lines` here are the SURVIVORS of the 30-line slice (router may answer
+  // 40+); phase 2 keys stored rows to lines by name, so pass the TRUE index.
+  const kypHits: (KypKey | null)[] = lines.map((l: any, lineIdx: number) => {
     const extra = `${String(l.name || '')} ${String(l.dims || '')} ${String(l.qty || '')}`;
     const hit = lookupDeterministic(String(l.verbatim || ''), String(l.spec || ''), extra, liveIndex);
     if (hit) { nAlias++; return hit; }
@@ -355,12 +380,13 @@ export async function runVisionIntake(
     const gr = matchGradeRule(fullText, liveIndex);
     if (gr) { nGrade++; return gr; }
     nMisses++;
+    missLine[lineIdx] = true;
     return null;
   });
   if (nMisses > 0) {
     try {
       const idx: number[] = [];
-      kypHits.forEach((h, i) => { if (!h) idx.push(i); });
+      kypHits.forEach((h, i) => { if (missLine[i]) idx.push(i); });
       const input = idx.map((i, k) => `${k}. ${[lines[i].verbatim, lines[i].name, lines[i].dims, lines[i].spec, lines[i].qty].filter(Boolean).join(' | ')}`.slice(0, 600)).join('\n');
       const out = await gateway.completeJsonStream<any>({
         messages: [
@@ -381,10 +407,7 @@ export async function runVisionIntake(
         const n = /^\d{1,2}$/.test(raw) ? parseInt(raw, 10) : NaN;
         const conf = Number((m as any).confidence);
         const itemName = String((m as any).item || '');
-        if (!itemName || !Number.isFinite(conf) || conf < 0.65) {
-          kypHits[lineIdx] = null;
-          return;
-        }
+        if (!itemName || !Number.isFinite(conf) || conf < 0.65) return;
         if (Number.isFinite(n) && n >= 1 && n <= liveCats.length
           && (liveItemsByCat.get(liveCats[n - 1]) || new Set()).has(normTok(itemName))) {
           const cat = liveCats[n - 1];
@@ -530,105 +553,25 @@ export async function runVisionIntake(
   // Unicode-aware: Devanagari (जाली) and other scripts survive (the old
   // [^a-z0-9] erased non-Latin names to '' so those rows could never pair —
   // observed live on the जाली lines). Latin behavior unchanged.
-  const normPhaseName = (s: unknown): string => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
   try {
     const storedNow: any = await store.getEnquiry(id).catch(() => null);
     const storedItems: any[] = Array.isArray(storedNow?.items) ? storedNow.items : [];
-    const lineQueues = new Map<string, number[]>();
-    lines.forEach((l: any, i: number) => {
-      const k = normPhaseName((l as any)?.name || (l as any)?.verbatim);
-      if (!k) return;
-      if (!lineQueues.has(k)) lineQueues.set(k, []);
-      lineQueues.get(k)!.push(i);
-    });
-    // Four-pass matching so a prefix fallback can never steal a line an
-    // exact-name row still needs (passes run in order, occurrence-ordered):
-    //  1. exact normalized-name equality;
-    //  2. longest "stored starts with line-name" (stored names often carry
-    //     dims/spec suffixes the router split off — "Lift Bend 4 118 MM Dia
-    //     X 5 MM Thickness" vs line "Lift Bend");
-    //  3. product-gated merge for leftover rows — the line's hit must be
-    //     ABOUT the stored row: either the stored name is grade-like and the
-    //     line hit the same grade product (stored "XXX" vs line "11 XXX" →
-    //     Milling Fabric, position-independent), or the line name starts
-    //     with the stored name and every stored token appears in the hit
-    //     product's name ("Airlock" vs "Airlock 6 ..." → product "Airlock").
-    //     Guards generic words ("Pipe" never merges a "Pipe Ring" line whose
-    //     product is about something else);
-    //  4. identical-twin reuse: a stored name exactly equal to an
-    //     already-consumed line key re-applies that line's classification
-    //     (two identical stored rows, one router line).
+    // 'Uncategorized' is NOT a classification — a row still stuck with it
+    // must re-attempt lookup on the next re-intake; grounded rows are never
+    // clobbered. Everything else about the pass order lives in ./match.ts.
     const eligible = storedItems.map((it: any) => {
       const cat = (it as any)?.category;
       return !((cat !== undefined && cat !== 'Uncategorized') || (it as any)?.kypComplete !== undefined);
     });
-    const matchIdx: number[] = new Array(storedItems.length).fill(-1);
-    // consumedKey remembers every drained line key for pass-4 twin reuse.
-    const consumedKey = new Map<string, number>();
-    storedItems.forEach((it: any, si: number) => {
-      if (!eligible[si]) return;
-      const sname = normPhaseName((it as any)?.name);
-      const q = lineQueues.get(sname);
-      if (q && q.length) { matchIdx[si] = q.shift()!; consumedKey.set(sname, matchIdx[si]); }
-    });
-    storedItems.forEach((it: any, si: number) => {
-      if (!eligible[si] || matchIdx[si] >= 0) return;
-      const sname = normPhaseName((it as any)?.name);
-      let bestKey = '';
-      for (const k of lineQueues.keys()) {
-        if (k && sname.startsWith(k + ' ') && k.length > bestKey.length) bestKey = k;
-      }
-      const bq = bestKey ? lineQueues.get(bestKey) : undefined;
-      if (bq && bq.length) { matchIdx[si] = bq.shift()!; consumedKey.set(bestKey, matchIdx[si]); }
-    });
-    storedItems.forEach((it: any, si: number) => {
-      if (!eligible[si] || matchIdx[si] >= 0) return;
-      const sname = normPhaseName((it as any)?.name);
-      if (!sname) return;
+    const matchIdx = matchStoredToLines(
+      storedItems,
+      lines,
+      kypItems,
+      (_it, si) => eligible[si],
       // Grade signal reads name + spec: bare-grade names ('जाली') often keep
       // the grade in spec ('XXX, बींस मीटर') — either side may fire.
-      const gradeHit = matchGradeRule(`${sname} ${normPhaseName((it as any)?.spec)}`, liveIndex);
-      const sToks = sname.split(' ').filter(Boolean);
-      let bestKey = '';
-      let bestLi = -1;
-      for (const [k, q] of lineQueues) {
-        if (!k || !q.length) continue;
-        const li = q[0];
-        const hitItem = li >= 0 && li < kypItems.length ? kypItems[li] : undefined;
-        if (!hitItem) continue;
-        if (gradeHit) {
-          // Grade-like stored row: take the first line that hit the same
-          // grade product (occurrence order — same product either way).
-          if (hitItem !== gradeHit.item) continue;
-        } else if (k.startsWith(sname + ' ')) {
-          const prodToks = new Set(normPhaseName(hitItem).split(' ').filter(Boolean));
-          if (!sToks.every((t) => prodToks.has(t))) continue;
-          if (k.length <= bestKey.length) continue;
-        } else if (k.length >= 6 && sname.includes(k)) {
-          // Stored row carries prefix noise the router split off ("ALASKA
-          // BRAND - PVC BUCKET - 5 INCH ..." vs line "PVC BUCKET"): the
-          // line sits INSIDE the stored name and the hit product covers
-          // every line token — same product either way. Guards: ≥2 tokens
-          // (never bare "belt"/"oven"/"tee") and longest-key wins.
-          const kToks = k.split(' ').filter(Boolean);
-          if (kToks.length < 2) continue;
-          const prodToks = new Set(normPhaseName(hitItem).split(' ').filter(Boolean));
-          if (!kToks.every((t) => prodToks.has(t))) continue;
-          if (k.length <= bestKey.length) continue;
-        } else continue;
-        bestKey = k;
-        bestLi = li;
-      }
-      if (bestLi >= 0) {
-        matchIdx[si] = lineQueues.get(bestKey)!.shift()!;
-        consumedKey.set(bestKey, bestLi);
-      }
-    });
-    storedItems.forEach((it: any, si: number) => {
-      if (!eligible[si] || matchIdx[si] >= 0) return;
-      const sname = normPhaseName((it as any)?.name);
-      if (sname && consumedKey.has(sname)) matchIdx[si] = consumedKey.get(sname)!;
-    });
+      (it) => matchGradeRule(`${normPhaseName((it as any)?.name)} ${normPhaseName((it as any)?.spec)}`, liveIndex),
+    );
     let applied = 0;
     const mergedItems = storedItems.map((it: any, si: number) => {
       // 'Uncategorized' is NOT a classification — rows stuck with it (every

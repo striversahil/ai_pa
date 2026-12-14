@@ -98,11 +98,12 @@ export function prepareUpsert(db: any, c: ImportCustomer): any {
     );
 }
 
-/** Batch upsert (chunks of 20 — well under D1 per-batch limits). */
+/** Batch upsert (50 statements per D1 batch — same as the debtors bulk path;
+ *  8.7k rows ≈ 175 round trips, so large imports are chunked per request). */
 export async function upsertCustomers(customers: ImportCustomer[]): Promise<void> {
   const db = getD1Database();
   if (!db) throw new Error('database not ready');
-  const CHUNK = 20;
+  const CHUNK = 50;
   for (let i = 0; i < customers.length; i += CHUNK) {
     const batch = customers.slice(i, i + CHUNK).map((c) => prepareUpsert(db, c));
     await db.batch(batch);

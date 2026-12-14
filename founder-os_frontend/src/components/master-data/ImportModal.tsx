@@ -27,13 +27,28 @@ function previewOf(json: any, bytes: number): Preview {
       regions.push(region);
       customers += list.length;
     }
-  } else if (Array.isArray(json?.customers)) {
-    customers = json.customers.length;
-  } else if (Array.isArray(json)) {
-    customers = json.length;
-  } else if (json && typeof json === "object") {
-    // One record pasted on its own (a single-client test import).
-    customers = 1;
+  } else {
+    // Flat file (our own JSON export): no region blocks by design. Count the
+    // distinct zones instead so the preview reflects what the import derives
+    // (R1–R4 from zone; the server does the same in import-parse).
+    const rows: any[] = Array.isArray(json?.customers)
+      ? json.customers
+      : Array.isArray(json)
+        ? json
+        : [];
+    const zones = new Set<string>();
+    for (const raw of rows) {
+      const zone = String(raw?.Zone ?? raw?.zone ?? "").trim();
+      if (zone) zones.add(zone);
+    }
+    customers = Array.isArray(json?.customers)
+      ? json.customers.length
+      : Array.isArray(json)
+        ? json.length
+        : json && typeof json === "object"
+          ? 1
+          : 0;
+    regions.push(...[...zones].sort());
   }
   return {
     customers,
@@ -55,6 +70,7 @@ export default function ImportModal({
   const [json, setJson] = useState<unknown>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MasterImportResult | null>(null);
 
@@ -67,6 +83,7 @@ export default function ImportModal({
     setFile(null);
     setJson(null);
     setParseError(null);
+    setProgress(null);
     setError(null);
     setResult(null);
     setBusy(false);
@@ -102,13 +119,56 @@ export default function ImportModal({
 
   const submit = async () => {
     if (!json) return;
+    // A full book (8.7k rows) cannot upsert inside one Worker request — the
+    // ~175 D1 batches exceed its time budget and die as a bare 503 with a
+    // half-applied file. Slice the rows and POST each slice alone (a slice
+    // is idempotent, so a failed slice is safe to retry), like the debtors
+    // resumable paste.
+    const rows: unknown[] = Array.isArray((json as any)?.customers)
+      ? (json as any).customers
+      : Array.isArray(json)
+        ? (json as any)
+        : json && typeof json === "object" && (json as any).regions && typeof (json as any).regions === "object"
+          ? Object.values((json as any).regions as Record<string, unknown>).flatMap((list) =>
+              Array.isArray(list) ? list : [],
+            )
+          : [json];
+    const CHUNK = 1000;
+    const slices: unknown[] = [];
+    for (let i = 0; i < rows.length; i += CHUNK) slices.push({ customers: rows.slice(i, i + CHUNK) });
     setBusy(true);
     setError(null);
+    setProgress(slices.length > 1 ? `Importing 1/${slices.length}…` : null);
     try {
-      const res = await importMasterData(json);
-      setResult(res);
-      onDone(res);
+      const total: MasterImportResult = {
+        received: 0, inserted: 0, updated: 0, skipped: 0, regions: 0,
+        fields: {
+          contactPerson: 0, phones: 0, emails: 0, gstin: 0, city: 0,
+          secondaryContacts: 0, shippingAddress: 0, billingAddress: 0,
+          officeAddress: 0, factoryAddress: 0, latitude: 0, longitude: 0,
+        },
+        errors: [],
+      };
+      for (let i = 0; i < slices.length; i++) {
+        if (slices.length > 1) setProgress(`Importing ${i + 1}/${slices.length}…`);
+        const res = await importMasterData(slices[i]);
+        total.received += res.received;
+        total.inserted += res.inserted;
+        total.updated += res.updated;
+        total.skipped += res.skipped;
+        total.regions = Math.max(total.regions, res.regions);
+        if (res.fields && total.fields) {
+          for (const key of Object.keys(total.fields) as (keyof NonNullable<MasterImportResult["fields"]>)[]) {
+            (total.fields[key] as number) += Number(res.fields?.[key] ?? 0);
+          }
+        }
+        if (res.errors.length) total.errors.push(...res.errors);
+      }
+      setProgress(null);
+      setResult(total);
+      onDone(total);
     } catch (e: any) {
+      setProgress(null);
       setError(e?.message || "Import failed");
     } finally {
       setBusy(false);
@@ -129,11 +189,13 @@ export default function ImportModal({
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-[var(--text-tertiary)]">JSON only · any size</span>
-            <PrimaryButton onClick={submit} disabled={!json || busy}>
-              {busy ? "Importing…" : "Import"}
-            </PrimaryButton>
-          </div>
+              <span className="text-[11px] text-[var(--text-tertiary)]">
+                {progress ?? "JSON only · any size"}
+              </span>
+              <PrimaryButton onClick={submit} disabled={!json || busy}>
+                {busy ? (progress ?? "Importing…") : "Import"}
+              </PrimaryButton>
+            </div>
         )
       }
     >

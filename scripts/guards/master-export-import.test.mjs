@@ -228,6 +228,21 @@ describe('import reads a Customer Master JSON export back', () => {
     assert.ok(!present.has('phones'), 'an absent phone column keeps the stored numbers');
   });
 
+  it('an empty Region cell derives R1–R4 from the zone instead of wiping it', () => {
+    const parsed = parser.parseImportPayload([{
+      'Customer ID': '1584229000000574075',
+      Company: '( Closed) AR TAVARGIRI & RK Roller Flour Mill (KA) Hubli',
+      Zone: 'West & South', Region: '', 'State / Province': 'Karnataka', City: 'Dharwad',
+    }]).customers[0];
+    assert.equal(parsed.region, 'R4');
+    assert.equal(parsed.zone, 'West & South');
+    assert.ok(new Set(parsed.present).has('region'), 'derived region must overwrite the stored value');
+    const intl = parser.parseImportPayload([{
+      'Customer ID': 'X1', Company: 'Intl Co', Zone: 'International', Region: '',
+    }]).customers[0];
+    assert.equal(intl.region, '', 'International stays unmapped — never invent a region');
+  });
+
   it('Additional Contacts readable text round-trips', () => {
     const parsed = parser.parseImportPayload([{
       'Customer ID': 'Z3', Company: 'Contacts Co',
@@ -302,5 +317,23 @@ describe('the upsert overwrites only carried columns and never protected stores'
     assert.ok(!/business_history/.test(sql), 'business history is not a write target');
     assert.ok(!/DeviceCall|PaymentCustomer|DebtorInvoice|duplicateReview/.test(sql), 'side stores stay untouched');
     assert.match(sql, /ON CONFLICT\(id\) DO UPDATE SET/, 'matching id updates instead of duplicating');
+  });
+});
+
+describe('large imports stay inside one Worker request', () => {
+  const UPSERT = be('src', 'modules', 'master-data', 'upsert.ts');
+  const MODAL = fe('components', 'master-data', 'ImportModal.tsx');
+
+  it('D1 batches ship 50 statements (debtors parity), not 20', () => {
+    assert.match(UPSERT, /const CHUNK = 50;/);
+  });
+
+  it('the modal slices a full book into ~1000-row POSTs with progress + totals', () => {
+    assert.match(MODAL, /const CHUNK = 1000;/);
+    assert.match(MODAL, /rows\.slice\(i, i \+ CHUNK\)/);
+    assert.match(MODAL, /Importing \$\{i \+ 1\}\/\$\{slices\.length\}/);
+    assert.match(MODAL, /total\.received \+= res\.received/);
+    assert.match(MODAL, /total\.inserted \+= res\.inserted/);
+    assert.match(MODAL, /Math\.max\(total\.regions, res\.regions\)/);
   });
 });

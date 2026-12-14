@@ -6,6 +6,7 @@
 import type { ImportCustomer, MasterRegion } from './types';
 import { normalizeCustomerTypes } from './customer-schema';
 import { canonicalCountry, resolveCustomerCountry } from './countries';
+import { regionForZone } from '../customer-push/pure';
 import {
   cleanBlock, cleanText, normalizeCustomerType, normalizeDate, normalizeEmail,
   normalizeGstin, normalizePhone, normalizeStatus, toCount, uniqueList,
@@ -197,7 +198,12 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
   const office = addressOf('office', OFFICE_KEYS);
   const factory = addressOf('factory', FACTORY_KEYS);
   const zohoId = cleanText(pickFirst(raw, ID_KEYS), 40);
-  const region = cleanText(raw?.Region ?? raw?.region, 8) || cleanText(fallbackRegion, 8);
+  const zone = cleanText(raw?.Zone ?? raw?.zone, 40);
+  // Flat files (incl. our own JSON export) carry the Zoho zone but an empty
+  // Region cell. Derive R1–R4 from the zone so the row does not import
+  // unmapped; an explicit Region still wins, International stays unmapped.
+  const explicitRegion = cleanText(raw?.Region ?? raw?.region, 8);
+  const region = explicitRegion || regionForZone(zone) || cleanText(fallbackRegion, 8);
   const contacts = importContacts(raw);
   const state = cleanText(pickFirst(raw, STATE_KEYS) ?? location?.state ?? location?.State, 80);
   const phones = uniqueList([
@@ -249,7 +255,10 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
   mark('locationBasis', has(raw, ['Location Basis', 'locationBasis']));
   mark('pincode', has(raw, PINCODE_KEYS) || has(location, ['pincode', 'Pincode']));
   mark('zone', has(raw, ['Zone', 'zone']));
-  mark('region', has(raw, ['Region', 'region']));
+  // A carried zone implies its region: the transformed book (and our own
+  // export) stores the zone, never an R-code, so a flat re-import must not
+  // leave the row unmapped (or wipe a stored region with an empty cell).
+  mark('region', has(raw, ['Region', 'region']) || (!!region && has(raw, ['Zone', 'zone'])));
   mark('subArea', has(raw, SUB_AREA_KEYS));
   mark('owner', has(raw, ['Owner', 'owner']));
   mark('pipelineStage', has(raw, ['Pipeline Stage', 'pipelineStage']));
@@ -269,7 +278,7 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     id: zohoId,
     zohoCustomerId: zohoId,
     region,
-    zone: cleanText(raw?.Zone ?? raw?.zone, 40),
+    zone,
     subArea: cleanText(pickFirst(raw, SUB_AREA_KEYS), 80),
     state,
     country,

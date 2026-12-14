@@ -493,7 +493,13 @@ export const normIntakeLine = (s: unknown): string =>
  *   re-run never duplicates), carrying the pending photos onto the first
  *   split item instead of duplicating data-URIs across every row;
  * - when the router returned zero lines: keeps the raw items but clears
- *   the flags so the UI stops showing "processing".
+ *   the flags so the UI stops showing "processing";
+ * - when the pending block was ONE pasted chunk: that chunk is replaced in
+ *   place, even if its lines differ from it. The dedup compares "verbatim |
+ *   name | spec" exactly, so a split that keeps the client's wording (a
+ *   dims/qty extracted where the op typed it inside the sentence) never
+ *   matched its own chunk and was thrown away as a duplicate — the row kept
+ *   one pasted blob with no description at all.
  * Pure (no I/O) — unit-tested via ts-node.
  */
 export function applyIntakeBulkResult(existingItems: any[], incomingItems: any[]): any[] | null {
@@ -502,6 +508,7 @@ export function applyIntakeBulkResult(existingItems: any[], incomingItems: any[]
   list.forEach((it: any, i: number) => { if (it?.aiPending === true) pendingIdx.push(i); });
   if (pendingIdx.length === 0) return null;
   const pendingSet = new Set(pendingIdx);
+  const chunked = pendingIdx.length === 1;
   const clearFlags = () =>
     list.map((it: any) => {
       if (it?.aiPending !== true) return it;
@@ -532,7 +539,7 @@ export function applyIntakeBulkResult(existingItems: any[], incomingItems: any[]
   const fresh = incoming.filter((l) => {
     const key = normIntakeLine(`${l.verbatim ?? ''} | ${l.name} | ${l.spec}`);
     if (!key) return true;
-    if (seen.has(key)) return false;
+    if (seen.has(key) && !chunked) return false;
     seen.add(key);
     return true;
   });
