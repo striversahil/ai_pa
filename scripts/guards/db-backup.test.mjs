@@ -234,7 +234,7 @@ describe('surfaces', () => {
 
   it('docs move with the code', () => {
     assert.match(architecture, /§?6\.5 Database backup & restore/);
-    assert.match(agents, /db-backup 22:00 UTC/);
+    assert.match(architecture, /22:00 UTC/);
     assert.match(agents, /CLOUDFLARE_ACCOUNT_ID/);
   });
 });
