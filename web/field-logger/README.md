@@ -29,7 +29,9 @@ npx wrangler pages deploy dist --project-name field-logger --branch main
 
 ## Layout
 
-- `src/components/field/` — pair screen, home (posting header + tabs), visit tab, expense tab
+- `src/components/field/` — pair screen, home (posting + tabs), visit tab, expense tab
+- `src/components/UI.tsx` — phone primitives ported from the Attendance app
+- `src/styles/` — warm paper + ink + teal theme, ported from `web/Attendence_System/frontend/src/styles/`
 - `src/lib/api.ts` — the only place this app calls the server
 - `src/lib/storage.ts` — the paired device token, kept on the device only
 - `src/lib/types.ts` — server contracts (mirrors the worker's field-logger module)

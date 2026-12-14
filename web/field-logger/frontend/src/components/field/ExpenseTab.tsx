@@ -4,10 +4,14 @@
 // under each head, matching the expense form). The total shown here is
 // display-only: the server re-totals paise on submit.
 import { useEffect, useState } from "react";
+import { Car, Check, Hotel, TrainFront, UtensilsCrossed, Wallet } from "lucide-react";
 import {
   fetchMyExpenses, openReceipt, submitExpense, uploadReceipt,
   type ExpenseInput, type FieldExpense,
 } from "../../lib/api";
+import { money } from "../../lib/format";
+import { Button, Card, Field, Notice } from "../UI";
+import ExpenseHistoryCard from "./ExpenseHistoryCard";
 
 function num(raw: string): number {
   const n = Number(raw);
@@ -15,10 +19,10 @@ function num(raw: string): number {
 }
 
 const HEADS = [
-  { key: "localFares", label: "Local fares", emoji: "🚕" },
-  { key: "stationFares", label: "Station fares (Metro/Bus)", emoji: "🚆" },
-  { key: "hotelStay", label: "Hotel stay", emoji: "🏨" },
-  { key: "outstationMeal", label: "Outstation meal", emoji: "🍽️" },
+  { key: "localFares", label: "Local fares", hint: "Auto / cab", icon: Car },
+  { key: "stationFares", label: "Station fares", hint: "Metro / bus", icon: TrainFront },
+  { key: "hotelStay", label: "Hotel stay", hint: "", icon: Hotel },
+  { key: "outstationMeal", label: "Outstation meal", hint: "", icon: UtensilsCrossed },
 ] as const;
 
 export default function ExpenseTab({ token, today }: { token: string; today: string }) {
@@ -56,7 +60,7 @@ export default function ExpenseTab({ token, today }: { token: string; today: str
     try {
       const out = await submitExpense(token, form);
       setNotice(out.created
-        ? `Expense filed — total ₹${out.expense.total.toFixed(2)}, pending review.`
+        ? `Expense filed — total ${money(out.expense.total)}, pending review.`
         : "Today's report updated.");
       refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Submit failed"); }
@@ -83,83 +87,70 @@ export default function ExpenseTab({ token, today }: { token: string; today: str
   const set = (k: keyof ExpenseInput, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
   return (
-    <div style={{ display: "grid", gap: "0.75rem" }}>
-      <div>
-        <label className="fl-label">📅 Date *</label>
-        <input type="date" className="fl-input" value={form.day} max={today} onChange={(e) => set("day", e.target.value)} />
-      </div>
-      <div>
-        <label className="fl-label">🤝 Dealer visited *</label>
-        <input className="fl-input" value={form.dealerName} onChange={(e) => set("dealerName", e.target.value)} placeholder="Mill / client" />
-      </div>
-      <div className="fl-grid2">
+    <div className="stack gap-16">
+      <Card className="form-card">
+        <div className="form-card-head">
+          <div><p className="eyebrow">The trip</p><h3>Where you went</h3></div>
+        </div>
+        <div className="form-grid">
+          <Field label="Date" required>
+            <input type="date" className="input" value={form.day} max={today} onChange={(e) => set("day", e.target.value)} />
+          </Field>
+          <Field label="Dealer visited" required>
+            <input className="input" value={form.dealerName} onChange={(e) => set("dealerName", e.target.value)} placeholder="Mill / client" autoCapitalize="words" />
+          </Field>
+          <Field label="Starting place" required>
+            <input className="input" value={form.fromPlace} onChange={(e) => set("fromPlace", e.target.value)} placeholder="e.g. Peenya" autoCapitalize="words" />
+          </Field>
+          <Field label="Destination" required>
+            <input className="input" value={form.toPlace} onChange={(e) => set("toPlace", e.target.value)} placeholder="e.g. Hosur" autoCapitalize="words" />
+          </Field>
+        </div>
+      </Card>
+
+      <Card className="form-card">
+        <div className="form-card-head">
+          <div><p className="eyebrow">The spend</p><h3>Fares & stay</h3></div>
+        </div>
+        <div className="money-list">
+          {HEADS.map((head) => {
+            const Icon = head.icon;
+            return (
+              <label key={head.key} className="money-row">
+                <span className="money-icon"><Icon size={17} /></span>
+                <span className="money-label">{head.label}{head.hint ? <small>{head.hint}</small> : null}</span>
+                <span className="money-input">
+                  <span>₹</span>
+                  <input
+                    className="input"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    value={String(form[head.key] ?? "")}
+                    onChange={(e) => set(head.key, e.target.value)}
+                  />
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </Card>
+
+      <div className="total-card">
         <div>
-          <label className="fl-label">📍 Starting place *</label>
-          <input className="fl-input" value={form.fromPlace} onChange={(e) => set("fromPlace", e.target.value)} placeholder="Enter start location" />
+          <p className="eyebrow">Total expense</p>
+          <strong>{money(total)}</strong>
+          <small>The server re-totals paise on submit.</small>
         </div>
-        <div>
-          <label className="fl-label">🏁 Destination *</label>
-          <input className="fl-input" value={form.toPlace} onChange={(e) => set("toPlace", e.target.value)} placeholder="Enter destination" />
-        </div>
+        <span className="total-icon"><Wallet size={22} /></span>
       </div>
 
-      {HEADS.map((h) => (
-        <div key={h.key}>
-          <label className="fl-label">{h.emoji} {h.label} *</label>
-          <input className="fl-input" inputMode="decimal" placeholder="₹0"
-            value={String(form[h.key] ?? "")} onChange={(e) => set(h.key, e.target.value)} />
-        </div>
-      ))}
-
-      <div className="fl-total">
-        <span>💰 Total expense</span>
-        <span>₹{total.toFixed(2)}</span>
-      </div>
-
-      {error && <p className="fl-error">{error}</p>}
-      {notice && <p className="fl-ok">{notice}</p>}
-      <button type="button" className="fl-btn" disabled={busy} onClick={() => void submit()}>
+      {error && <Notice tone="error">{error}</Notice>}
+      {notice && <Notice tone="success">{notice}</Notice>}
+      <Button size="lg" className="btn-block" loading={busy} onClick={() => void submit()} icon={<Check size={18} />}>
         {busy ? "Filing…" : "Submit daily expense"}
-      </button>
+      </Button>
 
-      {history.length > 0 && (
-        <div>
-          <p className="fl-section-title">My expenses</p>
-          <ul className="fl-list">
-            {history.slice(0, 10).map((h) => (
-              <li key={h.id} className="fl-card">
-                <div className="fl-row">
-                  <b>{h.day}</b>
-                  <span className="fl-meta" style={{ textTransform: "uppercase", fontWeight: 800 }}>{h.status}</span>
-                  <b>₹{Number(h.total).toFixed(2)}</b>
-                </div>
-                <p className="fl-meta">{h.fromPlace} → {h.toPlace} · {h.dealerName}</p>
-                <p className="fl-meta">
-                  🚕 ₹{Number(h.localFares).toFixed(2)} · 🚆 ₹{Number(h.stationFares).toFixed(2)} · 🏨 ₹{Number(h.hotelStay).toFixed(2)} · 🍽️ ₹{Number(h.outstationMeal).toFixed(2)}
-                </p>
-                {h.reviewNote && <p className="fl-meta"><i>Review: {h.reviewNote}</i></p>}
-                {h.receipts.length > 0 && (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.25rem", marginTop: "0.25rem" }}>
-                    {h.receipts.map((r) => (
-                      <button type="button" key={r.id} onClick={() => void open(r.id, r.name)} className="fl-chip">
-                        🧾 {r.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {h.status === "pending" && (
-                  <label style={{ display: "block", marginTop: "0.25rem", fontSize: "0.7rem", fontWeight: 800, color: "#4f46e5", cursor: "pointer" }}>
-                    {uploading === h.id ? "Uploading…" : "+ Attach proof"}
-                    <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.webp"
-                      disabled={uploading === h.id}
-                      onChange={(e) => { void attach(h.id, e.target.files?.[0]); e.target.value = ""; }} />
-                  </label>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <ExpenseHistoryCard history={history} uploading={uploading} onAttach={(id, file) => void attach(id, file)} onOpen={(id, name) => void open(id, name)} />
     </div>
   );
 }

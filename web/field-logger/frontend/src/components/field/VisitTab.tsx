@@ -4,10 +4,14 @@
 // the client type drives the extra questions from the Sales Controller schema.
 // Region/city are never typed here — the server forces them from the posting.
 import { useEffect, useState } from "react";
+import { Check, ChevronRight, Loader2, MapPin, Plus, Search } from "lucide-react";
 import {
   fetchSchema, fetchMyVisits, searchClients, submitVisit,
   type ClientChoice, type FieldMe,
 } from "../../lib/api";
+import { initials } from "../../lib/format";
+import { Badge, Button, Card, Field, Notice } from "../UI";
+import VisitHistoryCard from "./VisitHistoryCard";
 
 function newVisitId(): string {
   const bytes = new Uint8Array(16);
@@ -95,128 +99,144 @@ export default function VisitTab({ token, me, onSubmitted }: {
   };
 
   return (
-    <div style={{ display: "grid", gap: "0.75rem" }}>
-      <div>
-        <label className="fl-label">Business visited</label>
+    <div className="stack gap-16">
+      <Card className="form-card">
+        <div className="form-card-head">
+          <div><p className="eyebrow">The client</p><h3>Who you visited</h3></div>
+          <Badge tone="teal"><MapPin size={11} /> {me.posting?.city ?? "Your city"}</Badge>
+        </div>
+
         {picked ? (
-          <div className="fl-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", borderColor: "#059669" }}>
-            <div style={{ minWidth: 0 }}>
-              <p style={{ margin: 0, fontWeight: 700 }}>{picked.name}</p>
-              <p className="fl-meta">{[picked.city, picked.typeBase].filter(Boolean).join(" · ")}</p>
+          <div className="picked-client">
+            <span className="avatar avatar-md">{initials(picked.name)}</span>
+            <div>
+              <strong>{picked.name}</strong>
+              <small>{[picked.city, picked.typeBase].filter(Boolean).join(" · ")}</small>
             </div>
-            <button type="button" className="fl-chip" onClick={() => { setPicked(null); setMillName(""); }}>Change</button>
+            <Button variant="secondary" size="sm" onClick={() => { setPicked(null); setMillName(""); }}>Change</Button>
           </div>
         ) : (
           <>
-            <input className="fl-input" placeholder="Search name or phone…" value={isNew ? millName : q}
-              onChange={(e) => { setIsNew(false); setQ(e.target.value); setMillName(e.target.value); }} />
+            <div className="search-box">
+              <Search size={16} />
+              <input
+                className="input"
+                placeholder="Search name or phone…"
+                value={isNew ? millName : q}
+                onChange={(e) => { setIsNew(false); setQ(e.target.value); setMillName(e.target.value); }}
+                enterKeyHint="search"
+                aria-label="Search customers in your posted city"
+              />
+            </div>
+
             {q.trim().length >= 2 && !isNew && (
-              <div className="fl-card" style={{ marginTop: "0.25rem", maxHeight: "12rem", overflowY: "auto", padding: 0 }}>
-                {searching && <p className="fl-meta" style={{ padding: "0.5rem 0.75rem" }}>Searching {me.posting?.city}…</p>}
-                {!searching && results.length === 0 && <p className="fl-meta" style={{ padding: "0.5rem 0.75rem" }}>No match in {me.posting?.city}.</p>}
-                {results.map((h) => (
-                  <button type="button" key={h.id} onClick={() => pick(h)} className="fl-chip"
-                    style={{ display: "block", width: "100%", textAlign: "left", border: 0, borderRadius: 0, padding: "0.5rem 0.75rem" }}>
-                    <span style={{ display: "block", fontWeight: 700, fontSize: "0.85rem" }}>{h.name}</span>
-                    <span className="fl-meta">{[h.city, h.typeBase].filter(Boolean).join(" · ")}</span>
+              <div className="search-results">
+                {searching && <div className="search-status"><Loader2 className="spin" size={14} /> Searching {me.posting?.city}…</div>}
+                {!searching && results.length === 0 && <div className="search-status">No match in {me.posting?.city}.</div>}
+                {!searching && results.map((hit) => (
+                  <button type="button" key={hit.id} onClick={() => pick(hit)} className="search-hit">
+                    <span className="avatar avatar-sm">{initials(hit.name)}</span>
+                    <span>
+                      <strong>{hit.name}</strong>
+                      <small>{[hit.city, hit.typeBase].filter(Boolean).join(" · ")}</small>
+                    </span>
+                    <ChevronRight size={15} />
                   </button>
                 ))}
               </div>
             )}
+
             {(q.trim() || isNew) && !picked && (
-              <button type="button" onClick={() => (isNew ? setIsNew(false) : startNew())}
-                style={{ marginTop: "0.25rem", border: 0, background: "none", padding: 0, fontSize: "0.7rem", fontWeight: 800, color: "#4f46e5", cursor: "pointer" }}>
-                {isNew ? "Search instead" : "New business — register it with this visit"}
+              <button type="button" onClick={() => (isNew ? setIsNew(false) : startNew())} className="text-link field-link">
+                {isNew ? <><Search size={13} /> Search instead</> : <><Plus size={13} /> New business — register it with this visit</>}
               </button>
             )}
           </>
         )}
-      </div>
+      </Card>
 
-      <div className="fl-grid2">
-        <div>
-          <label className="fl-label">Visit date</label>
-          <input type="date" className="fl-input" value={day} max={me.today} onChange={(e) => setDay(e.target.value)} />
+      <Card className="form-card">
+        <div className="form-card-head">
+          <div><p className="eyebrow">The visit</p><h3>Visit details</h3></div>
         </div>
-        <div>
-          <label className="fl-label">Client type *</label>
-          <select className="fl-select" value={clientType} onChange={(e) => { setClientType(e.target.value); setExtra({}); }}>
-            <option value="">Pick…</option>
-            {me.clientTypes.map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
+        <div className="form-grid">
+          {(isNew || !picked) && (
+            <div className="span-2">
+              <Field label="Business name" required hint="As it appears on the board or visiting card.">
+                <input className="input" value={millName} onChange={(e) => setMillName(e.target.value)} placeholder="As on the board" autoCapitalize="words" />
+              </Field>
+            </div>
+          )}
+          <Field label="Visit date" required>
+            <input type="date" className="input" value={day} max={me.today} onChange={(e) => setDay(e.target.value)} />
+          </Field>
+          <Field label="Client type" required>
+            <select className="select" value={clientType} onChange={(e) => { setClientType(e.target.value); setExtra({}); }}>
+              <option value="">Pick…</option>
+              {me.clientTypes.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </Field>
+          <Field label="Key contact">
+            <input className="input" value={std.keyContact} onChange={(e) => setStd({ ...std, keyContact: e.target.value })} autoCapitalize="words" />
+          </Field>
+          <Field label="Phone">
+            <input className="input" value={std.phone} inputMode="tel" onChange={(e) => setStd({ ...std, phone: e.target.value })} />
+          </Field>
+          <div className="span-2">
+            <Field label="Designation">
+              <input className="input" value={std.designation} onChange={(e) => setStd({ ...std, designation: e.target.value })} autoCapitalize="words" />
+            </Field>
+          </div>
         </div>
-      </div>
+      </Card>
 
-      {(isNew || !picked) && (
-        <div>
-          <label className="fl-label">Business name *</label>
-          <input className="fl-input" value={millName} onChange={(e) => setMillName(e.target.value)} placeholder="As on the board" />
-        </div>
-      )}
-
-      <div className="fl-grid2">
-        <div>
-          <label className="fl-label">Key contact</label>
-          <input className="fl-input" value={std.keyContact} onChange={(e) => setStd({ ...std, keyContact: e.target.value })} />
-        </div>
-        <div>
-          <label className="fl-label">Phone</label>
-          <input className="fl-input" value={std.phone} inputMode="tel" onChange={(e) => setStd({ ...std, phone: e.target.value })} />
-        </div>
-      </div>
-      <div>
-        <label className="fl-label">Designation</label>
-        <input className="fl-input" value={std.designation} onChange={(e) => setStd({ ...std, designation: e.target.value })} />
-      </div>
-
-      {sections.map((s) => (
-        <div key={s.key} className="fl-card">
-          <p className="fl-section-title">{s.title}</p>
-          <div className="fl-grid2" style={{ marginTop: "0.5rem" }}>
-            {s.fields.map((f) => (
-              <div key={f.key} style={f.type === "textarea" ? { gridColumn: "1 / -1" } : undefined}>
-                <label className="fl-label">{f.label}{f.required ? " *" : ""}</label>
-                {f.type === "select" && f.options.length > 0 ? (
-                  <select className="fl-select" value={extra[f.key] ?? ""} onChange={(e) => setExtra({ ...extra, [f.key]: e.target.value })}>
-                    <option value="">Pick…</option>
-                    {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-                  </select>
-                ) : f.type === "textarea" ? (
-                  <textarea className="fl-area" rows={2} value={extra[f.key] ?? ""} onChange={(e) => setExtra({ ...extra, [f.key]: e.target.value })} />
-                ) : (
-                  <input className="fl-input" type={f.type === "number" || f.type === "integer" ? "number" : f.type === "date" ? "date" : "text"}
-                    value={extra[f.key] ?? ""} onChange={(e) => setExtra({ ...extra, [f.key]: e.target.value })} />
-                )}
+      {sections.map((section) => (
+        <Card key={section.key} className="form-card">
+          <div className="form-card-head">
+            <div><p className="eyebrow">Client type questions</p><h3>{section.title}</h3></div>
+          </div>
+          <div className="form-grid">
+            {section.fields.map((f) => (
+              <div key={f.key} className={f.type === "textarea" ? "span-2" : undefined}>
+                <Field label={f.label} required={f.required}>
+                  {f.type === "select" && f.options.length > 0 ? (
+                    <select className="select" value={extra[f.key] ?? ""} onChange={(e) => setExtra({ ...extra, [f.key]: e.target.value })}>
+                      <option value="">Pick…</option>
+                      {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                  ) : f.type === "textarea" ? (
+                    <textarea className="textarea" rows={3} value={extra[f.key] ?? ""} onChange={(e) => setExtra({ ...extra, [f.key]: e.target.value })} />
+                  ) : (
+                    <input
+                      className="input"
+                      type={f.type === "number" || f.type === "integer" ? "number" : f.type === "date" ? "date" : "text"}
+                      value={extra[f.key] ?? ""}
+                      onChange={(e) => setExtra({ ...extra, [f.key]: e.target.value })}
+                    />
+                  )}
+                </Field>
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       ))}
 
-      <div>
-        <label className="fl-label">Remarks</label>
-        <textarea className="fl-area" rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="What did you see, promise, collect?" />
-      </div>
-
-      {error && <p className="fl-error">{error}</p>}
-      {notice && <p className="fl-ok">{notice}</p>}
-      <button type="button" className="fl-btn" disabled={busy} onClick={() => void submit()}>
-        {busy ? "Filing…" : "File visit for review"}
-      </button>
-
-      {history.length > 0 && (
-        <div>
-          <p className="fl-section-title">My visits</p>
-          <ul className="fl-list">
-            {history.slice(0, 10).map((v) => (
-              <li key={v.id} className="fl-row">
-                <span>{v.day || "—"}</span>
-                <span className="fl-meta" style={{ textTransform: "uppercase", fontWeight: 800 }}>{v.status.replace(/_/g, " ")}</span>
-              </li>
-            ))}
-          </ul>
+      <Card className="form-card">
+        <div className="form-card-head">
+          <div><p className="eyebrow">Before you file</p><h3>Notes</h3></div>
         </div>
-      )}
+        <Field label="Remarks">
+          <textarea className="textarea" rows={3} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="What did you see, promise, collect?" />
+        </Field>
+      </Card>
+
+      {error && <Notice tone="error">{error}</Notice>}
+      {notice && <Notice tone="success">{notice}</Notice>}
+      <Button size="lg" className="btn-block" loading={busy} onClick={() => void submit()} icon={<Check size={18} />}>
+        {busy ? "Filing…" : "File visit for review"}
+      </Button>
+
+      <VisitHistoryCard history={history} />
     </div>
   );
 }
