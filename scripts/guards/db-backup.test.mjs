@@ -27,6 +27,8 @@ const cron = read(BACKEND_DIR, 'src', 'worker', 'cron.ts');
 const runnerSrc = read(REPO_ROOT, 'scripts', 'db-backup-runner.js');
 const restoreSrc = read(REPO_ROOT, 'scripts', 'db-restore-sql.js');
 const settingsRoute = read(BACKEND_DIR, 'src', 'worker', 'routes', 'settings.ts');
+const appSettings = read(BACKEND_DIR, 'src', 'shared', 'app-settings.ts');
+const runnerRoute = read(BACKEND_DIR, 'src', 'worker', 'routes', 'runner.ts');
 const settingsDashboard = read(FRONTEND_SRC, 'components', 'SettingsDashboard.tsx');
 const architecture = read(REPO_ROOT, 'architecture.md');
 const agents = read(REPO_ROOT, 'AGENTS.md');
@@ -218,6 +220,36 @@ describe('restore path', () => {
     assert.match(restoreSrc, /hasSqlite3/);
     assert.doesNotMatch(restoreSrc, /executescript\s*\(/);
     assert.equal(typeof hasSqlite3(), 'boolean');
+  });
+});
+
+describe('retention (GFS)', () => {
+  it('promotes weekly/monthly/yearly copies on their own cadence', () => {
+    assert.match(runnerSrc, /weekly\/\$\{istDate\}\.sql\.gz/);
+    assert.match(runnerSrc, /monthly\/\$\{month\}-01\.sql\.gz/);
+    assert.match(runnerSrc, /yearly\/\$\{year\}\.sql\.gz/);
+    // A disabled tier (0) writes no copy.
+    assert.match(runnerSrc, /retention\.weeklyWeeks > 0/);
+    assert.match(runnerSrc, /retention\.yearlyYears > 0/);
+  });
+
+  it('applies the ladder as an R2 lifecycle policy, never per-object deletes', () => {
+    assert.match(runnerSrc, /'r2', 'bucket', 'lifecycle', 'set'/);
+    assert.match(runnerSrc, /deleteObjectsTransition/);
+    assert.match(runnerSrc, /abortMultipartUploadsTransition/);
+    assert.doesNotMatch(runnerSrc, /r2', 'object', 'delete'/);
+  });
+
+  it('reads the configurable Setting through the secret runner endpoint', () => {
+    assert.match(runnerSrc, /\/api\/runner\/backup-config/);
+    assert.match(runnerSrc, /loadRetention/);
+    assert.match(appSettings, /'db:backup:retention'/);
+    assert.match(appSettings, /dailyDays: 14/);
+    assert.match(runnerRoute, /\/api\/runner\/backup-config/);
+  });
+
+  it('never blocks a backup when the retention config is unavailable', () => {
+    assert.match(runnerSrc, /using defaults/);
   });
 });
 

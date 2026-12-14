@@ -26,6 +26,10 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       BACKUP_KV: ${{ github.event.inputs.kv }}
+      # Retention ladder lives in Setting `db:backup:retention`; the runner
+      # reads it through the secret-gated /api/runner/backup-config.
+      WORKER_URL: ${{ secrets.WORKER_URL }}
+      SHARED_SECRET: ${{ secrets.SHARED_SECRET }}
       # Secrets cannot be tested in `if:` directly; the env indirection does.
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     steps:

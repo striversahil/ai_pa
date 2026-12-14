@@ -25,10 +25,20 @@
  *
  * Sundays also snapshot KV CHAT_FILES values to one tarball (165 keys ≈ a few
  * MB). R2 call recordings are excluded by design (90-day lifecycle).
- * Retention is server-side R2 lifecycle (daily/ 30d, monthly/ 400d), so this
- * script never deletes. The run result lands in Setting `db:backup:latest`
- * (+ `db:backup:<date>`), which GET /api/settings surfaces as preview.backup
- * for the Settings dashboard. Any failure exits non-zero (red run + Slack).
+ *
+ * RETENTION — a configurable GFS ladder, enforced by server-side R2 lifecycle
+ * (this script NEVER deletes an object). Setting `db:backup:retention` holds
+ * {dailyDays, weeklyWeeks, monthlyMonths, yearlyYears}. On its cadence the
+ * runner also promotes a copy into `weekly/YYYY-MM-DD.sql.gz` (Sundays),
+ * `monthly/YYYY-MM.sql.gz` (1st) and `yearly/YYYY.sql.gz` (Jan 1), then writes
+ * the matching R2 lifecycle policy (one age rule per prefix + the multipart
+ * abort rule). A tier set to 0 writes no new copies and drains its prefix
+ * within a day. The ladder is read from the Worker (`/api/runner/backup-config`)
+ * so manual and cron runs agree; unreachable = compiled defaults, never a fail.
+ *
+ * The run result lands in Setting `db:backup:latest` (+ `db:backup:<date>`),
+ * which GET /api/settings surfaces as preview.backup for the Settings
+ * dashboard. Any failure exits non-zero (red run + Slack).
  *
  * Env: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID (GH secrets of the same
  * name; never in .env). Flags: --kv=yes|no|auto (default auto = Sundays IST),
@@ -60,6 +70,19 @@ const DRILL_MAX_SQL_BYTES = 95_000;
 const DRILL_FREE_BYTES = 1400 * 1024 * 1024; // + ordered.sql (~450 MB)
 const WRANGLER = ['npx', '--yes', 'wrangler@4'];
 
+// GFS ladder defaults + bounds. Mirror of founder-os_backend/src/shared/
+// app-settings.ts#DEFAULT_BACKUP_RETENTION / BACKUP_RETENTION_LIMITS; the
+// Worker validates on write, and we re-clamp here so a bad endpoint response
+// can never widen retention.
+const DEFAULT_RETENTION = { dailyDays: 14, weeklyWeeks: 8, monthlyMonths: 12, yearlyYears: 5 };
+const RETENTION_LIMITS = {
+  dailyDays: [1, 365],
+  weeklyWeeks: [0, 520],
+  monthlyMonths: [0, 120],
+  yearlyYears: [0, 100],
+};
+const DAY_SECONDS = 86_400;
+
 const root = path.join(__dirname, '..');
 const backendDir = path.join(root, 'founder-os_backend');
 
@@ -76,7 +99,71 @@ function istParts() {
   const d = new Date();
   const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'short' }).format(d);
-  return { date, isSunday: weekday === 'Sun', isFirstOfMonth: date.endsWith('-01'), month: date.slice(0, 7) };
+  return {
+    date,
+    isSunday: weekday === 'Sun',
+    isFirstOfMonth: date.endsWith('-01'),
+    isFirstOfYear: date.endsWith('-01-01'),
+    month: date.slice(0, 7),
+    year: date.slice(0, 4),
+  };
+}
+
+/**
+ * Read the GFS ladder from the Worker (Setting db:backup:retention). Any
+ * failure — missing env, timeout, bad body — falls back to the compiled
+ * defaults: retention must never be able to block a backup.
+ */
+async function loadRetention() {
+  const url = process.env.WORKER_URL || '';
+  const secret = process.env.SHARED_SECRET || '';
+  if (!url || !secret) return { ...DEFAULT_RETENTION, source: 'defaults' };
+  try {
+    const res = await fetch(`${url}/api/runner/backup-config`, {
+      headers: { Authorization: `Bearer ${secret}` },
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    const cfg = body?.retention && typeof body.retention === 'object' ? body.retention : {};
+    const out = { ...DEFAULT_RETENTION };
+    for (const key of Object.keys(RETENTION_LIMITS)) {
+      const n = Number(cfg[key]);
+      const [min, max] = RETENTION_LIMITS[key];
+      if (Number.isInteger(n) && n >= min && n <= max) out[key] = n;
+    }
+    return { ...out, source: 'setting' };
+  } catch (e) {
+    console.error(`db-backup: retention config unavailable (${String((e && e.message) || e).slice(0, 120)}), using defaults`);
+    return { ...DEFAULT_RETENTION, source: 'defaults' };
+  }
+}
+
+/** R2 lifecycle policy for the ladder. One age rule per prefix; a disabled
+ *  tier (0) expires within a day so its remaining copies drain. `latest.*`
+ *  has no prefix and is never expired; a 7-day multipart-abort rule keeps
+ *  aborted uploads from lingering. This REPLACES the whole bucket policy. */
+function buildLifecycle(retention) {
+  const expire = (id, prefix, days) => ({
+    id,
+    enabled: true,
+    conditions: { prefix },
+    deleteObjectsTransition: { condition: { type: 'Age', maxAge: Math.max(1, days) * DAY_SECONDS } },
+  });
+  return {
+    rules: [
+      expire('daily', 'daily/', retention.dailyDays),
+      expire('weekly', 'weekly/', retention.weeklyWeeks > 0 ? retention.weeklyWeeks * 7 : 1),
+      expire('monthly', 'monthly/', retention.monthlyMonths > 0 ? retention.monthlyMonths * 30 : 1),
+      expire('yearly', 'yearly/', retention.yearlyYears > 0 ? retention.yearlyYears * 365 : 1),
+      {
+        id: 'abort-multipart',
+        enabled: true,
+        conditions: {},
+        abortMultipartUploadsTransition: { condition: { type: 'Age', maxAge: 7 * DAY_SECONDS } },
+      },
+    ],
+  };
 }
 
 function freeBytes(dir) {
@@ -156,7 +243,7 @@ async function backupKv(workdir, token, account) {
 async function main() {
   const t0 = Date.now();
   const argv = Object.fromEntries(process.argv.slice(2).map((a) => { const m = a.match(/^--([^=]+)=(.*)$/); return m ? [m[1], m[2]] : [a.replace(/^--/, ''), 'yes']; }));
-  const { date: istDate, isSunday, isFirstOfMonth, month } = istParts();
+  const { date: istDate, isSunday, isFirstOfMonth, isFirstOfYear, month, year } = istParts();
   const kvMode = String(argv.kv || process.env.BACKUP_KV || 'auto').toLowerCase(); // '' = auto (cron dispatch sends no inputs)
   const drillMode = String(argv.drill || process.env.BACKUP_DRILL || 'auto').toLowerCase();
   const replayMode = String(argv['no-replay'] !== undefined ? 'no' : argv.replay || process.env.BACKUP_REPLAY || 'auto').toLowerCase();
@@ -168,7 +255,8 @@ async function main() {
   const token = process.env.CLOUDFLARE_API_TOKEN || '';
   const account = process.env.CLOUDFLARE_ACCOUNT_ID || '';
   if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID env required (GH secrets)');
-  console.log(`db-backup: date=${istDate} kv=${wantKv ? 'yes' : 'no'} drill=${wantDrill ? 'yes' : 'no'} replay=${wantReplay ? 'yes' : 'no'}`);
+  const retention = await loadRetention();
+  console.log(`db-backup: date=${istDate} kv=${wantKv ? 'yes' : 'no'} drill=${wantDrill ? 'yes' : 'no'} replay=${wantReplay ? 'yes' : 'no'} retention=${retention.source} daily=${retention.dailyDays}d weekly=${retention.weeklyWeeks}w monthly=${retention.monthlyMonths}m yearly=${retention.yearlyYears}y`);
 
   const workdir = workdirFor('db-backup-');
   const need = wantDrill ? DRILL_FREE_BYTES : MIN_FREE_BYTES;
@@ -222,10 +310,21 @@ async function main() {
   console.log('db-backup: uploading dump…');
   put(`daily/${istDate}.sql.gz`, gzPath, 'application/gzip');
   put('latest.sql.gz', gzPath, 'application/gzip');
+  // GFS promotions: a tier only receives a copy when it is enabled (> 0).
+  let weeklyKey = null;
   let monthlyKey = null;
-  if (isFirstOfMonth) {
+  let yearlyKey = null;
+  if (retention.weeklyWeeks > 0 && isSunday) {
+    weeklyKey = `weekly/${istDate}.sql.gz`;
+    put(weeklyKey, gzPath, 'application/gzip');
+  }
+  if (retention.monthlyMonths > 0 && isFirstOfMonth) {
     monthlyKey = `monthly/${month}-01.sql.gz`;
     put(monthlyKey, gzPath, 'application/gzip');
+  }
+  if (retention.yearlyYears > 0 && isFirstOfYear) {
+    yearlyKey = `yearly/${year}.sql.gz`;
+    put(yearlyKey, gzPath, 'application/gzip');
   }
 
   // KV weekly snapshot (values tarball; key manifest inside).
@@ -238,6 +337,21 @@ async function main() {
     kv = { backedUp: true, keys: k.keys, bytes: k.bytes, key: `kv/${istDate}.tar.gz` };
     put(kv.key, tarPath, 'application/gzip');
     console.log(`db-backup: KV keys=${k.keys} bytes=${k.bytes}`);
+  }
+
+  // Retention: replace the bucket lifecycle policy to match the ladder. This
+  // is the ONLY thing that expires objects — the script never deletes one.
+  // Non-fatal: a policy failure leaves the previous (safer) rules in place.
+  let lifecycle = { applied: false, error: null };
+  try {
+    const lcPath = path.join(workdir, 'lifecycle.json');
+    fs.writeFileSync(lcPath, JSON.stringify(buildLifecycle(retention), null, 2));
+    wrangler(['r2', 'bucket', 'lifecycle', 'set', BUCKET, '--file', lcPath, '--force']);
+    lifecycle = { applied: true, error: null };
+    console.log('db-backup: lifecycle policy applied');
+  } catch (e) {
+    lifecycle = { applied: false, error: String((e && e.message) || e).slice(0, 200) };
+    console.error(`db-backup: lifecycle policy FAILED (backup still valid): ${lifecycle.error}`);
   }
 
   // Gate 3 (monthly) — import into a scratch D1 and count tables. The dump is
@@ -263,7 +377,7 @@ async function main() {
     dumpBytes: stats.bytes, bytes: fs.statSync(gzPath).size, sha256: sha,
     tables: stats.tables, inserts: stats.inserts,
     integrity: replay ? replay.integrity : 'skipped',
-    kv, drill, monthlyKey,
+    retention, lifecycle, weeklyKey, monthlyKey, yearlyKey, kv, drill,
     finishedAt: new Date().toISOString(), ms: Date.now() - t0,
   };
   const manifestPath = path.join(workdir, 'manifest.json');
@@ -283,7 +397,7 @@ async function main() {
   wrangler(['d1', 'execute', DB_NAME, '--remote', '--file', sqlPath]);
 
   fs.rmSync(workdir, { recursive: true, force: true });
-  console.log(`db-backup: OK date=${istDate} tables=${stats.tables} inserts=${stats.inserts} bytes=${manifest.bytes} sha=${sha.slice(0, 12)} kv=${kv.backedUp ? kv.keys : 'no'} drill=${drill.ran ? (drill.error ? 'failed' : 'yes') : 'no'} ms=${Date.now() - t0}`);
+  console.log(`db-backup: OK date=${istDate} tables=${stats.tables} inserts=${stats.inserts} bytes=${manifest.bytes} sha=${sha.slice(0, 12)} weekly=${weeklyKey ? 'yes' : 'no'} monthly=${monthlyKey ? 'yes' : 'no'} yearly=${yearlyKey ? 'yes' : 'no'} lifecycle=${lifecycle.applied ? 'applied' : 'failed'} kv=${kv.backedUp ? kv.keys : 'no'} drill=${drill.ran ? (drill.error ? 'failed' : 'yes') : 'no'} ms=${Date.now() - t0}`);
 
   if (drill.error) throw new Error(`backup published but the monthly restore drill failed: ${drill.error}`);
 }

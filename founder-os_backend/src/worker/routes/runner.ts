@@ -9,9 +9,21 @@ import { deps, requireSecret, notifyLive, broadcastLive, LiveEvent, createEnquir
 import { prisma } from '../../shared/prisma';
 import { logger } from '../../shared/logger';
 import { cacheGet, cacheSet, cacheDel } from '../../shared/cache';
+import { getAppSetting, parseBackupRetention, DEFAULT_BACKUP_RETENTION } from '../../shared/app-settings';
 import { readBody } from '../http';
 
 export function registerRunnerRoutes(app: Hono<{ Bindings: Bindings }>): void {
+  // ── db-backup retention config ──────────────────────────────────────────────
+  // The nightly db-backup runner reads the configurable GFS ladder from here so
+  // a manual run and the cron run agree. Setting `db:backup:retention` is the
+  // only source; an unreadable value falls back to the compiled default.
+  app.get('/api/runner/backup-config', async (c) => {
+    if (!requireSecret(c)) return c.text('Unauthorized', 401);
+    const raw = await getAppSetting('db:backup:retention');
+    const retention = parseBackupRetention(raw) ?? DEFAULT_BACKUP_RETENTION;
+    return c.json({ retention });
+  });
+
   // ── whatsapp-digest runner ───────────────────────────────────────────────────
   app.get('/api/runner/messages/unprocessed', async (c) => {
     if (!requireSecret(c)) return c.text('Unauthorized', 401);

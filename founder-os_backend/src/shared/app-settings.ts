@@ -97,7 +97,64 @@ export const APP_SETTINGS: Record<string, AppSettingSpec> = {
     options: [],
     default: '',
   },
+  'db:backup:retention': {
+    key: 'db:backup:retention',
+    label: 'Database backup retention (GFS)',
+    hint: 'JSON: {"dailyDays":14,"weeklyWeeks":8,"monthlyMonths":12,"yearlyYears":5}. Daily snapshots are kept dailyDays; one weekly for weeklyWeeks, one monthly for monthlyMonths, one yearly for yearlyYears. 0 turns a tier off (no new copies; existing ones drain within a day). Enforced by R2 lifecycle — lowering a value permanently expires older snapshots on the next nightly run.',
+    kind: 'json',
+    options: [],
+    default: '{"dailyDays":14,"weeklyWeeks":8,"monthlyMonths":12,"yearlyYears":5}',
+  },
 };
+
+// ── Database backup retention (GFS ladder) ──────────────────────────────────
+// One definition shared by the Settings UI validator, the runner-config
+// endpoint, and the db-backup runner (scripts/db-backup-runner.js mirrors the
+// bounds so a bad Setting can never widen them). A tier value of 0 = off: the
+// runner writes no new copies into that prefix and its lifecycle rule expires
+// the remaining ones within a day.
+export interface BackupRetention {
+  dailyDays: number;
+  weeklyWeeks: number;
+  monthlyMonths: number;
+  yearlyYears: number;
+}
+
+export const DEFAULT_BACKUP_RETENTION: BackupRetention = { dailyDays: 14, weeklyWeeks: 8, monthlyMonths: 12, yearlyYears: 5 };
+
+const BACKUP_RETENTION_LIMITS: Record<keyof BackupRetention, readonly [number, number]> = {
+  dailyDays: [1, 365],
+  weeklyWeeks: [0, 520],
+  monthlyMonths: [0, 120],
+  yearlyYears: [0, 100],
+};
+
+/** Validate a retention JSON string; missing keys fall back to the default and
+ *  every present key must be an integer inside its tier bound. */
+export function validateBackupRetention(raw: string): BackupRetention {
+  let parsed: any;
+  try { parsed = JSON.parse(raw); } catch { throw new Error('db:backup:retention must be valid JSON'); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('db:backup:retention must be a JSON object');
+  }
+  const out = { ...DEFAULT_BACKUP_RETENTION };
+  for (const key of Object.keys(BACKUP_RETENTION_LIMITS) as (keyof BackupRetention)[]) {
+    if (parsed[key] === undefined) continue;
+    const n = Number(parsed[key]);
+    const [min, max] = BACKUP_RETENTION_LIMITS[key];
+    if (!Number.isInteger(n) || n < min || n > max) {
+      throw new Error(`db:backup:retention.${key} must be an integer ${min}–${max}`);
+    }
+    out[key] = n;
+  }
+  return out;
+}
+
+export function parseBackupRetention(raw: string): BackupRetention | null {
+  try {
+    return String(raw ?? '').trim() ? validateBackupRetention(raw) : { ...DEFAULT_BACKUP_RETENTION };
+  } catch { return null; }
+}
 
 export async function getAppSetting(key: string): Promise<string> {
   const spec = APP_SETTINGS[key];
@@ -129,6 +186,7 @@ export async function setAppSetting(key: string, value: string): Promise<void> {
       : `invalid value for ${key}: must be a model id like org/model (≤120 chars)`);
   }
   if (key === 'ai:providers' && v) validateAiProvidersJson(v);
+  if (key === 'db:backup:retention' && v) validateBackupRetention(v);
   await prisma.setting.upsert({
     where: { key },
     update: { value: v },
