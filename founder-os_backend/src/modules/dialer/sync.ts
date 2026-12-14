@@ -7,7 +7,7 @@ import { insertCalls } from '../device-calls/store';
 import { istDay } from '../device-calls/types';
 import { getConfig, pendingRowForNumber, settleQueueRow } from './queue';
 import { LIVE_STATES } from './types';
-import { capCallback, toKey } from './pure';
+import { capCallback, dispositionOf, toKey } from './pure';
 import { logCall, callStatements } from './audit';
 
 type Db = D1Database;
@@ -75,6 +75,7 @@ async function syncPhoneLogCalls(
     ...callStatements(db, rows.map((r) => ({
       callId: r.call.idempotencyKey, number: r.call.numberE164, agentId: device.telecallerId,
       durationSec: r.call.durationSec, eventType: 'call.logged' as const, createdAt: r.call.attemptAt,
+      connected: String(r.call.status) === 'CONNECTED',
     }))),
   ]);
   for (const r of rows) out.acceptedCalls.push(r.id);
@@ -165,11 +166,16 @@ async function syncOneCall(
     // The call is a business fact: record it in the audit trail (core_log,
     // domain 'call'). A dispositioned call also records how it ended. The
     // recording bytes + live state stay in DeviceCall. Best-effort.
+    // "Connected" mirrors the report rule: a real disposition's own flag wins,
+    // else the raw call-log status (dialer/report.ts#reached).
+    const connected = disposition
+      ? !!dispositionOf(cfg, disposition)?.connected
+      : String(call.status) === 'CONNECTED';
     await logCall({
       callId: call.idempotencyKey, number: call.numberE164,
       customerId: String(raw?.customerId ?? ''), agentId: device.telecallerId,
       durationSec: call.durationSec, disposition: disposition || undefined,
-      queueId: queueId ?? undefined,
+      queueId: queueId ?? undefined, connected,
       eventType: disposition ? 'call.dispositioned' : 'call.logged',
       createdAt: call.attemptAt,
     }).catch(() => {});

@@ -196,6 +196,25 @@ The bulk phone-log path (`modules/dialer/sync.ts#syncPhoneLogCalls`) batches the
 audit INSERTs in the same `db.batch()` as the call rows. `qty` = duration seconds;
 `note` = disposition; recording bytes stay in `DeviceCall`.
 
+**Connected calls per day is a direct count.** Every call row carries
+`toValue = 'connected' | 'not_connected'`, computed at write time by the ONE report
+rule (`dialer/report.ts#reached`): a real disposition's own `connected` flag wins,
+else the raw call-log status is `CONNECTED`. So:
+
+```sql
+SELECT day,
+       COUNT(*) AS attempted,
+       SUM(CASE WHEN toValue = 'connected' THEN 1 ELSE 0 END) AS connected
+FROM core_log
+WHERE domain = 'call'
+GROUP BY day
+ORDER BY day DESC;
+```
+
+History before 2026-12-13 was backfilled from `DeviceCall` by migration
+`0227` (`source='LEGACY'`, `eventId='call:'||id`, idempotent); the result matches
+the dialer report exactly.
+
 ### Threads — domain `thread`
 | Key | Atomic | Emitted from |
 |---|---|---|

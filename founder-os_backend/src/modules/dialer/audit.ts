@@ -18,6 +18,8 @@ export interface CallAudit {
   disposition?: string;
   queueId?: string;
   eventType: 'call.logged' | 'call.dispositioned';
+  /** Whether the call reached the customer (disposition flag, else call status). */
+  connected?: boolean;
   source?: EventSource;
   createdAt?: string;
 }
@@ -36,6 +38,9 @@ export function callEntry(a: CallAudit): LogEntry {
     actorType: a.agentName || a.agentId ? 'USER' : 'SYSTEM',
     source: a.source ?? 'API',
     note: a.disposition ? String(a.disposition) : null,
+    // `toValue` carries the connection outcome so "connected calls in a day" is a
+    // plain `WHERE toValue='connected'` count, not a config-dependent derivation.
+    toValue: a.connected === undefined ? null : a.connected ? 'connected' : 'not_connected',
     qty: Number.isFinite(Number(a.durationSec)) ? Number(a.durationSec) : null,
     changes: {
       ...(a.number ? { number: a.number } : {}),
