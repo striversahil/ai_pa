@@ -1,4 +1,4 @@
-// field-logger-pairing.test.mjs — Guard: Field Logger pairing (mig 0226).
+// field-logger-pairing.test.mjs — Guard: Field Logger pairing (mig 0228).
 //
 // Field staff pair a phone like attendance (6-digit numeric code, single-use,
 // 10 minutes, max 2 phones) but the console lives in the Sales Dashboard and
@@ -19,10 +19,10 @@ import { BACKEND_DIR, FRONTEND_SRC, REPO_ROOT } from './_bundle.mjs';
 const be = (p) => readFileSync(join(BACKEND_DIR, 'src', p), 'utf8');
 const fe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
 const web = (p) => readFileSync(join(REPO_ROOT, 'web/field-logger/frontend', p), 'utf8');
-const mig = readFileSync(join(BACKEND_DIR, 'migrations/0226_field_logger_pairing.sql'), 'utf8');
+const mig = readFileSync(join(BACKEND_DIR, 'migrations/0228_field_logger_pairing.sql'), 'utf8');
 const schema = readFileSync(join(BACKEND_DIR, 'prisma/schema.prisma'), 'utf8');
 
-describe('field pairing tables (mig 0226)', () => {
+describe('field pairing tables (mig 0228)', () => {
   it('creates codes, devices and one posting per member', () => {
     for (const table of ['"FieldPairingCode"', '"FieldDevice"', '"FieldStaffPosting"']) {
       assert.ok(mig.includes(`CREATE TABLE IF NOT EXISTS ${table}`), `${table} missing`);
@@ -110,8 +110,8 @@ describe('console and phone door are wired like the attendance split', () => {
   });
 });
 
-describe('daily expenses (mig 0227)', () => {
-  const mig = readFileSync(join(BACKEND_DIR, 'migrations/0227_field_logger_expenses.sql'), 'utf8');
+describe('daily expenses (mig 0229)', () => {
+  const mig = readFileSync(join(BACKEND_DIR, 'migrations/0229_field_logger_expenses.sql'), 'utf8');
 
   it('keeps one report per staffer per day and metadata for R2 receipts', () => {
     for (const table of ['"FieldExpenseReport"', '"FieldExpenseReceipt"']) {
