@@ -6,8 +6,10 @@
  * direction 'in'. Writes bust the accounts dashboard KV cache.
  */
 import { prisma } from '../../shared/prisma';
+import { commitWith } from '../../shared/commit';
+import { getD1Database } from '../../shared/prisma-d1';
 import { invalidateAccountsCache, istDateStr } from './service';
-import { logAccounts } from './audit';
+import { logAccounts, accountsEntry } from './audit';
 import {
   CASH_IMPORT_MAX_ROWS, cashDedupeKey, cashEntryFor, parseCashSheet,
 } from './cash-import';
@@ -133,27 +135,36 @@ function cleanCashInput(input: any, partial: boolean) {
 
 export async function createCashEntry(input: any, enteredBy: string | null): Promise<CashEntry> {
   const data = cleanCashInput(input || {}, false);
-  const row: any = await (prisma as any).dispatchCashEntry.create({
-    data: {
-      id: crypto.randomUUID(),
-      ...(data as any),
-      party: String((data as any).party ?? ''),
-      purpose: String((data as any).purpose ?? ''),
-      enteredBy: String(enteredBy || '').slice(0, 200),
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-  });
+  const full: any = {
+    id: crypto.randomUUID(),
+    ...(data as any),
+    party: String((data as any).party ?? ''),
+    purpose: String((data as any).purpose ?? ''),
+    enteredBy: String(enteredBy || '').slice(0, 200),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+  const logInput = {
+    entityType: 'cash' as const, entityId: String(full.id), refLabel: String(full.party ?? ''),
+    eventType: 'accounts.cash_posted' as const, actorName: String(enteredBy || ''), source: 'UI' as const,
+    note: String(full.purpose ?? '') || undefined,
+    to: String(full.direction === 'in' ? 'in' : 'out'),
+    changes: { amount: full.amount ?? null, kind: full.kind ?? '' },
+  };
+  const model: any = (prisma as any).dispatchCashEntry;
+  const db = getD1Database();
+  if (db && typeof model.createStatement === 'function') {
+    // Log-first (P1-3): the cash row and its core_log entry commit in ONE batch.
+    const ins = model.createStatement({ data: full });
+    await commitWith({ DB: db }, [accountsEntry(logInput)], [db.prepare(ins.sql).bind(...ins.params)], {});
+  } else {
+    // Postgres/Express or a shim without the helper: same write, best-effort log.
+    await model.create({ data: full });
+    await logAccounts(logInput).catch(() => {});
+  }
   await invalidateAccountsCache();
   const { entries } = await listCashEntries();
-  await logAccounts({
-    entityType: 'cash', entityId: String(row.id), refLabel: String((row as any).party ?? ''),
-    eventType: 'accounts.cash_posted', actorName: String(enteredBy || ''), source: 'UI',
-    note: String((row as any).purpose ?? '') || undefined,
-    to: String((row as any).direction === 'in' ? 'in' : 'out'),
-    changes: { amount: (row as any).amount ?? null, kind: (row as any).kind ?? '' },
-  }).catch(() => {});
-  return entries.find((e) => e.id === String(row.id)) ?? toCashEntry(row, 0);
+  return entries.find((e) => e.id === String(full.id)) ?? toCashEntry(full, 0);
 }
 
 export async function updateCashEntry(id: string, input: any): Promise<CashEntry> {
@@ -163,19 +174,24 @@ export async function updateCashEntry(id: string, input: any): Promise<CashEntry
   if (!existing || existing.deleted) throw new Error('cash entry not found');
   const data = cleanCashInput(input || {}, true);
   if (Object.keys(data).length === 0) throw new Error('nothing to update');
-  await (prisma as any).dispatchCashEntry.update({
-    where: { id: String(existing.id) },
-    data: { ...data, updatedAt: new Date() },
-  });
+  const model: any = (prisma as any).dispatchCashEntry;
+  const db = getD1Database();
+  const logInput = {
+    entityType: 'cash' as const, entityId: String(existing.id), refLabel: String((existing as any).party ?? ''),
+    eventType: 'accounts.cash_updated' as const, source: 'UI' as const,
+    changes: { fields: Object.keys(data) },
+  };
+  if (db && typeof model.updateStatement === 'function') {
+    const u = model.updateStatement({ where: { id: String(existing.id) }, data: { ...data, updatedAt: new Date() } });
+    await commitWith({ DB: db }, [accountsEntry(logInput)], [db.prepare(u.sql).bind(...u.params)], {});
+  } else {
+    await model.update({ where: { id: String(existing.id) }, data: { ...data, updatedAt: new Date() } });
+    await logAccounts(logInput).catch(() => {});
+  }
   await invalidateAccountsCache();
   const { entries } = await listCashEntries();
   const found = entries.find((e) => e.id === String(existing.id));
   if (!found) throw new Error('cash entry not found');
-  await logAccounts({
-    entityType: 'cash', entityId: String(existing.id), refLabel: String((existing as any).party ?? ''),
-    eventType: 'accounts.cash_updated', source: 'UI',
-    changes: { fields: Object.keys(data) },
-  }).catch(() => {});
   return found;
 }
 
@@ -184,15 +200,20 @@ export async function deleteCashEntry(id: string): Promise<void> {
     where: { id: String(id) },
   }).catch(() => null);
   if (!existing || existing.deleted) throw new Error('cash entry not found');
-  await (prisma as any).dispatchCashEntry.update({
-    where: { id: String(existing.id) },
-    data: { deleted: true, updatedAt: new Date() },
-  });
+  const model: any = (prisma as any).dispatchCashEntry;
+  const db = getD1Database();
+  const logInput = {
+    entityType: 'cash' as const, entityId: String(existing.id), refLabel: String((existing as any).party ?? ''),
+    eventType: 'accounts.cash_voided' as const, source: 'UI' as const,
+  };
+  if (db && typeof model.updateStatement === 'function') {
+    const u = model.updateStatement({ where: { id: String(existing.id) }, data: { deleted: true, updatedAt: new Date() } });
+    await commitWith({ DB: db }, [accountsEntry(logInput)], [db.prepare(u.sql).bind(...u.params)], {});
+  } else {
+    await model.update({ where: { id: String(existing.id) }, data: { deleted: true, updatedAt: new Date() } });
+    await logAccounts(logInput).catch(() => {});
+  }
   await invalidateAccountsCache();
-  await logAccounts({
-    entityType: 'cash', entityId: String(existing.id), refLabel: String((existing as any).party ?? ''),
-    eventType: 'accounts.cash_voided', source: 'UI',
-  }).catch(() => {});
 }
 
 export interface CashImportResult {

@@ -200,3 +200,16 @@ test('the quotation Accept batch is log-first (P1-3, core-quote)', () => {
   assert.doesNotMatch(audit, /quoteEntriesInBatch/);
   assert.doesNotMatch(audit, /logInBatch/);
 });
+
+test('accounts cash writes commit log-first (P1-3)', () => {
+  const cash = read('src/automations/accounts/cash.ts');
+  assert.match(cash, /import \{ logAccounts, accountsEntry \} from '\.\/audit'/);
+  // Create, update and void each use the shim builder + the shared commit helper.
+  assert.match(cash, /typeof model\.createStatement === 'function'/);
+  assert.match(cash, /typeof model\.updateStatement === 'function'/);
+  assert.match(cash, /commitWith\(\{ DB: db \}, \[accountsEntry\(logInput\)\]/);
+  // The Postgres/Express fallbacks stay.
+  assert.match(cash, /await model\.create\(\{ data: full \}\)/);
+  const audit = read('src/automations/accounts/audit.ts');
+  assert.match(audit, /export function accountsEntry/);
+});
