@@ -18,13 +18,15 @@ export function priceLines(items: CoreQuoteItem[], mode: GstMode): CoreQuoteItem
 }
 
 export default function QuoteItemEditor({
-  items, onChange, labels, gstMode, defaultGst,
+  items, onChange, labels, gstMode, defaultGst, showSummary = true,
 }: {
   items: CoreQuoteItem[];
   onChange: (next: CoreQuoteItem[]) => void;
   labels: QuoteColumnLabels;
   gstMode: GstMode;
   defaultGst: number;
+  /** The totals row beside Add item (hidden when the host owns the footer). */
+  showSummary?: boolean;
 }) {
   const set = (i: number, patch: Partial<CoreQuoteItem>) => onChange(priceLines(items.map((it, j) => (j === i ? { ...it, ...patch } : it)), gstMode));
   const remove = (i: number) => onChange(priceLines(items.filter((_, j) => j !== i), gstMode));
@@ -57,7 +59,7 @@ export default function QuoteItemEditor({
                   <textarea className={INPUT} rows={1} value={it.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="Spec / description" />
                   <Badge tone={it.rateSource === "management" ? "success" : it.rateSource === "rate-available" ? "warning" : "neutral"}>{SOURCE_LABEL[it.rateSource]}</Badge>
                 </td>
-                <td className="px-2 py-1.5"><input type="number" min={0} step="0.01" className={`${INPUT} ${it.rate <= 0 ? "border-[var(--color-warning)]" : ""}`} value={it.rate || ""} onChange={(e) => set(i, { rate: n(e.target.value) })} /></td>
+                <td className="px-2 py-1.5"><input type="number" min={0} step="0.01" className={`${INPUT} ${it.rate <= 0 ? "border-[var(--color-warning)]" : ""}`} value={it.rate || ""} onChange={(e) => set(i, { rate: n(e.target.value) })} placeholder={it.rateSource === "rate-available" ? "Your rate" : undefined} /></td>
                 <td className="px-2 py-1.5"><input type="number" min={0} step="any" className={INPUT} value={it.qty || ""} onChange={(e) => set(i, { qty: n(e.target.value) })} /></td>
                 <td className="px-2 py-1.5"><input className={INPUT} value={it.unit} onChange={(e) => set(i, { unit: e.target.value })} /></td>
                 <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" className={INPUT} value={it.gstPct} onChange={(e) => set(i, { gstPct: n(e.target.value) })} /></td>
@@ -72,9 +74,11 @@ export default function QuoteItemEditor({
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={add}>Add item</Button>
-        <p className="ml-auto text-xs text-[var(--text-secondary)]">
-          Sub total <span className="font-semibold tabular-nums">{money(totals.subTotal)}</span> · GST <span className="font-semibold tabular-nums">{money(totals.gstTotal)}</span> · Total <span className="font-bold tabular-nums text-[var(--text-primary)]">{money(totals.total)}</span>
-        </p>
+        {showSummary ? (
+          <p className="ml-auto text-xs text-[var(--text-secondary)]">
+            Sub total <span className="font-semibold tabular-nums">{money(totals.subTotal)}</span> · GST <span className="font-semibold tabular-nums">{money(totals.gstTotal)}</span> · Total <span className="font-bold tabular-nums text-[var(--text-primary)]">{money(totals.total)}</span>
+          </p>
+        ) : null}
       </div>
     </div>
   );

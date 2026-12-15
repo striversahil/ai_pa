@@ -44,6 +44,7 @@ function shapeLead(r: any): any {
     captureKind: String(r.captureKind ?? ''),
     stage: String((r as any).stage ?? ''),
     leadNo: String((r as any).leadNo ?? ''),
+    rawText: String((r as any).rawText ?? ''),
   };
 }
 

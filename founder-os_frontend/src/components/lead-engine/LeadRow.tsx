@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui";
 import type { CaptureLead } from "@/lead-engine/types";
 import LeadStageChip from "./LeadStageChip";
 
-// One Quick Capture row: identity + contact + requirement, actions by stage.
+// One Quick Capture row: the raw language is the subject, plus source.
 // New: Create enquiry · Link existing · Edit · Mark unqualified.
 // Qualified: the linked enquiry/estimate; edit happens through the enquiry.
 // Unqualified: the terminal remark, read-only.
@@ -17,20 +17,18 @@ export default function LeadRow({ lead, onCreateEnquiry, onLink, onEdit, onUnqua
   onOpenEnquiry: (enquiryId: string) => void;
 }) {
   const isNew = lead.stage === "new";
-  const title = lead.clientCompany || lead.contactName || lead.leadNo || "Lead";
+  const raw = (lead.rawText || lead.productText || "").trim();
+  const title = lead.leadNo || "Lead";
   return (
     <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-[11px] font-bold text-[var(--color-brand-indigo)]">{lead.leadNo || "—"}</span>
+        <span className="font-mono text-[11px] font-bold text-[var(--color-brand-indigo)]">{title}</span>
         <LeadStageChip stage={lead.stage} />
-        <span className="min-w-0 flex-1 truncate text-xs font-bold text-[var(--text-primary)]">{title}</span>
+        {lead.sourceName ? <Badge tone="neutral">{lead.sourceName}</Badge> : null}
         {lead.estNumber ? <Badge tone="neutral">{lead.estNumber}</Badge> : null}
       </div>
+      {raw ? <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-[var(--text-primary)]">{raw}</p> : null}
       <div className="mt-1 space-y-0.5 text-[11px] text-[var(--text-secondary)]">
-        {[lead.contactName, lead.contactPhone].filter(Boolean).join(" · ") ? (
-          <p className="truncate">{[lead.contactName, lead.contactPhone].filter(Boolean).join(" · ")}</p>
-        ) : null}
-        {lead.productText ? <p className="line-clamp-2 whitespace-pre-wrap">{lead.productText}</p> : null}
         {lead.stage === "qualified" && lead.enquiryId ? (
           <p>
             <button type="button" onClick={() => onOpenEnquiry(lead.enquiryId)}

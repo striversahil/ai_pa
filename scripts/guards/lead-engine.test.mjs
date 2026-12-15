@@ -109,14 +109,16 @@ describe("lead-engine — enquiry wiring", () => {
   it("the modal prefills from the lead and carries the lead id through save", () => {
     assert.match(modal, /LeadPrefill/);
     assert.match(modal, /captureLeadId/);
+    assert.match(modal, /pre\?\.sourceName/, "the enquiry source initialises from the lead source");
     assert.match(tracker, /createTrigger/);
     assert.match(tracker, /externalOpenId/);
   });
 
-  it("rawText is listed nowhere — by-enquiry only", () => {
-    assert.ok(!feApi.includes("rawText") || feApi.includes("CaptureByEnquiry"), "list payloads must not carry rawText");
-    const listFn = feApi.slice(feApi.indexOf("fetchCaptureLeads"), feApi.indexOf("fetchCaptureCounts"));
-    assert.ok(!listFn.includes("rawText"), "the list call must not request rawText");
+  it("rawText travels the list (sales desk) but stays closed in Management Review", () => {
+    assert.ok(feApi.includes("rawText"), "the capture list carries the raw language");
+    const search = core.slice(core.indexOf("listCaptureLeads"), core.indexOf("captureCounts"));
+    assert.ok(search.includes("rawText"), "server search covers the raw language");
+    assert.ok(disclosure.includes("<details"), "management review keeps it behind a closed disclosure");
   });
 });
 
@@ -136,6 +138,40 @@ describe("lead-engine — management review disclosure", () => {
     assert.match(rates, /captureLeadNo/);
     assert.ok(!/<p className="text-xs text-\[var\(--text-secondary\)\] font-medium whitespace-pre-wrap leading-relaxed">\{it\.spec\}<\/p>/.test(rates),
       "no raw spec paragraph may remain unguarded");
+  });
+});
+
+describe("lead-engine — intake is source + raw language", () => {
+  it("New Lead is a source picker and one raw textarea, no structured fields", () => {
+    const form = read("founder-os_frontend/src/components/lead-engine/NewLeadModal.tsx");
+    assert.match(form, /SourcePicker/);
+    assert.match(form, /Lead \/ original request/);
+    assert.doesNotMatch(form, /Expected rate|productText\?/, "no structured product/rate fields on intake");
+    assert.ok(core.includes("write the lead as it came in"), "raw text is server-required");
+    assert.ok(core.includes("source is required"), "source is server-required");
+  });
+
+  it("create-enquiry prefill carries the raw language as description + source", () => {
+    const panel = read("founder-os_frontend/src/components/lead-engine/LeadEnginePanel.tsx");
+    assert.ok(panel.includes("rawText") && panel.includes("sourceName"), "prefill hands raw text + source");
+  });
+});
+
+describe("lead-engine — quotation from the enquiry header", () => {
+  it("Create quotation sits next to Add items, not in a banner", () => {
+    const header = read("founder-os_frontend/src/components/enquiry-detail/DetailHeader.tsx");
+    assert.match(header, /onCreateQuote/);
+    assert.match(header, /Create quotation/);
+    assert.ok(header.indexOf("Create quotation") > header.indexOf("Add items"), "the button follows Add items");
+    assert.doesNotMatch(detail, /ready to quote/i, "no separate ready banner in the detail body");
+  });
+
+  it("the quotation drawer renders one totals footer", () => {
+    const editor = read("founder-os_frontend/src/components/core-quote/QuoteItemEditor.tsx");
+    assert.match(editor, /showSummary/);
+    const preview = read("founder-os_frontend/src/components/core-quote/CreateQuoteDrawer.tsx");
+    assert.match(preview, /showSummary=\{false\}/);
+    assert.doesNotMatch(preview, /Sub total.*GST.*Total[\s\S]*Sub total/, "totals must appear once");
   });
 });
 

@@ -33,6 +33,10 @@ export const fetchCaptureLeads = (opts: { stage?: string; q?: string; page?: num
 export const fetchCaptureCounts = () => req<CaptureCounts>("/api/leads/capture/counts");
 
 export interface NewLeadInput {
+  sourceName?: string;
+  sourceRaw?: string;
+  /** The exact unstructured language the lead came in. */
+  rawText?: string;
   clientCompany?: string;
   contactName?: string;
   contactPhone?: string;
@@ -42,8 +46,6 @@ export interface NewLeadInput {
   qtyText?: string;
   specText?: string;
   expectedRateAmount?: number | null;
-  sourceName?: string;
-  sourceRaw?: string;
   note?: string;
 }
 

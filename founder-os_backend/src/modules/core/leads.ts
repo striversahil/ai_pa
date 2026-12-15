@@ -501,34 +501,47 @@ export interface CaptureLeadInput {
   contactEmail?: unknown; location?: unknown; productText?: unknown;
   qtyText?: unknown; specText?: unknown; expectedRateAmount?: unknown;
   sourceName?: unknown; sourceRaw?: unknown; assignedAgentId?: unknown; note?: unknown;
+  /** The exact unstructured lead language (the Quick Capture intake). */
+  rawText?: unknown;
 }
 
-/** Manual entry → stage 'new'. At least a company, a contact or a product. */
+/** First non-blank line — the readable label for a raw-text lead. */
+function rawHeadline(raw: string, max = 120): string {
+  const line = String(raw ?? '').split('\n').map((l) => l.trim()).find((l) => l) ?? '';
+  return line.slice(0, max);
+}
+
+/** Manual entry → stage 'new'. Source + the exact raw language are required;
+ *  nothing is structured out of it. */
 export async function createCaptureLead(db: any, input: CaptureLeadInput, actor: LeadActor): Promise<{ ok: boolean; id?: string; error?: string }> {
   try {
     if (!db) return { ok: false, error: 'unavailable' };
+    const raw = String(input.rawText ?? '').replace(/\r\n/g, '\n').trim().slice(0, 2000);
+    if (!raw) return { ok: false, error: 'write the lead as it came in' };
+    const source = captureText(input.sourceName, 60);
+    if (!source) return { ok: false, error: 'source is required' };
     const company = captureText(input.clientCompany, 200);
     const contact = captureText(input.contactName, 120);
-    const product = captureText(input.productText, 500);
-    if (!company && !contact && !product) return { ok: false, error: 'company, contact or product is required' };
+    const product = captureText(input.productText, 500) || raw.slice(0, 500);
     const now = nowIso();
     const id = `lead-cap:${newId()}`;
     const leadNo = await allocateLeadNo(db, new Date());
     const exp = input.expectedRateAmount === null || input.expectedRateAmount === undefined || input.expectedRateAmount === ''
       ? null : Number(input.expectedRateAmount);
+    const label = rawHeadline(raw);
     await db.prepare(
       `INSERT INTO "core_lead" (${LEAD_COLS.map((c) => `"${c}"`).join(', ')}, "createdAt", "updatedAt") VALUES (${LEAD_COLS.map(() => '?').join(',')}, ?, ?)`,
     ).bind(
       id, `cap:${id.slice(9)}`, leadNo, 'manual',
-      contact || company, company, contact,
+      contact || company || label, company, contact,
       captureText(input.contactPhone, 40), captureText(input.contactEmail, 160),
       captureText(input.location, 200), '', String(input.assignedAgentId ?? ''),
-      captureText(input.sourceName, 60) || 'Other', captureText(input.sourceRaw, 200), '',
+      source, captureText(input.sourceRaw, 200) || source, '',
       product, '', captureText(input.qtyText, 120), captureText(input.specText, 2000),
       Number.isFinite(exp as number) ? exp : null, '', null, '',
       'unqualified', 'open', '', '', '', captureText(input.note, 500),
       'other', '', '', '', '', '', '',
-      istDayStr(), now, now, 'new', captureText(input.note, 2000),
+      istDayStr(), now, now, 'new', raw,
     ).run().catch(async (e: any) => {
       // leadNo race (same NN twice): retry once with a fresh number.
       if (!String(e?.message ?? '').includes('ux_core_lead_no')) throw e;
@@ -537,15 +550,15 @@ export async function createCaptureLead(db: any, input: CaptureLeadInput, actor:
         `INSERT INTO "core_lead" (${LEAD_COLS.map((c) => `"${c}"`).join(', ')}, "createdAt", "updatedAt") VALUES (${LEAD_COLS.map(() => '?').join(',')}, ?, ?)`,
       ).bind(
         id, `cap:${id.slice(9)}`, retryNo, 'manual',
-        contact || company, company, contact,
+        contact || company || label, company, contact,
         captureText(input.contactPhone, 40), captureText(input.contactEmail, 160),
         captureText(input.location, 200), '', String(input.assignedAgentId ?? ''),
-        captureText(input.sourceName, 60) || 'Other', captureText(input.sourceRaw, 200), '',
+        source, captureText(input.sourceRaw, 200) || source, '',
         product, '', captureText(input.qtyText, 120), captureText(input.specText, 2000),
         Number.isFinite(exp as number) ? exp : null, '', null, '',
         'unqualified', 'open', '', '', '', captureText(input.note, 500),
         'other', '', '', '', '', '', '',
-        istDayStr(), now, now, 'new', captureText(input.note, 2000),
+        istDayStr(), now, now, 'new', raw,
       ).run();
     });
     await writeAudit(id, 'lead-capture', { by: actor.name, leadNo }, 'lead-engine: manual lead captured');
@@ -567,6 +580,13 @@ export async function updateCaptureLead(db: any, id: string, patch: CaptureLeadI
     const put = (col: string, v: unknown, max = 500) => {
       if (v !== undefined) { sets.push(`"${col}" = ?`); vals.push(captureText(v, max)); }
     };
+    if (patch.rawText !== undefined) {
+      const raw = String(patch.rawText ?? '').replace(/\r\n/g, '\n').trim().slice(0, 2000);
+      if (!raw) return { ok: false, error: 'write the lead as it came in' };
+      sets.push('"rawText" = ?'); vals.push(raw);
+      sets.push('"productText" = ?'); vals.push(raw.slice(0, 500));
+      sets.push('"customerName" = ?'); vals.push(rawHeadline(raw));
+    }
     put('clientCompany', patch.clientCompany, 200);
     put('contactName', patch.contactName, 120);
     put('contactPhone', patch.contactPhone, 40);
@@ -694,9 +714,9 @@ export async function listCaptureLeads(db: any, opts: { stage?: string; q?: stri
     const binds: any[] = [];
     if (stage && stage !== 'all' && CAPTURE_STAGES.has(stage)) { conds.push(`"stage" = ?`); binds.push(stage); }
     if (q) {
-      conds.push(`(LOWER("leadNo") LIKE ? OR LOWER("clientCompany") LIKE ? OR LOWER("contactName") LIKE ? OR LOWER("contactPhone") LIKE ? OR LOWER("productText") LIKE ? OR LOWER("sourceRef") LIKE ?)`);
+      conds.push(`(LOWER("leadNo") LIKE ? OR LOWER("clientCompany") LIKE ? OR LOWER("contactName") LIKE ? OR LOWER("contactPhone") LIKE ? OR LOWER("productText") LIKE ? OR LOWER("rawText") LIKE ? OR LOWER("sourceRef") LIKE ?)`);
       const like = `%${q.slice(0, 80)}%`;
-      binds.push(like, like, like, like, like, like);
+      binds.push(like, like, like, like, like, like, like);
     }
     const res: any = await db.prepare(
       `SELECT * FROM "core_lead" WHERE ${conds.join(' AND ')} ORDER BY "occurredAt" DESC, "createdAt" DESC LIMIT ?`,

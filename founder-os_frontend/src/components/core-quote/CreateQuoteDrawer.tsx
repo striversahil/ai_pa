@@ -58,8 +58,8 @@ export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
               <p className="text-[11px] text-[var(--text-secondary)]">
                 Prices are prefilled from Management. A rate-available line has no management price — enter your own rate. Remove any line the client did not ask for.
               </p>
-              <QuoteItemEditor items={lines} onChange={setItems} labels={tpl.columnLabels} gstMode={tpl.gstMode} defaultGst={tpl.defaultGstPct} />
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border-card)] p-3 text-xs">
+              <QuoteItemEditor items={lines} onChange={setItems} labels={tpl.columnLabels} gstMode={tpl.gstMode} defaultGst={tpl.defaultGstPct} showSummary={false} />
+              <div className="sticky bottom-[-20px] -mx-5 -mb-5 flex flex-wrap items-center gap-3 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-5 py-3 text-xs">
                 <span>Sub total <b className="tabular-nums">₹{money(totals.subTotal)}</b></span>
                 <span>GST <b className="tabular-nums">₹{money(totals.gstTotal)}</b></span>
                 <span>Total <b className="tabular-nums">₹{money(totals.total)}</b></span>

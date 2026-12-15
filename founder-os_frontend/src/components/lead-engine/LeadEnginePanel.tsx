@@ -32,11 +32,8 @@ export default function LeadEnginePanel() {
   const createFromLead = (lead: CaptureLead) => {
     setLeadCreate({
       prefill: {
-        clientCompany: lead.clientCompany,
-        contactName: lead.contactName,
-        contactEmail: lead.contactEmail,
-        contactPhone: lead.contactPhone,
-        description: lead.productText || lead.specText,
+        description: (lead.rawText || lead.productText || "").trim(),
+        sourceName: lead.sourceName || undefined,
         captureLeadId: lead.id,
       },
       nonce: Date.now(),

@@ -92,8 +92,10 @@ export default function EnquiryDetail({
         redacted={redacted}
         partial={showPartialTag ? { decided: decidedRateItems, total: rateLoopItems.length } : null}
         copilotOpen={copilotOpen}
+        quoteReady={quoteReady}
         onBack={onBack}
         onAddItems={() => setItemsOpen(true)}
+        onCreateQuote={() => setQuoteOpen(true)}
         onEdit={() => onOpenEdit(selectedEnquiry)}
         onRevise={canRevise ? () => { setReviseError(null); setConfirmRevise(true); } : undefined}
         onConcludeRevision={!redacted && onConcludeRevision ? () => { setConcludeError(null); setConfirmConclude(true); } : undefined}
@@ -166,18 +168,6 @@ export default function EnquiryDetail({
         />
       )}
 
-      {quoteReady && (
-        <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-control)] border border-emerald-500/30 bg-emerald-500/5 px-4 py-3">
-          <p className="text-label font-semibold text-[var(--text-primary)]">All lines are priced — this enquiry is ready to quote.</p>
-          <button
-            type="button"
-            onClick={() => setQuoteOpen(true)}
-            className="ml-auto cursor-pointer rounded-[var(--radius-sm)] border-0 bg-emerald-600 px-4 py-2 text-label font-bold text-white hover:bg-emerald-500"
-          >
-            Create quotation
-          </button>
-        </div>
-      )}
       {quoteOpen && (
         <CreateQuoteDrawer
           enquiry={{ id: selectedEnquiry.id, clientCompany: selectedEnquiry.clientCompany, enquiryNumber: selectedEnquiry.enquiryNumber ?? "" }}

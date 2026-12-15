@@ -16,6 +16,8 @@ export interface CaptureLead {
   specText: string;
   sourceName: string;
   sourceRaw: string;
+  /** The exact unstructured language the lead came in. */
+  rawText: string;
   expectedRateAmount: number | null;
   disqualifyReason: string;
   reasonDetail: string;

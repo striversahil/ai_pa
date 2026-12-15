@@ -63,15 +63,15 @@ export default function EnquiryModal({
   // Description has no input in the modal (item-driven enquiries) — the value
   // is preserved on edit and empty on create, submitted through untouched.
   const [formDescription, setFormDescription] = useState(() => editingEnquiry?.description || pre?.description || "");
-  // `Marketing` is a picker group only (see SourcePicker) — the saved source
-  // is always the channel, so the label reads `Enquiry No 3 - 19 NOV Meta`.
-  // Legacy `AI` rows open as TL (new writes normalize AI → TL server-side).
+  // SourcePicker group: the saved source is always the channel
+  // (`Enquiry No 3 - 19 NOV Meta`); legacy `AI` opens as TL.
+  const preSource = !editingEnquiry ? pre?.sourceName || "" : "";
   const [formSource, setFormSource] = useState<string>(() => {
-    const s = editingEnquiry?.source || "TL";
+    const s = editingEnquiry?.source || preSource || "TL";
     return s === "AI" ? "TL" : s;
   });
   const [formChannel, setFormChannel] = useState<string>(() => {
-    const s = editingEnquiry?.source || "";
+    const s = editingEnquiry?.source || preSource || "";
     return isMarketingChannel(s) ? String(s) : "";
   });
   const sourceGroup = isMarketingChannel(formSource) || formSource === "Marketing" ? "Marketing" : formSource;

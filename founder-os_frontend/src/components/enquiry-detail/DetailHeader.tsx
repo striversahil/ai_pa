@@ -15,16 +15,19 @@ const TRASH = "M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5
 // grouped actions on the right (primary = Add items). Pure presentation —
 // EnquiryDetail owns every handler and confirm dialog.
 export default function DetailHeader({
-  enquiry, redacted, partial, copilotOpen,
-  onBack, onAddItems, onEdit, onRevise, onConcludeRevision, onToggleCopilot, onDelete,
+  enquiry, redacted, partial, copilotOpen, quoteReady = false,
+  onBack, onAddItems, onCreateQuote, onEdit, onRevise, onConcludeRevision, onToggleCopilot, onDelete,
 }: {
   enquiry: Enquiry;
   redacted: boolean;
   /** Decided vs loop items while still open (null = no partial tag). */
   partial: { decided: number; total: number } | null;
   copilotOpen: boolean;
+  /** Every line priced: offer the quotation next to Add items. */
+  quoteReady?: boolean;
   onBack: () => void;
   onAddItems: () => void;
+  onCreateQuote?: () => void;
   onEdit: () => void;
   /** Present only when a sent enquiry may be reopened. */
   onRevise?: () => void;
@@ -79,6 +82,9 @@ export default function DetailHeader({
 
       <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:justify-end">
         <Button variant="primary" icon={<Icon d={PLUS} />} onClick={onAddItems}>Add items</Button>
+        {quoteReady && onCreateQuote && (
+          <Button variant="primary" onClick={onCreateQuote} title="Every line is priced — turn this enquiry into a quotation">Create quotation</Button>
+        )}
         {!redacted && (<>
           <Button icon={<Icon d={EDIT} />} onClick={onEdit}>Edit details</Button>
           {onRevise && (

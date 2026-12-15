@@ -4,13 +4,15 @@
 // EnquiryModal re-exports LeadPrefill so existing imports keep working.
 import type { Enquiry } from "../../types";
 
+/** A Quick Capture lead hands its exact language + source (create only). */
 export interface LeadPrefill {
   clientCompany?: string;
   contactName?: string;
   contactEmail?: string;
   contactPhone?: string;
-  /** Lead product/requirement text → the enquiry's unstructured description. */
+  /** Lead language → the enquiry's unstructured description. */
   description?: string;
+  sourceName?: string;
   captureLeadId?: string;
 }
 
