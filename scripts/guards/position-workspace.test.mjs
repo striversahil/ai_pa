@@ -129,12 +129,13 @@ describe('position workspace builder (phase 1, root-only)', () => {
     assert.ok(!session.includes('PersonWorkspace'), 'tabbed pile retired with the single-dashboard home');
 
     const head = fe('views/workspace/SalesHeadDashboard.tsx');
-    // 2026-12-09: Enquiries became Quick Capture — QuickCapturePanel mounts the
-    // real EnquiryTracker beside Ready to quote.
-    for (const panel of ['TelecallingDashboard', 'ZohoEstimates', 'QuickCapturePanel', 'QuotationBoard', 'MasterDataView', 'SalesDispatchPanel', 'FieldStaffPanel', 'SalesObjectionsPanel', 'SalesControllerPanel']) {
+    // 2026-12-15: Quick Capture became the Lead Engine — LeadEnginePanel
+    // mounts the real EnquiryTracker (board toggle hidden) beside Quick
+    // Capture and Queries.
+    for (const panel of ['TelecallingDashboard', 'ZohoEstimates', 'LeadEnginePanel', 'QuotationBoard', 'MasterDataView', 'SalesDispatchPanel', 'FieldStaffPanel', 'SalesObjectionsPanel', 'SalesControllerPanel']) {
       assert.ok(head.includes(panel), `Sales Head page must compose the real ${panel} (never a copy)`);
     }
-    assert.ok(fe('components/core-quote/QuickCapturePanel.tsx').includes('import("@/components/EnquiryTracker")'), 'Quick Capture mounts the real EnquiryTracker');
+    assert.ok(fe('components/lead-engine/LeadEnginePanel.tsx').includes('import("@/components/EnquiryTracker")'), 'Lead Engine mounts the real EnquiryTracker');
     assert.ok(!head.includes('NotificationDock'), 'dashboard-only delay bell retired (global FAB instead)');
     assert.ok(fe('components/notifications/NotificationOverlay.tsx').includes('NotificationFab'), 'always-on bottom-right FAB mounts once, globally');
     assert.ok(head.includes('useWorkspaces') && head.includes('WorkspaceRenderer'), 'admin-granted sheets beyond Sales render as extra tabs (same renderer other roles get)');

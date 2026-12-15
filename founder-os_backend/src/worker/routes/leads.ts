@@ -34,6 +34,7 @@ function shapeLead(r: any): any {
     quotedRateAmount: r.quotedRateAmount ?? null,
     expectedRateAmount: r.expectedRateAmount ?? null,
     disqualifyReason: String(r.disqualifyReason ?? ''),
+    reasonDetail: String(r.reasonDetail ?? ''),
     qualifiedBy: String(r.qualifiedBy ?? ''),
     qualifiedAt: String(r.qualifiedAt ?? ''),
     enquiryId: String(r.enquiryId ?? ''),
@@ -41,7 +42,15 @@ function shapeLead(r: any): any {
     estNumber: String(r.estNumber ?? ''),
     occurredAt: String(r.occurredAt ?? ''),
     captureKind: String(r.captureKind ?? ''),
+    stage: String((r as any).stage ?? ''),
+    leadNo: String((r as any).leadNo ?? ''),
   };
+}
+
+/** Lead Engine rows only — the legacy sync mirror (stage '') never enters
+ *  the capture pipeline or its counts. */
+function isCapture(r: any): boolean {
+  return String(r?.stage ?? '') !== '';
 }
 
 async function rosterRegions(p: any, email: string): Promise<{ id: string; regions: string[]; isTl: boolean } | null> {
@@ -107,6 +116,7 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const ros = await rosterFor(p, v.me, caller.scope);
       const all: any[] = await p.coreLead.findMany({}).catch(() => []);
       const scoped = all.filter((r) => {
+        if (String(r.stage ?? '') !== '') return false; // Lead Engine rows live under /capture
         if (String(r.status ?? '') !== 'unqualified' || String(r.outcome ?? '') !== 'open') return false;
         if (caller.scope === 'ALL' || caller.scope === 'DEPARTMENT') return true;
         if (caller.scope === 'TEAM') return !!String(r.region ?? '') && (ros?.regions ?? []).includes(String(r.region));
@@ -133,6 +143,7 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const to = String(c.req.query('to') ?? '').slice(0, 10);
       const all: any[] = await p.coreLead.findMany({}).catch(() => []);
       const scoped = all.filter((r) => {
+        if (String(r.stage ?? '') !== '') return false; // Lead Engine rows live under /capture
         if (String(r.outcome ?? '') !== 'lost' && String(r.outcome ?? '') !== 'dropped') return false;
         if (source && String(r.sourceName ?? '') !== source) return false;
         const d = String(r.occurredAt ?? '').slice(0, 10);
@@ -182,6 +193,162 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
       return c.json({ ok: true });
     } catch (e: any) {
       return c.json({ error: e?.message ?? 'drop failed' }, 500);
+    }
+  });
+
+  // ── Lead Engine capture pipeline (2026-12-15, mig 0238) ─────────────────
+  // Any signed-in viewer reads/creates (the sales capture desk); transitions
+  // re-check the row state server-side. Scope: own leads, team leads their
+  // regions, sales-head/root everything.
+
+  /** Scope filter for capture rows (mirrors the legacy endpoints). */
+  const captureScoped = (p: any, me: any, caller: any, ros: any, rows: any[]) => rows.filter((r) => {
+    if (!isCapture(r)) return false;
+    if (caller.scope === 'ALL' || caller.scope === 'DEPARTMENT') return true;
+    if (caller.scope === 'TEAM') return !!String(r.region ?? '') && (ros?.regions ?? []).includes(String(r.region));
+    const aid = String(ros?.id ?? caller.employeeId ?? '');
+    return !!aid && String(r.assignedAgentId ?? '') === aid;
+  });
+
+  const captureActor = (me: any, ros: any) => ({
+    name: String(me?.user?.name ?? me?.user?.email ?? 'agent'),
+    role: me?.isAdmin ? 'sales-head' : 'agent',
+    regions: null as string[] | null,
+  });
+
+  // Paged capture list (server search; rawText never listed).
+  app.get('/api/leads/capture', async (c) => {
+    const v = await viewer(c);
+    if (v.error) return v.error;
+    try {
+      const { deps } = await import('../context');
+      const p = (deps() as any).prisma as any;
+      const { resolveCaller } = await import('../../modules/core/permissions');
+      const { listCaptureLeads } = await import('../../modules/core/leads');
+      const caller = await resolveCaller(p, v.me.user?.id ?? null, v.me);
+      const ros = await rosterFor(p, v.me, caller.scope);
+      const db = c.env.DB;
+      const stage = String(c.req.query('stage') ?? 'all');
+      const q = String(c.req.query('q') ?? '');
+      const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1);
+      const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 50) || 50));
+      const rows = await listCaptureLeads(db, { stage, q, limit: 2000 });
+      const scoped = captureScoped(p, v.me, caller, ros, rows);
+      const total = scoped.length;
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      return c.json({
+        leads: scoped.slice((page - 1) * limit, page * limit).map(shapeLead),
+        total, page, limit, totalPages, scope: caller.scope,
+      });
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'leads unavailable' }, 500);
+    }
+  });
+
+  // Per-stage counts for the Quick Capture tab badges.
+  app.get('/api/leads/capture/counts', async (c) => {
+    const v = await viewer(c);
+    if (v.error) return v.error;
+    try {
+      const { captureCounts } = await import('../../modules/core/leads');
+      return c.json(await captureCounts(c.env.DB));
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'counts unavailable' }, 500);
+    }
+  });
+
+  // The capture lead (id + raw text) behind one enquiry — powers the closed
+  // raw-text disclosure in Management Review.
+  app.get('/api/leads/capture/by-enquiry/:enquiryId', async (c) => {
+    const v = await viewer(c);
+    if (v.error) return v.error;
+    try {
+      const { captureLeadForEnquiry } = await import('../../modules/core/leads');
+      const r = await captureLeadForEnquiry(c.env.DB, c.req.param('enquiryId') ?? '');
+      if (!r) return c.json({ lead: null });
+      return c.json({ lead: { id: String(r.id ?? ''), leadNo: String((r as any).leadNo ?? ''), stage: String((r as any).stage ?? ''), rawText: String((r as any).rawText ?? '') } });
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'lead unavailable' }, 500);
+    }
+  });
+
+  // Manual entry → stage 'new'.
+  app.post('/api/leads/capture', async (c) => {
+    const v = await viewer(c);
+    if (v.error) return v.error;
+    try {
+      const { deps } = await import('../context');
+      const p = (deps() as any).prisma as any;
+      const { resolveCaller } = await import('../../modules/core/permissions');
+      const { createCaptureLead } = await import('../../modules/core/leads');
+      const caller = await resolveCaller(p, v.me.user?.id ?? null, v.me);
+      const ros = await rosterFor(p, v.me, caller.scope);
+      const aid = String(ros?.id ?? caller.employeeId ?? '');
+      const body = await readBody(c);
+      const r = await createCaptureLead(c.env.DB, { ...(body as any), assignedAgentId: (body as any)?.assignedAgentId || aid }, captureActor(v.me, ros));
+      if (!r.ok) return c.json({ error: r.error ?? 'capture failed' }, 400);
+      notifyLive(c, { type: LiveEvent.Leads });
+      return c.json({ ok: true, id: r.id }, 201);
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'capture failed' }, 500);
+    }
+  });
+
+  // Edit a New lead (qualified/unqualified are read-only here).
+  app.patch('/api/leads/capture/:id', async (c) => {
+    const v = await viewer(c);
+    if (v.error) return v.error;
+    try {
+      const { updateCaptureLead } = await import('../../modules/core/leads');
+      const body = await readBody(c);
+      const r = await updateCaptureLead(c.env.DB, c.req.param('id') ?? '', (body ?? {}) as any);
+      if (!r.ok) return c.json({ error: r.error ?? 'update failed' }, 400);
+      notifyLive(c, { type: LiveEvent.Leads });
+      return c.json({ ok: true });
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'update failed' }, 500);
+    }
+  });
+
+  // New → Unqualified (mandatory remark, terminal).
+  app.post('/api/leads/capture/:id/unqualify', async (c) => {
+    const v = await viewer(c);
+    if (v.error) return v.error;
+    try {
+      const { deps } = await import('../context');
+      const p = (deps() as any).prisma as any;
+      const { resolveCaller } = await import('../../modules/core/permissions');
+      const { unqualifyCaptureLead } = await import('../../modules/core/leads');
+      const caller = await resolveCaller(p, v.me.user?.id ?? null, v.me);
+      const ros = await rosterFor(p, v.me, caller.scope);
+      const body = await readBody(c);
+      const r = await unqualifyCaptureLead(c.env.DB, c.req.param('id') ?? '', String((body as any)?.remark ?? ''), captureActor(v.me, ros));
+      if (!r.ok) return c.json({ error: r.error ?? 'unqualify failed' }, 400);
+      notifyLive(c, { type: LiveEvent.Leads });
+      return c.json({ ok: true });
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'unqualify failed' }, 500);
+    }
+  });
+
+  // New → Qualified by linking an existing enquiry.
+  app.post('/api/leads/capture/:id/link', async (c) => {
+    const v = await viewer(c);
+    if (v.error) return v.error;
+    try {
+      const { deps } = await import('../context');
+      const p = (deps() as any).prisma as any;
+      const { resolveCaller } = await import('../../modules/core/permissions');
+      const { linkCaptureLead } = await import('../../modules/core/leads');
+      const caller = await resolveCaller(p, v.me.user?.id ?? null, v.me);
+      const ros = await rosterFor(p, v.me, caller.scope);
+      const body = await readBody(c);
+      const r = await linkCaptureLead(c.env.DB, c.req.param('id') ?? '', String((body as any)?.enquiryId ?? ''), captureActor(v.me, ros));
+      if (!r.ok) return c.json({ error: r.error ?? 'link failed' }, 400);
+      notifyLive(c, { type: LiveEvent.Leads });
+      return c.json({ ok: true });
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'link failed' }, 500);
     }
   });
 }

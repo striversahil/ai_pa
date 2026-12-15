@@ -20,7 +20,7 @@ const TelecallingDashboard = dynamic(() => import("./TelecallingDashboard"), { s
 const Analyzer = dynamic(() => import("./ZohoEstimates"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("./campaigns/CampaignsPanel"), { ssr: false });
 const QuotationBoard = dynamic(() => import("./core-quote/QuotationBoard"), { ssr: false });
-const QuickCapturePanel = dynamic(() => import("./core-quote/QuickCapturePanel"), { ssr: false });
+const LeadEnginePanel = dynamic(() => import("./lead-engine/LeadEnginePanel"), { ssr: false });
 const MasterDataView = dynamic(() => import("./master-data/MasterDataView"), { ssr: false });
 const SalesDispatchPanel = dynamic(() => import("./SalesDispatchPanel"), { ssr: false });
 const FieldStaffPanel = dynamic(() => import("./FieldStaffPanel"), { ssr: false });
@@ -70,7 +70,7 @@ export default function SalesWorkspace() {
 
       <div>
         {active === "quotation" && <QuotationBoard />}
-        {active === "quick-capture" && <QuickCapturePanel />}
+        {active === "quick-capture" && <LeadEnginePanel />}
         {active === "leaderboard" && <TelecallingDashboard />}
         {active === "campaigns" && <CampaignsPanel />}
         {active === "analyzer" && <Analyzer />}

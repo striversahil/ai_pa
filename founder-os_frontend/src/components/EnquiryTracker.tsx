@@ -21,10 +21,32 @@ import { isOpenSpecFlag } from "@/enquiry/queue";
 // Sales-only: the full daily pipeline with PII + lead attribution.
 // Procurement and Management have their own pending-only dashboards
 // (`enquiry-procurement`, `enquiry-management`) — no tabs here.
-export default function EnquiryTracker() {
+export default function EnquiryTracker({ showBoardTabs = true, createTrigger = null, externalOpenId = null, onExternalOpened = undefined }: {
+  showBoardTabs?: boolean;
+  /** Quick Capture "Create enquiry": opens the modal prefilled for this lead. */
+  createTrigger?: { prefill: import("@/components/enquiry-modal/lead-prefill").LeadPrefill; nonce: number } | null;
+  /** Quick Capture "Open enquiry": jumps the tracker to this row. */
+  externalOpenId?: string | null;
+  onExternalOpened?: () => void;
+} = {}) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingEnquiry, setEditingEnquiry] = useState<Enquiry | null>(null);
+  // Quick Capture "Create enquiry": a lead row hands a prefill; the modal
+  // opens in create mode with the lead attached.
+  const [leadPrefill, setLeadPrefill] = useState<import("@/components/enquiry-modal/lead-prefill").LeadPrefill | null>(null);
+  useEffect(() => {
+    if (!createTrigger) return;
+    setEditingEnquiry(null);
+    setLeadPrefill(createTrigger.prefill);
+    setIsAddModalOpen(true);
+  }, [createTrigger]);
+  // Quick Capture "Open enquiry": jump to the row, then release the trigger.
+  useEffect(() => {
+    if (!externalOpenId) return;
+    setSelectedId(externalOpenId);
+    onExternalOpened?.();
+  }, [externalOpenId, onExternalOpened]);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
@@ -191,6 +213,7 @@ export default function EnquiryTracker() {
           assignedAgentId: data.assignedAgentId || "", fieldStaffId: data.fieldStaffId || "", imageUrls: data.imageUrls || [],
           activities: data.activities || [], additionalRequirements, items: data.items || [],
           clientLink: data.clientLink,
+          captureLeadId: data.captureLeadId || "",
           id: "", createdAt: "", updatedAt: "",
         } as any);
         newId = saved?.id || null;
@@ -292,7 +315,7 @@ export default function EnquiryTracker() {
 
   return (
     <div className="space-y-3">
-      {!selectedEnquiry && (
+      {!selectedEnquiry && showBoardTabs && (
         <TabBar
           variant="segmented"
           ariaLabel="Enquiry board view"
@@ -345,9 +368,9 @@ export default function EnquiryTracker() {
       )}
 
       {isAddModalOpen && (
-        <EnquiryModal key={editingEnquiry?.id || "new-enquiry"}
-          isOpen={isAddModalOpen} onClose={() => { if (!isSaving) { setIsAddModalOpen(false); setEditingEnquiry(null); } }}
-          editingEnquiry={editingEnquiry} agents={agents} currentAgent={currentAgent}
+        <EnquiryModal key={(editingEnquiry?.id || "new-enquiry") + (leadPrefill?.captureLeadId ?? "")}
+          isOpen={isAddModalOpen} onClose={() => { if (!isSaving) { setIsAddModalOpen(false); setEditingEnquiry(null); setLeadPrefill(null); } }}
+          editingEnquiry={editingEnquiry} prefill={leadPrefill} agents={agents} currentAgent={currentAgent}
           clients={clients}
           onSave={(d) => void handleSaveEnquiry(d)}
           isSaving={isSaving} saveError={saveError}

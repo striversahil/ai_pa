@@ -13,6 +13,7 @@ import type { KnownRateRow as KnownPick } from "@/enquiry/api";
 import { openLoops } from "@/enquiry/loops";
 import ItemRateForm from "@/components/ItemRateForm";
 import Lightbox from "@/components/Lightbox";
+import { SpecPara } from "@/components/management-review/CaptureDisclosure";
 import SalesClarification from "./management-rates-panel/SalesClarification";
 import SalesExtras, { StepLabel } from "./management-rates-panel/SalesExtras";
 import type { ManagementRatesPanelProps, MarkupMode } from "./management-rates-panel/types";
@@ -24,7 +25,7 @@ export { RATE_STATUS_LABEL, fmtINR, ceil5 };
 /** Root-only rate review: vendor rates per item, markup decision, finalize.
  *  Finalize PATCHes items + rateStatus='finalized'; the live event pushes the
  *  updated rates to Sales automatically (same useLiveQuery subscription). */
-export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, closedSummary = true }: ManagementRatesPanelProps) {
+export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, closedSummary = true, captureLeadNo = "" }: ManagementRatesPanelProps) {
   const baseItems = Array.isArray(enquiry.items) ? enquiry.items : [];
   // Staged Product Line imports: known rates appended locally per item until
   // Save/Finalize commits them through buildItems — same gates, same stamps,
@@ -683,7 +684,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           <span className="text-[var(--text-tertiary)]">{historyDateChip(it.finalizedAt)}</span>
                         )}
                       </div>
-                      {it.spec && <p className="text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">{it.spec}</p>}
+                      {it.spec && <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed" />}
                       <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                     </li>
                   );
@@ -729,7 +730,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     </span>
                   </div>
                   {it.spec && (
-                    <p className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed">{it.spec}</p>
+                    <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed" />
                   )}
                   <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                   <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)]/40 p-2.5 text-[11px] leading-relaxed">
@@ -774,7 +775,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     </span>
                   </div>
                   {it.spec && (
-                    <p className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed">{it.spec}</p>
+                    <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed" />
                   )}
                   <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                   <LoopCards
@@ -850,7 +851,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     </span>
                   </div>
                   {it.spec && (
-                    <p className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed">{it.spec}</p>
+                    <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed" />
                   )}
                   <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                   <LoopCards
@@ -901,7 +902,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   {it.qty && <span className="text-[11px] text-[var(--text-secondary)] font-semibold flex-shrink-0">Qty: {it.qty}</span>}
                 </div>
                 {it.spec && (
-                  <p className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed">{it.spec}</p>
+                  <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed" />
                 )}
                 <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                 {flaggedBanner}

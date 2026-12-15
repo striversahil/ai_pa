@@ -49,6 +49,11 @@ model CoreLead {
   occurredAt         String  @default("")
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+  // Lead Engine capture pipeline (mig 0238): '' = legacy sync mirror row;
+  // new | qualified | unqualified = capture row. rawText is the exact
+  // original unstructured capture (shown behind the lead id in review).
+  stage              String  @default("")
+  rawText            String  @default("")
 
   @@index([status])
   @@index([outcome])
@@ -56,5 +61,6 @@ model CoreLead {
   @@index([occurredAt])
   @@index([estimateId])
   @@index([enquiryId])
+  @@index([stage])
   @@map("core_lead")
 }

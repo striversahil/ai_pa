@@ -1,0 +1,162 @@
+// lead-engine.test.mjs — Guard: Sales Lead Engine (Quick Capture pipeline).
+//
+// The Sales tab "Lead Engine" owns the starting point of every enquiry:
+//   Quick Capture pane  New / Qualified / Unqualified (only three stages)
+//   Enquiries pane       the tracker (maximized view quotes when rates-ready)
+//   Queries pane         the sales thread inbox
+// A New lead links to an enquiry (create prefilled, or link existing) and
+// becomes Qualified; unqualify needs a mandatory remark and is terminal.
+// Every new enquiry auto-captures its own qualified lead with the EXACT
+// description as rawText; Management Review shows the lead id with that text
+// behind a closed disclosure instead of printing it openly.
+//
+// Run: `node --test "scripts/guards/*.test.mjs"`
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const REPO_ROOT = join(import.meta.dirname ?? process.cwd(), "..", "..");
+const read = (rel) => readFileSync(join(REPO_ROOT, rel), "utf8");
+
+const migration = read("founder-os_backend/migrations/0238_lead_engine.sql");
+const core = read("founder-os_backend/src/modules/core/leads.ts");
+const prisma = read("founder-os_backend/prisma/core/08-leads.prisma");
+const routes = read("founder-os_backend/src/worker/routes/leads.ts");
+const enqRoutes = read("founder-os_backend/src/worker/routes/enquiries.ts");
+const tabs = read("founder-os_frontend/src/sales/tabs.ts");
+const panel = read("founder-os_frontend/src/components/lead-engine/LeadEnginePanel.tsx");
+const capturePane = read("founder-os_frontend/src/components/lead-engine/QuickCapturePane.tsx");
+const feApi = read("founder-os_frontend/src/lead-engine/api.ts");
+const drawer = read("founder-os_frontend/src/components/core-quote/CreateQuoteDrawer.tsx");
+const detail = read("founder-os_frontend/src/components/EnquiryDetail.tsx");
+const reviewDrawer = read("founder-os_frontend/src/components/management-review/ReviewDrawer.tsx");
+const disclosure = read("founder-os_frontend/src/components/management-review/CaptureDisclosure.tsx");
+const tracker = read("founder-os_frontend/src/components/EnquiryTracker.tsx");
+const modal = read("founder-os_frontend/src/components/EnquiryModal.tsx");
+
+describe("lead-engine — layout and quotation move", () => {
+  it("the tab is Lead Engine with the lightning icon, key unchanged", () => {
+    assert.match(tabs, /label: "Lead Engine"/);
+    assert.match(tabs, /"quick-capture":|"quick-capture"/);
+    assert.match(tabs, /icon: "⚡"/);
+    assert.doesNotMatch(tabs, /label: "Quick Capture"/);
+  });
+
+  it("one bar with three panes — capture, enquiries, queries", () => {
+    assert.match(panel, /Quick Capture/);
+    assert.match(panel, /Enquiries/);
+    assert.match(panel, /Queries/);
+    assert.match(panel, /QuickCapturePane/);
+    assert.match(panel, /showBoardTabs=\{false\}/);
+  });
+
+  it("rates-ready enquiries quote from the maximized view, no Ready pane", () => {
+    assert.match(detail, /isReadyToQuote\(selectedEnquiry\)/);
+    assert.match(detail, /CreateQuoteDrawer/);
+    assert.match(drawer, /fetchPrefill/);
+    assert.match(drawer, /createQuote/);
+    assert.ok(!read("founder-os_frontend/src/components/SalesWorkspace.tsx").includes("core-quote/QuickCapturePanel"),
+      "workspace must mount the Lead Engine panel, not Quick Capture");
+  });
+});
+
+describe("lead-engine — capture registry", () => {
+  it("migration adds stage + rawText, indexes, and backfills one qualified row per enquiry", () => {
+    assert.match(migration, /ADD COLUMN "stage"/);
+    assert.match(migration, /ADD COLUMN "rawText"/);
+    assert.match(migration, /ux_core_lead_no/);
+    assert.match(migration, /FROM "Enquiry"/);
+    assert.match(migration, /'qualified'/);
+    assert.match(migration, /COALESCE\(e\."description", ''\)/);
+    assert.doesNotMatch(migration, /DELETE/i);
+  });
+
+  it("core owns the pipeline: create / edit-new / link / unqualify / counts", () => {
+    for (const fn of ["createCaptureLead", "updateCaptureLead", "linkCaptureLead", "unqualifyCaptureLead", "captureLeadForNewEnquiry", "captureLeadForEnquiry", "listCaptureLeads", "captureCounts", "allocateLeadNo"]) {
+      assert.ok(core.includes(`export async function ${fn}`), `${fn} must exist in core/leads.ts`);
+    }
+    assert.match(core, /LEAD-/);
+    assert.match(core, /lead:daily:/);
+    assert.match(core, /CAPTURE_UNQUALIFY_MIN_REMARK/);
+    assert.ok(core.includes(`"stage" = 'qualified'`) && core.includes(`"stage" = 'unqualified'`), "terminal transitions must be explicit");
+  });
+
+  it("the manual lead id is a daily LEAD-YYMMDD-NN series", () => {
+    assert.match(core, /LEAD-\$\{day\.slice\(2\)\.replace/);
+  });
+
+  it("legacy mirror rows never leak into the pipeline or its gates", () => {
+    assert.match(routes, /String\(r\.stage \?\? ''\) !== ''\) return false/);
+    assert.ok((routes.match(/stage.*!== ''/g) ?? []).length >= 2, "unqualified + losses must both exclude capture rows");
+  });
+
+  it("capture routes exist with the right gates", () => {
+    for (const p of ["/api/leads/capture", "/api/leads/capture/counts", "/by-enquiry/", "/unqualify", "/link"]) {
+      assert.ok(routes.includes(p), `missing route fragment ${p}`);
+    }
+    assert.ok(routes.includes("app.patch('/api/leads/capture/:id'"), "new-lead edit must exist");
+  });
+});
+
+describe("lead-engine — enquiry wiring", () => {
+  it("every new enquiry auto-captures a qualified lead; a capture lead links instead", () => {
+    assert.match(enqRoutes, /captureLeadForNewEnquiry/);
+    assert.match(enqRoutes, /linkCaptureLead/);
+    assert.match(enqRoutes, /captureLeadId/);
+  });
+
+  it("the modal prefills from the lead and carries the lead id through save", () => {
+    assert.match(modal, /LeadPrefill/);
+    assert.match(modal, /captureLeadId/);
+    assert.match(tracker, /createTrigger/);
+    assert.match(tracker, /externalOpenId/);
+  });
+
+  it("rawText is listed nowhere — by-enquiry only", () => {
+    assert.ok(!feApi.includes("rawText") || feApi.includes("CaptureByEnquiry"), "list payloads must not carry rawText");
+    const listFn = feApi.slice(feApi.indexOf("fetchCaptureLeads"), feApi.indexOf("fetchCaptureCounts"));
+    assert.ok(!listFn.includes("rawText"), "the list call must not request rawText");
+  });
+});
+
+describe("lead-engine — management review disclosure", () => {
+  it("the drawer shows the lead id with the capture closed, never the open description", () => {
+    assert.match(reviewDrawer, /CaptureLeadBlock/);
+    assert.match(reviewDrawer, /fetchCaptureByEnquiry/);
+    assert.doesNotMatch(reviewDrawer, /\{sel\.description && \(/, "the open description paragraph must be gone");
+    assert.match(disclosure, /<details/);
+    assert.match(disclosure, /Original capture/);
+  });
+
+  it("raw aiPending item specs collapse behind the lead id in management review", () => {
+    const rates = read("founder-os_frontend/src/components/ManagementRatesPanel.tsx");
+    assert.match(rates, /SpecPara/);
+    assert.match(rates, /aiPending/);
+    assert.match(rates, /captureLeadNo/);
+    assert.ok(!/<p className="text-xs text-\[var\(--text-secondary\)\] font-medium whitespace-pre-wrap leading-relaxed">\{it\.spec\}<\/p>/.test(rates),
+      "no raw spec paragraph may remain unguarded");
+  });
+});
+
+describe("lead-engine — quick capture ui", () => {
+  it("three stages only, counts, search, paging, and the four New actions", () => {
+    assert.match(capturePane, /"new"/);
+    assert.match(capturePane, /"qualified"/);
+    assert.match(capturePane, /"unqualified"/);
+    assert.match(capturePane, /fetchCaptureCounts/);
+    assert.match(capturePane, /Pager/);
+    const row = read("founder-os_frontend/src/components/lead-engine/LeadRow.tsx");
+    assert.match(row, /Create enquiry/);
+    assert.match(row, /Link existing/);
+    assert.match(row, /Mark unqualified/);
+    assert.match(row, /Open enquiry/);
+  });
+
+  it("unqualify demands a remark and warns it is terminal; edit is New-only", () => {
+    const dlg = read("founder-os_frontend/src/components/lead-engine/UnqualifyDialog.tsx");
+    assert.match(dlg, /Terminal/);
+    assert.match(dlg, /disabled=\{busy \|\| !remark\.trim\(\)\}/);
+    assert.match(core, /at least/);
+  });
+});

@@ -5,13 +5,15 @@
 // Client facts on top, then the item split (Pending from Sales / Procurement /
 // Management / Decided — the queue view it was opened from first), then the
 // rates panel scoped to that split. Saves still build from every item.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Enquiry, EnquiryItem } from "@/types";
 import { enquiryLabel } from "@/types";
 import { Drawer } from "@/components/ui/Drawer";
 import ManagementRatesPanel from "@/components/ManagementRatesPanel";
 import EnquiryThreadsProvider from "@/components/enquiry-threads/EnquiryThreadsProvider";
 import { defaultBucket, itemBuckets, type ItemBucket, type ItemThreadShape } from "@/enquiry/item-desk";
+import { fetchCaptureByEnquiry } from "@/lead-engine/api";
+import { CaptureLeadBlock } from "./CaptureDisclosure";
 import ItemDeskTabs from "./ItemDeskTabs";
 import ClientAttachments from "./ClientAttachments";
 
@@ -40,6 +42,17 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
   const active = pick ?? defaultBucket(buckets, p.preferred);
   const shown = active === "all" ? null : new Set(buckets[active]);
   const revising = !!(sel as any).sentRevisionAt;
+  // Lead Engine capture: the original unstructured text hides behind the
+  // lead id instead of printing openly (2026-12-15).
+  const [capture, setCapture] = useState<{ leadNo: string; rawText: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setCapture(null);
+    fetchCaptureByEnquiry(sel.id)
+      .then((r) => { if (alive && r.lead) setCapture({ leadNo: r.lead.leadNo, rawText: r.lead.rawText }); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [sel.id]);
 
   const headerRight = (
     <>
@@ -95,9 +108,9 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
           </dl>
         )}
 
-        {sel.description && (
-          <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">{sel.description}</p>
-        )}
+        {capture || sel.description ? (
+          <CaptureLeadBlock leadNo={capture?.leadNo ?? ""} rawText={capture?.rawText ?? ""} fallback={sel.description} />
+        ) : null}
         <ClientAttachments urls={sel.imageUrls} />
         {(sel.additionalRequirements ?? []).length > 0 && (
           <div className="space-y-1.5">
@@ -140,6 +153,7 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
             onSave={p.onSave}
             itemFilter={shown ? (i) => shown.has(i) : undefined}
             closedSummary={active === "all"}
+            captureLeadNo={capture?.leadNo ?? ""}
           />
         </EnquiryThreadsProvider>
       </div>

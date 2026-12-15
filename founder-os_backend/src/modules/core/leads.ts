@@ -244,6 +244,22 @@ export async function mirrorLeadsForEnquiries(enquiryIds: string[]): Promise<voi
         if (String(row.id ?? '').startsWith('lead-est:')) {
           // Converged via its estimate row — the ai_intake reject (if any) retires.
           await db.prepare(`DELETE FROM "core_lead" WHERE "id" = ?`).bind(`lead-ai:${id}`).run().catch(() => null);
+          // The Lead Engine capture row follows the same estimate link.
+          const sid = String((row as any).estimateId ?? '');
+          if (sid) {
+            await db.prepare(`UPDATE "core_lead" SET "estimateId" = ?, "estNumber" = ?, "updatedAt" = ? WHERE "enquiryId" = ? AND "stage" <> ''`)
+              .bind(sid, String((row as any).estNumber ?? ''), nowIso(), String(id)).run().catch(() => null);
+          }
+        } else {
+          // Orphan edit: keep the qualified capture row's facts in step.
+          await db.prepare(
+            `UPDATE "core_lead" SET "clientCompany" = ?, "contactName" = ?, "contactPhone" = ?, "contactEmail" = ?, "location" = ?, "productText" = ?, "sourceRef" = ?, "updatedAt" = ? WHERE "enquiryId" = ? AND "stage" = 'qualified'`,
+          ).bind(
+            String((row as any).clientCompany ?? ''), String((row as any).contactName ?? ''),
+            String((row as any).contactPhone ?? ''), String((row as any).contactEmail ?? ''),
+            String((row as any).location ?? ''), String((row as any).productText ?? ''),
+            String((row as any).sourceRef ?? ''), nowIso(), String(id),
+          ).run().catch(() => null);
         }
       } catch { /* per-row best-effort */ }
     }
@@ -441,4 +457,267 @@ export async function dropLead(id: string, actor: LeadActor, reason: string, det
   } catch (e: any) {
     return { ok: false, error: e?.message ?? 'drop failed' };
   }
+}
+
+// ── Phase 8: Lead Engine capture pipeline (2026-12-15, mig 0238) ───────────
+// The Sales "Lead Engine" tab owns the starting point of every enquiry.
+// Rows with stage '' are the legacy sync mirror (untouched); stage
+// new|qualified|unqualified rows are the capture pipeline:
+//   new        manual entry (or any raw capture), unqualified/open
+//   qualified  an enquiry exists for it (created from it, linked to it, or
+//              auto-captured at enquiry creation) — read-only here
+//   unqualified agent-marked with a mandatory remark — terminal, never reopens
+// Nothing here throws: route handlers map {ok, error} to status codes.
+
+export const CAPTURE_STAGES = new Set(['new', 'qualified', 'unqualified']);
+
+function istDayStr(d = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+  } catch { return d.toISOString().slice(0, 10); }
+}
+
+/** Daily series LEAD-YYMMDD-NN on Setting `lead:daily:<IST day>` (same
+ *  atomic INSERT…ON CONFLICT increment as the enquiry daily counter). */
+export async function allocateLeadNo(db: any, now = new Date()): Promise<string> {
+  const day = istDayStr(now);
+  const key = `lead:daily:${day}`;
+  const at = new Date().toISOString();
+  await db.prepare(
+    `INSERT INTO Setting(key, value, updatedAt) VALUES(?, '1', ?) ` +
+    `ON CONFLICT(key) DO UPDATE SET value = CAST(Setting.value AS INTEGER) + 1, updatedAt = excluded.updatedAt`,
+  ).bind(key, at).run();
+  const row: any = await db.prepare(`SELECT value FROM Setting WHERE key = ?`).bind(key).first().catch(() => null);
+  const n = Math.max(1, Number(row?.value ?? 1) || 1);
+  return `LEAD-${day.slice(2).replace(/-/g, '')}-${String(n).padStart(2, '0')}`;
+}
+
+function captureText(v: unknown, max = 500): string {
+  return String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+export interface CaptureLeadInput {
+  clientCompany?: unknown; contactName?: unknown; contactPhone?: unknown;
+  contactEmail?: unknown; location?: unknown; productText?: unknown;
+  qtyText?: unknown; specText?: unknown; expectedRateAmount?: unknown;
+  sourceName?: unknown; sourceRaw?: unknown; assignedAgentId?: unknown; note?: unknown;
+}
+
+/** Manual entry → stage 'new'. At least a company, a contact or a product. */
+export async function createCaptureLead(db: any, input: CaptureLeadInput, actor: LeadActor): Promise<{ ok: boolean; id?: string; error?: string }> {
+  try {
+    if (!db) return { ok: false, error: 'unavailable' };
+    const company = captureText(input.clientCompany, 200);
+    const contact = captureText(input.contactName, 120);
+    const product = captureText(input.productText, 500);
+    if (!company && !contact && !product) return { ok: false, error: 'company, contact or product is required' };
+    const now = nowIso();
+    const id = `lead-cap:${newId()}`;
+    const leadNo = await allocateLeadNo(db, new Date());
+    const exp = input.expectedRateAmount === null || input.expectedRateAmount === undefined || input.expectedRateAmount === ''
+      ? null : Number(input.expectedRateAmount);
+    await db.prepare(
+      `INSERT INTO "core_lead" (${LEAD_COLS.map((c) => `"${c}"`).join(', ')}, "createdAt", "updatedAt") VALUES (${LEAD_COLS.map(() => '?').join(',')}, ?, ?)`,
+    ).bind(
+      id, `cap:${id.slice(9)}`, leadNo, 'manual',
+      contact || company, company, contact,
+      captureText(input.contactPhone, 40), captureText(input.contactEmail, 160),
+      captureText(input.location, 200), '', String(input.assignedAgentId ?? ''),
+      captureText(input.sourceName, 60) || 'Other', captureText(input.sourceRaw, 200), '',
+      product, '', captureText(input.qtyText, 120), captureText(input.specText, 2000),
+      Number.isFinite(exp as number) ? exp : null, '', null, '',
+      'unqualified', 'open', '', '', '', captureText(input.note, 500),
+      'other', '', '', '', '', '', '',
+      istDayStr(), now, now, 'new', captureText(input.note, 2000),
+    ).run().catch(async (e: any) => {
+      // leadNo race (same NN twice): retry once with a fresh number.
+      if (!String(e?.message ?? '').includes('ux_core_lead_no')) throw e;
+      const retryNo = await allocateLeadNo(db, new Date());
+      await db.prepare(
+        `INSERT INTO "core_lead" (${LEAD_COLS.map((c) => `"${c}"`).join(', ')}, "createdAt", "updatedAt") VALUES (${LEAD_COLS.map(() => '?').join(',')}, ?, ?)`,
+      ).bind(
+        id, `cap:${id.slice(9)}`, retryNo, 'manual',
+        contact || company, company, contact,
+        captureText(input.contactPhone, 40), captureText(input.contactEmail, 160),
+        captureText(input.location, 200), '', String(input.assignedAgentId ?? ''),
+        captureText(input.sourceName, 60) || 'Other', captureText(input.sourceRaw, 200), '',
+        product, '', captureText(input.qtyText, 120), captureText(input.specText, 2000),
+        Number.isFinite(exp as number) ? exp : null, '', null, '',
+        'unqualified', 'open', '', '', '', captureText(input.note, 500),
+        'other', '', '', '', '', '', '',
+        istDayStr(), now, now, 'new', captureText(input.note, 2000),
+      ).run();
+    });
+    await writeAudit(id, 'lead-capture', { by: actor.name, leadNo }, 'lead-engine: manual lead captured');
+    return { ok: true, id };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? 'capture failed' };
+  }
+}
+
+/** Edit a New lead. Qualified/unqualified rows are read-only here. */
+export async function updateCaptureLead(db: any, id: string, patch: CaptureLeadInput): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (!db) return { ok: false, error: 'unavailable' };
+    const row = await loadLeadRow(db, id);
+    if (!row || !CAPTURE_STAGES.has(String(row.stage ?? ''))) return { ok: false, error: 'no such lead' };
+    if (String(row.stage ?? '') !== 'new') return { ok: false, error: 'only New leads can be edited' };
+    const sets: string[] = [];
+    const vals: any[] = [];
+    const put = (col: string, v: unknown, max = 500) => {
+      if (v !== undefined) { sets.push(`"${col}" = ?`); vals.push(captureText(v, max)); }
+    };
+    put('clientCompany', patch.clientCompany, 200);
+    put('contactName', patch.contactName, 120);
+    put('contactPhone', patch.contactPhone, 40);
+    put('contactEmail', patch.contactEmail, 160);
+    put('location', patch.location, 200);
+    put('productText', patch.productText, 500);
+    put('qtyText', patch.qtyText, 120);
+    put('specText', patch.specText, 2000);
+    put('sourceName', patch.sourceName, 60);
+    put('sourceRaw', patch.sourceRaw, 200);
+    if (patch.expectedRateAmount !== undefined) {
+      const exp = patch.expectedRateAmount === null || patch.expectedRateAmount === ''
+        ? null : Number(patch.expectedRateAmount);
+      sets.push('"expectedRateAmount" = ?');
+      vals.push(Number.isFinite(exp as number) ? exp : null);
+    }
+    if (patch.assignedAgentId !== undefined) { sets.push('"assignedAgentId" = ?'); vals.push(String(patch.assignedAgentId ?? '')); }
+    if (!sets.length) return { ok: true };
+    sets.push('"updatedAt" = ?');
+    vals.push(nowIso());
+    await db.prepare(`UPDATE "core_lead" SET ${sets.join(', ')} WHERE "id" = ?`).bind(...vals, String(id)).run();
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? 'update failed' };
+  }
+}
+
+/** New → Qualified by linking an existing enquiry. */
+export async function linkCaptureLead(db: any, id: string, enquiryId: string, actor: LeadActor): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (!db) return { ok: false, error: 'unavailable' };
+    const row = await loadLeadRow(db, id);
+    if (!row || !CAPTURE_STAGES.has(String(row.stage ?? ''))) return { ok: false, error: 'no such lead' };
+    if (String(row.stage ?? '') !== 'new') return { ok: false, error: 'only New leads can be linked' };
+    const eid = String(enquiryId ?? '').trim();
+    if (!eid) return { ok: false, error: 'enquiry is required' };
+    const e: any = await db.prepare(`SELECT * FROM "Enquiry" WHERE "id" = ?`).bind(eid).first().catch(() => null);
+    if (!e) return { ok: false, error: 'no such enquiry' };
+    const now = nowIso();
+    await db.prepare(
+      `UPDATE "core_lead" SET "stage" = 'qualified', "status" = 'qualified', "enquiryId" = ?, "estNumber" = ?, "qualifiedBy" = ?, "qualifiedByRole" = ?, "qualifiedAt" = ?, "updatedAt" = ? WHERE "id" = ?`,
+    ).bind(eid, String(e.estNumber ?? ''), String(actor.name ?? ''), String(actor.role ?? ''), istDayStr(), now, String(id)).run();
+    await writeAudit(String(id), 'lead-qualify', { by: actor.name, enquiryId: eid }, 'lead-engine: lead linked to enquiry');
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? 'link failed' };
+  }
+}
+
+/** New → Unqualified. The remark is mandatory and the move is terminal. */
+export const CAPTURE_UNQUALIFY_MIN_REMARK = 8;
+
+export async function unqualifyCaptureLead(db: any, id: string, remark: string, actor: LeadActor): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (!db) return { ok: false, error: 'unavailable' };
+    const row = await loadLeadRow(db, id);
+    if (!row || !CAPTURE_STAGES.has(String(row.stage ?? ''))) return { ok: false, error: 'no such lead' };
+    if (String(row.stage ?? '') !== 'new') return { ok: false, error: 'only New leads can be marked unqualified' };
+    const note = String(remark ?? '').trim();
+    if (note.length < CAPTURE_UNQUALIFY_MIN_REMARK) {
+      return { ok: false, error: `write why this lead is not worked (at least ${CAPTURE_UNQUALIFY_MIN_REMARK} characters)` };
+    }
+    const now = nowIso();
+    await db.prepare(
+      `UPDATE "core_lead" SET "stage" = 'unqualified', "outcome" = 'dropped', "disqualifyReason" = 'not_worked', "reasonDetail" = ?, "updatedAt" = ? WHERE "id" = ?`,
+    ).bind(note.slice(0, 500), now, String(id)).run();
+    await writeAudit(String(id), 'lead-drop', { by: actor.name, reason: 'not_worked' }, 'lead-engine: lead marked unqualified');
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? 'unqualify failed' };
+  }
+}
+
+/** The capture row for one enquiry (Management Review disclosure). */
+export async function captureLeadForEnquiry(db: any, enquiryId: string): Promise<any | null> {
+  try {
+    if (!db) return null;
+    const r: any = await db.prepare(
+      `SELECT * FROM "core_lead" WHERE "enquiryId" = ? AND "stage" <> '' ORDER BY CASE "stage" WHEN 'qualified' THEN 0 ELSE 1 END LIMIT 1`,
+    ).bind(String(enquiryId ?? '')).first().catch(() => null);
+    return r ?? null;
+  } catch { return null; }
+}
+
+/** Every new enquiry gets its own qualified capture row (exact description
+ *  as rawText). Idempotent on dedupKey `cap:<enquiryId>`. */
+export async function captureLeadForNewEnquiry(db: any, enquiryId: string): Promise<void> {
+  try {
+    if (!db) return;
+    const eid = String(enquiryId ?? '').trim();
+    if (!eid) return;
+    const e: any = await db.prepare(`SELECT * FROM "Enquiry" WHERE "id" = ?`).bind(eid).first().catch(() => null);
+    if (!e) return;
+    const now = nowIso();
+    const id = `lead-cap:${eid}`;
+    const leadNo = await allocateLeadNo(db, new Date());
+    await db.prepare(
+      `INSERT OR IGNORE INTO "core_lead" (${LEAD_COLS.map((c) => `"${c}"`).join(', ')}, "createdAt", "updatedAt") VALUES (${LEAD_COLS.map(() => '?').join(',')}, ?, ?)`,
+    ).bind(
+      id, `cap:${eid}`, leadNo, 'enquiry',
+      firstNonBlank(e.contactName, e.clientCompany), String(e.clientCompany ?? ''),
+      String(e.contactName ?? ''), String(e.contactPhone ?? ''), String(e.contactEmail ?? ''),
+      String(e.location ?? ''), '', String(e.assignedAgentId ?? ''),
+      normalizeLeadSource(e.source, ''), String(e.source ?? ''), String(e.enquiryNumber ?? ''),
+      String(e.title ?? ''), '', '', '',
+      null, '', null, '',
+      'qualified', 'open', '', '', istDayStr(), '',
+      'other', '', '', '', eid, '', String(e.estNumber ?? ''),
+      istDayStr(), now, now, 'qualified', String(e.description ?? '').slice(0, 2000),
+    ).run();
+  } catch (e: any) {
+    try { logger.warn({ err: e?.message }, 'captureLeadForNewEnquiry failed (non-blocking)'); } catch { /* never throw */ }
+  }
+}
+
+/** Lead Engine list: stage filter + server search over the readable fields.
+ *  Scope filtering (own/region/head) happens in the route, like the legacy
+ *  lead endpoints. rawText is never listed — by-enquiry only. */
+export async function listCaptureLeads(db: any, opts: { stage?: string; q?: string; limit?: number }): Promise<any[]> {
+  try {
+    if (!db) return [];
+    const stage = String(opts?.stage ?? '').trim().toLowerCase();
+    const q = String(opts?.q ?? '').trim().toLowerCase();
+    const conds = [`"stage" <> ''`];
+    const binds: any[] = [];
+    if (stage && stage !== 'all' && CAPTURE_STAGES.has(stage)) { conds.push(`"stage" = ?`); binds.push(stage); }
+    if (q) {
+      conds.push(`(LOWER("leadNo") LIKE ? OR LOWER("clientCompany") LIKE ? OR LOWER("contactName") LIKE ? OR LOWER("contactPhone") LIKE ? OR LOWER("productText") LIKE ? OR LOWER("sourceRef") LIKE ?)`);
+      const like = `%${q.slice(0, 80)}%`;
+      binds.push(like, like, like, like, like, like);
+    }
+    const res: any = await db.prepare(
+      `SELECT * FROM "core_lead" WHERE ${conds.join(' AND ')} ORDER BY "occurredAt" DESC, "createdAt" DESC LIMIT ?`,
+    ).bind(...binds, Math.min(2000, Math.max(1, Number(opts?.limit ?? 500) || 500))).all().catch(() => null);
+    return ((res as any)?.results ?? []) as any[];
+  } catch { return []; }
+}
+
+export async function captureCounts(db: any): Promise<{ all: number; new: number; qualified: number; unqualified: number }> {
+  const out = { all: 0, new: 0, qualified: 0, unqualified: 0 };
+  try {
+    if (!db) return out;
+    const res: any = await db.prepare(`SELECT "stage" AS s, COUNT(*) AS n FROM "core_lead" WHERE "stage" <> '' GROUP BY "stage"`).all().catch(() => null);
+    for (const r of ((res as any)?.results ?? []) as any[]) {
+      const n = Number(r?.n ?? 0) || 0;
+      const s = String(r?.s ?? '');
+      if (s === 'new') out.new = n;
+      else if (s === 'qualified') out.qualified = n;
+      else if (s === 'unqualified') out.unqualified = n;
+      out.all += n;
+    }
+  } catch { /* best-effort counts */ }
+  return out;
 }

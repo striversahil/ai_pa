@@ -561,6 +561,8 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       fieldStaffId: (enquiry as any).fieldStaffId || '',
       // Customer Master account (picked or requested) — required on create.
       clientLink: (enquiry as any).clientLink,
+      // Quick Capture lead this enquiry comes from (links it qualified).
+      captureLeadId: (enquiry as any).captureLeadId || '',
     });
     setEnquiriesSynced([toEnquiry(saved), ...enquiriesRef.current]);
     return saved;

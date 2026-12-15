@@ -92,7 +92,7 @@ export default function QuotationBoard() {
         <div>
           <h2 className="font-heading text-xl font-bold tracking-tight">Quotations</h2>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Every quotation in one list — new ones start from Quick Capture → Ready to quote; Zoho-sent estimates appear read-only.
+            Every quotation in one list — new ones start from a rates-ready enquiry in Lead Engine; Zoho-sent estimates appear read-only.
             {capped ? " Showing the newest 100 per status group." : ""}
           </p>
         </div>
@@ -182,7 +182,7 @@ export default function QuotationBoard() {
         <DispatchSkeleton />
       ) : shown.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          {q ? "No quotation matches this search." : tab === "open" ? "No open quotations — create one from Quick Capture → Ready to quote." : "No quotations in this view."}
+          {q ? "No quotation matches this search." : tab === "open" ? "No open quotations — open a rates-ready enquiry in Lead Engine to create one." : "No quotations in this view."}
         </div>
       ) : (
         <>

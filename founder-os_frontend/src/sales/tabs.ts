@@ -43,8 +43,8 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     // Leaderboard leads (founder order 2026-12-10), then the two capture/quote
     // desks. Everyone on the `sales` automation holds `telecalling`.
     if (canView(me, "telecalling")) out.push({ key: "leaderboard", label: "Leaderboard", icon: "🏆" });
-    // Quick Capture (was Enquiries): the enquiry tracker + Ready to quote.
-    if (canView(me, "enquiry-tracker")) out.push({ key: "quick-capture", label: "Quick Capture", icon: "⚡" });
+    // Lead Engine (was Quick Capture): the lead pipeline + enquiry tracker.
+    if (canView(me, "enquiry-tracker")) out.push({ key: "quick-capture", label: "Lead Engine", icon: "⚡" });
     // Quotation (was Follow up, 2026-12-09): open app quotations + Zoho-sent
     // estimates in one floor-style list; notes still feed the Analyzer AI.
     if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotation", icon: "📄" });

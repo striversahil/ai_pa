@@ -12,4 +12,6 @@ export interface ManagementRatesPanelProps {
   itemFilter?: (index: number) => boolean;
   /** Show the "Closed — decision made" summary (default true). */
   closedSummary?: boolean;
+  /** Lead Engine capture id: raw aiPending specs collapse behind it. */
+  captureLeadNo?: string;
 }

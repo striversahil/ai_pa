@@ -5,11 +5,14 @@ import SourcePicker, { isMarketingChannel } from "./enquiry-modal/source-picker"
 import ClientAccountPicker from "./enquiry-modal/ClientAccountPicker";
 import EnquiryClientLink from "./enquiry-modal/EnquiryClientLink";
 import { clientLinkError, type ClientLinkInput } from "@/client-link/api";
+import { leadPrefillFor, withCaptureLeadId, type LeadPrefill } from "./enquiry-modal/lead-prefill";
 
 interface EnquiryModalProps {
   isOpen: boolean;
   onClose: () => void;
   editingEnquiry: Enquiry | null;
+  /** Quick Capture "Create enquiry": prefill a fresh form (create only). */
+  prefill?: LeadPrefill | null;
   agents: Agent[];
   currentAgent: Agent;
   clients?: Array<{ name: string; openEstimates: number; enquiries: number }>;
@@ -31,6 +34,8 @@ interface EnquiryModalProps {
     items: EnquiryItem[];
     /** Create only: the Customer Master account (picked or requested). */
     clientLink?: ClientLinkInput;
+    /** Create only: Quick Capture lead this enquiry comes from. */
+    captureLeadId?: string;
   }) => void;
   isSaving?: boolean;
   saveError?: string | null;
@@ -40,6 +45,7 @@ export default function EnquiryModal({
   isOpen,
   onClose,
   editingEnquiry,
+  prefill = null,
   agents,
   currentAgent,
   clients = [],
@@ -48,15 +54,15 @@ export default function EnquiryModal({
   isSaving = false,
   saveError = null
 }: EnquiryModalProps) {
-  // Localized form states initialized directly from editingEnquiry (or defaults)
+  const pre = leadPrefillFor(editingEnquiry, prefill);
   const [formEst, setFormEst] = useState(() => editingEnquiry?.estNumber || "");
-  const [formCompany, setFormCompany] = useState(() => editingEnquiry?.clientCompany || "");
-  const [formContactName, setFormContactName] = useState(() => editingEnquiry?.contactName || "");
-  const [formContactEmail, setFormContactEmail] = useState(() => editingEnquiry?.contactEmail || "");
-  const [formContactPhone, setFormContactPhone] = useState(() => editingEnquiry?.contactPhone || "");
+  const [formCompany, setFormCompany] = useState(() => editingEnquiry?.clientCompany || pre?.clientCompany || "");
+  const [formContactName, setFormContactName] = useState(() => editingEnquiry?.contactName || pre?.contactName || "");
+  const [formContactEmail, setFormContactEmail] = useState(() => editingEnquiry?.contactEmail || pre?.contactEmail || "");
+  const [formContactPhone, setFormContactPhone] = useState(() => editingEnquiry?.contactPhone || pre?.contactPhone || "");
   // Description has no input in the modal (item-driven enquiries) — the value
   // is preserved on edit and empty on create, submitted through untouched.
-  const [formDescription, setFormDescription] = useState(() => editingEnquiry?.description || "");
+  const [formDescription, setFormDescription] = useState(() => editingEnquiry?.description || pre?.description || "");
   // `Marketing` is a picker group only (see SourcePicker) — the saved source
   // is always the channel, so the label reads `Enquiry No 3 - 19 NOV Meta`.
   // Legacy `AI` rows open as TL (new writes normalize AI → TL server-side).
@@ -161,7 +167,7 @@ export default function EnquiryModal({
       ? []
       : formItems.filter((it) => it.name.trim() || it.qty.trim() || it.spec.trim() || (it.media ?? []).length > 0);
 
-    onSave({
+    onSave(withCaptureLeadId(isCreate, pre, {
       estNumber: formEst.trim(),
       source: formSource,
       fieldStaffId: formSource === "Field Staff" ? formFieldStaffId : "",
@@ -180,7 +186,7 @@ export default function EnquiryModal({
       imageUrls: isCreate ? [] : (editingEnquiry?.imageUrls || []),
       items,
       clientLink: isCreate && clientLink ? clientLink : undefined,
-    });
+    }));
   };
 
   return (

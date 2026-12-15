@@ -625,6 +625,18 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
           const { mirrorLeadsForEnquiries } = await import('../../modules/core/leads');
           await mirrorLeadsForEnquiries([newId]);
         } catch { /* non-fatal */ }
+        // Lead Engine: every new enquiry is its own qualified capture row
+        // (exact description as rawText); a captureLeadId from Quick Capture
+        // links that lead instead of duplicating it.
+        try {
+          const { linkCaptureLead, captureLeadForNewEnquiry } = await import('../../modules/core/leads');
+          const capId = String((body as any)?.captureLeadId ?? '').trim();
+          const actor = { name: actorOf(me), role: '', regions: null as string[] | null };
+          if (capId) await linkCaptureLead(c.env.DB, capId, newId, actor).catch(() => {});
+          else await captureLeadForNewEnquiry(c.env.DB, newId);
+          const { LiveEvent, broadcastLive } = await import('../../live');
+          broadcastLive(c, LiveEvent.Leads, { action: 'captured', id: newId });
+        } catch { /* non-fatal */ }
       })();
       if (c.executionCtx?.waitUntil) c.executionCtx.waitUntil(after);
       else await after;

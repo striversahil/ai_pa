@@ -2,6 +2,11 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import ChatbaseCopilot from "./ChatbaseCopilot";
 import { useIntake } from "../hooks/useIntake";
+import { useAuth } from "@/auth/AuthContext";
+import { canView } from "@/auth/permissions";
+import { isReadyToQuote } from "@/core-quote/queue";
+import CreateQuoteDrawer from "./core-quote/CreateQuoteDrawer";
+import QuotationDrawer from "./core-quote/QuotationDrawer";
 import ClientProfile from "./ClientProfile";
 import SpecificationsSection from "./SpecificationsSection";
 import { ConfirmDialog } from "./ui";
@@ -42,6 +47,13 @@ export default function EnquiryDetail({
   const userInitial = String(currentAgent?.name || currentAgent?.id || "S").trim().charAt(0).toUpperCase() || "S";
   const [itemsOpen, setItemsOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Lead Engine (2026-12-15): a rates-ready enquiry turns into a quotation
+  // from this maximized view — the Ready-to-quote pane is gone.
+  const { me } = useAuth();
+  const canQuote = !redacted && ratesMode === "none" && canView(me, "telecalling");
+  const quoteReady = canQuote && isReadyToQuote(selectedEnquiry);
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
   // Revise: any team member may reopen a sent enquiry — new items still need
   // procurement + management before re-sent.
   const [confirmRevise, setConfirmRevise] = useState(false);
@@ -153,6 +165,27 @@ export default function EnquiryDetail({
           userInitial={userInitial}
         />
       )}
+
+      {quoteReady && (
+        <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-control)] border border-emerald-500/30 bg-emerald-500/5 px-4 py-3">
+          <p className="text-label font-semibold text-[var(--text-primary)]">All lines are priced — this enquiry is ready to quote.</p>
+          <button
+            type="button"
+            onClick={() => setQuoteOpen(true)}
+            className="ml-auto cursor-pointer rounded-[var(--radius-sm)] border-0 bg-emerald-600 px-4 py-2 text-label font-bold text-white hover:bg-emerald-500"
+          >
+            Create quotation
+          </button>
+        </div>
+      )}
+      {quoteOpen && (
+        <CreateQuoteDrawer
+          enquiry={{ id: selectedEnquiry.id, clientCompany: selectedEnquiry.clientCompany, enquiryNumber: selectedEnquiry.enquiryNumber ?? "" }}
+          onClose={() => setQuoteOpen(false)}
+          onCreated={(id) => { setQuoteOpen(false); setOpenQuoteId(id); }}
+        />
+      )}
+      {openQuoteId && <QuotationDrawer id={openQuoteId} onClose={() => setOpenQuoteId(null)} />}
 
       <ConfirmDialog
         open={confirmRevise}
