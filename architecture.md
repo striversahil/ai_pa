@@ -977,6 +977,19 @@ covered — see §11.1. Enquiry → Estimate relationship design remains deferre
 Phase 3 and is never inferred from estimate numbers, customer names, timestamps or
 fuzzy matching.
 
+**Operations ledger (2026-12-15).** The resolution ledger from
+`OPERATIONS_PLATFORM_PLAN.md` is live additively: `hlp_log_consumer/_delivery/
+coverage/resolution_queue` (mig 0233), `hlp_event_rule*` (0235), the SQL engine
+dropped (0236) and `hlp_task_metadata` (0237). The fast path is
+`shared/commit.ts` (`commit` for a request ctx, `commitWith` for a raw env): log
+rows first in ONE `db.batch`, then `dispatchOps` inside `waitUntil`. **First
+business path (P1-3 slice):** stock `postMovements` / `approveMovement` /
+`voidMovement` commit log-first through `commitWith`, with
+`stock/audit.ts#stockEntry` as the single entry shaper (stable `eventId`). A
+posting larger than the 50-statement D1 batch, or a non-Worker caller, degrades
+to the chunked write + best-effort `writeLog`. The other domains still log after
+the mutation; the four `core_*` drops remain blocked on CR-1/CR-2 sign-off.
+
 ### 11.1 Whole-application coverage (2026-12-13)
 
 Phase 1 declared the catalogue; 11.1 fills it. Every CRM domain writes `core_log`

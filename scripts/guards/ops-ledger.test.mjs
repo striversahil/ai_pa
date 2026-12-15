@@ -104,3 +104,31 @@ test('one notification store: the duplicate hook/api/dock are gone, FAB is globa
   const page = readFileSync(join(fe, 'app', 'page.tsx'), 'utf8');
   assert.match(page, /NotificationProvider/, 'one provider tree wraps the app');
 });
+
+test('a real critical path is log-first: stock movements (P1-3)', () => {
+  const mv = read('src/automations/stock/movements.ts');
+  // The three stock write paths go through the ONE commit helper...
+  assert.match(mv, /import \{ commitWith \} from '\.\.\/\.\.\/shared\/commit'/);
+  assert.match(mv, /commitWith\(/);
+  // ...build each entry through the ONE shaper, never a raw core_log INSERT.
+  assert.match(mv, /import \{ stockEntry \} from '\.\/audit'/);
+  assert.doesNotMatch(mv, /INSERT\s+INTO\s+core_log/i);
+  // Every write path carries its entry (moved / approved / voided).
+  assert.match(mv, /eventType: 'stock\.moved'/);
+  assert.match(mv, /eventType: 'stock\.approved'/);
+  assert.match(mv, /eventType: 'stock\.voided'/);
+  // A non-Worker caller degrades to the existing chunked write + best-effort log.
+  assert.match(mv, /function canCommit\(ctx\?: CommitCtx\)/);
+  assert.match(mv, /await runBatch\(stmts\)/);
+  // Stock builds {sql,params}; commitWith needs prepared statements.
+  assert.match(mv, /function prepareAll\(db: any, stmts: Stmt\[\]\)/);
+  // The route threads the request context (env + waitUntil) into the batch.
+  const route = read('src/worker/routes/stock.ts');
+  assert.match(route, /postMovements\(await readBody\(c\), actor, commitCtx\(c\)\)/);
+  assert.match(route, /approveMovement\(c\.req\.param\('id'\) \?\? '', actor, commitCtx\(c\)\)/);
+  assert.match(route, /voidMovement\(c\.req\.param\('id'\) \?\? '', await actorOf\(c\), commitCtx\(c\)\)/);
+  // The entry shaper attaches a stable business id so a replay converges.
+  const audit = read('src/automations/stock/audit.ts');
+  assert.match(audit, /export function stockEntry/);
+  assert.match(audit, /eventId: `\$\{a\.eventType\}:\$\{a\.movementId\}`/);
+});

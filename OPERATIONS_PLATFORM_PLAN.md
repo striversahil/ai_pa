@@ -998,7 +998,7 @@ Once you sign the decisions, **Phase 0** (audit + proposals, no behaviour change
 
 - [x] **P1-1** `commit(c, entries, statements)` helper — `DB.batch` + `waitUntil(dispatch(...))`; wraps `logStatement`/`logInBatch`. — `src/shared/commit.ts` (`buildCommitBatch` + `commit`/`commitWith`); log-first order enforced; guard ✅
 - [x] **P1-2** Dispatcher skeleton `modules/ops/dispatch.ts` — no-op that writes one `hlp_log_delivery` row. — `dispatchOps` is idempotent on `(consumer,eventId)` + cursor helpers; guard ✅
-- [ ] **P1-3** Migrate critical paths to explicit batches (enquiries · estimates · core-quote · crm · stock · human-resources · debtors-tracker · accounts · dialer · field-reporting · enquiry-threads · master-data · client-link). — **next increment**.
+- [~] **P1-3** Migrate critical paths to explicit batches (enquiries · estimates · core-quote · crm · stock · human-resources · debtors-tracker · accounts · dialer · field-reporting · enquiry-threads · master-data · client-link). — **stock first**: `postMovements` / `approveMovement` / `voidMovement` now commit log-first through `commitWith` (atomic when the batch ≤ 50 stmts; larger postings keep the chunked write + best-effort log); `stock/audit.ts#stockEntry` is the ONE entry shaper (stable `eventId`); guard `ops-ledger.test.mjs` pins it. Deployed `d0dc7dd4`. The other 12 domains remain.
 - [ ] **P1-4** `batchedCreate/Update(logEntry, …)` in `shared/d1-prisma.ts`; do **not** rewrite every caller.
 - [ ] **P1-5** Optimistic concurrency: `WHERE id=? AND updatedAt=?`; `meta.changes===0` → roll back + **409**; `version` where no `updatedAt`.
 - [ ] **P1-6** Write-amplification measurement (rows/req, batch size, top tables) — §2.5.

@@ -42,6 +42,11 @@ async function actorOf(c: any): Promise<{ name: string; id: string }> {
   return { name: String(u.name || u.email || ''), id: String(u.id || '') };
 }
 
+/** The batch + reaction context the stock write paths need (commitWith). */
+function commitCtx(c: any) {
+  return { env: c.env, waitUntil: c.executionCtx?.waitUntil?.bind(c.executionCtx) };
+}
+
 const csvCell = (v: unknown): string => {
   const s = v == null ? '' : String(v);
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -124,7 +129,7 @@ export function registerStockRoutes(app: Hono<{ Bindings: Bindings }>): void {
     try { await requireStockScope(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const actor = await actorOf(c);
-      const result = await postMovements(await readBody(c), actor);
+      const result = await postMovements(await readBody(c), actor, commitCtx(c));
       notifyLive(c, { type: LiveEvent.Stock });
       return c.json(result, 201);
     } catch (e: any) { return writeError(c, e); }
@@ -134,7 +139,7 @@ export function registerStockRoutes(app: Hono<{ Bindings: Bindings }>): void {
     try { await requireStockScope(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const actor = await actorOf(c);
-      const out = await approveMovement(c.req.param('id') ?? '', actor);
+      const out = await approveMovement(c.req.param('id') ?? '', actor, commitCtx(c));
       notifyLive(c, { type: LiveEvent.Stock });
       return c.json(out);
     } catch (e: any) { return writeError(c, e); }
@@ -143,7 +148,7 @@ export function registerStockRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.delete('/api/stock/movements/:id', async (c) => {
     try { await requireStockScope(c); } catch (e) { return adminScopeError(c, e); }
     try {
-      await voidMovement(c.req.param('id') ?? '');
+      await voidMovement(c.req.param('id') ?? '', await actorOf(c), commitCtx(c));
       notifyLive(c, { type: LiveEvent.Stock });
       return c.json({ ok: true });
     } catch (e: any) { return writeError(c, e); }

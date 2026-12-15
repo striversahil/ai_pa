@@ -8,9 +8,12 @@
 //   * avgCost = weighted average of RECEIPTS only (issues never change it)
 //   * `adjustment` lands `status='pending'` and touches NO balance until
 //     approved; everything else applies immediately.
+import { commitWith } from '../../shared/commit';
+import { writeLog, type LogEntry } from '../../shared/core-log';
+import { getD1Database } from '../../shared/prisma-d1';
 import { exec, newId, rows, runBatch, type Stmt } from './db';
 import { invalidateStock } from './cache';
-import { logStock } from './audit';
+import { stockEntry } from './audit';
 import { loadItemRow, resolveOrCreateVariant } from './items';
 import { movementSign, nextAvgCost } from './pure';
 import { MOVEMENT_KINDS, type PostMovementsInput, type StockItemRow } from './types';
@@ -72,7 +75,30 @@ function itemUpdateStatement(item: StockItemRow, onHand: number, avgCost: number
 
 interface Posting { posted: number; created: number; items: string[] }
 
-export async function postMovements(input: PostMovementsInput, actor: { name?: string; id?: string } = {}): Promise<Posting> {
+/** The request-scoped bits commitWith needs (Hono ctx or a raw cron/runner env). */
+export interface CommitCtx {
+  env?: any;
+  waitUntil?: (p: Promise<unknown>) => void;
+}
+
+/** D1 rejects very large batches; keep the atomic path within runBatch's chunk. */
+const COMMIT_BATCH_LIMIT = 50;
+
+function canCommit(ctx?: CommitCtx): boolean {
+  const db = ctx?.env?.DB;
+  return !!db && typeof db.batch === 'function' && typeof db.prepare === 'function';
+}
+
+/** Stock builds {sql, params}; commitWith needs prepared statements. */
+function prepareAll(db: any, stmts: Stmt[]): any[] {
+  return stmts.map((s) => db.prepare(s.sql).bind(...(s.params ?? [])));
+}
+
+export async function postMovements(
+  input: PostMovementsInput,
+  actor: { name?: string; id?: string } = {},
+  ctx?: CommitCtx,
+): Promise<Posting> {
   const kind = String(input?.kind ?? '') as PostMovementsInput['kind'];
   if (!MOVEMENT_KINDS.includes(kind)) throw new Error(`kind must be one of ${MOVEMENT_KINDS.join(', ')}`);
   const day = validDay(input?.day);
@@ -166,25 +192,35 @@ export async function postMovements(input: PostMovementsInput, actor: { name?: s
     if (pending) continue;
     stmts.push(itemUpdateStatement(state.item, round(state.onHand), state.avgCost, state.lastMoveDay));
   }
-  await runBatch(stmts);
-  await invalidateStock();
-  // One audit row per movement line (core_log, domain 'stock'): the movement is
-  // a business fact. Read the ids straight off the prepared INSERTs so no second
-  // id source exists. Best-effort — the posting already committed.
-  for (const s of stmts) {
-    if (!s.sql.startsWith('INSERT INTO StockMovement')) continue;
-    await logStock({
-      movementId: String(s.params[0]), itemId: String(s.params[1]), kind: String(s.params[3]),
-      qty: Number(s.params[4]), day, eventType: 'stock.moved',
-      actorName: createdBy, source: 'UI',
-    }).catch(() => {});
+
+  // One core_log entry per movement line, read straight off the prepared INSERTs
+  // so no second id source exists. Log-first: on the atomic path the entry and
+  // the movement commit together (commitWith); otherwise the existing chunked
+  // write stands and the entry is best-effort (dual-runtime / no D1 binding).
+  const movements = stmts.filter((s) => s.sql.startsWith('INSERT INTO StockMovement'));
+  const entries: LogEntry[] = movements.map((s) => stockEntry({
+    movementId: String(s.params[0]), itemId: String(s.params[1]), kind: String(s.params[3]),
+    qty: Number(s.params[4]), day, eventType: 'stock.moved',
+    actorName: createdBy, actorId: createdById, source: 'UI',
+  }));
+
+  if (canCommit(ctx) && entries.length > 0 && stmts.length + entries.length <= COMMIT_BATCH_LIMIT) {
+    await commitWith(ctx!.env, entries, prepareAll(ctx!.env.DB, stmts), { waitUntil: ctx!.waitUntil });
+  } else {
+    await runBatch(stmts);
+    for (const e of entries) await writeLog(getD1Database(), e).catch(() => {});
   }
-  return { posted: stmts.filter((s) => s.sql.startsWith('INSERT INTO StockMovement')).length, created, items: usedItems };
+  await invalidateStock();
+  return { posted: movements.length, created, items: usedItems };
 }
 
 const round = (n: number): number => Math.round(n * 1e6) / 1e6;
 
-export async function approveMovement(id: string, actor: { name?: string; id?: string } = {}): Promise<{ approved: boolean }> {
+export async function approveMovement(
+  id: string,
+  actor: { name?: string; id?: string } = {},
+  ctx?: CommitCtx,
+): Promise<{ approved: boolean }> {
   const found = await rows<any>('SELECT * FROM StockMovement WHERE id = ?', String(id));
   const mv = found[0];
   if (!mv) throw new Error('movement not found');
@@ -203,27 +239,43 @@ export async function approveMovement(id: string, actor: { name?: string; id?: s
     balanceStatement(item.id, String(mv.locationId), qty),
     itemUpdateStatement(item, onHand, avgCost, lastMoveDay),
   ];
-  await runBatch(stmts);
-  await invalidateStock();
-  await logStock({
+  const entry = stockEntry({
     movementId: String(id), itemId: String(mv.itemId), kind: String(mv.kind), qty,
-    day, eventType: 'stock.approved', actorName: String(actor.name ?? ''), source: 'UI',
-  }).catch(() => {});
+    day, eventType: 'stock.approved', actorName: String(actor.name ?? ''), actorId: String(actor.id ?? ''), source: 'UI',
+  });
+  if (canCommit(ctx)) {
+    await commitWith(ctx!.env, [entry], prepareAll(ctx!.env.DB, stmts), { waitUntil: ctx!.waitUntil });
+  } else {
+    await runBatch(stmts);
+    await writeLog(getD1Database(), entry).catch(() => {});
+  }
+  await invalidateStock();
   return { approved: true };
 }
 
-export async function voidMovement(id: string): Promise<void> {
-  const found = await rows<any>('SELECT id, status FROM StockMovement WHERE id = ?', String(id));
+export async function voidMovement(
+  id: string,
+  actor: { name?: string; id?: string } = {},
+  ctx?: CommitCtx,
+): Promise<void> {
+  const found = await rows<any>('SELECT id, status, itemId, kind, qty, day FROM StockMovement WHERE id = ?', String(id));
   const mv = found[0];
   if (!mv) throw new Error('movement not found');
   if (mv.status === 'approved') throw new Error('approved movements cannot be voided — post a reversing entry');
-  await exec('DELETE FROM StockMovement WHERE id = ?', String(id));
-  await invalidateStock();
-  await logStock({
-    movementId: String(id), itemId: String(mv.itemId), kind: String(mv.kind),
-    eventType: 'stock.voided', source: 'UI',
-  }).catch(() => {
+  const entry = stockEntry({
+    movementId: String(id), itemId: mv.itemId ? String(mv.itemId) : undefined,
+    kind: mv.kind ? String(mv.kind) : undefined, qty: Number(mv.qty ?? 0),
+    day: mv.day ? String(mv.day) : undefined, eventType: 'stock.voided',
+    actorName: String(actor.name ?? ''), actorId: String(actor.id ?? ''), source: 'UI',
   });
+  if (canCommit(ctx)) {
+    const stmts: Stmt[] = [{ sql: 'DELETE FROM StockMovement WHERE id = ?', params: [String(id)] }];
+    await commitWith(ctx!.env, [entry], prepareAll(ctx!.env.DB, stmts), { waitUntil: ctx!.waitUntil });
+  } else {
+    await exec('DELETE FROM StockMovement WHERE id = ?', String(id));
+    await writeLog(getD1Database(), entry).catch(() => {});
+  }
+  await invalidateStock();
 }
 
 export async function reserveStock(input: any, actor: { name?: string } = {}): Promise<{ id: string }> {
