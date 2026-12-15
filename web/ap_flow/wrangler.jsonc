@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ap-flow",
+  "main": "cloudflare-entry.mjs",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "apflow-db",
+      "database_id": "e7d765b1-a801-40b0-a255-8de43ebd3f8c"
+    }
+  ],
+  "vars": {
+    "APP_URL": "https://ap-flow.connect-bui2.workers.dev",
+    "META_GRAPH_VERSION": "v27.0",
+    "META_VERIFY_TOKEN": "wabaflow-verify",
+    "DEFAULT_COUNTRY": "IN"
+  },
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  },
+  "observability": {
+    "enabled": true
+  }
+}

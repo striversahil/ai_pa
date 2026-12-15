@@ -1,0 +1,20 @@
+node_modules
+.next
+.open-next
+.wrangler
+.dev.vars
+.env
+.env.local
+.env.tunnel
+.docker-config
+.npm-cache
+.npm-logs
+tsconfig.tsbuildinfo
+*.log
+coverage
+.DS_Store
+
+# Local Cloudflare / build state
+.config
+.tmp
+.home

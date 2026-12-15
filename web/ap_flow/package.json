@@ -1,0 +1,39 @@
+{
+  "name": "ap_flow",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "dev": "mkdir -p .tmp .config .wrangler/logs && TMPDIR=\"$PWD/.tmp\" XDG_CONFIG_HOME=\"$PWD/.config\" WRANGLER_LOG_PATH=\"$PWD/.wrangler/logs\" opennextjs-cloudflare dev",
+    "build": "mkdir -p .tmp && TMPDIR=\"$PWD/.tmp\" next build",
+    "build:next": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "deploy": "npm run build:worker && export TMPDIR=\"$PWD/.tmp\" XDG_CONFIG_HOME=\"$PWD/.config\" WRANGLER_LOG_PATH=\"$PWD/.wrangler/logs\"; npx wrangler deploy",
+    "preview": "npm run build:worker && export TMPDIR=\"$PWD/.tmp\" XDG_CONFIG_HOME=\"$PWD/.config\" WRANGLER_LOG_PATH=\"$PWD/.wrangler/logs\"; opennextjs-cloudflare preview",
+    "build:worker": "mkdir -p .tmp .config .wrangler/logs && TMPDIR=\"$PWD/.tmp\" XDG_CONFIG_HOME=\"$PWD/.config\" WRANGLER_LOG_PATH=\"$PWD/.wrangler/logs\" opennextjs-cloudflare build"
+  },
+  "dependencies": {
+    "@opennextjs/cloudflare": "^1.20.19",
+    "clsx": "^2.1.1",
+    "csv-parse": "^6.0.0",
+    "exceljs": "^4.4.0",
+    "libphonenumber-js": "^1.11.0",
+    "lucide-react": "^0.468.0",
+    "next": "^16.4.6",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261129.1",
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "wrangler": "^4.170.0"
+  }
+}
