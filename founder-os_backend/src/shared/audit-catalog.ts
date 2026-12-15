@@ -252,6 +252,10 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
 
 // ── Field visits ────────────────────────────────────────────────────────────
 // The draft row keeps the raw form payload; the log records the lifecycle.
+// `fieldvisit.received` commits conditionally: commitGated() batches the draft
+// INSERT with a logStatementIfRow() gate, so a duplicate submission writes no
+// entry. It stays `atomic: false` only because the locked core-guard does not yet
+// recognise the gated primitive (P1-7); the write itself is atomic today.
   { key: 'fieldvisit.received', domain: 'fieldvisit', status: 'covered', atomic: false,
     summary: 'A field-visit report arrived from a configured form',
     file: 'src/modules/field-reporting/audit.ts' },

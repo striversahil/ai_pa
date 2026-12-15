@@ -12,7 +12,7 @@
 //
 // This is deliberately not a second audit writer: it delegates to logStatement()
 // from core-log.ts, the only module allowed to write the core_log table.
-import { logStatement, type LogEntry } from './core-log';
+import { logStatement, logStatementIfRow, type LogEntry } from './core-log';
 import { dispatchOps } from '../modules/ops/dispatch';
 
 /** A LogEntry with the id/createdAt commit assigned, so dispatch can key on it. */
@@ -99,4 +99,70 @@ export async function commit(
 ): Promise<any[]> {
   const wu = c?.executionCtx?.waitUntil?.bind(c.executionCtx) as ((p: Promise<unknown>) => void) | undefined;
   return commitWith(c?.env, entries, statements, { ...opts, waitUntil: wu });
+}
+
+export interface CommitGatedResult {
+  /** True when the guarded statement actually changed a row (the entry landed). */
+  changed: boolean;
+  results: any[];
+}
+
+/**
+ * A CONDITIONAL batch for a guarded mutation. The guarded statement runs first;
+ * the core_log entry is written only if the mutation left its row in place, all
+ * in the SAME db.batch — so the audit and the write commit together, or neither
+ * does. `buildGate` supplies that conditional INSERT (normally
+ * `logStatementIfRow`), and `extraStatements` run last, rolled back with the rest.
+ *
+ * The primitive for an `INSERT OR IGNORE` or any create-with-a-fresh-id: an
+ * unmatched write must not leave a "this happened" row behind. `changed` comes
+ * from the guarded statement's own `meta.changes` (the D1-reliable read), and the
+ * reaction (dispatch) runs only when it matched, so a no-op never notifies.
+ *
+ * NOT for a status-guarded UPDATE: a row that already existed cannot prove the
+ * UPDATE matched, so that case still needs a version token (P1-5).
+ */
+export async function commitGatedWith(
+  env: any,
+  entry: LogEntry,
+  guardedStatement: D1PreparedStatement,
+  buildGate: (row: CommittedEntry) => D1PreparedStatement,
+  extraStatements: D1PreparedStatement[] = [],
+  opts: CommitOptions & { waitUntil?: (p: Promise<unknown>) => void } = {},
+): Promise<CommitGatedResult> {
+  const db = env?.DB;
+  if (!db || typeof db.batch !== 'function') throw new Error('commitGated(): D1 DB binding missing');
+  if (!guardedStatement) throw new Error('commitGated(): the guarded statement is required');
+  const row: CommittedEntry = {
+    ...entry,
+    id: entry.id || newId(),
+    createdAt: entry.createdAt || nowIso(),
+  };
+  const results = await db.batch([guardedStatement, buildGate(row), ...extraStatements]);
+  const changed = Number(results?.[0]?.meta?.changes ?? 0) > 0;
+  if (changed && opts.dispatch !== false) {
+    const run = async () => {
+      try {
+        await dispatchOps(env, [row]);
+      } catch {
+        /* reaction, never the write */
+      }
+    };
+    if (opts.waitUntil) opts.waitUntil(run().catch(() => {}));
+    else await run();
+  }
+  return { changed, results };
+}
+
+/** Hono-context form of commitGated (reaction runs inside waitUntil). */
+export async function commitGated(
+  c: any,
+  entry: LogEntry,
+  guardedStatement: D1PreparedStatement,
+  buildGate: (row: CommittedEntry) => D1PreparedStatement,
+  extraStatements: D1PreparedStatement[] = [],
+  opts: CommitOptions = {},
+): Promise<CommitGatedResult> {
+  const wu = c?.executionCtx?.waitUntil?.bind(c.executionCtx) as ((p: Promise<unknown>) => void) | undefined;
+  return commitGatedWith(c?.env, entry, guardedStatement, buildGate, extraStatements, { ...opts, waitUntil: wu });
 }

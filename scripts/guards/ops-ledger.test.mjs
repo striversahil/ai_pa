@@ -213,3 +213,46 @@ test('accounts cash writes commit log-first (P1-3)', () => {
   const audit = read('src/automations/accounts/audit.ts');
   assert.match(audit, /export function accountsEntry/);
 });
+
+test('conditional log lands only when the guarded create made its row', () => {
+  const coreLog = read('src/shared/core-log.ts');
+  assert.match(coreLog, /export function logStatementIfRow/);
+  // The gate is a row-existence SELECT, never a changes() counter (D1 does not
+  // carry that counter between statements of a batch).
+  assert.match(coreLog, /SELECT \$\{LOG_SELECT_VALUES\} FROM "\$\{at\.table\}" WHERE "id" = \?/);
+  assert.doesNotMatch(coreLog, /WHERE\s+changes\(\)/);
+  assert.match(coreLog, /unsafe table name/);
+  const commit = read('src/shared/commit.ts');
+  assert.match(commit, /export async function commitGatedWith/);
+  assert.match(commit, /export async function commitGated/);
+  // Guarded statement FIRST, gated entry second (it reads the guard's row).
+  assert.match(commit, /db\.batch\(\[guardedStatement, buildGate\(row\), \.\.\.extraStatements\]\)/);
+  // `changed` comes from the guarded statement's own meta.changes.
+  assert.match(commit, /results\?\.\[0\]\?\.meta\?\.changes/);
+  // The reaction runs only when the guard matched.
+  assert.match(commit, /if \(changed && opts\.dispatch !== false\)/);
+  const drafts = read('src/modules/field-reporting/drafts.ts');
+  assert.match(drafts, /commitGated\(/);
+  assert.match(drafts, /insertDraftStatement\(db, draft\)/);
+  assert.match(drafts, /logStatementIfRow\(db, row, \{ table: 'FieldReportDraft', id: draft\.id \}\)/);
+  assert.match(drafts, /fieldvisit\.received/);
+});
+
+test('SQLite: a row-existence gate writes the audit row only on a real insert', async (t) => {
+  let DatabaseSync;
+  try { ({ DatabaseSync } = await import('node:sqlite')); } catch { return t.skip('node:sqlite unavailable'); }
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE d(id TEXT PRIMARY KEY, ext TEXT UNIQUE); CREATE TABLE audit(id TEXT, draft TEXT);');
+  const insert = 'INSERT OR IGNORE INTO d(id, ext) VALUES (?, ?)';
+  const gate = 'INSERT INTO audit(id, draft) SELECT ?, id FROM d WHERE id = ?';
+  // First attempt: the row lands, so the gate fires.
+  db.prepare(insert).run('id-1', 'same-submission');
+  db.prepare(gate).run('hit', 'id-1');
+  // Second attempt for the same external id: ignored (fresh id never inserted),
+  // so the gate selects nothing.
+  db.prepare(insert).run('id-2', 'same-submission');
+  db.prepare(gate).run('miss', 'id-2');
+  const rows = db.prepare('SELECT id, draft FROM audit ORDER BY id').all();
+  assert.deepEqual(rows.map((r) => [String(r.id), String(r.draft)]), [['hit', 'id-1']]);
+  db.close();
+});

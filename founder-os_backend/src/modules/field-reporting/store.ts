@@ -139,8 +139,11 @@ const DRAFT_INSERT = 'INSERT OR IGNORE INTO "FieldReportDraft" (' +
   '"updatedByName","createdAt","updatedAt"' +
   ') VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
 
-export async function insertDraft(db: Db, draft: FieldReportDraft): Promise<boolean> {
-  const res = await db.prepare(DRAFT_INSERT).bind(
+/** The draft INSERT (INSERT OR IGNORE), prepared for a gated log batch.
+ *  Because `draft.id` is minted per attempt, a duplicate leaves no row with that
+ *  id — so the gated entry in logStatementIfRow() writes nothing. */
+export function insertDraftStatement(db: Db, draft: FieldReportDraft): any {
+  return db.prepare(DRAFT_INSERT).bind(
     draft.id, draft.sourceId, draft.sourceLabel, draft.provider, draft.instanceKey,
     draft.formId, draft.formName, draft.clientType, draft.externalSubmissionId, draft.submittedAt,
     draft.receivedAt, draft.day, JSON.stringify(draft.raw), JSON.stringify(draft.mapped),
@@ -151,8 +154,7 @@ export async function insertDraft(db: Db, draft: FieldReportDraft): Promise<bool
     draft.customerAction, draft.confirmedCustomerId, JSON.stringify(draft.appliedPatch),
     draft.discardReason, draft.confirmedBy, draft.confirmedByName, draft.confirmedAt,
     draft.updatedBy, draft.updatedByName, draft.createdAt, draft.updatedAt,
-  ).run();
-  return Number(res?.meta?.changes ?? 0) > 0;
+  );
 }
 
 const DRAFT_REVIEW_UPDATE = 'UPDATE "FieldReportDraft" SET ' +

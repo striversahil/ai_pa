@@ -10,9 +10,11 @@ import { getCustomerRow } from "../master-data/store";
 import {
   buildReviewReasons, mapSubmission, normalizeDay, normalizeFieldRegion, rawSnapshot,
 } from "./parse";
-import { logFieldVisit } from "./audit";
+import { logFieldVisit, fieldVisitEntry } from "./audit";
+import { commitGated } from "../../shared/commit";
+import { logStatementIfRow } from "../../shared/core-log";
 import {
-  getDraft, getDraftByExternal, insertDraft, markDraftConfirmed,
+  getDraft, getDraftByExternal, insertDraftStatement, markDraftConfirmed,
   markDraftDiscarded, updateDraftReview,
 } from "./store";
 import {
@@ -81,14 +83,19 @@ export async function createDraftFromSubmission(
     confirmedBy: "", confirmedByName: "", confirmedAt: "",
     updatedBy: "", updatedByName: "", createdAt: now, updatedAt: now,
   };
-  const created = await insertDraft(db, draft);
-  if (created) {
-    await logFieldVisit({
-      draftId: draft.id, sourceLabel: source.label, eventType: 'fieldvisit.received',
-      source: 'API', note: draft.mapped.millName || draft.formName || undefined,
-    }).catch(() => {});
-    return { draft, created: true };
-  }
+  const entry = fieldVisitEntry({
+    draftId: draft.id, sourceLabel: source.label, eventType: 'fieldvisit.received',
+    source: 'API', note: draft.mapped.millName || draft.formName || undefined,
+  });
+  // Conditional log: the draft id is minted per attempt and the insert is
+  // `INSERT OR IGNORE`, so the row exists iff THIS submission created it. The
+  // entry is gated on that row and commits in the same batch — a duplicate
+  // submission writes neither row, and `created` comes from meta.changes.
+  const { changed: created } = await commitGated(
+    { env: { DB: db } }, entry, insertDraftStatement(db, draft),
+    (row) => logStatementIfRow(db, row, { table: 'FieldReportDraft', id: draft.id }),
+  );
+  if (created) return { draft, created: true };
   const duplicate = await getDraftByExternal(
     db, source.provider, source.instanceKey, source.formId, submission.externalSubmissionId,
   );

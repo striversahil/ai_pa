@@ -107,21 +107,60 @@ function istDay(iso: string): string {
   return new Date(t + 330 * 60_000).toISOString().slice(0, 10);
 }
 
-/** A prepared INSERT, for callers that batch it with their own writes. */
-export function logStatement(db: D1Database, e: LogEntry): D1PreparedStatement {
-  const createdAt = e.createdAt || new Date().toISOString();
-  return db.prepare(
-    `INSERT INTO core_log (id, domain, entityType, entityId, refId, refLabel, action, actorId, actorName,
+const LOG_COLUMNS = `(id, domain, entityType, entityId, refId, refLabel, action, actorId, actorName,
        note, fromValue, toValue, qty, day, changesJson, createdAt,
-       eventId, eventType, actorType, source, correlationId, causationId, schemaVersion)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-  ).bind(
+       eventId, eventType, actorType, source, correlationId, causationId, schemaVersion)`;
+const LOG_PLACEHOLDERS = '(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
+const LOG_SELECT_VALUES = LOG_PLACEHOLDERS.slice(1, -1);
+
+function logBindArgs(e: LogEntry, createdAt: string): any[] {
+  return [
     e.id || newId(), e.domain, e.entityType || '', e.entityId || '', e.refId ?? null, e.refLabel || '',
     e.action, e.actorId || '', e.actorName || '', e.note ?? null, e.fromValue ?? null, e.toValue ?? null,
     e.qty ?? null, e.day || istDay(createdAt), JSON.stringify(e.changes ?? {}), createdAt,
     e.eventId ?? null, e.eventType || '', inferActorType(e) || '', e.source || '',
     e.correlationId ?? null, e.causationId ?? null, SCHEMA_VERSION,
-  );
+  ];
+}
+
+/** A prepared INSERT, for callers that batch it with their own writes. */
+export function logStatement(db: D1Database, e: LogEntry): D1PreparedStatement {
+  const createdAt = e.createdAt || new Date().toISOString();
+  return db
+    .prepare(`INSERT INTO core_log ${LOG_COLUMNS} VALUES ${LOG_PLACEHOLDERS}`)
+    .bind(...logBindArgs(e, createdAt));
+}
+
+/**
+ * The SAME core_log row, written only when `table` still holds the row with this
+ * primary key at commit time. Use it after a guarded create (`INSERT OR IGNORE`
+ * with a freshly minted id): the row exists iff THIS statement inserted it, so a
+ * duplicate submission writes no entry.
+ *
+ * Why not `changes()`: D1 does not reliably carry SQLite's `changes()` counter
+ * between statements of a `batch()` (its guidance is to read each statement's
+ * `meta.changes`, which only exists after the batch commits). Gating on a counter
+ * would silently drop audit rows, so the gate is a plain row-existence predicate
+ * instead — same transaction, no counter, provable in SQLite.
+ *
+ * This is log-AFTER by necessity: only a statement that FOLLOWS the guard can see
+ * the row. The batch is still one transaction, so the audit and the mutation
+ * commit (or roll back) together. Compose it with `commitGated()`.
+ */
+export function logStatementIfRow(
+  db: D1Database, e: LogEntry, at: { table: string; id: string },
+): D1PreparedStatement {
+  // Table names cannot be bound; refuse anything that is not a bare identifier.
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(at?.table ?? ''))) {
+    throw new Error(`logStatementIfRow(): unsafe table name ${String(at?.table)}`);
+  }
+  const createdAt = e.createdAt || new Date().toISOString();
+  return db
+    .prepare(
+      `INSERT INTO core_log ${LOG_COLUMNS}
+       SELECT ${LOG_SELECT_VALUES} FROM "${at.table}" WHERE "id" = ?`,
+    )
+    .bind(...logBindArgs(e, createdAt), String(at.id));
 }
 
 /** Envelope version. Bump only alongside a migration that changes the shape. */

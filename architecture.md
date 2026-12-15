@@ -1006,6 +1006,14 @@ entries are batched **first**, the CRM order rows after — the catalogue's atom
 `file` now names `accept.ts`, and the dead log-last helper is gone. Accounts
 cash (create/update/void) is the seventh: `accountsEntry` + the shim builders +
 `commitWith`, so a ledger row cannot land without its `accounts.cash_*` entry.
+Field-reporting intake is the eighth and the first **conditional** one:
+`commitGated()` (`shared/commit.ts`) batches `INSERT OR IGNORE` with
+`logStatementIfRow()` (`shared/core-log.ts`), an entry gated on the freshly
+minted draft id — the row exists iff this submission created it, so a duplicate
+writes neither row and `fieldvisit.received` reaches the console only once.
+That gate is row-existence rather than `changes()` **on purpose**: D1 does not
+reliably carry SQLite's `changes()` counter between the statements of a
+`batch()`, and a counter gate that silently returns 0 would drop audit rows.
 The other domains still log after the mutation; the four `core_*` drops remain
 blocked on CR-1/CR-2 sign-off.
 
