@@ -4,6 +4,7 @@ import { prisma } from './prisma';
 import {
   buildDisplayNameIndex,
   buildEmployeeNameIndex,
+  employeeDisplayName,
   type AuthNameFields,
   type DisplayNameIndex,
   type EmployeeEmailFields,
@@ -11,7 +12,8 @@ import {
 } from './employee-name';
 
 const EMPLOYEE_SELECT = {
-  name: true, characterName: true, useCharacterName: true, email: true, loginEmail: true,
+  name: true, characterName: true, useCharacterName: true, displayNameMode: true,
+  designation: true, email: true, loginEmail: true,
 } as const;
 
 /** HR members only — enough for sales/leaderboard email resolution. */
@@ -21,6 +23,24 @@ export async function loadEmployeeNameIndex(): Promise<Map<string, EmployeeNameF
     select: EMPLOYEE_SELECT,
   })) as EmployeeEmailFields[];
   return buildEmployeeNameIndex(rows);
+}
+
+/** HR member id -> current dashboard display name (legal/character/designation). */
+export async function loadEmployeeDisplayById(ids?: string[]): Promise<Map<string, string>> {
+  const wanted = [...new Set((ids ?? []).map((id) => String(id ?? '').trim()).filter(Boolean))];
+  const rows = (await prisma.humanResourcesMember.findMany({
+    where: wanted.length
+      ? { id: { in: wanted } }
+      : { deleted: false },
+  })) as EmployeeNameFields[] & { id?: unknown }[];
+  const out = new Map<string, string>();
+  for (const row of rows) {
+    const id = String((row as any)?.id ?? '');
+    if (!id) continue;
+    const display = employeeDisplayName(row as any);
+    if (display) out.set(id, display);
+  }
+  return out;
 }
 
 /** HR members + auth users — chat names and free-text audit labels. */

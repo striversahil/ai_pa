@@ -1,6 +1,6 @@
 // Chat display helpers. The chat stores persist auth_user ids; this module
-// resolves those ids to HR display names (Character Name (Employee Name)) and
-// exposes the root ids so every chat surface can hide the root account.
+// resolves those ids to the HR display choice (legal/character/designation)
+// and exposes the root ids so every chat surface can hide the root account.
 //
 // Root is never a chat participant: it is filtered from user/member pickers,
 // DMs and channels, and root-authored rows are dropped on read as defence.
@@ -45,7 +45,7 @@ export async function loadD1ChatNameLookup(db: any): Promise<ChatNameLookup> {
   } catch { /* older local DB without displayName/isRoot */ }
   try {
     const res = await db
-      .prepare('SELECT name, characterName, useCharacterName, email, loginEmail FROM HumanResourcesMember WHERE deleted = 0')
+      .prepare('SELECT name, characterName, useCharacterName, displayNameMode, designation, email, loginEmail FROM HumanResourcesMember WHERE deleted = 0')
       .all();
     employees = (res?.results ?? []) as any[];
   } catch { /* table may not exist in a minimal chat test DB */ }

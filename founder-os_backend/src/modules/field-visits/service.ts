@@ -6,6 +6,7 @@
 import { cached, cacheDelPrefix } from '../../shared/cache';
 import { effectiveIsNew } from './types';
 import {
+  fieldStaffDisplay,
   listExpenses,
   listFieldStaff,
   listFollowups,
@@ -132,7 +133,7 @@ export async function getFieldStaffData(query: {
       const s: any = nameById.get(String(v.telecallerId));
       return {
         ...v,
-        staffName: s?.name ?? '',
+        staffName: s ? fieldStaffDisplay(s) : '',
         region: s?.region ?? '',
         mills: millsByVisit.get(String(v.id)) ?? [],
         expenses: expByVisit.get(String(v.id)) ?? [],
@@ -157,7 +158,7 @@ export async function getFieldStaffData(query: {
     }
     return {
       from, to,
-      staff: (staff as any[]).map((s: any) => ({ id: String(s.id), name: String(s.name ?? ''), region: String(s.region ?? '') })),
+      staff: (staff as any[]).map((s: any) => ({ id: String(s.id), name: fieldStaffDisplay(s), region: String(s.region ?? '') })),
       visits: enriched,
       openFollowups,
       allFollowups: (followups as any[]).map((f: any) => ({ ...f, millName: millNameById.get(String(f.millVisitId)) ?? '' })),

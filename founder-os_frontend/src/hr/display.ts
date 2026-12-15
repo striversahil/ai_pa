@@ -1,12 +1,22 @@
 // Frontend mirror of founder-os_backend/src/shared/employee-name.ts.
-// Keep the format and duplicate-collapse semantics byte-identical.
+// Keep the mode semantics and fallback behaviour byte-identical.
 // Guard: scripts/guards/employee-display-name.test.mjs
 // mirror: founder-os_backend/src/shared/employee-name.ts
+
+export const DISPLAY_NAME_MODES = ['legal', 'character', 'designation'] as const;
+export type DisplayNameMode = (typeof DISPLAY_NAME_MODES)[number];
+
+export function cleanDisplayNameMode(value: unknown): DisplayNameMode {
+  const mode = String(value ?? '').trim().toLowerCase();
+  return (DISPLAY_NAME_MODES as readonly string[]).includes(mode) ? (mode as DisplayNameMode) : 'legal';
+}
 
 export interface EmployeeNameFields {
   name?: string | null;
   characterName?: string | null;
   useCharacterName?: boolean | null;
+  displayNameMode?: string | null;
+  designation?: string | null;
 }
 
 export function cleanDisplayName(value: unknown): string {
@@ -17,8 +27,19 @@ export function employeeDisplayName(member: EmployeeNameFields | null | undefine
   if (!member) return "";
   const legal = cleanDisplayName(member.name);
   const character = cleanDisplayName(member.characterName);
-  if (!member.useCharacterName || !character) return legal;
-  if (!legal) return character;
-  if (character.toLowerCase() === legal.toLowerCase()) return legal;
-  return `${character} (${legal})`;
+  const title = cleanDisplayName(member.designation);
+  const rawMode = String((member as any).displayNameMode ?? '').trim().toLowerCase();
+  const mode: DisplayNameMode = (DISPLAY_NAME_MODES as readonly string[]).includes(rawMode)
+    ? (rawMode as DisplayNameMode)
+    : (member.useCharacterName ? 'character' : 'legal');
+  if (mode === 'character' && character) {
+    if (character.toLowerCase() === legal.toLowerCase()) return legal;
+    return character;
+  }
+  if (mode === 'designation' && title) {
+    if (title.toLowerCase() === legal.toLowerCase()) return legal;
+    return title;
+  }
+  if (mode === 'character' || mode === 'designation') return legal;
+  return legal;
 }

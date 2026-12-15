@@ -12,7 +12,7 @@
  *   node scripts/gen-kyp-catalog.mjs --check   exit 1 if either is stale
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -62,9 +62,13 @@ function typeOf(prop) {
   return 'string';
 }
 
-/** One def → the compact spec contract the Worker validates against. */
+/** One def → the compact spec contract the Worker validates against.
+ *  `x-conditions` annotations (written by schema-export.ts) are kept OUT of the
+ *  compiled TS but DO land in the seed SQL, so a downloaded schema committed
+ *  back regenerates the same D1 rows. */
 function compileSpecs(def) {
   const props = {};
+  const conditions = [];
   for (const [key, p] of Object.entries(def.properties ?? {})) {
     const out = { type: typeOf(p), label: labelForSpec(key) };
     if (p.enum) out.enum = p.enum.map(String);
@@ -76,6 +80,7 @@ function compileSpecs(def) {
     // sheet is silent (founder decision 2026-11-23).
     if (p.default !== undefined) out.default = p.default;
     props[key] = out;
+    for (const c of [].concat(p['x-conditions'] ?? [])) conditions.push(conditionFromAnnotation(key, c));
   }
   const rules = [];
   for (const rule of def.allOf ?? []) {
@@ -91,7 +96,38 @@ function compileSpecs(def) {
       }
     }
   }
-  return { props, required: (def.required ?? []).map(String), rules };
+  const validKeys = new Set(Object.keys(props));
+  return {
+    props,
+    required: (def.required ?? []).map(String),
+    rules,
+    conditions: conditions.filter((c) => c && validKeys.has(c.key) && validKeys.has(c.whenKey) && c.key !== c.whenKey),
+  };
+}
+
+/** `{when, op, value?|values?, effect}` → the runtime condition shape. */
+function conditionFromAnnotation(key, a) {
+  if (!a || typeof a !== 'object') return null;
+  const whenKey = String(a.when ?? '').trim().toLowerCase();
+  if (!whenKey) return null;
+  const effect = String(a.effect ?? '').trim().toLowerCase();
+  if (!['required', 'optional', 'active', 'inactive'].includes(effect)) return null;
+  const opRaw = String(a.op ?? 'eq').trim().toLowerCase();
+  const op = ['eq', 'neq', 'in', 'notin', 'has', 'hasany', 'notempty'].includes(opRaw) ? opRaw : null;
+  if (!op) return null;
+  const out = { key, whenKey, op, effect };
+  if (op === 'notempty') return out;
+  if (op === 'in' || op === 'notin' || op === 'hasany') {
+    const values = (Array.isArray(a.values) ? a.values : a.value !== undefined ? [a.value] : [])
+      .map((v) => String(v ?? '').trim())
+      .filter(Boolean);
+    if (!values.length) return null;
+    out.whenValues = values;
+    return out;
+  }
+  if (a.value === undefined || a.value === null || !String(a.value).trim()) return null;
+  out.whenValue = String(a.value).trim();
+  return out;
 }
 
 function sqlStr(v) {
@@ -121,8 +157,7 @@ const GUIDE_TAIL =
   'minNum=excluded.minNum, maxNum=excluded.maxNum, defaultValue=excluded.defaultValue, ' +
   'active=excluded.active, updatedAt=excluded.updatedAt';
 
-function build() {
-  const schema = JSON.parse(readFileSync(SCHEMA, 'utf8'));
+function build(schema = JSON.parse(readFileSync(SCHEMA, 'utf8'))) {
   const products = [];
   for (const branch of schema.allOf ?? []) {
     const key = branch.if?.properties?.product_key?.const;
@@ -196,7 +231,14 @@ function catalogTs(products) {
   )} as const;`);
   lines.push('');
   lines.push('export const KYP_PRODUCTS: KypProduct[] = [');
-  for (const p of products) lines.push(`  ${JSON.stringify(p)},`);
+  for (const p of products) {
+    // Nesting/gates stay D1-owned; the compiled seed carries only the shape the
+    // Worker typechecks against (parents/gates come from the live catalogue).
+    lines.push(`  ${JSON.stringify({
+      key: p.key, label: p.label, category: p.category, categories: p.categories,
+      aliases: p.aliases, ask: p.ask, props: p.props, required: p.required, rules: p.rules,
+    })},`);
+  }
   lines.push('];');
   lines.push('');
   return lines.join('\n');
@@ -212,6 +254,8 @@ function seedSql(products) {
     );
     Object.keys(p.props).forEach((attrKey, i) => {
       const rules = p.rules.filter((r) => r.key === attrKey);
+      const rules2 = (p.conditions ?? []).filter((c) => c.key === attrKey);
+      const condition = [...rules, ...rules2];
       const prop = p.props[attrKey];
       const typed =
         `${sqlStr(prop.type)}, ` +
@@ -221,7 +265,7 @@ function seedSql(products) {
       guideRows.push(
         `(${sqlStr(`kg_${p.key}_${attrKey}`)}, ${sqlStr(pid)}, ${sqlStr(attrKey)}, ${sqlStr(
           prop.label ?? attrKey,
-        )}, ${p.required.includes(attrKey) ? 1 : 0}, ${i}, ${rules.length ? sqlStr(JSON.stringify(rules)) : 'NULL'}, ` +
+        )}, ${p.required.includes(attrKey) ? 1 : 0}, ${i}, ${condition.length ? sqlStr(JSON.stringify(condition)) : 'NULL'}, ` +
           `${typed}, 1, ${NOW}, ${NOW})`,
       );
     });
@@ -256,18 +300,26 @@ const products = build();
 const ts = catalogTs(products);
 const sql = seedSql(products);
 
-if (process.argv.includes('--check')) {
-  const stale = [];
-  if (!existsSync(CATALOG_TS) || readFileSync(CATALOG_TS, 'utf8') !== ts) stale.push(CATALOG_TS);
-  if (!existsSync(SEED_SQL) || readFileSync(SEED_SQL, 'utf8') !== sql) stale.push(SEED_SQL);
-  if (stale.length) {
-    console.error(`stale KYP artifacts (run node scripts/gen-kyp-catalog.mjs):\n  ${stale.join('\n  ')}`);
-    process.exit(1);
+// Importable for the guard (round-trip test): only the CLI writes files.
+const invokedDirectly =
+  !!process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+
+if (invokedDirectly) {
+  if (process.argv.includes('--check')) {
+    const stale = [];
+    if (!existsSync(CATALOG_TS) || readFileSync(CATALOG_TS, 'utf8') !== ts) stale.push(CATALOG_TS);
+    if (!existsSync(SEED_SQL) || readFileSync(SEED_SQL, 'utf8') !== sql) stale.push(SEED_SQL);
+    if (stale.length) {
+      console.error(`stale KYP artifacts (run node scripts/gen-kyp-catalog.mjs):\n  ${stale.join('\n  ')}`);
+      process.exit(1);
+    }
+    console.log(`kyp-schema-parity OK (${products.length} products)`);
+  } else {
+    writeFileSync(CATALOG_TS, ts);
+    writeFileSync(SEED_SQL, sql);
+    console.log(`wrote ${CATALOG_TS}`);
+    console.log(`wrote ${SEED_SQL} (${products.length} products)`);
   }
-  console.log(`kyp-schema-parity OK (${products.length} products)`);
-} else {
-  writeFileSync(CATALOG_TS, ts);
-  writeFileSync(SEED_SQL, sql);
-  console.log(`wrote ${CATALOG_TS}`);
-  console.log(`wrote ${SEED_SQL} (${products.length} products)`);
 }
+
+export { build, catalogTs, seedSql, compileSpecs, conditionFromAnnotation };

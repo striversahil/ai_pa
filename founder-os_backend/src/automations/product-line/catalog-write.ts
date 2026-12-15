@@ -7,9 +7,13 @@
 //     index mirrors it) — rename by add-new + delete-old;
 //   · deleting a spec is BLOCKED while any quote carries a value for it, and the
 //     error names the count so the UI can explain instead of guessing;
+//   · a spec may carry CONDITIONAL FIELD RULES (required/optional/active/
+//     inactive, driven by another spec's answer) — validated here so a rule
+//     can never reference an unknown spec or itself;
 //   · a category rename is a bulk value change across the products that use it.
 import { prisma } from '../../shared/prisma-d1';
 import { SPEC_TYPES, type KypSpecType } from './kyp-schema';
+import type { SpecContext } from './spec-conditions';
 import { keyOf } from './catalog-live';
 
 export interface GuideTypedFields {
@@ -74,7 +78,8 @@ export async function countSpecUsage(productId: string, attrKey: string): Promis
   }
 }
 
-/** Refuse a spec delete while quotes still hold a value for it. */
+/** Refuse a spec delete while quotes still hold a value for it, or while it
+ *  still has nested children (both leave unreachable data behind). */
 export async function assertGuideDeletable(guide: any): Promise<void> {
   const productId = String(guide?.productId ?? '');
   const attrKey = String(guide?.attrKey ?? '');
@@ -86,6 +91,27 @@ export async function assertGuideDeletable(guide: any): Promise<void> {
     );
   }
 }
+
+/** Every spec key of one product (rule targets + triggers are validated
+ *  against this set). The pure rule validation lives in `spec-conditions.ts`
+ *  so the guard can exercise it without the D1 layer. */
+export async function loadSpecContext(productId: string, extraKey?: string): Promise<SpecContext> {
+  const keys = new Set<string>();
+  const rows = await (prisma as any)
+    .kypGuide.findMany({ where: { productId: String(productId) } })
+    .catch(() => []);
+  for (const r of (rows as any[]) ?? []) {
+    const k = String((r as any).attrKey ?? '').trim().toLowerCase();
+    if (k) keys.add(k);
+  }
+  if (extraKey) keys.add(String(extraKey).trim().toLowerCase());
+  return { keys };
+}
+
+// Pure rule validation lives in spec-conditions.ts and is re-exported here so
+// callers get one catalogue-write surface.
+export { boundsRulesOf, conditionsFor, sanitizeConditions } from './spec-conditions';
+export type { SpecContext } from './spec-conditions';
 
 // Category add / rename-everywhere / delete-if-empty live in
 // catalog-categories.ts (they also maintain the declared list); re-exported

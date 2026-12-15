@@ -6,6 +6,7 @@
 // their own dialer phone (report 2026-12-07) and must be able to receive a
 // region's book like anyone else. modules/dialer/roster-pure.ts holds the title
 // + region rules the dialer uses, so a head is an agent in BOTH surfaces.
+import { employeeDisplayName } from '../../../shared/employee-name';
 import type { CampaignAgent } from '../types';
 import { isSalesHeadTitle } from '../../dialer/roster-pure';
 import { pushDb } from './db';
@@ -24,7 +25,14 @@ function toAgent(row: any, region: string, paired: Set<string>): DialerAgent {
   return {
     key: id,
     region,
-    name: String(row?.name ?? ''),
+    // The HR display choice (legal/character/designation) when present.
+    name: employeeDisplayName({
+      name: row?.name,
+      characterName: row?.hCharacterName,
+      useCharacterName: !!row?.hUseCharacterName,
+      displayNameMode: row?.hDisplayNameMode,
+      designation: row?.hDesignation ?? row?.designation,
+    }) || String(row?.name ?? ''),
     active: true,
     // Leads wait in the queue until a phone is paired, so an unpaired agent
     // is still a valid destination — `source` tells the UI which is which.
@@ -33,25 +41,33 @@ function toAgent(row: any, region: string, paired: Set<string>): DialerAgent {
   };
 }
 
-/**
- * Every active Sales Head. Their HR row carries no `salesType`, so they sit
- * outside every region-roster read; `covers: []` records that they answer for
- * any region (dialerPersonMatches).
- */
+const HR_DISPLAY_JOIN = `LEFT JOIN HumanResourcesMember h ON h.id = t.id AND coalesce(h.deleted, 0) = 0`;
+const HR_DISPLAY_SELECT = `, h.characterName AS hCharacterName, h.useCharacterName AS hUseCharacterName,
+  h.displayNameMode AS hDisplayNameMode, h.designation AS hDesignation`;
+
+async function runWithDisplayFallback(db: any, sql: string, bind: any[] = []): Promise<any[]> {
+  const res: any = await db.prepare(sql).bind(...bind).all().catch(() => null);
+  if (res) return (res?.results ?? []) as any[];
+  // Old DB without the migration-0240 column: retry without display columns.
+  const legacy = sql.replace(HR_DISPLAY_SELECT, '').replace(HR_DISPLAY_JOIN, '');
+  const retry: any = await db.prepare(legacy).bind(...bind).all().catch(() => null);
+  return ((retry as any)?.results ?? []) as any[];
+}
 export async function listDialerSalesHeads(): Promise<DialerAgent[]> {
   const db = pushDb();
   if (!db) return [];
   const [res, paired] = await Promise.all([
-    db.prepare(
-      `SELECT id, name, designation FROM HumanResourcesMember
+    runWithDisplayFallback(db,
+      `SELECT id, name, designation, characterName AS hCharacterName,
+         useCharacterName AS hUseCharacterName, displayNameMode AS hDisplayNameMode,
+         designation AS hDesignation FROM HumanResourcesMember
         WHERE coalesce(deleted, 0) = 0 AND coalesce(active, 1) = 1
           AND lower(trim(coalesce(designation, ''))) LIKE '%sales head%'
-        ORDER BY id`,
-    ).all().catch(() => null),
+        ORDER BY id`),
     pairedAgents(db),
   ]);
-  return ((res?.results ?? []) as any[])
-    .filter((r) => isSalesHeadTitle(String(r.designation ?? '')))
+  return (res as any[])
+    .filter((r) => isSalesHeadTitle(String(r.designation ?? r.hDesignation ?? '')))
     .map((r) => ({ ...toAgent(r, '', paired), covers: [], kind: 'sales_head' as const }));
 }
 
@@ -60,14 +76,14 @@ export async function listDialerAgents(region: string): Promise<DialerAgent[]> {
   const db = pushDb();
   if (!db) return [];
   const [res, paired] = await Promise.all([
-    db.prepare(
-      `SELECT id, name FROM Telecaller
-        WHERE region = ? AND (type IS NULL OR type = '' OR type = 'telecaller') AND (deleted IS NULL OR deleted = 0)
-        ORDER BY id`,
-    ).bind(region).all().catch(() => null),
+    runWithDisplayFallback(db,
+      `SELECT t.id, t.name, t.region ${HR_DISPLAY_SELECT}
+         FROM Telecaller t ${HR_DISPLAY_JOIN}
+        WHERE t.region = ? AND (t.type IS NULL OR t.type = '' OR t.type = 'telecaller') AND (t.deleted IS NULL OR t.deleted = 0)
+        ORDER BY t.id`, [region]),
     pairedAgents(db),
   ]);
-  return ((res?.results ?? []) as any[]).map((r) => toAgent(r, region, paired));
+  return (res as any[]).map((r) => toAgent(r, region, paired));
 }
 
 /** Every roster Team Lead (`covers` hints which regions they answer for). */
@@ -75,10 +91,13 @@ export async function listDialerTeamLeads(): Promise<DialerAgent[]> {
   const db = pushDb();
   if (!db) return [];
   const [res, paired] = await Promise.all([
-    db.prepare(`SELECT id, name, region, regions FROM Telecaller WHERE type = 'team_lead' AND (deleted IS NULL OR deleted = 0) ORDER BY id`).all().catch(() => null),
+    runWithDisplayFallback(db,
+      `SELECT t.id, t.name, t.region, t.regions ${HR_DISPLAY_SELECT}
+         FROM Telecaller t ${HR_DISPLAY_JOIN}
+        WHERE t.type = 'team_lead' AND (t.deleted IS NULL OR t.deleted = 0) ORDER BY t.id`),
     pairedAgents(db),
   ]);
-  return ((res?.results ?? []) as any[]).map((r) => ({
+  return (res as any[]).map((r) => ({
     ...toAgent(r, String(r.region ?? ''), paired),
     covers: tlRegions({ region: r.region, regions: r.regions }),
     kind: 'team_lead' as const,

@@ -12,7 +12,8 @@ import { ConfirmDialog, Drawer } from "@/components/ui";
 import { dangerBtn, field, fmtINR, ghostBtn, label, primaryBtn } from "../product-line-dashboard/helpers";
 import { productLineApi } from "@/product-line/api";
 import { missingFields } from "@/product-line/filters";
-import type { KypProduct, KypSpec, RateRow, VendorRow } from "@/product-line/types";
+import { SpecFieldGrid } from "./SpecFieldGrid";
+import type { KypProduct, KypSpec, RateRow, SpecCondition, VendorRow } from "@/product-line/types";
 import { DrawerSkeleton } from "./Skeletons";
 
 const UNITS = ["pcs", "meter", "sq_meter", "kg", "set", "pair", "packet", "box", "roll", "bale", "sheet"];
@@ -67,7 +68,7 @@ function draftFrom(rate: RateRow | null, productId = ""): RateDraft {
 interface Props {
   rateId: string | null;
   rate: RateRow | null;
-  product: { props: Record<string, KypSpec>; required: string[]; label: string } | null;
+  product: { props: Record<string, KypSpec>; required: string[]; label: string; conditions?: SpecCondition[] } | null;
   products: KypProduct[];
   vendors: VendorRow[];
   loading: boolean;
@@ -194,8 +195,6 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
     }
   };
 
-  const keys = Object.keys(specs);
-
   return (
     <Drawer
       title={rateId ? rate?.productName ?? "Vendor rate" : "New vendor rate"}
@@ -263,7 +262,7 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
 
               <div className="border-t border-[var(--border-card)] pt-3 space-y-2">
                 <div className="flex items-center gap-2">
-                  <span className={label}>Specs {required.length ? `(${required.length} required)` : ""}</span>
+                  <span className={label}>Specs</span>
                   {missing.length ? (
                     <span className="ml-auto flex flex-wrap gap-1">
                       {missing.map((m) => (
@@ -273,40 +272,13 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
                   ) : <span className="ml-auto text-[11px] font-bold text-emerald-600">all required answered</span>}
                 </div>
 
-                {keys.map((key) => {
-                  const spec = specs[key];
-                  const value = draft.attrValues[key] ?? "";
-                  const isReq = required.includes(key);
-                  return (
-                    <div key={key} className="grid grid-cols-[minmax(0,180px)_1fr] items-center gap-2">
-                      <span className="text-[11px] font-semibold text-[var(--text-secondary)] truncate" title={key}>
-                        {spec?.label ?? key}
-                        {isReq ? <span className="text-[var(--color-danger)]"> *</span> : null}
-                      </span>
-                      {spec?.enum?.length ? (
-                        <select className={field} value={value} onChange={(e) => setSpec(key, e.target.value)} disabled={!canEdit}>
-                          <option value="">—</option>
-                          {spec.enum.map((v) => <option key={v} value={v}>{v}</option>)}
-                        </select>
-                      ) : spec?.type === "boolean" ? (
-                        <select className={field} value={value} onChange={(e) => setSpec(key, e.target.value)} disabled={!canEdit}>
-                          <option value="">—</option>
-                          <option value="true">true</option>
-                          <option value="false">false</option>
-                        </select>
-                      ) : (
-                        <input
-                          className={field}
-                          inputMode={spec?.type === "number" || spec?.type === "integer" ? "decimal" : "text"}
-                          placeholder={spec?.type === "array" ? "comma separated" : ""}
-                          value={value}
-                          onChange={(e) => setSpec(key, e.target.value)}
-                          disabled={!canEdit}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
+                <SpecFieldGrid
+                  product={{ props: specs, required, conditions: productOfDraft?.conditions ?? product?.conditions }}
+                  values={draft.attrValues}
+                  onChange={setSpec}
+                  disabled={!canEdit}
+                  title={null}
+                />
 
                 <div className="flex items-center gap-1.5 pt-1">
                   <input className={`${field} w-48`} placeholder="extra key (e.g. brand)" value={specKey} onChange={(e) => setSpecKey(e.target.value)} />

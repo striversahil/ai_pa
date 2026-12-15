@@ -7,13 +7,13 @@
 //
 // Cached in KV (`product-line:catalog:v4`, 10 min) and invalidated by every
 // product/guide/category write (`update.ts#touched`).
-// v4: exposes nested-spec `parents` + conditional `gates` alongside the
-// legacy bounds `rules` (migration 0232 adds `KypGuide.parentKey`).
+// v4: exposes conditional field `conditions` (required/optional/active/
+// inactive driven by another spec's answer) alongside the numeric `rules`.
 import { cached, cacheDel } from '../../shared/cache';
 import { readDeclaredCategories } from './catalog-categories';
 import { parseStoredDefault } from './spec-default';
 import { getD1Database } from '../../shared/prisma-d1';
-import { parseGates, type SpecGate } from './spec-gates';
+import { parseConditions, type SpecCondition } from './spec-conditions';
 import type { KypProduct, KypSpecProp, KypSpecRule } from './kyp-catalog';
 
 export const LIVE_CATALOG_KEY = 'product-line:catalog:v4';
@@ -27,7 +27,6 @@ interface GuideRow {
   isRequired: unknown;
   sortOrder: unknown;
   condition: string | null;
-  parentKey: string | null;
   type: string | null;
   enumJson: string | null;
   minNum: number | null;
@@ -48,10 +47,8 @@ interface ProductRow {
 export interface LiveProduct extends KypProduct {
   id: string;
   active: boolean;
-  /** child attrKey → parent attrKey (same product; dangling refs dropped). */
-  parents: Record<string, string>;
-  /** Conditional show/require rules from `KypGuide.condition` (bounds stay in `rules`). */
-  gates: SpecGate[];
+  /** Field-state rules from `KypGuide.condition` (bounds stay in `rules`). */
+  conditions: SpecCondition[];
 }
 
 /** Everything the UI + validator need: one entry per product, specs ordered. */
@@ -116,30 +113,15 @@ export function keyOf(row: { id?: unknown; key?: unknown; name?: unknown }): str
 
 async function load(): Promise<LiveCatalog> {
   const db = getD1Database();
-  const prodStmt = db.prepare(
-    'SELECT id, key, category, name, aliases, active FROM ProductItem ORDER BY category, name',
-  );
-  // `parentKey` exists from migration 0232; fall back to the pre-nesting
-  // SELECT so a stale DB (migration not yet applied) still loads.
-  let guideRes: any;
-  let prodRes: any;
-  try {
-    [prodRes, guideRes] = await db.batch([
-      prodStmt,
-      db.prepare(
-        'SELECT productId, attrKey, question, isRequired, sortOrder, condition, parentKey, type, enumJson, minNum, maxNum, ' +
-          'defaultValue, active FROM KypGuide ORDER BY productId, sortOrder',
-      ),
-    ]);
-  } catch {
-    [prodRes, guideRes] = await db.batch([
-      prodStmt,
-      db.prepare(
-        'SELECT productId, attrKey, question, isRequired, sortOrder, condition, type, enumJson, minNum, maxNum, ' +
-          'defaultValue, active FROM KypGuide ORDER BY productId, sortOrder',
-      ),
-    ]);
-  }
+  const [prodRes, guideRes] = await db.batch([
+    db.prepare(
+      'SELECT id, key, category, name, aliases, active FROM ProductItem ORDER BY category, name',
+    ),
+    db.prepare(
+      'SELECT productId, attrKey, question, isRequired, sortOrder, condition, type, enumJson, minNum, maxNum, ' +
+        'defaultValue, active FROM KypGuide ORDER BY productId, sortOrder',
+    ),
+  ]);
   const products = ((prodRes as any)?.results ?? []) as ProductRow[];
   const guides = ((guideRes as any)?.results ?? []) as GuideRow[];
 
@@ -160,9 +142,7 @@ async function load(): Promise<LiveCatalog> {
       const props: Record<string, KypSpecProp> = {};
       const required: string[] = [];
       const rules: KypSpecRule[] = [];
-      const parents: Record<string, string> = {};
-      const gates: SpecGate[] = [];
-      const seenParents = new Set<string>();
+      const conditions: SpecCondition[] = [];
       for (const g of rows) {
         const attrKey = String(g.attrKey);
         const type = (String(g.type ?? 'string') || 'string') as KypSpecProp['type'];
@@ -176,16 +156,7 @@ async function load(): Promise<LiveCatalog> {
         props[attrKey] = prop;
         if (g.isRequired === 1 || g.isRequired === true) required.push(attrKey);
         rules.push(...parseRules(g.condition));
-        gates.push(...parseGates(g.condition));
-        const pk = String((g as GuideRow).parentKey ?? '').trim().toLowerCase();
-        if (pk && pk !== attrKey && !seenParents.has(`${attrKey}|${pk}`)) {
-          seenParents.add(`${attrKey}|${pk}`);
-          parents[attrKey] = pk;
-        }
-      }
-      // Drop dangling parent refs (parent not a spec of this product).
-      for (const [child, parent] of Object.entries(parents)) {
-        if (!(parent in props)) delete parents[child];
+        conditions.push(...parseConditions(g.condition, attrKey));
       }
       return {
         id: String(p.id),
@@ -198,8 +169,7 @@ async function load(): Promise<LiveCatalog> {
         props,
         required,
         rules,
-        parents,
-        gates: gates.filter((gl) => gl.key in props),
+        conditions: conditions.filter((c) => c.key in props && c.whenKey in props),
         active: true,
       };
     });

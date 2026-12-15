@@ -20,8 +20,12 @@ export interface GuideRow {
   sortOrder: number;
   isRequired: boolean;
   condition: Record<string, unknown> | null;
-  /** Nested under this sibling attrKey (same product; null = root). */
-  parentKey?: string | null;
+  /** Typed contract (mirrors the KypGuide columns; chat asks from these). */
+  type?: string | null;
+  enumJson?: string | null;
+  minNum?: number | null;
+  maxNum?: number | null;
+  defaultValue?: string | null;
   active: boolean;
 }
 

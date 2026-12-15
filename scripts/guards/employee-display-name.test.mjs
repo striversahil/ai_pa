@@ -1,8 +1,11 @@
 // employee-display-name.test.mjs — Guard: one display-name rule everywhere.
 //
-// The HR register keeps the legal `name`; an enabled character name is shown
-// as "Character Name (Legal Name)". Backend and frontend mirrors must agree,
-// the migration must be additive, and the employee API must expose the fields.
+// The HR register keeps the legal `name`. HR picks one dashboard display per
+// employee (`displayNameMode`: legal | character | designation); character and
+// designation render ALONE — never "Character (Legal)". Salary slips and
+// statutory documents always use the legal name. Backend and frontend mirrors
+// must agree, the migration must be additive, and the employee API must expose
+// the fields.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,24 +17,50 @@ const be = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/shared
 const fe = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'hr/display.ts'), { alias: { '@': FRONTEND_SRC } })).href);
 
 const CASES = [
+  { name: 'Rahul Singh', displayNameMode: 'legal' },
+  { name: 'Rahul Singh', characterName: 'Iron Man', displayNameMode: 'character' },
+  { name: 'Rahul Singh', characterName: '  Iron   Man  ', displayNameMode: 'character' },
+  { name: 'Rahul Singh', characterName: 'Iron Man', displayNameMode: 'legal' },
+  { name: 'Rahul Singh', designation: 'Sr. Sales Executive', displayNameMode: 'designation' },
+  // Empty selected source falls back to the legal name, never to "".
+  { name: 'Rahul Singh', characterName: '', displayNameMode: 'character' },
+  { name: 'Rahul Singh', designation: '', displayNameMode: 'designation' },
+  // Legacy rows without the mode column keep the old boolean behaviour.
   { name: 'Rahul Singh', characterName: 'Iron Man', useCharacterName: true },
-  { name: 'Rahul Singh', characterName: '  Iron   Man  ', useCharacterName: true },
   { name: 'Rahul Singh', characterName: 'Iron Man', useCharacterName: false },
-  { name: 'Rahul Singh', characterName: '', useCharacterName: true },
-  { name: 'Rahul Singh', characterName: 'rahul singh', useCharacterName: true },
-  { name: '', characterName: 'Iron Man', useCharacterName: true },
-  { name: null, characterName: null, useCharacterName: true },
+  { name: 'Rahul Singh', characterName: 'rahul singh', displayNameMode: 'character' },
+  { name: '', characterName: 'Iron Man', displayNameMode: 'character' },
+  { name: null, characterName: null, displayNameMode: 'character' },
+];
+
+const EXPECTED = [
+  'Rahul Singh',
+  'Iron Man',
+  'Iron Man',
+  'Rahul Singh',
+  'Sr. Sales Executive',
+  'Rahul Singh',
+  'Rahul Singh',
+  'Iron Man',
+  'Rahul Singh',
+  'Rahul Singh',
+  'Iron Man',
+  '',
 ];
 
 describe('employee display name', () => {
-  it('formats Character Name (Legal Name) and collapses duplicates', () => {
-    assert.equal(be.employeeDisplayName(CASES[0]), 'Iron Man (Rahul Singh)');
-    assert.equal(be.employeeDisplayName(CASES[1]), 'Iron Man (Rahul Singh)');
-    assert.equal(be.employeeDisplayName(CASES[2]), 'Rahul Singh');
-    assert.equal(be.employeeDisplayName(CASES[3]), 'Rahul Singh');
-    assert.equal(be.employeeDisplayName(CASES[4]), 'Rahul Singh');
-    assert.equal(be.employeeDisplayName(CASES[5]), 'Iron Man');
-    assert.equal(be.employeeDisplayName(CASES[6]), '');
+  it('renders the chosen source alone and falls back to legal', () => {
+    CASES.forEach((row, i) => assert.equal(be.employeeDisplayName(row), EXPECTED[i], `case ${i}`));
+  });
+
+  it('character output never carries the legal name in brackets', () => {
+    for (const row of CASES) {
+      const out = be.employeeDisplayName(row);
+      assert.doesNotMatch(out, /\(.*\)/, `no brackets: ${out}`);
+      if (String(row.displayNameMode ?? '') === 'character' && row.characterName && String(row.characterName).trim() && row.name && String(row.name).trim()) {
+        assert.ok(!out.toLowerCase().includes(String(row.name ?? '').toLowerCase()) || out.toLowerCase() === String(row.name ?? '').toLowerCase(), `no legal leak: ${out}`);
+      }
+    }
   });
 
   it('frontend mirror is byte-identical for every case', () => {
@@ -40,24 +69,29 @@ describe('employee display name', () => {
 
   it('email resolution prefers loginEmail over the contact cell', () => {
     const index = be.buildEmployeeNameIndex([
-      { name: 'Legal A', characterName: 'Hero A', useCharacterName: true, loginEmail: 'a@x.com', email: 'shared@x.com' },
-      { name: 'Legal B', characterName: 'Hero B', useCharacterName: true, loginEmail: 'b@x.com', email: 'shared@x.com' },
+      { name: 'Legal A', characterName: 'Hero A', displayNameMode: 'character', loginEmail: 'a@x.com', email: 'shared@x.com' },
+      { name: 'Legal B', characterName: 'Hero B', displayNameMode: 'character', loginEmail: 'b@x.com', email: 'shared@x.com' },
     ]);
-    assert.equal(be.displayNameForEmail(index, 'a@x.com', null), 'Hero A (Legal A)');
-    assert.equal(be.displayNameForEmail(index, 'shared@x.com', null), 'Hero A (Legal A)');
+    assert.equal(be.displayNameForEmail(index, 'a@x.com', null), 'Hero A');
+    assert.equal(be.displayNameForEmail(index, 'shared@x.com', null), 'Hero A');
   });
 
-  it('migration adds both columns without rewriting name', () => {
-    const sql = readFileSync(join(BACKEND_DIR, 'migrations/0169_hr_character_name.sql'), 'utf8');
-    assert.match(sql, /ADD COLUMN "characterName" TEXT/);
-    assert.match(sql, /ADD COLUMN "useCharacterName" INTEGER NOT NULL DEFAULT 0/);
+  it('migration 0240 adds the mode column and backfills without rewriting name', () => {
+    const sql = readFileSync(join(BACKEND_DIR, 'migrations/0240_hr_display_name_mode.sql'), 'utf8');
+    assert.match(sql, /ADD COLUMN "displayNameMode"/);
+    assert.match(sql, /SET "displayNameMode" = 'character'/);
     assert.doesNotMatch(sql, /UPDATE\s+"HumanResourcesMember"\s+SET\s+"name"/i);
   });
 
-  it('HR employee payload exposes the character fields and display name', () => {
+  it('HR employee payload exposes the mode and computed display name', () => {
     const employees = readFileSync(join(BACKEND_DIR, 'src/automations/human-resources/employees.ts'), 'utf8');
-    assert.match(employees, /characterName/);
-    assert.match(employees, /useCharacterName/);
+    assert.match(employees, /displayNameMode/);
     assert.match(employees, /displayName: employeeDisplayName/);
+  });
+
+  it('salary slips keep the legal name, never the display choice', () => {
+    const payroll = readFileSync(join(BACKEND_DIR, 'src/automations/human-resources/payroll.ts'), 'utf8');
+    assert.doesNotMatch(payroll, /displayName: employeeDisplayName\(member\)/);
+    assert.match(payroll, /String\(member\.name \?\? ''\)/);
   });
 });

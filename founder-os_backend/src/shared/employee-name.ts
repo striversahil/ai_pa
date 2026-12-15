@@ -1,16 +1,29 @@
 // Canonical employee display-name rules.
 //
 // The HR register's `name` is the legal/statutory name and is NEVER replaced.
-// A member may opt into a character/working name; every display surface then
-// renders "Character Name (Legal Name)".
+// HR picks one display source per employee (`displayNameMode`):
+//   legal       → the Full name from Employee Master,
+//   character   → the character/working name ALONE (never with the legal name),
+//   designation → the job Designation/title ALONE.
+// Salary slips and statutory documents always use the legal `name`, never this.
 //
 // Frontend mirror: founder-os_frontend/src/hr/display.ts (keep in lockstep).
 // Guard: scripts/guards/employee-display-name.test.mjs
+
+export const DISPLAY_NAME_MODES = ['legal', 'character', 'designation'] as const;
+export type DisplayNameMode = (typeof DISPLAY_NAME_MODES)[number];
+
+export function cleanDisplayNameMode(value: unknown): DisplayNameMode {
+  const mode = String(value ?? '').trim().toLowerCase();
+  return (DISPLAY_NAME_MODES as readonly string[]).includes(mode) ? (mode as DisplayNameMode) : 'legal';
+}
 
 export interface EmployeeNameFields {
   name?: string | null;
   characterName?: string | null;
   useCharacterName?: boolean | null;
+  displayNameMode?: string | null;
+  designation?: string | null;
 }
 
 /** Trim + collapse whitespace; returns "" for null/blank. */
@@ -19,17 +32,31 @@ export function cleanDisplayName(value: unknown): string {
 }
 
 /**
- * "Iron Man (Rahul Singh)" when enabled and present, otherwise the legal name.
- * Consecutive-duplicate names (same text) collapse to one copy.
+ * The dashboard label for one employee. Character and designation modes
+ * render that source ALONE — no brackets, no legal name appended.
+ * An empty selected source falls back to the legal name, never to "".
+ * Rows without `displayNameMode` but with legacy `useCharacterName` behave
+ * as character mode (migration 0240 backfill).
  */
 export function employeeDisplayName(member: EmployeeNameFields | null | undefined): string {
   if (!member) return "";
   const legal = cleanDisplayName(member.name);
   const character = cleanDisplayName(member.characterName);
-  if (!member.useCharacterName || !character) return legal;
-  if (!legal) return character;
-  if (character.toLowerCase() === legal.toLowerCase()) return legal;
-  return `${character} (${legal})`;
+  const title = cleanDisplayName(member.designation);
+  const rawMode = String((member as any).displayNameMode ?? '').trim().toLowerCase();
+  const mode: DisplayNameMode = (DISPLAY_NAME_MODES as readonly string[]).includes(rawMode)
+    ? (rawMode as DisplayNameMode)
+    : (member.useCharacterName ? 'character' : 'legal');
+  if (mode === 'character' && character) {
+    if (character.toLowerCase() === legal.toLowerCase()) return legal;
+    return character;
+  }
+  if (mode === 'designation' && title) {
+    if (title.toLowerCase() === legal.toLowerCase()) return legal;
+    return title;
+  }
+  if (mode === 'character' || mode === 'designation') return legal;
+  return legal;
 }
 
 /** Split a multi-address HR cell into normalized email tokens. */
@@ -97,8 +124,9 @@ export function labelKey(value: unknown): string {
 /**
  * One index for chat, leave audit labels, task logs and any other surface that
  * stores a person's login name. HR-linked emails always resolve to the current
- * character-name format; auth-only accounts fall back to their display
- * override, then their login name.
+ * display-name choice (legal / character / designation); auth-only accounts
+ * fall back to their display override, then their login name.
+ * Designation is an output only — shared job titles are never lookup keys.
  */
 export function buildDisplayNameIndex(
   employees: EmployeeEmailFields[],

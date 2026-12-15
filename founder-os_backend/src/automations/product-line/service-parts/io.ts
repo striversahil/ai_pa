@@ -40,7 +40,13 @@ export async function getProductLineData(): Promise<ProductLineData> {
         sortOrder: Number(g.sortOrder ?? 0),
         isRequired: g.isRequired === true || g.isRequired === 1,
         condition: parseCondition(g.condition),
-        parentKey: (g as any).parentKey != null ? String((g as any).parentKey) : null,
+        // Typed fields travel with the row so chat can ask an `array` spec as a
+        // multi-pick instead of a free-text box.
+        type: g.type != null ? String(g.type) : null,
+        enumJson: g.enumJson != null ? String(g.enumJson) : null,
+        minNum: g.minNum != null ? Number(g.minNum) : null,
+        maxNum: g.maxNum != null ? Number(g.maxNum) : null,
+        defaultValue: g.defaultValue != null ? String(g.defaultValue) : null,
         active: g.active !== false && g.active !== 0,
       });
     }
@@ -216,7 +222,11 @@ export async function getProductDetail(id: string): Promise<ProductDetail> {
       sortOrder: Number(g.sortOrder ?? 0),
       isRequired: g.isRequired === true || g.isRequired === 1,
       condition: parseCondition(g.condition),
-      parentKey: (g as any).parentKey != null ? String((g as any).parentKey) : null,
+      type: g.type != null ? String(g.type) : null,
+      enumJson: g.enumJson != null ? String(g.enumJson) : null,
+      minNum: g.minNum != null ? Number(g.minNum) : null,
+      maxNum: g.maxNum != null ? Number(g.maxNum) : null,
+      defaultValue: g.defaultValue != null ? String(g.defaultValue) : null,
       active: g.active !== false && g.active !== 0,
     }));
     const rateRows: RateRow[] = ((rates as any[]) ?? []).map((r) => toRateRow(r, {

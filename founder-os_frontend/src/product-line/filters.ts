@@ -131,116 +131,11 @@ export const MISSING_OPTIONS: { id: RateFilters["missing"]; text: string }[] = [
   { id: "envelope", text: "Envelope gaps" },
 ];
 
-export type GateOp = "eq" | "has" | "notempty" | "neq";
+// Rule math lives in one place: spec-conditions.ts (mirrored by the backend).
+import { fieldState, requiredKeys, type ConditionContract } from "./spec-conditions";
+import type { SpecCondition } from "./types";
 
-export interface SpecGate {
-  key: string;
-  whenKey: string;
-  op: GateOp;
-  whenValue?: string;
-  hide?: boolean;
-  require?: boolean;
-}
-
-// gateMath mirror: founder-os_backend/src/automations/product-line/spec-gates.ts
-// (guard `kyp-schema` runs both on the same fixture and diffs the result).
-function gateHasValue(v: unknown): boolean {
-  if (v === null || v === undefined) return false;
-  if (typeof v === "string") return v.trim() !== "";
-  if (Array.isArray(v)) return v.length > 0;
-  return true;
-}
-
-function gateMatches(gate: SpecGate, specs: Record<string, unknown>): boolean {
-  const trigger = specs[gate.whenKey];
-  if (!gateHasValue(trigger)) return false;
-  switch (gate.op) {
-    case "notempty":
-      return true;
-    case "eq":
-      if (Array.isArray(trigger)) return false;
-      return String(trigger) === String(gate.whenValue ?? "");
-    case "neq":
-      if (Array.isArray(trigger)) return false;
-      return String(trigger) !== String(gate.whenValue ?? "");
-    case "has":
-      if (Array.isArray(trigger)) return (trigger as unknown[]).map(String).includes(String(gate.whenValue ?? ""));
-      return String(trigger) === String(gate.whenValue ?? "");
-    default:
-      return false;
-  }
-}
-
-function gateVisibleKeys(
-  contract: { props: Record<string, unknown>; parents?: Record<string, string>; gates?: SpecGate[] },
-  specs: Record<string, unknown>,
-): Set<string> {
-  const keys = Object.keys(contract.props ?? {});
-  const keySet = new Set(keys);
-  const parents: Record<string, string> = {};
-  for (const [c, p] of Object.entries(contract.parents ?? {})) {
-    if (keySet.has(c) && keySet.has(p) && c !== p) parents[c] = p;
-  }
-  const hideByKey = new Map<string, SpecGate[]>();
-  for (const g of contract.gates ?? []) {
-    if (!g || g.hide !== true || !keySet.has(g.key)) continue;
-    const list = hideByKey.get(g.key) ?? [];
-    list.push(g);
-    hideByKey.set(g.key, list);
-  }
-  const visible = new Set(keys);
-  for (let pass = 0; pass < Math.max(1, Math.min(keys.length + 1, 120)); pass++) {
-    let changed = false;
-    for (const key of keys) {
-      if (!visible.has(key)) continue;
-      const parent = parents[key];
-      if (parent && !visible.has(parent)) {
-        visible.delete(key);
-        changed = true;
-        continue;
-      }
-      const hides = hideByKey.get(key);
-      if (!hides?.length) continue;
-      const matched = hides.some((g) => {
-        if (keySet.has(g.whenKey) && !visible.has(g.whenKey)) return false;
-        return gateMatches(g, specs);
-      });
-      if (!matched) {
-        visible.delete(key);
-        changed = true;
-      }
-    }
-    if (!changed) break;
-  }
-  return visible;
-}
-
-function gateRequiredKeys(
-  contract: { props: Record<string, unknown>; required: string[]; parents?: Record<string, string>; gates?: SpecGate[] },
-  specs: Record<string, unknown>,
-): string[] {
-  const keys = Object.keys(contract.props ?? {});
-  const keySet = new Set(keys);
-  const visible = gateVisibleKeys(contract, specs);
-  const base = new Set((contract.required ?? []).filter((k) => visible.has(k)));
-  const out: string[] = [];
-  for (const key of keys) {
-    if (!visible.has(key)) continue;
-    if (base.has(key)) {
-      out.push(key);
-      continue;
-    }
-    for (const g of contract.gates ?? []) {
-      if (g.require !== true || g.key !== key || !visible.has(key)) continue;
-      if (keySet.has(g.whenKey) && !visible.has(g.whenKey)) continue;
-      if (gateMatches(g, specs)) {
-        out.push(key);
-        break;
-      }
-    }
-  }
-  return out;
-}
+export type { ConditionEffect, ConditionOp, SpecCondition } from "./types";
 
 /**
  * Missing required values for one quote, labelled with the live catalogue.
@@ -249,16 +144,19 @@ function gateRequiredKeys(
  */
 export function missingFields(
   rate: { attrValues?: Record<string, unknown>; unit?: string; moq?: string | null; pricePerUnit?: number | null; deliveryDays?: number | null; quotedAt?: string },
-  product?: { props: Record<string, { label: string }>; required: string[]; parents?: Record<string, string>; gates?: SpecGate[] } | null,
+  product?: { props: Record<string, { label: string }>; required: string[]; conditions?: SpecCondition[] } | null,
 ): string[] {
-  const out: string[] = [];
+  const contract: ConditionContract | null = product
+    ? { props: product.props ?? {}, required: product.required ?? [], conditions: product.conditions }
+    : null;
   const specs = rate.attrValues ?? {};
-  const hasGates = (product?.gates?.length ?? 0) > 0 || Object.keys(product?.parents ?? {}).length > 0;
-  const keys = hasGates && product
-    ? gateRequiredKeys({ props: product.props ?? {}, required: product.required ?? [], parents: product?.parents, gates: product?.gates }, specs)
-    : (product?.required ?? []).filter((k) =>
-        !hasGates || gateVisibleKeys({ props: product?.props ?? {}, parents: product?.parents, gates: product?.gates }, specs).has(k),
-      );
+  const hasConditions = (product?.conditions?.length ?? 0) > 0;
+  const keys = contract
+    ? hasConditions
+      ? requiredKeys(contract, specs)
+      : (product?.required ?? []).filter((k) => fieldState(product?.conditions, k, specs, true).active)
+    : [];
+  const out: string[] = [];
   for (const key of keys) {
     const v = specs[key];
     const empty = v === undefined || v === null || String(v).trim() === "" || (Array.isArray(v) && !v.length);

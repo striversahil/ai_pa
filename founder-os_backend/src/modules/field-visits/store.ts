@@ -1,6 +1,7 @@
 // store.ts — Field Staff persistence (raw D1, Worker-safe).
 // Tables: FieldVisit / FieldMillVisit / FieldExpense / FieldFollowup.
 // No Prisma relations — joins are manual so the D1 shim stays thin.
+import { employeeDisplayName } from '../../shared/employee-name';
 
 type Db = D1Database;
 
@@ -14,10 +15,33 @@ function bool(v: unknown): number {
   return v === true || v === 1 || v === '1' ? 1 : 0;
 }
 
+/** Dashboard label for a staffer row: the HR display choice, else the seat name. */
+export function fieldStaffDisplay(row: any): string {
+  const display = employeeDisplayName({
+    name: row?.name,
+    characterName: row?.hCharacterName,
+    useCharacterName: !!row?.hUseCharacterName,
+    displayNameMode: row?.hDisplayNameMode,
+    designation: row?.hDesignation,
+  });
+  return display || String(row?.name ?? '');
+}
+
+const STAFF_DISPLAY_JOIN = `LEFT JOIN HumanResourcesMember h ON h.id = t.id AND coalesce(h.deleted, 0) = 0`;
+const STAFF_DISPLAY_COLS = `, h.characterName AS hCharacterName, h.useCharacterName AS hUseCharacterName,
+  h.displayNameMode AS hDisplayNameMode, h.designation AS hDesignation`;
+
 export async function listFieldStaff(db: Db): Promise<any[]> {
-  const res: any = await db.prepare(
-    `SELECT id, name, region, type FROM Telecaller WHERE type = 'field_staff' AND (deleted IS NULL OR deleted = 0) ORDER BY name`,
-  ).all();
+  let res: any = await db.prepare(
+    `SELECT t.id, t.name, t.region, t.type ${STAFF_DISPLAY_COLS}
+       FROM Telecaller t ${STAFF_DISPLAY_JOIN}
+      WHERE t.type = 'field_staff' AND (t.deleted IS NULL OR t.deleted = 0) ORDER BY t.name`,
+  ).all().catch(() => null);
+  if (!res) {
+    res = await db.prepare(
+      `SELECT id, name, region, type FROM Telecaller WHERE type = 'field_staff' AND (deleted IS NULL OR deleted = 0) ORDER BY name`,
+    ).all();
+  }
   return (res as any)?.results ?? [];
 }
 

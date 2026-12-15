@@ -52,7 +52,8 @@ export function employeeJson(row: any, components: any[] = [], template: any = n
     id: String(row.id),
     name: row.name ?? '',
     characterName: row.characterName ?? null,
-    useCharacterName: row.useCharacterName === true,
+    useCharacterName: (row.displayNameMode ?? (row.useCharacterName === true ? 'character' : 'legal')) === 'character',
+    displayNameMode: String(row.displayNameMode ?? (row.useCharacterName === true ? 'character' : 'legal')),
     displayName: employeeDisplayName(row),
     employeeCode: row.employeeCode ?? null,
     email: row.email ?? null,
@@ -177,10 +178,14 @@ export async function updateEmployee(id: string, input: Record<string, any>) {
   const joining = patch.joiningDate !== undefined ? patch.joiningDate : current.joiningDate;
   const exit = patch.exitDate !== undefined ? patch.exitDate : current.exitDate;
   if (joining && exit && exit < joining) throw new HrError('exitDate cannot be before joiningDate');
+  const mergedMode = String(patch.displayNameMode !== undefined ? patch.displayNameMode : current.displayNameMode ?? (current.useCharacterName === true ? 'character' : 'legal'));
   const characterName = patch.characterName !== undefined ? patch.characterName : current.characterName;
-  const useCharacterName = patch.useCharacterName !== undefined ? patch.useCharacterName : current.useCharacterName;
-  if (useCharacterName === true && !characterName) {
-    throw new HrError('characterName is required when useCharacterName is on');
+  const designation = patch.designation !== undefined ? patch.designation : current.designation;
+  if (mergedMode === 'character' && !characterName) {
+    throw new HrError('characterName is required when the display name is the character name');
+  }
+  if (mergedMode === 'designation' && !designation) {
+    throw new HrError('designation is required when the display name is the designation');
   }
   const row: any = await prisma.humanResourcesMember.update({ where: { id }, data: patch });
   await invalidateEmployeeNameCaches();

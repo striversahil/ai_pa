@@ -28,7 +28,7 @@ type Db = D1Database;
 
 /** Every active Sales Head (a pairing destination with no sales seat). */
 const HEADS_SQL =
-  `SELECT id, name, email, loginEmail FROM HumanResourcesMember
+  `SELECT id, name, email, loginEmail, characterName, useCharacterName, displayNameMode, designation FROM HumanResourcesMember
     WHERE coalesce(deleted, 0) = 0 AND coalesce(active, 1) = 1
       AND lower(trim(coalesce(designation, ''))) LIKE '%sales head%'`;
 

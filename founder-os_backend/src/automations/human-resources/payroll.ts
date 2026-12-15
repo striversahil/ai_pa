@@ -113,8 +113,10 @@ function parseSnapshot(raw: unknown): any {
 
 export function slipJson(row: any, member?: any) {
   const snapshot = parseSnapshot(row.snapshot);
-  const employeeName = row.employeeName;
-  const employeeDisplay = member ? employeeDisplayName(member) : (snapshot.employee?.displayName || employeeName);
+  // Statutory surface: always the legal name. The dashboard display choice
+  // (character/designation) never reaches a salary slip.
+  const employeeName = String(row.employeeName ?? (member ? member.name : '') ?? '');
+  const employeeDisplay = employeeName;
   return {
     id: String(row.id),
     memberId: String(row.memberId),
@@ -189,7 +191,8 @@ function buildSlip(
     employee: {
       id: String(member.id),
       name: member.name,
-      displayName: employeeDisplayName(member),
+      // Legal name only on the statutory snapshot — never the display choice.
+      displayName: String(member.name ?? ''),
       employeeCode: member.employeeCode ?? null,
       designation: member.designation ?? null,
       department: member.department ?? null,

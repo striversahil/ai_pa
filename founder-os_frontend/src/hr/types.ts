@@ -105,11 +105,15 @@ export interface HrSelf {
   designation: string | null;
 }
 
+export type DisplayNameMode = 'legal' | 'character' | 'designation';
+
 export interface HrMember {
   id: string;
   name: string;
-  /** Preferred label - Character Name (Employee Name) when enabled. */
+  /** Dashboard label — the HR display choice (legal/character/designation). */
   displayName?: string;
+  /** Dashboard display choice (mig 0240). */
+  displayNameMode?: DisplayNameMode;
   characterName?: string | null;
   useCharacterName?: boolean;
   designation: string | null;

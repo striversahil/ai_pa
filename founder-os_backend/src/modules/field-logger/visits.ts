@@ -8,6 +8,7 @@
 // The region/city always come from the staffer's posting (never the phone),
 // the staffer is always the submitter, and the visit carries its own UUID so
 // a retried submit can never double-record.
+import { employeeDisplayName } from '../../shared/employee-name';
 import { createDraftFromSubmission } from '../field-reporting/drafts';
 import { updateDraftReview } from '../field-reporting/store';
 import { buildReviewReasons } from '../field-reporting/parse';
@@ -130,14 +131,14 @@ export async function submitVisit(
   // know HR-seated field staff, so stamp them directly and recompute.
   if (!draft.staffId) {
     draft.staffId = String(member.id);
-    draft.staffName = String(member.name ?? '');
+    draft.staffName = employeeDisplayName(member);
     draft.reviewReasons = buildReviewReasons({
       mapped: draft.mapped, region: draft.region, staffId: draft.staffId,
       matchKind: draft.match.kind,
     });
     draft.status = draft.reviewReasons.length > 0 ? 'needs_review' : 'draft';
     draft.updatedAt = new Date().toISOString();
-    await updateDraftReview(db, draft, { id: String(member.id), name: String(member.name ?? '') }, draft.updatedAt);
+    await updateDraftReview(db, draft, { id: String(member.id), name: employeeDisplayName(member) }, draft.updatedAt);
   }
   return { draft, created };
 }

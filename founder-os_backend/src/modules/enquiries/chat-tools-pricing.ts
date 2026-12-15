@@ -6,7 +6,7 @@
 // dispatcher routes by name. One concern per file: everything here prices.
 import { getProductDetail, getProductIndex, getRatesForProduct } from '../../automations/product-line/service';
 import {
-  MIN_QUOTE_CONFIDENCE, applyMarkup, effectivePrice, rankProducts, requiredChecklist, resolveProduct,
+  MIN_QUOTE_CONFIDENCE, applyMarkup, askableChecklist, effectivePrice, rankProducts, requiredChecklist, resolveProduct,
   salesSafeQuote, scoreRates,
   type MatchGuideRow, type MatchProduct, type MatchRate, type SalesQuote,
 } from '../../automations/product-line/match';
@@ -38,14 +38,28 @@ async function liveGuide(productId: string): Promise<MatchGuideRow[]> {
   const rows = (((detail as any)?.guide ?? []) as any[]);
   return rows
     .filter((g: any) => g && g.active !== false && g.active !== 0)
-    .map((g: any) => ({
-      attrKey: String(g.attrKey ?? ''),
-      question: String(g.question ?? ''),
-      guideNote: g.guideNote != null ? String(g.guideNote) : null,
-      sortOrder: Number(g.sortOrder ?? 0),
-      isRequired: g.isRequired === true || g.isRequired === 1,
-      active: true,
-    }));
+    .map((g: any) => {
+      let choices: string[] = [];
+      if (g.enumJson) {
+        try {
+          const v = JSON.parse(String(g.enumJson));
+          choices = Array.isArray(v) ? v.map(String) : [];
+        } catch {
+          choices = String(g.enumJson).split(',').map((s: string) => s.trim()).filter(Boolean);
+        }
+      }
+      return {
+        attrKey: String(g.attrKey ?? ''),
+        question: String(g.question ?? ''),
+        guideNote: g.guideNote != null ? String(g.guideNote) : null,
+        sortOrder: Number(g.sortOrder ?? 0),
+        isRequired: g.isRequired === true || g.isRequired === 1,
+        active: true,
+        ...(g.type != null ? { type: String(g.type) } : {}),
+        ...(choices.length ? { choices } : {}),
+        ...(g.condition ? { condition: g.condition as Record<string, unknown> } : {}),
+      };
+    });
 }
 async function liveRates(productId: string): Promise<MatchRate[]> {
   const rows = await getRatesForProduct(String(productId)).catch(() => []);
@@ -209,7 +223,8 @@ export async function execAskSpecs(ctx: SalesCtx, _view: any, _enquiry: any, arg
   if (!pid) return { result: { error: 'missing productId' } };
   const product = (await liveProducts()).find((p) => p.id === pid);
   if (!product) return { result: { error: 'unknown product' } };
-  const required = requiredChecklist(await liveGuide(pid));
+  const guide = await liveGuide(pid);
+  const required = requiredChecklist(guide);
   // Merge session specs (prior turns) with freshly passed knownSpecs.
   // ask_specs is per-product: merge across every session item on this product.
   const who = priceWho(ctx.me);
@@ -236,9 +251,11 @@ export async function execAskSpecs(ctx: SalesCtx, _view: any, _enquiry: any, arg
   await savePriceSession(ctx.enquiryId, who, { items: nextItems, activeItem: prev.activeItem, ...(prev.lookups ? { lookups: prev.lookups } : {}) });
   const rates = await liveRates(pid);
   const questions: SpecQuestion[] = [];
-  for (const g of required) {
-    if (String((known as any)[g.attrKey] ?? '').trim()) continue;
-    const options = specOptions(rates, g.attrKey);
+  // Ask base-required + gate-triggered specs that are VISIBLE under what the
+  // user has already said; a nested child stays out until its trigger lands.
+  for (const g of askableChecklist(guide, knownRaw)) {
+    if (String((known as any)[g.attrKey] ?? (knownRaw as any)[g.attrKey] ?? '').trim()) continue;
+    const options = g.choices?.length ? g.choices : specOptions(rates, g.attrKey);
     questions.push({
       key: g.attrKey,
       label: g.question,
@@ -246,7 +263,7 @@ export async function execAskSpecs(ctx: SalesCtx, _view: any, _enquiry: any, arg
       // Details are OPTIONAL (founder order): every question skippable,
       // and quote_price may be called any time — it quotes with caveats.
       required: false,
-      type: options.length >= 2 ? 'options' : 'text',
+      type: options.length >= 2 ? (g.type === 'array' ? 'multiselect' : 'options') : 'text',
       options,
     });
   }

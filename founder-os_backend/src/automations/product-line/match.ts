@@ -10,6 +10,8 @@
 // any static KYP sheet. Vendor identity is stripped in salesSafeQuote():
 // the LLM only ever receives the stripped view, so it cannot leak vendors.
 
+import { conditionApplicable } from './match-guide';
+
 export interface MatchProduct {
   id: string;
   category: string;
@@ -25,6 +27,12 @@ export interface MatchGuideRow {
   sortOrder: number;
   isRequired: boolean;
   active: boolean;
+  /** Spec type (needed so an `array` spec is asked as a multi-pick). */
+  type?: string;
+  /** Declared choices (enum) for the ask form. */
+  choices?: string[];
+  /** Raw `condition` JSON (bounds rules + gates). */
+  condition?: Record<string, unknown> | null;
 }
 
 export interface MatchRate {
@@ -255,12 +263,8 @@ export function rankProducts(
     .map((m) => ({ product: m.row as MatchProduct, exact: m.exact, score: m.score }));
 }
 
-/** Active required checklist for one product, sortOrder ascending. */
-export function requiredChecklist(guide: MatchGuideRow[] | undefined): MatchGuideRow[] {
-  return ((guide ?? []) as MatchGuideRow[])
-    .filter((g) => g && g.active && g.isRequired)
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-}
+// Guide-row selection lives in match-guide.ts (400-line budget).
+export { askableChecklist, requiredChecklist } from './match-guide';
 
 function ageDays(quotedAt: string): number | null {
   const t = new Date(String(quotedAt ?? '')).getTime();
@@ -313,7 +317,10 @@ export function scoreRates(
     let got = 0;
     let exact = 0;
     let counted = 0;
-    for (const g of required) {
+    // An inactive spec is not part of the ask, so it must not dilute the score
+    // (it would read as "vendor quoted less").
+    const scoring = required.filter((g) => conditionApplicable(g, want));
+    for (const g of scoring) {
       const rv = String(vals[g.attrKey] ?? '').trim();
       if (!rv) continue; // rate doesn't quote this spec — not penalized
       const wv = want[g.attrKey];

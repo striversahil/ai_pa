@@ -11,12 +11,14 @@ import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { ConfirmDialog, Drawer } from "@/components/ui";
 import { field, ghostBtn, iconBtn, label, primaryBtn } from "../product-line-dashboard/helpers";
 import { hueFor } from "../product-line-dashboard/helpers";
-import { productLineApi } from "@/product-line/api";
+import type { ProductMutations } from "@/product-line/hooks";
 import type { KypProduct } from "@/product-line/types";
 
 const errMsg = (e: unknown) => String((e as any)?.message ?? "request failed");
 
 interface Props {
+  /** Optimistic catalogue mutations. */
+  mut: ProductMutations;
   categories: string[];
   products: KypProduct[];
   canEdit: boolean;
@@ -24,7 +26,7 @@ interface Props {
   onChanged: () => void;
 }
 
-export function CategoryManager({ categories, products, canEdit, onClose, onChanged }: Props) {
+export function CategoryManager({ categories, products, canEdit, mut, onClose, onChanged }: Props) {
   const [newName, setNewName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -58,7 +60,7 @@ export function CategoryManager({ categories, products, canEdit, onClose, onChan
     const name = newName.trim();
     if (!name) return;
     void run(async () => {
-      await productLineApi.addCategory(name);
+      await mut.addCategory(name);
       setNewName("");
     }, `Added "${name}"`);
   };
@@ -67,7 +69,7 @@ export function CategoryManager({ categories, products, canEdit, onClose, onChan
     const to = editValue.trim();
     if (!to || to === from) { setEditing(null); return; }
     void run(async () => {
-      const out = await productLineApi.renameCategory(from, to);
+      const out: any = await mut.renameCategory(from, to);
       setEditing(null);
       setNote(`Renamed "${from}" → "${to}" on ${(out as any)?.updated ?? 0} product(s)`);
     }, "");
@@ -75,7 +77,7 @@ export function CategoryManager({ categories, products, canEdit, onClose, onChan
 
   const remove = (name: string) => {
     void run(async () => {
-      await productLineApi.deleteCategory(name);
+      await mut.deleteCategory(name);
     }, `Removed "${name}"`);
   };
 

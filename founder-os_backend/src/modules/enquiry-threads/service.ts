@@ -24,7 +24,8 @@ type D1 = any;
 type Res<T> = ThreadResult<T>;
 
 /** Who is writing, as a NAME. When the login matches the HR register, the HR
- *  display name wins (Character Name (Legal Name), 2026-11-26). Otherwise the
+ *  display choice wins (legal / character / designation, mig 0240 — character
+ *  and designation render alone, never bracketed). Otherwise the
  *  auth profile name is trusted only when it is not an address, else the email
  *  is humanized — a thread must never read as `someone@company.com`. */
 async function actorFor(db: D1, me: MeResponse, desk: ThreadDesk): Promise<ThreadActor> {

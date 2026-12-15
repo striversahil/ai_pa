@@ -5,7 +5,7 @@
 // Mirror: founder-os_backend/src/automations/product-line/types.ts
 export interface ProductRow { id: string; category: string; name: string; aliases: string[]; active: boolean; guideCount: number; rateCount: number; bestPrice: number | null; }
 
-export interface GuideRow { id: string; productId: string; attrKey: string; question: string; guideNote: string | null; sortOrder: number; isRequired: boolean; condition: Record<string, unknown> | null; parentKey?: string | null; active: boolean; }
+export interface GuideRow { id: string; productId: string; attrKey: string; question: string; guideNote: string | null; sortOrder: number; isRequired: boolean; condition: Record<string, unknown> | null; active: boolean; }
 
 export interface VendorRow { id: string; name: string; contactPerson: string | null; contactPhone1: string | null; contactPhone2: string | null; location: string | null; address: string | null; yearEstablished: number | null; vendorType: string; active: boolean; rateCount: number; }
 

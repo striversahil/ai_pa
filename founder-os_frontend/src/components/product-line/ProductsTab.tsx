@@ -6,7 +6,8 @@
 import React, { useMemo, useState } from "react";
 import { ChevronRight, Download, FolderCog, Plus, Search } from "lucide-react";
 import { field, fmtINR, ghostBtn, hueFor, label, panel, primaryBtn } from "../product-line-dashboard/helpers";
-import { productLineApi } from "@/product-line/api";
+import type { ProductMutations } from "@/product-line/hooks";
+import { matchesProductQuery } from "@/product-line/cache";
 import type { KypProduct, LiveCatalog, Payload } from "@/product-line/types";
 import { CategoryManager } from "./CategoryManager";
 import { ProductEditor } from "./ProductEditor";
@@ -19,12 +20,14 @@ interface Props {
   catalog: LiveCatalog | null;
   loading: boolean;
   canEdit: boolean;
+  /** Catalogue mutations (optimistic — the row paints before the request). */
+  mut: ProductMutations;
   onChanged: () => void;
   onExport: () => void;
   exporting: boolean;
 }
 
-export function ProductsTab({ payload, catalog, loading, canEdit, onChanged, onExport, exporting }: Props) {
+export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged, onExport, exporting }: Props) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -46,16 +49,8 @@ export function ProductsTab({ payload, catalog, loading, canEdit, onChanged, onE
         bestPrice: counts.get(p.id)?.bestPrice ?? null,
       }))
       .filter((r) => (cat ? r.product.category === cat : true))
-      .filter((r) => {
-        const needle = q.trim().toLowerCase();
-        if (!needle) return true;
-        return (
-          r.product.label.toLowerCase().includes(needle) ||
-          r.product.key.includes(needle) ||
-          r.product.category.toLowerCase().includes(needle) ||
-          r.product.aliases.some((a) => a.toLowerCase().includes(needle))
-        );
-      })
+      // Local search over the in-browser catalogue — no query leaves the tab.
+      .filter((r) => matchesProductQuery(r.product, q))
       .sort((a, b) => a.product.category.localeCompare(b.product.category) || a.product.label.localeCompare(b.product.label));
   }, [catalog, payload, q, cat]);
 
@@ -68,7 +63,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, onChanged, onE
     setBusy(true);
     setErr(null);
     try {
-      const row = await productLineApi.createProduct({ name, category });
+      const row = await mut.createProduct({ name, category });
       setNewName("");
       setCreating(false);
       onChanged();
@@ -84,7 +79,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, onChanged, onE
     setBusy(true);
     setErr(null);
     try {
-      await productLineApi.deleteProduct(product.id);
+      await mut.deleteProduct(product.id);
       setOpenId(null);
       onChanged();
     } catch (e) {
@@ -194,6 +189,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, onChanged, onE
           categories={catalog?.categories ?? []}
           products={catalog?.products ?? []}
           canEdit={canEdit}
+          mut={mut}
           onClose={() => setManageCats(false)}
           onChanged={onChanged}
         />
@@ -205,6 +201,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, onChanged, onE
           guide={payload?.guide?.[open.id] ?? []}
           categories={catalog?.categories ?? []}
           canEdit={canEdit}
+          mut={mut}
           onClose={() => setOpenId(null)}
           onChanged={onChanged}
           onDelete={() => void remove(open)}

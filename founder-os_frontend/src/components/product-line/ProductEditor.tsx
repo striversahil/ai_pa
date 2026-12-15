@@ -7,7 +7,7 @@ import React, { useMemo, useState } from "react";
 import { Plus, Save, Tag, Trash2, X } from "lucide-react";
 import { ConfirmDialog, Drawer } from "@/components/ui";
 import { dangerBtn, field, ghostBtn, label, primaryBtn } from "../product-line-dashboard/helpers";
-import { productLineApi } from "@/product-line/api";
+import type { ProductMutations } from "@/product-line/hooks";
 import type { GuideRow, KypProduct } from "@/product-line/types";
 import { SpecsEditor } from "./SpecsEditor";
 
@@ -18,12 +18,13 @@ interface Props {
   guide: GuideRow[];
   categories: string[];
   canEdit: boolean;
+  mut: ProductMutations;
   onClose: () => void;
   onChanged: () => void;
   onDelete: () => void;
 }
 
-export function ProductEditor({ product, guide, categories, canEdit, onClose, onChanged, onDelete }: Props) {
+export function ProductEditor({ product, guide, categories, canEdit, mut, onClose, onChanged, onDelete }: Props) {
   const [name, setName] = useState(product.label);
   const [category, setCategory] = useState(product.category);
   const [aliases, setAliases] = useState<string[]>(product.aliases);
@@ -53,12 +54,7 @@ export function ProductEditor({ product, guide, categories, canEdit, onClose, on
     setBusy(true);
     setErr(null);
     try {
-      await productLineApi.updateProduct(product.id, {
-        name: name.trim(),
-        category,
-        aliases,
-      });
-      onChanged();
+      await mut.saveProduct(product.id, { name: name.trim(), category, aliases });
     } catch (e) {
       setErr(errMsg(e));
     } finally {
@@ -72,11 +68,11 @@ export function ProductEditor({ product, guide, categories, canEdit, onClose, on
     setBusy(true);
     setErr(null);
     try {
-      const out = await productLineApi.renameCategory(category, to);
+      const out: any = await mut.renameCategory(category, to);
       setCategory(to);
       setRenaming(false);
       onChanged();
-      setErr(`Renamed in ${out.updated} product${out.updated === 1 ? "" : "s"}.`);
+      setErr(`Renamed in ${out?.updated ?? 0} product${out?.updated === 1 ? "" : "s"}.`);
     } catch (e) {
       setErr(errMsg(e));
     } finally {
@@ -175,6 +171,7 @@ export function ProductEditor({ product, guide, categories, canEdit, onClose, on
             <SpecsEditor
               product={{ ...product, label: name, category, aliases }}
               guide={guide}
+              mut={mut}
               onChanged={onChanged}
               onError={setErr}
             />

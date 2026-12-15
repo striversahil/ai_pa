@@ -18,7 +18,9 @@ async function agentNames(db: Db): Promise<Record<string, string>> {
     listDialerPeople(db).catch(() => []),
   ]);
   const out: Record<string, string> = Object.fromEntries((((res as any)?.results ?? []) as any[]).map((r) => [String(r.id), String(r.name ?? '')]));
-  for (const p of people) if (!out[p.id]) out[p.id] = p.name;
+  // listDialerPeople resolves the HR display choice (legal/character/
+  // designation) — it wins over the raw seat-view name everywhere.
+  for (const p of people) out[p.id] = p.name;
   return out;
 }
 

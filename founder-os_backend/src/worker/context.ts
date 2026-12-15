@@ -424,6 +424,17 @@ export function validateChatId(chatId: string): string | null {
   return null;
 }
 
+/** Run work AFTER the response is sent (Workers `waitUntil`, best-effort
+ *  elsewhere) so latency is never coupled to a derived-data sweep. */
+export function background(c: any, work: Promise<unknown>): void {
+  try {
+    if (c?.executionCtx && typeof c.executionCtx.waitUntil === 'function') c.executionCtx.waitUntil(work);
+    else void work.catch(() => {});
+  } catch {
+    void work.catch(() => {});
+  }
+}
+
 // ── App factory (middleware + boot + auth gate) ─────────────────────────────
 export function createApp(): Hono<{ Bindings: Bindings }> {
   const app = new Hono<{ Bindings: Bindings }>();

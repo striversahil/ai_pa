@@ -871,14 +871,12 @@ model KypGuide {
   sortOrder  Int         @default(0)
   isRequired Boolean     @default(true)
   condition  String? // JSON text, nullable
-  parentKey  String?
   active     Boolean     @default(true)
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 
   @@unique([productId, attrKey])
   @@index([productId, sortOrder])
-  @@index([productId, parentKey])
 }
 
 // Vendor master: one row per supplier (dropdown source, no free text).
@@ -1398,10 +1396,14 @@ model HumanResourcesShift {
 model HumanResourcesMember {
   id                      String                          @id @default(uuid())
   name                    String
-  // Optional character/working name. `name` stays the legal name; when
-  // useCharacterName is on, display surfaces render "Character (Legal)".
+  // Optional character/working name. `name` stays the legal name and is the
+  // only name on salary slips/statutory documents; the dashboard label is
+  // picked per employee by `displayNameMode` (legal | character |
+  // designation). Character and designation render ALONE — never bracketed.
   characterName           String?
   useCharacterName        Boolean                         @default(false)
+  // Dashboard display choice (mig 0240; mirrors useCharacterName for compat).
+  displayNameMode         String                          @default("legal")
   email                   String?
   // Explicit platform-login link (may differ from the contact email). Falls
   // back to `email` when empty — see resolveSelfHumanResourcesMember.

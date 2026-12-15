@@ -6,7 +6,7 @@
 // Mirror: founder-os_backend/src/routes/product-line.ts (Express alt runtime).
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
-import { notifyLive, LiveEvent, type Bindings } from '../context';
+import { background, notifyLive, LiveEvent, type Bindings } from '../context';
 import { readBody } from '../http';
 import { requireQuoteScope, writeError, adminScopeError } from './product-line-guards';
 import { registerProductLineBatchRoutes } from './product-line-batches';
@@ -131,7 +131,9 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { createGuide } = await import('../../automations/product-line/update');
-      const row = await createGuide(await readBody(c));
+      // The derived missing-specs sweep rides waitUntil so the editor's save
+      // returns instantly even on a product with thousands of quotes.
+      const row = await createGuide(await readBody(c), (work) => background(c, work));
       notifyLive(c, { type: LiveEvent.ProductLine });
       return c.json(row, 201);
     } catch (e: any) { return writeError(c, e); }
@@ -140,7 +142,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { updateGuide } = await import('../../automations/product-line/update');
-      const row = await updateGuide(c.req.param('id') ?? '', await readBody(c));
+      const row = await updateGuide(c.req.param('id') ?? '', await readBody(c), (work) => background(c, work));
       notifyLive(c, { type: LiveEvent.ProductLine });
       return c.json(row);
     } catch (e: any) { return writeError(c, e); }

@@ -1,8 +1,33 @@
 // ── Persistence for device registrations + call rows (D1) ───────────────────
+import { employeeDisplayName } from '../../shared/employee-name';
 import { sha256Hex } from './parse';
 import { PAIR_CODE_TTL_MS, type ParsedCall } from './types';
 
 type Db = D1Database;
+
+/**
+ * HR display columns for a joined register row. The migration-0240 column
+ * may be absent on an old local DB — every reader below falls back to the
+ * legacy raw-name query when the extended select fails.
+ */
+const HR_DISPLAY_COLS = `h.name AS agentRegisterName, h.characterName AS hCharacterName,
+  h.useCharacterName AS hUseCharacterName, h.displayNameMode AS hDisplayNameMode,
+  h.designation AS hDesignation`;
+
+/** Dashboard label: the HR display choice when the register row is present. */
+export function agentDisplayName(row: any): string {
+  if (row && (row.agentRegisterName !== undefined || row.hCharacterName !== undefined)) {
+    const display = employeeDisplayName({
+      name: row.agentRegisterName,
+      characterName: row.hCharacterName,
+      useCharacterName: !!row.hUseCharacterName,
+      displayNameMode: row.hDisplayNameMode,
+      designation: row.hDesignation,
+    });
+    if (display) return display;
+  }
+  return String(row?.agentName ?? row?.agentRegisterName ?? '');
+}
 
 export async function createPairCode(db: Db, telecallerId: string, createdBy: string): Promise<{ code: string; expiresAt: string }> {
   const { randomPairCode } = await import('./tokens');
@@ -51,15 +76,26 @@ export async function consumePairCode(db: Db, code: string): Promise<void> {
 }
 
 export async function listDevices(db: Db): Promise<any[]> {
-  const res: any = await db.prepare(
+  let res: any = await db.prepare(
     `SELECT d.id, d.telecallerId, d.deviceId, d.label, d.status, d.loggingOnly, d.consentAt, d.lastSeenAt,
-            d.appVersion, d.createdAt, coalesce(t.name, h.name) AS agentName, t.region AS region
+            d.appVersion, d.createdAt, coalesce(t.name, h.name) AS agentName, t.region AS region,
+            ${HR_DISPLAY_COLS}
        FROM DeviceRegistration d
        LEFT JOIN Telecaller t ON t.id = d.telecallerId
        LEFT JOIN HumanResourcesMember h ON h.id = d.telecallerId AND coalesce(h.deleted, 0) = 0
       ORDER BY CASE d.status WHEN 'active' THEN 0 ELSE 1 END, d.createdAt DESC`,
-  ).all();
-  return (res as any)?.results ?? [];
+  ).all().catch(() => null);
+  if (!res) {
+    res = await db.prepare(
+      `SELECT d.id, d.telecallerId, d.deviceId, d.label, d.status, d.loggingOnly, d.consentAt, d.lastSeenAt,
+              d.appVersion, d.createdAt, coalesce(t.name, h.name) AS agentName, t.region AS region
+         FROM DeviceRegistration d
+         LEFT JOIN Telecaller t ON t.id = d.telecallerId
+         LEFT JOIN HumanResourcesMember h ON h.id = d.telecallerId AND coalesce(h.deleted, 0) = 0
+        ORDER BY CASE d.status WHEN 'active' THEN 0 ELSE 1 END, d.createdAt DESC`,
+    ).all();
+  }
+  return (((res as any)?.results ?? []) as any[]).map((r) => ({ ...r, agentName: agentDisplayName(r) }));
 }
 
 export async function getDevice(db: Db, id: string): Promise<any | null> {
@@ -95,9 +131,24 @@ export async function findAgentName(db: Db, telecallerId: string): Promise<strin
     `SELECT coalesce(
        (SELECT name FROM Telecaller WHERE id = ? LIMIT 1),
        (SELECT name FROM HumanResourcesMember WHERE id = ? AND coalesce(deleted, 0) = 0 LIMIT 1)
-     ) AS name`,
-  ).bind(telecallerId, telecallerId).first();
-  return agent?.name ? String(agent.name) : null;
+     ) AS agentName,
+     (SELECT characterName FROM HumanResourcesMember WHERE id = ? AND coalesce(deleted, 0) = 0 LIMIT 1) AS hCharacterName,
+     (SELECT useCharacterName FROM HumanResourcesMember WHERE id = ? AND coalesce(deleted, 0) = 0 LIMIT 1) AS hUseCharacterName,
+     (SELECT displayNameMode FROM HumanResourcesMember WHERE id = ? AND coalesce(deleted, 0) = 0 LIMIT 1) AS hDisplayNameMode,
+     (SELECT designation FROM HumanResourcesMember WHERE id = ? AND coalesce(deleted, 0) = 0 LIMIT 1) AS hDesignation,
+     (SELECT name FROM HumanResourcesMember WHERE id = ? AND coalesce(deleted, 0) = 0 LIMIT 1) AS agentRegisterName`,
+  ).bind(telecallerId, telecallerId, telecallerId, telecallerId, telecallerId, telecallerId, telecallerId).first().catch(() => null);
+  if (!agent) {
+    const legacy: any = await db.prepare(
+      `SELECT coalesce(
+         (SELECT name FROM Telecaller WHERE id = ? LIMIT 1),
+         (SELECT name FROM HumanResourcesMember WHERE id = ? AND coalesce(deleted, 0) = 0 LIMIT 1)
+       ) AS name`,
+    ).bind(telecallerId, telecallerId).first().catch(() => null);
+    return legacy?.name ? String(legacy.name) : null;
+  }
+  const display = agentDisplayName(agent);
+  return display ? String(display) : null;
 }
 
 /**
@@ -267,7 +318,7 @@ function view(row: any) {
 export async function listCalls(db: Db, f: ListFilters): Promise<any[]> {
   const where = whereFor(f);
   const res: any = await db.prepare(
-    `SELECT c.*, t.name AS agentName, h.name AS agentRegisterName, d.label AS deviceLabel
+    `SELECT c.*, t.name AS agentName, ${HR_DISPLAY_COLS}, d.label AS deviceLabel
        FROM DeviceCall c
        LEFT JOIN Telecaller t ON t.id = c.telecallerId
        LEFT JOIN HumanResourcesMember h ON h.id = c.telecallerId AND coalesce(h.deleted, 0) = 0
@@ -275,8 +326,20 @@ export async function listCalls(db: Db, f: ListFilters): Promise<any[]> {
       WHERE ${where.sql}
       ORDER BY c.attemptAt DESC
       LIMIT ?`,
-  ).bind(...where.params, Math.max(1, Math.min(f.limit, 500))).all();
-  return ((res as any)?.results ?? []).map(view);
+  ).bind(...where.params, Math.max(1, Math.min(f.limit, 500))).all().catch(() => null);
+  const rows = res
+    ? ((res as any)?.results ?? [])
+    : await db.prepare(
+      `SELECT c.*, t.name AS agentName, h.name AS agentRegisterName, d.label AS deviceLabel
+         FROM DeviceCall c
+         LEFT JOIN Telecaller t ON t.id = c.telecallerId
+         LEFT JOIN HumanResourcesMember h ON h.id = c.telecallerId AND coalesce(h.deleted, 0) = 0
+         LEFT JOIN DeviceRegistration d ON d.deviceId = c.deviceId
+        WHERE ${where.sql}
+        ORDER BY c.attemptAt DESC
+        LIMIT ?`,
+    ).bind(...where.params, Math.max(1, Math.min(f.limit, 500))).all().then((r: any) => r?.results ?? []);
+  return (rows as any[]).map((row: any) => view({ ...row, agentName: agentDisplayName(row) }));
 }
 
 export async function summary(db: Db, f: ListFilters): Promise<Record<string, number>> {

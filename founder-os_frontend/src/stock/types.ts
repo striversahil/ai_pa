@@ -52,6 +52,8 @@ export interface CatalogProduct {
   id: string; key: string; label: string; category: string; aliases: string[];
   props: Record<string, ProductProp>; required: string[];
   rules: { whenKey: string; whenValue: unknown; key: string; min?: number; max?: number }[];
+  /** Conditional field rules (required/optional/active/inactive). */
+  conditions?: { key: string; whenKey: string; op: string; whenValue?: string; whenValues?: string[]; effect: string }[];
 }
 
 export interface StockCatalog { categories: string[]; units: string[]; products: CatalogProduct[] }

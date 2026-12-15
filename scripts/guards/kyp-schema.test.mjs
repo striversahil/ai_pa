@@ -535,111 +535,454 @@ describe('bulk paste — the write plan is batched, not per-row', () => {
   });
 });
 
+
 // ─────────────────────────────────────────────────────────────────────────────
-// 2026-12-14: nested specs (parentKey) + conditional gates (hide/require).
-// Step 1: pure gate math + BE↔FE missing mirror on a gated fixture.
+// 2026-12-15: conditional field rules (required/optional/active/inactive).
+// The founder example this locks: cotton_sieve_cleaner.ply_variant picks
+// whether thickness_mm is required or inactive.
 // ─────────────────────────────────────────────────────────────────────────────
-const gatesMod = await import(
-  pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'spec-gates.ts'))).href
+const cond = await import(
+  pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'spec-conditions.ts'))).href
 );
-const kypMod = await import(
+const condFe = await import(
+  pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'product-line', 'spec-conditions.ts'), { alias: { '@': FRONTEND_SRC } })).href
+);
+const kypMod2 = await import(
   pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'kyp-schema.ts'))).href
 );
+const matchMod2 = await import(
+  pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'match.ts'))).href
+);
 
-describe('spec gates — nested + conditional required/visibility', () => {
-  const contract = {
-    props: { mount_style: {}, rubber_hardness_shore_a: {}, stud_bolt_size_mm: {}, supported_grains: {}, wheat_pct: {} },
-    required: ['mount_style'],
-    parents: { rubber_hardness_shore_a: 'mount_style' },
-    gates: [
-      { key: 'rubber_hardness_shore_a', whenKey: 'mount_style', op: 'eq', whenValue: 'rubber_metal_bobbin', hide: true, require: true },
-      { key: 'wheat_pct', whenKey: 'supported_grains', op: 'has', whenValue: 'wheat', hide: true, require: true },
-    ],
-  };
+/** ply_variant drives thickness_mm: required on 4_ply, inactive otherwise. */
+const PLY_RULES = [
+  { key: 'thickness_mm', whenKey: 'ply_variant', op: 'in', whenValues: ['2_ply', '6_ply'], effect: 'inactive' },
+  { key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '4_ply', effect: 'required' },
+];
+const PLY_CONTRACT = {
+  props: { ply_variant: {}, thickness_mm: {}, length_mm: {} },
+  required: ['ply_variant'],
+  conditions: PLY_RULES,
+};
 
-  it('parses only gate-shaped rules and drops bounds-only objects', () => {
-    assert.deepEqual(gatesMod.parseGates([
+describe('conditional fields — the ply/thickness example', () => {
+  it('parses only rule-shaped objects (bounds rules stay bounds)', () => {
+    const list = cond.parseConditions([
       { whenKey: 'grade', whenValue: 'GG', key: 'grade_number', min: 6, max: 74 },
-      { key: 'wheat_pct', whenKey: 'supported_grains', op: 'has', whenValue: 'wheat', hide: true, require: true },
-      { key: 'x' },
-    ]).length, 1);
-    assert.equal(gatesMod.parseGate({ key: 'a', whenKey: 'b', op: 'nope', hide: true }), null);
-    assert.equal(gatesMod.parseGate({ key: 'a', whenKey: 'b', op: 'eq', hide: false, require: false }), null);
+      ...PLY_RULES,
+      { key: 'x', whenKey: 'y', op: 'nope', effect: 'required' },
+      { key: 'x', whenKey: 'x', op: 'eq', whenValue: '1', effect: 'required' },
+    ]);
+    assert.equal(list.length, 2, 'two real rules, junk and self-reference dropped');
+    assert.deepEqual(cond.boundsRulesOf([{ whenKey: 'grade', whenValue: 'GG', key: 'grade_number', min: 6 }]).length, 1);
+    assert.equal(cond.boundsRulesOf(PLY_RULES).length, 0, 'a rule is never mistaken for a bound');
   });
 
-  it('gate truth table: eq / has / notempty, blank trigger never matches', () => {
-    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'eq', whenValue: 'v' }, { t: 'v' }), true);
-    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'eq', whenValue: 'v' }, { t: 'other' }), false);
-    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'eq', whenValue: 'v' }, {}), false);
-    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'has', whenValue: 'wheat' }, { t: ['rice', 'wheat'] }), true);
-    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'has', whenValue: 'wheat' }, { t: ['rice'] }), false);
-    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'notempty' }, { t: 'x' }), true);
-    assert.equal(gatesMod.gateMatches({ key: 'c', whenKey: 't', op: 'notempty' }, {}), false);
+  it('4_ply makes thickness required; 2_ply/6_ply make it inactive', () => {
+    const four = cond.fieldState(PLY_RULES, 'thickness_mm', { ply_variant: '4_ply' }, false);
+    assert.deepEqual(four, { active: true, required: true });
+    const two = cond.fieldState(PLY_RULES, 'thickness_mm', { ply_variant: '2_ply' }, false);
+    assert.deepEqual(two, { active: false, required: false }, 'inactive and never required');
+    const six = cond.fieldState(PLY_RULES, 'thickness_mm', { ply_variant: '6_ply' }, false);
+    assert.deepEqual(six, { active: false, required: false });
   });
 
-  it('hide gates conceal until triggered; require gates add to required', () => {
-    const hidden = gatesMod.visibleKeys(contract, { mount_style: 'leveling_wedge', supported_grains: ['rice'] });
-    assert.ok(!hidden.has('rubber_hardness_shore_a'), 'unmet hide gate stays hidden');
-    assert.ok(!hidden.has('wheat_pct'), 'unmet array hide gate stays hidden');
-    const shown = gatesMod.visibleKeys(contract, { mount_style: 'rubber_metal_bobbin', supported_grains: ['wheat', 'rice'] });
-    assert.ok(shown.has('rubber_hardness_shore_a') && shown.has('wheat_pct'), 'met gates reveal');
-    assert.deepEqual(gatesMod.requiredKeys(contract, { mount_style: 'leveling_wedge', supported_grains: ['rice'] }), ['mount_style']);
+  it('the spec\'s own required checkbox still applies when no rule matches', () => {
+    assert.deepEqual(cond.fieldState(PLY_RULES, 'length_mm', { ply_variant: '4_ply' }, true), { active: true, required: true });
+    assert.deepEqual(cond.fieldState(PLY_RULES, 'length_mm', { ply_variant: '4_ply' }, false), { active: true, required: false });
+  });
+
+  it('optional overrides a base-required field', () => {
+    const rules = [{ key: 'notes', whenKey: 'ply_variant', op: 'notempty', effect: 'optional' }];
+    assert.deepEqual(cond.fieldState(rules, 'notes', { ply_variant: '4_ply' }, true), { active: true, required: false });
+    assert.deepEqual(cond.fieldState(rules, 'notes', {}, true), { active: true, required: true });
+  });
+
+  it('inactive is terminal: no rule order can make an inactive field required', () => {
+    const rules = [
+      { key: 'k', whenKey: 't', op: 'eq', whenValue: 'v', effect: 'required' },
+      { key: 'k', whenKey: 't', op: 'eq', whenValue: 'v', effect: 'inactive' },
+    ];
+    assert.deepEqual(cond.fieldState(rules, 'k', { t: 'v' }, false), { active: false, required: false });
+    assert.deepEqual(cond.fieldState([...rules].reverse(), 'k', { t: 'v' }, false), { active: false, required: false });
+  });
+
+  it('a later `active` rule re-activates, and last match wins per dimension', () => {
+    const rules = [
+      { key: 'k', whenKey: 't', op: 'eq', whenValue: 'v', effect: 'inactive' },
+      { key: 'k', whenKey: 't', op: 'eq', whenValue: 'v', effect: 'active' },
+      { key: 'k', whenKey: 't', op: 'eq', whenValue: 'v', effect: 'required' },
+    ];
+    assert.deepEqual(cond.fieldState(rules, 'k', { t: 'v' }, false), { active: true, required: true });
+  });
+
+  it('"is not one of" keeps a field inactive until a listed value is chosen', () => {
+    const rules = [{ key: 'thickness_mm', whenKey: 'ply_variant', op: 'notin', whenValues: ['4_ply'], effect: 'inactive' }];
+    assert.equal(cond.fieldState(rules, 'thickness_mm', {}, false).active, false, 'nothing chosen yet');
+    assert.equal(cond.fieldState(rules, 'thickness_mm', { ply_variant: '2_ply' }, false).active, false);
+    assert.deepEqual(cond.fieldState(rules, 'thickness_mm', { ply_variant: '4_ply' }, false), { active: true, required: false });
+  });
+
+  it('array triggers match on any selected option', () => {
+    const rules = [{ key: 'wheat_pct', whenKey: 'grains', op: 'hasany', whenValues: ['wheat', 'barley'], effect: 'required' }];
+    assert.equal(cond.conditionMatches(rules[0], { grains: ['rice', 'wheat'] }), true);
+    assert.equal(cond.conditionMatches(rules[0], { grains: ['rice'] }), false);
+    const one = [{ key: 'wheat_pct', whenKey: 'grains', op: 'has', whenValue: 'wheat', effect: 'required' }];
+    assert.equal(cond.conditionMatches(one[0], { grains: ['wheat'] }), true);
+  });
+
+  it('requiredKeys is active+required only, in catalogue order', () => {
+    assert.deepEqual(cond.requiredKeys(PLY_CONTRACT, { ply_variant: '4_ply' }), ['ply_variant', 'thickness_mm']);
+    assert.deepEqual(cond.requiredKeys(PLY_CONTRACT, { ply_variant: '2_ply' }), ['ply_variant']);
+  });
+
+  it('the frontend mirror agrees rule for rule', () => {
+    const seen = [
+      { ply_variant: '4_ply' }, { ply_variant: '2_ply' }, { ply_variant: '6_ply' }, {},
+    ];
+    for (const doc of seen) {
+      assert.deepEqual(
+        condFe.requiredKeys(PLY_CONTRACT, doc),
+        cond.requiredKeys(PLY_CONTRACT, doc),
+        JSON.stringify(doc),
+      );
+      assert.deepEqual(
+        [...condFe.activeKeys(PLY_CONTRACT, doc)].sort(),
+        [...cond.activeKeys(PLY_CONTRACT, doc)].sort(),
+        JSON.stringify(doc),
+      );
+    }
+  });
+});
+
+describe('conditional fields — the operator set per trigger type', () => {
+  const rule = (over) => ({ key: 'target', whenKey: 'trigger', effect: 'required', ...over });
+
+  it('numbers compare (more/at least/less/at most) and ranges', () => {
+    assert.equal(cond.fieldState([rule({ op: 'gt', whenValue: '8' })], 'target', { trigger: 10 }, false).required, true);
+    assert.equal(cond.fieldState([rule({ op: 'gt', whenValue: '8' })], 'target', { trigger: 8 }, false).required, false);
+    assert.equal(cond.fieldState([rule({ op: 'gte', whenValue: '8' })], 'target', { trigger: 8 }, false).required, true);
+    assert.equal(cond.fieldState([rule({ op: 'lt', whenValue: '100' })], 'target', { trigger: 99 }, false).required, true);
+    assert.equal(cond.fieldState([rule({ op: 'lte', whenValue: '100' })], 'target', { trigger: 100 }, false).required, true);
+    assert.equal(cond.fieldState([rule({ op: 'between', whenValues: ['8', '100'] })], 'target', { trigger: 50 }, false).required, true);
+    assert.equal(cond.fieldState([rule({ op: 'between', whenValues: ['8', '100'] })], 'target', { trigger: 101 }, false).required, false);
+    assert.equal(cond.fieldState([rule({ op: 'between', whenValues: ['100', '8'] })], 'target', { trigger: 50 }, false).required, true, 'order does not matter');
+  });
+
+  it('a non-numeric answer never satisfies a numeric rule', () => {
+    assert.equal(cond.fieldState([rule({ op: 'gte', whenValue: '8' })], 'target', { trigger: 'thin' }, false).required, false);
+    assert.equal(cond.fieldState([rule({ op: 'gte', whenValue: '8' })], 'target', {}, false).required, false);
+  });
+
+  it('numbers take a value list (8 or 100)', () => {
+    const rules = [rule({ op: 'in', whenValues: ['8', '100'] })];
+    assert.equal(cond.fieldState(rules, 'target', { trigger: '8' }, false).required, true);
+    assert.equal(cond.fieldState(rules, 'target', { trigger: 100 }, false).required, true);
+    assert.equal(cond.fieldState(rules, 'target', { trigger: 50 }, false).required, false);
+  });
+
+  it('text matches on substrings, case-insensitively', () => {
+    const contains = [rule({ op: 'contains', whenValue: 'MS' })];
+    assert.equal(cond.fieldState(contains, 'target', { trigger: 'mild steel ms plate' }, false).required, true);
+    assert.equal(cond.fieldState(contains, 'target', { trigger: 'GI sheet' }, false).required, false);
+    const starts = [rule({ op: 'startswith', whenValue: 'ss_' })];
+    assert.equal(cond.fieldState(starts, 'target', { trigger: 'SS_304' }, false).required, true);
+    assert.equal(cond.fieldState(starts, 'target', { trigger: 'ms_304' }, false).required, false);
+  });
+
+  it('drops a numeric op with a non-numeric value and a text op with no value', () => {
+    assert.equal(cond.parseCondition({ key: 'a', whenKey: 'b', op: 'gte', whenValue: 'wide', effect: 'required' }), null);
+    assert.equal(cond.parseCondition({ key: 'a', whenKey: 'b', op: 'contains', whenValue: '', effect: 'required' }), null);
+    assert.equal(cond.parseCondition({ key: 'a', whenKey: 'b', op: 'between', whenValues: ['8'], effect: 'required' }), null);
     assert.deepEqual(
-      gatesMod.requiredKeys(contract, { mount_style: 'rubber_metal_bobbin', supported_grains: ['wheat'] }),
-      ['mount_style', 'rubber_hardness_shore_a', 'wheat_pct'],
+      cond.parseCondition({ key: 'a', whenKey: 'b', op: 'between', whenValues: ['8', '100'], effect: 'required' }),
+      { key: 'a', whenKey: 'b', op: 'between', whenValues: ['8', '100'], effect: 'required' },
     );
   });
 
-  it('fixed point: grandchild of a hidden child hides too, at arbitrary depth', () => {
-    const deep = {
-      props: { a: {}, b: {}, c: {} },
-      required: [],
-      parents: { b: 'a', c: 'b' },
-      gates: [{ key: 'a', whenKey: 't', op: 'eq', whenValue: 'x', hide: true }],
-    };
-    const vis = gatesMod.visibleKeys(deep, { t: 'other' });
-    assert.ok(!vis.has('a') && !vis.has('b') && !vis.has('c'), 'hiding cascades down the chain');
+  it('the frontend mirror matches every operator', () => {
+    const cases = [
+      { op: 'gt', whenValue: '8' }, { op: 'gte', whenValue: '8' }, { op: 'lt', whenValue: '8' }, { op: 'lte', whenValue: '8' },
+      { op: 'between', whenValues: ['8', '100'] }, { op: 'in', whenValues: ['8', '100'] },
+      { op: 'contains', whenValue: 'ms' }, { op: 'startswith', whenValue: 'ss' },
+      { op: 'has', whenValue: 'wheat' }, { op: 'hasany', whenValues: ['wheat'] }, { op: 'notin', whenValues: ['4_ply'] },
+    ];
+    const docs = [{ trigger: 50 }, { trigger: '8' }, { trigger: 'MS plate' }, { trigger: ['wheat'] }, {}, { trigger: null }];
+    for (const c of cases) {
+      const parsedBe = cond.parseCondition({ key: 'target', whenKey: 'trigger', effect: 'required', ...c });
+      const parsedFe = condFe.parseConditions([{ key: 'target', whenKey: 'trigger', effect: 'required', ...c }], 'target')[0] ?? null;
+      assert.deepEqual(parsedFe, parsedBe, `${c.op} parses the same`);
+      for (const doc of docs) {
+        assert.equal(
+          condFe.conditionMatches(parsedFe, doc),
+          cond.conditionMatches(parsedBe, doc),
+          `${c.op} on ${JSON.stringify(doc)}`,
+        );
+      }
+    }
+  });
+});
+
+describe('write path — rules are validated before D1', () => {
+  const ctx = { keys: new Set(['ply_variant', 'thickness_mm', 'notes']) };
+
+  it('drops unknown specs, self-references and bad ops', () => {
+    const kept = cond.sanitizeConditions([
+      ...PLY_RULES,
+      { key: 'ghost', whenKey: 'ply_variant', op: 'eq', whenValue: 'x', effect: 'required' },
+      { key: 'notes', whenKey: 'notes', op: 'notempty', effect: 'required' },
+      { key: 'notes', whenKey: 'ply_variant', op: 'bogus', effect: 'required' },
+      { key: 'notes', whenKey: 'ply_variant', op: 'notempty', effect: 'bogus' },
+    ], ctx);
+    assert.deepEqual(kept, PLY_RULES);
   });
 
-  it('validator keeps hidden values but neither counts nor blocks on them', () => {
-    const product = {
-      key: 'anti_vibration_mount',
-      label: 'Anti Vibration Mount',
-      category: 'miscellaneous_mill_spares',
-      categories: ['miscellaneous_mill_spares'],
-      aliases: [],
-      ask: [],
+  it('editing a rule keeps the numeric bounds stored on the same row', () => {
+    const stored = [{ whenKey: 'ply_variant', whenValue: '4_ply', key: 'thickness_mm', min: 2, max: 8 }];
+    const out = JSON.parse(cond.conditionsFor({ conditions: PLY_RULES }, ctx, stored));
+    assert.deepEqual(out[0], stored[0], 'the bound survives verbatim');
+    assert.equal(out.length, 3, 'bound + two field rules');
+  });
+
+  it('a request that touches neither field leaves condition alone', () => {
+    assert.equal(cond.conditionsFor({ question: 'x' }, ctx, '[{"min":1}]'), undefined);
+  });
+});
+
+describe('the quote validator honours field state', () => {
+  const product = {
+    key: 'cotton_sieve_cleaner', label: 'Cotton Sieve Cleaner', category: 'plansifter_accessories',
+    categories: ['plansifter_accessories'], aliases: [], ask: [],
+    props: {
+      ply_variant: { type: 'string', label: 'Ply Variant', enum: ['2_ply', '4_ply', '6_ply'] },
+      thickness_mm: { type: 'number', label: 'Thickness (mm)', gt: 0 },
+    },
+    required: ['ply_variant'],
+    rules: [],
+    conditions: PLY_RULES,
+  };
+
+  it('4_ply without thickness is incomplete', () => {
+    const check = kypMod2.validateSpecsFor(product, { ply_variant: '4_ply' });
+    assert.deepEqual(check.missing, ['thickness_mm']);
+  });
+
+  it('2_ply keeps a stored thickness but never demands it', () => {
+    const clean = kypMod2.validateSpecsFor(product, { ply_variant: '2_ply' });
+    assert.deepEqual(clean.missing, [], 'inactive field is not missing');
+    assert.equal(clean.ok, true);
+    const kept = kypMod2.validateSpecsFor(product, { ply_variant: '2_ply', thickness_mm: 0.5 });
+    assert.equal(kept.ok, true, 'an inactive field never blocks the save');
+    assert.equal(kept.specs.thickness_mm, 0.5, 'and its value is kept');
+  });
+
+  it('an inactive field hides its type error too', () => {
+    const bad = kypMod2.validateSpecsFor(product, { ply_variant: '6_ply', thickness_mm: 'nonsense' });
+    assert.equal(bad.ok, true);
+    assert.equal(bad.specs.thickness_mm, 'nonsense', 'raw preserved for when it re-activates');
+  });
+});
+
+describe('chat + scoring follow the same state', () => {
+  const guide = [
+    { attrKey: 'ply_variant', question: 'Ply variant', guideNote: null, sortOrder: 0, isRequired: true, active: true, type: 'string', choices: ['2_ply', '4_ply', '6_ply'] },
+    {
+      attrKey: 'thickness_mm', question: 'Thickness (mm)', guideNote: null, sortOrder: 1, isRequired: false, active: true, type: 'number',
+      condition: [
+        { key: 'thickness_mm', whenKey: 'ply_variant', op: 'in', whenValues: ['2_ply', '6_ply'], effect: 'inactive' },
+        { key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '4_ply', effect: 'required' },
+      ],
+    },
+  ];
+
+  it('asks thickness only when the chosen ply needs it', () => {
+    assert.deepEqual(matchMod2.askableChecklist(guide, { ply_variant: '4_ply' }).map((g) => g.attrKey), ['ply_variant', 'thickness_mm']);
+    assert.deepEqual(matchMod2.askableChecklist(guide, { ply_variant: '2_ply' }).map((g) => g.attrKey), ['ply_variant']);
+  });
+
+  it('an inactive spec never dilutes confidence', () => {
+    const rate = {
+      id: 'r1', productId: 'p1', attrValues: { ply_variant: '2_ply', thickness_mm: 3 },
+      pricePerUnit: 100, unit: 'pcs', discountPercent: 0, moq: '1', deliveryDays: 5,
+      imageUrl: null, quotedAt: '2026-12-01', active: true,
+    };
+    const rows = [
+      { attrKey: 'ply_variant', question: 'Ply', guideNote: null, sortOrder: 0, isRequired: true, active: true },
+      { attrKey: 'thickness_mm', question: 'Thickness', guideNote: null, sortOrder: 1, isRequired: true, active: true, condition: guide[1].condition },
+    ];
+    const scored = matchMod2.scoreRates([rate], 'p1', { ply_variant: '2_ply', thickness_mm: '9' }, rows);
+    assert.equal(scored[0].confidence, 1, 'thickness is inactive, so it is not scored against');
+  });
+});
+
+describe('KYP export round-trips field rules', () => {
+  const catalog = {
+    categories: ['plansifter_accessories'],
+    products: [{
+      id: 'pi_cotton_sieve_cleaner', key: 'cotton_sieve_cleaner', label: 'Cotton Sieve Cleaner',
+      category: 'plansifter_accessories', categories: ['plansifter_accessories'], aliases: [], ask: [],
       props: {
-        mount_style: { type: 'string', label: 'Mount Style', enum: ['rubber_metal_bobbin', 'leveling_wedge'] },
-        rubber_hardness_shore_a: { type: 'integer', label: 'Rubber Hardness Shore A', min: 20, max: 95 },
+        ply_variant: { type: 'string', label: 'Ply Variant', enum: ['2_ply', '4_ply', '6_ply'] },
+        thickness_mm: { type: 'number', label: 'Thickness (mm)', gt: 0 },
       },
-      required: ['mount_style'],
-      rules: [],
-      parents: { rubber_hardness_shore_a: 'mount_style' },
-      gates: [{ key: 'rubber_hardness_shore_a', whenKey: 'mount_style', op: 'eq', whenValue: 'rubber_metal_bobbin', hide: true, require: true }],
-    };
-    const hidden = kypMod.validateSpecsFor(product, { mount_style: 'leveling_wedge', rubber_hardness_shore_a: 10 });
-    assert.equal(hidden.ok, true, 'out-of-range hidden value does not block');
-    assert.deepEqual(hidden.missing, [], 'hidden child is not missing');
-    assert.equal(hidden.specs.rubber_hardness_shore_a, 10, 'hidden value is kept, not dropped');
-    const shown = kypMod.validateSpecsFor(product, { mount_style: 'rubber_metal_bobbin' });
-    assert.deepEqual(shown.missing, ['rubber_hardness_shore_a'], 'triggered gate adds to missing');
-    const badShown = kypMod.validateSpecsFor(product, { mount_style: 'rubber_metal_bobbin', rubber_hardness_shore_a: 10 });
-    assert.equal(badShown.ok, false, 'visible gated value still typechecks');
+      required: ['ply_variant'],
+      rules: [{ whenKey: 'ply_variant', whenValue: '4_ply', key: 'thickness_mm', min: 2, max: 8 }],
+      conditions: PLY_RULES,
+      active: true,
+    }],
+  };
+
+  it('annotates the governed property with x-conditions', () => {
+    const out = buildKypSchema(catalog);
+    const prop = out.definitions.cotton_sieve_cleaner.properties.thickness_mm;
+    assert.equal(prop['x-parent'], undefined, 'nesting is gone');
+    assert.deepEqual(prop['x-conditions'], [
+      { when: 'ply_variant', op: 'in', values: ['2_ply', '6_ply'], effect: 'inactive' },
+      { when: 'ply_variant', op: 'eq', value: '4_ply', effect: 'required' },
+    ]);
+    assert.ok(out.definitions.cotton_sieve_cleaner.allOf, 'bounds rules still export as if/then');
   });
 
-  it('BE and FE missing agree on a gated fixture', () => {
-    const prod = {
-      props: { mount_style: { label: 'Mount Style' }, rubber_hardness_shore_a: { label: 'Rubber Hardness Shore A' } },
-      required: ['mount_style'],
-      parents: { rubber_hardness_shore_a: 'mount_style' },
-      gates: [{ key: 'rubber_hardness_shore_a', whenKey: 'mount_style', op: 'eq', whenValue: 'rubber_metal_bobbin', hide: true, require: true }],
+  it('regenerating from the exported file rebuilds the same rules', async () => {
+    const gen = await import(pathToFileURL(join(BACKEND_DIR, 'scripts', 'gen-kyp-catalog.mjs')).href);
+    const rebuilt = gen.build(buildKypSchema(catalog));
+    assert.equal(rebuilt.length, 1);
+    assert.deepEqual(rebuilt[0].conditions, PLY_RULES);
+    assert.deepEqual(rebuilt[0].rules, catalog.products[0].rules);
+    assert.equal(rebuilt[0].parents, undefined, 'no parent links anywhere');
+    const sql = gen.seedSql(rebuilt);
+    assert.ok(sql.includes('"effect":"inactive"'), 'the rule lands in the seed condition column');
+    assert.ok(!/parentKey/.test(sql), 'the seed no longer carries parentKey');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2026-12-15: optimistic catalogue patches. The dashboard paints a spec/product
+// edit BEFORE the server answers; these pure helpers are what it paints with, so
+// they must never lose the field rules or the counts.
+// ─────────────────────────────────────────────────────────────────────────────
+const optimistic = await import(
+  pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'product-line', 'optimistic.ts'), { alias: { '@': FRONTEND_SRC } })).href
+);
+
+describe('optimistic patches — paint the edit, keep the contract', () => {
+  const catalog = {
+    categories: ['plansifter_accessories'],
+    products: [{
+      id: 'pi_cotton_sieve_cleaner', key: 'cotton_sieve_cleaner', label: 'Cotton Sieve Cleaner',
+      category: 'plansifter_accessories', categories: ['plansifter_accessories'], aliases: [], ask: [],
+      props: { ply_variant: { type: 'string', label: 'Ply Variant', enum: ['2_ply', '4_ply'] } },
+      required: ['ply_variant'],
+      rules: [],
+      conditions: [],
+      active: true,
+    }],
+  };
+  const payload = {
+    products: [{ id: 'pi_cotton_sieve_cleaner', category: 'plansifter_accessories', name: 'Cotton Sieve Cleaner', aliases: [], active: true, guideCount: 1, rateCount: 3, bestPrice: 10 }],
+    guide: {
+      pi_cotton_sieve_cleaner: [{
+        id: 'kg_1', productId: 'pi_cotton_sieve_cleaner', attrKey: 'ply_variant', question: 'Ply Variant',
+        guideNote: null, sortOrder: 0, isRequired: true, condition: null, type: 'string',
+        enumJson: '["2_ply","4_ply"]', minNum: null, maxNum: null, defaultValue: null, active: true,
+      }],
+    },
+    vendors: [],
+    rateTotal: 3,
+  };
+  const thickness = {
+    id: 'kg_2', productId: 'pi_cotton_sieve_cleaner', attrKey: 'thickness_mm', question: 'Thickness (mm)',
+    guideNote: null, sortOrder: 1, isRequired: false, condition: null, type: 'number',
+    enumJson: null, minNum: null, maxNum: null, defaultValue: null, active: true,
+  };
+
+  it('adding a spec lands in props, required and the payload guide at once', () => {
+    const cat = optimistic.catalogWithGuide(catalog, 'pi_cotton_sieve_cleaner', thickness);
+    assert.deepEqual(Object.keys(cat.products[0].props), ['ply_variant', 'thickness_mm']);
+    const pay = optimistic.payloadWithGuide(payload, 'pi_cotton_sieve_cleaner', thickness, 'upsert');
+    assert.equal(pay.guide.pi_cotton_sieve_cleaner.length, 2);
+    assert.equal(pay.products[0].guideCount, 2, 'the product row count follows');
+  });
+
+  it('a rule edit lands in the catalogue conditions (the drawer reads those)', () => {
+    const row = {
+      ...thickness,
+      condition: [{ key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '4_ply', effect: 'required' }],
     };
-    const hiddenRate = { attrValues: { mount_style: 'leveling_wedge' }, unit: 'pcs', moq: '1', pricePerUnit: 10, deliveryDays: 1, quotedAt: '2026-12-01' };
-    const shownRate = { attrValues: { mount_style: 'rubber_metal_bobbin' }, unit: 'pcs', moq: '1', pricePerUnit: 10, deliveryDays: 1, quotedAt: '2026-12-01' };
-    assert.deepEqual(beMissing.missingFieldsFor(hiddenRate, prod), filters.missingFields(hiddenRate, prod));
-    assert.deepEqual(beMissing.missingFieldsFor(hiddenRate, prod), [], 'hidden child adds no label');
-    assert.deepEqual(beMissing.missingFieldsFor(shownRate, prod), filters.missingFields(shownRate, prod));
-    assert.deepEqual(beMissing.missingFieldsFor(shownRate, prod), ['Rubber Hardness Shore A']);
+    const cat = optimistic.catalogWithGuide(catalog, 'pi_cotton_sieve_cleaner', row);
+    assert.deepEqual(cat.products[0].conditions, row.condition);
+    // and editing it again REPLACES rather than duplicates
+    const again = optimistic.catalogWithGuide(cat, 'pi_cotton_sieve_cleaner', {
+      ...row,
+      condition: [{ key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '2_ply', effect: 'inactive' }],
+    });
+    assert.equal(again.products[0].conditions.length, 1);
+  });
+
+  it('removing a spec also drops rules that referenced it as a trigger', () => {
+    const withRule = {
+      ...catalog,
+      products: [{
+        ...catalog.products[0],
+        conditions: [{ key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '4_ply', effect: 'required' }],
+      }],
+    };
+    const cat = optimistic.catalogWithoutGuide(withRule, 'pi_cotton_sieve_cleaner', 'ply_variant');
+    assert.deepEqual(cat.products[0].conditions, [], 'no rule points at a gone spec');
+    assert.deepEqual(cat.products[0].required, []);
+    const pay = optimistic.payloadWithGuide(payload, 'pi_cotton_sieve_cleaner', payload.guide.pi_cotton_sieve_cleaner[0], 'remove');
+    assert.equal(pay.guide.pi_cotton_sieve_cleaner.length, 0);
+    assert.equal(pay.products[0].guideCount, 0);
+  });
+
+  it('body → row keeps type, enum, bounds, default and the stored bounds rules', () => {
+    const row = optimistic.mergeGuideRow(
+      { ...thickness, condition: [{ whenKey: 'ply_variant', whenValue: '4_ply', key: 'thickness_mm', min: 2 }] },
+      { question: 'Thickness (mm)', enum: ['2', '4'], default: 2, isRequired: true },
+    );
+    assert.equal(row.question, 'Thickness (mm)');
+    assert.equal(row.enumJson, '["2","4"]');
+    assert.equal(row.defaultValue, '2');
+    assert.equal(row.isRequired, true);
+    const cond = row.condition;
+    assert.equal(cond[0].min, 2, 'numeric bounds survive a rule edit');
+  });
+
+  it('reorder rewrites the catalogue prop order', () => {
+    const twoRows = [thickness, { ...payload.guide.pi_cotton_sieve_cleaner[0], sortOrder: 1 }];
+    const pay = { ...payload, guide: { pi_cotton_sieve_cleaner: twoRows } };
+    const cat = optimistic.catalogWithGuide(catalog, 'pi_cotton_sieve_cleaner', thickness);
+    const out = optimistic.withGuideOrder(cat, pay, 'pi_cotton_sieve_cleaner', ['kg_2', 'kg_1']);
+    assert.deepEqual(Object.keys(out.cat.products[0].props), ['thickness_mm', 'ply_variant']);
+    assert.equal(out.payload.guide.pi_cotton_sieve_cleaner[0].attrKey, 'thickness_mm');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2026-12-15: local-first catalogue. The Products tab must work off the browser
+// snapshot (no server round trip to browse/search), and a broken/oversized
+// cache must behave exactly like "no cache".
+// ─────────────────────────────────────────────────────────────────────────────
+const plCache = await import(
+  pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'product-line', 'cache.ts'), { alias: { '@': FRONTEND_SRC } })).href
+);
+
+describe('local-first catalogue — the browser is the read path', () => {
+  it('is SSR-safe: no window means no cache, and never a throw', () => {
+    assert.equal(typeof window, 'undefined', 'guard runs in node');
+    assert.equal(plCache.readCatalogueSnapshot(), null);
+    plCache.writeCatalogueSnapshot({ categories: [], products: [] }, { products: [], guide: {}, vendors: [], rateTotal: 0 });
+    assert.equal(plCache.readCatalogueSnapshot(), null);
+    plCache.clearCatalogueSnapshot();
+  });
+
+  it('search runs over the in-browser product (label, key, category, alias)', () => {
+    const p = { label: 'Cotton Sieve Cleaner', key: 'cotton_sieve_cleaner', category: 'plansifter_accessories', aliases: ['resham ki jali'] };
+    assert.equal(plCache.matchesProductQuery(p, ''), true);
+    assert.equal(plCache.matchesProductQuery(p, 'sieve'), true);
+    assert.equal(plCache.matchesProductQuery(p, 'cotton_sieve'), true);
+    assert.equal(plCache.matchesProductQuery(p, 'plansifter'), true);
+    assert.equal(plCache.matchesProductQuery(p, 'JALI'), true, 'aliases are case-insensitive');
+    assert.equal(plCache.matchesProductQuery(p, 'roller mill'), false);
   });
 });

@@ -154,10 +154,15 @@ export type SalaryInputMode = (typeof SALARY_INPUT_MODES)[number];
 export const PAYROLL_STATUSES = ['draft', 'finalized', 'paid'] as const;
 export type PayrollStatus = (typeof PAYROLL_STATUSES)[number];
 
+export const DISPLAY_NAME_MODES = ['legal', 'character', 'designation'] as const;
+export type DisplayNameMode = (typeof DISPLAY_NAME_MODES)[number];
+
 export interface EmployeeInput {
   name: string;
   characterName: string | null;
   useCharacterName: boolean;
+  /** Dashboard display choice: legal | character | designation (mig 0240). */
+  displayNameMode: DisplayNameMode;
   employeeCode: string | null;
   email: string | null;
   /** Platform login email (falls back to `email` when empty). */

@@ -5,7 +5,7 @@
 // a manual pick stores matchSource='manual' and confirmation never silently
 // changes it.
 import { suggestMillMatch } from "../field-visits/service";
-import { listFieldStaff, resolveFieldStaffRow } from "../field-visits/store";
+import { fieldStaffDisplay, listFieldStaff, resolveFieldStaffRow } from "../field-visits/store";
 import { getCustomerRow } from "../master-data/store";
 import {
   buildReviewReasons, mapSubmission, normalizeDay, normalizeFieldRegion, rawSnapshot,
@@ -30,7 +30,7 @@ function text(value: unknown): string {
 }
 
 function staffNameOf(staff: any[]): Map<string, string> {
-  return new Map(staff.map((row) => [text(row.id), text(row.name)]));
+  return new Map(staff.map((row) => [text(row.id), fieldStaffDisplay(row)]));
 }
 
 function matchFromSuggestion(suggestion: {
@@ -123,15 +123,15 @@ async function resolveStaff(
     const row: any = await resolveFieldStaffRow(db, preferred).catch(() => null);
     if (!row) return { id: "", name: "", error: "Chosen field staff is not active" };
     if (region && text(row.region) && text(row.region) !== region) {
-      return { id: "", name: "", error: text(row.name) + " belongs to " + text(row.region) + ", not " + region };
+      return { id: "", name: "", error: fieldStaffDisplay(row) + " belongs to " + text(row.region) + ", not " + region };
     }
-    return { id: text(row.id), name: text(row.name), error: "" };
+    return { id: text(row.id), name: fieldStaffDisplay(row), error: "" };
   }
   if (!region) return { id: "", name: "", error: "" };
   const staff = await listFieldStaff(db).catch(() => []);
   const matching = (staff as any[]).filter((row) => text(row.region) === region);
   if (matching.length !== 1) return { id: "", name: "", error: "" };
-  return { id: text(matching[0].id), name: text(matching[0].name), error: "" };
+  return { id: text(matching[0].id), name: fieldStaffDisplay(matching[0]), error: "" };
 }
 
 function recomputeStatus(draft: FieldReportDraft, extraReasons: string[]): void {

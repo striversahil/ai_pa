@@ -19,13 +19,14 @@ const users = [
   { id: 'root-1', name: 'Sahil Kumar', email: 'root@x.com', displayName: null, isRoot: 1 },
 ];
 const employees = [
-  { name: 'Legal One', characterName: 'Hero One', useCharacterName: 1, loginEmail: 'one@x.com', email: null },
+  { name: 'Legal One', characterName: 'Hero One', useCharacterName: 1, displayNameMode: 'character', loginEmail: 'one@x.com', email: null },
 ];
 
 describe('chat display and root exclusion', () => {
-  it('resolves HR character names, auth display overrides, and root ids', () => {
+  it('resolves HR display choice, auth display overrides, and root ids', () => {
     const names = display.buildChatNameLookup(users, employees);
-    assert.equal(names.byId.get('emp-1'), 'Hero One (Legal One)');
+    // Character mode renders the character name ALONE — no legal name (mig 0240).
+    assert.equal(names.byId.get('emp-1'), 'Hero One');
     assert.equal(names.byId.get('emp-2'), 'Chosen Two');
     assert.equal(names.rootIds.has('root-1'), true);
     assert.equal(names.rootIds.has('emp-1'), false);
@@ -37,7 +38,7 @@ describe('chat display and root exclusion', () => {
       id: 1, senderId: 'emp-1', senderName: 'Login One', body: 'hi',
       replyTo: { id: 0, senderId: 'emp-2', senderName: 'Google Two', body: 'yo' },
     }, names);
-    assert.equal(row.senderName, 'Hero One (Legal One)');
+    assert.equal(row.senderName, 'Hero One');
     assert.equal(row.replyTo.senderName, 'Chosen Two');
   });
 

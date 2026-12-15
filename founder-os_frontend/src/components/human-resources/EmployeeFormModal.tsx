@@ -5,7 +5,7 @@ import Modal from "../Modal";
 import SalaryComponentsEditor from "./SalaryComponentsEditor";
 import SalaryPlanEditor from "./SalaryPlanEditor";
 import OrgPositionPicker from "./OrgPositionPicker";
-import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, type EmploymentType, type HrEmployee, type HrSalaryComponent, type HrSalaryTemplate, type HrShift } from "@/hr/types";
+import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, type DisplayNameMode, type EmploymentType, type HrEmployee, type HrSalaryComponent, type HrSalaryTemplate, type HrShift } from "@/hr/types";
 import { applySalaryPlan, jsonRequest, listSalaryTemplates, listShifts, readError, reapplySalaryPlan } from "@/hr/api";
 import { fileToDataUrl, uploadMediaFile } from "@/lib/imageFiles";
 import { resolveSalary } from "@/hr/salary";
@@ -32,6 +32,7 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
   const editing = !!employee;
   const [form, setForm] = useState({
     name: employee?.name ?? "",
+    displayNameMode: ((employee as any)?.displayNameMode ?? (employee?.useCharacterName === true ? "character" : "legal")) as DisplayNameMode,
     characterName: employee?.characterName ?? "",
     useCharacterName: employee?.useCharacterName === true,
     email: employee?.email ?? "",
@@ -132,8 +133,12 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) { setErr("Employee name is required"); return; }
-    if (form.useCharacterName && !form.characterName.trim()) {
-      setErr("Enter the character name, or turn off the character-name display");
+    if (form.displayNameMode === "character" && !form.characterName.trim()) {
+      setErr("Enter the character name, or pick a different display name");
+      return;
+    }
+    if (form.displayNameMode === "designation" && !form.designation.trim()) {
+      setErr("Enter the designation, or pick a different display name");
       return;
     }
     // Founder decision 2026-11-19: designation is free text again (the
@@ -154,8 +159,9 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
       const body = {
         ...form,
         name: form.name.trim(),
+        displayNameMode: form.displayNameMode,
         characterName: form.characterName.trim() || null,
-        useCharacterName: form.useCharacterName,
+        useCharacterName: form.displayNameMode === "character",
         email: form.email.trim() || null,
         loginEmail: form.loginEmail.trim() || null,
         phone: form.phone.trim() || null,
@@ -230,15 +236,27 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
           <div className="grid gap-2 sm:grid-cols-2">
             <div><label className={label}>Full name</label><input value={form.name} onChange={(e) => set("name", e.target.value)} className={field} autoFocus /></div>
             <div className="sm:col-span-2 rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 space-y-2">
-              <label className="flex items-center gap-2 text-sm font-semibold text-zinc-700 dark:text-zinc-300">
-                <input
-                  type="checkbox"
-                  checked={form.useCharacterName}
-                  onChange={(e) => set("useCharacterName", e.target.checked)}
-                />
-                Use a character name across the dashboard
-              </label>
-              {form.useCharacterName && (
+              <span className={label}>Display name across the dashboard</span>
+              <div className="flex flex-wrap gap-2">
+                {([
+                  { value: "legal", label: "Official name", hint: "Full name" },
+                  { value: "character", label: "Character name", hint: "Working name" },
+                  { value: "designation", label: "Designation", hint: "Job title" },
+                ] as { value: DisplayNameMode; label: string; hint: string }[]).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => set("displayNameMode", opt.value)}
+                    title={opt.hint}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${form.displayNameMode === opt.value
+                      ? "border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
+                      : "border-zinc-200 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800"}`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {form.displayNameMode === "character" && (
                 <div>
                   <label className={label}>Character name</label>
                   <input
@@ -249,9 +267,13 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
                   />
                 </div>
               )}
+              {form.displayNameMode === "designation" && !form.designation.trim() && (
+                <p className="text-xs font-semibold text-amber-600">Enter the designation below — it is shown as this person&apos;s name everywhere.</p>
+              )}
               <p className="text-xs text-zinc-500">
                 Shown everywhere as <span className="font-semibold text-zinc-700 dark:text-zinc-300">{previewName || "Employee name"}</span>
-                {form.useCharacterName ? "" : " (character-name display is off)"}
+                {form.displayNameMode === "legal" ? " (official-name display)" : form.displayNameMode === "character" ? " (character name alone — the legal name is never shown with it)" : " (designation as the name — seating them on the org chart changes it)"}
+                <br />Salary slips and statutory records always use the legal name.
               </p>
             </div>
             <div>

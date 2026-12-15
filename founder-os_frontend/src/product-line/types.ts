@@ -35,8 +35,7 @@ export interface KypProduct {
   props: Record<string, KypSpec>;
   required: string[];
   rules: KypRule[];
-  parents?: Record<string, string>;
-  gates?: SpecGate[];
+  conditions?: SpecCondition[];
   active: boolean;
 }
 
@@ -56,13 +55,21 @@ export interface ProductRow {
   bestPrice: number | null;
 }
 
-export interface SpecGate {
+export type ConditionOp =
+  | "eq" | "neq" | "in" | "notin"
+  | "gt" | "gte" | "lt" | "lte" | "between"
+  | "contains" | "startswith"
+  | "has" | "hasany" | "notempty";
+export type ConditionEffect = "required" | "optional" | "active" | "inactive";
+
+/** One rule: when `whenKey` matches, `key` becomes required/optional/active/inactive. */
+export interface SpecCondition {
   key: string;
   whenKey: string;
-  op: "eq" | "has" | "notempty" | "neq";
+  op: ConditionOp;
   whenValue?: string;
-  hide?: boolean;
-  require?: boolean;
+  whenValues?: string[];
+  effect: ConditionEffect;
 }
 
 export interface GuideRow {
@@ -74,7 +81,6 @@ export interface GuideRow {
   sortOrder: number;
   isRequired: boolean;
   condition: Record<string, unknown> | null;
-  parentKey?: string | null;
   type?: string | null;
   enumJson?: string | null;
   minNum?: number | null;

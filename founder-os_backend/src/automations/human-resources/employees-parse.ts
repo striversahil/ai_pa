@@ -2,8 +2,8 @@ import { HrError } from './errors';
 import { isValidDate, nullableText, nonNegative, oneOf, text } from './parse';
 import { formulaVariables, validateFormula } from './salary-formula';
 import {
-  COMPONENT_CALC_TYPES, COMPONENT_TYPES, EMPLOYMENT_TYPES,
-  type EmployeeInput, type EmployeePatch, type SalaryComponentInput, type SalaryInputMode,
+  COMPONENT_CALC_TYPES, COMPONENT_TYPES, DISPLAY_NAME_MODES, EMPLOYMENT_TYPES,
+  type DisplayNameMode, type EmployeeInput, type EmployeePatch, type SalaryComponentInput, type SalaryInputMode,
 } from './types';
 
 function optionalDate(value: unknown, field: string): string | null {
@@ -20,20 +20,41 @@ function optionalPercent(value: unknown): number | null {
   return Math.round(n * 100) / 100;
 }
 
+function cleanMode(input: Record<string, any>): DisplayNameMode {
+  // Legacy boolean maps onto the mode when the new field is absent.
+  if (input.displayNameMode === undefined) {
+    if (input.useCharacterName === true) return 'character';
+    return 'legal';
+  }
+  const mode = String(input.displayNameMode ?? '').trim().toLowerCase();
+  if (!(DISPLAY_NAME_MODES as readonly string[]).includes(mode)) {
+    throw new HrError('displayNameMode must be legal, character or designation');
+  }
+  return mode as DisplayNameMode;
+}
+
 function employeeFields(input: Record<string, any>): Omit<EmployeeInput, 'name'> {
   const employmentType = input.employmentType === undefined || input.employmentType === null || input.employmentType === ''
     ? 'full_time'
     : oneOf(input.employmentType, EMPLOYMENT_TYPES, 'employmentType');
   const aadhaar = nullableText(input.aadhaarLast4, 4);
   if (aadhaar && !/^\d{4}$/.test(aadhaar)) throw new HrError('aadhaarLast4 must be the last 4 digits');
+  const displayNameMode = cleanMode(input);
+  const characterName = nullableText(input.characterName, 120);
+  const designation = nullableText(input.designation, 100);
+  // Content requirements are checked by the caller against merged state
+  // (create: whole input; patch: stored row + patch) — see below and
+  // updateEmployee. A bare mode switch without the source field must not
+  // fail here, or partial updates would break.
   return {
-    characterName: nullableText(input.characterName, 120),
-    useCharacterName: Boolean(input.useCharacterName),
+    characterName,
+    useCharacterName: displayNameMode === 'character',
+    displayNameMode,
     employeeCode: nullableText(input.employeeCode, 40),
     email: nullableText(input.email, 200),
     loginEmail: nullableText(input.loginEmail, 200),
     phone: nullableText(input.phone, 40),
-    designation: nullableText(input.designation, 100),
+    designation,
     department: nullableText(input.department, 100),
     photoUrl: nullableText(input.photoUrl, 1000),
     joiningDate: optionalDate(input.joiningDate, 'joiningDate'),
@@ -65,8 +86,11 @@ export function cleanEmployeeCreate(input: Record<string, any>): EmployeeInput {
   const name = text(input.name, 200);
   if (!name) throw new HrError('name is required');
   const fields = employeeFields(input);
-  if (fields.useCharacterName && !fields.characterName) {
-    throw new HrError('characterName is required when useCharacterName is on');
+  if (fields.displayNameMode === 'character' && !fields.characterName) {
+    throw new HrError('characterName is required when the display name is the character name');
+  }
+  if (fields.displayNameMode === 'designation' && !fields.designation) {
+    throw new HrError('designation is required when the display name is the designation');
   }
   if (fields.joiningDate && fields.exitDate && fields.exitDate < fields.joiningDate) {
     throw new HrError('exitDate cannot be before joiningDate');
@@ -85,8 +109,18 @@ export function cleanEmployeePatch(input: Record<string, any>): EmployeePatch {
   for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
     if (input[key] !== undefined) (out as any)[key] = fields[key];
   }
-  if (input.useCharacterName === true && input.characterName !== undefined && !fields.characterName) {
-    throw new HrError('characterName is required when useCharacterName is on');
+  // Legacy callers send only the boolean: carry the mapped mode along.
+  if (input.displayNameMode === undefined && input.useCharacterName !== undefined) {
+    (out as any).displayNameMode = fields.displayNameMode;
+  }
+  // Patch-time guard for the fields actually sent: enabling character mode
+  // while clearing the name (or designation mode while clearing the title)
+  // fails fast. The merged-row check lives in updateEmployee.
+  if ((out as any).displayNameMode === 'character' && input.characterName !== undefined && !fields.characterName) {
+    throw new HrError('characterName is required when the display name is the character name');
+  }
+  if ((out as any).displayNameMode === 'designation' && input.designation !== undefined && !fields.designation) {
+    throw new HrError('designation is required when the display name is the designation');
   }
   if (input.deleted !== undefined) out.deleted = Boolean(input.deleted);
   if (Object.keys(out).length === 0) throw new HrError('nothing to update');

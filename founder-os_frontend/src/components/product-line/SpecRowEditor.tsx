@@ -5,8 +5,10 @@
 // 400-line budget; the parent owns the drag ordering and the save plumbing.
 import React from "react";
 import { field, label } from "../product-line-dashboard/helpers";
-import type { GuideRow, SpecType } from "@/product-line/types";
+import { SPEC_TYPE_OPTIONS } from "@/product-line/spec-format";
+import type { GuideRow, SpecCondition, SpecType } from "@/product-line/types";
 import type { GuideWrite } from "@/product-line/api";
+import { SpecConditionBuilder, type SpecOption } from "./SpecConditionBuilder";
 
 const TYPES: SpecType[] = ["string", "number", "integer", "boolean", "array"];
 
@@ -16,10 +18,16 @@ interface Props {
   choices: string[];
   allChoices: string[];
   dflt: string;
+  /** Every other spec of the product (possible condition triggers). */
+  triggerOptions: SpecOption[];
+  conditions: SpecCondition[];
   save: (body: GuideWrite) => void;
 }
 
-export function SpecRowEditor({ guide: g, typed, choices, allChoices, dflt, save }: Props) {
+export function SpecRowEditor({
+  guide: g, typed, choices, allChoices, dflt,
+  triggerOptions, conditions, save,
+}: Props) {
   return (
     <div className="grid grid-cols-2 gap-2 px-3 pb-3 pt-2 border-t border-[var(--border-card)]/60">
       <div className="col-span-2">
@@ -36,7 +44,7 @@ export function SpecRowEditor({ guide: g, typed, choices, allChoices, dflt, save
       <div>
         <span className={label}>Type</span>
         <select className={field} value={typed} onChange={(e) => save({ type: e.target.value })}>
-          {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+          {SPEC_TYPE_OPTIONS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
         </select>
       </div>
       <div>
@@ -52,7 +60,7 @@ export function SpecRowEditor({ guide: g, typed, choices, allChoices, dflt, save
       </div>
       {typed === "string" || typed === "array" ? (
         <div className="col-span-2">
-          <span className={label}>Choices (comma separated — blank = free text)</span>
+          <span className={label}>Choices (comma separated — blank = free text; a "choice" type picks from these)</span>
           <input
             className={field}
             defaultValue={allChoices.join(", ")}
@@ -113,6 +121,12 @@ export function SpecRowEditor({ guide: g, typed, choices, allChoices, dflt, save
           />
         )}
       </div>
+      <SpecConditionBuilder
+        currentKey={g.attrKey}
+        triggers={triggerOptions}
+        conditions={conditions}
+        save={save}
+      />
     </div>
   );
 }

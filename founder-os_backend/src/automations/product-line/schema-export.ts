@@ -6,11 +6,29 @@
 // root `properties`/`required`, one `allOf` branch per product binding
 // `product_key → category`, `aliases` default and `specs: {$ref}`.
 import type { LiveCatalog, LiveProduct } from './catalog-live';
+import type { SpecCondition } from './spec-conditions';
 
 const INTRO = {
   $schema: 'http://json-schema.org/draft-07/schema#',
   $id: 'https://bui.internal/schemas/milling-spares-vendor-kyp.schema.json',
 };
+
+/**
+ * Conditional field rules travel as an `x-conditions` annotation on the
+ * governed property (draft-07 has no way to say "this field becomes required
+ * when that one is 4_ply"). `gen-kyp-catalog.mjs` reads them back, so
+ * download → commit → regenerate round-trips. Every value stays FLAT in
+ * `specs`, so `additionalProperties:false` and the typed index are unaffected.
+ */
+function conditionAnnotation(c: SpecCondition) {
+  return {
+    when: c.whenKey,
+    op: c.op,
+    ...(c.whenValue !== undefined ? { value: c.whenValue } : {}),
+    ...(c.whenValues !== undefined ? { values: c.whenValues } : {}),
+    effect: c.effect,
+  };
+}
 
 function propFor(prop: {
   type: string;
@@ -38,7 +56,18 @@ function propFor(prop: {
 
 function definitionFor(product: LiveProduct) {
   const properties: Record<string, unknown> = {};
-  for (const [key, prop] of Object.entries(product.props)) properties[key] = propFor(prop);
+  const conditionsByKey = new Map<string, SpecCondition[]>();
+  for (const c of product.conditions ?? []) {
+    const list = conditionsByKey.get(c.key) ?? [];
+    list.push(c);
+    conditionsByKey.set(c.key, list);
+  }
+  for (const [key, prop] of Object.entries(product.props)) {
+    const out = propFor(prop);
+    const conditions = conditionsByKey.get(key) ?? [];
+    if (conditions.length) out['x-conditions'] = conditions.map(conditionAnnotation);
+    properties[key] = out;
+  }
   const def: Record<string, unknown> = {
     type: 'object',
     additionalProperties: false,

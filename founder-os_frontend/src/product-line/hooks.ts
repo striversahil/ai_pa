@@ -1,31 +1,82 @@
 // hooks.ts — Product Line data hooks (components stay render-only).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api/client";
-import { useLiveQuery } from "@/hooks/useLiveData";
+import { useLiveQuery, type LiveQueryResult } from "@/hooks/useLiveData";
+import { readCatalogueSnapshot, writeCatalogueSnapshot } from "./cache";
+
+// Catalogue mutations live in mutations.ts (400-line budget); re-exported so
+// every caller keeps importing the one Product Line hook surface.
+export { useProductMutations } from "./mutations";
+export type { ProductMutations } from "./mutations";
+import {
+  catalogWithGuide,
+  catalogWithProduct,
+  catalogWithoutGuide,
+  catalogWithoutProduct,
+  draftProductRow,
+  mergeGuideRow,
+  payloadWithGuide,
+  payloadWithProduct,
+  payloadWithoutProduct,
+  withGuideOrder,
+} from "./optimistic";
 import { productLineApi } from "./api";
 import { EMPTY_FILTERS, RATES_PAGE_DEFAULT, toQuery, type RateFilters } from "./filters";
 import type { LiveCatalog, Paged, Payload, PromptPayload, RateBatchRow, RateRow } from "./types";
 
-/** Workspace payload (products + guide + vendors + totals), live on `product-line`. */
-export function usePayload() {
-  return useLiveQuery<Payload>(() => productLineApi.payload(), { events: ["product-line"] });
+/**
+ * Workspace payload (products + guide + vendors + totals).
+ *
+ * LOCAL FIRST: the last snapshot in the browser paints immediately (no skeleton,
+ * no server wait); the live query then revalidates in the background and takes
+ * over the moment it lands. `loading` is therefore only true when there is
+ * neither a snapshot nor data.
+ */
+export function usePayload(): LiveQueryResult<Payload> {
+  const q = useLiveQuery<Payload>(() => productLineApi.payload(), { events: ["product-line"], pollMs: 60000 });
+  const [cached] = useState<Payload | null>(() => readCatalogueSnapshot()?.payload ?? null);
+  return useLocalFirst(q, cached);
+}
+
+/** Show the cached value until the server answers; never a skeleton when warm. */
+function useLocalFirst<T>(q: LiveQueryResult<T>, cached: T | null): LiveQueryResult<T> {
+  const data = q.data ?? cached;
+  return { ...q, data, loading: q.loading && data === null };
+}
+
+/**
+ * Persist the catalogue + payload after every change (including optimistic
+ * ones), so the next open is instant and the cache never lies about the last
+ * edit. Debounced: a drag fires many patches in a row.
+ */
+export function usePersistCatalogue(catalog: LiveCatalog | null, payload: Payload | null): void {
+  useEffect(() => {
+    if (!catalog || !payload) return;
+    const t = setTimeout(() => writeCatalogueSnapshot(catalog, payload), 300);
+    return () => clearTimeout(t);
+  }, [catalog, payload]);
 }
 
 /** The live catalogue — typed specs the editors and the KYP export use. */
 export function useCatalog() {
-  const q = useLiveQuery<LiveCatalog>(() => productLineApi.catalog(), { events: ["product-line"] });
+  const q = useLiveQuery<LiveCatalog>(() => productLineApi.catalog(), { events: ["product-line"], pollMs: 60000 });
+  const [cached] = useState<LiveCatalog | null>(() => readCatalogueSnapshot()?.catalog ?? null);
+  // LOCAL FIRST: the catalogue is already in the browser on a reload.
+  const local = useLocalFirst(q, cached);
+  const data = local.data;
   const byId = useMemo(() => {
     const map = new Map<string, LiveCatalog["products"][number]>();
-    for (const p of q.data?.products ?? []) map.set(p.id, p);
+    for (const p of data?.products ?? []) map.set(p.id, p);
     return map;
-  }, [q.data]);
+  }, [data]);
   const byKey = useMemo(() => {
     const map = new Map<string, LiveCatalog["products"][number]>();
-    for (const p of q.data?.products ?? []) map.set(p.key, p);
+    for (const p of data?.products ?? []) map.set(p.key, p);
     return map;
-  }, [q.data]);
-  return { ...q, products: q.data?.products ?? [], categories: q.data?.categories ?? [], byId, byKey };
+  }, [data]);
+  return { ...local, products: data?.products ?? [], categories: data?.categories ?? [], byId, byKey };
 }
+
 
 export interface UseRatesResult {
   rows: RateRow[];

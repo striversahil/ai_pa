@@ -1,6 +1,7 @@
 // assets.ts — employee-held assets (laptop/phone/SIM...) plus role standards.
 import { prisma } from "../../shared/prisma";
 import { HrError } from "./errors";
+import { employeeDisplayName } from "../../shared/employee-name";
 import { lookupJson } from "./lookups";
 import { listChartPositions } from "../../modules/org/chart/store";
 import { cleanAssetCreate, cleanAssetPatch, cleanPositionAssetCreate } from "./assets-parse";
@@ -10,7 +11,7 @@ export function assetJson(row: any, member?: any, type?: any) {
   return {
     id: String(row.id),
     memberId: String(row.memberId),
-    memberName: member ? String(member.name ?? "") : "",
+    memberName: member ? employeeDisplayName(member) : "",
     memberDesignation: member?.designation ? String(member.designation) : null,
     assetTypeId: String(row.assetTypeId),
     assetTypeName: type ? String(type.name ?? "") : "",

@@ -13,6 +13,7 @@ import type {
   RateBatchRow,
   RateDetail,
   RateRow,
+  SpecCondition,
   VendorDecision,
   VendorRow,
 } from "./types";
@@ -40,6 +41,8 @@ export interface GuideWrite {
   /** Default answer for a new quote (enum member / number / boolean). */
   default?: string | number | boolean | null;
   condition?: unknown;
+  /** Field-state rules; the server merges them with the stored bounds. */
+  conditions?: SpecCondition[];
   active?: boolean;
 }
 

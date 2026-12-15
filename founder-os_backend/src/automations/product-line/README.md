@@ -31,8 +31,19 @@ Vendor-quote catalogue built from the founder-authored KYP schema.
 > spec contract (652 → 490 asks; many keys renamed), so no v2 answer survives
 > the new typechecker: `0191` deletes `VendorRateSpec`, `VendorRate`,
 > `RateBatch`, `KypGuide` and `ProductItem` (the `Vendor` master is kept) and
-> `0192` seeds the v3 catalogue. The live-cache key is `product-line:catalog:v3`,
-> so a stale v1 cache is never read after the swap.
+> `0192` seeds the v3 catalogue. The live-cache key is `product-line:catalog:v4`,
+> so a stale v1/v3 cache is never read after the swap.
+
+> **Conditional spec fields 2026-12-15.** A selected value decides whether
+> ANOTHER spec is `required` / `optional` / `active` / `inactive`. Rules ride the
+> existing `condition` JSON next to the numeric bounds; no new column (mig
+> `0233` only drops the short-lived `parentKey`). Nothing is hidden, so the
+> dashboard, the rate drawer and stock always render the same fields — inactive
+> just means greyed, not editable, not required, and its value is kept and
+> ignored. Write validation (unknown spec / self-reference / bad op) is in
+> `spec-conditions.ts` + `catalog-write.ts`. The KYP export writes
+> `x-conditions` per property and `gen-kyp-catalog.mjs` reads them back, so
+> download → commit → regenerate round-trips.
 
 ## Tables
 
@@ -43,7 +54,10 @@ Vendor-quote catalogue built from the founder-authored KYP schema.
 - `KypGuide` — one row per (product, spec key): `attrKey` is the schema key
   (`width_mm`), `question` its derived label ("Width (mm)"), `isRequired` from
   the definition's `required`, `condition` the flattened `if/then` bounds
-  (`[{whenKey, whenValue, key, min, max}]`), `sortOrder` the property order.
+  (`[{whenKey, whenValue, key, min, max}]`) **plus** conditional field rules
+  (`[{key, whenKey, op, whenValue|whenValues, effect}]`), `sortOrder` the
+  property order. Answers are flat (`attrValues[attrKey]`), so the spec index
+  and `?spec=` are untouched.
 - `Vendor` — supplier master (name, contacts, location, type, year). Brand is
   NOT a vendor: `brand` lives in the quote's spec document.
 - `VendorRate` — **vendor quote, never a selling price.** `pricePerUnit` =

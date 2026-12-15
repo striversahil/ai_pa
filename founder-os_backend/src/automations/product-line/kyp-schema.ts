@@ -13,12 +13,11 @@ import {
   type KypSpecRule,
   type KypSpecType,
 } from './kyp-catalog';
-import { requiredKeys, visibleKeys, type SpecGate } from './spec-gates';
+import { fieldState, requiredKeys, type SpecCondition } from './spec-conditions';
 
-/** Live-catalogue extras: nesting + gates (compiled seed rows omit both). */
-export interface GatedProduct extends KypProduct {
-  parents?: Record<string, string>;
-  gates?: SpecGate[];
+/** Live-catalogue extras: conditional field rules (the compiled seed omits them). */
+export interface ConditionalProduct extends KypProduct {
+  conditions?: SpecCondition[];
 }
 
 export { KYP_CATEGORIES, KYP_PRODUCTS };
@@ -152,14 +151,17 @@ export function validateSpecs(productKey: string | null, raw: unknown): SpecChec
  * Unknown keys are rejected (schema uses additionalProperties:false); the three
  * envelope extras (brand/material/machine_make_model) are accepted everywhere.
  */
-export function validateSpecsFor(product: (KypProduct & Partial<GatedProduct>) | null, raw: unknown): SpecCheck {
+export function validateSpecsFor(product: (KypProduct & Partial<ConditionalProduct>) | null, raw: unknown): SpecCheck {
   const productKey = product?.key ?? null;
   const errors: SpecIssue[] = [];
   const specs: Record<string, SpecValue> = {};
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const allowed = new Set<string>([...EXTRA_SPEC_KEYS, ...Object.keys(product?.props ?? {})]);
-  const gated = product as GatedProduct | null | undefined;
-  const contract = gated ? { props: gated.props ?? {}, required: gated.required ?? [], parents: gated.parents, gates: gated.gates } : null;
+  const conditional = product as ConditionalProduct | null | undefined;
+  const contract = conditional
+    ? { props: conditional.props ?? {}, required: conditional.required ?? [], conditions: conditional.conditions }
+    : null;
+  const baseRequired = new Set(product?.required ?? []);
 
   for (const [key, value] of Object.entries(src)) {
     if (isBlank(value)) continue;
@@ -176,17 +178,19 @@ export function validateSpecsFor(product: (KypProduct & Partial<GatedProduct>) |
     if (clean !== undefined) specs[key] = clean;
   }
 
-  // Visibility first: hidden values are kept but never block the save and
-  // never count as missing (founder call: keep it, ignore it).
-  const visible = contract ? visibleKeys(contract, specs as Record<string, unknown>) : new Set(Object.keys(product?.props ?? {}));
-  // Preserve hidden raws that failed typecheck so a later un-hide restores
-  // them instead of silently dropping data on save.
+  // Inactive fields keep their value but never block a save and never count as
+  // missing (founder call 2026-12-15: keep it, ignore it). Their type errors are
+  // dropped too, so switching a trigger back and forth is lossless.
+  const stateOf = (key: string) =>
+    fieldState(contract?.conditions, key, specs as Record<string, unknown>, baseRequired.has(key));
+  // Preserve raws that failed typecheck on an inactive field so re-activating
+  // restores them instead of silently dropping data on save.
   for (const [key, value] of Object.entries(src)) {
     if (isBlank(value)) continue;
     if (!allowed.has(key)) continue;
     if (!(key in (product?.props ?? {}))) continue;
     if (specs[key] !== undefined) continue;
-    if (visible.has(key)) continue;
+    if (stateOf(key).active) continue;
     if (Array.isArray(value)) {
       const list = value.map((v) => String(v).trim()).filter(Boolean);
       if (list.length) specs[key] = list;
@@ -195,34 +199,35 @@ export function validateSpecsFor(product: (KypProduct & Partial<GatedProduct>) |
     } else if (typeof value === 'boolean') {
       specs[key] = value;
     } else {
-      const s = String(value).trim();
-      if (s) specs[key] = s;
+      const str = String(value).trim();
+      if (str) specs[key] = str;
     }
   }
-  const visibleErrors = errors.filter((e) => visible.has(e.field) || !(e.field in (product?.props ?? {})));
+  const activeErrors = errors.filter(
+    (e) => !(e.field in (product?.props ?? {})) || stateOf(e.field).active,
+  );
 
   // if/then bounds: e.g. grade=GG bounds grade_number to 6..74.
-  // Skipped when the trigger or the target is hidden.
+  // Skipped when the target is inactive (its value is not in play).
   for (const rule of product?.rules ?? []) {
-    if (!visible.has(rule.key)) continue;
-    if (!visible.has(rule.whenKey) && rule.whenKey in (product?.props ?? {})) continue;
+    if (!stateOf(rule.key).active) continue;
     if (specs[rule.whenKey] === undefined) continue;
     if (String(specs[rule.whenKey]) !== rule.whenValue) continue;
     const v = specs[rule.key];
     if (typeof v !== 'number') continue;
     if (rule.min !== undefined && v < rule.min) {
-      visibleErrors.push({ field: rule.key, message: `${product!.props[rule.key]?.label ?? rule.key}: must be at least ${rule.min} when ${rule.whenKey} is ${rule.whenValue}` });
+      activeErrors.push({ field: rule.key, message: `${product!.props[rule.key]?.label ?? rule.key}: must be at least ${rule.min} when ${rule.whenKey} is ${rule.whenValue}` });
     }
     if (rule.max !== undefined && v > rule.max) {
-      visibleErrors.push({ field: rule.key, message: `${product!.props[rule.key]?.label ?? rule.key}: must be at most ${rule.max} when ${rule.whenKey} is ${rule.whenValue}` });
+      activeErrors.push({ field: rule.key, message: `${product!.props[rule.key]?.label ?? rule.key}: must be at most ${rule.max} when ${rule.whenKey} is ${rule.whenValue}` });
     }
   }
 
-  const effectiveRequired = contract && (contract.gates?.length || (contract.parents && Object.keys(contract.parents).length))
+  const effectiveRequired = contract && (contract.conditions?.length ?? 0) > 0
     ? requiredKeys(contract, specs as Record<string, unknown>)
-    : (product?.required ?? []).filter((k) => visible.has(k));
+    : (product?.required ?? []).filter((k) => stateOf(k).active);
   const missing = effectiveRequired.filter((k) => specs[k] === undefined);
-  return { ok: visibleErrors.length === 0, errors: visibleErrors, missing, specs };
+  return { ok: activeErrors.length === 0, errors: activeErrors, missing, specs };
 }
 
 /** Envelope check for a vendor quote (the schema's non-spec columns). */

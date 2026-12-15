@@ -18,7 +18,7 @@ import { ClipboardPaste, Download, History, MessageSquareCode, Package, Plus, Re
 import { useAuth } from "@/auth/AuthContext";
 import { fmtINR, ghostBtn, panel, primaryBtn } from "./product-line-dashboard/helpers";
 import { downloadKypSchema } from "@/product-line/api";
-import { useBatches, useCatalog, usePayload, useRateDetail, useRates } from "@/product-line/hooks";
+import { useBatches, useCatalog, usePayload, usePersistCatalogue, useProductMutations, useRateDetail, useRates } from "@/product-line/hooks";
 import { BatchLogDrawer } from "./product-line/BatchLogDrawer";
 import { ProductsTab } from "./product-line/ProductsTab";
 import { PromptDrawer } from "./product-line/PromptDrawer";
@@ -38,6 +38,12 @@ export default function ProductLineDashboard() {
 
   const payload = usePayload();
   const catalog = useCatalog();
+  // Optimistic catalogue mutations: a spec/product edit paints instantly, then
+  // the server row (or a refetch) reconciles. `refreshAll` stays for the few
+  // actions whose result spans many rows (category rename, KYP export).
+  const mut = useProductMutations(catalog, payload);
+  // Keep the browser snapshot warm after every edit so the next open is instant.
+  usePersistCatalogue(catalog.data, payload.data);
   const rates = useRates();
   const batches = useBatches();
   const [tab, setTab] = useState<Tab>("products");
@@ -200,6 +206,7 @@ export default function ProductLineDashboard() {
           catalog={catalog.data}
           loading={payload.loading && catalog.loading}
           canEdit={canEdit}
+          mut={mut}
           onChanged={refreshAll}
           onExport={() => void onExport()}
           exporting={exporting}

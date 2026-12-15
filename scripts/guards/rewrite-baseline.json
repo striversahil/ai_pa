@@ -15,8 +15,8 @@
     "be.local_ist_helper": 11,
     "be.slug_branch_in_route": 0,
     "be.slug_alias_literal": 3,
-    "fe.files_over_400_lines": 23,
-    "be.files_over_400_lines": 36,
+    "fe.files_over_400_lines": 22,
+    "be.files_over_400_lines": 35,
     "be.non_registry_routes_in_automations_ts": 0,
     "be.session_route_registry_leaks": 0
   }

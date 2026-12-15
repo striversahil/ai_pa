@@ -80,15 +80,15 @@ export async function getThread(db: D1, id: string): Promise<EnquiryThread | nul
 }
 
 /** The person's display name from the HR register, matched on the login email
- *  (explicit `loginEmail` wins over the contact `email`). Includes the
- *  character-name format; an author must never read as an address. */
+ *  (explicit `loginEmail` wins over the contact `email`). Uses the HR display
+ *  choice; an author must never read as an address. */
 export async function readMemberName(db: D1, email: string): Promise<string> {
   const e = String(email ?? '').trim().toLowerCase();
   if (!e) return '';
   try {
     const r: any = await db
       .prepare(
-        `SELECT name, characterName, useCharacterName FROM HumanResourcesMember
+        `SELECT name, characterName, useCharacterName, displayNameMode, designation FROM HumanResourcesMember
           WHERE lower(loginEmail) = ? OR lower(email) = ?
           ORDER BY CASE WHEN lower(loginEmail) = ? THEN 0 ELSE 1 END LIMIT 1`,
       )

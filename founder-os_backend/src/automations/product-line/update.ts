@@ -15,12 +15,21 @@ import { dropRateSpecs, applySpecsToData, syncRateSpecs, refreshMissingSpecs } f
 import { baseRateFor, rateRowData } from './rate-row';
 import {
   assertGuideDeletable,
+  conditionsFor,
   guideTypedData,
+  loadSpecContext,
   normalizeDefaultValue,
   productKeyFor,
 } from './catalog-write';
 
 export { slugAttrKey };
+
+/**
+ * How a caller hands off derived-data work. The routes pass a `waitUntil`
+ * wrapper so a spec edit returns immediately and the sweep of existing quotes
+ * (up to ~2.4k rows) finishes after the response.
+ */
+export type Defer = (work: Promise<unknown>) => void;
 
 /** Enum members out of a stored/offered `enumJson` column. */
 function enumList(json: string | null | undefined): string[] {
@@ -90,7 +99,7 @@ export async function deleteProduct(id: string): Promise<{ ok: true }> {
 }
 
 // ── Guide ───────────────────────────────────────────────────────────────────
-export async function createGuide(body: any): Promise<any> {
+export async function createGuide(body: any, defer?: Defer): Promise<any> {
   const productId = str(body?.productId);
   const question = str(body?.question, 2000);
   if (!productId) fail('productId required');
@@ -100,6 +109,8 @@ export async function createGuide(body: any): Promise<any> {
   const existing = await (prisma as any).kypGuide.findMany({ where: { productId }, select: { attrKey: true, sortOrder: true } }).catch(() => []);
   const taken = new Set(((existing as any[]) ?? []).map((g) => String(g.attrKey)));
   const maxOrder = Math.max(-1, ...(((existing as any[]) ?? []).map((g) => Number(g.sortOrder ?? 0))));
+  const attrKey = slugAttrKey(question, taken);
+  const ctx = await loadSpecContext(productId, attrKey);
   const typed = guideTypedData(body, true);
   const defaultValue = hasDefault(body)
     ? normalizeDefaultValue(body?.default ?? body?.defaultValue, { type: typed.type, enum: enumList(typed.enumJson) })
@@ -107,14 +118,12 @@ export async function createGuide(body: any): Promise<any> {
   const row = await (prisma as any).kypGuide.create({
     data: {
       productId,
-      attrKey: slugAttrKey(question, taken),
+      attrKey,
       question,
       guideNote: body?.guideNote !== undefined ? str(body.guideNote, 2000) || null : null,
       sortOrder: body?.sortOrder !== undefined ? Math.max(0, Math.floor(Number(body.sortOrder) || 0)) : maxOrder + 1,
       isRequired: body?.isRequired === false ? false : true,
-      condition: body?.condition !== undefined && body.condition !== null
-        ? (typeof body.condition === 'string' ? body.condition : JSON.stringify(body.condition)).slice(0, 2000)
-        : null,
+      condition: conditionsFor(body, ctx, null) ?? null,
       ...typed,
       ...(defaultValue !== undefined ? { defaultValue } : {}),
       active: body?.active === false ? false : true,
@@ -122,12 +131,18 @@ export async function createGuide(body: any): Promise<any> {
   });
   await touchedGuide(undefined, productId);
   // A new required spec turns existing quotes incomplete — keep the stored
-  // `missingSpecs` (what the sheet's incomplete filter reads) honest.
-  if (row?.isRequired) await refreshMissingSpecs(productId).catch(() => {});
+  // `missingSpecs` (what the sheet's incomplete filter reads) honest. This is
+  // DERIVED data and can touch thousands of quotes, so it never blocks the
+  // response when the caller can defer it.
+  if (row?.isRequired) {
+    const sweep = refreshMissingSpecs(productId).catch(() => {});
+    if (defer) defer(sweep);
+    else await sweep;
+  }
   return row;
 }
 
-export async function updateGuide(id: string, body: any): Promise<any> {
+export async function updateGuide(id: string, body: any, defer?: Defer): Promise<any> {
   const data: Record<string, unknown> = {};
   // NOTE: attrKey is immutable by design (VendorRate keys off it) — edits
   // change the question text only. To rename the key, delete + re-add.
@@ -139,17 +154,24 @@ export async function updateGuide(id: string, body: any): Promise<any> {
   if (body?.guideNote !== undefined) data.guideNote = str(body.guideNote, 2000) || null;
   if (body?.sortOrder !== undefined) data.sortOrder = Math.max(0, Math.floor(Number(body.sortOrder) || 0));
   if (body?.isRequired !== undefined) data.isRequired = body.isRequired !== false;
-  if (body?.condition !== undefined) {
-    data.condition = body.condition === null ? null
-      : (typeof body.condition === 'string' ? body.condition : JSON.stringify(body.condition)).slice(0, 2000);
-  }
   if (body?.active !== undefined) data.active = body.active !== false;
   const typed = guideTypedData(body, false);
   Object.assign(data, typed);
+  // Conditions need the current row: attrKey is immutable, but the stored
+  // `condition` carries the numeric bounds a rule edit must preserve.
+  const needsRow = body?.conditions !== undefined || body?.condition !== undefined || hasDefault(body);
+  const cur = needsRow
+    ? await (prisma as any).kypGuide.findUnique({ where: { id: String(id) } }).catch(() => null)
+    : null;
+  if (body?.conditions !== undefined || body?.condition !== undefined) {
+    const pid = String((cur as any)?.productId ?? '');
+    const ctx = await loadSpecContext(pid);
+    const next = conditionsFor(body, ctx, (cur as any)?.condition);
+    if (next !== undefined) data.condition = next;
+  }
   if (hasDefault(body)) {
     // The enum may come from this request or from the stored row; validating
     // against the merge keeps a selector-only edit from inventing a value.
-    const cur = await (prisma as any).kypGuide.findUnique({ where: { id: String(id) } }).catch(() => null);
     const type = typed.type ?? String((cur as any)?.type ?? 'string');
     const enums = typed.enumJson !== undefined ? enumList(typed.enumJson) : enumList((cur as any)?.enumJson);
     data.defaultValue = normalizeDefaultValue(body?.default ?? body?.defaultValue, { type, enum: enums });
@@ -157,8 +179,13 @@ export async function updateGuide(id: string, body: any): Promise<any> {
   if (Object.keys(data).length === 0) fail('nothing to update');
   const row = await (prisma as any).kypGuide.update({ where: { id: String(id) }, data });
   await touchedGuide(String(id));
-  if (body?.isRequired !== undefined) {
-    await refreshMissingSpecs(String((row as any)?.productId ?? '')).catch(() => {});
+  // Required-ness now depends on the field rules too, so refresh the stored
+  // missing list on any of those changes (never on a label edit). Deferred like
+  // the create path: the edit is already saved and the badge converges.
+  if (body?.isRequired !== undefined || body?.conditions !== undefined) {
+    const sweep = refreshMissingSpecs(String((row as any)?.productId ?? '')).catch(() => {});
+    if (defer) defer(sweep);
+    else await sweep;
   }
   return row;
 }

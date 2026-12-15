@@ -8,13 +8,12 @@
 // mirror: founder-os_frontend/src/product-line/filters.ts#missingFields
 // (guard `kyp-schema` compares both implementations on the same fixture).
 
-import { requiredKeys, visibleKeys, type SpecGate } from '../spec-gates';
+import { requiredKeys, fieldState, type SpecCondition } from '../spec-conditions';
 
 export interface MissingContract {
   props: Record<string, { label?: string }>;
   required: string[];
-  parents?: Record<string, string>;
-  gates?: SpecGate[];
+  conditions?: SpecCondition[];
 }
 
 export interface MissingRateInput {
@@ -54,15 +53,18 @@ function specDoc(raw: MissingRateInput['attrValues']): Record<string, unknown> {
 }
 
 /** Human labels of every unanswered required field — specs first, then envelope.
- * Gate-aware: hidden specs are ignored, require-gates add to the list. */
+ * Condition-aware: an inactive spec is never required; a matching rule can make
+ * an active one mandatory. */
 export function missingFieldsFor(rate: MissingRateInput, product: MissingContract | null): string[] {
   const doc = specDoc(rate.attrValues);
   const out: string[] = [];
   if (product) {
-    const hasGates = (product.gates?.length ?? 0) > 0 || (product.parents && Object.keys(product.parents).length > 0);
-    const keys = hasGates
-      ? requiredKeys({ props: product.props ?? {}, required: product.required ?? [], parents: product.parents, gates: product.gates }, doc)
-      : (product.required ?? []).filter((k) => visibleKeys({ props: product.props ?? {}, parents: product.parents, gates: product.gates }, doc).has(k));
+    const hasConditions = (product.conditions?.length ?? 0) > 0;
+    const keys = hasConditions
+      ? requiredKeys({ props: product.props ?? {}, required: product.required ?? [], conditions: product.conditions }, doc)
+      : (product.required ?? []).filter(
+          (k) => fieldState(product.conditions, k, doc, true).active,
+        );
     for (const key of keys) {
       if (!hasValue(doc[key])) out.push(product.props?.[key]?.label ?? key);
     }

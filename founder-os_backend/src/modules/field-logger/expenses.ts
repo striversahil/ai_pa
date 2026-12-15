@@ -6,6 +6,7 @@
 // Receipt bytes live in R2 (FIELD_RECEIPTS, private); D1 keeps metadata and a
 // receipt is never deleted by an edit.
 import { prisma } from '../../shared/prisma';
+import { employeeDisplayName } from '../../shared/employee-name';
 import { FieldError } from './pairing';
 
 export const EXPENSE_STATUSES = ['pending', 'approved', 'rejected'] as const;
@@ -85,7 +86,7 @@ export async function submitExpense(member: any, posting: { region: string; city
     dealerName: cleanText(input?.dealerName, 'Dealer name', 200),
     localPaise, stationPaise, hotelPaise, mealPaise,
     totalPaise: localPaise + stationPaise + hotelPaise + mealPaise,
-    submittedBy: String(member.name ?? member.id), submittedAt: new Date(),
+    submittedBy: employeeDisplayName(member) || String(member.id), submittedAt: new Date(),
     updatedAt: new Date(),
   };
   const existing: any = await prisma.fieldExpenseReport.findFirst({
