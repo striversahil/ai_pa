@@ -64,18 +64,9 @@ function outcomeForStatus(status: unknown): 'open' | 'won' | 'lost' {
 
 interface LeadRow { [k: string]: any }
 
-const LEAD_COLS = [
-  'id', 'dedupKey', 'leadNo', 'captureKind',
-  'customerName', 'clientCompany', 'contactName', 'contactPhone', 'contactEmail',
-  'location', 'region', 'assignedAgentId',
-  'sourceName', 'sourceRaw', 'sourceRef',
-  'productText', 'productId', 'qtyText', 'specText',
-  'expectedRateAmount', 'expectedRateUnit', 'quotedRateAmount', 'quotedRateUnit',
-  'status', 'outcome',
-  'qualifiedBy', 'qualifiedByRole', 'qualifiedAt', 'qualifyNote',
-  'disqualifyReason', 'reasonDetail', 'lostAt', 'wonAt',
-  'enquiryId', 'estimateId', 'estNumber', 'occurredAt',
-];
+// Ledger columns live in lead-capture.ts (one list feeds the capture
+// INSERTs, so placeholders can never drift from the binds).
+import { LEAD_COLS, insertCaptureRow, insertCaptureRowIgnore } from './lead-capture';
 
 async function upsertLeadRow(db: any, row: LeadRow): Promise<void> {
   const cols = [...LEAD_COLS, 'createdAt', 'updatedAt'];
@@ -529,39 +520,30 @@ export async function createCaptureLead(db: any, input: CaptureLeadInput, actor:
     const exp = input.expectedRateAmount === null || input.expectedRateAmount === undefined || input.expectedRateAmount === ''
       ? null : Number(input.expectedRateAmount);
     const label = rawHeadline(raw);
-    await db.prepare(
-      `INSERT INTO "core_lead" (${LEAD_COLS.map((c) => `"${c}"`).join(', ')}, "createdAt", "updatedAt") VALUES (${LEAD_COLS.map(() => '?').join(',')}, ?, ?)`,
-    ).bind(
-      id, `cap:${id.slice(9)}`, leadNo, 'manual',
-      contact || company || label, company, contact,
-      captureText(input.contactPhone, 40), captureText(input.contactEmail, 160),
-      captureText(input.location, 200), '', String(input.assignedAgentId ?? ''),
-      source, captureText(input.sourceRaw, 200) || source, '',
-      product, '', captureText(input.qtyText, 120), captureText(input.specText, 2000),
-      Number.isFinite(exp as number) ? exp : null, '', null, '',
-      'unqualified', 'open', '', '', '', captureText(input.note, 500),
-      'other', '', '', '', '', '', '',
-      istDayStr(), now, now, 'new', raw,
-    ).run().catch(async (e: any) => {
+    const row: Record<string, any> = {
+      id, dedupKey: `cap:${id.slice(9)}`, leadNo, captureKind: 'manual',
+      customerName: contact || company || label, clientCompany: company, contactName: contact,
+      contactPhone: captureText(input.contactPhone, 40), contactEmail: captureText(input.contactEmail, 160),
+      location: captureText(input.location, 200), region: '', assignedAgentId: String(input.assignedAgentId ?? ''),
+      sourceName: source, sourceRaw: captureText(input.sourceRaw, 200) || source, sourceRef: '',
+      productText: product, productId: '', qtyText: captureText(input.qtyText, 120), specText: captureText(input.specText, 2000),
+      expectedRateAmount: Number.isFinite(exp as number) ? exp : null, expectedRateUnit: '', quotedRateAmount: null, quotedRateUnit: '',
+      status: 'unqualified', outcome: 'open',
+      qualifiedBy: '', qualifiedByRole: '', qualifiedAt: '', qualifyNote: captureText(input.note, 500),
+      disqualifyReason: 'other', reasonDetail: '', lostAt: '', wonAt: '',
+      enquiryId: '', estimateId: '', estNumber: '',
+      occurredAt: istDayStr(), createdAt: now, updatedAt: now,
+      stage: 'new', rawText: raw,
+    };
+    try {
+      await insertCaptureRow(db, row);
+    } catch (e: any) {
       // leadNo race (same NN twice): retry once with a fresh number.
       if (!String(e?.message ?? '').includes('ux_core_lead_no')) throw e;
-      const retryNo = await allocateLeadNo(db, new Date());
-      await db.prepare(
-        `INSERT INTO "core_lead" (${LEAD_COLS.map((c) => `"${c}"`).join(', ')}, "createdAt", "updatedAt") VALUES (${LEAD_COLS.map(() => '?').join(',')}, ?, ?)`,
-      ).bind(
-        id, `cap:${id.slice(9)}`, retryNo, 'manual',
-        contact || company || label, company, contact,
-        captureText(input.contactPhone, 40), captureText(input.contactEmail, 160),
-        captureText(input.location, 200), '', String(input.assignedAgentId ?? ''),
-        source, captureText(input.sourceRaw, 200) || source, '',
-        product, '', captureText(input.qtyText, 120), captureText(input.specText, 2000),
-        Number.isFinite(exp as number) ? exp : null, '', null, '',
-        'unqualified', 'open', '', '', '', captureText(input.note, 500),
-        'other', '', '', '', '', '', '',
-        istDayStr(), now, now, 'new', raw,
-      ).run();
-    });
-    await writeAudit(id, 'lead-capture', { by: actor.name, leadNo }, 'lead-engine: manual lead captured');
+      row.leadNo = await allocateLeadNo(db, new Date());
+      await insertCaptureRow(db, row);
+    }
+    await writeAudit(id, 'lead-capture', { by: actor.name, leadNo: row.leadNo }, 'lead-engine: manual lead captured');
     return { ok: true, id };
   } catch (e: any) {
     return { ok: false, error: e?.message ?? 'capture failed' };
@@ -682,29 +664,30 @@ export async function captureLeadForNewEnquiry(db: any, enquiryId: string): Prom
     if (!e) return;
     const now = nowIso();
     const id = `lead-cap:${eid}`;
-    const leadNo = await allocateLeadNo(db, new Date());
-    await db.prepare(
-      `INSERT OR IGNORE INTO "core_lead" (${LEAD_COLS.map((c) => `"${c}"`).join(', ')}, "createdAt", "updatedAt") VALUES (${LEAD_COLS.map(() => '?').join(',')}, ?, ?)`,
-    ).bind(
-      id, `cap:${eid}`, leadNo, 'enquiry',
-      firstNonBlank(e.contactName, e.clientCompany), String(e.clientCompany ?? ''),
-      String(e.contactName ?? ''), String(e.contactPhone ?? ''), String(e.contactEmail ?? ''),
-      String(e.location ?? ''), '', String(e.assignedAgentId ?? ''),
-      normalizeLeadSource(e.source, ''), String(e.source ?? ''), String(e.enquiryNumber ?? ''),
-      String(e.title ?? ''), '', '', '',
-      null, '', null, '',
-      'qualified', 'open', '', '', istDayStr(), '',
-      'other', '', '', '', eid, '', String(e.estNumber ?? ''),
-      istDayStr(), now, now, 'qualified', String(e.description ?? '').slice(0, 2000),
-    ).run();
+    await insertCaptureRowIgnore(db, {
+      id, dedupKey: `cap:${eid}`, leadNo: await allocateLeadNo(db, new Date()), captureKind: 'enquiry',
+      customerName: firstNonBlank(e.contactName, e.clientCompany), clientCompany: String(e.clientCompany ?? ''),
+      contactName: String(e.contactName ?? ''), contactPhone: String(e.contactPhone ?? ''), contactEmail: String(e.contactEmail ?? ''),
+      location: String(e.location ?? ''), region: '', assignedAgentId: String(e.assignedAgentId ?? ''),
+      sourceName: normalizeLeadSource(e.source, ''), sourceRaw: String(e.source ?? ''), sourceRef: String(e.enquiryNumber ?? ''),
+      productText: String(e.title ?? ''), productId: '', qtyText: '', specText: '',
+      expectedRateAmount: null, expectedRateUnit: '', quotedRateAmount: null, quotedRateUnit: '',
+      status: 'qualified', outcome: 'open',
+      qualifiedBy: '', qualifiedByRole: '', qualifiedAt: istDayStr(), qualifyNote: '',
+      disqualifyReason: 'other', reasonDetail: '', lostAt: '', wonAt: '',
+      enquiryId: eid, estimateId: '', estNumber: String(e.estNumber ?? ''),
+      occurredAt: istDayStr(), createdAt: now, updatedAt: now,
+      stage: 'qualified', rawText: String(e.description ?? '').slice(0, 2000),
+    });
   } catch (e: any) {
     try { logger.warn({ err: e?.message }, 'captureLeadForNewEnquiry failed (non-blocking)'); } catch { /* never throw */ }
   }
 }
 
-/** Lead Engine list: stage filter + server search over the readable fields.
- *  Scope filtering (own/region/head) happens in the route, like the legacy
- *  lead endpoints. rawText is never listed — by-enquiry only. */
+/** Lead Engine list: stage filter + server search over the readable fields
+ *  (rawText included — the sales desk reads its own language). Scope
+ *  filtering (own/region/head) happens in the route, like the legacy
+ *  lead endpoints. Management Review still reads rawText by-enquiry only. */
 export async function listCaptureLeads(db: any, opts: { stage?: string; q?: string; limit?: number }): Promise<any[]> {
   try {
     if (!db) return [];

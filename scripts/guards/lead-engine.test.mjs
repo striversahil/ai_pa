@@ -15,6 +15,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { bundleToFile, BACKEND_DIR } from "./_bundle.mjs";
+
+const captureMod = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, "src/modules/core/lead-capture.ts"))).href);
+const { CAPTURE_COLS, captureValues, insertCaptureRow, insertCaptureRowIgnore } = captureMod;
 
 const REPO_ROOT = join(import.meta.dirname ?? process.cwd(), "..", "..");
 const read = (rel) => readFileSync(join(REPO_ROOT, rel), "utf8");
@@ -138,6 +143,53 @@ describe("lead-engine — management review disclosure", () => {
     assert.match(rates, /captureLeadNo/);
     assert.ok(!/<p className="text-xs text-\[var\(--text-secondary\)\] font-medium whitespace-pre-wrap leading-relaxed">\{it\.spec\}<\/p>/.test(rates),
       "no raw spec paragraph may remain unguarded");
+  });
+});
+
+describe("lead-engine — capture inserts cannot drift (D1 binding regression)", () => {
+  const fakeDb = () => {
+    const calls = [];
+    return {
+      calls,
+      prepare: (sql) => ({
+        bind: (...args) => ({
+          run: async () => { calls.push({ sql, args }); return {}; },
+        }),
+      }),
+    };
+  };
+  const fullRow = (over = {}) => Object.assign(
+    Object.fromEntries(CAPTURE_COLS.map((c) => [c, `${c}-v`])),
+    { id: "lead-cap:x", stage: "new", rawText: "exact words", ...over },
+  );
+
+  it("placeholders, columns and values agree, and stage/rawText land by name", async () => {
+    for (const fn of [insertCaptureRow, insertCaptureRowIgnore]) {
+      const db = fakeDb();
+      await fn(db, fullRow());
+      assert.equal(db.calls.length, 1);
+      const { sql, args } = db.calls[0];
+      const placeholders = (sql.match(/\?/g) ?? []).length;
+      assert.equal(placeholders, CAPTURE_COLS.length, "one placeholder per column");
+      assert.equal(args.length, CAPTURE_COLS.length, "one bind per column");
+      assert.equal(args[CAPTURE_COLS.indexOf("stage")], "new");
+      assert.equal(args[CAPTURE_COLS.indexOf("rawText")], "exact words");
+      assert.equal(args[CAPTURE_COLS.indexOf("id")], "lead-cap:x");
+    }
+  });
+
+  it("captureValues reads by column name — order changes cannot misplace a field", () => {
+    const vals = captureValues(fullRow({ stage: "qualified" }));
+    assert.equal(vals.length, CAPTURE_COLS.length);
+    assert.equal(vals[CAPTURE_COLS.indexOf("stage")], "qualified");
+  });
+
+  it("every capture write in leads.ts goes through the builders (no inline VALUES)", () => {
+    const afterPhase8 = core.slice(core.indexOf("Phase 8"));
+    assert.ok(!/INSERT[^;]*\?[^;]*core_lead|core_lead[^;]*VALUES\s*\(/.test(afterPhase8.replace(/insertCaptureRow(Ignore)?/g, "")),
+      "capture inserts must use insertCaptureRow(_Ignore)");
+    assert.ok(afterPhase8.includes("insertCaptureRow(db, row"), "manual create uses the builder");
+    assert.ok(afterPhase8.includes("insertCaptureRowIgnore(db,"), "auto-capture uses the builder");
   });
 });
 
