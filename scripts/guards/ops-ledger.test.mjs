@@ -132,3 +132,15 @@ test('a real critical path is log-first: stock movements (P1-3)', () => {
   assert.match(audit, /export function stockEntry/);
   assert.match(audit, /eventId: `\$\{a\.eventType\}:\$\{a\.movementId\}`/);
 });
+
+test('the Controller type registry commits log-first (P1-3, second domain)', () => {
+  const src = read('src/modules/master-data/customer-types.ts');
+  // The registry uses the SAME commit path, not a bespoke db.batch + logInBatch.
+  assert.match(src, /import \{ commit \} from '\.\.\/\.\.\/shared\/commit'/);
+  assert.match(src, /await commit\(\{ env: \{ DB: db \} \}, \[entry\], stmts\)/);
+  assert.doesNotMatch(src, /\blogInBatch\(/);
+  // The entry is the catalogue key and carries no reused eventId (a typeKey can
+  // be deleted and recreated, which would collide on the unique index).
+  assert.match(src, /eventType: 'customer\.client_type_changed'/);
+  assert.doesNotMatch(src, /\beventId:/);
+});

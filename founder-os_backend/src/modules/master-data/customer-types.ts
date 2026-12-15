@@ -15,7 +15,8 @@
 // undeletable in practice; retiring/hiding left edits re-validating against
 // a type the client still carries.
 import { cacheDelPrefix } from '../../shared/cache';
-import { logInBatch } from '../../shared/core-log';
+import { commit } from '../../shared/commit';
+import type { LogEntry } from '../../shared/core-log';
 import {
   customerTypeLabel, customerTypesFromRow, normalizeCustomerTypes,
 } from './customer-schema';
@@ -57,7 +58,7 @@ export async function createCustomerType(
     db.prepare('INSERT INTO MasterCustomerType (typeKey, createdBy, createdAt) VALUES (?,?,?)')
       .bind(name, actor.id, iso),
   ];
-  await db.batch(logInBatch(db, stmts, {
+  const entry: LogEntry = {
     domain: 'master-data',
     entityType: 'customer-type',
     entityId: name,
@@ -69,7 +70,9 @@ export async function createCustomerType(
     source: 'UI',
     note: 'created',
     changes: { created: true },
-  }));
+  };
+  // Log-first: the registry row and its entry commit together (ONE db.batch).
+  await commit({ env: { DB: db } }, [entry], stmts);
   await invalidateMasterDataCache();
   return { typeKey: name };
 }
@@ -247,7 +250,7 @@ export async function deleteCustomerType(
     db.prepare('DELETE FROM ClientTypeRule WHERE typeBase = ? COLLATE NOCASE').bind(oldKey),
     db.prepare('DELETE FROM MasterCustomerType WHERE typeKey = ?').bind(oldKey),
   ];
-  await db.batch(logInBatch(db, stmts, {
+  const entry: LogEntry = {
     domain: 'master-data',
     entityType: 'customer-type',
     entityId: oldKey,
@@ -265,7 +268,8 @@ export async function deleteCustomerType(
       draftsRetyped,
       campaignsRetyped,
     },
-  }));
+  };
+  await commit({ env: { DB: db } }, [entry], stmts);
   await invalidateMasterDataCache();
   try { await cacheDelPrefix('telecalling:dashboard:'); } catch { /* non-fatal */ }
   try { await cacheDelPrefix('zoho:segments'); } catch { /* non-fatal */ }

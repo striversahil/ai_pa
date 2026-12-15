@@ -75,7 +75,7 @@ describe("registry writes", () => {
     assert.match(service, /blank bucket/i);
     assert.match(service, /INSERT INTO MasterCustomerType/);
     assert.match(service, /customer\.client_type_changed/);
-    assert.match(service, /logInBatch/);
+    assert.match(service, /commit\(/);
     assert.match(service, /invalidateMasterDataCache/);
   });
 
@@ -97,9 +97,10 @@ describe("registry writes", () => {
     assert.match(service, /DELETE FROM MasterCustomerType/);
   });
 
-  it("the registry write rides db.batch through logInBatch (core-log atomicity)", () => {
-    assert.match(coreLog, /export function logInBatch\(/);
-    assert.match(service, /await db\.batch\(logInBatch\(/);
+  it("the registry write rides the atomic commit helper (core-log log-first)", () => {
+    assert.match(coreLog, /export function logStatement\(/);
+    assert.match(service, /import \{ commit \} from '\.\.\/\.\.\/shared\/commit'/);
+    assert.match(service, /await commit\(\{ env: \{ DB: db \} \}, \[entry\], stmts\)/);
   });
 
   it("retype clears the same caches a type-rule write clears", () => {

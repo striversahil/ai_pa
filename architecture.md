@@ -987,8 +987,11 @@ business path (P1-3 slice):** stock `postMovements` / `approveMovement` /
 `voidMovement` commit log-first through `commitWith`, with
 `stock/audit.ts#stockEntry` as the single entry shaper (stable `eventId`). A
 posting larger than the 50-statement D1 batch, or a non-Worker caller, degrades
-to the chunked write + best-effort `writeLog`. The other domains still log after
-the mutation; the four `core_*` drops remain blocked on CR-1/CR-2 sign-off.
+to the chunked write + best-effort `writeLog`. The Controller type registry
+(`master-data/customer-types.ts`) is the second log-first path, via
+`commit({ env: { DB: db } }, …)` (the helper's no-Hono-ctx degradation). The
+other domains still log after the mutation; the four `core_*` drops remain
+blocked on CR-1/CR-2 sign-off.
 
 ### 11.1 Whole-application coverage (2026-12-13)
 
