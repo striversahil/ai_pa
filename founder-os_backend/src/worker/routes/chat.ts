@@ -9,11 +9,52 @@ import { isRootId, loadD1ChatNameLookup, presentChatMessage } from '../../module
 import { sanitizeMentionIds } from '../../modules/chat/mentions';
 import { notifyMentioned } from '../../modules/chat/mention-notify';
 import type { ChatChannel } from '../../modules/chat/store';
+import { writeLog } from '../../shared/core-log';
+import { dispatchOps } from '../../modules/ops/dispatch';
 type ChatApp = Hono<{ Bindings: Bindings }>;
 
 /** Best-effort mention bell without delaying the send response. */
 function queueMentionNotify(c: any, work: Promise<void>): void {
   if (c.executionCtx?.waitUntil) c.executionCtx.waitUntil(work.catch(() => {}));
+  else void work;
+}
+
+/**
+ * Ledger entry for a sent chat message (P2-8). Best-effort: `chat_message` is
+ * already the durable record, so the `core_log` row is the event source the
+ * dispatcher tails — not the only copy. Keyed on the message id, so a replay
+ * (inline + cron) is idempotent.
+ */
+function logChatMessage(
+  c: any,
+  m: any,
+  channelId: string,
+  senderId: string,
+  body: string,
+  attachmentCount: number,
+): void {
+  const entry = {
+    id: `chat:${m?.id}`,
+    domain: 'messaging',
+    entityType: 'chat_message',
+    entityId: String(m?.id ?? ''),
+    refId: String(channelId ?? ''),
+    action: 'sent',
+    eventType: 'message.sent',
+    actorId: String(senderId ?? ''),
+    actorType: 'USER' as const,
+    source: 'UI' as const,
+    changes: { channelId, bodyChars: String(body ?? '').length, attachments: Number(attachmentCount) || 0 },
+  };
+  const work = (async () => {
+    try {
+      await writeLog(c.env.DB, entry);
+      await dispatchOps(c.env, [entry]);
+    } catch {
+      /* the ledger is a reaction, never a send failure */
+    }
+  })();
+  if (c.executionCtx?.waitUntil) c.executionCtx.waitUntil(work);
   else void work;
 }
 
@@ -147,12 +188,13 @@ export function registerChatRoutes(app: ChatApp): void {
       if (r.ok) {
         const msg = presentChatMessage(await r.json(), names);
         broadcastLive(c, LiveEvent.Chat, { action: 'created', channelId, message: msg });
+        logChatMessage(c, msg, channelId, sender.senderId, text, attachments.length);
         queueMentionNotify(c, (async () => {
           const label = await channelLabelForNotify(store, channelId);
           await notifyMentioned(c.env.DB, {
             channelLabel: label, messageId: msg.id, senderId: sender.senderId,
             senderName: msg.senderName || sender.senderName, body: text, mentionedIds: mentionedUserIds,
-          });
+          }, c.env);
         })());
         return c.json(msg, 201);
       }
@@ -170,13 +212,14 @@ export function registerChatRoutes(app: ChatApp): void {
     const r = await ChatRoutes.chatSendMessage(store, meAsSender, channelId, { ...body, mentionedUserIds });
     const presented = r.status === 201 ? presentChatMessage(r.body, names) : r.body;
     chatSend(c, { ...r, body: presented });
+    if (r.status === 201) logChatMessage(c, presented, channelId, sender.senderId, text, attachments.length);
     if (r.status === 201 && mentionedUserIds.length > 0) {
       queueMentionNotify(c, (async () => {
         const label = await channelLabelForNotify(store, channelId);
         await notifyMentioned(c.env.DB, {
           channelLabel: label, messageId: presented.id, senderId: sender.senderId,
           senderName: presented.senderName || sender.senderName, body: text, mentionedIds: mentionedUserIds,
-        });
+        }, c.env);
       })());
     }
     return c.json(presented, r.status as any);
@@ -228,7 +271,7 @@ export function registerChatRoutes(app: ChatApp): void {
           channelLabel: label, messageId: r.body?.id, senderId: me.user.id,
           senderName: names.byId.get(String(me.user.id)) ?? me.user.name ?? me.user.email,
           body: String(r.body?.body ?? ''), mentionedIds: added,
-        });
+        }, c.env);
       })());
     }
     return c.json(r.body, r.status as any);

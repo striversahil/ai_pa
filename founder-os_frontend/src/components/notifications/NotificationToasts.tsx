@@ -8,7 +8,7 @@
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useNotifications } from "@/notifications/NotificationProvider";
-import { relTime } from "@/notifications/helpers";
+import { relAgo as relTime } from "@/lib/format";
 import type { NotificationPanelItem } from "@/notifications/types";
 import { LevelDot } from "./LevelDot";
 

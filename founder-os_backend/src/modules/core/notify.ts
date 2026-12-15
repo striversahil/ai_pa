@@ -11,6 +11,8 @@
 // This module NEVER throws. Dual-runtime safe (D1-null no-op off-Worker).
 import { getD1Database } from '../../shared/prisma-d1';
 import { logger } from '../../shared/logger';
+import { broadcastToEnv } from '../ops/live';
+import { employeeTag } from '../ops/identity';
 
 export interface NotifyItem {
   employeeId: string;
@@ -47,6 +49,16 @@ export async function notifyUsers(items: NotifyItem[], actorId?: string | null):
       ).bind(nid, emp, title, body, i.entityType ? String(i.entityType) : null,
         i.entityId ? String(i.entityId) : null, i.actionId ? String(i.actionId) : null, now).run();
       n++;
+    }
+    // Live hint: a new inbox row must reach the right tab now, not on the 30 s
+    // poll (the root cause of "notifications weren't arriving", §11.0 #1). Scoped
+    // by recipient so it never leaks to another user's socket. Best-effort.
+    if (n > 0) {
+      try {
+        const snapshot = (globalThis as any).__WORKER_ENV__ ?? {};
+        const tags = [...new Set(clean.map((i) => employeeTag(String(i.employeeId))))].filter(Boolean);
+        broadcastToEnv({ EVENT_HUB: snapshot.EVENT_HUB }, 'notifications', { count: n }, { tags });
+      } catch { /* a live hint never breaks the insert */ }
     }
     return n;
   } catch (e: any) {

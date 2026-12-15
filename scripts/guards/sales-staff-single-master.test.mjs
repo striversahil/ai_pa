@@ -85,11 +85,14 @@ describe('sales staff live on the HR employee row', () => {
     }
   });
 
-  it('region usage + notifications read the full region list', () => {
+  it('region usage + the recipient roster read the full region list', () => {
     const sales = read(join('worker', 'routes', 'sales-regions.ts'));
     assert.ok(sales.includes('salesRegions') && !sales.includes('prisma.telecaller'), 'usage counts come from employee rows');
-    const notif = read(join('modules', 'notifications', 'targets.ts'));
-    assert.ok(notif.includes('regions'), 'notification targeting uses the region array');
+    // Notifications now target explicit HR employees — the engine's region-based
+    // targeting was retired in P3-8 (see scripts/guards/notifications.test.mjs).
+    // The roster that feeds those recipients still reads the region ARRAY.
+    const roster = read(join('modules', 'org', 'read.ts'));
+    assert.ok(roster.includes('regions'), 'the recipient roster uses the region array');
     const write = read(join('modules', 'org', 'write.ts'));
     assert.ok(write.includes('teamLeadId') && !write.includes('tlLevel'), 'the save picks a TL person, never a tier');
   });

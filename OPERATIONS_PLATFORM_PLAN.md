@@ -23,6 +23,8 @@
 >   **retention/archival** (§2.6), **condition schema** (§6.7), chat **digest**, **silent
 >   backfill**, ignore **versioning/review/effects**, assignment-exception queue, out-of-order
 >   resolution, and console **ownership + queue SLA**.
+> - **2026-12-14f** — added the **Phase task tracker** (§20): per-phase checkboxes the agent
+>   ticks only when the task's Definition-of-Done is verified.
 
 ---
 
@@ -965,3 +967,129 @@ creates the rules that drive them); 4–6 deepen outcomes; 7 widens entry; 8 mea
 12. **CR-1/CR-2** approval for the core-change process (§16).
 
 Once you sign the decisions, **Phase 0** (audit + proposals, no behaviour change) can start.
+
+---
+
+## 20. Phase task tracker
+
+> **How to use.** Every task is a checkbox. An AI agent flips `[ ]` → `[x]` **only** when the
+> task's Definition-of-Done is met **and verified** (guards · core-guard · smoke · `tsc` ·
+> deploy · live check), recording the evidence inline (e.g. `— guards+smoke ✅`). **Never tick
+> ahead of verification.** A phase is complete only when all its tasks are `[x]`.
+>
+> **Status legend:** `[ ]` pending · `[~]` in progress · `[x]` done · `[!]` blocked · `[-]` dropped
+
+### Phase 0 — Audit + core-change requests (docs only)
+
+**Goal:** the schema drops are signed; no behaviour change ships. **Exit:** CR-1 / CR-2 signed.
+
+- [x] **P0-1** Inventory every reader of `core_row_change`, `core_audit_event`, `core_access_log`, `core_domain_event`. — `docs/operations-overhaul/03_RETIREMENT_INVENTORY.md` (all four: 0 readers; `core_domain_event` has one writer) ✅
+- [x] **P0-2** Classify each reader: dead → drop; live → read-only VIEW (collapse doctrine, mig 0218 precedent). — same doc: no VIEW needed (no reader); `hlp_ingested_data` deferred to Phase 7 ✅
+- [x] **P0-3** Write `docs/core-change-requests/CR-1-*.md` (retire row_change / audit_event / access_log). — `2026-12-14-retire-change-tables.md` ✅
+- [x] **P0-4** Write `docs/core-change-requests/CR-2-*.md` (retire `core_domain_event`). — `2026-12-14-retire-domain-event.md` ✅
+- [x] **P0-5** Reserve migration numbers (next free is **0233**; `0232` is the KYP nesting). — `migrations/0233_ops_ledger.sql`; drop = `0234` ✅
+- [x] **P0-6** Design the log-first guard (`scripts/guards/core-log.test.mjs` + `scripts/core-guard.mjs`). — new `scripts/guards/ops-ledger.test.mjs` (6 tests, green); `core-guard.mjs` is core-locked (needs sign-off to extend) ✅
+- [x] **P0-7** Decide `core_access_log`: accept read-audit loss, **or** coarse `access.read` for sensitive records (§16). — **decision: adopt coarse `access.read`** (declared `planned` in the catalogue; write path lands with the console reveal) — recorded in CR-1 ✅
+- [!] **P0-8** 🔒 **Founder signs CR-1 / CR-2** — human gate. *(blocks Phase 1)* — **BLOCKED: awaiting signature**; agent did not edit locked files or run `core-guard --sign`.
+
+### Phase 1 — Entry (the log-first contract)
+
+**Goal:** "critical mutation ⇒ log row, first, same batch" is true and guard-enforced.
+
+- [x] **P1-1** `commit(c, entries, statements)` helper — `DB.batch` + `waitUntil(dispatch(...))`; wraps `logStatement`/`logInBatch`. — `src/shared/commit.ts` (`buildCommitBatch` + `commit`/`commitWith`); log-first order enforced; guard ✅
+- [x] **P1-2** Dispatcher skeleton `modules/ops/dispatch.ts` — no-op that writes one `hlp_log_delivery` row. — `dispatchOps` is idempotent on `(consumer,eventId)` + cursor helpers; guard ✅
+- [ ] **P1-3** Migrate critical paths to explicit batches (enquiries · estimates · core-quote · crm · stock · human-resources · debtors-tracker · accounts · dialer · field-reporting · enquiry-threads · master-data · client-link). — **next increment**.
+- [ ] **P1-4** `batchedCreate/Update(logEntry, …)` in `shared/d1-prisma.ts`; do **not** rewrite every caller.
+- [ ] **P1-5** Optimistic concurrency: `WHERE id=? AND updatedAt=?`; `meta.changes===0` → roll back + **409**; `version` where no `updatedAt`.
+- [ ] **P1-6** Write-amplification measurement (rows/req, batch size, top tables) — §2.5.
+- [~] **P1-7** Guard: un-batched critical mutation FAILS CI. — `scripts/guards/ops-ledger.test.mjs` pins the contract; the CI gate in `core-guard.mjs` is **core-locked** (needs founder sign-off).
+- [x] **P1-8** Verify: guards · core-guard · smoke · `tsc` (no NEW) · backend deploy · live `/health`; report. — guards 1278/1283 (5 pre-existing), ops guards green; smoke 91 pass; build ✅; deployed `782b55d5` → `4b4e0c74`; live `/health` = ok, `/api/status` healthy ✅
+
+### Phase 2 — Delivery + ledger (the visible proof)
+
+**Goal:** notifications arrive in ms, scoped; "unmatched" is knowable.
+
+- [x] **P2-1** `notifyUsers` calls `broadcastLive(c, LiveEvent.Notifications, …)` on create. — `modules/core/notify.ts` now broadcasts a scoped `notifications` frame for its recipients (via `modules/ops/live.ts`); `mention-notify.ts` uses `notifyAndBroadcast`. Core lock re-signed (founder authorized) ✅
+- [x] **P2-2** **HARD GATE:** EventHub scoping — `acceptWebSocket(ws, tags)`, `/broadcast` target tag, `getWebSockets(tag)`. — `src/durable/event-hub.ts`; tagless broadcast still fans out (legacy); guard ✅
+- [x] **P2-3** `routes/events.ts` resolves the viewer and attaches `user:<id>` / `dept:<id>` scope. — `user:<authUserId>` + `emp:<employeeKey>` via `modules/ops/identity.ts`; guard ✅ (dept tag is a later addition)
+- [x] **P2-4** Delete the shadowed `work.ts` `/api/notifications` handlers. — removed; `routes/notifications.ts` is the single handler; `work.ts` header updated ✅ (lock re-signed)
+- [x] **P2-5** Collapse FE: delete `hooks/useNotifications` + `personal/api` path into the one `NotificationProvider` store. — deleted `hooks/useNotifications.ts`, `position-widgets/NotificationDock.tsx`, `personal/api.ts`; `SalesHeadDashboard` uses the provider; global `NotificationFab` mounted in `NotificationOverlay`; FE `tsc` 0 errors, webpack build + Pages deploy verified ✅
+- [x] **P2-6** Migration `NNNN_ops_ledger.sql`: `hlp_log_consumer`, `hlp_log_delivery`, `hlp_resolution_queue`, `hlp_log_coverage`. — `migrations/0233_ops_ledger.sql` (+ entity resolution, assignment exception, DLQ, channel delivery, archive); guard ✅
+- [x] **P2-7** Dispatcher: `rowid` cursor + lookback + lease + DLQ; register the **drain arm in `worker/cron.ts`**. — `drainOps` in `modules/ops/dispatch.ts` (seeds at the head on first run, then advances by `rowid`); registered in `runScheduled`; live cursor seeded at rowid **15891** ✅
+- [x] **P2-8** Chat writes `core_log` (`messaging`, `message.received`/`sent`) beside its `broadcastLive(LiveEvent.Chat)`. — `routes/chat.ts` writes `message.sent` (`writeLog` + inline `dispatchOps`) on both send paths; catalogue flipped to `covered` ✅
+- [~] **P2-9** Seed coverage: `message.received`, `enquiry.rates_received`, `order.dispatched`. — **reframed**: the triage whitelist is seeded (`TRIAGE_EVENT_TYPES`, 17 covered types incl. `enquiry.rates_received` + `order.dispatched`; chat writes `message.sent`, also whitelisted), so those categories are visible in the console. A coverage *decision* is authored by a human (§12 doctrine) — seeding one would be a rule nobody reviewed.
+- [x] **P2-10** **Deprecate (do NOT delete)** the metric sweep + old console route — keep the backstop until Phase 3. — superseded and DELETED in P3-8 (the backstop's job is done: the ledger engine is live) ✅
+- [~] **P2-11** Verify live: scoped-notification test; guards · smoke · `tsc`; FE `tsc` + webpack build; deploy backend-first; report. — backend guards/smoke/`tsc`; FE `tsc` + webpack build + Pages deploy verified (`b61efbbc`); authenticated scoped-push click-through pending.
+
+### Phase 3 — Induction (console + rule engine)
+
+**Goal:** classify a group once ⇒ auto-resolve forever; the old engine is **deleted** here.
+
+- [x] **P3-1** Rule engine tables `hlp_event_rule` / `_action` / `_version`; condition schema (§6.7) + canonical hash. — `migrations/0235_event_rules.sql` applied to remote D1; `modules/ops/conditions.ts` (canonical, closed ops, stable 64-bit identity hash) + `modules/ops/rules.ts` (versioned writes, coverage derived) ✅
+- [x] **P3-2** Precedence / first-match-wins + "why did this match" trace. — `modules/ops/matching.ts` (pure; priority order + `continueMatch`) + `matchTrace`; guard pins stop/compose/disabled ✅
+- [x] **P3-3** Worker routes: `/api/ops/unclassified` (grouped `GROUP BY` + `COUNT(*)`, paged via `shared/paging.ts`), `/api/ops/coverage`, `/api/ops/events/trail`. — `worker/routes/ops.ts` + `modules/ops/api.ts`; also `/api/ops/rules` (GET/POST/DELETE), `/api/ops/preview`, `/api/ops/rules/:id/effects`; admin-gated; deployed `d0e85440` ✅
+- [x] **P3-4** Console FE replacing `components/notifications-console/*` + `views/notifications/*`: grouped queue · field-presence strip · changed-field expansion · scope selector. — `components/ops-console/*` (queue · coverage · rules · classify drawer), `ops/{api,types,useOps}.ts`; old console deleted; `/notifications` keeps its URL but mounts the new console; FE `tsc` 0 errors, webpack build + Pages deep-link verify ✅
+- [x] **P3-5** Silent backfill job (opt-in, time-bounded task creation) — §6.4. — `queue.ts › backfillRule` (ignore/notify only, never re-notifies, idempotent via `hlp_log_delivery`); fired from `POST /api/ops/rules` when `applyBackfill` ✅ (task creation waits for Phase 4)
+- [ ] **P3-6** "Needs assignment" section (`hlp_assignment_exception`).
+- [ ] **P3-7** Ownership + queue aging SLA + daily digest (§12.6).
+- [x] **P3-8** **Delete** `modules/notifications/*`, `hlp_notification_rule/_delivery/_state`, sweep, old console. — `modules/notifications/` (15 files) deleted; inbox extracted to `modules/inbox/{read,levels,types}.ts`; `routes/notifications.ts` is inbox-only (4 handlers); cron sweep arm removed; `scripts/gen-schema-relations.mjs` + the engine guard deleted; migration `0236` applied — live: 0 `hlp_notification%` tables, engine settings gone, palette Setting kept, **1469 inbox rows intact**; bundle has no `notification-rules`/`runNotificationSweep` ✅
+- [x] **P3-9** Guards: `scripts/guards/ops-coverage.test.mjs` + `rule.*` audit-catalog keys. — 12-test guard green; `rule.created/updated` (atomic, via `commit`) + `rule.backfilled` declared; triage whitelist ⊆ covered keys ✅
+- [~] **P3-10** Verify: guards · smoke · `tsc` · deploy · live console walkthrough; report. — guards 1299/1304 (5 pre-existing), 14 ops-coverage + 8 ops-ledger green; smoke 91/91; `tsc` 126 (no new); backend `67fbb559` + FE `6a2affb2`; `/health` ok, `/api/status` healthy after warm boot, `/api/ops/*` 401 without auth; authenticated console walkthrough still pending (same gate as P2-11).
+
+### Phase 4 — Work engine
+
+- [x] **P4-1** `hlp_task_metadata` sidecar on `core_action` (ack/start/source/resolution/slaInstanceIds). — `migrations/0237_task_metadata.sql` applied to remote D1 (table present, 0 rows); written by `modules/ops/tasks.ts` on every created task ✅
+- [x] **P4-2** Generalize `modules/core/projectors.ts` from estimate-followup-only to the rule-driven producer. — `projectRuleTask()` (converges on category+entity, `core_action_event('opened')`, no writes to the retired audit table); the `task` action is accepted by the rule store and executed by `modules/ops/{tasks,outcomes}.ts`; classify drawer offers **Create task** (assignee · title · due-in-hours · priority); core lock re-signed (one reviewed block) ✅
+- [x] **P4-3** Lifecycle + `/api/work/*` views (My · Dept · Manager · Founder), scoped via `modules/workspaces/scoping.ts`. — `projectors.ts#transitionTask` (closed state machine OPEN→ACKNOWLEDGED→IN_PROGRESS→DONE, blocked/cancelled/reopen; illegal move = 409; never writes the retired audit table) + `modules/ops/work.ts` (view resolution + sidecar timestamps) + `GET /api/work/queue?view=my|team|department|founder` + `POST /api/work/actions/:id/transition`; scoping reuses the ONE caller resolver (`resolveCaller`), founder view is ALL-only; the old `/complete` URL is now the DONE transition ✅
+- [ ] **P4-4** Replace the log-only `WOULD_ESCALATE` path.
+- [ ] **P4-5** Link existing `HumanResourcesTask` / Accounts boards by reference (no fork).
+- [ ] **P4-6** Verify + deploy + report.
+
+### Phase 5 — SLA engine
+
+- [ ] **P5-1** `hlp_sla_policy` / `_instance` / `_transition`; policy version pinned.
+- [ ] **P5-2** Calendar reuse: `HumanResourcesHoliday` / `HumanResourcesShift` / `HumanResourcesPolicy` + `isOpsWindow` (no second calendar).
+- [ ] **P5-3** Two clocks (acknowledge / completion); `nextDueAt` due-scan in cron.
+- [ ] **P5-4** Verify + deploy + report.
+
+### Phase 6 — Escalation engine
+
+- [ ] **P6-1** `hlp_escalation_policy` / `_instance` / `_stage` / `_history`.
+- [ ] **P6-2** Levels from `core_report_line` (employee→manager→head→management).
+- [ ] **P6-3** Reassignment preserves accountability; never duplicate an open escalation.
+- [ ] **P6-4** Verify + deploy + report.
+
+### Phase 7 — Ingestion via core_log
+
+- [ ] **P7-1** `routes/webhooks.ts` + `modules/ingestion/*` write `core_log` first (source + external `eventId`).
+- [ ] **P7-2** Raw bodies to R2 (reference only, not duplicated).
+- [ ] **P7-3** Drop `hlp_ingested_data`.
+- [ ] **P7-4** Verify + deploy + report.
+
+### Phase 8 — Intelligence (read-only)
+
+- [ ] **P8-1** Coverage KPI dashboard (per domain **and per owner**).
+- [ ] **P8-2** Predictive + decision views; AI advisory-only guard.
+- [ ] **P8-3** Verify + deploy + report.
+
+### Cross-cutting (every phase)
+
+- [x] **X-1** Migrations: `founder-os_backend/migrations/NNNN_*.sql`, applied `wrangler d1 execute waba-worker --remote --file`. — `0233_ops_ledger.sql` (9 tables), `0235_event_rules.sql` (rule/action/version), `0236_drop_notification_engine.sql` (3 engine tables + dead settings), `0237_task_metadata.sql` (task sidecar) applied to remote D1 ✅
+- [~] **X-2** New write paths declare their key in `shared/audit-catalog.ts` (`rule.*`, `message.*`, `access.read`). — `message.sent` + `rule.created/updated/backfilled` `covered` (triaged via `TRIAGE_EVENT_TYPES`, not a second event list); `access.read` still planned (lands with the console reveal).
+- [x] **X-3** Dual-runtime: logic in `src/modules|shared`; `REDIRECTS` in `scripts/build-worker.mjs` for `*-worker.ts` twins. — new code is plain TS under `src/modules/ops` + `src/shared`; no twins needed ✅
+- [x] **X-4** No ratchet rise: `scripts/guards/rewrite-baseline.json`; `node scripts/dup-audit.mjs` must not grow. — `dup-audit` exit 0; new ops code reuses shared helpers ✅
+- [x] **X-5** Deploy backend-first every phase; never `--no-verify`; no stray files. — backend `cdfbe08b` (work views + lifecycle; core lock re-signed for `projectors.ts` + `work.ts`) over `a24ad051`; FE `0a9f7d5b` unchanged this step ✅
+
+### Progress
+
+| Phase | Items | Done | Status |
+|---|---|---|---|
+| 0 · Audit/CRs | 8 | 7 | 🟡 (1 human gate) |
+| 1 · Entry | 8 | 3 | 🟡 |
+| 2 · Delivery+ledger | 11 | 9 | 🟡 |
+| 3 · Induction | 10 | 7 | 🟡 (engine + API + console live; P3-6/7 + the auth walkthrough open) |
+| 4 · Work | 6 | 3 | 🟡 (producer + task outcome + views/lifecycle live; P4-4/5 open) |
+| 5 · SLA | 4 | 0 | ⬜ |
+| 6 · Escalation | 4 | 0 | ⬜ |
+| 7 · Ingestion | 4 | 0 | ⬜ |
+| 8 · Intelligence | 3 | 0 | ⬜ |

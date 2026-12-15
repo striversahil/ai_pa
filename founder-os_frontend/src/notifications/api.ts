@@ -1,20 +1,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// notifications/api.ts — every fetch the notification surfaces make.
+// notifications/api.ts — the INBOX fetches (the only notification fetches left).
 //
-// Components never call fetch directly (house rule): they use the provider hook
-// or the console hook, which call these functions.
+// The rule console's API is retired (P3-8): coverage is authored through
+// `@/ops/api` against `/api/ops/*`. Components never call fetch directly — the
+// provider hook calls these, and these call the shared `api` client.
 // ─────────────────────────────────────────────────────────────────────────────
 import { api } from "@/api/client";
-import type {
-  NotificationConsolePayload,
-  NotificationsPayload,
-  NotificationRule,
-  NotificationRunResult,
-  NotificationSettings,
-  NotificationLevelDef,
-  NotificationOptions,
-  NotificationSchema,
-} from "./types";
+import type { NotificationsPayload } from "./types";
 
 const PANEL_LIMIT = 200;
 
@@ -25,45 +17,3 @@ export const fetchNotifications = (employeeKey?: string) =>
 
 export const markNotificationRead = (id: string) => api.post<{ ok: boolean }>(`/notifications/${id}/read`);
 export const markAllNotificationsRead = () => api.post<{ ok: boolean; read: number }>(`/notifications/read-all`);
-
-export const fetchNotificationConsole = () => api.get<NotificationConsolePayload>("/notification-rules");
-export const fetchNotificationOptions = () => api.get<NotificationOptions>("/notification-options");
-
-export const saveNotificationRule = (key: string, rule: Partial<NotificationRule>) =>
-  api.put<{ rule: NotificationRule }>(`/notification-rules/${encodeURIComponent(key)}`, rule);
-
-export const deleteNotificationRule = (key: string) =>
-  api.del<{ ok: boolean; removed: number }>(`/notification-rules/${encodeURIComponent(key)}`);
-
-export interface TestRuleResponse {
-  result: NotificationRunResult;
-  tokens: string[];
-  nextDueAt: string | null;
-  /** How far back the dry run looked (0 = the rule's own window). */
-  lookbackHours?: number;
-}
-
-export const testNotificationRule = (key: string, rule?: Partial<NotificationRule>, lookbackHours = 0) =>
-  api.post<TestRuleResponse>(
-    `/notification-rules/${encodeURIComponent(key)}/test`,
-    { ...(rule ? { rule } : {}), ...(lookbackHours > 0 ? { lookbackHours } : {}) },
-  );
-
-export const runNotificationRule = (key: string, lookbackHours = 0) =>
-  api.post<{ result: NotificationRunResult; lookbackHours?: number }>(
-    `/notification-rules/${encodeURIComponent(key)}/run`,
-    lookbackHours > 0 ? { lookbackHours } : {},
-  );
-
-export const saveNotificationSettings = (body: { levels?: NotificationLevelDef[]; settings?: NotificationSettings }) =>
-  api.put<{ levels: NotificationLevelDef[]; settings: NotificationSettings }>("/notification-settings", body);
-
-/** AI authoring: the saved prompt + the live D1 schema (both root/admin). */
-export const fetchNotificationPrompt = () =>
-  api.get<{ text: string; defaultPrompt: string }>("/notification-prompt");
-
-export const saveNotificationPrompt = (text: string) =>
-  api.put<{ text: string; defaultPrompt: string }>("/notification-prompt", { text });
-
-export const fetchNotificationSchema = () =>
-  api.get<NotificationSchema>("/notification-schema");

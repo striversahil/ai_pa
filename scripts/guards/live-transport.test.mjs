@@ -54,11 +54,13 @@ describe('live transport — Pages proxy must forward the WebSocket upgrade', ()
 });
 
 describe('live transport — worker → EventHub → client', () => {
-  it('the worker route forwards the upgrade to the DO stream', () => {
+  it('the worker route forwards the upgrade (headers) to the DO stream', () => {
     assert.match(route, /EVENT_HUB/, 'route must use the EVENT_HUB binding');
     assert.match(route, /idFromName\('global'\)/, 'one global hub instance');
-    assert.match(route, /stub\.fetch\(new Request\('https:\/\/hub\/stream', c\.req\.raw\)\)/,
-      'the ORIGINAL request must be forwarded (it carries the Upgrade headers)');
+    // The scope tag rides the query string; the Upgrade headers must be carried
+    // across so the DO still completes the handshake (not a plain GET).
+    assert.match(route, /https:\/\/hub\/stream/, 'route must target the DO /stream');
+    assert.match(route, /c\.req\.raw\.headers/, 'the ORIGINAL upgrade headers must be forwarded');
     assert.doesNotMatch(route, /new Response\(res\.body/, 'the route must return the DO response untouched');
   });
 

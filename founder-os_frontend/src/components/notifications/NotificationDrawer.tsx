@@ -8,7 +8,7 @@
 import React, { useMemo, useState } from "react";
 import { Drawer, Button, EmptyState, TabBar } from "@/components/ui";
 import { useNotifications } from "@/notifications/NotificationProvider";
-import { relTime } from "@/notifications/helpers";
+import { relAgo as relTime } from "@/lib/format";
 import { LevelChip, LevelDot } from "./LevelDot";
 import type { NotificationPanelItem } from "@/notifications/types";
 

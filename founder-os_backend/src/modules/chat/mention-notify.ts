@@ -3,8 +3,8 @@
 // notifyUsers is pull-model (no push, no quiet-hours issue). Best-effort:
 // resolves auth_user ids to HR employee keys via the org join (email first,
 // core link fallback) and never throws into sends/edits.
-import { notifyUsers } from "../core/notify";
-import { employeeKeyForAuthUser, employeeKeyForEmail } from "../notifications/store";
+import { notifyAndBroadcast } from "../ops/notify";
+import { resolveEmployeeKey } from "../ops/identity";
 
 export async function notifyMentioned(
   db: any,
@@ -16,6 +16,7 @@ export async function notifyMentioned(
     body: string;
     mentionedIds: string[];
   },
+  env?: any,
 ): Promise<void> {
   try {
     const ids = [...new Set(opts.mentionedIds.map(String).filter(Boolean))].filter((id) => id !== String(opts.senderId));
@@ -27,7 +28,8 @@ export async function notifyMentioned(
       .catch(() => null)) as any;
     const items: Array<{ employeeId: string; title: string; body?: string; entityType?: string; entityId?: string }> = [];
     for (const row of ((emailRows?.results ?? []) as any[])) {
-      const key = (await employeeKeyForEmail(db, row.email ?? "")) || (await employeeKeyForAuthUser(db, row.id));
+      // One resolver for the whole app: roster email first, core link fallback.
+      const key = await resolveEmployeeKey(db, { user: { id: row.id, email: row.email ?? "" } } as any, row.email ?? "");
       if (!key) continue;
       items.push({
         employeeId: key,
@@ -37,7 +39,7 @@ export async function notifyMentioned(
         entityId: String(opts.messageId),
       });
     }
-    if (items.length) await notifyUsers(items, String(opts.senderId));
+    if (items.length) await notifyAndBroadcast(env ?? { DB: db }, items, String(opts.senderId));
   } catch {
     /* mention notify never blocks the send */
   }

@@ -7,15 +7,13 @@
 // (/session) is dashboard-based — no forced single home.
 // The shared Sales tabs (same TabBar + same gates as SalesWorkspace, via
 // sales/tabs.ts) rendering the REAL panels — one at a time, animated in.
-// The NotificationDock rides along. Below: nothing — tabs replaced the scroll.
+// Notifications are global now (the always-on bottom-right FAB + one store).
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useAuth } from "@/auth/AuthContext";
 import { IMPLIED_SCOPES } from "@/auth/permissions";
 import { useSalesTabs, type SalesTab } from "@/sales/tabs";
 import { TabBar } from "@/components/ui";
-import { useNotifications } from "@/hooks/useNotifications";
-import NotificationDock from "@/position-widgets/NotificationDock";
 import { MotionStyle, TabPanel } from "@/components/ui/motion";
 import { useWorkspaces } from "@/workspaces/useWorkspaces";
 import { WorkspaceRenderer } from "@/workspaces/registry";
@@ -49,7 +47,6 @@ export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: stri
   const { me } = useAuth();
   const isRootPreview = !!me?.isRoot;
   const { tabs, active, setActive } = useSalesTabs();
-  const notes = useNotifications();
 
   // Admin-granted sheets beyond Sales (accounts, stock, reporting-sheet, …).
   // The server list is already scope-filtered; 'sales' itself is the custom
@@ -128,8 +125,6 @@ export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: stri
           </TabPanel>
         )
       )}
-
-      <NotificationDock notes={notes.notes} unread={notes.unread} onRead={(id) => void notes.read(id)} />
     </div>
   );
 }

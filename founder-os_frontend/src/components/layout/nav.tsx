@@ -33,9 +33,10 @@ export const NAV_ITEMS: NavItem[] = [
   { view: "workspace", label: "Positions", icon: LayoutGrid, mobile: false },
   // Automation REGISTRY console (admin only — canView gates it).
   { view: "automations", label: "Automations", icon: Workflow, mobile: true },
-  // Notification engine: rules, dispatches, palette and the AI-authoring
-  // material. Root/admin only (canView gates it; the API refuses others).
-  { view: "notifications", label: "Notifications", icon: Bell, mobile: false },
+  // Operations platform: the coverage console that authors what every domain's
+  // business events resolve to (grouped queue → classify once → auto-resolve).
+  // Root/admin only (canView gates it; the API refuses others).
+  { view: "notifications", label: "Ops Console", icon: Bell, mobile: false },
   // Ingestion hub: every outside service (IndiaMART, TradeIndia,
   // Meta, custom webhooks) in one feed. ROOT ONLY — canView gates it.
   { view: "integrations", label: "Integrations", icon: Plug, mobile: false },

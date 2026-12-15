@@ -133,8 +133,8 @@ export interface SweepSummary {
 
 /**
  * Log-only escalation sweep (Phase 2): finds OPEN actions past their
- * nextEscalationAt and records WOULD_ESCALATE job rows. Sends nothing —
- * notifications enable in a later phase after threshold review.
+ * nextEscalationAt and records WOULD_ESCALATE job rows. The daily in-app digest
+ * rides beside it; the log row is what keeps it once-per-day.
  */
 export async function sweepEscalationsLogOnly(p: any, assigneeIds: string[], limit = 200): Promise<SweepSummary> {
   const out: SweepSummary = { checked: 0, due: 0 };
@@ -180,4 +180,159 @@ export async function sweepEscalationsLogOnly(p: any, assigneeIds: string[], lim
     try { logger.warn({ err: out.error }, 'sweepEscalationsLogOnly failed (non-blocking)'); } catch { /* never throw */ }
   }
   return out;
+}
+
+// ── P4: the rule-driven task producer ───────────────────────────────────────
+
+export interface RuleTaskInput {
+  category: string;
+  title: string;
+  entityType?: string | null;
+  entityId?: string | null;
+  assigneeId?: string | null;
+  departmentId?: string | null;
+  regionId?: string | null;
+  dueAt?: string | null;
+  priority?: string;
+  /** Provenance: the ledger row that caused it and the rule that decided. */
+  sourceEventId?: string | null;
+  sourceRuleId?: string | null;
+}
+
+export interface RuleTaskResult {
+  actionId: string;
+  created: boolean;
+}
+
+const TASK_PRIORITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'URGENT']);
+
+/**
+ * One OPEN task per (category, entityType, entityId) — the same convergence
+ * contract as the estimate projector, so a replay converges instead of opening a
+ * second task. `core_action_event('opened')` starts the lifecycle history, and
+ * the note carries the ledger provenance (the sidecar holds it structurally).
+ *
+ * The caller is already idempotent at the delivery level (hlp_log_delivery), so
+ * this is a second line of defence rather than the only one.
+ */
+export async function projectRuleTask(p: any, input: RuleTaskInput): Promise<RuleTaskResult> {
+  const category = String(input.category || '').trim().slice(0, 60) || 'ops_task';
+  const entityType = input.entityType ? String(input.entityType).slice(0, 60) : null;
+  const entityId = input.entityId ? String(input.entityId).slice(0, 120) : null;
+  if (entityId) {
+    const existing: any = await p.coreAction
+      .findFirst({ where: { category, status: 'OPEN', entityType, entityId } })
+      .catch(() => null);
+    if (existing) return { actionId: String(existing.id), created: false };
+  }
+  const id = newId();
+  const wanted = String(input.priority || 'MEDIUM').toUpperCase();
+  await p.coreAction.create({
+    data: {
+      id,
+      category,
+      title: String(input.title || category).slice(0, 200),
+      entityType,
+      entityId,
+      assigneeId: input.assigneeId ? String(input.assigneeId) : null,
+      departmentId: input.departmentId ? String(input.departmentId) : null,
+      regionId: input.regionId ? String(input.regionId) : null,
+      dueAt: input.dueAt || null,
+      priority: TASK_PRIORITIES.has(wanted) ? wanted : 'MEDIUM',
+      status: 'OPEN',
+    },
+  });
+  await p.coreActionEvent
+    .create({
+      data: {
+        id: newId(),
+        actionId: id,
+        eventType: 'opened',
+        actorType: 'SYSTEM',
+        actorId: input.sourceRuleId ?? null,
+        note: input.sourceEventId ? `core_log:${input.sourceEventId}` : null,
+      },
+    })
+    .catch(() => null);
+  return { actionId: id, created: true };
+}
+
+// ── P4: the task lifecycle (OPEN → ACKNOWLEDGED → IN_PROGRESS → DONE) ───────
+
+export type TaskStatus = 'OPEN' | 'ACKNOWLEDGED' | 'IN_PROGRESS' | 'BLOCKED' | 'DONE' | 'CANCELLED';
+
+/**
+ * Legal moves. `DONE`/`CANCELLED → OPEN` is the reopen; `BLOCKED → IN_PROGRESS`
+ * is the unblock. Anything else is refused (409), so a task cannot jump from
+ * done back into work by accident.
+ */
+const TASK_TRANSITIONS: Record<string, TaskStatus[]> = {
+  OPEN: ['ACKNOWLEDGED', 'IN_PROGRESS', 'BLOCKED', 'CANCELLED'],
+  ACKNOWLEDGED: ['IN_PROGRESS', 'BLOCKED', 'CANCELLED'],
+  IN_PROGRESS: ['DONE', 'BLOCKED', 'CANCELLED'],
+  BLOCKED: ['IN_PROGRESS', 'CANCELLED'],
+  DONE: ['OPEN'],
+  CANCELLED: ['OPEN'],
+};
+
+const EVENT_OF: Record<string, string> = {
+  OPEN: 'reopened',
+  ACKNOWLEDGED: 'acknowledged',
+  IN_PROGRESS: 'started',
+  DONE: 'completed',
+  BLOCKED: 'blocked',
+  CANCELLED: 'cancelled',
+};
+
+export interface TaskTransitionInput {
+  actionId: string;
+  to: string;
+  /** HR employee key (or auth id) of the actor, for the event trail. */
+  by?: string | null;
+  note?: string | null;
+}
+
+export interface TaskTransitionResult {
+  ok: boolean;
+  from: string;
+  to: string;
+  error?: string;
+}
+
+/**
+ * Move one task. Returns `{ ok: false }` (never throws) for an illegal move or a
+ * missing task — the route maps that to 409/404. The state change and its
+ * `core_action_event` are written here because `core_action*` are core tables.
+ */
+export async function transitionTask(p: any, input: TaskTransitionInput): Promise<TaskTransitionResult> {
+  const to = String(input.to ?? '').toUpperCase();
+  const action: any = await p.coreAction.findUnique({ where: { id: String(input.actionId) } }).catch(() => null);
+  if (!action) return { ok: false, from: '', to, error: 'no such task' };
+  const from = String(action.status ?? 'OPEN').toUpperCase();
+  const allowed = TASK_TRANSITIONS[from];
+  if (!allowed || !allowed.includes(to as TaskStatus)) return { ok: false, from, to, error: `cannot move ${from} → ${to}` };
+  const now = nowIso();
+  const data: any = { status: to, updatedAt: now };
+  if (to === 'DONE') {
+    data.completedAt = now;
+    data.completedBy = input.by ?? null;
+  }
+  if (to === 'OPEN') {
+    data.completedAt = null;
+    data.completedBy = null;
+  }
+  await p.coreAction.update({ where: { id: action.id }, data });
+  await p.coreActionEvent
+    .create({
+      data: {
+        id: newId(),
+        actionId: action.id,
+        eventType: EVENT_OF[to] ?? to.toLowerCase(),
+        actorType: 'EMPLOYEE',
+        actorId: input.by ?? null,
+        note: input.note ? String(input.note).slice(0, 300) : null,
+      },
+    })
+    .catch(() => null);
+  return { ok: true, from, to };
 }

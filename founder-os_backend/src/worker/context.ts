@@ -63,6 +63,9 @@ export type Bindings = {
 export function bootstrapEnv(env: Bindings) {
   const envObj: Record<string, any> = {
     NODE_ENV: 'production',
+    // Live fan-out binding: core modules (notify) read it from the snapshot so a
+    // notification insert can push a scoped hint without a Hono context.
+    EVENT_HUB: env.EVENT_HUB,
     LLM_API_KEY: (env.LLM_API_KEY as string) || '',
     LLM_BASE_URL: (env.LLM_BASE_URL as string) || 'http://127.0.0.1:20128/v1',
     LLM_MODEL: (env.LLM_MODEL as string) || 'groq/openai/gpt-oss-120b',

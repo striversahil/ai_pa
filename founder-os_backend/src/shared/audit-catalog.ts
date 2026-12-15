@@ -268,9 +268,12 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
 // ── Messaging (WhatsApp) ────────────────────────────────────────────────────
 // Business messages and delivery failures are audit; transport retries are not
 // (those stay on pino diagnostics).
-  { key: 'message.sent', domain: 'messaging', status: 'planned', atomic: true,
-    summary: 'A WhatsApp message was sent to a client',
-    blockedBy: 'messaging writers are out of Phase 1 scope' },
+  // Team chat writes message.sent from routes/chat.ts (best-effort: chat_message
+  // is the durable record, the log row is the dispatcher's event source). A
+  // WhatsApp send will use the same key atomically when its writer lands.
+  { key: 'message.sent', domain: 'messaging', status: 'covered', atomic: false,
+    summary: 'A chat message was sent',
+    file: 'src/worker/routes/chat.ts' },
   { key: 'message.failed', domain: 'messaging', status: 'planned', atomic: false,
     summary: 'A WhatsApp message failed to deliver',
     blockedBy: 'messaging writers are out of Phase 1 scope' },
@@ -287,6 +290,19 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'access.view_as_started', domain: 'access', status: 'planned', atomic: true,
     summary: 'Root began viewing the app as another user',
     blockedBy: 'hlp_view_as is the current trail; moving it here is Phase 2' },
+// ── Coverage authoring (the Admin Management console, §12.4) ────────────────
+// Deciding that a CATEGORY of events needs no resolution (or who must be told)
+// is itself a decision worth attributing: it changes what the whole engine does
+// for every future matching row, so it is recorded, versioned and auditable.
+  { key: 'rule.created', domain: 'rule', status: 'covered', atomic: true,
+    summary: 'A coverage rule was authored for a category of events',
+    file: 'src/worker/routes/ops.ts' },
+  { key: 'rule.updated', domain: 'rule', status: 'covered', atomic: true,
+    summary: 'A coverage rule was edited (a version was appended)',
+    file: 'src/worker/routes/ops.ts' },
+  { key: 'rule.backfilled', domain: 'rule', status: 'covered', atomic: false,
+    summary: 'Historical unmatched events were resolved by a new coverage',
+    file: 'src/worker/routes/ops.ts' },
 ];
 
 const BY_KEY = new Map(AUDIT_CATALOG.map((d) => [d.key, d]));
@@ -308,4 +324,39 @@ export function criticalEvents(): AuditEventDef[] {
 /** Every domain with at least one covered event (the audit explorer's tabs). */
 export function coveredDomains(): string[] {
   return [...new Set(AUDIT_CATALOG.filter((d) => d.status === 'covered').map((d) => d.domain))];
+}
+
+/**
+ * Triage whitelist (OPERATIONS_PLATFORM_PLAN.md §6.1, §12.5) — the eventTypes
+ * whose UNMATCHED rows surface in the Admin console for a human decision.
+ *
+ * Deliberately explicit and small. The default is "not eligible": a new or
+ * technical eventType is simply never queued (it is never silently *resolved*
+ * either — it just does not need a resolution). Widening this list is a
+ * founder/ops decision, and every entry must be a `covered` business event.
+ */
+export const TRIAGE_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'enquiry.created',
+  'enquiry.updated',
+  'enquiry.rates_received',
+  'order.dispatched',
+  'order.rescheduled',
+  'order.amended',
+  'estimate.accepted',
+  'estimate.declined',
+  'quote.accepted',
+  'quote.declined',
+  'customer.change_requested',
+  'debtor.situation_changed',
+  'accounts.task_logged',
+  'fieldvisit.received',
+  'hr.leave_requested',
+  'message.sent',
+  'thread.replied',
+]);
+
+/** A row is queued only when its eventType is declared AND triage-eligible. */
+export function isTriageEligible(key: string): boolean {
+  const def = BY_KEY.get(String(key ?? '').trim());
+  return !!def && def.status === 'covered' && TRIAGE_EVENT_TYPES.has(def.key);
 }

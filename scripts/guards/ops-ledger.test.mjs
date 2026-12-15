@@ -1,0 +1,106 @@
+// ops-ledger — the operations platform contract (OPERATIONS_PLATFORM_PLAN.md).
+// Pins the pieces a grep can prove: the helper tables exist, the ONE commit path
+// is log-first and atomic, the dispatcher is idempotent on (consumer, eventId),
+// and live fan-out is tag-scoped instead of global.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const ROOT = join(import.meta.dirname, '..', '..');
+const BE = join(ROOT, 'founder-os_backend');
+const read = (p) => readFileSync(join(BE, p), 'utf8');
+
+test('the ledger migration declares every helper table additively', () => {
+  const sql = read('migrations/0233_ops_ledger.sql');
+  for (const t of [
+    'hlp_log_consumer',
+    'hlp_log_delivery',
+    'hlp_log_coverage',
+    'hlp_resolution_queue',
+    'hlp_entity_resolution',
+    'hlp_assignment_exception',
+    'hlp_log_failure',
+    'hlp_channel_delivery',
+    'hlp_log_archive',
+  ]) {
+    assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${t}\\b`), `missing table ${t}`);
+  }
+  // Idempotent / additive: no destructive DDL in the ledger migration.
+  assert.doesNotMatch(sql, /\bDROP\s+TABLE\b/i);
+  assert.doesNotMatch(sql, /\bDELETE\s+FROM\b/i);
+});
+
+test('the commit path is log-first inside ONE db.batch', () => {
+  const src = read('src/shared/commit.ts');
+  // It must reuse the single core_log writer, never raw SQL.
+  assert.match(src, /from '\.\/core-log'/);
+  assert.match(src, /logStatement\(/);
+  assert.doesNotMatch(src, /INSERT\s+INTO\s+core_log/i);
+  // The batch must be atomic and the log rows must come first.
+  assert.match(src, /db\.batch\(all\)/);
+  assert.match(src, /\[\.\.\.logStatements, \.\.\.statements\]/);
+  // The log-first invariant is enforced, not advisory.
+  assert.match(src, /at least one core_log entry is required/);
+  // The reaction is off the response.
+  assert.match(src, /dispatchOps\(env, rows\)/);
+});
+
+test('the dispatcher is idempotent on (consumer, eventId) and never throws', () => {
+  const src = read('src/modules/ops/dispatch.ts');
+  assert.match(src, /ON CONFLICT\(consumer, eventId\) DO NOTHING/);
+  assert.match(src, /PRIMARY KEY \(consumer, eventId\)|consumer, eventId/);
+  // Never let a reaction break the committed write.
+  assert.match(src, /never throws|Never throws|catch/);
+  // The cursor is the monotonic rowid (core_log has no sequence column).
+  assert.match(src, /WHERE rowid > \?/);
+  assert.match(src, /MAX\(hlp_log_consumer\.lastRowid, excluded\.lastRowid\)/);
+});
+
+test('the EventHub scopes fan-out by tag and keeps the legacy path', () => {
+  const src = read('src/durable/event-hub.ts');
+  assert.match(src, /acceptWebSocket\(pair\[1\], tags\)/);
+  assert.match(src, /getWebSockets\(tag\)/);
+  // Tagless broadcast still fans out to every socket (legacy data-changed).
+  assert.match(src, /getWebSockets\(\)/);
+  assert.match(src, /__tags/);
+});
+
+test('the events socket is tagged with user + employee scope', () => {
+  const route = read('src/worker/routes/events.ts');
+  assert.match(route, /resolveEmployeeKey/);
+  assert.match(route, /viewerTags/);
+  assert.match(route, /tag=\$\{encodeURIComponent/);
+  const identity = read('src/modules/ops/identity.ts');
+  assert.match(identity, /`user:\$\{uid\}`/);
+  assert.match(identity, /`emp:\$\{employeeKey\}`/);
+});
+
+test('the notify wrapper broadcasts after a successful create', () => {
+  const src = read('src/modules/ops/notify.ts');
+  assert.match(src, /notifyUsers/);
+  assert.match(src, /broadcastToEnv\(env, 'notifications'/);
+});
+
+test('the cron drain arm tails core_log and chat enters the ledger', () => {
+  const dispatch = read('src/modules/ops/dispatch.ts');
+  assert.match(dispatch, /export async function drainOps/);
+  // First run seeds at the current head — history is never replayed.
+  assert.match(dispatch, /COALESCE\(MAX\(rowid\), 0\)/);
+  const cron = read('src/worker/cron.ts');
+  assert.match(cron, /drainOps/, 'cron must register the drain arm');
+  const chat = read('src/worker/routes/chat.ts');
+  assert.match(chat, /eventType: 'message.sent'/, 'chat must log message.sent');
+  assert.match(chat, /writeLog\(/, 'chat must write through the shared core_log helper');
+});
+
+test('one notification store: the duplicate hook/api/dock are gone, FAB is global', () => {
+  const fe = join(ROOT, 'founder-os_frontend', 'src');
+  assert.equal(existsSync(join(fe, 'hooks', 'useNotifications.ts')), false, 'duplicate hook must stay deleted');
+  assert.equal(existsSync(join(fe, 'personal', 'api.ts')), false, 'duplicate personal/api must stay deleted');
+  assert.equal(existsSync(join(fe, 'position-widgets', 'NotificationDock.tsx')), false, 'dashboard-only dock must stay deleted');
+  const overlay = readFileSync(join(fe, 'components', 'notifications', 'NotificationOverlay.tsx'), 'utf8');
+  assert.match(overlay, /NotificationFab/, 'the always-on FAB must mount once in the overlay');
+  const page = readFileSync(join(fe, 'app', 'page.tsx'), 'utf8');
+  assert.match(page, /NotificationProvider/, 'one provider tree wraps the app');
+});

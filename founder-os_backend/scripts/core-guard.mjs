@@ -86,6 +86,7 @@ const CORE_WRITE_EXEMPT = [
   { prefix: 'founder-os_backend/src/modules/client-link/history.ts:', why: 'UPDATE core_customer inside the same db.batch() as its logStatement()' },
   { prefix: 'founder-os_backend/src/modules/master-data/store.ts:', why: 'Customer Master core mirror (UPDATE core_customer); moves to modules/core in a later phase' },
   { prefix: 'founder-os_backend/src/modules/master-data/upsert.ts:', why: 'Customer Master import path (INSERT core_customer); moves to modules/core in a later phase' },
+  { prefix: 'founder-os_backend/src/modules/master-data/customer-types.ts:', why: 'Customer Master type mirror (UPDATE core_customer); same reviewed mirror as store.ts/upsert.ts' },
 ];
 
 // generator scripts only emit SQL TEXT and never open a D1 connection; session-e2e seeds a
@@ -103,6 +104,35 @@ try {
     .filter((l) => !CORE_WRITE_EXEMPT.some((e) => l.startsWith(e.prefix)))
     .filter((l) => !CORE_WRITE_EXEMPT_PATHS.test(l));
   for (const h of hits) errors.push(`core_* write outside src/modules/core/: ${h}`);
+} catch {}
+
+// ── Log-first gate (Phase 1 / P1-7) ──────────────────────────────────────────
+// A catalogue `covered` + `atomic: true` event must be written with an atomic
+// primitive: `logInBatch()`/`commit()`, or a `logStatement()` composed into a
+// `.batch()`. The files below are the reviewed legacy debt that Phase 1 migrates
+// one by one — the list SHRINKS, and a NEW un-batched critical event fails CI.
+const ATOMIC_DEBT = new Set([
+  'src/modules/master-data/upsert.ts',
+  'src/modules/master-data/store.ts',
+  'src/modules/master-data/change-requests.ts',
+  'src/modules/estimates/audit.ts',
+]);
+try {
+  const catalog = read('src/shared/audit-catalog.ts');
+  const entryRe = /\{\s*key:\s*'([^']+)'([\s\S]*?)\},\s*\n/g;
+  for (const m of catalog.matchAll(entryRe)) {
+    const body = m[2];
+    if (!/status:\s*'covered'/.test(body) || !/atomic:\s*true/.test(body)) continue;
+    const file = (body.match(/file:\s*'([^']+)'/) || [])[1];
+    if (!file || ATOMIC_DEBT.has(file)) continue;
+    let src = '';
+    try { src = read(file); } catch { continue; }
+    const atomic = /logInBatch\(|commit\(/.test(src)
+      || (/logStatement\(/.test(src) && /\.batch\(/.test(src));
+    if (!atomic) {
+      errors.push(`critical event ${m[1]} (${file}) is written without an atomic batch (logInBatch/commit)`);
+    }
+  }
 } catch {}
 
 if (errors.length) {

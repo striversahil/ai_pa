@@ -56,9 +56,15 @@ describe('position workspace builder (phase 1, root-only)', () => {
     for (const f of ['position-widgets/SeverityFeed.tsx', 'position-widgets/MyTasksWidget.tsx', 'position-widgets/TargetTileWidget.tsx', 'position-widgets/PresenceDots.tsx', 'views/workspace/PersonWorkspace.tsx']) {
       assert.throws(() => fe(f), `dead code must stay deleted: ${f}`);
     }
-    const api = fe('personal/api.ts');
-    assert.ok(api.includes('/api/work/team') && api.includes('/api/notifications'), 'personal api must own work + notifications reads');
-    assert.ok(api.includes('worker/routes/work.ts'), 'personal api must name its backend mirror');
+    // P2-5: one notification domain API; the duplicate personal/api path and
+    // hook stay deleted, and the global FAB is presentational (never fetches).
+    assert.throws(() => fe('personal/api.ts'), 'personal/api must stay deleted (one store)');
+    assert.throws(() => fe('hooks/useNotifications.ts'), 'duplicate notification hook must stay deleted');
+    const api = fe('notifications/api.ts');
+    assert.ok(api.includes('/notifications') && api.includes('api.get'), 'the one notification api owns the inbox read');
+    for (const f of ['components/notifications/NotificationFab.tsx', 'components/notifications/NotificationOverlay.tsx']) {
+      assert.ok(!fe(f).includes('fetch('), `${f} must not fetch (reads the provider store)`);
+    }
   });
 
   it('sidebar: dashboard tile grid + root-only gallery', () => {
@@ -129,7 +135,8 @@ describe('position workspace builder (phase 1, root-only)', () => {
       assert.ok(head.includes(panel), `Sales Head page must compose the real ${panel} (never a copy)`);
     }
     assert.ok(fe('components/core-quote/QuickCapturePanel.tsx').includes('import("@/components/EnquiryTracker")'), 'Quick Capture mounts the real EnquiryTracker');
-    assert.ok(head.includes('NotificationDock'), 'delay bell rides the custom dashboard');
+    assert.ok(!head.includes('NotificationDock'), 'dashboard-only delay bell retired (global FAB instead)');
+    assert.ok(fe('components/notifications/NotificationOverlay.tsx').includes('NotificationFab'), 'always-on bottom-right FAB mounts once, globally');
     assert.ok(head.includes('useWorkspaces') && head.includes('WorkspaceRenderer'), 'admin-granted sheets beyond Sales render as extra tabs (same renderer other roles get)');
     assert.ok(head.includes('IMPLIED_SCOPES'), 'root preview scopes extras to the sales-head bundle — never root omniscience');
     assert.ok(!head.includes('fetch('), 'custom dashboard must go through domain api modules');

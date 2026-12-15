@@ -1,35 +1,21 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// routes/work.ts — My Work queue + notifications API (Phase 2).
+// routes/work.ts — the Work engine's HTTP surface (My · Team · Department ·
+// Founder) + the task lifecycle. Worker-only (Express is frozen).
 //
-// Worker-only (Express is frozen). Projection runs lazily on read: the
-// estimate-followup projector converges open assignments into OPEN actions,
-// then the scoped read serves them. Escalation sweep is LOG-ONLY (SystemJob
-// WOULD_ESCALATE rows, no notifications) until thresholds are reviewed.
+// The task master is `core_action`; a transition is a CORE write and lives in
+// modules/core/projectors.ts#transitionTask. This module is the orchestrator:
+// resolve the viewer's scope, delegate the write, record the sidecar timestamps,
+// push a live hint. Projection still runs lazily on the My/Team reads.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
-import { authStore, deps, getMe, readSessionCookie, type Bindings } from '../context';
+import { authStore, deps, getMe, notifyLive, LiveEvent, readSessionCookie, type Bindings } from '../context';
+import { readBody } from '../http';
 import { resolveCaller } from '../../modules/core/permissions';
-import { projectEstimateFollowups, sweepEscalationsLogOnly } from '../../modules/core/projectors';
+import { projectEstimateFollowups, sweepEscalationsLogOnly, transitionTask } from '../../modules/core/projectors';
+import { canActOnTask, recordTransitionMeta, resolveWorkView, shapeWorkAction, type WorkView } from '../../modules/ops/work';
+import { notifyAndBroadcast } from '../../modules/ops/notify';
 
-function nowIso(): string {
-  return new Date().toISOString();
-}
-
-function shapeAction(a: any, names: Map<string, string>): any {
-  return {
-    id: a.id,
-    category: a.category,
-    title: a.title,
-    entityType: a.entityType ?? null,
-    entityId: a.entityId ?? null,
-    assigneeId: a.assigneeId ?? null,
-    assigneeName: (a.assigneeId && names.get(a.assigneeId)) || null,
-    dueAt: a.dueAt ?? null,
-    priority: a.priority ?? 'MEDIUM',
-    status: a.status,
-    createdAt: a.createdAt ?? null,
-  };
-}
+const VIEWS: WorkView[] = ['my', 'team', 'department', 'founder'];
 
 async function employeeNames(p: any, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
@@ -65,7 +51,7 @@ export function registerWorkRoutes(app: Hono<{ Bindings: Bindings }>): void {
         take: 200,
       }).catch(() => []);
       const names = await employeeNames(prisma as any, rows.map((r) => r.assigneeId).filter(Boolean));
-      return c.json({ actions: rows.map((r) => shapeAction(r, names)), scope: caller.scope, projection, sweep });
+      return c.json({ actions: rows.map((r) => shapeWorkAction(r, names)), scope: caller.scope, projection, sweep });
     } catch (e: any) {
       return c.json({ error: e?.message ?? 'work queue unavailable' }, 500);
     }
@@ -91,12 +77,72 @@ export function registerWorkRoutes(app: Hono<{ Bindings: Bindings }>): void {
         : caller.visibleEmployeeIds;
       const sweep = await sweepEscalationsLogOnly(prisma as any, sweepIds);
       const names = await employeeNames(prisma as any, rows.map((r) => r.assigneeId).filter(Boolean));
-      return c.json({ actions: rows.map((r) => shapeAction(r, names)), scope: caller.scope, sweep });
+      return c.json({ actions: rows.map((r) => shapeWorkAction(r, names)), scope: caller.scope, sweep });
     } catch (e: any) {
       return c.json({ error: e?.message ?? 'team queue unavailable' }, 500);
     }
   });
 
+  /** The four scoped queues: My · Team · Department · Founder (§8.4). */
+  app.get('/api/work/queue', async (c) => {
+    const v = await viewer(c);
+    if (v.error) return v.error;
+    try {
+      const { prisma } = deps();
+      const caller = await resolveCaller(prisma as any, v.me.user?.id ?? null, v.me);
+      const requested = String(c.req.query('view') ?? 'my') as WorkView;
+      const view = VIEWS.includes(requested) ? requested : 'my';
+      const resolved = await resolveWorkView(prisma as any, caller, view);
+      if (!resolved) return c.json({ error: 'This view is not available to you' }, 403);
+      const rows: any[] = await (prisma as any).coreAction
+        .findMany({ where: resolved.where, orderBy: { createdAt: 'desc' }, take: 300 })
+        .catch(() => []);
+      const names = await employeeNames(prisma as any, rows.map((r) => r.assigneeId).filter(Boolean));
+      return c.json({ view, scope: resolved.scope, count: rows.length, actions: rows.map((r) => shapeWorkAction(r, names)) });
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'work view unavailable' }, 500);
+    }
+  });
+
+  /** Lifecycle: acknowledged · started · completed · blocked · cancelled · reopen. */
+  app.post('/api/work/actions/:id/transition', async (c) => {
+    const v = await viewer(c);
+    if (v.error) return v.error;
+    try {
+      const { prisma } = deps();
+      const p = prisma as any;
+      const caller = await resolveCaller(p, v.me.user?.id ?? null, v.me);
+      const body = await readBody<{ to?: string; note?: string }>(c);
+      const action: any = await p.coreAction.findUnique({ where: { id: c.req.param('id') ?? '' } }).catch(() => null);
+      if (!action) return c.json({ error: 'no such task' }, 404);
+      if (!canActOnTask(caller, action.assigneeId)) return c.json({ error: 'not your task' }, 403);
+      const result = await transitionTask(p, {
+        actionId: action.id,
+        to: String(body.to ?? ''),
+        by: caller.employeeId ?? v.me.user?.id ?? null,
+        note: body.note ?? null,
+      });
+      if (!result.ok) return c.json({ error: result.error ?? 'illegal transition', from: result.from }, 409);
+      await recordTransitionMeta(c.env, action.id, result.to);
+      // Completing someone else's task tells its owner.
+      if (result.to === 'DONE' && action.assigneeId && action.assigneeId !== caller.employeeId) {
+        await notifyAndBroadcast(c.env, [{
+          employeeId: String(action.assigneeId),
+          title: 'Task marked done',
+          body: `${String(action.title ?? 'A task').slice(0, 120)} — completed by ${caller.employeeId ?? 'a manager'}.`,
+          entityType: 'core_action', entityId: action.id, actionId: action.id,
+        }], caller.employeeId ?? null, { waitUntil: (x) => c.executionCtx?.waitUntil?.(x) });
+      }
+      notifyLive(c, { type: LiveEvent.Tasks, actionId: action.id, to: result.to });
+      const row: any = await p.coreAction.findUnique({ where: { id: action.id } }).catch(() => null);
+      const names = await employeeNames(p, row?.assigneeId ? [row.assigneeId] : []);
+      return c.json({ ok: true, from: result.from, to: result.to, action: row ? shapeWorkAction(row, names) : null });
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'transition failed' }, 500);
+    }
+  });
+
+  /** Back-compat: the old "complete" URL is the DONE transition. */
   app.post('/api/work/actions/:id/complete', async (c) => {
     const v = await viewer(c);
     if (v.error) return v.error;
@@ -105,85 +151,25 @@ export function registerWorkRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const p = prisma as any;
       const caller = await resolveCaller(p, v.me.user?.id ?? null, v.me);
       const action: any = await p.coreAction.findUnique({ where: { id: c.req.param('id') ?? '' } }).catch(() => null);
-      if (!action || action.status !== 'OPEN') return c.json({ error: 'no such open action' }, 404);
-      const allowed = caller.scope === 'ALL' || caller.scope === 'DEPARTMENT'
-        || (caller.employeeId && action.assigneeId === caller.employeeId)
-        || (caller.scope === 'TEAM' && caller.visibleEmployeeIds.includes(action.assigneeId));
-      if (!allowed) return c.json({ error: 'not your action' }, 403);
-      const row: any = await p.coreAction.update({
-        where: { id: action.id },
-        data: { status: 'DONE', completedBy: caller.employeeId ?? 'manager', completedAt: nowIso(), updatedAt: nowIso() },
-      });
-      try {
-        await p.coreActionEvent.create({
-          data: { id: `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`, actionId: action.id, eventType: 'COMPLETED', actorType: 'EMPLOYEE', actorId: caller.employeeId, note: null },
-        });
-        await p.coreAuditEvent.create({
-          data: {
-            id: `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}x`, actorType: 'EMPLOYEE', actorId: caller.employeeId,
-            source: 'dashboard', entityType: 'core_action', entityId: action.id, operation: 'complete',
-            changes: JSON.stringify({ status: { from: 'OPEN', to: 'DONE' } }),
-          },
-        });
-      } catch { /* audit best-effort */ }
-      // Phase 6a producer: completing someone else's action notifies them.
-      try {
-        const { notifyUsers } = await import('../../modules/core/notify');
-        const actorName = caller.employeeId ?? 'a manager';
-        if (action.assigneeId && action.assigneeId !== caller.employeeId) {
-          await notifyUsers([{
-            employeeId: String(action.assigneeId), title: 'Follow-up marked done',
-            body: `${String(action.title ?? 'A follow-up').slice(0, 120)} — completed by ${actorName}.`,
-            entityType: 'core_action', entityId: action.id, actionId: action.id,
-          }], caller.employeeId);
-        }
-      } catch { /* never block completion */ }
-      return c.json({ action: shapeAction(row, await employeeNames(p, [row.assigneeId].filter(Boolean))) });
+      if (!action) return c.json({ error: 'no such open action' }, 404);
+      if (!canActOnTask(caller, action.assigneeId)) return c.json({ error: 'not your action' }, 403);
+      const result = await transitionTask(p, { actionId: action.id, to: 'DONE', by: caller.employeeId ?? 'manager' });
+      if (!result.ok) return c.json({ error: result.error ?? 'illegal transition', from: result.from }, 409);
+      await recordTransitionMeta(c.env, action.id, result.to);
+      if (action.assigneeId && action.assigneeId !== caller.employeeId) {
+        await notifyAndBroadcast(c.env, [{
+          employeeId: String(action.assigneeId),
+          title: 'Follow-up marked done',
+          body: `${String(action.title ?? 'A follow-up').slice(0, 120)} — completed by ${caller.employeeId ?? 'a manager'}.`,
+          entityType: 'core_action', entityId: action.id, actionId: action.id,
+        }], caller.employeeId ?? null, { waitUntil: (x) => c.executionCtx?.waitUntil?.(x) });
+      }
+      notifyLive(c, { type: LiveEvent.Tasks, actionId: action.id, to: 'DONE' });
+      const row: any = await p.coreAction.findUnique({ where: { id: action.id } }).catch(() => null);
+      const names = await employeeNames(p, row?.assigneeId ? [row.assigneeId] : []);
+      return c.json({ action: row ? shapeWorkAction(row, names) : null });
     } catch (e: any) {
       return c.json({ error: e?.message ?? 'complete failed' }, 500);
-    }
-  });
-
-  // Phase 6a: in-app pull — own QUEUED notifications, newest first.
-  app.get('/api/notifications', async (c) => {
-    const v = await viewer(c);
-    if (v.error) return v.error;
-    try {
-      const { prisma } = deps();
-      const caller = await resolveCaller(prisma as any, v.me.user?.id ?? null, v.me);
-      if (!caller.employeeId) return c.json({ notifications: [], unread: 0 });
-      const rows: any[] = await (prisma as any).coreNotification?.findMany?.({
-        where: { employeeId: caller.employeeId, status: 'QUEUED' },
-        orderBy: { createdAt: 'desc' }, take: 100,
-      }).catch(() => []) ?? [];
-      return c.json({
-        unread: rows.length,
-        notifications: rows.map((r: any) => ({
-          id: String(r.id), title: String(r.title ?? ''), body: String(r.body ?? ''),
-          entityType: r.entityType ?? null, entityId: r.entityId ?? null,
-          actionId: r.actionId ?? null, createdAt: r.createdAt ?? null,
-        })),
-      });
-    } catch (e: any) {
-      return c.json({ error: e?.message ?? 'notifications unavailable' }, 500);
-    }
-  });
-
-  app.post('/api/notifications/:id/read', async (c) => {
-    const v = await viewer(c);
-    if (v.error) return v.error;
-    try {
-      const { prisma } = deps();
-      const p = prisma as any;
-      const caller = await resolveCaller(p, v.me.user?.id ?? null, v.me);
-      const row: any = await p.coreNotification?.findUnique?.({ where: { id: c.req.param('id') ?? '' } }).catch(() => null);
-      if (!row) return c.json({ error: 'no such notification' }, 404);
-      if (!caller.employeeId || String(row.employeeId) !== caller.employeeId) return c.json({ error: 'not yours' }, 403);
-      const { markNotificationRead } = await import('../../modules/core/notify');
-      await markNotificationRead(String(row.id));
-      return c.json({ ok: true });
-    } catch (e: any) {
-      return c.json({ error: e?.message ?? 'mark-read failed' }, 500);
     }
   });
 }

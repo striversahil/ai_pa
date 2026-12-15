@@ -1,0 +1,66 @@
+// ops/api.ts — every fetch the Admin Management console makes.
+//
+// Components never call `fetch` directly (house rule): they go through the hooks
+// in useOps.ts, which call these functions, which call the shared `api` client.
+// Backend mirror: `founder-os_backend/src/worker/routes/ops.ts`.
+import { api } from "@/api/client";
+import type {
+  Condition,
+  CoveragePage,
+  EffectRow,
+  PreviewResult,
+  RuleRow,
+  UnclassifiedPage,
+} from "./types";
+
+export const fetchUnclassified = (params: { page: number; limit: number; q?: string; sort?: string; eventType?: string }) => {
+  const qs = new URLSearchParams();
+  qs.set("page", String(params.page));
+  qs.set("limit", String(params.limit));
+  if (params.q) qs.set("q", params.q);
+  if (params.sort) qs.set("sort", params.sort);
+  if (params.eventType) qs.set("eventType", params.eventType);
+  return api.get<UnclassifiedPage>(`/ops/unclassified?${qs.toString()}`);
+};
+
+export const fetchCoverage = (params: { page: number; limit: number; q?: string; eventType?: string }) => {
+  const qs = new URLSearchParams();
+  qs.set("page", String(params.page));
+  qs.set("limit", String(params.limit));
+  if (params.q) qs.set("q", params.q);
+  if (params.eventType) qs.set("eventType", params.eventType);
+  return api.get<CoveragePage>(`/ops/coverage?${qs.toString()}`);
+};
+
+export const fetchRules = (params: { page: number; limit: number; q?: string; eventType?: string }) => {
+  const qs = new URLSearchParams();
+  qs.set("page", String(params.page));
+  qs.set("limit", String(params.limit));
+  if (params.q) qs.set("q", params.q);
+  if (params.eventType) qs.set("eventType", params.eventType);
+  return api.get<{ rows: RuleRow[]; total: number; page: number; limit: number; totalPages: number }>(`/ops/rules?${qs.toString()}`);
+};
+
+export const fetchRuleEffects = (ruleId: string) => api.get<{ rows: EffectRow[] }>(`/ops/rules/${encodeURIComponent(ruleId)}/effects`);
+
+export const previewCondition = (eventType: string, condition: Condition) =>
+  api.post<PreviewResult>("/ops/preview", { eventType, condition });
+
+export interface SaveRuleInput {
+  id?: string;
+  eventType: string;
+  name?: string;
+  priority?: number;
+  condition?: Condition;
+  note?: string;
+  actions: { kind: "ignore" | "notify" | "task"; params?: Record<string, unknown> }[];
+  applyBackfill?: boolean;
+}
+
+export const saveRule = (input: SaveRuleInput) => api.post<{ ok: boolean; rule: RuleRow }>("/ops/rules", input);
+
+export const retireRule = (id: string) => api.del<{ ok: boolean; rule: RuleRow }>(`/ops/rules/${encodeURIComponent(id)}`);
+
+/** The HR employee roster — the notify rule's explicit recipients (§8.3 Phase 3). */
+export const fetchRecipients = () =>
+  api.get<{ people: { employee: { id: string; name: string; displayName: string; department: string | null } }[] }>("/org/people");

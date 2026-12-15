@@ -1,169 +1,198 @@
-// notifications.test.mjs — Guards for the notification engine.
+// notifications — the bell INBOX contract + the retirement of the old engine.
 //
-// Locks the parts that must never drift:
-//   1. the founder's 5-level palette (labels/colours/level-1 = resolved);
-//   2. level math + mustache rendering, BE ↔ FE identical (mirror);
-//   3. the authored-SQL firewall (read-only, single statement);
-//   4. IST-aligned windows + next-due (so "hourly" means the shop-floor hour);
-//   5. the guard's own sample: the founder's escalation message renders exactly.
-//
-// Run: `node --test "scripts/guards/*.test.mjs"`
+// P3-8 deleted the SQL notification engine (rule authoring, metric SQL, the
+// sweep, the hlp_notification_* sidecars). What survives is the inbox the bell
+// reads (`core_notification`) and the 1..5 palette that colours it. This guard
+// pins both, and pins that the engine cannot creep back.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BACKEND_DIR, FRONTEND_SRC, bundleToFile } from './_bundle.mjs';
+import { BACKEND_DIR, FRONTEND_SRC, REPO_ROOT, bundleToFile } from './_bundle.mjs';
 
-const beLevels = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/modules/notifications/levels.ts'))).href);
-const beTemplate = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/modules/notifications/template.ts'))).href);
-const beSql = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/modules/notifications/metric-sql.ts'))).href);
-const beWindow = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/modules/notifications/window.ts'))).href);
-const feLevels = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'notifications/levels.ts'), { alias: { '@': FRONTEND_SRC } })).href);
-const feTemplate = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'notifications/template.ts'), { alias: { '@': FRONTEND_SRC } })).href);
+const fe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
+const be = (p) => readFileSync(join(BACKEND_DIR, p), 'utf8');
 
-const FOUNDER_LEVELS = [
-  { level: 1, colorName: 'Green', hexColor: '#2E7D32', label: 'Normal / Resolved' },
-  { level: 2, colorName: 'Light Green', hexColor: '#689F38', label: 'Info / Low' },
-  { level: 3, colorName: 'Yellow', hexColor: '#FBC02D', label: 'Warning / Moderate' },
-  { level: 4, colorName: 'Orange', hexColor: '#F57C00', label: 'High / Major' },
-  { level: 5, colorName: 'Dark Red', hexColor: '#B71C1C', label: 'Critical / Severe' },
-];
+/** Drop comments so a header that NAMES a retired table is not mistaken for a
+ *  reader of it — the check is about code, not prose. */
+const code = (src) => String(src)
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/^\s*\/\/.*$/gm, '')
+  .replace(/^\s*--.*$/gm, '');
 
-describe('notification levels', () => {
-  it('ships the founder palette (one definition per level, valid hex)', () => {
-    const levels = beLevels.normalizeLevels(JSON.stringify(FOUNDER_LEVELS));
+const inboxLevels = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/modules/inbox/levels.ts'))).href);
+const inboxRead = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/modules/inbox/read.ts'))).href);
+const feLevels = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'notifications/levels.ts'))).href);
+
+describe('notification levels (the palette that outlives the engine)', () => {
+  it('ships the founder palette: one definition per level, valid hex', () => {
+    const levels = inboxLevels.DEFAULT_LEVELS;
     assert.equal(levels.length, 5);
     assert.deepEqual(levels.map((l) => l.level), [1, 2, 3, 4, 5]);
-    for (const l of levels) assert.match(l.hexColor, /^#[0-9A-F]{6}$/);
-    assert.equal(levels[0].label, 'Normal / Resolved');
-    assert.equal(levels[4].hexColor, '#B71C1C');
+    for (const l of levels) {
+      assert.match(l.hexColor, /^#[0-9A-F]{6}$/, `bad hex for level ${l.level}`);
+      assert.ok(l.label && l.colorName && l.description, `level ${l.level} is incomplete`);
+    }
   });
 
-  it('falls back to the founder palette on garbage, and normalises bare hex', () => {
-    const levels = beLevels.normalizeLevels('not json at all');
-    assert.deepEqual(levels.map((l) => l.hexColor), beLevels.DEFAULT_LEVELS.map((l) => l.hexColor));
-    const partial = beLevels.normalizeLevels([{ level: 3, hexColor: 'abc123' }]);
-    assert.equal(partial[2].hexColor, '#ABC123');
-    assert.equal(partial[2].label, 'Warning / Moderate');
+  it('falls back to the founder palette on garbage and normalises a bare hex', () => {
+    const fallback = inboxLevels.normalizeLevels(null);
+    assert.deepEqual(fallback.map((l) => l.hexColor), inboxLevels.DEFAULT_LEVELS.map((l) => l.hexColor));
+    const custom = inboxLevels.normalizeLevels(JSON.stringify([{ level: 3, hexColor: 'ff0000', label: 'Spike' }]));
+    assert.equal(custom[2].hexColor, '#FF0000');
+    assert.equal(custom[2].label, 'Spike');
+    assert.equal(custom[0].label, inboxLevels.DEFAULT_LEVELS[0].label, 'missing entries keep the founder default');
   });
 
   it('never leaves the 1..5 range', () => {
-    for (const input of [0, -3, 9, null, 'x', 2.6]) {
-      const level = beLevels.clampLevel(input);
-      assert.ok(level >= 1 && level <= 5, `clampLevel(${input}) = ${level}`);
-    }
+    assert.equal(inboxLevels.clampLevel(-3), 1);
+    assert.equal(inboxLevels.clampLevel(0), 1);
+    assert.equal(inboxLevels.clampLevel(9), 5);
+    assert.equal(inboxLevels.clampLevel('nope'), 2);
   });
 
-  it('threshold lookup takes the HIGHEST matching level', () => {
-    const thresholds = [
-      { level: 3, op: 'lt', value: 5 },
-      { level: 5, op: 'lt', value: 2 },
-      { level: 4, op: 'lt', value: 3 },
-    ];
-    assert.equal(beLevels.levelForValue(thresholds, 1), 5);
-    assert.equal(beLevels.levelForValue(thresholds, 2), 4);
-    assert.equal(beLevels.levelForValue(thresholds, 4), 3);
-    assert.equal(beLevels.levelForValue(thresholds, 9), null);
-  });
-
-  it('escalation memory bumps a level per N windows and caps at maxLevel', () => {
-    assert.equal(beLevels.escalatedLevel(3, 0, 2), 3);
-    assert.equal(beLevels.escalatedLevel(3, 2, 2), 4);
-    assert.equal(beLevels.escalatedLevel(3, 6, 2), 5);
-    assert.equal(beLevels.escalatedLevel(4, 100, 1, 5), 5);
-  });
-});
-
-describe('levels + template mirrors (backend ↔ frontend)', () => {
-  it('level maths agree for every level and threshold shape', () => {
-    const thresholds = [{ level: 3, op: 'lt', value: 5 }, { level: 5, op: 'eq', value: 0 }];
-    for (let level = 0; level <= 6; level++) {
-      assert.equal(beLevels.clampLevel(level), feLevels.clampLevel(level));
-      assert.equal(beLevels.levelForValue(thresholds, level), feLevels.levelForValue(thresholds, level));
-      assert.equal(beLevels.escalatedLevel(level, 3, 2), feLevels.escalatedLevel(level, 3, 2));
-    }
-    assert.deepEqual(beLevels.DEFAULT_LEVELS, feLevels.DEFAULT_LEVELS);
-  });
-
-  it('renderTemplate agrees on the founder example + edge cases', () => {
-    const ctx = { AGENT_NAME: 'Ravi', HOURLY_CONNECTED_CALL: 2, value: 2, level: 3, nested: null };
-    const cases = [
-      '{AGENT_NAME} heads up you only have {HOURLY_CONNECTED_CALL} in last hour please improve your calling activity in the next hours',
-      '{agent_name} · {VALUE} · {LEVEL}',
-      'unknown {NOPE} token',
-      '   spacing   {VALUE}   ',
-      '',
-    ];
-    for (const tpl of cases) assert.equal(beTemplate.renderTemplate(tpl, ctx), feTemplate.renderTemplate(tpl, ctx));
-    assert.equal(
-      beTemplate.renderTemplate(cases[0], ctx),
-      'Ravi heads up you only have 2 in last hour please improve your calling activity in the next hours',
+  it('keeps the frontend fallback palette identical to the backend (mirror)', () => {
+    assert.deepEqual(
+      feLevels.DEFAULT_LEVELS.map((l) => [l.level, l.hexColor, l.label]),
+      inboxLevels.DEFAULT_LEVELS.map((l) => [l.level, l.hexColor, l.label]),
     );
-    assert.equal(beTemplate.renderTemplate('unknown {NOPE} token', ctx), 'unknown token');
-    assert.equal(beTemplate.renderTemplate('{nested}', ctx), '');
-  });
-
-  it('exposes the builtin token list to the console', () => {
-    assert.ok(beTemplate.BUILTIN_TOKENS.includes('AGENT_NAME'));
-    assert.ok(beTemplate.BUILTIN_TOKENS.includes('LEVEL_COLOR'));
-    assert.equal(beTemplate.templateTokens('{A} {b} {A}').length, 2);
   });
 });
 
-describe('authored metric SQL firewall', () => {
-  const sample = `SELECT d.telecallerId AS telecaller_id, COUNT(*) AS value, CASE WHEN COUNT(*) < 4 THEN 3 ELSE 1 END AS level
-    FROM DeviceCall d WHERE d.attemptAt >= ?1 AND d.attemptAt < ?2 GROUP BY d.telecallerId`;
-
-  it('accepts the documented SELECT shape', () => {
-    assert.ok(beSql.assertReadOnlySql(sample).startsWith('SELECT'));
-    assert.ok(beSql.assertReadOnlySql('WITH x AS (SELECT 1 AS v) SELECT v FROM x').startsWith('WITH'));
-    assert.ok(beSql.assertReadOnlySql(`${sample};`).length > 0, 'a trailing semicolon is tolerated');
+describe('the inbox reads ONE table', () => {
+  it('queries core_notification and never the retired sidecar', () => {
+    const src = code(be('src/modules/inbox/read.ts'));
+    assert.match(src, /FROM "core_notification"/);
+    assert.doesNotMatch(src, /hlp_notification/);
+    // The canonical inbox is written only by the locked core notifier.
+    assert.doesNotMatch(src, /INSERT\s+INTO\s+"?core_notification/i);
+    // The route still serves the panel; it no longer serves the rule console.
+    const route = be('src/worker/routes/notifications.ts');
+    assert.match(route, /app\.get\('\/api\/notifications'/);
+    assert.doesNotMatch(route, /notification-rules|notification-options|notification-schema|notification-prompt/);
+    assert.doesNotMatch(route, /evaluateRule|runNotificationSweep/);
   });
 
-  it('rejects anything that is not one read-only statement', () => {
-    const bad = [
-      '',
-      'DELETE FROM DeviceCall',
-      'UPDATE DeviceCall SET status = "CONNECTED"',
-      'PRAGMA table_info(DeviceCall)',
-      'ATTACH DATABASE "x" AS y',
-      'DROP TABLE DeviceCall',
-      `${sample}; DROP TABLE DeviceCall`,
-      'SELECT 1; SELECT 2',
-      '/* sneaky */ INSERT INTO x VALUES (1)',
-      '-- only a comment',
-    ];
-    for (const sql of bad) {
-      assert.throws(() => beSql.assertReadOnlySql(sql), /NotificationInputError|read-only|SELECT|statement|empty|comment/i, `should reject: ${sql.slice(0, 40)}`);
+  it('reads newest-first, maps read state, and counts unread', async () => {
+    let DatabaseSync;
+    try {
+      ({ DatabaseSync } = await import('node:sqlite'));
+    } catch {
+      return; // no engine in this runtime — skipped, never faked
     }
+    const db = new DatabaseSync(':memory:');
+    db.exec(
+      `CREATE TABLE core_notification (id TEXT PRIMARY KEY, employeeId TEXT, channel TEXT, title TEXT, body TEXT,
+         entityType TEXT, entityId TEXT, actionId TEXT, status TEXT, createdAt TEXT, sentAt TEXT)`,
+    );
+    const insert = db.prepare(
+      `INSERT INTO core_notification (id, employeeId, channel, title, body, status, createdAt)
+       VALUES (?, ?, 'IN_APP', ?, '', ?, ?)`,
+    );
+    insert.run('n1', 'emp-1', 'Old', 'QUEUED', '2026-12-14T01:00:00.000Z');
+    insert.run('n2', 'emp-1', 'Newest', 'QUEUED', '2026-12-14T03:00:00.000Z');
+    insert.run('n3', 'emp-1', 'Middle', 'READ', '2026-12-14T02:00:00.000Z');
+    insert.run('n4', 'emp-2', 'Other person', 'QUEUED', '2026-12-14T04:00:00.000Z');
+
+    const handle = {
+      prepare(sql) {
+        const stmt = db.prepare(sql);
+        const api = {
+          _v: [],
+          bind(...v) {
+            api._v = v;
+            return api;
+          },
+          async all() {
+            return { results: stmt.all(...api._v) };
+          },
+          async first() {
+            return stmt.get(...api._v) ?? null;
+          },
+          async run() {
+            return { meta: { changes: stmt.run(...api._v).changes } };
+          },
+        };
+        return api;
+      },
+    };
+
+    const panel = await inboxRead.readPanel(handle, 'emp-1', { status: 'all', limit: 200 });
+    assert.deepEqual(panel.map((n) => n.id), ['n2', 'n3', 'n1'], 'newest first, only this employee');
+    assert.equal(panel[0].status, 'QUEUED');
+    assert.equal(panel[1].status, 'READ');
+    assert.equal(panel[0].level, 2, 'engine metadata is gone; rows render the default level');
+    assert.equal(panel[0].ruleKey, '', 'the bell labels an empty rule as system');
+
+    assert.equal(await inboxRead.unreadCount(handle, 'emp-1'), 2);
+    const unread = await inboxRead.readPanel(handle, 'emp-1', { status: 'unread', limit: 200 });
+    assert.deepEqual(unread.map((n) => n.id), ['n2', 'n1']);
+    assert.deepEqual(await inboxRead.readPanel(handle, 'emp-1', { level: 3 }), [], 'level filter is honoured');
+    assert.deepEqual(await inboxRead.getNotificationRow(handle, 'n3'), { id: 'n3', employeeId: 'emp-1', status: 'READ' });
   });
 });
 
-describe('cadence windows (IST-aligned)', () => {
-  it('hourly evaluates the previous full IST hour', () => {
-    // 2026-11-24T08:30:00Z = 14:00 IST → window 13:00–14:00 IST.
-    const w = beWindow.windowFor({ kind: 'hourly' }, new Date('2026-11-24T08:30:00Z'));
-    assert.equal(w.endIso, '2026-11-24T08:30:00.000Z');
-    assert.equal(w.startIso, '2026-11-24T07:30:00.000Z');
+describe('the SQL notification engine is retired (P3-8)', () => {
+  it('the engine module, its guard, and its schema generator are gone', () => {
+    assert.equal(existsSync(join(BACKEND_DIR, 'src/modules/notifications')), false, 'modules/notifications must stay deleted');
+    assert.equal(existsSync(join(REPO_ROOT, 'scripts/gen-schema-relations.mjs')), false, 'the AI schema generator went with the engine');
   });
 
-  it('everyNMin snaps to the N-minute block', () => {
-    const w = beWindow.windowFor({ kind: 'everyNMin', n: 15 }, new Date('2026-11-24T08:37:00Z'));
-    assert.equal(w.endIso, '2026-11-24T08:30:00.000Z');
-    assert.equal(w.startIso, '2026-11-24T08:15:00.000Z');
+  it('the cron no longer sweeps rules', () => {
+    const cron = be('src/worker/cron.ts');
+    assert.doesNotMatch(cron, /runNotificationSweep/);
+    assert.match(cron, /drainOps/, 'the ledger drain replaced it');
   });
 
-  it('next due is always strictly in the future', () => {
-    for (const cadence of [{ kind: 'hourly' }, { kind: 'everyNMin', n: 5 }, { kind: 'daily', atMinute: 570 }]) {
-      const slot = new Date('2026-11-24T08:30:00Z');
-      const next = beWindow.nextDueAt(cadence, slot);
-      assert.ok(next && next.getTime() > slot.getTime(), `nextDueAt(${cadence.kind}) must advance`);
+  it('the drop migration removes the helper tables and the engine-only settings', () => {
+    const sql = code(be('migrations/0236_drop_notification_engine.sql'));
+    for (const t of ['hlp_notification_delivery', 'hlp_notification_rule', 'hlp_notification_state']) {
+      assert.match(sql, new RegExp(`DROP TABLE IF EXISTS ${t}\\b`), `missing drop for ${t}`);
     }
-    assert.equal(beWindow.nextDueAt({ kind: 'manual' }, new Date()), null);
+    assert.match(sql, /DELETE FROM "Setting" WHERE "key" IN \('notifications:settings', 'notifications:prompt'\)/);
+    // The inbox and the ledger are never touched by a retirement.
+    assert.doesNotMatch(sql, /core_notification/);
+    assert.doesNotMatch(sql, /core_log/);
+    assert.doesNotMatch(sql, /notifications:levels/, 'the palette Setting stays — the bell still reads it');
   });
 
-  it('the IST day key is the shop-floor day', () => {
-    // 18:45 UTC = 00:15 IST next day.
-    assert.equal(beWindow.istDayKey(new Date('2026-11-24T18:45:00Z')), '2026-11-25');
+  it('no backend code still speaks to the retired tables', () => {
+    const hits = [];
+    const walk = (d) => {
+      for (const f of readdirSync(d)) {
+        const full = join(d, f);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.ts$/.test(f) && /hlp_notification/.test(code(readFileSync(full, 'utf8')))) hits.push(full);
+      }
+    };
+    walk(join(BACKEND_DIR, 'src'));
+    assert.deepEqual(hits, []);
+  });
+
+  it('the frontend api no longer calls the rule console', () => {
+    const api = fe('notifications/api.ts');
+    assert.match(api, /\/notifications\?/);
+    assert.doesNotMatch(api, /notification-rules|notification-options|notification-schema|notification-prompt/);
+  });
+});
+
+describe('bell panel: hook order + error boundary', () => {
+  it('never calls a hook after the open/closed early return', () => {
+    // The bug: `if (!panelOpen) return null` followed by useMemo → opening the
+    // panel threw "Rendered more hooks than during the previous render".
+    const src = fe('components/notifications/NotificationDrawer.tsx');
+    const early = src.indexOf('if (!panelOpen) return null');
+    assert.ok(early > 0, 'the early return must exist');
+    for (const hook of ['useMemo(', 'useState(', 'useEffect(', 'useCallback(']) {
+      const first = src.indexOf(hook);
+      if (first === -1) continue;
+      assert.ok(first < early, `${hook} must run before the early return`);
+    }
+  });
+
+  it('keeps the overlay inside an error boundary', () => {
+    const page = fe('app/page.tsx');
+    assert.match(page, /<ErrorBoundary>\s*<NotificationOverlay \/>\s*<\/ErrorBoundary>/);
   });
 });
