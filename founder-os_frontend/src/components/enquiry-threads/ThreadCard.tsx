@@ -2,7 +2,7 @@
 import React, { useState } from "react";
 import { Badge, Button } from "@/components/ui";
 import {
-  CATEGORY_LABEL, DESK_LABEL, counterpart, isMyTurn,
+  CATEGORY_LABEL, DESK_LABEL, counterpart, isMyTurn, isRaiser,
   type EnquiryThread, type ThreadAttachment, type ThreadDesk,
 } from "@/enquiry-threads/types";
 import { AttachButton, AttachmentList, useAttachDraft } from "./Attachments";
@@ -61,6 +61,9 @@ export default function ThreadCard({ thread: t, desk, onReply, onResolve, onReop
   const other = counterpart(t, desk);
   const resolved = t.status === "resolved";
   const myTurn = isMyTurn(t, desk);
+  // Only the desk that raised the query may close or explicitly reopen it
+  // (founder rule 2026-12-15); the other side answers by replying.
+  const raiser = isRaiser(t, desk);
   const draft = useAttachDraft();
   const canSend = !busy && !draft.uploading && (!!text.trim() || draft.files.length > 0);
   const waiting = (t.waitingOnAll ?? [t.waitingOn]).filter((d) => d !== desk);
@@ -157,9 +160,15 @@ export default function ThreadCard({ thread: t, desk, onReply, onResolve, onReop
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-2">
               <AttachButton draft={draft} disabled={busy} />
-              {resolved
-                ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(onReopen)}>Reopen</Button>
-                : <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(onResolve)}>✓ Mark resolved</Button>}
+              {resolved ? (
+                raiser
+                  ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(onReopen)}>Reopen</Button>
+                  : <span className="self-center text-caption font-semibold text-[var(--text-tertiary)]">Resolved by {DESK_LABEL[t.resolvedBy ?? t.openedBy]} — reply to reopen</span>
+              ) : (
+                raiser
+                  ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(onResolve)}>✓ Mark resolved</Button>
+                  : <span className="self-center text-caption font-semibold text-[var(--text-tertiary)]">Only {DESK_LABEL[t.openedBy]} can mark this resolved</span>
+              )}
               {onOpenEnquiry && <Button size="sm" variant="ghost" onClick={onOpenEnquiry}>Open enquiry →</Button>}
             </div>
             <div className="flex items-center gap-2">

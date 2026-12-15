@@ -7,6 +7,8 @@
 //               when it is raised (no forwarding step) and answers in place,
 //               presented to Sales as MANAGEMENT (no name, no desk, no vendor
 //               names). A RATE NEGOTIATION never reaches procurement.
+//   2026-12-15  only the desk that raised a query may resolve or explicitly
+//               reopen it; the other side answers by replying (a reply reopens).
 // Also locks the FE type mirror and the retired forward endpoint.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +20,7 @@ const mod = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enqui
 const {
   channelBetween, serveForDesk, canSee, createThread, replyThread, resolveThread, reopenThread,
   deskAllowed, summarizeForDesk, waitingOnAllFor, scrubVendors, stampSalesCopy,
-  displayAuthorName, prettifyAuthorName, looksLikeEmail,
+  displayAuthorName, prettifyAuthorName, looksLikeEmail, isRaiser,
 } = mod;
 
 const me = (scopes, extra = {}) => ({ user: { id: 'u', email: 'x@y', name: 'X' }, scopes, roles: [], isRoot: false, isAdmin: false, ...extra });
@@ -149,11 +151,44 @@ describe('enquiry conversations — category routing (2026-11-21)', () => {
     assert.equal(t.messages.at(-1).by, 'procurement', 'true authorship is stored');
   });
 
-  it('either side may resolve; procurement can resolve its own product query', () => {
+  it('only the raiser may resolve or explicitly reopen (2026-12-15)', () => {
     const t = mk('sales', 'management', 'q', 'product_query').value;
-    assert.equal(resolveThread(t, { desk: 'procurement', name: 'P' }, NOW).value.status, 'resolved');
-    assert.equal(resolveThread(t, { desk: 'sales', name: 'S' }, NOW).value.status, 'resolved');
+    assert.equal(isRaiser(t, 'sales'), true);
+    assert.equal(isRaiser(t, 'management'), false);
+    assert.equal(isRaiser(t, 'procurement'), false);
+    for (const d of ['management', 'procurement']) {
+      const r = resolveThread(t, { desk: d, name: 'X' }, NOW);
+      assert.equal(r.ok, false, `${d} must not resolve a sales-raised query`);
+      assert.equal(r.status, 403);
+    }
+    const closed = resolveThread(t, { desk: 'sales', name: 'S' }, NOW).value;
+    assert.equal(closed.status, 'resolved');
+    assert.equal(closed.resolvedBy, 'sales');
+    // A responder may still reply — and the reply reopens the thread.
+    const reopened = replyThread(closed, { desk: 'management', name: 'M' }, 'an update', NOW);
+    assert.equal(reopened.ok, true);
+    assert.equal(reopened.value.status, 'open');
+    // But a responder may not use the explicit reopen either.
+    const again = resolveThread(t, { desk: 'sales', name: 'S' }, NOW).value;
+    assert.equal(reopenThread(again, { desk: 'management', name: 'M' }, NOW).ok, false);
+    assert.equal(reopenThread(again, { desk: 'procurement', name: 'P' }, NOW).status, 403);
+    assert.equal(reopenThread(again, { desk: 'sales', name: 'S' }, NOW).value.status, 'open');
+  });
+
+  it('management-raised questions are closed by management, not sales', () => {
+    const t = mk('management', 'sales', 'rubber or rexene?', null).value;
+    assert.equal(isRaiser(t, 'management'), true);
+    assert.equal(resolveThread(t, { desk: 'sales', name: 'S' }, NOW).status, 403);
     assert.equal(resolveThread(t, { desk: 'management', name: 'M' }, NOW).value.status, 'resolved');
+  });
+
+  it('the card gates resolve/reopen on the raiser (mirror isRaiser)', () => {
+    const feTypes = readFileSync(join(FRONTEND_SRC, 'enquiry-threads', 'types.ts'), 'utf8');
+    assert.ok(feTypes.includes('export function isRaiser('), 'FE must mirror isRaiser');
+    assert.ok(feTypes.includes('return t.openedBy === desk'), 'FE isRaiser must agree with BE');
+    const card = readFileSync(join(FRONTEND_SRC, 'components', 'enquiry-threads', 'ThreadCard.tsx'), 'utf8');
+    assert.ok(card.includes('isRaiser(t, desk)'), 'the card must gate on the raiser');
+    assert.ok(card.includes('Only {DESK_LABEL[t.openedBy]} can mark this resolved'), 'the other side must be told who can resolve');
   });
 
   it('waiting sets: product queries wait on management AND procurement, sales never hears procurement', () => {

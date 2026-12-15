@@ -14,7 +14,9 @@
 // Founder rule 2026-11-20 (amended 2026-11-21): the internal channel is never
 // visible to sales; procurement may participate ONLY in a product query, and
 // there it is presented to sales as Management. Rate negotiations stay
-// Management↔Sales. Guard: scripts/guards/enquiry-threads.test.mjs.
+// Management↔Sales. Founder rule 2026-12-15: only the desk that raised the
+// query may resolve or explicitly reopen it — the other side replies.
+// Guard: scripts/guards/enquiry-threads.test.mjs.
 import type { MeResponse } from '../auth/types';
 import { canManageRates } from '../enquiries/scopes';
 import { isSafeEnquiryFileKey } from '../../shared/enquiry-files';
@@ -95,6 +97,13 @@ export function partiesOf(channel: ThreadChannel): [ThreadDesk, ThreadDesk] {
 export function otherParty(channel: ThreadChannel, desk: ThreadDesk): ThreadDesk {
   const [a, b] = partiesOf(channel);
   return desk === a ? b : a;
+}
+
+/** The desk that raised the query. Resolve/reopen belong to the raiser alone
+ *  (founder rule 2026-12-15): the other side answers by replying, never by
+ *  closing. Mirror: frontend/src/enquiry-threads/types.ts `isRaiser`. */
+export function isRaiser(thread: Pick<EnquiryThread, 'openedBy'>, desk: ThreadDesk): boolean {
+  return thread.openedBy === desk;
 }
 
 /** Row-level visibility. `category` only widens the sales channel to
@@ -257,9 +266,14 @@ export function replyThread(thread: EnquiryThread, actor: ThreadActor, rawText: 
   };
 }
 
-/** Either side of the thread may resolve (founder choice 2026-11-20). */
+/** Only the raiser may close a query (founder rule 2026-12-15). The other
+ *  side answers by replying — a reply reopens a resolved thread, but no desk
+ *  except the opener can mark it resolved. */
 export function resolveThread(thread: EnquiryThread, actor: ThreadActor, now: string): ThreadResult<EnquiryThread> {
   if (!canSee(thread, actor.desk)) return { ok: false, status: 403, error: 'not a party to this thread' };
+  if (!isRaiser(thread, actor.desk)) {
+    return { ok: false, status: 403, error: `Only ${DESK_LABEL[thread.openedBy]} can mark this query resolved` };
+  }
   if (thread.status === 'resolved') return { ok: true, value: thread };
   return {
     ok: true,
@@ -272,6 +286,9 @@ export function resolveThread(thread: EnquiryThread, actor: ThreadActor, now: st
 
 export function reopenThread(thread: EnquiryThread, actor: ThreadActor, now: string): ThreadResult<EnquiryThread> {
   if (!canSee(thread, actor.desk)) return { ok: false, status: 403, error: 'not a party to this thread' };
+  if (!isRaiser(thread, actor.desk)) {
+    return { ok: false, status: 403, error: `Only ${DESK_LABEL[thread.openedBy]} can reopen this query` };
+  }
   if (thread.status === 'open') return { ok: true, value: thread };
   return {
     ok: true,

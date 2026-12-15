@@ -91,3 +91,10 @@ export function isMyTurn(t: Pick<EnquiryThread, 'status' | 'waitingOn' | 'waitin
   if (t.status === 'resolved') return false;
   return (t.waitingOnAll ?? [t.waitingOn]).includes(desk);
 }
+
+/** The desk that raised the query. Only the raiser may mark it resolved or
+ *  explicitly reopen it (founder rule 2026-12-15); the other side answers by
+ *  replying. Mirror: backend/src/modules/enquiry-threads/pure.ts `isRaiser`. */
+export function isRaiser(t: Pick<EnquiryThread, 'openedBy'>, desk: ThreadDesk): boolean {
+  return t.openedBy === desk;
+}
