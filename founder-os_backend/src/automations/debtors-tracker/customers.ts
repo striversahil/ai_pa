@@ -6,11 +6,13 @@
  * stored once per customer and drive the daily WhatsApp reminder.
  */
 import { prisma } from '../../shared/prisma';
+import { commitWith } from '../../shared/commit';
+import { getD1Database } from '../../shared/prisma-d1';
 import { DebtorsTrackerError } from './errors';
 import { invalidateDebtorsCache } from './cache';
 import { normalizeCustomerKey, normalizeCustomerName } from './types';
 import { isValidCustomerSituationInput, normalizeCustomerSituation } from './situation';
-import { logDebtor } from './audit';
+import { debtorEntry } from './audit';
 import {
   MAX_PROMISE_DAYS, normalizePromiseDays, promiseDateFromDays, promiseDaysFromDate,
 } from './promise';
@@ -373,13 +375,21 @@ export async function updateCustomerSituation(
   }
   // Any other situation keeps the stored promise (badge shows "Last promise").
 
-  const updated: any = await prisma.paymentCustomer.update({ where: { customerKey: key }, data });
+  // Log-first (P1-3): the row and its entry commit in ONE batch, so a debtor's
+  // promise/dispute cannot change without a trail. The entry describes the state
+  // the update produces — the batch commits before the row can be read back.
+  const statement = paymentCustomerUpdate(key, data);
+  const entry = debtorEntry({
+    entityType: 'customer', entityId: String(existing.id ?? key), refLabel: String(existing.customerName ?? ''),
+    eventType: 'debtor.situation_changed', actorName: updatedBy, source: 'UI', note: situation || undefined,
+    changes: { promiseDate: 'promisedDate' in data ? (data.promisedDate ?? null) : (existing.promisedDate ?? null), situation },
+  });
+  const db = getD1Database();
+  // Without the D1 binding (frozen Express runtime) there is no core_log sink;
+  // the statement still runs so the row lands exactly as it did before.
+  if (db) await commitWith({ DB: db }, [entry], [db.prepare(statement.sql).bind(...statement.params)], {});
+  else await runStatements([statement]);
   await invalidateDebtorsCache();
-  await logDebtor({
-    entityType: 'customer', entityId: String(updated.id ?? key), refLabel: String((updated as any).customerName ?? ''),
-    eventType: 'debtor.situation_changed', actorName: updatedBy, source: 'UI',
-    note: String((updated as any).situation ?? '') || undefined,
-    changes: { promiseDate: (updated as any).promisedDate ?? null, situation: (updated as any).situation ?? '' },
-  }).catch(() => {});
-  return contactView(updated);
+  const updated: any = await prisma.paymentCustomer.findFirst({ where: { customerKey: key } });
+  return contactView(updated ?? existing);
 }

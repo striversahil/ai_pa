@@ -215,6 +215,23 @@ test('the business-history append batch is log-first (P1-3, client-link)', () =>
   assert.equal((history.match(/db\.batch\(\[/g) ?? []).length, 1);
 });
 
+test('debtor situation writes commit log-first (P1-3, debtors-tracker)', () => {
+  const customers = read('src/automations/debtors-tracker/customers.ts');
+  // The shaper rides the same batch as the domain's existing statement planner.
+  assert.match(customers, /commitWith\(\{ DB: db \}, \[entry\], \[db\.prepare\(statement\.sql\)\.bind\(\.\.\.statement\.params\)\]/);
+  assert.match(customers, /const statement = paymentCustomerUpdate\(key, data\)/);
+  assert.match(customers, /const entry = debtorEntry\(\{/);
+  // core_log is D1-only: the frozen Express runtime runs the statement alone.
+  assert.match(customers, /else await runStatements\(\[statement\]\)/);
+  // The old out-of-batch update on THIS path is gone (the file has another
+  // PaymentCustomer write in updateCustomerContact, which is a separate concern).
+  const fn = customers.slice(customers.indexOf('export async function updateCustomerSituation'));
+  const body = fn.slice(0, fn.indexOf('\n}'));
+  assert.doesNotMatch(body, /prisma\.paymentCustomer\.update\(/);
+  const audit = read('src/automations/debtors-tracker/audit.ts');
+  assert.match(audit, /export function debtorEntry/);
+});
+
 test('accounts cash writes commit log-first (P1-3)', () => {
   const cash = read('src/automations/accounts/cash.ts');
   assert.match(cash, /import \{ logAccounts, accountsEntry \} from '\.\/audit'/);
