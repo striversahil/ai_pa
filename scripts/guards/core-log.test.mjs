@@ -48,8 +48,12 @@ test('core_log is written only by the shared helper', () => {
 });
 
 test('CRM dispatch and Customer Master audits route through writeLog', () => {
+  // CRM moved its audit rows into crm/audit.ts (the domain's single home); io.ts
+  // routes through it and batches the entry on the dispatch path.
+  const crmAudit = read('founder-os_backend/src/modules/crm/audit.ts');
+  assert.match(crmAudit, /writeLog\(getD1Database\(\), orderEventEntry\(a\)\)/);
   const io = read('founder-os_backend/src/modules/crm/store-parts/io.ts');
-  assert.match(io, /writeLog\(getD1Database\(\), \{\s*domain: 'crm-dispatch'/);
+  assert.match(io, /await logOrderEvent\(args\);/);
   const store = read('founder-os_backend/src/modules/master-data/store.ts');
   assert.match(store, /writeLog\(masterDb\(\), \{\s*domain: 'master-data'/);
 });

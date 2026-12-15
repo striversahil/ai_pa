@@ -10,7 +10,9 @@ import type { EstimateRegionIndex } from "../region";
 import { deriveLifecycle, effectiveQty, effectiveName, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, nextItemStateOnAmend, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
 import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry, AmendQtyChange, AmendRename, AmendRemove, AmendAdd } from "../scheduling";
 import { logger } from "../../../shared/logger";
-import { writeLog } from "../../../shared/core-log";
+import { commitWith } from "../../../shared/commit";
+import { logOrderEvent, orderEventEntry } from "../audit";
+import type { OrderEventInput } from "../audit";
 import { getD1Database } from "../../../shared/prisma-d1";
 import { ITEM_BATCH, toItemView, str, toOrderView, num, iso, proofFile, CrmError, isPdfFile, isImageFile, assertWorkable, PROOF_DOC_SLOTS, PROOF_DOC_RULES, REGION_LOOKUP_BATCH, dayAdd, FLOOR_WINDOW_DAYS, SCORE_STAGES, STAGE_COMPLETION, isCompleteInZoho, orderStage, STAGE_DEPT, ORDER_COLS, sqlValue, ITEM_COLS, isChargeLine, lineKeyFor } from "./pure";
 import type { ListArgs, ProofFile, ActionResult, ProofDocSlot, SyncedOrder, SyncVerify, SyncResult, ScoreStage } from "./types";
@@ -542,52 +544,40 @@ export async function loadRawItems(soId: string): Promise<any[]> {
   return (await prisma.crmSoItem.findMany({ where: { soId }, orderBy: { lineKey: 'asc' } })) as any[];
 }
 
-/** EventKind → catalogue key (shared/audit-catalog.ts, order.*). Unknown kinds
- *  keep an empty eventType (they still have their free-text action). */
-const ORDER_EVENT: Record<string, string> = {
-  create: 'order.created',
-  schedule: 'order.scheduled',
-  reschedule: 'order.rescheduled',
-  dispatch: 'order.dispatched',
-  partial_dispatch: 'order.dispatched',
-  amend: 'order.amended',
-  item_amended: 'order.amended',
-  item_cancelled: 'order.item_cancelled',
-  item_removed: 'order.item_removed',
-};
-
-export async function writeEvent(args: {
-  soId: string;
-  soNumber: string;
-  kind: EventKind;
-  itemId?: string | null;
-  fromDate?: string | null;
-  toDate?: string | null;
-  reason?: string | null;
-  actor?: string | null;
-  qty?: number | null;
-  day?: string;
-}): Promise<void> {
+/** EventKind → catalogue key lives in crm/audit.ts (ORDER_EVENT), the single
+ *  home for this domain's audit rows. Kept here as the fn the floor calls. */
+export async function writeEvent(args: OrderEventInput): Promise<void> {
   // The dispatch audit lives in the shared core_log (mig 0218; CrmScheduleEvent
   // is now a read-only view of it). writeLog never throws, so the audit can
-  // never fail the action itself.
-  await writeLog(getD1Database(), {
-    domain: 'crm-dispatch',
-    entityType: 'sales_order',
-    entityId: args.soId,
-    refLabel: args.soNumber || '',
-    refId: args.itemId ?? null,
-    action: args.kind,
-    // The catalogue key for this kind (shared/audit-catalog.ts), so the audit
-    // explorer can group/read events instead of printing the raw kind.
-    eventType: ORDER_EVENT[String(args.kind)] || '',
-    fromValue: args.fromDate ?? null,
-    toValue: args.toDate ?? null,
-    note: args.reason ?? null,
-    actorName: args.actor || '',
-    qty: args.qty ?? null,
-    day: args.day || istToday(),
-  });
+  // never fail the action itself. Call sites that own a batch should instead
+  // commit orderEventEntry() with their rows — see dispatchOrder().
+  await logOrderEvent(args);
+}
+
+/**
+ * Move floor lines and record their events in ONE db.batch — LOG-FIRST, so a
+ * dispatched line cannot exist without its `order.dispatched` entry, and a
+ * multi-line dispatch is all-or-nothing. Outside D1 (frozen Express runtime) it
+ * falls back to the shim's per-row update plus a best-effort entry.
+ */
+async function commitItemMoves(
+  moves: Array<{ id: string; data: Record<string, unknown>; entry: OrderEventInput }>,
+): Promise<void> {
+  if (!moves.length) return;
+  const db = getD1Database();
+  const model: any = (prisma as any).crmSoItem;
+  if (db && typeof model.updateStatement === 'function') {
+    const stmts = moves.map((m) => {
+      const u = model.updateStatement({ where: { id: m.id }, data: m.data });
+      return db.prepare(u.sql).bind(...u.params);
+    });
+    await commitWith({ DB: db }, moves.map((m) => orderEventEntry(m.entry)), stmts, {});
+    return;
+  }
+  for (const m of moves) {
+    await prisma.crmSoItem.update({ where: { id: m.id }, data: m.data });
+    await logOrderEvent(m.entry).catch(() => {});
+  }
 }
 
 export async function refreshLifecycle(orderRow: any, items: any[]): Promise<Lifecycle> {
@@ -794,6 +784,10 @@ export async function dispatchOrder(args: {
   const byId = new Map(itemRows.map((r) => [str(r.id), r]));
   const now = new Date();
   const batchItems: Array<{ itemId: string; name: string; qty: number; unit: string }> = [];
+  // Plan the whole dispatch first, then commit it in ONE batch: every item move
+  // and its order.dispatched/partial_dispatch entry land together, so a failure
+  // on line 3 can no longer leave lines 1–2 dispatched and logged.
+  const moves: Array<{ id: string; data: Record<string, unknown>; entry: OrderEventInput }> = [];
   for (const e of args.entries) {
     const row = byId.get(e.itemId);
     if (!row) continue;
@@ -808,26 +802,27 @@ export async function dispatchOrder(args: {
       qty,
       unit: str(row.unit),
     });
-    await prisma.crmSoItem.update({
-      where: { id: e.itemId },
+    moves.push({
+      id: e.itemId,
       data: {
         dispatchState: complete ? 'dispatched' : 'scheduled',
         dispatchedQty: nextQty,
         dispatchedAt: complete ? now : iso(row.dispatchedAt) ? new Date(row.dispatchedAt) : now,
         updatedAt: now,
       },
-    });
-    await writeEvent({
-      soId: str(orderRow.id),
-      soNumber: str(orderRow.soNumber),
-      kind: complete ? 'dispatch' : 'partial_dispatch',
-      itemId: e.itemId,
-      toDate: row.tentativeDispatchDate ? str(row.tentativeDispatchDate).slice(0, 10) : null,
-      qty,
-      actor: args.actor,
-      day: today,
+      entry: {
+        soId: str(orderRow.id),
+        soNumber: str(orderRow.soNumber),
+        kind: complete ? 'dispatch' : 'partial_dispatch',
+        itemId: e.itemId,
+        toDate: row.tentativeDispatchDate ? str(row.tentativeDispatchDate).slice(0, 10) : null,
+        qty,
+        actor: args.actor,
+        day: today,
+      },
     });
   }
+  await commitItemMoves(moves);
 
   const fresh = await loadRawItems(str(orderRow.id));
   const lifecycle = await refreshLifecycle(orderRow, fresh);

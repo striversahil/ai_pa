@@ -232,6 +232,27 @@ test('debtor situation writes commit log-first (P1-3, debtors-tracker)', () => {
   assert.match(audit, /export function debtorEntry/);
 });
 
+test('dispatch moves lines and entries in one log-first batch (P1-3, crm)', () => {
+  const io = read('src/modules/crm/store-parts/io.ts');
+  // The order.* mapping moved to the domain's single audit home.
+  const audit = read('src/modules/crm/audit.ts');
+  assert.match(audit, /export function orderEventEntry/);
+  assert.match(audit, /dispatch: 'order\.dispatched'/);
+  assert.match(io, /import \{ logOrderEvent, orderEventEntry \} from "\.\.\/audit"/);
+  // writeEvent keeps its signature for the 13 single-write call sites.
+  assert.match(io, /export async function writeEvent\(args: OrderEventInput\): Promise<void> \{/);
+  assert.match(io, /await logOrderEvent\(args\);/);
+  // dispatchOrder plans the whole dispatch, then commits it once.
+  assert.match(io, /const moves: Array<\{ id: string; data: Record<string, unknown>; entry: OrderEventInput \}> = \[\];/);
+  assert.match(io, /await commitItemMoves\(moves\);/);
+  assert.match(io, /commitWith\(\{ DB: db \}, moves\.map\(\(m\) => orderEventEntry\(m\.entry\)\), stmts, \{\}\)/);
+  // The per-item update+log inside the dispatch loop is gone.
+  const fn = io.slice(io.indexOf('export async function dispatchOrder'));
+  const body = fn.slice(0, fn.indexOf('const fresh = await loadRawItems'));
+  assert.doesNotMatch(body, /prisma\.crmSoItem\.update\(/);
+  assert.doesNotMatch(body, /await writeEvent\(/);
+});
+
 test('accounts cash writes commit log-first (P1-3)', () => {
   const cash = read('src/automations/accounts/cash.ts');
   assert.match(cash, /import \{ logAccounts, accountsEntry \} from '\.\/audit'/);
