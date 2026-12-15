@@ -1117,6 +1117,23 @@ class D1Model {
     return deserialize(this.model, results[0] as Row);
   }
 
+  /**
+   * The UPDATE a caller composes into a log-first batch (P1-4). Returns SQL +
+   * params instead of running them: the caller (shared/commit.ts) prepends the
+   * audit row and commits both in ONE db.batch. Keeping the log writer out of
+   * this file is deliberate: the shim also carries `$transaction`, which the
+   * core-audit guard forbids beside an audit writer.
+   */
+  updateStatement(args: any = {}): { sql: string; params: any[] } {
+    const where = args.where || {};
+    const { sql, params: whereParams } = resolveUniqueWhere(this.model, where);
+    const data: Record<string, any> = { ...args.data };
+    if (DATE_FIELDS[this.model]?.includes('updatedAt') && data.updatedAt === undefined) data.updatedAt = new Date();
+    const { sql: setSql, params: setParams } = buildSet(this.model, data);
+    if (!setSql) throw new Error('updateStatement requires data');
+    return { sql: `UPDATE ${this.table()} SET ${setSql} WHERE ${sql}`, params: [...setParams, ...whereParams] };
+  }
+
   async updateMany(args: any = {}): Promise<{ count: number }> {
     const { sql, params: whereParams } = buildWhere(this.model, args.where);
     const data: Record<string, any> = { ...args.data };

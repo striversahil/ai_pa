@@ -144,3 +144,18 @@ test('the Controller type registry commits log-first (P1-3, second domain)', () 
   assert.match(src, /eventType: 'customer\.client_type_changed'/);
   assert.doesNotMatch(src, /\beventId:/);
 });
+
+test('the estimate status path commits log-first through the shim (P1-4)', () => {
+  const shim = read('src/shared/d1-prisma.ts');
+  // The shim only BUILDS the update SQL; it never writes a core_log row itself
+  // (it carries `$transaction`, which the core-log guard forbids beside a log writer).
+  assert.match(shim, /updateStatement\(args: any = \{\}\): \{ sql: string; params: any\[\] \}/);
+  assert.doesNotMatch(shim, /from '\.\/core-log'/);
+  const sync = read('src/modules/estimates/status-sync.ts');
+  // D1 runtime: the shared commit helper prepends the entry in ONE db.batch.
+  assert.match(sync, /typeof model\.updateStatement === 'function'/);
+  assert.match(sync, /commitWith\(\{ DB: db \}, \[statusEntry\], \[db\.prepare\(upd\.sql\)\.bind\(\.\.\.upd\.params\)\], \{\}\)/);
+  // Postgres/Express or a helper-less shim keeps the honest fallback.
+  assert.match(sync, /await model\.update\(\{ where: \{ estimateId \}, data \}\)/);
+  assert.match(sync, /logEstimateStatus\(/);
+});

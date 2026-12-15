@@ -990,7 +990,11 @@ posting larger than the 50-statement D1 batch, or a non-Worker caller, degrades
 to the chunked write + best-effort `writeLog`. The Controller type registry
 (`master-data/customer-types.ts`) is the second log-first path, via
 `commit({ env: { DB: db } }, …)` (the helper's no-Hono-ctx degradation). The
-other domains still log after the mutation; the four `core_*` drops remain
+estimate status machine is the third: the shim exposes `updateStatement(args)`
+(SQL + params, no log writer in the shim because it also carries `$transaction`,
+which the core-log guard forbids beside one) and `applyStatusUpdates` pairs it
+with `commitWith`, so an accepted/declined flip cannot land without its entry.
+The other domains still log after the mutation; the four `core_*` drops remain
 blocked on CR-1/CR-2 sign-off.
 
 ### 11.1 Whole-application coverage (2026-12-13)

@@ -11,8 +11,10 @@
 // linked B2B Enquiry row as `rateStatus='sent'` so the Sales dashboard no
 // longer needs a manual "Mark as sent" button — Zoho is the source of truth.
 import { prisma } from '../../shared/prisma';
+import { commitWith } from '../../shared/commit';
+import { getD1Database } from '../../shared/prisma-d1';
 import { istDate } from '../../automations/telecalling/util';
-import { logEstimateStatus } from './audit';
+import { logEstimateStatus, estimateStatusEntry } from './audit';
 
 export interface StatusTransition {
   estimateId: string;
@@ -61,13 +63,23 @@ export async function applyStatusUpdates(
       // Re-sent / revised / re-accepted: the decline day no longer applies.
       data.declinedAt = null;
     }
-    await (prisma as any).estimate.update({ where: { estimateId }, data });
-    // Every move in any direction is an audit fact (core_log, domain 'estimate'):
-    // accepted/declined/sent carry their own catalogue key, anything else is a
-    // plain status_changed. Best-effort — never fails the sync.
-    await logEstimateStatus({
+    const statusEntry = estimateStatusEntry({
       estimateId, from: String(prev?.status ?? ''), to: nextStatus, source: 'ZOHO',
-    }).catch(() => {});
+    });
+    const model: any = (prisma as any).estimate;
+    const db = getD1Database();
+    if (db && typeof model.updateStatement === 'function') {
+      // Log-first (P1-4): the Estimate row and its core_log entry commit in ONE
+      // db.batch, so an accepted/declined flip cannot land without its audit row.
+      const upd = model.updateStatement({ where: { estimateId }, data });
+      await commitWith({ DB: db }, [statusEntry], [db.prepare(upd.sql).bind(...upd.params)], {});
+    } else {
+      // Postgres/Express or a shim without the helper: same write, best-effort log.
+      await model.update({ where: { estimateId }, data });
+      await logEstimateStatus({
+        estimateId, from: String(prev?.status ?? ''), to: nextStatus, source: 'ZOHO',
+      }).catch(() => {});
+    }
     if (isClose) {
       try {
         const { recordConversionClose } = await import('../../automations/telecalling/service');

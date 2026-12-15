@@ -1,11 +1,11 @@
-// estimates/audit.ts — core_log writes for the estimate lifecycle.
+// estimates/audit.ts — core_log entries for the estimate lifecycle.
 //
-// One home for the domain's audit rows: the status machine (status-sync.ts) and
-// the follow-up writer (follow-up.ts) call these; nothing else builds an estimate
-// LogEntry by hand. Catalogue keys live in shared/audit-catalog.ts (estimate.*).
-// Writes are best-effort (writeLog never throws) — an audit hiccup must never
-// fail a status sync, which already committed its own row.
-import { writeLog, type EventSource } from '../../shared/core-log';
+// One home for the domain's audit rows. `estimateStatusEntry` returns the entry
+// so the status machine can commit it in the SAME atomic batch as the Estimate
+// update (the shim's batchedUpdate, P1-4); `logEstimateStatus` stays as the
+// best-effort standalone writer for the Postgres/Express fallback and dual-runtime.
+// Catalogue keys live in shared/audit-catalog.ts (estimate.*).
+import { writeLog, type EventSource, type LogEntry } from '../../shared/core-log';
 import { getD1Database } from '../../shared/prisma-d1';
 
 /** Accepted/confirmed both read as the won act; declined as the lost act. */
@@ -16,7 +16,7 @@ const EVENT_BY_STATUS: Record<string, string> = {
   sent: 'estimate.sent',
 };
 
-export async function logEstimateStatus(a: {
+export interface EstimateStatusInput {
   estimateId: string;
   estimateNumber?: string;
   from: string;
@@ -24,10 +24,13 @@ export async function logEstimateStatus(a: {
   actorName?: string;
   source?: EventSource;
   note?: string;
-}): Promise<void> {
+}
+
+/** The ONE place an estimate status transition's core_log entry is shaped. */
+export function estimateStatusEntry(a: EstimateStatusInput): LogEntry {
   const to = String(a.to ?? '').toLowerCase();
   const eventType = EVENT_BY_STATUS[to] ?? 'estimate.status_changed';
-  await writeLog(getD1Database(), {
+  return {
     domain: 'estimate',
     entityType: 'estimate',
     entityId: String(a.estimateId),
@@ -41,7 +44,12 @@ export async function logEstimateStatus(a: {
     toValue: a.to || null,
     note: a.note ?? null,
     correlationId: String(a.estimateId),
-  });
+  };
+}
+
+/** Best-effort standalone write (never throws). Prefer estimateStatusEntry + batchedUpdate. */
+export async function logEstimateStatus(a: EstimateStatusInput): Promise<void> {
+  await writeLog(getD1Database(), estimateStatusEntry(a));
 }
 
 export async function logEstimateFollowUp(a: {
