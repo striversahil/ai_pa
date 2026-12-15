@@ -54,10 +54,8 @@ export async function appendClosedEstimates(db: Db, limit = 50): Promise<History
       estimateNumber: String(r.estimateNumber ?? ''), status, closedOn, items, total: Number(r.total) || 0,
     });
     await db.batch([
-      db.prepare(`UPDATE core_customer SET business_history = ?, updatedAt = ? WHERE id = ?`)
-        .bind(JSON.stringify(out.history), at, customerId),
-      db.prepare(`UPDATE EstimateDetail SET historyStatus = ?, historyAppendedAt = ? WHERE estimateId = ?`)
-        .bind(status, at, String(r.estimateId)),
+      // LOG-FIRST (OPERATIONS_PLATFORM_PLAN.md §2.1): the entry is the record of
+      // the append; the two UPDATEs are the projection it describes.
       logStatement(db, {
         domain: 'master-data', entityType: 'customer', entityId: customerId,
         refId: String(r.estimateId), refLabel: String(cust.displayName || cust.companyName || ''),
@@ -66,6 +64,10 @@ export async function appendClosedEstimates(db: Db, limit = 50): Promise<History
         changes: { estimateNumber: r.estimateNumber, status, year: out.year, categories: out.categories },
         createdAt: at,
       }),
+      db.prepare(`UPDATE core_customer SET business_history = ?, updatedAt = ? WHERE id = ?`)
+        .bind(JSON.stringify(out.history), at, customerId),
+      db.prepare(`UPDATE EstimateDetail SET historyStatus = ?, historyAppendedAt = ? WHERE estimateId = ?`)
+        .bind(status, at, String(r.estimateId)),
     ]);
     report.appended += 1;
   }

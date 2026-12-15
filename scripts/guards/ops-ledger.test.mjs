@@ -201,6 +201,20 @@ test('the quotation Accept batch is log-first (P1-3, core-quote)', () => {
   assert.doesNotMatch(audit, /logInBatch/);
 });
 
+test('the business-history append batch is log-first (P1-3, client-link)', () => {
+  const history = read('src/modules/client-link/history.ts');
+  assert.match(history, /eventType: 'customer\.business_history\.updated'/);
+  // The entry precedes the two projection UPDATEs inside the same db.batch.
+  const logIdx = history.indexOf('logStatement(db,');
+  const custIdx = history.indexOf('UPDATE core_customer SET business_history');
+  const markerIdx = history.indexOf('UPDATE EstimateDetail SET historyStatus = ?,');
+  assert.ok(logIdx > -1, 'the append must write its entry');
+  assert.ok(custIdx > -1 && markerIdx > -1, 'both projection rows must still be written');
+  assert.ok(logIdx < custIdx && logIdx < markerIdx, 'the entry must precede the projections');
+  // One batch, not three statements.
+  assert.equal((history.match(/db\.batch\(\[/g) ?? []).length, 1);
+});
+
 test('accounts cash writes commit log-first (P1-3)', () => {
   const cash = read('src/automations/accounts/cash.ts');
   assert.match(cash, /import \{ logAccounts, accountsEntry \} from '\.\/audit'/);
