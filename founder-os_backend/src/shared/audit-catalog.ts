@@ -138,7 +138,7 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
     file: 'src/modules/core-quote/audit.ts' },
   { key: 'quote.accepted', domain: 'quote', status: 'covered', atomic: true,
     summary: 'A quotation was accepted and a sales order created',
-    file: 'src/modules/core-quote/audit.ts' },
+    file: 'src/modules/core-quote/accept.ts' },
   { key: 'quote.declined', domain: 'quote', status: 'covered', atomic: false,
     summary: 'A quotation was declined',
     file: 'src/modules/core-quote/audit.ts' },

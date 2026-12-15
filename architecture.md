@@ -999,8 +999,11 @@ INSERT + generated id, and the leave row commits with its `hr.leave_requested`
 entry. Enquiry threads are the fifth: `insertThreadStatement` /
 `saveThreadStateStatement` hand back prepared statements and `startThread` /
 `actOnThread` pair them with the `thread.*` entry in one batch (`thread.replied`
-is triage-eligible, so it now feeds the console atomically). The other domains
-still log after the mutation; the four `core_*` drops remain blocked on
+is triage-eligible, so it now feeds the console atomically). Quotation Accept
+(`core-quote/accept.ts`) is the sixth: its `order.created` + `quote.accepted`
+entries are batched **first**, the CRM order rows after — the catalogue's atomic
+`file` now names `accept.ts`, and the dead log-last helper is gone. The other
+domains still log after the mutation; the four `core_*` drops remain blocked on
 CR-1/CR-2 sign-off.
 
 ### 11.1 Whole-application coverage (2026-12-13)

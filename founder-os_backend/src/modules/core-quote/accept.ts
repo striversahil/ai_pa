@@ -55,10 +55,10 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string): Promise
   try {
     const stmts = [insertSql('CrmSalesOrder', rows.order), ...rows.lines.map((l) => insertSql('CrmSoItem', l)), insertSql('CrmOrderAction', rows.action)];
     // The SO creation and its audit rows commit together (D1 batch = one
-    // transaction): the floor trail gets `order.created`, the quote trail gets
-    // `quote.accepted` naming the SO it produced.
+    // transaction). LOG-FIRST (OPERATIONS_PLATFORM_PLAN.md §2.1): the two entry
+    // rows are the record — the floor trail gets `order.created`, the quote trail
+    // gets `quote.accepted` naming the SO — and the derived order rows follow.
     await d1.batch([
-      ...stmts.map((s) => d1.prepare(s.sql).bind(...s.binds)),
       logStatement(d1, {
         domain: 'crm-dispatch', entityType: 'sales_order', entityId: soId, refLabel: soNumber,
         action: 'create', eventType: 'order.created', actorName: actor, source: 'UI', correlationId: soId,
@@ -67,6 +67,7 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string): Promise
         quoteId: q.id, quoteNo: q.quoteNo, eventType: 'quote.accepted',
         actorName: actor, source: 'UI', to: soNumber,
       })),
+      ...stmts.map((s) => d1.prepare(s.sql).bind(...s.binds)),
     ]);
   } catch (e) {
     await dropSoLink(q.id);

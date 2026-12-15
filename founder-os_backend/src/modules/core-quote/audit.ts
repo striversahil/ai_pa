@@ -1,10 +1,10 @@
 // core-quote/audit.ts — core_log writes for Sales → Quotation (core_quote).
 //
 // One home for the domain's audit rows; catalogue keys in shared/audit-catalog.ts
-// (quote.*). Most writes are best-effort (writeLog); the Accept path that creates
-// a Sales Order rides logInBatch so the SO and its audit row commit together
-// (quote.accepted is a critical mutation).
-import { logInBatch, writeLog, type LogEntry, type EventSource } from '../../shared/core-log';
+// (quote.*). Most writes are best-effort (writeLog). The Accept path that creates
+// the Sales Order builds its entries here but writes them LOG-FIRST into the SO
+// batch in accept.ts, so the order rows and their audit rows commit together.
+import { writeLog, type LogEntry, type EventSource } from '../../shared/core-log';
 import { getD1Database } from '../../shared/prisma-d1';
 
 export async function logQuote(a: {
@@ -47,13 +47,4 @@ export function buildQuoteEntry(a: {
     note: a.note ?? null,
     correlationId: a.correlationId ?? String(a.quoteId),
   };
-}
-
-/** Append the quotation's audit rows to an existing D1 batch (atomic Accept). */
-export function quoteEntriesInBatch(
-  db: D1Database,
-  stmts: D1PreparedStatement[],
-  entries: LogEntry[],
-): D1PreparedStatement[] {
-  return entries.reduce((acc, e) => logInBatch(db, acc, e), stmts);
 }

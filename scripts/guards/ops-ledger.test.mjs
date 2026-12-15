@@ -186,3 +186,17 @@ test('thread writes commit log-first (thread.replied is triage-eligible)', () =>
   const audit = read('src/modules/enquiry-threads/audit.ts');
   assert.match(audit, /export function threadEntry/);
 });
+
+test('the quotation Accept batch is log-first (P1-3, core-quote)', () => {
+  const accept = read('src/modules/core-quote/accept.ts');
+  // The batch array must place the log rows BEFORE the business statements.
+  const logIdx = accept.indexOf('logStatement(d1,');
+  const stmtsIdx = accept.indexOf('...stmts.map((s) => d1.prepare');
+  assert.ok(logIdx > -1, 'Accept must log the entry rows');
+  assert.ok(stmtsIdx > -1, 'Accept must still write the order rows');
+  assert.ok(logIdx < stmtsIdx, 'log rows must precede the derived order rows');
+  // The old log-last helper is gone (it encoded the wrong order).
+  const audit = read('src/modules/core-quote/audit.ts');
+  assert.doesNotMatch(audit, /quoteEntriesInBatch/);
+  assert.doesNotMatch(audit, /logInBatch/);
+});
