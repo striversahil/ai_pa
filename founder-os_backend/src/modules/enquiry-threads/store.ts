@@ -126,20 +126,20 @@ export async function readItemVendors(db: D1, enquiryId: string, itemIndex: numb
   } catch { return []; }
 }
 
-export async function insertThread(db: D1, t: EnquiryThread): Promise<void> {
-  await db
+/** The thread INSERT, prepared for a caller composing a log-first batch. */
+export function insertThreadStatement(db: D1, t: EnquiryThread): any {
+  return db
     .prepare(
       `INSERT INTO EnquiryThread (id, enquiryId, itemIndex, itemName, channel, category, status, openedBy, waitingOn, parentThreadId, messages, createdAt, updatedAt, resolvedAt, resolvedBy)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(t.id, t.enquiryId, t.itemIndex, t.itemName, t.channel, t.category ?? null, t.status, t.openedBy, t.waitingOn, t.parentThreadId,
-      JSON.stringify(t.messages), t.createdAt, t.updatedAt, t.resolvedAt, t.resolvedBy)
-    .run();
+      JSON.stringify(t.messages), t.createdAt, t.updatedAt, t.resolvedAt, t.resolvedBy);
 }
 
-export async function saveThreadState(db: D1, t: EnquiryThread): Promise<void> {
-  await db
+/** The thread UPDATE, prepared for the same log-first batch. */
+export function saveThreadStateStatement(db: D1, t: EnquiryThread): any {
+  return db
     .prepare('UPDATE EnquiryThread SET status = ?, waitingOn = ?, messages = ?, updatedAt = ?, resolvedAt = ?, resolvedBy = ? WHERE id = ?')
-    .bind(t.status, t.waitingOn, JSON.stringify(t.messages), t.updatedAt, t.resolvedAt, t.resolvedBy, t.id)
-    .run();
+    .bind(t.status, t.waitingOn, JSON.stringify(t.messages), t.updatedAt, t.resolvedAt, t.resolvedBy, t.id);
 }

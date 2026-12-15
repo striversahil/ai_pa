@@ -996,8 +996,12 @@ which the core-log guard forbids beside one) and `applyStatusUpdates` pairs it
 with `commitWith`, so an accepted/declined flip cannot land without its entry.
 The HR leave apply is the create counterpart: `createStatement(args)` yields the
 INSERT + generated id, and the leave row commits with its `hr.leave_requested`
-entry. The other domains still log after the mutation; the four `core_*` drops
-remain blocked on CR-1/CR-2 sign-off.
+entry. Enquiry threads are the fifth: `insertThreadStatement` /
+`saveThreadStateStatement` hand back prepared statements and `startThread` /
+`actOnThread` pair them with the `thread.*` entry in one batch (`thread.replied`
+is triage-eligible, so it now feeds the console atomically). The other domains
+still log after the mutation; the four `core_*` drops remain blocked on
+CR-1/CR-2 sign-off.
 
 ### 11.1 Whole-application coverage (2026-12-13)
 

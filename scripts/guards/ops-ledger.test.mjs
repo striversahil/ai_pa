@@ -172,3 +172,17 @@ test('the HR leave apply path commits log-first through the shim create (P1-4)',
   const audit = read('src/automations/human-resources/audit.ts');
   assert.match(audit, /export function hrEntry/);
 });
+
+test('thread writes commit log-first (thread.replied is triage-eligible)', () => {
+  const store = read('src/modules/enquiry-threads/store.ts');
+  // The store now hands back prepared statements instead of running them.
+  assert.match(store, /export function insertThreadStatement\(db: D1, t: EnquiryThread\): any/);
+  assert.match(store, /export function saveThreadStateStatement\(db: D1, t: EnquiryThread\): any/);
+  const svc = read('src/modules/enquiry-threads/service.ts');
+  assert.match(svc, /commitWith\(\{ DB: db \}, \[entry\], \[insertThreadStatement\(db, r\.value\)\], \{\}\)/);
+  assert.match(svc, /commitWith\(\{ DB: db \}, \[entry\], \[saveThreadStateStatement\(db, next\)\], \{\}\)/);
+  // No post-write best-effort log remains on these paths.
+  assert.doesNotMatch(svc, /logThread\(/);
+  const audit = read('src/modules/enquiry-threads/audit.ts');
+  assert.match(audit, /export function threadEntry/);
+});
