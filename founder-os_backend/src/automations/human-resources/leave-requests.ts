@@ -4,6 +4,8 @@
 // reuse `listPendingLeaveRequests()` without an import cycle. The route pins the
 // member id (never the request body) and passes the caller's own roster id in.
 import { prisma } from '../../shared/prisma';
+import { commitWith } from '../../shared/commit';
+import { getD1Database } from '../../shared/prisma-d1';
 import { HrError } from './errors';
 import { istDateStr, text } from './parse';
 import { invalidateHumanResourcesCache } from './cache';
@@ -14,7 +16,7 @@ import {
 } from './leave-requests-parse';
 import { LEAVE_REQUEST_STATUSES } from './types';
 import { loadDisplayNameIndex } from '../../shared/employee-name-store';
-import { logHr } from './audit';
+import { logHr, hrEntry } from './audit';
 
 const REQUESTS_TAKE = 500;
 
@@ -99,28 +101,46 @@ export async function applyLeaveRequest(
 ) {
   const clean = cleanLeaveRequest(input ?? {}, istDateStr());
   const days = await validateLeave({ ...clean, memberId });
-  const row: any = await prisma.humanResourcesLeave.create({
-    data: {
-      memberId: String(memberId),
-      ...clean,
-      days,
-      status: 'pending',
-      requestedBy: actor,
-      createdBy: actor,
-      updatedBy: actor,
-    },
-  });
-  await invalidateHumanResourcesCache();
+  // Fetch the member + display-name index BEFORE the write so the entry can name
+  // the employee, and the insert statement yields the id in the same step.
   const [member, names] = await Promise.all([
     prisma.humanResourcesMember.findUnique({ where: { id: String(memberId) } }) as Promise<any>,
     loadDisplayNameIndex(),
   ]);
-  await logHr({
-    entityType: 'leave', entityId: String(row.id), refId: String(memberId),
+  const data = {
+    memberId: String(memberId),
+    ...clean,
+    days,
+    status: 'pending',
+    requestedBy: actor,
+    createdBy: actor,
+    updatedBy: actor,
+  };
+  const note = `${String(clean.startDate)} → ${String(clean.endDate)} (${String(clean.leaveType ?? '')})`;
+  const entry = hrEntry({
+    entityType: 'leave', entityId: '', refId: String(memberId),
     refLabel: String(member?.name ?? ''), eventType: 'hr.leave_requested',
-    actorName: actor ?? undefined, source: 'UI',
-    note: `${String(clean.startDate)} → ${String(clean.endDate)} (${String(clean.leaveType ?? '')})`,
-  }).catch(() => {});
+    actorName: actor ?? undefined, source: 'UI', note,
+  });
+  const model: any = (prisma as any).humanResourcesLeave;
+  const db = getD1Database();
+  let row: any;
+  if (db && typeof model.createStatement === 'function') {
+    const ins = model.createStatement({ data });
+    entry.entityId = String(ins.id);
+    // Log-first (P1-4): the leave row and its core_log entry commit together.
+    await commitWith({ DB: db }, [entry], [db.prepare(ins.sql).bind(...ins.params)], {});
+    row = (await model.findUnique({ where: { id: String(ins.id) } })) ?? { id: ins.id, ...data };
+  } else {
+    // Postgres/Express or a shim without the helper: same write, best-effort log.
+    row = await model.create({ data });
+    await logHr({
+      entityType: 'leave', entityId: String(row.id), refId: String(memberId),
+      refLabel: String(member?.name ?? ''), eventType: 'hr.leave_requested',
+      actorName: actor ?? undefined, source: 'UI', note,
+    }).catch(() => {});
+  }
+  await invalidateHumanResourcesCache();
   return leaveJson({ ...row, member }, undefined, names);
 }
 

@@ -159,3 +159,16 @@ test('the estimate status path commits log-first through the shim (P1-4)', () =>
   assert.match(sync, /await model\.update\(\{ where: \{ estimateId \}, data \}\)/);
   assert.match(sync, /logEstimateStatus\(/);
 });
+
+test('the HR leave apply path commits log-first through the shim create (P1-4)', () => {
+  const shim = read('src/shared/d1-prisma.ts');
+  // The shim builds the INSERT and hands back the generated id for the entry.
+  assert.match(shim, /createStatement\(args: any = \{\}\): \{ sql: string; params: any\[\]; id: string \}/);
+  const leave = read('src/automations/human-resources/leave-requests.ts');
+  assert.match(leave, /typeof model\.createStatement === 'function'/);
+  assert.match(leave, /commitWith\(\{ DB: db \}, \[entry\], \[db\.prepare\(ins\.sql\)\.bind\(\.\.\.ins\.params\)\], \{\}\)/);
+  // Postgres/Express keeps create + best-effort log.
+  assert.match(leave, /await model\.create\(\{ data \}\)/);
+  const audit = read('src/automations/human-resources/audit.ts');
+  assert.match(audit, /export function hrEntry/);
+});

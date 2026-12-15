@@ -1045,18 +1045,29 @@ class D1Model {
     return rows[0] ?? null;
   }
 
-  async create(args: any = {}): Promise<Row> {
+  /**
+   * The INSERT a caller composes into a log-first batch (P1-4). Returns the SQL,
+   * params and the generated row id so the caller can build its entry first.
+   */
+  createStatement(args: any = {}): { sql: string; params: any[]; id: string } {
     const data: Record<string, any> = { ...args.data };
-    const now = new Date().toISOString();
     if (!data.id && ID_FIELDS[this.model] === 'id') data.id = crypto.randomUUID();
     if (BOOL_FIELDS[this.model]?.includes('processed') && data.processed === undefined) data.processed = false;
     if (data.createdAt === undefined && DATE_FIELDS[this.model]?.includes('createdAt')) data.createdAt = new Date();
     if (data.updatedAt === undefined && DATE_FIELDS[this.model]?.includes('updatedAt')) data.updatedAt = new Date();
     const { cols, params } = buildData(this.model, data);
     const placeholders = cols.map(() => '?').join(', ');
-    const query = `INSERT INTO ${this.table()} (${cols.map(qid).join(', ')}) VALUES (${placeholders})`;
-    await this.db.prepare(query).bind(...params).run();
-    const sel = await this.db.prepare(`SELECT * FROM ${this.table()} WHERE ${qid(ID_FIELDS[this.model])} = ?`).bind(data[ID_FIELDS[this.model]]).first<Row>();
+    return {
+      sql: `INSERT INTO ${this.table()} (${cols.map(qid).join(', ')}) VALUES (${placeholders})`,
+      params,
+      id: String(data[ID_FIELDS[this.model]] ?? ''),
+    };
+  }
+
+  async create(args: any = {}): Promise<Row> {
+    const { sql, params, id } = this.createStatement(args);
+    await this.db.prepare(sql).bind(...params).run();
+    const sel = await this.db.prepare(`SELECT * FROM ${this.table()} WHERE ${qid(ID_FIELDS[this.model])} = ?`).bind(id).first<Row>();
     return deserialize(this.model, sel as Row);
   }
 

@@ -994,8 +994,10 @@ estimate status machine is the third: the shim exposes `updateStatement(args)`
 (SQL + params, no log writer in the shim because it also carries `$transaction`,
 which the core-log guard forbids beside one) and `applyStatusUpdates` pairs it
 with `commitWith`, so an accepted/declined flip cannot land without its entry.
-The other domains still log after the mutation; the four `core_*` drops remain
-blocked on CR-1/CR-2 sign-off.
+The HR leave apply is the create counterpart: `createStatement(args)` yields the
+INSERT + generated id, and the leave row commits with its `hr.leave_requested`
+entry. The other domains still log after the mutation; the four `core_*` drops
+remain blocked on CR-1/CR-2 sign-off.
 
 ### 11.1 Whole-application coverage (2026-12-13)
 
