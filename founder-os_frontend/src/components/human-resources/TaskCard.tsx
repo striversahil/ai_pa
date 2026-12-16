@@ -140,7 +140,7 @@ export default function TaskCard({
   const [reopen, setReopen] = useState<{ status: TaskStatus; reason: string } | null>(null);
 
   const own = mode === "self"
-    && task.origin === "self"
+    && task.origin !== "hr"
     && String(task.createdByMemberId ?? "") === String(selfMemberId ?? "");
   const canEdit = mode === "manager" || own;
   const canDelete = mode === "manager" || own;
@@ -212,6 +212,9 @@ export default function TaskCard({
             {task.status === "done" && <CompletionChip task={task} />}
             {mode === "self" && task.origin === "self" && (
               <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-500">Self</span>
+            )}
+            {mode === "self" && task.origin === "peer" && (
+              <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-500" title={task.createdBy ? `Delegated by ${task.createdBy}` : "Delegated by a colleague"}>Delegated</span>
             )}
             {task.overdue && <span className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-500">Overdue</span>}
             {"needsUpdate" in task && task.needsUpdate && (

@@ -106,7 +106,7 @@ export default function DelegationView() {
           <p className="mt-0.5 text-xs text-zinc-500">
             {isManager
               ? "Daily work board — what each person is doing, what got done, and what needs an update."
-              : "Your tasks, your daily updates."}
+              : "Your tasks, the work you delegated, and your daily updates."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -218,8 +218,8 @@ export default function DelegationView() {
       {form.open && (
         <TaskFormModal
           task={form.task}
-          roster={isManager ? (data.roster ?? []) : []}
-          mode={isManager ? "manager" : "self"}
+          roster={data.roster ?? []}
+          mode={isManager ? "manager" : "peer"}
           selfMemberId={data.meta.self?.selfId ?? null}
           onClose={() => setForm({ open: false, task: null })}
           onSaved={board.refresh}

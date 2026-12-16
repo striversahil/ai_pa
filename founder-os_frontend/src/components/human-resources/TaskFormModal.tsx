@@ -12,8 +12,8 @@ import { todayIST } from "@/hr/format";
 export default function TaskFormModal({ task, roster, mode = "manager", selfMemberId, onClose, onSaved }: {
   task?: HrTask | null;
   roster: HrMember[];
-  /** manager = HR assigning work; self = employee adding a task to their own list. */
-  mode?: "manager" | "self";
+  /** manager = HR assigning work; self = employee adding to their own list; peer = employee delegating to anyone. */
+  mode?: "manager" | "self" | "peer";
   /** Roster member of the employee (self mode only — the server forces it anyway). */
   selfMemberId?: string | null;
   onClose: () => void;
@@ -21,10 +21,11 @@ export default function TaskFormModal({ task, roster, mode = "manager", selfMemb
 }) {
   const editing = !!task;
   const self = mode === "self";
+  const delegateBase = mode === "manager" ? "/api/human-resources/tasks" : "/api/delegation/tasks";
   const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
   const [assignedToId, setAssignedToId] = useState(
-    self ? (selfMemberId ?? "") : (task?.assignedToId ?? roster[0]?.id ?? ""),
+    self ? (selfMemberId ?? "") : (task?.assignedToId ?? (mode === "peer" ? (selfMemberId ?? roster[0]?.id ?? "") : (roster[0]?.id ?? ""))),
   );
   const [dueDate, setDueDate] = useState(task?.dueDate ?? todayIST());
   const [dueTime, setDueTime] = useState(task?.dueTime ?? "");
@@ -52,11 +53,12 @@ export default function TaskFormModal({ task, roster, mode = "manager", selfMemb
         dueTime: dueTime || null,
         priority,
       };
-      // The delegation endpoint pins the assignee to the caller server-side.
+      // The HR dashboard pins nothing; both delegation modes send the assignee
+      // (self mode pins it to the caller server-side).
       if (!self) body.assignedToId = assignedToId;
       if (editing) body.status = status;
       if (reopening && reopenReason.trim()) body.remark = reopenReason.trim();
-      const base = self ? "/api/delegation/tasks" : "/api/human-resources/tasks";
+      const base = delegateBase;
       const res = editing
         ? await jsonRequest(`${base}/${task!.id}`, "PATCH", body)
         : await jsonRequest(base, "POST", body);
@@ -80,7 +82,9 @@ export default function TaskFormModal({ task, roster, mode = "manager", selfMemb
         : (editing ? "Edit delegated task" : "Delegate a task")}
       subtitle={self
         ? (editing ? "Update the details of your task" : "Add a task to your own list — HR can see it")
-        : (editing ? task?.assignedToName ?? undefined : "Assign an HR task with a due date and time")}
+        : mode === "peer"
+          ? (editing ? (task?.assignedToName ?? undefined) : "Assign work to anyone on the team")
+          : (editing ? task?.assignedToName ?? undefined : "Assign an HR task with a due date and time")}
       onClose={onClose}
     >
       <form onSubmit={submit} className="space-y-3">

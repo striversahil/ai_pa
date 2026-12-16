@@ -4,7 +4,7 @@
 export type TaskStatus = "pending" | "in_progress" | "done";
 export type TaskPriority = "low" | "normal" | "high" | "urgent";
 /** hr = delegated by HR; self = created by the employee. */
-export type TaskOrigin = "hr" | "self";
+export type TaskOrigin = "hr" | "self" | "peer";
 export type ExpenseType = "fixed" | "variable" | "field_staff";
 export type PaymentMode = "cash" | "upi" | "bank" | "card" | "other";
 

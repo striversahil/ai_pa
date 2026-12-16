@@ -4,9 +4,9 @@
 // Worker-only (Express is frozen). Sits on top of the single HR task model:
 //   GET    /api/delegation/board        → my day (employee) / team board (HR)
 //   GET    /api/delegation/tasks/:id/logs → append-only journal for one task
-//   POST   /api/delegation/tasks        → create (self task or HR assignment)
-//   PATCH  /api/delegation/tasks/:id    → status/remark (+ content on self tasks)
-//   DELETE /api/delegation/tasks/:id    → remove (self-created only for employees)
+//   POST   /api/delegation/tasks        → create (self task or delegate to anyone)
+//   PATCH  /api/delegation/tasks/:id    → status/remark (+ content + reassign on tasks you delegated)
+//   DELETE /api/delegation/tasks/:id    → remove (tasks you delegated only)
 //   PUT    /api/delegation/members/:id/login-email → HR links a roster member
 //          to a platform login (drives the Logins panel).
 //
@@ -17,7 +17,7 @@ import type { Hono } from 'hono';
 import { notifyLive, LiveEvent, type Bindings } from '../context';
 import { createAuthStore } from '../../modules/auth/store';
 import {
-  createSelfTask, deleteDelegationTask, getDelegationBoard, getTaskHistory,
+  createDelegatedTask, deleteDelegationTask, getDelegationBoard, getTaskHistory,
   isHrManager, updateDelegationTask,
 } from '../../automations/human-resources/delegation';
 import { createTask, updateMember } from '../../automations/human-resources/service';
@@ -78,11 +78,12 @@ export function registerDelegationRoutes(app: Hono<{ Bindings: Bindings }>): voi
     if (v.error) return v.error;
     const body = await readBody(c);
     try {
-      // HR users assign work through the same form the HR dashboard uses;
-      // everyone else can only add a task to their own list.
+      // HR users assign work through the same form the HR dashboard uses
+      // (origin `hr`); everyone else delegates through the shared creator —
+      // no assignee (or self) becomes a `self` task, anyone else a `peer` task.
       const row = isHrManager(v.me) && body?.assignedToId
         ? await createTask(body, actorLabel(v.me))
-        : await createSelfTask(body || {}, v.me, actorLabel(v.me));
+        : await createDelegatedTask(body || {}, v.me, actorLabel(v.me));
       notifyLive(c, { type: LiveEvent.HumanResources });
       return c.json(row, 201);
     } catch (e) { return errorResponse(c, e); }

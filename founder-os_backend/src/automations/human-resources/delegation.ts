@@ -3,12 +3,16 @@
 // Design notes
 //  * One task model (HumanResourcesTask) serves both the HR dashboard and this
 //    board — no parallel task system. HR keeps its existing CRUD endpoints;
-//    this module adds the self-service reads/writes employees need.
+//    this module adds the reads/writes employees need.
+//  * Any linked employee may delegate to anyone: POST with an assignedToId
+//    creates a `peer` task (origin `self` when assigning to yourself).
+//    The creator owns content edits + delete; the assignee updates
+//    status/remark. HR managers keep full access to everything.
 //  * Every status change / remark is journalled in HumanResourcesTaskLog by the
 //    shared task-logs writer, so HR edits and employee updates produce one
 //    timeline (see service.updateTask).
-//  * Reads are session-scoped here, never in the UI: a non-manager can only
-//    ever receive rows assigned to their own roster member.
+//  * Reads are session-scoped here, never in the UI: a non-manager only ever
+//    receives rows assigned to them or delegated by them.
 // Mirrors founder-os_frontend/src/hr/delegation.ts for the pure section rules.
 import { prisma } from '../../shared/prisma';
 import { HrError } from './errors';
@@ -17,7 +21,7 @@ import { taskJson } from './task-json';
 import { appendTaskLog, completedInWindow, completedStamp, listLogsForDay, listLogsForTasks } from './task-logs';
 import { invalidateHumanResourcesCache, resolveSelfHumanResourcesMember } from './service';
 import {
-  dayCounts, delegationDate, groupLogsByTask, isSelfEditable, needsUpdateToday, reopenRequiresReason,
+  dayCounts, delegationDate, groupLogsByTask, needsUpdateToday, reopenRequiresReason,
 } from './delegation-parse';
 import type { HrSelf } from './types';
 import { displayNameForLabel, employeeDisplayName } from '../../shared/employee-name';
@@ -101,6 +105,8 @@ export async function getDelegationBoard(opts: {
     });
 
   // ── Tasks visible to this viewer ────────────────────────────────────────
+  // Managers see everything; everyone else sees their own work plus anything
+  // they delegated (so they can track it) — never anyone else's tasks.
   const where: any = { deleted: false };
   if (!isManager) {
     if (!self) {
@@ -110,9 +116,10 @@ export async function getDelegationBoard(opts: {
           counts: { overdue: 0, today: 0, upcoming: 0, doneToday: 0, open: 0 },
         },
         tasks: [],
+        roster: [],
       };
     }
-    where.assignedToId = self.selfId;
+    where.OR = [{ assignedToId: self.selfId }, { createdByMemberId: self.selfId }];
   }
   const taskRows = (await prisma.humanResourcesTask.findMany({
     where,
@@ -163,7 +170,9 @@ export async function getDelegationBoard(opts: {
       authorName: nameFor(row.authorName),
       createdAt: row.createdAt ?? null,
     })),
-    needsUpdate: !isManager ? needsUpdateToday(task, today, nowTime, loggedToday) : false,
+    needsUpdate: !isManager && String((task as any).assignedToId ?? '') === String(self?.selfId ?? '')
+      ? needsUpdateToday(task, today, nowTime, loggedToday)
+      : false,
   }));
 
   const counts = dayCounts(tasks, today, nowTime, doneTodayIds);
@@ -186,7 +195,16 @@ export async function getDelegationBoard(opts: {
     counts,
   };
 
-  if (!isManager) return { meta, tasks: payloadTasks };
+  if (!isManager) {
+    // Everyone needs the roster for the delegate-to-anyone picker; contact
+    // details stay manager-only.
+    const rosterPublic = roster.map((row) => ({
+      id: row.id, name: row.name, displayName: row.displayName,
+      designation: row.designation, department: row.department,
+      employeeCode: row.employeeCode, photoUrl: row.photoUrl, order: row.order,
+    }));
+    return { meta, tasks: payloadTasks, roster: rosterPublic };
+  }
 
   // ── Manager extras: roster, per-member day cards, activity feed, logins ──
   const activityTaskIds = [...new Set(logsToday.map((row) => String(row.taskId)))];
@@ -253,6 +271,17 @@ export async function getDelegationBoard(opts: {
   };
 }
 
+/** Creator of a task for permission checks. Legacy self tasks predate
+ *  `createdByMemberId`: an origin-`self` row with no creator id belongs to
+ *  its assignee. */
+function isTaskCreator(current: any, selfId: string): boolean {
+  if (String(current.createdByMemberId ?? '') !== '') {
+    return String(current.createdByMemberId) === String(selfId);
+  }
+  return String(current.origin ?? 'hr') === 'self'
+    && String(current.assignedToId ?? '') === String(selfId);
+}
+
 async function memberSelf(me: any): Promise<HrSelf> {
   const self = await resolveSelfHumanResourcesMember(null, me);
   if (!self) {
@@ -270,6 +299,37 @@ async function taskRow(id: string) {
   });
   if (!row || row.deleted) throw new HrError('task not found', 404);
   return row;
+}
+
+/** Any linked employee delegates to anyone. No assignedToId (or self) →
+ *  origin `self`; anyone else → origin `peer`. The creator owns content
+ *  edits + delete; the assignee updates status/remark. */
+export async function createDelegatedTask(input: Record<string, any>, me: any, actor: string | null) {
+  const self = await memberSelf(me);
+  const rawAssignee = String(input?.assignedToId ?? '').trim() || self.selfId;
+  let memberId = self.selfId;
+  if (rawAssignee !== self.selfId) {
+    const member: any = await (prisma as any).humanResourcesMember.findUnique({ where: { id: rawAssignee } });
+    if (!member || member.deleted) throw new HrError('assigned member not found', 404);
+    if (member.active === false) throw new HrError('cannot delegate to an inactive employee', 400);
+    memberId = String(member.id);
+  }
+  const data = cleanTaskCreate({ ...input, assignedToId: memberId });
+  const row: any = await (prisma as any).humanResourcesTask.create({
+    data: {
+      ...data,
+      assignedToId: memberId,
+      origin: memberId === self.selfId ? 'self' : 'peer',
+      createdByMemberId: self.selfId,
+      createdBy: actor,
+      updatedBy: actor,
+    },
+    include: { assignedTo: true },
+  });
+  await invalidateHumanResourcesCache();
+  // Re-read with the assignee relation: the D1 shim ignores `include` on create.
+  const full = await taskRow(String(row.id)).catch(() => row);
+  return taskJson(full, istDateStr(), istTimeStr());
 }
 
 /** Employee creates their own task. Assignee is forced to the caller — the
@@ -294,8 +354,9 @@ export async function createSelfTask(input: Record<string, any>, me: any, actor:
   return taskJson(full, istDateStr(), istTimeStr());
 }
 
-/** Employee updates their own task. HR-assigned tasks: status + remark only.
- *  Self-created tasks: any content field may also be edited. */
+/** Employee updates a task they are part of. The assignee may write status +
+ *  remark; the creator (self or peer tasks) may also edit content and
+ *  reassign. HR-assigned work stays status + remark for everyone else. */
 export async function updateDelegationTask(
   id: string,
   input: Record<string, any>,
@@ -307,21 +368,22 @@ export async function updateDelegationTask(
   const self = isManager ? null : await memberSelf(me);
 
   if (!isManager) {
-    if (String(current.assignedToId) !== String(self!.selfId)) {
-      throw new HrError('You can only update tasks assigned to you', 403);
+    const mine = String(current.assignedToId ?? '');
+    const isAssignee = mine !== '' && mine === String(self!.selfId);
+    const isCreator = isTaskCreator(current, String(self!.selfId));
+    if (!isAssignee && !isCreator) {
+      throw new HrError('You can only update tasks assigned to you or delegated by you', 403);
     }
-    const isOwnTask = String(current.origin ?? 'hr') === 'self'
-      && String(current.createdByMemberId ?? '') === String(self!.selfId);
     const blocked = Object.keys(input).filter((key) => {
       if (key === 'status' || key === 'remark') return false;
-      if (key === 'assignedToId') return true;
-      return !(isOwnTask && isSelfEditable(key));
+      if (key === 'assignedToId') return !isCreator;
+      return !isCreator;
     });
     if (blocked.length) {
       throw new HrError(
-        isOwnTask
-          ? `Only title, details, due date/time, priority, status and remark can be changed (blocked: ${blocked.join(', ')})`
-          : 'Only status and remark can be changed on a task delegated by HR',
+        isCreator
+          ? `Only title, details, due date/time, priority, assignee, status and remark can be changed (blocked: ${blocked.join(', ')})`
+          : 'Only status and remark can be changed on a task delegated to you',
         403,
       );
     }
@@ -331,7 +393,14 @@ export async function updateDelegationTask(
   if (reopenRequiresReason(current.status, patch)) {
     throw new HrError('A reason is required to reopen a completed task', 400);
   }
-  if (patch.assignedToId !== undefined && !isManager) delete patch.assignedToId;
+  if (patch.assignedToId !== undefined) {
+    if (!patch.assignedToId) throw new HrError('assignedToId is required', 400);
+    if (!isManager) {
+      const member: any = await (prisma as any).humanResourcesMember.findUnique({ where: { id: patch.assignedToId } });
+      if (!member || member.deleted) throw new HrError('assigned member not found', 404);
+      if (member.active === false) throw new HrError('cannot delegate to an inactive employee', 400);
+    }
+  }
 
   const row: any = await (prisma as any).humanResourcesTask.update({
     where: { id: String(id) },
@@ -357,16 +426,16 @@ export async function updateDelegationTask(
   return taskJson(full, istDateStr(), istTimeStr(), await completedStamp(full));
 }
 
-/** Soft-deletes a task. Employees may only delete tasks they created (origin
- *  'self') — HR-assigned work stays until an HR user or root removes it. */
+/** Soft-deletes a task. Employees may only delete tasks they created (self or
+ *  peer-delegated) — HR-assigned work stays until an HR user or root removes it. */
 export async function deleteDelegationTask(id: string, me: any, actor: string | null) {
   const current = await taskRow(id);
   const isManager = isHrManager(me);
   if (!isManager) {
     const self = await memberSelf(me);
-    const own = String(current.origin ?? 'hr') === 'self'
-      && String(current.createdByMemberId ?? '') === String(self.selfId);
-    if (!own) throw new HrError('You can only remove tasks you created yourself', 403);
+    if (!isTaskCreator(current, String(self.selfId))) {
+      throw new HrError('You can only remove tasks you delegated yourself', 403);
+    }
   }
   await (prisma as any).humanResourcesTask.update({
     where: { id: String(id) },
@@ -376,14 +445,16 @@ export async function deleteDelegationTask(id: string, me: any, actor: string | 
   return { ok: true };
 }
 
-/** Full journal for one task (self or manager). */
+/** Full journal for one task (assigned to the viewer, delegated by them, or manager). */
 export async function getTaskHistory(id: string, me: any, limit = 100) {
   const task = await taskRow(id);
   const isManager = isHrManager(me);
   if (!isManager) {
     const self = await memberSelf(me);
-    if (String(task.assignedToId) !== String(self.selfId)) {
-      throw new HrError('You can only read tasks assigned to you', 403);
+    const involved = String(task.assignedToId ?? '') === String(self.selfId)
+      || String(task.createdByMemberId ?? '') === String(self.selfId);
+    if (!involved) {
+      throw new HrError('You can only read tasks assigned to you or delegated by you', 403);
     }
   }
   const [rows, names] = await Promise.all([

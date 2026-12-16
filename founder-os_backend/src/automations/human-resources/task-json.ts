@@ -18,7 +18,7 @@ export function taskJson(row: any, today: string, nowTime: string, completedAt: 
     priority: row.priority ?? 'normal',
     status: row.status ?? 'pending',
     remark: row.remark ?? null,
-    origin: row.origin === 'self' ? 'self' : 'hr',
+    origin: row.origin === 'self' ? 'self' : row.origin === 'peer' ? 'peer' : 'hr',
     createdByMemberId: row.createdByMemberId ?? null,
     createdBy: row.createdBy ?? null,
     updatedBy: row.updatedBy ?? null,

@@ -1,7 +1,8 @@
 "use client";
 
-// Employee "my day" view: a nudge for open tasks with no update today, and the
-// shared task board (own tasks + HR-delegated ones) with its horizontal filters.
+// Employee "my day" view: a nudge for open tasks with no update today, the
+// shared task board (own tasks + HR-delegated ones), and the work this
+// employee delegated to others.
 import React from "react";
 import TaskBoard from "./TaskBoard";
 import { dateLabel } from "@/hr/format";
@@ -18,7 +19,14 @@ export default function MyDayPanel({
   onOpenHistory: (task: HrDelegationTask) => void;
 }) {
   const { meta, tasks } = board;
-  const pending = tasks.filter((t) => t.needsUpdate);
+  const selfId = meta.self?.selfId ?? null;
+  const mine = tasks.filter((t) => String(t.assignedToId ?? "") === String(selfId ?? ""));
+  const delegated = tasks.filter(
+    (t) => String(t.assignedToId ?? "") !== String(selfId ?? "")
+      && String(t.createdByMemberId ?? "") !== ""
+      && String(t.createdByMemberId ?? "") === String(selfId ?? ""),
+  );
+  const pending = mine.filter((t) => t.needsUpdate);
 
   if (!meta.linked) {
     return (
@@ -42,7 +50,7 @@ export default function MyDayPanel({
           {meta.self?.designation && <span className="text-zinc-400">({meta.self.designation})</span>}
         </div>
         <button onClick={onAddTask} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500">
-          + Add my task
+          + New task
         </button>
       </div>
 
@@ -56,7 +64,7 @@ export default function MyDayPanel({
       )}
 
       <TaskBoard
-        tasks={tasks}
+        tasks={mine}
         mode="self"
         today={meta.today}
         selfMemberId={meta.self?.selfId ?? null}
@@ -71,6 +79,30 @@ export default function MyDayPanel({
         emptyUpcoming="No upcoming tasks."
         emptyDone="Nothing completed in the last 30 days."
       />
+
+      {delegated.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-500">
+            Delegated by me · {delegated.filter((t) => t.status !== "done").length} open
+          </h3>
+          <TaskBoard
+            tasks={delegated}
+            mode="self"
+            today={meta.today}
+            selfMemberId={meta.self?.selfId ?? null}
+            onSave={onSave}
+            onEdit={(t) => onEdit(t as HrDelegationTask)}
+            onDelete={(t) => onDelete(t as HrDelegationTask)}
+            onOpenHistory={(t) => onOpenHistory(t as HrDelegationTask)}
+            showAssignee
+            doneTitle="Completed"
+            emptyOverdue="Nothing overdue — good."
+            emptyToday="Nothing due today."
+            emptyUpcoming="Nothing upcoming."
+            emptyDone="Nothing completed yet."
+          />
+        </section>
+      )}
     </div>
   );
 }

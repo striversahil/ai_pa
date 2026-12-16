@@ -13,10 +13,10 @@ export function isSelfEditable(field: string): boolean {
   return (SELF_EDITABLE_FIELDS as readonly string[]).includes(field);
 }
 
-/** Employees may edit content only on their own tasks; HR tasks are status+remark. */
+/** Employees may edit content only on tasks they delegated (self or peer); HR tasks are status+remark. */
 export function canEditContent(task: HrTask, selfMemberId: string | null): boolean {
   return !!selfMemberId
-    && task.origin === "self"
+    && task.origin !== "hr"
     && String(task.createdByMemberId ?? "") === String(selfMemberId);
 }
 
