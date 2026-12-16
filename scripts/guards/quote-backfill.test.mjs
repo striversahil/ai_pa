@@ -25,7 +25,9 @@ const store = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'store.ts');
 const drawer = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationDrawer.tsx');
 const card = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationCard.tsx');
 const soButton = read(FRONTEND_SRC, 'crm', 'order-panel', 'SoDocumentButton.tsx');
+const soDocFile = read(FRONTEND_SRC, 'core-quote', 'so-document.ts');
 const analyzer = read(FRONTEND_SRC, 'components', 'QuoteAnalyzer.tsx');
+const fold = read(BACKEND_DIR, 'migrations', '0243_fold_estimate_discounts_into_rate.sql');
 const soDoc = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'core-quote', 'so-document.ts'), { alias: { '@': FRONTEND_SRC } })).href);
 
 describe('migration is additive and replay-safe', () => {
@@ -85,6 +87,29 @@ describe('a linked quote reads the floor', () => {
 
   it('the analyzer asks for closed quotes inside the chosen window', () => {
     assert.match(analyzer, /from: range\.from, to: range\.to/);
+  });
+});
+
+describe('a discount is never visible to sales', () => {
+  it('the backfilled line rate carries the discount (net price prints)', () => {
+    assert.match(fold, /rate = ROUND\(amount \/ \(1 \+ gstPct \/ 100\.0\) \/ qty, 4\)/);
+    assert.match(fold, /quoteId IN \(SELECT id FROM core_quote WHERE zohoEstimateId <> ''\)/);
+  });
+
+  it('the order sheet derives the printed rate from the billed base, never the list price', () => {
+    assert.doesNotMatch(soDocFile, /rate: Number\(it\.rate\)/);
+    assert.match(soDocFile, /function printedRate|export function printedRate/);
+    // rate 26,010 list / 5% discount billed 24,709.50 on 1 unit
+    assert.equal(soDoc.printedRate({ rate: 26010, qty: 1, itemTotal: 24709.5 }), 24709.5);
+    assert.equal(soDoc.printedRate({ rate: 3148, qty: 6, itemTotal: 16394.78 }), 2732.46);
+    // no base to divide → the stored rate still prints
+    assert.equal(soDoc.printedRate({ rate: 250, qty: 0, itemTotal: 0 }), 250);
+  });
+
+  it('no quote line model carries a discount field', () => {
+    const beTypes = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'types.ts');
+    const itemBlock = beTypes.slice(beTypes.indexOf('export interface CoreQuoteItem'), beTypes.indexOf('export interface QuoteTotals'));
+    assert.doesNotMatch(itemBlock, /discount/i);
   });
 });
 

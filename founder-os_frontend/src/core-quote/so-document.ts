@@ -11,6 +11,20 @@ import type { CoreQuote, QuoteTemplate } from "./types";
 /** Effective line qty (a client-confirmed amendment wins). */
 const lineQty = (it: CrmItem) => Number(it.amendedQty ?? it.qty) || 0;
 
+/** The rate a sheet may print. `itemTotal` is what the client was billed for
+ *  the line, and an outside book stored the LIST price in `rate` with a
+ *  discount folded only into `itemTotal` (194 legacy orders carry a 5%+ line
+ *  discount). A discount is management's, never the sales view's — the same
+ *  rule the enquiry flow follows — so the sheet prints the net unit price and
+ *  every row reconciles: rate × qty = itemTotal. Money never comes from here;
+ *  `itemTotal` stays the base. */
+export function printedRate(it: CrmItem): number {
+  const qty = lineQty(it);
+  const base = Number(it.itemTotal) || 0;
+  if (qty > 0 && base > 0) return round2(base / qty);
+  return round2(Number(it.rate) || 0);
+}
+
 /** GST rate to print when the order carries none per line.
  *
  *  Local orders copy each quote line's own `gstPct`, so nothing is derived.
@@ -41,7 +55,7 @@ function soLine(it: CrmItem, i: number, impliedPct: number): QuoteCoreLine {
   const gstAmount = round2((base * gstPct) / 100);
   return {
     no: i + 1, itemIndex: -1, name: it.amendedName || it.name, description: it.description,
-    qty: lineQty(it), unit: it.unit, rate: Number(it.rate) || 0, gstPct, gstAmount,
+    qty: lineQty(it), unit: it.unit, rate: printedRate(it), gstPct, gstAmount,
     amount: round2(base + gstAmount), rateSource: "manual",
   };
 }
