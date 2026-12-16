@@ -1,8 +1,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // routes/core-quotes-admin.ts — Sales → Quotation, fixed paths (registered
 // BEFORE routes/core-quotes.ts so `/:id` never swallows them).
-//   GET  /api/core-quotes/template            any quote viewer (agents inherit it)
-//   PUT  /api/core-quotes/template            sales-head / root
+//   GET  /api/core-quotes/template            any quote viewer (?org=<code>)
+//   PUT  /api/core-quotes/template            sales-head / root (?org=<code>)
 //   GET  /api/core-quotes/numbering           sales-head / root
 //   PUT  /api/core-quotes/numbering           sales-head / root   {next}
 //   POST /api/core-quotes/numbering/rebase    sales-head / root   {start}
@@ -20,13 +20,14 @@ import { QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
 
 export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/core-quotes/template', async (c) => {
-    try { await viewerOr403(c); return c.json({ template: await getTemplate() }); } catch (e) { return writeError(c, e, 'template failed'); }
+    try { await viewerOr403(c); return c.json({ template: await getTemplate(String(c.req.query('org') ?? '')) }); } catch (e) { return writeError(c, e, 'template failed'); }
   });
   app.put('/api/core-quotes/template', async (c) => {
     try {
       await managerOr403(c);
       const viewer = await getViewer(c);
-      const template = await saveTemplate((await readBody(c))?.template, String(viewer.me?.user?.name || viewer.me?.user?.email || 'Sales head'));
+      const actor = String(viewer.me?.user?.name || viewer.me?.user?.email || 'Sales head');
+      const template = await saveTemplate((await readBody(c))?.template, actor, String(c.req.query('org') ?? ''));
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'template' });
       return c.json({ ok: true, template });
     } catch (e) { return writeError(c, e, 'template save failed'); }

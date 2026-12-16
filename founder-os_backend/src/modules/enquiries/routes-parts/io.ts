@@ -9,6 +9,7 @@ import { redactEnquiryRows, stripQueueMediaUrls, redactCommentList } from "../re
 import { isFieldStaffSource, resolveFieldStaff } from "../attribution";
 import { normalizeQty, parseItemMedia, parseItemRates, pickEnquiryFields, normalizeVisibility } from "../parse";
 import { linkEnquiryEstimate } from "../../../automations/telecalling/service";
+import { defaultOrgCode, resolveOrgCode } from "../../sales-organizations/admin";
 import { LiveEvent } from "../../../live";
 import { cacheGet } from "../../../shared/cache";
 import type { RedactOpts, EnquiryResult, ProcQueueOpts } from "./types";
@@ -171,6 +172,14 @@ export async function enquiryCreate(store: EnquiryStore, me: MeResponse, body: a
   // EST No. is OPTIONAL (enter now or later) — only the row itself is created;
   // LLM auto-fill covers the structured fields, so everything is optional.
   const estNumber = String(body?.estNumber ?? "").trim();
+  // Business unit (2026-12-16 reversal of the 2026-09-24 "server-resolved,
+  // never client-writable" rule): the agent picks the organization on the form;
+  // the sales head's default pre-selects it. Validated against the catalog so a
+  // stale/unknown code can never be filed.
+  let pickedOrg = "";
+  try { pickedOrg = await resolveOrgCode(body?.organizationId); }
+  catch (e: any) { return json(400, { error: e?.message ?? "unknown business unit" }); }
+  if (!pickedOrg) pickedOrg = await defaultOrgCode();
   // Vendor quotes with junk amounts are rejected with a message — never
   // silently dropped (the old filter made quotes "save" then vanish).
   const rateError = validateRatesInput(body?.items);
@@ -229,7 +238,7 @@ export async function enquiryCreate(store: EnquiryStore, me: MeResponse, body: a
     rateStatus: 'rate_pending',
     procurementSubmittedAt: "",
     sentRevisionAt: "",
-    organizationId: "",
+    organizationId: pickedOrg,
     imageUrls: Array.isArray(body.imageUrls) ? body.imageUrls : [],
     activities: Array.isArray(body.activities) ? body.activities : [],
     additionalRequirements: (Array.isArray(body.additionalRequirements) ? body.additionalRequirements : [])
@@ -252,11 +261,12 @@ export async function enquiryCreate(store: EnquiryStore, me: MeResponse, body: a
     await store.updateEnquiry(created.id, { rateStatus: 'rates_received' } as any);
     created.rateStatus = 'rates_received';
   }
-  // Org tagging (server-resolved, never client-writable): a unique Zoho match
-  // auto-tags the enquiry; ambiguous/not-yet-synced numbers stay '' and
+  // Org tagging fallback: a unique Zoho match fills a BLANK business unit.
+  // The agent's pick always wins (2026-12-16); the estimate link only helps
+  // when no unit was chosen. Ambiguous/not-yet-synced numbers stay '' and
   // resolve at Check & Assign time (agent picks the org).
-  let createdOrg = '';
-  if (estNumber) {
+  let createdOrg = String((created as any).organizationId ?? '');
+  if (!createdOrg && estNumber) {
     try {
       const { resolveEnquiryOrg } = await import('../estimate-link');
       createdOrg = await resolveEnquiryOrg(estNumber);
@@ -357,6 +367,12 @@ export async function enquiryAddRequirement(store: EnquiryStore, me: MeResponse,
 export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: string, body: any): Promise<EnquiryResult> {
   const picked = pickEnquiryFields(body || {});
   const updates: any = picked ?? {};
+  // Business unit (2026-12-16): the agent may re-file the enquiry. Validated
+  // against the catalog here (async), never through pickEnquiryFields (sync).
+  if (body?.organizationId !== undefined) {
+    try { updates.organizationId = await resolveOrgCode(body.organizationId); }
+    catch (e: any) { return json(400, { error: e?.message ?? 'unknown business unit' }); }
+  }
   // Revise verb (privileged only, enforced in applySentRevision): reopen a
   // `sent` enquiry for additional scope. Read off `body` — never stored.
   if ((body as any)?.reviseSent === true) updates.reviseSent = true;

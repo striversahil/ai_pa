@@ -54,6 +54,7 @@ import { registerHumanResourcesControllerRoutes } from './worker/routes/human-re
 import { registerHumanResourcesDocumentRoutes } from './worker/routes/human-resources-documents';
 import { registerHumanResourcesAssetRoutes } from './worker/routes/human-resources-assets';
 import { registerSalesRegionRoutes } from './worker/routes/sales-regions';
+import { registerSalesOrganizationRoutes } from './worker/routes/sales-organizations';
 import { registerDelegationRoutes } from './worker/routes/delegation';
 import { registerMyLeaveRoutes } from './worker/routes/my-leave';
 import { registerLinkedinRoutes } from './worker/routes/linkedin';
@@ -135,6 +136,7 @@ registerHumanResourcesControllerRoutes(app);
 registerHumanResourcesDocumentRoutes(app);
 registerHumanResourcesAssetRoutes(app);
 registerSalesRegionRoutes(app);
+registerSalesOrganizationRoutes(app);
 registerDelegationRoutes(app);
 registerMyLeaveRoutes(app);
 registerLinkedinRoutes(app);

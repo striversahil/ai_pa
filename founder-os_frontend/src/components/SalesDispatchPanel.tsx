@@ -31,9 +31,11 @@ import OrderPanel, { type PanelMode } from "@/crm/OrderPanel";
 import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
 import { MemoSalesOrderCard } from "@/crm/SalesOrderCard";
 import { istToday, useCrmOrders, useCrmSummary } from "@/crm/hooks";
+import { useLiveQuery } from "@/hooks/useLiveData";
+import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import type { CrmOrder, SalesBucket } from "@/crm/types";
 import { REGIONS } from "@/telecalling/regions";
-import { ChangesBanner, Pager, TabBar } from "@/components/ui";
+import { ChangesBanner, FilterChips, Pager, TabBar } from "@/components/ui";
 import { BTN, CARD, LABEL, PILL } from "@/components/telecalling/surface";
 
 
@@ -44,11 +46,14 @@ export default function SalesDispatchPanel() {
   const today = istToday();
   const [bucket, setBucket] = useState<SalesBucket>("incomplete");
   const [region, setRegion] = useState("");
+  const [org, setOrg] = useState("");
   const [panel, setPanel] = useState<{ order: CrmOrder; mode: PanelMode } | null>(null);
 
   // 50 per page; search runs on the server over every order in scope.
-  const list = useCrmOrders(bucket, region);
-  const summary = useCrmSummary(region);
+  const list = useCrmOrders(bucket, region, org);
+  const summary = useCrmSummary(region, org);
+  const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
+  const organizations = orgs.data?.organizations ?? [];
 
   const viewer = list.data?.viewer ?? summary.data?.viewer;
   const isManager = !!viewer?.isManager;
@@ -85,34 +90,17 @@ export default function SalesDispatchPanel() {
 
   const openPanel = (order: CrmOrder, mode: PanelMode) => setPanel({ order, mode });
 
-  const regionControls: React.ReactNode = (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {chips.map((chip) => {
-        const activeChip = region === chip.key;
-        return (
-          <button
-            key={chip.key || "all"}
-            type="button"
-            onClick={() => setRegion(chip.key)}
-            title={chip.key && chip.key !== "unmapped" ? regionName(chip.key) : undefined}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition-colors ${
-              activeChip
-                ? "border-transparent bg-[var(--color-brand-indigo)] text-white"
-                : "border-[var(--border-card)] bg-[var(--surface-sunken)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            {chip.label}
-            {!isManager && chip.key === ownRegion && ownRegion && (
-              <span className={`text-[9px] font-semibold uppercase ${activeChip ? "text-white/80" : "text-[var(--text-tertiary)]"}`}>yours</span>
-            )}
-            <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${activeChip ? "bg-white/25 text-white" : "bg-[var(--surface-soft)] text-[var(--text-tertiary)]"}`}>
-              {chip.count}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
+  const orgCounts = counts?.orgs ?? {};
+  const orgChips = useMemo<Array<{ key: string; label: string; count: number }>>(() => {
+    const items: Array<{ key: string; label: string; count: number }> = [
+      { key: "", label: "All business units", count: Object.values(orgCounts).reduce((sum, o) => sum + (o[bucket] ?? 0), 0) },
+      ...organizations.map((o) => ({ key: o.code, label: o.shortName || o.name || o.code, count: orgCounts[o.code]?.[bucket] ?? 0 })),
+    ];
+    const unmapped = orgCounts[""]?.[bucket] ?? 0;
+    if (unmapped > 0) items.push({ key: "unmapped", label: "Unmapped", count: unmapped });
+    return items;
+  }, [orgCounts, organizations, bucket]);
+
 
   return (
     <div className="space-y-4">
@@ -175,7 +163,17 @@ export default function SalesDispatchPanel() {
       </div>
 
       {/* Region chips — every reader; an agent opens on their own region. */}
-      {regionControls}
+      <FilterChips
+        ariaLabel="Region"
+        chips={chips}
+        active={region}
+        onPick={setRegion}
+        titleOf={(k) => (k && k !== "unmapped" ? regionName(k) : undefined)}
+        mark={!isManager && ownRegion ? { key: ownRegion, label: "yours" } : undefined}
+      />
+
+      {/* Business-unit chips — independent of region. */}
+      {organizations.length > 0 ? <FilterChips ariaLabel="Business unit" chips={orgChips} active={org} onPick={setOrg} /> : null}
 
       {!!list.error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">

@@ -2005,6 +2005,29 @@ model HumanResourcesRegion {
   updatedAt DateTime @updatedAt
 }
 
+// ── Sales business units (Sales Controller, migration 0244) ─────────────────
+// A local legal entity / brand: chosen when an enquiry is logged, owning its
+// own quotation template (Setting `core_quote:template:<code>`) and its own
+// slice of the Quotes board, the Analyzer and both dispatch surfaces.
+// `code` is the business-unit key stored on the rows it segments — for the two
+// seeded organizations it is the Zoho Books org id the data already carries
+// (`Enquiry.organizationId`, `core_quote.org`, `CrmSalesOrder.org`), so nothing
+// re-keys. `isDefault` pre-selects the enquiry form. One default, enforced on
+// write. Never hand-delete a code that rows still reference.
+model SalesOrganization {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String   @default("")
+  shortName String   @default("")
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  isDefault Boolean  @default(false)
+  createdBy String   @default("")
+  updatedBy String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model LinkedinPost {
   id            String    @id @default(uuid())
   batchDate     String

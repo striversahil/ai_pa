@@ -403,6 +403,16 @@ Each domain below is a `src/modules/<name>/` core (types · pure · store · ser
 - **Routes** (Worker-only): `worker/routes/core-quotes.ts` (list/create/get/patch/comments/`:id/(issue|send|accept|decline)`) and `core-quotes-admin.ts` (template, numbering, ready, prefill). Audience `canUseQuotes` = admin or `telecalling`; live event `core-quotes` (+ `crm` on a new SO).
 - Guards: `core-quote-{queue,document-parity,accept-so,edit-rules,template-builder}` · `quote-analyzer` · `quote-backfill`.
 
+### 5.1b Business units — the `SalesOrganization` catalog (2026-12-16, mig 0244)
+
+- A **business unit** (BU) is a local legal entity / brand. Every enquiry is filed under one, it owns its own quotation template, and it segments the Quotes board, the Analyzer and both dispatch views. UI label is **Business Unit**; the tables/routes say `SalesOrganization` because `modules/org/*` + `/api/org/*` are already the HR **org chart** (never reused).
+- `SalesOrganization` (`code` UNIQUE, name, shortName, active, sortOrder, isDefault). **`code` is the key the segmented rows already store** — `Enquiry.organizationId`, `core_quote.org`, `CrmSalesOrder.org` — so mig 0244 seeds the two Zoho Books org ids the data carried (`676267428` = BUI, `744573214` = DPG) and **not one row was re-keyed**: 1,936 + 450 quotes and 1,303 + 5 orders segmented the moment the table existed. The file only `CREATE TABLE IF NOT EXISTS` + `ON CONFLICT DO NOTHING` (a replay writes 0 rows).
+- **The known default** (`isDefault`, exactly one, enforced in `modules/sales-organizations/admin.ts` by clearing the flag before it is set again) pre-selects the enquiry form. A unit cannot be deactivated, and the default cannot be cleared, without naming another.
+- **The enquiry BU is agent-chosen** (`EnquiryModal`), validated against the catalog (`resolveOrgCode`); blank falls back to the default. This **reverses the dated 2026-09-24 rule** that the enquiry org is server-resolved and never client-writable. The estimate-link (`resolveEnquiryOrg`) now only fills a **blank** unit — the agent's pick always wins.
+- **Per-unit templates.** `core_quote:template` stays the shared **default** design; a unit's own design lives at `core_quote:template:<code>`, and an unset unit falls back to the default (nothing changed for a unit the head has not customised). `GET/PUT /api/core-quotes/template?org=<code>`, `GET /api/crm/so-template?org=<code>`, and the quote detail route resolves the template for **the quote's own `org`** — so a quote, its PDF and the floor's SO PDF each pick the right letterhead. The Controller's template card gains a unit selector (`QuotationTemplateSection`).
+- **Per-unit views.** One chip row per axis, independent (`components/ui/FilterChips.tsx` — one home, used by the board, the Analyzer and both dispatch surfaces). Quotes board + Analyzer filter client-side in `core-quote/queue.ts#buildQuoteList` (region AND BU, with per-axis counts); both dispatch surfaces filter **server-side** (`?org=` on `/api/crm/orders` + `/api/crm/summary`, `modules/sales-organizations/pure.ts#normalizeOrgFilter`/`orgMatches`, the `orgs` facet alongside `regions`, cache keyed `<region>|<org>`). EST/SO numbering stays ONE global series.
+- Catalog is read-open (`GET` any login — the enquiry form needs it) and written by the sales head/root (`/api/sales/organizations`, `requireSalesManager`); a write announces the `core-quotes` + `telecalling` live events. Guard: `sales-org`.
+
 ### 5.2 CRM dispatch floor
 
 - The floor is `CrmSalesOrder` + `CrmSoItem` line lifecycle (`pending → scheduled → dispatched`, plus soft `removedAt`). `GET /api/crm/orders` pages in memory over the uncapped cached floor scan (`modules/crm/list-page.ts`); today's dispatches stay unpaged.
@@ -723,6 +733,7 @@ One ingestion job rides this dispatch: `ingestion-batch` in the 5-minute workflo
 | `core-quote-accept-so` | Accept → one unscheduled local SO; replay → claim → batch → release order; sync skips `localCreatedAt`. |
 | `core-quote-edit-rules` | Editable until the client answers (draft/issued/sent); transition matrix; line validation; EST/SO number formats. |
 | `quote-analyzer` | The Analyzer reads `/api/core-quotes` + `core-quotes` events (never `/api/estimates` or the `automation` firehose); the model is pure. |
+| `sales-org` | Business-unit catalog (mig 0244): additive + re-runnable seed, one active default, per-unit template fallback, agent-chosen enquiry BU (estimate link fills only a blank), BU chips on every Sales view. |
 | `crm-cache-shape` | Cached floor rows stay JSON-safe (the `Map` → `{}` incident). |
 | `crm-cash` | Cash ledger is floor-only; every verb gated root/admin + `crm` + `dispatch` + `accounts`. |
 | `crm-lifecycle` | Dispatch-floor counters/validators, both invoice-gate states. |

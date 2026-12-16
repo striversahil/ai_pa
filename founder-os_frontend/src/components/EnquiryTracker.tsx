@@ -202,6 +202,7 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
           priority: data.priority, status: data.status, assignedAgentId: data.assignedAgentId,
           fieldStaffId: data.fieldStaffId || "",
           additionalRequirements, activities, items: data.items || [],
+          organizationId: data.organizationId || "",
         });
       } else {
         const saved = await addEnquiry({
@@ -210,6 +211,7 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
           description: data.description, priority: data.priority, status: data.status,
           assignedAgentId: data.assignedAgentId || "", fieldStaffId: data.fieldStaffId || "", imageUrls: data.imageUrls || [],
           activities: data.activities || [], additionalRequirements, items: data.items || [],
+          organizationId: data.organizationId || "",
           clientLink: data.clientLink,
           captureLeadId: data.captureLeadId || "",
           id: "", createdAt: "", updatedAt: "",

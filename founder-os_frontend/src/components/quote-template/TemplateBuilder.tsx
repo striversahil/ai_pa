@@ -31,7 +31,14 @@ const ICONS: Record<BuilderTab, React.ReactNode> = {
   other: <FileText size={14} />,
 };
 
-export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
+export default function TemplateBuilder({ onClose, org = "", orgLabel = "" }: {
+  onClose: () => void;
+  /** The business unit whose template is edited ('' = the shared default). */
+  org?: string;
+  /** Its label, shown in the title so the head knows which letterhead this is. */
+  orgLabel?: string;
+}) {
+  const title = orgLabel ? `Edit Template · ${orgLabel}` : "Edit Template";
   const [tpl, setTpl] = useState<QuoteTemplate | null>(null);
   const [tab, setTab] = useState<BuilderTab>("general");
   const [view, setView] = useState<"layout" | "labels">("layout");
@@ -45,10 +52,10 @@ export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
 
   const load = useCallback(async () => {
     setLoading(true); setError(null);
-    try { const r = await fetchTemplate(); setTpl(r.template); setDirty(false); setNote(null); }
+    try { const r = await fetchTemplate(org); setTpl(r.template); setDirty(false); setNote(null); }
     catch (e: any) { setError(e?.message ?? "Could not load the quotation template."); }
     finally { setLoading(false); }
-  }, []);
+  }, [org]);
   useEffect(() => { void load(); }, [load]);
 
   const update = useCallback((mutate: (draft: QuoteTemplate["design"]) => void) => {
@@ -70,7 +77,7 @@ export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
     if (!tpl || saving) return;
     setSaving(true); setError(null);
     try {
-      const r = await saveTemplate(withLegacyAliases(tpl));
+      const r = await saveTemplate(withLegacyAliases(tpl), org);
       setTpl(r.template); setDirty(false); setNote("Saved — the next preview, every quotation and every print use this design.");
       setNonce((n) => n + 1);
     } catch (e: any) { setError(e?.message ?? "Could not save the template."); }
@@ -93,15 +100,15 @@ export default function TemplateBuilder({ onClose }: { onClose: () => void }) {
 
   const requestClose = () => { if (dirty) setConfirmClose(true); else onClose(); };
 
-  if (loading) return <Modal full title="Edit Template" onClose={onClose} bodyClassName="min-h-0 flex-1 overflow-y-auto p-5"><SkeletonCard /><SkeletonCard /></Modal>;
-  if (!tpl) return <Modal full title="Edit Template" onClose={onClose} bodyClassName="min-h-0 flex-1 overflow-y-auto p-5"><ErrorState message={error || "Template unavailable."} onRetry={() => void load()} /></Modal>;
+  if (loading) return <Modal full title={title} onClose={onClose} bodyClassName="min-h-0 flex-1 overflow-y-auto p-5"><SkeletonCard /><SkeletonCard /></Modal>;
+  if (!tpl) return <Modal full title={title} onClose={onClose} bodyClassName="min-h-0 flex-1 overflow-y-auto p-5"><ErrorState message={error || "Template unavailable."} onRetry={() => void load()} /></Modal>;
 
   const active = TAB_LABELS.find((t) => t.key === tab)!;
   return (
     <Modal
       full
-      title="Edit Template"
-      subtitle="One design for every quotation — preview and print share the same renderer."
+      title={title}
+      subtitle="One design for every quotation of this business unit — preview and print share the same renderer."
       onClose={requestClose}
       bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden p-0"
       headerRight={<>

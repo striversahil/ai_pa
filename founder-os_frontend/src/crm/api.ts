@@ -15,14 +15,17 @@ export const ORDERS_URL = "/crm/orders";
 
 export interface ListResponse extends Paged<CrmOrder> {
   view: View;
-  /** The region filter the server actually applied ('' when none). */
+  /** The region filter the server actually applied ('all' when none). */
   region?: string;
+  /** The business-unit filter the server actually applied ('all' when none). */
+  org?: string;
   viewer?: CrmViewerMeta;
 }
 
 export interface SummaryResponse {
   counts: CrmSummary;
   region?: string;
+  org?: string;
   viewer?: CrmViewerMeta;
 }
 
@@ -46,7 +49,7 @@ const qs = (params: Record<string, string | undefined>) => {
 };
 
 export const crmApi = {
-  summary: (region = "") => api.get<SummaryResponse>(`/crm/summary${qs({ region })}`),
+  summary: (region = "", org = "") => api.get<SummaryResponse>(`/crm/summary${qs({ region, org })}`),
 
   /** Scheduled lines in an inclusive IST day window (YYYY-MM-DD) — the
    *  floor's floating calendar. Server-clamped to today and capped at 93 days;
@@ -71,8 +74,9 @@ export const crmApi = {
 
   order: (id: string) => api.get<{ order: CrmOrder; viewer?: CrmViewerMeta }>(`/crm/orders/${encodeURIComponent(id)}`),
 
-  /** The quote template, so the floor prints the same sheet the quote used. */
-  soTemplate: () => api.get<{ template: QuoteTemplate }>("/crm/so-template"),
+  /** The quote template, so the floor prints the same sheet the quote used —
+   *  the ORDER's business-unit template (falls back to the shared default). */
+  soTemplate: (org = "") => api.get<{ template: QuoteTemplate }>(`/crm/so-template${qs({ org })}`),
 
   schedule: (id: string, items: ScheduleItemInput[], soReason?: string | null) =>
     api.post<{ ok: true; lifecycle: string; order: CrmOrder }>(

@@ -48,8 +48,10 @@ export const addQuoteNote = (id: string, text: string) => req<{ comment: QuoteCo
 export const quoteAction = (id: string, action: "issue" | "send" | "accept" | "decline", reason = "") =>
   req<{ quote: CoreQuote; so?: { soId: string; soNumber: string; replay: boolean } }>(`/api/core-quotes/${encodeURIComponent(id)}/${action}`, json("POST", { reason }));
 
-export const fetchTemplate = () => req<{ template: QuoteTemplate }>("/api/core-quotes/template");
-export const saveTemplate = (template: QuoteTemplate) => req<{ template: QuoteTemplate }>("/api/core-quotes/template", json("PUT", { template }));
+export const fetchTemplate = (org = "") =>
+  req<{ template: QuoteTemplate }>(`/api/core-quotes/template${org ? `?org=${encodeURIComponent(org)}` : ""}`);
+export const saveTemplate = (template: QuoteTemplate, org = "") =>
+  req<{ template: QuoteTemplate }>(`/api/core-quotes/template${org ? `?org=${encodeURIComponent(org)}` : ""}`, json("PUT", { template }));
 
 export interface TemplateAsset { url: string; name: string; size: number; type: string }
 export async function uploadTemplateAsset(file: File): Promise<TemplateAsset> {

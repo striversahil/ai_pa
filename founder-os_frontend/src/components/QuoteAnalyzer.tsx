@@ -11,22 +11,25 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Clock, FileText, IndianRupee, RefreshCw, Search, Send, Target } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
-import { ErrorState } from "@/components/ui";
+import { ErrorState, FilterChips } from "@/components/ui";
 import { inrShort, inrWhole } from "@/lib/format";
 import { fmtDayLong } from "@/lib/calendar";
 import { fetchQuotes, QUOTE_EVENTS } from "@/core-quote/api";
-import { OPEN_QUOTE_STATUSES, quoteStatusLabel, UNMAPPED } from "@/core-quote/queue";
+import { OPEN_QUOTE_STATUSES, quoteStatusLabel, UNMAPPED, UNMAPPED_ORG } from "@/core-quote/queue";
 import {
   movementLabel, PRESETS, presetRange, priorityQuotes, quoteKpis, quoteMovement,
   type MovementKind, type RangePreset,
 } from "@/core-quote/analyzer";
 import { REGIONS } from "@/telecalling/regions";
+import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import type { CoreQuote } from "@/core-quote/types";
 import QuotationDrawer from "./core-quote/QuotationDrawer";
 
 const REGION_IDS = new Set(REGIONS.map((r) => r.id as string));
 const regionOf = (q: CoreQuote) => (REGION_IDS.has(q.region) ? q.region : UNMAPPED);
 const regionLabel = (id: string) => REGIONS.find((r) => r.id === id)?.name ?? "";
+/** Business-unit key of a quote ('' → the unmapped bucket). */
+const orgOf = (q: CoreQuote) => String(q.org ?? "") || UNMAPPED_ORG;
 
 const MOVEMENT_TONE: Record<MovementKind, string> = {
   created: "text-sky-600 dark:text-sky-400",
@@ -39,6 +42,7 @@ export default function QuoteAnalyzer() {
   const [from, setFrom] = useState(() => presetRange("today", "", "").from);
   const [to, setTo] = useState(() => presetRange("today", "", "").to);
   const [region, setRegion] = useState("");
+  const [org, setOrg] = useState("");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -52,13 +56,19 @@ export default function QuoteAnalyzer() {
     { events: QUOTE_EVENTS, deps: [range.from, range.to] },
   );
 
+  const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
+  const organizations = orgs.data?.organizations ?? [];
+
   const quotes = useMemo(() => {
     const byId = new Map<string, CoreQuote>();
     for (const q of [...(open.data?.rows ?? []), ...(closed.data?.rows ?? [])]) byId.set(q.id, q);
     return [...byId.values()];
   }, [open.data, closed.data]);
 
-  const scoped = useMemo(() => (region ? quotes.filter((q) => regionOf(q) === region) : quotes), [quotes, region]);
+  const scoped = useMemo(
+    () => quotes.filter((q) => (!region || regionOf(q) === region) && (!org || orgOf(q) === org)),
+    [quotes, region, org],
+  );
   const kpis = useMemo(() => quoteKpis(scoped), [scoped]);
   const movement = useMemo(() => quoteMovement(scoped, range), [scoped, range]);
   const priority = useMemo(() => {
@@ -192,25 +202,34 @@ export default function QuoteAnalyzer() {
 
       {/* ── Filters + call list ───────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center gap-1.5">
-        {chips.map((c) => {
-          const active = region === c.key;
-          const count = quotes.filter((q) => !c.key || regionOf(q) === c.key).length;
-          return (
-            <button key={c.key || "all"} type="button" onClick={() => setRegion(c.key)} title={c.key && c.key !== UNMAPPED ? regionLabel(c.key) : undefined}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition-colors ${active
-                ? "border-transparent bg-[var(--color-brand-indigo)] text-white"
-                : "border-[var(--border-card)] bg-[var(--surface-sunken)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
-              {c.label}
-              <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${active ? "bg-white/25 text-white" : "bg-[var(--surface-soft)] text-[var(--text-tertiary)]"}`}>{count}</span>
-            </button>
-          );
-        })}
+        <FilterChips
+          ariaLabel="Region"
+          chips={chips.map((c) => ({ ...c, count: quotes.filter((q) => !c.key || regionOf(q) === c.key).length }))}
+          active={region}
+          onPick={setRegion}
+          titleOf={(k) => (k && k !== UNMAPPED ? regionLabel(k) : undefined)}
+        />
         <div className="relative ml-auto">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-400" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Quote no., client, agent…"
             className="w-64 rounded-lg border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/60" />
         </div>
       </div>
+
+      {/* Business-unit chips (2026-12-16): independent of region — the KPIs,
+          movement and call list all narrow to the chosen unit. */}
+      {organizations.length > 0 ? (
+        <FilterChips
+          ariaLabel="Business unit"
+          chips={[
+            { key: "", label: "All business units", count: quotes.length },
+            ...organizations.map((o) => ({ key: o.code, label: o.shortName || o.name || o.code, count: quotes.filter((q) => orgOf(q) === o.code).length })),
+            { key: UNMAPPED_ORG, label: "Unmapped", count: quotes.filter((q) => orgOf(q) === UNMAPPED_ORG).length },
+          ]}
+          active={org}
+          onPick={setOrg}
+        />
+      ) : null}
 
       <section className="rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800">

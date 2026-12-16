@@ -10,6 +10,8 @@ export interface ListArgs {
   limit?: number;
   /** 'all' (default) | region id | 'unmapped'. */
   region?: string;
+  /** Business unit: 'all' (default) | organization code | 'unmapped'. */
+  org?: string;
 }
 
 /** One attachment as the SO panel needs it: enough to render a thumbnail and

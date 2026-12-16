@@ -44,11 +44,16 @@ export function quoteStatusLabel(q: Pick<CoreQuote, "status">): string {
  *  Draft / Issued tabs are gone — legacy rows still show under All open). */
 export type QuoteListTab = "open" | "sent" | "accepted" | "declined";
 export const UNMAPPED = "unmapped";
+/** Business-unit chip key for a quote with no BU. mirror of the backend
+ *  `UNMAPPED_ORG` (founder-os_backend/src/modules/sales-organizations/pure.ts). */
+export const UNMAPPED_ORG = "unmapped";
 
 export interface QuoteRow {
   key: string;
   quote: CoreQuote;
   region: string;
+  /** Business-unit code stored on the quote ('' = none). */
+  org: string;
   at: number;
   stale: boolean;
   value: number;
@@ -58,7 +63,10 @@ export interface QuoteList {
   rows: QuoteRow[];
   /** Rows per region chip for the active tab + search ('' = all, 'unmapped'). */
   regionCounts: Record<string, number>;
-  /** Rows per tab for the active region + search. */
+  /** Rows per business-unit chip for the active tab + search
+   *  ('' = all, 'unmapped' = no unit). */
+  orgCounts: Record<string, number>;
+  /** Rows per tab for the active region + BU + search. */
   tabCounts: Record<QuoteListTab, number>;
   total: number;
   stale: number;
@@ -77,34 +85,42 @@ function inTab(row: QuoteRow, tab: QuoteListTab): boolean {
   return row.quote.status === tab;
 }
 
-/** Every local quote, filtered by tab / region / search.
+/** Every local quote, filtered by tab / region / business unit / search.
  *  Order: follow-up due first, then the most recently touched. */
 export function buildQuoteList(
   quotes: CoreQuote[],
-  opts: { tab: QuoteListTab; region: string; query?: string }, now = Date.now(),
+  opts: { tab: QuoteListTab; region: string; org?: string; query?: string }, now = Date.now(),
 ): QuoteList {
   const q = (opts.query ?? "").trim().toLowerCase();
+  const orgFilter = opts.org ?? "";
   const all: QuoteRow[] = [];
   for (const quote of quotes) {
     if (q && !hay([quote.quoteNo, quote.clientName, quote.contactName, quote.createdBy, quote.soNumber]).includes(q)) continue;
     const at = Date.parse(quote.lastNoteAt || quote.updatedAt || quote.createdAt) || 0;
     all.push({
-      key: `q:${quote.id}`, quote, region: regionKey(quote.region), at,
+      key: `q:${quote.id}`, quote, region: regionKey(quote.region), org: String(quote.org ?? ""), at,
       stale: isOpenQuote(quote.status) && isStaleQuote(quote.lastNoteAt, quote.createdAt, now),
       value: Number(quote.total) || 0,
     });
   }
   const regionCounts: Record<string, number> = { "": 0, [UNMAPPED]: 0 };
   for (const r of REGIONS) regionCounts[r.id] = 0;
+  const orgCounts: Record<string, number> = { "": 0, [UNMAPPED_ORG]: 0 };
   const tabCounts = Object.fromEntries(TAB_KEYS.map((k) => [k, 0])) as Record<QuoteListTab, number>;
   for (const row of all) {
-    if (inTab(row, opts.tab)) { regionCounts[""] += 1; regionCounts[row.region] = (regionCounts[row.region] ?? 0) + 1; }
-    if (!opts.region || row.region === opts.region) {
+    if (inTab(row, opts.tab)) {
+      regionCounts[""] += 1;
+      regionCounts[row.region] = (regionCounts[row.region] ?? 0) + 1;
+      orgCounts[""] += 1;
+      const ok = row.org || UNMAPPED_ORG;
+      orgCounts[ok] = (orgCounts[ok] ?? 0) + 1;
+    }
+    if ((!opts.region || row.region === opts.region) && (!orgFilter || (row.org || UNMAPPED_ORG) === orgFilter)) {
       for (const k of TAB_KEYS) if (inTab(row, k)) tabCounts[k] += 1;
     }
   }
   const rows = all
-    .filter((row) => inTab(row, opts.tab) && (!opts.region || row.region === opts.region))
+    .filter((row) => inTab(row, opts.tab) && (!opts.region || row.region === opts.region) && (!orgFilter || (row.org || UNMAPPED_ORG) === orgFilter))
     .sort((a, b) => Number(b.stale) - Number(a.stale) || b.at - a.at);
-  return { rows, regionCounts, tabCounts, total: rows.reduce((s, r) => s + r.value, 0), stale: rows.filter((r) => r.stale).length };
+  return { rows, regionCounts, orgCounts, tabCounts, total: rows.reduce((s, r) => s + r.value, 0), stale: rows.filter((r) => r.stale).length };
 }

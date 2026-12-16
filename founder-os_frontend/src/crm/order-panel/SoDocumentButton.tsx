@@ -29,7 +29,7 @@ export function SoDocumentButton({ order }: { order: CrmOrder }) {
     if (tpl) { setOpen(true); return; }
     setBusy(true); setErr("");
     try {
-      const r = await crmApi.soTemplate();
+      const r = await crmApi.soTemplate(order.org);
       setTpl(r.template);
       setOpen(true);
     } catch (e: any) {

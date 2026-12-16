@@ -12,7 +12,9 @@ import PairingConsole from "@/components/field-logger/PairingConsole";
 import ExpenseReview from "@/components/field-logger/ExpenseReview";
 import OrganizationTab from "@/components/human-resources/OrganizationTab";
 import SalesRegionsSection from "./sales-controller-panel/SalesRegionsSection";
+import BusinessUnitsSection from "./sales-controller-panel/BusinessUnitsSection";
 import { fetchSalesRegions } from "@/sales/regions";
+import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import { type RosterRow } from "./TelecallingDashboard";
 import { workspaceDataUrl } from "@/workspaces/api";
 import { hasSalesManagerAccess, TELECALLING_EVENTS } from "./sales-controller-panel/helpers";
@@ -59,11 +61,16 @@ export default function SalesControllerPanel() {
   // Region catalog (labels/tiers/states): the sales head owns this here.
   const regions = useLiveQuery(fetchSalesRegions, { events: TELECALLING_EVENTS, pollMs: 60000 });
 
+  // Business-unit catalog (migration 0244): the organizations enquiries are
+  // filed under, their own quotation templates and the single default.
+  const organizations = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 60000 });
+
   const refreshAll = useCallback(() => {
     tele.refresh();
     roster.refresh();
     regions.refresh();
-  }, [tele, roster, regions]);
+    organizations.refresh();
+  }, [tele, roster, regions, organizations]);
 
   if (!canManage) {
     return (
@@ -111,7 +118,8 @@ export default function SalesControllerPanel() {
         refreshAll={refreshAll}
       />
       <EnquiryNumberingSection />
-      <QuotationTemplateSection />
+      {organizations.data && <BusinessUnitsSection data={organizations.data} onChanged={() => organizations.refresh()} />}
+      <QuotationTemplateSection organizations={organizations.data?.organizations ?? []} />
       <QuotationNumberingSection />
       <AutoDialerSection />
       <RehomeEstimateSection

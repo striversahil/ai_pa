@@ -6,6 +6,7 @@
 import { prisma } from '../../shared/prisma';
 import { acceptQuote, type AcceptResult } from './accept';
 import { allocateQuoteNo, getTemplate } from './admin';
+import { defaultOrgCode } from '../sales-organizations/admin';
 import { canEditQuote, canTransition, cleanNote, computeTotals, httpError, normalizeItems, type QuoteAction } from './pure';
 import { isQuotableItem, isReadyToQuote, prefillItems } from './queues';
 import { logQuote } from './audit';
@@ -33,7 +34,7 @@ export function prefillLines(e: any, tpl: QuoteTemplate): CoreQuoteItem[] {
 }
 
 export async function prefillFor(e: any) {
-  const template = await getTemplate();
+  const template = await getTemplate(s(e?.organizationId, 40));
   const live = await liveQuoteForEnquiry(s(e?.id));
   return { enquiry: enquirySummary(e), ready: isReadyToQuote(e), live: live ? { id: live.id, quoteNo: live.quoteNo, status: live.status } : null, items: prefillLines(e, template), template };
 }
@@ -57,12 +58,15 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
   const live = await liveQuoteForEnquiry(s(e.id));
   if (live) throw Object.assign(httpError(`Quotation ${live.quoteNo} already exists for this enquiry`, 409), { quoteId: live.id });
   if (!isReadyToQuote(e)) throw httpError('Every item needs a management price (or rate available / not available) before quoting', 409);
-  const tpl = await getTemplate();
+  // The business unit the quote is filed under: the enquiry's own, else the
+  // sales head's default. Its template supplies the letterhead + GST defaults.
+  const org = s(e.organizationId, 40) || (await defaultOrgCode());
+  const tpl = await getTemplate(org);
   const items = Array.isArray(body?.items) ? normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode) : prefillLines(e, tpl);
   if (!items.length) throw httpError('No quotable item on this enquiry', 400);
   const now = new Date().toISOString();
   const header = {
-    id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: s(e.id), org: s(e.organizationId, 40),
+    id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: s(e.id), org,
     clientName: s(body?.clientName) || s(e.clientCompany) || s(e.contactName), contactName: s(body?.contactName) || s(e.contactName),
     contactEmail: s(body?.contactEmail) || s(e.contactEmail), contactPhone: s(body?.contactPhone) || s(e.contactPhone),
     shipAddress: s(body?.shipAddress, 600) || s(e.location, 600), currency: 'INR', status: 'sent' as const, source: 'app' as const,
@@ -86,7 +90,7 @@ async function mustQuote(d1: any, id: string): Promise<CoreQuote> {
 export async function quoteDetail(d1: any, id: string) {
   const quote = await getQuote(d1, id);
   if (!quote) throw httpError('quotation not found', 404);
-  const [items, comments, template] = await Promise.all([listItems(id), listComments(id), getTemplate()]);
+  const [items, comments, template] = await Promise.all([listItems(id), listComments(id), getTemplate(quote.org)]);
   return { quote, items, comments, template };
 }
 
@@ -100,7 +104,7 @@ export async function patchQuote(d1: any, id: string, body: any, actor: string) 
   const data: Record<string, unknown> = { updatedAt: now };
   for (const k of HEADER_KEYS) if (body?.[k] !== undefined) data[k] = s(body[k], k === 'shipAddress' ? 600 : 300);
   if (Array.isArray(body?.items)) {
-    const tpl = await getTemplate();
+    const tpl = await getTemplate(q.org);
     const items = normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode);
     if (!items.length) throw httpError('A quotation needs at least one item', 400);
     await replaceItems(id, items, now);

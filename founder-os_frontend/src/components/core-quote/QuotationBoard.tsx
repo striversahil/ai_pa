@@ -10,11 +10,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Clock, FileText, RefreshCw, Search, Send, Wallet, type LucideIcon } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
-import { ErrorState, Pager } from "@/components/ui";
+import { ErrorState, FilterChips, Pager } from "@/components/ui";
 import { inrShort } from "@/lib/format";
 import { fetchQuotes, QUOTE_EVENTS } from "@/core-quote/api";
-import { buildQuoteList, OPEN_QUOTE_STATUSES, UNMAPPED, type QuoteListTab } from "@/core-quote/queue";
+import { buildQuoteList, OPEN_QUOTE_STATUSES, UNMAPPED, UNMAPPED_ORG, type QuoteListTab } from "@/core-quote/queue";
 import { REGIONS } from "@/telecalling/regions";
+import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
 import { MemoQuotationCard } from "./QuotationCard";
 import QuotationDrawer from "./QuotationDrawer";
@@ -32,16 +33,19 @@ export default function QuotationBoard() {
   const [q, setQ] = useState("");
   const [tab, setTab] = useState<QuoteListTab>("open");
   const [region, setRegion] = useState("");
+  const [org, setOrg] = useState("");
   const [page, setPage] = useState(1);
   const [openQuote, setOpenQuote] = useState<string | null>(null);
 
   const open = useLiveQuery(useCallback(() => fetchQuotes({ status: [...OPEN_QUOTE_STATUSES], limit: 100 }), []), { events: QUOTE_EVENTS });
   const closed = useLiveQuery(useCallback(() => fetchQuotes({ status: ["accepted", "declined"], limit: 100 }), []), { events: QUOTE_EVENTS });
+  const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
+  const organizations = orgs.data?.organizations ?? [];
 
   const quotes = useMemo(() => [...(open.data?.rows ?? []), ...(closed.data?.rows ?? [])], [open.data, closed.data]);
-  const list = useMemo(() => buildQuoteList(quotes, { tab, region, query: q }), [quotes, tab, region, q]);
+  const list = useMemo(() => buildQuoteList(quotes, { tab, region, org, query: q }), [quotes, tab, region, org, q]);
   const all = useMemo(() => buildQuoteList(quotes, { tab: "open", region: "", query: "" }), [quotes]);
-  useEffect(() => setPage(1), [tab, region, q]);
+  useEffect(() => setPage(1), [tab, region, org, q]);
   const pages = Math.max(1, Math.ceil(list.rows.length / PAGE));
   // A live write can shorten the list under the reader (e.g. accepting the last
   // row on page 3); keep the pager on a page that still exists.
@@ -56,6 +60,11 @@ export default function QuotationBoard() {
     { key: "", label: "All regions" },
     ...REGIONS.map((r) => ({ key: r.id as string, label: r.id as string })),
     { key: UNMAPPED, label: "Unmapped" },
+  ];
+  const orgChips = [
+    { key: "", label: "All business units" },
+    ...organizations.map((o) => ({ key: o.code, label: o.shortName || o.name || o.code })),
+    { key: UNMAPPED_ORG, label: "Unmapped" },
   ];
 
   return (
@@ -121,27 +130,13 @@ export default function QuotationBoard() {
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        {chips.map((chip) => {
-          const active = region === chip.key;
-          return (
-            <button
-              key={chip.key || "all"}
-              type="button"
-              onClick={() => setRegion(chip.key)}
-              title={chip.key && chip.key !== UNMAPPED ? regionName(chip.key) : undefined}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition-colors ${
-                active
-                  ? "border-transparent bg-[var(--color-brand-indigo)] text-white"
-                  : "border-[var(--border-card)] bg-[var(--surface-sunken)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {chip.label}
-              <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${active ? "bg-white/25 text-white" : "bg-[var(--surface-soft)] text-[var(--text-tertiary)]"}`}>
-                {list.regionCounts[chip.key] ?? 0}
-              </span>
-            </button>
-          );
-        })}
+        <FilterChips
+          ariaLabel="Region"
+          chips={chips.map((c) => ({ ...c, count: list.regionCounts[c.key] ?? 0 }))}
+          active={region}
+          onPick={setRegion}
+          titleOf={(k) => (k && k !== UNMAPPED ? regionName(k) : undefined)}
+        />
         {list.rows.length > 0 ? (
           <span className="ml-auto text-[11px] text-zinc-500">
             {list.rows.length} quote{list.rows.length === 1 ? "" : "s"} · {inrShort(list.total)}
@@ -149,6 +144,17 @@ export default function QuotationBoard() {
           </span>
         ) : null}
       </div>
+
+      {/* Business-unit chips (2026-12-16): independent of region — pick the
+          organization, then narrow by region if wanted. */}
+      {organizations.length > 0 ? (
+        <FilterChips
+          ariaLabel="Business unit"
+          chips={orgChips.map((c) => ({ ...c, count: list.orgCounts[c.key] ?? 0 }))}
+          active={org}
+          onPick={setOrg}
+        />
+      ) : null}
 
       {loading ? (
         <DispatchSkeleton />

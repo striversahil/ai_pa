@@ -218,6 +218,8 @@ export interface CrmSummary {
   /** Per-region facet counts — always global, never narrowed by the filter.
    *  Key '' = unmapped. */
   regions?: Record<string, { incomplete: number; completed: number; total: number }>;
+  /** Per-business-unit facet counts — same rule as `regions`. Key '' = none. */
+  orgs?: Record<string, { incomplete: number; completed: number; total: number }>;
 }
 
 /** Server-resolved viewer contract for the Sales → Dispatch panel. */

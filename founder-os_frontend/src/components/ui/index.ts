@@ -11,6 +11,8 @@ export type { CalendarDayMark, CalendarLegendItem, CalendarTone, MonthCalendarPr
 
 export { TabBar } from "./TabBar";
 export type { TabBarItem, TabBarVariant } from "./TabBar";
+export { FilterChips } from "./FilterChips";
+export type { FilterChip } from "./FilterChips";
 export { Button, buttonClass } from "./Button";
 export { Pager, PageJumper, ChangesBanner } from "./Pager";
 export type { ButtonVariant, ButtonSize } from "./Button";

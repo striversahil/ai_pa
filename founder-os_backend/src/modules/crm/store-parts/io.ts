@@ -6,6 +6,7 @@ import { floorRowFlags, orderFlags, orderMatchesView, salesBucket } from "../que
 import type { ViewOrder } from "../queues";
 import { prisma } from "../../../shared/prisma";
 import { normalizeRegionFilter, regionMatches, buildEstimateRegionIndex, resolveOrderRegion } from "../region";
+import { normalizeOrgFilter, orgMatches } from "../../sales-organizations/pure";
 import type { EstimateRegionIndex } from "../region";
 import { deriveLifecycle, effectiveQty, effectiveName, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, nextItemStateOnAmend, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
 import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry, AmendQtyChange, AmendRename, AmendRemove, AmendAdd } from "../scheduling";
@@ -166,10 +167,12 @@ export async function selectOrders(args: ListArgs): Promise<CrmOrderRow[]> {
 
   const q = str(args.q).trim().toLowerCase();
   const region = normalizeRegionFilter(args.region);
+  const org = normalizeOrgFilter(args.org);
   const filtered = orders.filter((o) => {
     // Past the source-deleted early return above, deleted rows never render.
     if (o.sourceState === 'deleted_source') return false;
     if (!regionMatches(o.region, region)) return false;
+    if (!orgMatches(o.org, org)) return false;
     if (!matchesView(o, view, today)) return false;
     if (!q) return true;
     return (
@@ -2010,16 +2013,19 @@ export async function recomputeLifecyclesById(ids: string[]): Promise<void> {
  *
  *  `regionFilter` narrows the headline counters; `regions` always carries the
  *  per-region incomplete/completed split so the Sales → Dispatch chips can show
- *  every region's workload in one pass. */
+ *  every region's workload in one pass. `orgFilter` / `orgs` do the same for
+ *  business units. */
 export async function dispatchSummary(
   today = istToday(),
   regionFilter: unknown = 'all',
+  orgFilter: unknown = 'all',
 ): Promise<Record<string, any>> {
   const region = normalizeRegionFilter(regionFilter);
+  const org = normalizeOrgFilter(orgFilter);
   // Counter compute reuses the shared cached floor scan (see ./cache.ts) —
-  // a summary hit costs zero D1 reads. Cached per region filter; every floor
+  // a summary hit costs zero D1 reads. Cached per region+BU filter; every floor
   // write invalidates eagerly via mirrorOrderTouch/syncOrders.
-  return cachedFloorSummary(region, async () => {
+  return cachedFloorSummary(`${region}|${org}`, async () => {
   const { rows, items } = await cachedFloorRows(scanFloor);
   const counts: Record<string, any> = {
     total: 0,
@@ -2050,6 +2056,7 @@ export async function dispatchSummary(
     overdueItems: 0,
   };
   const regions: Record<string, { incomplete: number; completed: number; total: number }> = {};
+  const orgs: Record<string, { incomplete: number; completed: number; total: number }> = {};
   const bucketOf = (r: any, items: any[]) => {
     const shape = {
       lifecycle: str(r.lifecycle),
@@ -2064,14 +2071,19 @@ export async function dispatchSummary(
   for (const r of rows) {
     const rowItems = items[str(r.id)] || [];
     const bucket = bucketOf(r, rowItems);
-    // Region facet counts are global (never narrowed by the viewer's filter).
+    // Region + BU facet counts are global (never narrowed by the filter).
     if (bucket) {
       const key = str(r.region) || '';
       const slot = (regions[key] ||= { incomplete: 0, completed: 0, total: 0 });
       slot[bucket]++;
       slot.total++;
+      const orgKey = str(r.org) || '';
+      const orgSlot = (orgs[orgKey] ||= { incomplete: 0, completed: 0, total: 0 });
+      orgSlot[bucket]++;
+      orgSlot.total++;
     }
     if (!regionMatches(str(r.region), region)) continue;
+    if (!orgMatches(str(r.org), org)) continue;
     if (str(r.sourceState) === 'deleted_source') {
       counts.deletedSource++;
       continue;
@@ -2101,6 +2113,7 @@ export async function dispatchSummary(
     if (orderMatchesView(shape, 'cancelled', today)) counts.tabCancelled++;
   }
   counts.regions = regions;
+  counts.orgs = orgs;
   return counts;
   });
 }

@@ -66,6 +66,7 @@ const BOOL_FIELDS: Record<string, string[]> = {
   HumanResourcesAsset: ['deleted'],
   HumanResourcesPositionAsset: ['required'],
   HumanResourcesRegion: ['active'],
+  SalesOrganization: ['active', 'isDefault'],
   OrgChartPosition: ['isTop', 'isHead', 'active'],
   HumanResourcesTask: ['deleted'],
   HumanResourcesExpense: ['deleted'],
@@ -174,6 +175,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   HumanResourcesAsset: ['createdAt', 'updatedAt'],
   HumanResourcesPositionAsset: ['createdAt', 'updatedAt'],
   HumanResourcesRegion: ['createdAt', 'updatedAt'],
+  SalesOrganization: ['createdAt', 'updatedAt'],
   OrgChartPosition: ['createdAt', 'updatedAt'],
   HumanResourcesTask: ['createdAt', 'updatedAt'],
   HumanResourcesExpense: ['createdAt', 'updatedAt'],
@@ -379,6 +381,7 @@ const ID_FIELDS: Record<string, string> = {
   HumanResourcesAsset: 'id',
   HumanResourcesPositionAsset: 'id',
   HumanResourcesRegion: 'id',
+  SalesOrganization: 'id',
   OrgChartPosition: 'id',
   HumanResourcesTaskLog: 'id',
   ProductItem: 'id',
@@ -498,6 +501,7 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
   HumanResourcesAssetType: ['nameKey'],
   HumanResourcesPositionAsset: ['orgPositionId', 'assetTypeId'],
   HumanResourcesRegion: ['code'],
+  SalesOrganization: ['code'],
   OrgChartPosition: ['titleKey'],
   ProductItem: ['name'],
   Vendor: ['name'],
@@ -1399,6 +1403,8 @@ export class D1PrismaClient {
   get humanResourcesAsset() { return this.model('HumanResourcesAsset'); }
   get humanResourcesPositionAsset() { return this.model('HumanResourcesPositionAsset'); }
   get humanResourcesRegion() { return this.model('HumanResourcesRegion'); }
+  /** Sales business units (migration 0244). */
+  get salesOrganization() { return this.model('SalesOrganization'); }
   get orgChartPosition() { return this.model('OrgChartPosition'); }
   get humanResourcesTaskLog() { return this.model('HumanResourcesTaskLog'); }
   // Product Line master (migration 0046).

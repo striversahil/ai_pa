@@ -35,8 +35,10 @@ import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
 import { MemoOrderCard } from "@/crm/OrderCard";
 import ScheduleWindow from "@/crm/ScheduleWindow";
 import { istToday, useCrmOrders, useCrmSummary } from "@/crm/hooks";
+import { useLiveQuery } from "@/hooks/useLiveData";
+import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import type { CrmOrder, View } from "@/crm/types";
-import { ChangesBanner, Pager } from "@/components/ui";
+import { ChangesBanner, FilterChips, Pager } from "@/components/ui";
 import CrmCashPanel from "@/components/CrmCashPanel";
 
 
@@ -68,8 +70,12 @@ export default function CrmDashboard() {
 
   // 50 per page + server search over every order (Today's Dispatches is
   // never paged — the server returns all of it on page 1).
-  const list = useCrmOrders(view);
-  const summary = useCrmSummary();
+  // Business unit (2026-12-16): the floor's own BU filter, independent of tabs.
+  const [org, setOrg] = useState("");
+  const list = useCrmOrders(view, "", org);
+  const summary = useCrmSummary("", org);
+  const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
+  const organizations = orgs.data?.organizations ?? [];
 
   const orders = list.rows;
   const counts = summary.data?.counts;
@@ -106,6 +112,15 @@ export default function CrmDashboard() {
     }),
     [counts],
   );
+
+  // Business-unit chips (2026-12-16): the BU facet from the same summary the
+  // tab badges read; independent of the selected tab.
+  const orgCounts = counts?.orgs ?? {};
+  const orgChips = useMemo<Array<{ key: string; label: string; count: number }>>(() => ([
+    { key: "", label: "All business units", count: Object.values(orgCounts).reduce((sum, o) => sum + o.total, 0) },
+    ...organizations.map((o) => ({ key: o.code, label: o.shortName || o.name || o.code, count: orgCounts[o.code]?.total ?? 0 })),
+    ...((orgCounts[""]?.total ?? 0) > 0 ? [{ key: "unmapped", label: "Unmapped", count: orgCounts[""]!.total }] : []),
+  ]), [orgCounts, organizations]);
 
   const openPanel = (order: CrmOrder, mode: PanelMode) => {
     setCalOpen(false);
@@ -213,6 +228,10 @@ export default function CrmDashboard() {
           </div>
         )}
       </div>
+      {/* Business-unit chips — filter the whole floor by organization. */}
+      {tab !== "cash" && organizations.length > 0 ? (
+        <FilterChips ariaLabel="Business unit" chips={orgChips} active={org} onPick={setOrg} />
+      ) : null}
       {tab === "cash" ? (
         <CrmCashPanel canWrite={canCash} />
       ) : (

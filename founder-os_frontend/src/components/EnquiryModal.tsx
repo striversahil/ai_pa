@@ -1,5 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Agent, Enquiry, EnquiryItem } from "../types";
+import { useLiveQuery } from "@/hooks/useLiveData";
+import { defaultOrganizationCode, fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import ItemBoxList from "./ItemBoxList";
 import SourcePicker, { isMarketingChannel } from "./enquiry-modal/source-picker";
 import ClientAccountPicker from "./enquiry-modal/ClientAccountPicker";
@@ -36,6 +38,8 @@ interface EnquiryModalProps {
     clientLink?: ClientLinkInput;
     /** Create only: Quick Capture lead this enquiry comes from. */
     captureLeadId?: string;
+    /** Business unit the enquiry is filed under ('' = unmapped). */
+    organizationId: string;
   }) => void;
   isSaving?: boolean;
   saveError?: string | null;
@@ -82,6 +86,16 @@ export default function EnquiryModal({
   const fieldStaffOptions = agents.filter((a) => a.type === 'field_staff');
   const selectedFieldStaff = fieldStaffOptions.find((a) => a.id === formFieldStaffId) || null;
   const [formItems, setFormItems] = useState<EnquiryItem[]>(() => (editingEnquiry?.items || []).map((it) => ({ ...it, media: [...(it.media ?? [])] })));
+  // Business unit (2026-12-16): the agent picks the organization. A new enquiry
+  // defaults to the sales head's marked default, which arrives with the catalog
+  // — a pick the agent has already made always wins.
+  const orgList = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 300_000 });
+  const organizations = orgList.data?.organizations ?? [];
+  const [formOrg, setFormOrg] = useState(() => editingEnquiry?.organizationId || "");
+  useEffect(() => {
+    if (editingEnquiry || formOrg || !organizations.length) return;
+    setFormOrg(defaultOrganizationCode(organizations));
+  }, [editingEnquiry, formOrg, organizations]);
 
   if (!isOpen) return null;
 
@@ -130,6 +144,7 @@ export default function EnquiryModal({
       imageUrls: isCreate ? [] : (editingEnquiry?.imageUrls || []),
       items,
       clientLink: isCreate && clientLink ? clientLink : undefined,
+      organizationId: formOrg,
     }));
   };
 
@@ -212,6 +227,26 @@ export default function EnquiryModal({
               </div>
             </div>
             )}
+
+            <div className="space-y-1">
+              <label className="block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">Business unit</label>
+              <select
+                value={formOrg}
+                onChange={(e) => setFormOrg(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo text-sm font-semibold cursor-pointer text-[var(--text-primary)]"
+              >
+                <option value="">No business unit</option>
+                {organizations.filter((o) => o.active).map((o) => (
+                  <option key={o.code} value={o.code}>{o.name || o.code}{o.isDefault ? " · default" : ""}</option>
+                ))}
+                {formOrg && !organizations.some((o) => o.code === formOrg) ? (
+                  <option value={formOrg}>{formOrg} · not in the catalog</option>
+                ) : null}
+              </select>
+              <p className="text-[11px] text-[var(--text-tertiary)]">
+                The organization this enquiry is filed under. Its quotation prints this unit&apos;s own letterhead, and the Quotes board, the Analyzer and both dispatch views filter by it.
+              </p>
+            </div>
 
             <SourcePicker
               group={sourceGroup}

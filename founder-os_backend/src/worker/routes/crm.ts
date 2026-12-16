@@ -44,6 +44,7 @@ import { listOrdersPaged } from '../../modules/crm/list-page';
 import { scheduleWindow } from '../../modules/crm/schedule-window';
 import { parsePageQuery } from '../../shared/paging';
 import { normalizeRegionFilter } from '../../modules/crm/region';
+import { normalizeOrgFilter } from '../../modules/sales-organizations/pure';
 import { resolveRosterMatch } from '../../modules/telecalling/self';
 import { listActiveTelecallers } from '../../modules/telecalling/self-roster';
 import { getViewerMe } from '../viewer';
@@ -184,6 +185,12 @@ function scopedRegion(c: any): string {
   return normalizeRegionFilter(c.req.query('region'));
 }
 
+/** The BU filter the read applies — the caller's own chip, for EVERY reader
+ *  (same read-open rule as region). 'all' when unset. */
+function scopedOrg(c: any): string {
+  return normalizeOrgFilter(c.req.query('org'));
+}
+
 function viewerMeta(v: Viewer) {
   return {
     staffId: v.staffId,
@@ -212,7 +219,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     if (v instanceof Response) return v;
     try {
       const { getTemplate } = await import('../../modules/core-quote/admin');
-      return c.json({ template: await getTemplate() });
+      return c.json({ template: await getTemplate(String(c.req.query('org') ?? '')) });
     } catch (e) {
       return fail(c, e);
     }
@@ -224,23 +231,25 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     if (v instanceof Response) return v;
     const view = normalizeView(c.req.query('view'));
     const region = scopedRegion(c);
+    const org = scopedOrg(c);
     try {
-      const paged = await listOrdersPaged({ view, region }, parsePageQuery((k) => c.req.query(k)));
-      return c.json({ ...paged, view, region, viewer: viewerMeta(v) });
+      const paged = await listOrdersPaged({ view, region, org }, parsePageQuery((k) => c.req.query(k)));
+      return c.json({ ...paged, view, region, org, viewer: viewerMeta(v) });
     } catch (e) {
       return fail(c, e);
     }
   });
 
-  // ── Headline counters (tab badges + region chips) ───────────────────────────
+  // ── Headline counters (tab badges + region/BU chips) ────────────────────────
   app.get('/api/crm/summary', async (c) => {
     const v = await requireRead(c);
     if (v instanceof Response) return v;
     const region = scopedRegion(c);
+    const org = scopedOrg(c);
     try {
-      // The region facet feeds every reader's chips (all regions are viewable).
-      const counts = await dispatchSummary(undefined, region);
-      return c.json({ counts, region, viewer: viewerMeta(v) });
+      // The region + BU facets feed every reader's chips (both are viewable).
+      const counts = await dispatchSummary(undefined, region, org);
+      return c.json({ counts, region, org, viewer: viewerMeta(v) });
     } catch (e) {
       return fail(c, e);
     }

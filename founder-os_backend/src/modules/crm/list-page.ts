@@ -19,10 +19,10 @@ import type { CrmOrderRow, View } from './types';
 export const UNPAGED_VIEWS: ReadonlySet<View> = new Set<View>(['dispatch-floor']);
 
 export async function listOrdersPaged(
-  args: { view: View; region: string; today?: string },
+  args: { view: View; region: string; org?: string; today?: string },
   req: PageRequest,
 ): Promise<Paged<CrmOrderRow>> {
-  const all = await selectOrders({ view: args.view, region: args.region, q: req.q, today: args.today });
+  const all = await selectOrders({ view: args.view, region: args.region, org: args.org, q: req.q, today: args.today });
   if (UNPAGED_VIEWS.has(args.view)) {
     const limit = Math.max(1, all.length);
     return pageResult(await withProofDocs(all), all.length, { page: 1, limit });

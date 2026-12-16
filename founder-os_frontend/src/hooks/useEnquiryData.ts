@@ -558,6 +558,8 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       additionalRequirements: enquiry.additionalRequirements || [],
       items: enquiry.items || [],
       fieldStaffId: (enquiry as any).fieldStaffId || '',
+      // Business unit the enquiry is filed under ('' = unmapped).
+      organizationId: (enquiry as any).organizationId || '',
       // Customer Master account (picked or requested) — required on create.
       clientLink: (enquiry as any).clientLink,
       // Quick Capture lead this enquiry comes from (links it qualified).

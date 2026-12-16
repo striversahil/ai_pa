@@ -14,12 +14,12 @@ import type { CrmOrder, ScheduleWindow, View } from "./types";
 /** One tab of orders, 50 per page with a server total + search over every
  *  order; live writes show the "N new changes" banner (never reload under
  *  the user). Counters stay live via useCrmSummary. */
-export function useCrmOrders(view: View, region = "") {
-  return usePagedQuery<CrmOrder, ListResponse>(ORDERS_URL, { events: ["crm"], filters: { view, region } });
+export function useCrmOrders(view: View, region = "", org = "") {
+  return usePagedQuery<CrmOrder, ListResponse>(ORDERS_URL, { events: ["crm"], filters: { view, region, org } });
 }
 
-export function useCrmSummary(region = "") {
-  return useLiveDashboard<SummaryResponse>(() => crmApi.summary(region), { events: ["crm"], deps: [region], pollMs: 180_000 });
+export function useCrmSummary(region = "", org = "") {
+  return useLiveDashboard<SummaryResponse>(() => crmApi.summary(region, org), { events: ["crm"], deps: [region, org], pollMs: 180_000 });
 }
 
 /** Scheduled lines in an inclusive IST day window — the floor's floating
