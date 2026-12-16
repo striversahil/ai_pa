@@ -5,6 +5,7 @@
 import { useState } from "react";
 import type { AdType } from "./types";
 import { uploadAdFile, labelCls, inputCls, TYPE_META } from "./helpers";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 export function NewAdRunModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const [type, setType] = useState<AdType>('meta');
@@ -54,7 +55,8 @@ export function NewAdRunModal({ onClose, onCreated }: { onClose: () => void; onC
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/50 p-4`} onClick={onClose}>
       <div
         className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 space-y-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
@@ -109,5 +111,6 @@ export function NewAdRunModal({ onClose, onCreated }: { onClose: () => void; onC
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

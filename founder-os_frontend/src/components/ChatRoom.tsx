@@ -19,6 +19,7 @@ import {
   Channel, ChatAttachment, ChatMessage, ChatReaction, ChatUser, LiveChatEvent,
   isPpt, mergeFromServer, upsert, userColor,
 } from "./chat/types";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 /** Fixed display prefs — the global app theme owns all colour. */
 const DISPLAY_SETTINGS = {
@@ -1242,7 +1243,8 @@ export default function ChatRoom() {
       )}
 
       {viewer && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs animate-fade-in"
+        <OverlayPortal>
+        <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs animate-fade-in`}
           onClick={() => setViewer(null)}>
           <button
             className="absolute top-4 right-4 z-50 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white transition-colors hover:text-white/70"
@@ -1281,10 +1283,12 @@ export default function ChatRoom() {
             <span className="rounded-full bg-black/50 px-3 py-1 text-xs font-semibold text-white">{viewer.name}</span>
           </div>
         </div>
+        </OverlayPortal>
       )}
 
       {showDmPicker && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4" onClick={() => setShowDmPicker(false)}>
+        <OverlayPortal>
+        <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/70 p-4`} onClick={() => setShowDmPicker(false)}>
           <div className="w-full max-w-sm rounded-2xl border border-[var(--chat-border)] bg-[var(--chat-panel)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
@@ -1310,10 +1314,12 @@ export default function ChatRoom() {
             </div>
           </div>
         </div>
+        </OverlayPortal>
       )}
 
       {manageChannel && isAdmin && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4" onClick={() => setManageChannel(null)}>
+        <OverlayPortal>
+        <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/70 p-4`} onClick={() => setManageChannel(null)}>
           <div className="w-full max-w-sm rounded-2xl border border-[var(--chat-border)] bg-[var(--chat-panel)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
@@ -1352,10 +1358,12 @@ export default function ChatRoom() {
             </div>
           </div>
         </div>
+        </OverlayPortal>
       )}
 
       {dragging && (
-        <div className="pointer-events-none fixed inset-0 z-[95] flex items-center justify-center backdrop-blur-[2px]" style={{ backgroundColor: "color-mix(in srgb, var(--color-brand-indigo) 12%, transparent)" }}>
+        <OverlayPortal>
+        <div className={`pointer-events-none fixed inset-0 ${OVERLAY_Z} flex items-center justify-center backdrop-blur-[2px]`} style={{ backgroundColor: "color-mix(in srgb, var(--color-brand-indigo) 12%, transparent)" }}>
           <div className="rounded-2xl border-2 border-dashed px-10 py-8 text-center shadow-2xl"
             style={{ borderColor: "var(--color-brand-indigo)", background: "var(--chat-panel)" }}>
             <Paperclip className="mx-auto h-10 w-10" style={{ color: "var(--color-brand-indigo)" }} />
@@ -1363,6 +1371,7 @@ export default function ChatRoom() {
             <p className="text-sm text-[var(--chat-muted)]">Images, PDFs, videos, documents — anything</p>
           </div>
         </div>
+        </OverlayPortal>
       )}
 
       {composerPicker && (

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 /** Display name: manager-set override wins, else the Google-provided name. */
 export function displayNameOf(user: { name: string; displayName?: string | null }): string {
@@ -22,7 +23,8 @@ export function Drawer({ title, subtitle, onClose, children, wide }: {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50">
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z}`}>
       <div className="absolute inset-0 bg-black/50" onClick={onClose} />
       <div className={`absolute right-0 top-0 h-full ${wide ? "w-full sm:w-[560px]" : "w-full sm:w-[440px]"} bg-white dark:bg-zinc-950 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl flex flex-col animate-scale-up`}>
         <div className="flex items-start gap-3 border-b border-zinc-200 dark:border-zinc-800 px-5 py-4">
@@ -36,6 +38,7 @@ export function Drawer({ title, subtitle, onClose, children, wide }: {
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }
 

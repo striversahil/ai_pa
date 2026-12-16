@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { OVERLAY_Z } from "./ui/Overlay";
 
 interface ModalProps {
   title: React.ReactNode;
@@ -52,7 +53,7 @@ export default function Modal({ title, subtitle, onClose, children, wide = false
   if (!host) return null;
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex justify-center ${full ? "items-stretch p-0" : "items-end sm:items-center p-0 sm:p-6"} bg-black/60 backdrop-blur-sm animate-fade-in`}
+      className={`fixed inset-0 ${OVERLAY_Z} flex justify-center ${full ? "items-stretch p-0" : "items-end sm:items-center p-0 sm:p-6"} bg-black/60 backdrop-blur-sm animate-fade-in`}
       onClick={onClose}
     >
       <div

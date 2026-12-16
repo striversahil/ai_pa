@@ -6,6 +6,7 @@ import {
 } from "@/debtors-tracker/parse";
 import { formatINR } from "@/debtors-tracker/types";
 import { importChunk, type ImportKind as ApiImportKind, type ImportReport } from "@/debtors-tracker/api";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 /**
  * Paste-import modal for the Debtors Tracker (Excel copy → TSV → preview →
@@ -123,7 +124,8 @@ export default function ImportModal({ kind, onClose, onDone }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-3 py-8 overflow-y-auto" onClick={onClose}>
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} flex items-start justify-center bg-black/50 px-3 py-8 overflow-y-auto`} onClick={onClose}>
       <div
         className="w-full max-w-4xl rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-950 space-y-4"
         onClick={(e) => e.stopPropagation()}
@@ -177,6 +179,7 @@ export default function ImportModal({ kind, onClose, onDone }: Props) {
         <PreviewTable kind={kind} rows={rows} />
       </div>
     </div>
+    </OverlayPortal>
   );
 }
 

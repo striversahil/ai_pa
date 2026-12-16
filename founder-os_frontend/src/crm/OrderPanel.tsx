@@ -40,6 +40,7 @@ import { ItemStateChip } from "./order-panel/ItemStateChip";
 import { ReasonBox } from "./order-panel/ReasonBox";
 import CancelDialog from "./CancelDialog";
 import { ProofCard } from "./order-panel/ProofCard";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 // Pieces split into ./order-panel/ (importable on their own); re-exported for compat.
 export type { PanelMode } from "./order-panel/types";
@@ -463,7 +464,8 @@ export default function OrderPanel({
   const meta = LIFECYCLE_META[order.lifecycle];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-sm" onClick={onClose}>
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} flex justify-end bg-black/40 backdrop-blur-sm`} onClick={onClose}>
       <aside
         className="flex h-full w-full max-w-3xl flex-col overflow-hidden border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
         onClick={(e) => e.stopPropagation()}
@@ -1174,5 +1176,6 @@ export default function OrderPanel({
         )}
       </aside>
     </div>
+    </OverlayPortal>
   );
 }

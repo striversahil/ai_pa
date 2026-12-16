@@ -6,6 +6,7 @@
 // wrappers keep the tab files about data + layout.
 import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 export const inputClass =
   "w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-[13px] text-zinc-900 outline-none transition-colors placeholder:text-zinc-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-100 dark:focus:border-indigo-400";
@@ -106,8 +107,9 @@ export function Modal({
 }) {
   if (!open) return null;
   return (
+    <OverlayPortal>
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm sm:items-center"
+      className={`fixed inset-0 ${OVERLAY_Z} flex items-start justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm sm:items-center`}
       onClick={() => dismissable && onClose()}
       role="presentation"
     >
@@ -136,6 +138,7 @@ export function Modal({
         {footer && <div className="border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">{footer}</div>}
       </div>
     </div>
+    </OverlayPortal>
   );
 }
 
@@ -214,8 +217,9 @@ export function Drawer({
   };
 
   return (
+    <OverlayPortal>
     <div
-      className="fixed inset-0 z-[90] flex justify-end bg-zinc-950/45 backdrop-blur-[3px] motion-safe:animate-[record-backdrop-in_160ms_ease-out]"
+      className={`fixed inset-0 ${OVERLAY_Z} flex justify-end bg-zinc-950/45 backdrop-blur-[3px] motion-safe:animate-[record-backdrop-in_160ms_ease-out]`}
       onClick={onClose}
       role="presentation"
     >
@@ -245,6 +249,7 @@ export function Drawer({
         {footer && <div className={`border-t border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950 sm:px-6 ${footerClassName ?? ""}`}>{footer}</div>}
       </aside>
     </div>
+    </OverlayPortal>
   );
 }
 

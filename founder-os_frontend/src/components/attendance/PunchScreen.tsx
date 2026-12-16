@@ -14,6 +14,7 @@ import { newPunchId, parseQrPayload, punchMessage } from "@/attendance/punch";
 import * as api from "@/attendance/api";
 import type { StoredDevice } from "@/attendance/storage";
 import type { DeviceMe } from "@/attendance/types";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 export function PunchScreen({
   device, me, error, onPunched, onUnpaired, onExit,
@@ -159,7 +160,8 @@ function ScanSheet({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col bg-black/90 p-4 text-white">
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} flex flex-col bg-black/90 p-4 text-white`}>
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col gap-3">
         <div className="flex items-center justify-between">
           <p className="text-sm font-semibold">Scan the office QR</p>
@@ -178,5 +180,6 @@ function ScanSheet({
         </p>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

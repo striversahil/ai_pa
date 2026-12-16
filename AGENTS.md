@@ -85,6 +85,7 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 - **≤400 lines per file; split first.** Module shape: `types · parse · queues · scopes · redaction · update · routes (orchestrator only) · store (persistence only)`. Reference: `src/modules/enquiries/`.
 - Handlers ≤20 lines: `readBody` → `getViewerMe` → module logic. `pure.ts` is sync-only and never imports `io`.
 - **Search before writing**: `docs/REUSABLE_COMPONENTS.md`, `@/components/ui`, `@/lib/format`, `@/workspaces`, `useLiveData`, `api/client.ts`, then `rg`. Reuse or extend. **Never fork per department** (`FooV2`); generalize with props.
+- Overlays: every `fixed inset-0` root goes through `OverlayPortal` + `OVERLAY_Z` (`components/ui/Overlay.tsx`). Never hand-roll a bare `fixed inset-0 z-50` — an animated ancestor traps it under sticky chrome (guard `overlay-layering`).
 - FE components never `fetch`. Use a domain hook or `api.ts`.
 - **Mirrors**: BE↔FE predicates/math share names and semantics. Change both together, add a `mirror:` comment, and add a guard in `scripts/guards/`. Money math first.
 - Refactor by extract + re-export, never rewrite. One change = one concern (no refactor+feature mixes). Don't raise the ratchet.

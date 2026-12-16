@@ -7,6 +7,7 @@ import React, { useMemo, useState } from 'react';
 import { useLiveDashboard } from '@/hooks/useLiveData';
 import { useAuth } from '@/auth/AuthContext';
 import { fmtDayYear as fmtDay } from "@/lib/format";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 interface Attachment { id: string; entryId: string | null; fileName: string; mime: string; size: number; uploadedBy: string; createdAt: string; url: string; }
 interface Entry { id: string; date: string; note: string; updatedBy: string; createdAt: string; updatedAt: string; attachments: Attachment[]; }
@@ -62,7 +63,8 @@ function NewOpenTaskModal({ onClose, onCreated }: { onClose: () => void; onCreat
     } catch (e) { setErr(e instanceof Error ? e.message : 'Create failed'); setBusy(false); }
   };
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/50 p-4`} onClick={onClose}>
       <div className="w-full max-w-xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 space-y-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="text-base font-extrabold">🗂️ New open task</div>
         <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title — e.g. Diwali catalogue shoot" className={inputCls} />
@@ -78,6 +80,7 @@ function NewOpenTaskModal({ onClose, onCreated }: { onClose: () => void; onCreat
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }
 

@@ -10,6 +10,7 @@ import {
 import {
   addCustomerRemark, deleteCustomerRemark, listCustomerRemarks, saveCustomerSituation,
 } from "@/debtors-tracker/api";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 const LABEL = "block text-xs text-zinc-500 dark:text-zinc-400";
 const INPUT = "w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-sm text-zinc-800 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200";
@@ -148,7 +149,8 @@ export default function CustomerSituationModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-3 py-8 overflow-y-auto" onClick={onClose}>
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} flex items-start justify-center bg-black/50 px-3 py-8 overflow-y-auto`} onClick={onClose}>
       <div
         className="w-full max-w-xl rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-950 space-y-4"
         onClick={(e) => e.stopPropagation()}
@@ -314,5 +316,6 @@ export default function CustomerSituationModal({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

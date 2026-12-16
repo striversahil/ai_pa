@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { filesToUploadedMedia } from "../lib/imageFiles";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 interface AdditionalRequirementModalProps {
   isOpen: boolean;
@@ -33,7 +34,8 @@ export default function AdditionalRequirementModal({ isOpen, onClose, onSave }: 
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} bg-black/60 backdrop-blur-xs flex items-center justify-center p-4`}>
       <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl shadow-xl w-full max-w-[540px] max-h-[90vh] overflow-y-auto animate-fade-in flex flex-col">
         <div className="flex justify-between items-center px-5 py-4 border-b border-[var(--border-card)]">
           <h2 className="font-heading font-extrabold text-base md:text-lg">Add Additional Requirement</h2>
@@ -108,5 +110,6 @@ export default function AdditionalRequirementModal({ isOpen, onClose, onSave }: 
         </form>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

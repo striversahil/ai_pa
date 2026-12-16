@@ -7,6 +7,7 @@
 // ESC closes, the backdrop closes, body scroll locks while open.
 import React, { useEffect } from "react";
 import { X } from "lucide-react";
+import { OverlayPortal, OVERLAY_Z } from "./Overlay";
 
 interface DrawerProps {
   title: React.ReactNode;
@@ -33,8 +34,9 @@ export function Drawer({ title, subtitle, onClose, width = "max-w-2xl", headerRi
   }, [onClose]);
 
   return (
+    <OverlayPortal>
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[2px]"
+      className={`fixed inset-0 ${OVERLAY_Z} flex justify-end bg-black/50 backdrop-blur-[2px]`}
       role="dialog"
       aria-modal="true"
       onClick={onClose}
@@ -61,6 +63,7 @@ export function Drawer({ title, subtitle, onClose, width = "max-w-2xl", headerRi
         <div className="px-5 py-4">{children}</div>
       </aside>
     </div>
+    </OverlayPortal>
   );
 }
 

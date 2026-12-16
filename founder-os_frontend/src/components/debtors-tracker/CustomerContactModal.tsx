@@ -5,6 +5,7 @@ import type { CustomerAgeingRow } from "@/debtors-tracker/types";
 import { formatINR } from "@/debtors-tracker/types";
 import { saveCustomerContact } from "@/debtors-tracker/api";
 import { REGIONS } from "@/telecalling/regions";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 /** Customer contact master: phone/email/notes for all tracker viewers; region + opt-in accounts only. */
 export default function CustomerContactModal({
@@ -44,7 +45,8 @@ export default function CustomerContactModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-3 py-8 overflow-y-auto" onClick={onClose}>
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} flex items-start justify-center bg-black/50 px-3 py-8 overflow-y-auto`} onClick={onClose}>
       <div
         className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-950 space-y-4"
         onClick={(e) => e.stopPropagation()}
@@ -144,5 +146,6 @@ export default function CustomerContactModal({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

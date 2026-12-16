@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { OverlayPortal, OVERLAY_Z } from "./ui/Overlay";
 
 /**
  * Fullscreen inline PDF viewer used by the HR hiring kit (and CRM document
@@ -25,8 +26,9 @@ export default function PdfViewer({
   const label = name || "Document.pdf";
 
   return (
+    <OverlayPortal>
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+      className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -67,5 +69,6 @@ export default function PdfViewer({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

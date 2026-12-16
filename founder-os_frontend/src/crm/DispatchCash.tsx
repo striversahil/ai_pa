@@ -9,6 +9,7 @@ import { inr } from "@/lib/format";
 import type { CashEntry, CashSummary } from "@/crm/types";
 import { crmApi } from "./api";
 import CashImportDialog from "./CashImportDialog";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 function todayIST(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).slice(0, 10);
@@ -180,7 +181,8 @@ function AddCashDialog({ busy, onClose, onSave }: { busy: boolean; onClose: () =
   const inputCls = "w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 px-3 py-8" onClick={onClose}>
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} flex items-start justify-center overflow-y-auto bg-black/50 px-3 py-8`} onClick={onClose}>
       <div className="w-full max-w-lg space-y-3 rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-950" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between">
           <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Add cash entry</h3>
@@ -230,5 +232,6 @@ function AddCashDialog({ busy, onClose, onSave }: { busy: boolean; onClose: () =
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { OverlayPortal, OVERLAY_PANEL_Z, OVERLAY_TOP_Z } from "@/components/ui/Overlay";
 
 export interface ContextMenuItem {
   label: string;
@@ -61,15 +62,16 @@ export default function ContextMenu({
   }, [onClose]);
 
   return (
+    <OverlayPortal>
     <>
       <div
-        className="fixed inset-0 z-[130]"
+        className={`fixed inset-0 ${OVERLAY_TOP_Z}`}
         onClick={onClose}
         onContextMenu={(e) => { e.preventDefault(); onClose(); }}
       />
       <div
         ref={ref}
-        className="z-[131] overflow-y-auto rounded-lg border border-[var(--border-card)] bg-[var(--chat-float)] py-[6px] shadow-[0_8px_16px_rgba(0,0,0,0.24)]"
+        className={`${OVERLAY_PANEL_Z} overflow-y-auto rounded-lg border border-[var(--border-card)] bg-[var(--chat-float)] py-[6px] shadow-[0_8px_16px_rgba(0,0,0,0.24)]`}
         style={{ ...pos, minWidth: 200, maxWidth: 260, maxHeight: `min(60vh, calc(100vh - ${MARGIN * 2}px))` }}
       >
         {items.map((item, i) => (
@@ -89,5 +91,6 @@ export default function ContextMenu({
         ))}
       </div>
     </>
+    </OverlayPortal>
   );
 }

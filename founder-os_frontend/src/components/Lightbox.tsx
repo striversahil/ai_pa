@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { OverlayPortal, OVERLAY_Z } from "./ui/Overlay";
 
 interface LightboxProps {
   images?: string[];
@@ -57,8 +58,9 @@ export default function Lightbox({ images, initialIndex = 0, image, onClose }: L
   };
 
   return (
+    <OverlayPortal>
     <div 
-      className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 cursor-zoom-out animate-fade-in"
+      className={`fixed inset-0 ${OVERLAY_Z} bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 cursor-zoom-out animate-fade-in`}
       onClick={onClose}
     >
       {/* Download button */}
@@ -149,5 +151,6 @@ export default function Lightbox({ images, initialIndex = 0, image, onClose }: L
         )}
       </div>
     </div>
+    </OverlayPortal>
   );
 }

@@ -6,6 +6,7 @@ import ClientAccountPicker from "./enquiry-modal/ClientAccountPicker";
 import EnquiryClientLink from "./enquiry-modal/EnquiryClientLink";
 import { clientLinkError, type ClientLinkInput } from "@/client-link/api";
 import { leadPrefillFor, withCaptureLeadId, type LeadPrefill } from "./enquiry-modal/lead-prefill";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 interface EnquiryModalProps {
   isOpen: boolean;
@@ -60,8 +61,7 @@ export default function EnquiryModal({
   const [formContactName, setFormContactName] = useState(() => editingEnquiry?.contactName || pre?.contactName || "");
   const [formContactEmail, setFormContactEmail] = useState(() => editingEnquiry?.contactEmail || pre?.contactEmail || "");
   const [formContactPhone, setFormContactPhone] = useState(() => editingEnquiry?.contactPhone || pre?.contactPhone || "");
-  // Description has no input in the modal (item-driven enquiries) — the value
-  // is preserved on edit and empty on create, submitted through untouched.
+  // Description has no input here (item-driven): edit keeps it, create sends it untouched.
   const [formDescription, setFormDescription] = useState(() => editingEnquiry?.description || pre?.description || "");
   // SourcePicker group: the saved source is always the channel
   // (`Enquiry No 3 - 19 NOV Meta`); legacy `AI` opens as TL.
@@ -189,8 +189,8 @@ export default function EnquiryModal({
     }));
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+  return (<OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} bg-black/60 backdrop-blur-xs flex items-center justify-center p-4`}>
       <div className="bg-[var(--bg-card)] border border-[var(--border-card)] rounded-2xl shadow-xl w-full max-w-[540px] max-h-[90vh] overflow-y-auto animate-fade-in flex flex-col">
         <div className="flex justify-between items-center px-5 py-4 border-b border-[var(--border-card)]">
           <h2 className="font-heading font-extrabold text-base md:text-lg">
@@ -394,6 +394,6 @@ export default function EnquiryModal({
           </div>
         </form>
       </div>
-    </div>
+    </div></OverlayPortal>
   );
 }

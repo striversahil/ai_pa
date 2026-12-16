@@ -1,10 +1,12 @@
 "use client";
 
 import React from "react";
+import { OverlayPortal, OVERLAY_Z } from "./Overlay";
 
 /**
  * In-house confirmation dialog (replaces native window.confirm). Overlay +
  * centered card, danger-styled confirm button. Renders nothing when closed.
+ * Portaled: an animated page root would otherwise trap it under sticky chrome.
  */
 export default function ConfirmDialog({
   open,
@@ -29,8 +31,9 @@ export default function ConfirmDialog({
 }) {
   if (!open) return null;
   return (
+    <OverlayPortal>
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/50 backdrop-blur-sm p-4`}
       onClick={onCancel}
     >
       <div
@@ -68,5 +71,6 @@ export default function ConfirmDialog({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

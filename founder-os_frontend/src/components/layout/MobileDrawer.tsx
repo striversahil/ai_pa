@@ -24,6 +24,7 @@ import {
   TrendingUp,
   type LucideIcon,
 } from "lucide-react";
+import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 const DASH_ICONS: Record<string, LucideIcon> = {
   "wa-engine-monitor": Radio,
@@ -106,7 +107,8 @@ export default function MobileDrawer({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] md:hidden">
+    <OverlayPortal>
+    <div className={`fixed inset-0 ${OVERLAY_Z} md:hidden`}>
       <div className="absolute inset-0 bg-black/40 backdrop-blur-xs" onClick={onClose} />
       <div className="absolute inset-y-0 left-0 flex w-[290px] flex-col overflow-y-auto border-r border-[var(--border-card)] bg-[var(--bg-sidebar)] px-4 py-5 shadow-[var(--shadow-float)]">
         <div className="mb-6 flex items-center justify-between">
@@ -246,5 +248,6 @@ export default function MobileDrawer({
         </div>
       </div>
     </div>
+    </OverlayPortal>
   );
 }

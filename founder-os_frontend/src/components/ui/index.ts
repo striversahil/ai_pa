@@ -16,9 +16,12 @@ export { Pager, PageJumper, ChangesBanner } from "./Pager";
 export type { ButtonVariant, ButtonSize } from "./Button";
 
 // Overlays — use these instead of hand-rolling `fixed inset-0` panels.
+// Every overlay root must portal through OverlayPortal and paint on
+// OVERLAY_Z, above all sticky chrome (guard overlay-layering).
 // Modal: ESC + backdrop close, body scroll lock. (Implementation stays at
 // components/Modal.tsx for existing default imports.)
 export { default as Modal } from "../Modal";
+export { OverlayPortal, OVERLAY_Z } from "./Overlay";
 export { default as ConfirmDialog } from "./ConfirmDialog";
 export { default as Popover } from "./Popover";
 export { Drawer } from "./Drawer";

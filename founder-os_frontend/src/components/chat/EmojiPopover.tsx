@@ -3,6 +3,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Picker from "@emoji-mart/react";
 import data from "@emoji-mart/data";
+import { OverlayPortal, OVERLAY_PANEL_Z, OVERLAY_TOP_Z } from "@/components/ui/Overlay";
 
 const PANEL_W = 360;
 const PANEL_H = 430;
@@ -86,15 +87,17 @@ export default function EmojiPopover({
   );
 
   return (
+    <OverlayPortal>
     <>
-      <div className="fixed inset-0 z-[120]" onClick={() => cbRef.current.onClose()} />
+      <div className={`fixed inset-0 ${OVERLAY_TOP_Z}`} onClick={() => cbRef.current.onClose()} />
       <div
         ref={panelRef}
-        className="z-[121] overflow-hidden rounded-xl border border-[var(--chat-border)] bg-[var(--chat-panel)] shadow-2xl"
+        className={`${OVERLAY_PANEL_Z} overflow-hidden rounded-xl border border-[var(--chat-border)] bg-[var(--chat-panel)] shadow-2xl`}
         style={style}
       >
         {picker}
       </div>
     </>
+    </OverlayPortal>
   );
 }
