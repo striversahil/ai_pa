@@ -69,7 +69,7 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
     itemsJson: JSON.stringify(items), gstPctDefault: tpl.defaultGstPct, ...computeTotals(items),
     issuedAt: now, issuedBy: actor, sentAt: now,
     acceptedAt: '', declinedAt: '', soId: '', soNumber: '', region: await regionOf(s(e.assignedAgentId)),
-    createdBy: actor, createdAt: now, updatedAt: now,
+    createdBy: actor, createdAt: now, updatedAt: now, zohoEstimateId: '', zohoStatus: '',
   };
   await insertQuote(header, items);
   await insertComment(statusNote(header.id, actor, `Quote ${header.quoteNo} created and sent to the client`, now));

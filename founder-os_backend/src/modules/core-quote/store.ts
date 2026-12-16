@@ -7,13 +7,13 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { prisma } from '../../shared/prisma';
 import { pagedQuery, searchClause, type PageRequest, type Paged } from '../../shared/paging';
-import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteStatus } from './types';
+import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteRow, QuoteStatus } from './types';
 
 const db = () => prisma as any;
 const s = (v: unknown) => String(v ?? '');
 const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
 
-export function toQuote(r: any): CoreQuote {
+export function toQuote(r: any): QuoteRow {
   return {
     id: s(r.id), quoteNo: s(r.quoteNo), enquiryId: s(r.enquiryId), org: s(r.org),
     clientName: s(r.clientName), contactName: s(r.contactName), contactEmail: s(r.contactEmail),
@@ -23,6 +23,8 @@ export function toQuote(r: any): CoreQuote {
     issuedAt: s(r.issuedAt), issuedBy: s(r.issuedBy), sentAt: s(r.sentAt), acceptedAt: s(r.acceptedAt),
     declinedAt: s(r.declinedAt), soId: s(r.soId), soNumber: s(r.soNumber),
     region: s(r.region), createdBy: s(r.createdBy), createdAt: s(r.createdAt), updatedAt: s(r.updatedAt),
+    zohoEstimateId: s(r.zohoEstimateId), zohoStatus: s(r.zohoStatus),
+    soLifecycle: s(r.soLifecycle), soValue: n(r.soValue),
   };
 }
 
@@ -39,24 +41,38 @@ const toComment = (r: any): QuoteComment => ({
 
 /** The board's "last note" column — one lookup, no cross-domain joins. */
 const LISTED_SQL = `(SELECT MAX(c.at) FROM core_quote_comment c WHERE c.quoteId = cq.id AND c.kind = 'note') AS lastNoteAt`;
+/** The floor's live stage for a quote that owns a sales order (`soId` is a PK
+ *  read, so a linked quote shows Dispatched / Scheduled / Cancelled instead of
+ *  a hard-coded "Unscheduled"). */
+const SO_SQL = `so.lifecycle AS soLifecycle, so.value AS soValue`;
+const SO_FROM = `core_quote cq LEFT JOIN "CrmSalesOrder" so ON so.id = cq.soId`;
 
-export interface ListFilters { status: string[]; region: string }
+export interface ListFilters {
+  status: string[];
+  region: string;
+  /** Inclusive IST day window on the quote's created day ('' = open ended). */
+  from?: string;
+  to?: string;
+}
 
-export async function listQuotes(d1: any, req: PageRequest, f: ListFilters): Promise<Paged<CoreQuote & { lastNoteAt: string }>> {
+export async function listQuotes(d1: any, req: PageRequest, f: ListFilters): Promise<Paged<QuoteRow & { lastNoteAt: string }>> {
   const where: string[] = [];
   const binds: unknown[] = [];
   if (f.status.length) { where.push(`cq.status IN (${f.status.map(() => '?').join(',')})`); binds.push(...f.status); }
   if (f.region) { where.push(`cq.region = ?`); binds.push(f.region === 'unmapped' ? '' : f.region); }
+  // Mirror of the FE's istDayOf: the stored instant's IST calendar day.
+  if (f.from) { where.push(`date(cq.createdAt, '+330 minutes') >= ?`); binds.push(f.from); }
+  if (f.to) { where.push(`date(cq.createdAt, '+330 minutes') <= ?`); binds.push(f.to); }
   const search = searchClause(['cq.quoteNo', 'cq.clientName', 'cq.contactName', 'cq.contactPhone', 'cq.createdBy', 'cq.soNumber'], req.q);
   if (search.sql) { where.push(search.sql); binds.push(...search.binds); }
   const page = await pagedQuery<any>(d1, {
-    select: `cq.*, ${LISTED_SQL}`, from: 'core_quote cq', where, binds, orderBy: 'cq.createdAt DESC, cq.id DESC',
+    select: `cq.*, ${SO_SQL}, ${LISTED_SQL}`, from: SO_FROM, where, binds, orderBy: 'cq.createdAt DESC, cq.id DESC',
   }, req);
   return { ...page, rows: page.rows.map((r) => ({ ...toQuote(r), lastNoteAt: s(r.lastNoteAt) })) };
 }
 
-export async function getQuote(d1: any, id: string): Promise<CoreQuote | null> {
-  const r = await d1.prepare(`SELECT cq.*, ${LISTED_SQL} FROM core_quote cq WHERE cq.id = ?`).bind(id).first();
+export async function getQuote(d1: any, id: string): Promise<QuoteRow | null> {
+  const r = await d1.prepare(`SELECT cq.*, ${SO_SQL}, ${LISTED_SQL} FROM ${SO_FROM} WHERE cq.id = ?`).bind(id).first();
   return r ? toQuote(r) : null;
 }
 
@@ -72,13 +88,21 @@ export async function listComments(quoteId: string): Promise<QuoteComment[]> {
 
 /** A quotation that still owns the enquiry (anything but declined). */
 export async function liveQuoteForEnquiry(enquiryId: string): Promise<CoreQuote | null> {
-  const rows = await db().coreQuote.findMany({ where: { enquiryId, status: { not: 'declined' } }, take: 1 });
+  // Backfilled history (zohoEstimateId <> '') never blocks a new quote: the desk
+  // may still raise one for an enquiry whose old estimate is simply history.
+  const rows = await db().coreQuote.findMany({
+    where: { enquiryId, status: { not: 'declined' }, zohoEstimateId: '' }, take: 1,
+  });
   return rows?.[0] ? toQuote(rows[0]) : null;
 }
 
 /** Enquiry ids that already have a live quotation (Ready-to-quote exclusion). */
 export async function quotedEnquiryIds(): Promise<Set<string>> {
-  const rows = await db().coreQuote.findMany({ where: { status: { not: 'declined' } }, select: { enquiryId: true } });
+  // Backfilled history is excluded for the same reason: it must never hide an
+  // enquiry from "Ready to quote".
+  const rows = await db().coreQuote.findMany({
+    where: { status: { not: 'declined' }, zohoEstimateId: '' }, select: { enquiryId: true },
+  });
   return new Set((rows as any[]).map((r) => s(r.enquiryId)).filter(Boolean));
 }
 

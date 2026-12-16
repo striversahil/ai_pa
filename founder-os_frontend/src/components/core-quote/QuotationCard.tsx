@@ -6,6 +6,7 @@
 import React from "react";
 import { inrWhole as inr } from "@/lib/format";
 import { quoteStatusLabel, type QuoteRow } from "@/core-quote/queue";
+import { LIFECYCLE_META, type Lifecycle } from "@/crm/types";
 import { REGIONS } from "@/telecalling/regions";
 
 const CHIP: Record<string, string> = {
@@ -55,9 +56,16 @@ export default function QuotationCard({ row, onOpen }: { row: QuoteRow; onOpen: 
             </span>
           ) : null}
           {q.soNumber ? (
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-              {q.soNumber}
-            </span>
+            <>
+              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                {q.soNumber}
+              </span>
+              {q.soLifecycle ? (
+                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${LIFECYCLE_META[q.soLifecycle as Lifecycle]?.chip ?? ""}`}>
+                  {LIFECYCLE_META[q.soLifecycle as Lifecycle]?.label ?? q.soLifecycle}
+                </span>
+              ) : null}
+            </>
           ) : null}
         </div>
         <div className="text-right">

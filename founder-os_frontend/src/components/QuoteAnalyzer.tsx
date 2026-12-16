@@ -42,8 +42,15 @@ export default function QuoteAnalyzer() {
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
 
+  const range = useMemo(() => presetRange(preset, from, to), [preset, from, to]);
+  // Live quotes drive the KPI tiles + the call list (every open quote, newest
+  // first). Closed quotes are asked for INSIDE the chosen window, so a year of
+  // backfilled history cannot push this month's decisions out of the page.
   const open = useLiveQuery(useCallback(() => fetchQuotes({ status: [...OPEN_QUOTE_STATUSES], limit: 100 }), []), { events: QUOTE_EVENTS });
-  const closed = useLiveQuery(useCallback(() => fetchQuotes({ status: ["accepted", "declined"], limit: 100 }), []), { events: QUOTE_EVENTS });
+  const closed = useLiveQuery(
+    useCallback(() => fetchQuotes({ status: ["accepted", "declined"], limit: 100, from: range.from, to: range.to }), [range.from, range.to]),
+    { events: QUOTE_EVENTS, deps: [range.from, range.to] },
+  );
 
   const quotes = useMemo(() => {
     const byId = new Map<string, CoreQuote>();
@@ -53,7 +60,6 @@ export default function QuoteAnalyzer() {
 
   const scoped = useMemo(() => (region ? quotes.filter((q) => regionOf(q) === region) : quotes), [quotes, region]);
   const kpis = useMemo(() => quoteKpis(scoped), [scoped]);
-  const range = useMemo(() => presetRange(preset, from, to), [preset, from, to]);
   const movement = useMemo(() => quoteMovement(scoped, range), [scoped, range]);
   const priority = useMemo(() => {
     const needle = query.trim().toLowerCase();

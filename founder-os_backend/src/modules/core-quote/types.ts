@@ -62,6 +62,21 @@ export interface CoreQuote extends QuoteTotals {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  /** Backfill provenance: the estimate this quote was raised from ('' for a
+   *  quote created in the app). Also migration 0242's idempotency key. */
+  zohoEstimateId: string;
+  /** The status that estimate was stored with ('' for an app quote). */
+  zohoStatus: string;
+}
+
+/** A quotation as the API serves it: the stored header PLUS the live floor
+ *  stage of the sales order it owns (read-only, joined on `soId`). A quote that
+ *  was raised from a legacy estimate renders its document from that order. */
+export interface QuoteRow extends CoreQuote {
+  /** CrmSalesOrder.lifecycle ('' when the quote has no order). */
+  soLifecycle: string;
+  /** The order's gross value (0 when the quote has no order). */
+  soValue: number;
 }
 
 export interface QuoteComment {

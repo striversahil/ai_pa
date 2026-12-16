@@ -1,5 +1,6 @@
 // core-quote/api.ts — Sales → Quotation worker calls (the only fetches for
 // this domain; components never fetch). Routes: worker/routes/core-quotes*.ts.
+import type { CrmOrder } from "@/crm/types";
 import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteDetail, QuoteTemplate, ReadyEnquiry } from "./types";
 
 export const QUOTE_EVENTS = ["core-quotes", "enquiries"];
@@ -14,14 +15,25 @@ const json = (method: string, body: unknown): RequestInit => ({ method, headers:
 
 export interface QuotePage { rows: CoreQuote[]; total: number; page: number; limit: number; totalPages: number }
 
-export function fetchQuotes(opts: { status?: string[]; q?: string; page?: number; limit?: number } = {}): Promise<QuotePage> {
+export function fetchQuotes(opts: {
+  status?: string[]; q?: string; page?: number; limit?: number;
+  /** Inclusive IST day window on the quote's created day. */
+  from?: string; to?: string;
+} = {}): Promise<QuotePage> {
   const p = new URLSearchParams();
   if (opts.status?.length) p.set("status", opts.status.join(","));
   if (opts.q) p.set("q", opts.q);
+  if (opts.from) p.set("from", opts.from);
+  if (opts.to) p.set("to", opts.to);
   p.set("page", String(opts.page ?? 1));
   p.set("limit", String(opts.limit ?? 100));
   return req(`/api/core-quotes?${p}`);
 }
+
+/** The sales order a quote owns, exactly as the dispatch floor holds it (the
+ *  same rows the floor prints), so a legacy quote renders the real document. */
+export const fetchQuoteOrder = (soId: string) =>
+  req<{ order: CrmOrder }>(`/api/crm/orders/${encodeURIComponent(soId)}`);
 
 export const fetchQuote = (id: string) => req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`);
 export const fetchReady = () => req<{ enquiries: ReadyEnquiry[] }>("/api/core-quotes/ready");

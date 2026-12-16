@@ -1,11 +1,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // routes/core-quotes.ts — Sales → Quotation (mig 0222, Qutation_Plan.md §5).
 // Audience: root/admin or the `telecalling` scope (modules/core-quote/scopes).
-//   GET   /api/core-quotes                 paged list (?status=a,b&region=&q=&page=&limit=)
+//   GET   /api/core-quotes                 paged list (?status=a,b&region=&q=&from=&to=&page=&limit=)
 //   POST  /api/core-quotes                 create from a Quick Capture enquiry {enquiryId, items?}
 //   GET   /api/core-quotes/:id             quotation + items + notes + template
-//   PATCH /api/core-quotes/:id             header + individual items (draft/issued only)
-//   POST  /api/core-quotes/:id/comments    daily note (mirrored to Zoho-linked estimate)
+//   PATCH /api/core-quotes/:id             header + individual items (until the client answers)
+//   POST  /api/core-quotes/:id/comments    daily note
 //   POST  /api/core-quotes/:id/(issue|send|accept|decline)
 // Accept creates ONE local unscheduled Sales Order (idempotent) and broadcasts
 // `crm` too, so the dispatch floor's Unscheduled tab shows it live.
@@ -31,13 +31,23 @@ async function actorOr403(c: any): Promise<string> {
 }
 
 const ACTIONS: QuoteAction[] = ['issue', 'send', 'accept', 'decline'];
+/** An optional inclusive IST day window (?from=YYYY-MM-DD&to=YYYY-MM-DD). */
+const day = (raw: string | undefined): string => {
+  const v = String(raw ?? '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+};
 
 export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/core-quotes', async (c) => {
     try {
       await actorOr403(c);
       const status = String(c.req.query('status') ?? '').split(',').filter((s) => (QUOTE_STATUSES as readonly string[]).includes(s));
-      const page = await listQuotes(c.env.DB, parsePageQuery((k) => c.req.query(k)), { status, region: String(c.req.query('region') ?? '') });
+      const page = await listQuotes(c.env.DB, parsePageQuery((k) => c.req.query(k)), {
+        status,
+        region: String(c.req.query('region') ?? ''),
+        from: day(c.req.query('from')),
+        to: day(c.req.query('to')),
+      });
       return c.json(page);
     } catch (e) { return writeError(c, e, 'quotations failed'); }
   });

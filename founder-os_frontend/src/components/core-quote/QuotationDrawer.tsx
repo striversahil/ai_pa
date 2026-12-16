@@ -1,18 +1,24 @@
 "use client";
 
 // QuotationDrawer — one quotation: the full document on screen (same model as
-// the PDF), per-item edits while draft/issued, PDF view + download, the status
-// path Issue → Sent → Accept/Decline, and the daily notes thread.
+// the PDF), per-item edits until the client answers, PDF view + download, the
+// status path Issue → Sent → Accept/Decline, and the daily notes thread.
 // Accept creates ONE unscheduled Sales Order on the CRM dispatch floor.
+//
+// A quote that OWNS a sales order prints that order's own sheet: a backfilled
+// estimate's lines and quantities are the floor's, and its stage (Scheduled /
+// Dispatched / Cancelled) comes from the order, never from a guess.
 import React, { useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import { Badge, Button, ConfirmDialog, Drawer, ErrorState, SkeletonCard, TabBar } from "@/components/ui";
 import { inr } from "@/lib/format";
 import { buildQuoteDocument } from "@/core-quote/document";
+import { buildSoDocument } from "@/core-quote/so-document";
 import { printQuote } from "@/core-quote/print";
 import { quoteStatusLabel } from "@/core-quote/queue";
 import { useQuote } from "@/core-quote/useQuote";
 import type { CoreQuoteItem } from "@/core-quote/types";
+import { LIFECYCLE_META } from "@/crm/types";
 import QuoteDocumentView from "./QuoteDocumentView";
 import QuoteItemEditor from "./QuoteItemEditor";
 import QuoteNotes from "./QuoteNotes";
@@ -40,7 +46,14 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
   const [reason, setReason] = useState("");
 
   const detail = q.data;
-  const doc = useMemo(() => (detail ? buildQuoteDocument(detail.quote, draft ?? detail.items, detail.template) : null), [detail, draft]);
+  const order = q.order;
+  /** A quote with a sales order prints the floor's sheet (its own CrmSoItem
+   *  rows); everything else prints its stored lines. */
+  const doc = useMemo(() => {
+    if (!detail) return null;
+    if (order && detail.quote.soId) return buildSoDocument(order, order.items ?? [], detail.template);
+    return buildQuoteDocument(detail.quote, draft ?? detail.items, detail.template);
+  }, [detail, draft, order]);
   const editable = !!detail && (detail.quote.status === "draft" || detail.quote.status === "issued" || detail.quote.status === "sent");
 
   /** fn may return its own success text (e.g. the created SO number). */
@@ -81,9 +94,22 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
         </div>
 
         {quote.soNumber ? (
-          <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-            Sales Order {quote.soNumber} is on the CRM dispatch floor (Unscheduled).
-          </p>
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200">
+            <span className="font-mono font-semibold">{quote.soNumber}</span>
+            {order ? (
+              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${LIFECYCLE_META[order.lifecycle]?.chip ?? ""}`}>
+                {LIFECYCLE_META[order.lifecycle]?.label ?? order.lifecycle}
+              </span>
+            ) : null}
+            <span className="font-semibold">{inr(Number(order?.value ?? quote.soValue ?? 0) || 0)}</span>
+            <span className="text-emerald-700/80 dark:text-emerald-300/80">
+              {order
+                ? order.lifecycle === "cancelled"
+                  ? "sales order cancelled at dispatch"
+                  : `${order.itemCount ?? order.items?.length ?? 0} line(s) on the dispatch floor`
+                : "linked sales order on the dispatch floor"}
+            </span>
+          </div>
         ) : null}
         {msg ? <p className={`text-xs font-semibold ${msg.tone === "ok" ? "text-emerald-600" : "text-[var(--color-danger)]"}`}>{msg.text}</p> : null}
 
@@ -121,6 +147,12 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
               {quote.declinedAt ? <Fact label="Declined" value={day(quote.declinedAt)} /> : null}
               <Fact label="Sub total" value={inr(Number(quote.subTotal) || 0)} />
               <Fact label="GST" value={inr(Number(quote.gstTotal) || 0)} />
+              {quote.zohoEstimateId ? (
+                <>
+                  <Fact label="Source estimate" value={order?.referenceNumber || "Zoho"} mono={!!order?.referenceNumber} />
+                  <Fact label="Stored status" value={quote.zohoStatus || "—"} />
+                </>
+              ) : null}
             </dl>
             <div>
               <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Follow-up notes</h4>

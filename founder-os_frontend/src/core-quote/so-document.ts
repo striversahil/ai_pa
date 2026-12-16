@@ -11,10 +11,32 @@ import type { CoreQuote, QuoteTemplate } from "./types";
 /** Effective line qty (a client-confirmed amendment wins). */
 const lineQty = (it: CrmItem) => Number(it.amendedQty ?? it.qty) || 0;
 
+/** GST rate to print when the order carries none per line.
+ *
+ *  Local orders copy each quote line's own `gstPct`, so nothing is derived.
+ *  A legacy order mirrored from an outside book stored the line BASE only
+ *  (`itemTotal`, no tax column), while `order.value` is what the client was
+ *  billed — gross. One implied rate over the whole order makes the sheet
+ *  reconcile with the order total instead of printing a short figure:
+ *
+ *      pct = round2((value / Σ base − 1) × 100)
+ *
+ *  It is a RECONCILIATION rate (a blend of the order's real tax slabs and any
+ *  charge line the floor drops at the door), not a statutory one — which is
+ *  exactly why it never overrides a line that knows its own rate. */
+export function effectiveGstPct(order: Pick<CrmOrder, "value">, items: CrmItem[]): number {
+  const lines = (items ?? []).filter((it) => !it.removedAt);
+  if (lines.some((it) => Number(it.gstPct) > 0)) return 0; // per-line values win
+  const base = lines.reduce((sum, it) => sum + (Number(it.itemTotal) || 0), 0);
+  const value = Number(order.value) || 0;
+  if (base <= 0 || value <= base) return 0;
+  return round2((value / base - 1) * 100);
+}
+
 /** SO line → quote line. `itemTotal` is the BASE, so gst is added on top
  *  (exclusive) whatever the template's editor mode is. */
-function soLine(it: CrmItem, i: number): QuoteCoreLine {
-  const gstPct = Number(it.gstPct) || 0;
+function soLine(it: CrmItem, i: number, impliedPct: number): QuoteCoreLine {
+  const gstPct = Number(it.gstPct) || impliedPct;
   const base = round2(Number(it.itemTotal) || 0);
   const gstAmount = round2((base * gstPct) / 100);
   return {
@@ -25,7 +47,9 @@ function soLine(it: CrmItem, i: number): QuoteCoreLine {
 }
 
 export function buildSoDocument(order: CrmOrder, items: CrmItem[], template: QuoteTemplate): QuoteDocument {
-  const lines = (items ?? []).filter((it) => !it.removedAt).map(soLine);
+  const open = (items ?? []).filter((it) => !it.removedAt);
+  const impliedPct = effectiveGstPct(order, items);
+  const lines = open.map((it, i) => soLine(it, i, impliedPct));
   // The order as a quote-shaped header: same parties, SO number + SO date.
   const header: CoreQuote = {
     id: order.id, quoteNo: order.soNumber, enquiryId: order.referenceNumber, org: order.org,

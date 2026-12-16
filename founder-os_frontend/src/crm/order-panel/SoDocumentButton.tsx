@@ -2,10 +2,12 @@
 
 // SoDocumentButton — "SO PDF" on the dispatch floor.
 //
-// A locally-raised Sales Order prints the SAME sheet as the quote it came
-// from: the quote template, the shared renderer, numbered SO-… and titled
-// "Sales Order". Legacy rows that were mirrored from an external books system
-// have no local document (and no line tax data), so the button hides for them.
+// A Sales Order prints the SAME sheet as the quote it came from: the quote
+// template, the shared renderer, numbered SO-… and titled "Sales Order".
+// Legacy rows mirrored from an outside book stored their line BASE only, so
+// `effectiveGstPct` supplies one reconciliation rate and the printed total
+// still equals the order value (2026-12-16: the button is no longer hidden for
+// them — the same order now also backs a backfilled estimate's quote).
 import React, { useState } from "react";
 import { FileText } from "lucide-react";
 import { Button, Drawer } from "@/components/ui";
@@ -21,7 +23,6 @@ export function SoDocumentButton({ order }: { order: CrmOrder }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  if (order.zohoId) return null;
   const doc = tpl ? buildSoDocument(order, order.items ?? [], tpl) : null;
 
   const openDoc = async () => {

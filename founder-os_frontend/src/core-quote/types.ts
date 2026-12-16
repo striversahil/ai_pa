@@ -48,6 +48,16 @@ export interface CoreQuote {
   updatedAt: string;
   /** List rows only: newest note instant ('' = never). */
   lastNoteAt?: string;
+  /** Backfill provenance (migration 0242): the estimate this quote came from.
+   *  Empty for a quote raised in the app. */
+  zohoEstimateId?: string;
+  /** The status that estimate was stored with ('' for an app quote). */
+  zohoStatus?: string;
+  /** The linked sales order's live floor stage ('' when the quote has none).
+   *  A quote raised from a legacy estimate prints that order's own document. */
+  soLifecycle?: string;
+  /** The linked order's gross value (0 when the quote has no order). */
+  soValue?: number;
 }
 
 export interface QuoteComment {

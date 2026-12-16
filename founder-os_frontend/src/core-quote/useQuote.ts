@@ -2,17 +2,29 @@
 
 // core-quote/useQuote.ts — one quotation's live detail + its write actions.
 // Components get data and callbacks from here (they never fetch).
+//
+// A quote that owns a sales order ALSO carries that order: a quote accepted
+// from a legacy Zoho estimate renders the floor's own sheet (its CrmSoItem
+// rows, quantities and GST), so the two documents can never disagree.
 import { useCallback } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
-import { addQuoteNote, fetchQuote, quoteAction, saveQuote } from "./api";
+import { addQuoteNote, fetchQuote, fetchQuoteOrder, quoteAction, saveQuote } from "./api";
+import type { CrmOrder } from "@/crm/types";
 import type { CoreQuoteItem, QuoteDetail } from "./types";
 
 export function useQuote(id: string) {
   const query = useLiveQuery<QuoteDetail>(useCallback(() => fetchQuote(id), [id]), { events: ["core-quotes"], deps: [id] });
   const { refresh } = query;
   const after = useCallback(async <T,>(p: Promise<T>): Promise<T> => { const r = await p; refresh(); return r; }, [refresh]);
+  const soId = query.data?.quote.soId ?? "";
+  const so = useLiveQuery<{ order: CrmOrder } | null>(
+    useCallback(() => (soId ? fetchQuoteOrder(soId) : Promise.resolve(null)), [soId]),
+    { events: ["crm", "core-quotes"], deps: [soId] },
+  );
   return {
     ...query,
+    /** The linked sales order (null while loading or when the quote has none). */
+    order: so.data?.order ?? null,
     saveItems: (items: CoreQuoteItem[]) => after(saveQuote(id, { items })),
     saveHeader: (patch: Parameters<typeof saveQuote>[1]) => after(saveQuote(id, patch)),
     addNote: (text: string) => after(addQuoteNote(id, text)),
