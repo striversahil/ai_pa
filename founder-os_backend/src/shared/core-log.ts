@@ -123,11 +123,21 @@ function logBindArgs(e: LogEntry, createdAt: string): any[] {
   ];
 }
 
-/** A prepared INSERT, for callers that batch it with their own writes. */
+/**
+ * A prepared INSERT, for callers that batch it with their own writes.
+ *
+ * `OR IGNORE` is what makes `ux_core_log_eventId` (partial unique, WHERE eventId
+ * IS NOT NULL) behave as the dedupe key the plan describes (§2.2, §9): a replayed
+ * write that carries the same `eventId` is dropped instead of raising UNIQUE.
+ * That matters most inside a batch — a thrown UNIQUE would roll back the BUSINESS
+ * rows committed with the entry (a replayed stock movement must not undo the
+ * movement). Rows with no `eventId` are unaffected: the partial index does not
+ * cover them, so OR IGNORE is identical to a plain INSERT there.
+ */
 export function logStatement(db: D1Database, e: LogEntry): D1PreparedStatement {
   const createdAt = e.createdAt || new Date().toISOString();
   return db
-    .prepare(`INSERT INTO core_log ${LOG_COLUMNS} VALUES ${LOG_PLACEHOLDERS}`)
+    .prepare(`INSERT OR IGNORE INTO core_log ${LOG_COLUMNS} VALUES ${LOG_PLACEHOLDERS}`)
     .bind(...logBindArgs(e, createdAt));
 }
 
@@ -157,7 +167,7 @@ export function logStatementIfRow(
   const createdAt = e.createdAt || new Date().toISOString();
   return db
     .prepare(
-      `INSERT INTO core_log ${LOG_COLUMNS}
+      `INSERT OR IGNORE INTO core_log ${LOG_COLUMNS}
        SELECT ${LOG_SELECT_VALUES} FROM "${at.table}" WHERE "id" = ?`,
     )
     .bind(...logBindArgs(e, createdAt), String(at.id));

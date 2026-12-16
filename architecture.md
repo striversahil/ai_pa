@@ -1036,6 +1036,17 @@ dispatch with a trail that looked complete. The `order.*` catalogue mapping move
 to the new `modules/crm/audit.ts` (the domain's single audit home); the other 12
 `writeEvent` call sites keep the best-effort writer until their turn.
 
+**The audit writer is idempotent by `eventId` (2026-12-16).** `ux_core_log_eventId`
+is a partial unique index (`WHERE eventId IS NOT NULL`), and `logStatement` now
+writes `INSERT OR IGNORE` so a replayed event is *dropped* rather than raising
+`UNIQUE`. The distinction is not cosmetic: inside a `batch()` a thrown `UNIQUE`
+rolls back the business rows committed alongside the entry — a replayed stock
+movement would have undone its own movement. Rows without an `eventId` are
+outside the partial index and behave exactly as before. The dialer, whose sync
+replays, is the caller that now carries a stable key
+(`call:<id>:<eventType>[:<outcome>]`); it previously wrote 19 identical rows for
+one call in a single millisecond.
+
 **The guard has an order blind spot.** `core-guard` accepts a file when it finds
 `logStatement(` **and** `.batch(` anywhere — it never checks that the entry comes
 *first*. `client-link/history.ts` therefore passed CI while writing its declared

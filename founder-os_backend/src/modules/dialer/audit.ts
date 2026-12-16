@@ -3,8 +3,10 @@
 // One home for the domain's audit rows; catalogue keys in shared/audit-catalog.ts
 // (call.*). A call is a business fact (who spoke to which client, how long, how it
 // ended); the recording bytes and live state stay in DeviceCall. `callEntry` builds
-// the row so the bulk sync path can join it to its own db.batch() (logStatement),
-// while single calls use the best-effort writeLog path.
+// the row — with a STABLE `eventId`, so a replayed sync is deduped by
+// `ux_core_log_eventId` rather than appending a twin row — so the bulk sync path
+// can join it to its own db.batch() (logStatement). Single calls use the
+// best-effort writeLog path.
 import { logStatement, writeLog, type EventSource, type LogEntry } from '../../shared/core-log';
 import { getD1Database } from '../../shared/prisma-d1';
 
@@ -51,6 +53,13 @@ export function callEntry(a: CallAudit): LogEntry {
     },
     correlationId: a.customerId ? String(a.customerId) : String(a.callId),
     createdAt: a.createdAt,
+    // Stable business identity, so the `ux_core_log_eventId` partial-unique index
+    // can dedupe a replay: one call has ONE `call.logged` and one
+    // `call.dispositioned:<outcome>` row. The same call id re-synced in the same
+    // second (the observed 19-identical-rows burst) now writes nothing after the
+    // first. A genuine re-disposition to a different outcome is a different key,
+    // so that change is still recorded.
+    eventId: `call:${a.callId}:${a.eventType}${a.disposition ? `:${a.disposition}` : ''}`,
   };
 }
 

@@ -232,6 +232,42 @@ test('debtor situation writes commit log-first (P1-3, debtors-tracker)', () => {
   assert.match(audit, /export function debtorEntry/);
 });
 
+test('the audit writer honours the eventId unique index (no replay twins)', () => {
+  const coreLog = read('src/shared/core-log.ts');
+  // Both writers must IGNORE, not throw: inside a batch a thrown UNIQUE would
+  // roll back the business rows committed with the entry.
+  assert.match(coreLog, /INSERT OR IGNORE INTO core_log \$\{LOG_COLUMNS\} VALUES \$\{LOG_PLACEHOLDERS\}/);
+  assert.match(coreLog, /INSERT OR IGNORE INTO core_log \$\{LOG_COLUMNS\}\n\s+SELECT \$\{LOG_SELECT_VALUES\}/);
+  // There is no bare INSERT left in the one audit writer.
+  const inserts = coreLog.match(/INSERT(?: OR IGNORE)? INTO core_log/g) ?? [];
+  assert.equal(inserts.length, 2);
+  assert.ok(inserts.every((s) => s === 'INSERT OR IGNORE INTO core_log'), inserts.join(' | '));
+  // The dialer is the one domain whose rows must carry the key (it replays).
+  const call = read('src/modules/dialer/audit.ts');
+  assert.match(call, /eventId: `call:\$\{a\.callId\}:\$\{a\.eventType\}\$\{a\.disposition \? `:\$\{a\.disposition\}` : ''\}`/);
+});
+
+test('SQLite: OR IGNORE + the partial unique index dedupes a replay', async (t) => {
+  let DatabaseSync;
+  try { ({ DatabaseSync } = await import('node:sqlite')); } catch { return t.skip('node:sqlite unavailable'); }
+  const db = new DatabaseSync(':memory:');
+  // The real DDL: migration 0225 (partial-unique only where eventId IS NOT NULL).
+  db.exec('CREATE TABLE core_log(id TEXT PRIMARY KEY, eventId TEXT, note TEXT)');
+  db.exec('CREATE UNIQUE INDEX ux_core_log_eventId ON core_log(eventId) WHERE eventId IS NOT NULL');
+  const write = db.prepare('INSERT OR IGNORE INTO core_log(id, eventId, note) VALUES(?,?,?)');
+  // The SAME call re-synced 19 times in one second, as observed in production.
+  for (let i = 0; i < 19; i++) write.run(`row-${i}`, 'call:abc:call.dispositioned:BUSY', 'BUSY');
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM core_log').get().c, 1, '19 replays must land one row');
+  // A genuine re-disposition is a different key, so that change IS recorded.
+  write.run('row-20', 'call:abc:call.dispositioned:NOT_INTERESTED', 'NOT_INTERESTED');
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM core_log').get().c, 2);
+  // A row with no eventId is outside the partial index and may repeat (you cannot
+  // dedupe what carries no key) — the pre-0225/other-domain behaviour is unchanged.
+  write.run('row-21', null, 'x'); write.run('row-22', null, 'x');
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM core_log WHERE eventId IS NULL').get().c, 2);
+  db.close();
+});
+
 test('dispatch moves lines and entries in one log-first batch (P1-3, crm)', () => {
   const io = read('src/modules/crm/store-parts/io.ts');
   // The order.* mapping moved to the domain's single audit home.
