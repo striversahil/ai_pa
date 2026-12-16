@@ -11,7 +11,7 @@
 // `crm` too, so the dispatch floor's Unscheduled tab shows it live.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
-import { createEnquiryStore, notifyLive, type Bindings } from '../context';
+import { createEnquiryStore, notifyLive, LiveEvent, type Bindings } from '../context';
 import { getViewer } from '../viewer';
 import { readBody, writeError } from '../http';
 import { parsePageQuery } from '../../shared/paging';
@@ -56,9 +56,18 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
     try {
       const actor = await actorOr403(c);
       const body = await readBody(c);
-      const enquiry = await createEnquiryStore(c.env).getEnquiry(String(body?.enquiryId ?? ''));
+      const store = createEnquiryStore(c.env);
+      const enquiry = await store.getEnquiry(String(body?.enquiryId ?? ''));
       const quote = await createFromEnquiry(c.env.DB, enquiry, body, actor);
+      // The local quotation IS the client-facing document (Zoho retired): mark
+      // the enquiry sent so its status chip flips to "Sent" without a Zoho
+      // round-trip, and refresh the enquiry list (it derives from the quote).
+      const enquiryId = String((enquiry as any)?.id ?? quote.enquiryId ?? '');
+      if (enquiryId && String((enquiry as any)?.rateStatus ?? '') !== 'sent') {
+        await store.updateEnquiry(enquiryId, { rateStatus: 'sent' } as any).catch(() => null);
+      }
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'created', id: quote.id });
+      if (enquiryId) notifyLive(c, { type: LiveEvent.Enquiries, action: 'quoted', id: enquiryId });
       return c.json({ ok: true, quote });
     } catch (e: any) {
       return e?.quoteId ? c.json({ error: e.message, quoteId: e.quoteId }, 409) : writeError(c, e, 'create failed');
@@ -94,6 +103,9 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const actor = await actorOr403(c);
       const r = await transitionQuote(c.env.DB, c.req.param('id'), action, actor, String((await readBody(c))?.reason ?? ''));
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action, id: r.quote.id });
+      // The enquiry chip follows the local quote through its lifecycle
+      // (Sent → Accepted / Declined) — refresh the enquiry list too.
+      if (r.quote?.enquiryId) notifyLive(c, { type: LiveEvent.Enquiries, action: 'quoted', id: String(r.quote.enquiryId) });
       if (r.so && !r.so.replay) notifyLive(c, { type: 'crm', action: 'created-from-quotation', soNumber: r.so.soNumber });
       return c.json({ ok: true, ...r });
     } catch (e) { return writeError(c, e, `${action} failed`); }

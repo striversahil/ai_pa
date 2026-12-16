@@ -10,12 +10,14 @@ export interface EnquiryRateState {
   label: string;
   tone: Tone;
   title?: string;
-  /** Terminal "sent" (internal or any non-draft Zoho status), never while revising. */
+  /** Terminal "sent" — a local quote exists (or legacy rateStatus/Zoho), never while revising. */
   sent: boolean;
   revising: boolean;
   isZohoSent: boolean;
   /** Raw Zoho status, lower-cased ('' when not linked). */
   zohoStatus: string;
+  /** The platform's own quote status, lower-cased ('' when no quote yet). */
+  quoteStatus: string;
   finalized: boolean;
   notAvailableCount: number;
   notAvailableTitle: string;
@@ -45,12 +47,16 @@ export function enquiryRateState(enq: Enquiry, now = Date.now()): EnquiryRateSta
   const rateStatus = enq.rateStatus ?? "";
   const hasRates = items.some((it) => (it.rates ?? []).length > 0);
   const finalized = rateStatus === "finalized";
-  // Zoho is source of truth: sent/accepted/declined/etc. (non-draft) auto-means internal `sent`.
+  // Zoho is LEGACY: only a fallback when the enquiry has no local quote at all.
   const zohoStatus = String((enq as any)?.zohoStatus ?? "").toLowerCase();
   const isZohoSent = !!zohoStatus && zohoStatus !== "draft";
+  // The platform's OWN quote is the source of truth (2026-12-16): creating a
+  // quotation marks the enquiry sent, and accepted/declined follow the quote.
+  const quoteStatus = String((enq as any)?.quoteStatus ?? "").toLowerCase();
+  const quoteSent = quoteStatus === "sent" || quoteStatus === "issued" || quoteStatus === "accepted" || quoteStatus === "declined";
   // Open sent-revision: the row loops again (not terminal) — chip reads revision, not sent.
   const revising = !!String((enq as any)?.sentRevisionAt ?? "").trim();
-  const sent = !revising && (rateStatus === "sent" || isZohoSent);
+  const sent = !revising && (quoteSent || rateStatus === "sent" || (!quoteStatus && isZohoSent));
   // Rate available / not available overrides the hold; resolved flags are audit trail only.
   const flagged = items.some((it) => isOpenSpecFlag(it) && !it.rateAvailable && !(it as any).notAvailable && !(it as any).internalRates);
   const naItems = items.filter((it) => (it as any).notAvailable) as any[];
@@ -64,7 +70,9 @@ export function enquiryRateState(enq: Enquiry, now = Date.now()): EnquiryRateSta
     : null;
 
   const [label, tone]: [string, Tone] = revising ? ["Under revision", "brand"]
-    : sent ? ["Marked as Sent", "sky"]
+    : quoteStatus === "accepted" ? ["Accepted", "success"]
+    : quoteStatus === "declined" ? ["Declined", "danger"]
+    : sent ? ["Sent", "sky"]
     : notAvailable ? ["Not Available", "neutral"]
     : flagged ? ["Fix Spec", "danger"]
     : finalized ? ["Rates Ready", "success"]
@@ -76,7 +84,7 @@ export function enquiryRateState(enq: Enquiry, now = Date.now()): EnquiryRateSta
   return {
     label, tone,
     title: revising ? "Management reopened this sent enquiry — new items loop procurement → management again" : undefined,
-    sent, revising, isZohoSent, zohoStatus, finalized,
+    sent, revising, isZohoSent, zohoStatus, quoteStatus, finalized,
     notAvailableCount: naItems.length,
     notAvailableTitle: naItems.map((it) => `${it.name || "Item"}${it.notAvailableReason ? `: ${it.notAvailableReason}` : ""}`).join(" · "),
     noItems: items.length === 0,

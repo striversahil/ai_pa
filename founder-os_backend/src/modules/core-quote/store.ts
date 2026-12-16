@@ -106,6 +106,42 @@ export async function quotedEnquiryIds(): Promise<Set<string>> {
   return new Set((rows as any[]).map((r) => s(r.enquiryId)).filter(Boolean));
 }
 
+export interface EnquiryQuoteState { status: QuoteStatus; quoteNo: string }
+
+/** Local quotation state per enquiry, for the enquiry STATUS chip (2026-12-16).
+ *  Unlike `liveQuoteForEnquiry`, this INCLUDES backfilled history — the whole
+ *  point is to read the platform's own quote, not the retired Zoho status.
+ *  Prefers a live (app-created) quote, then the furthest-along status; ties go
+ *  to the most recently touched row. Batched (D1 binds ≤100 vars → 80 ids/query). */
+export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, EnquiryQuoteState>> {
+  const uniq = [...new Set((ids ?? []).map((v) => s(v)).filter(Boolean))];
+  const out = new Map<string, EnquiryQuoteState>();
+  if (!uniq.length) return out;
+  const rows: any[] = [];
+  for (let i = 0; i < uniq.length; i += 80) {
+    const part = await db().coreQuote.findMany({ where: { enquiryId: { in: uniq.slice(i, i + 80) } } }).catch(() => []);
+    for (const r of ((part as any[]) ?? [])) rows.push(r);
+  }
+  const rank: Record<string, number> = { accepted: 5, declined: 4, sent: 3, issued: 2, draft: 1 };
+  const byId = new Map<string, any[]>();
+  for (const r of rows) {
+    const id = s(r.enquiryId);
+    if (!id) continue;
+    const list = byId.get(id) ?? [];
+    list.push(r);
+    byId.set(id, list);
+  }
+  for (const [id, list] of byId) {
+    const live = list.filter((r) => !s(r.zohoEstimateId));
+    const pool = live.length ? live : list;
+    pool.sort((a, b) => (rank[s(b.status)] ?? 0) - (rank[s(a.status)] ?? 0)
+      || (Date.parse(s(b.updatedAt)) || 0) - (Date.parse(s(a.updatedAt)) || 0));
+    const best = pool[0];
+    out.set(id, { status: (s(best.status) || 'draft') as QuoteStatus, quoteNo: s(best.quoteNo) });
+  }
+  return out;
+}
+
 const itemRow = (quoteId: string, it: CoreQuoteItem, now: string) => ({
   id: crypto.randomUUID(), quoteId, no: it.no, itemIndex: it.itemIndex, name: it.name, description: it.description,
   qty: it.qty, unit: it.unit, rate: it.rate, gstPct: it.gstPct, gstAmount: it.gstAmount, amount: it.amount,

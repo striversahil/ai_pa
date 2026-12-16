@@ -137,8 +137,13 @@ describe("sales UI exposes the conclusion", () => {
   // the chip printed "Finalized · awaiting Zoho send", so an open revision read
   // as a send that never happened. The revising branch must come first.
   it("the state chip reads Under revision, never the finalized label", () => {
-    assert.match(header, /s\.revising \? "Under revision" : s\.sent \?/);
-    assert.ok(!/tone=\{s\.sent \? "success"/.test(header), "the badge tone must follow the revision too");
+    // The revising branch must come FIRST (before accepted/declined/sent).
+    assert.match(header, /s\.revising \? "Under revision"/);
+    const revisingAt = header.indexOf('s.revising ? "Under revision"');
+    const sentAt = header.indexOf("s.sent ?");
+    assert.ok(revisingAt >= 0 && sentAt > revisingAt, "Under revision precedes the sent branch");
+    assert.match(header, /tone=\{s\.tone\}/, "the badge tone follows the derivation (brand while revising)");
+    assert.doesNotMatch(header, /awaiting Zoho send/, "the Zoho-specific finalized wording is retired");
   });
 });
 

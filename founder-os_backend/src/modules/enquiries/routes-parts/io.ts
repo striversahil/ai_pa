@@ -9,11 +9,28 @@ import { redactEnquiryRows, stripQueueMediaUrls, redactCommentList } from "../re
 import { isFieldStaffSource, resolveFieldStaff } from "../attribution";
 import { normalizeQty, parseItemMedia, parseItemRates, pickEnquiryFields, normalizeVisibility } from "../parse";
 import { linkEnquiryEstimate } from "../../../automations/telecalling/service";
+import { quoteStateByEnquiry } from "../../core-quote/store";
 import { defaultOrgCode, resolveOrgCode } from "../../sales-organizations/admin";
 import { LiveEvent } from "../../../live";
 import { cacheGet } from "../../../shared/cache";
 import type { RedactOpts, EnquiryResult, ProcQueueOpts } from "./types";
 import { json } from "./pure";
+
+/** Attach the platform's OWN quotation state to each enquiry row (2026-12-16):
+ *  `quoteStatus` = draft|issued|sent|accepted|declined, `quoteNo`. The status
+ *  chip reads THIS (not the retired Zoho status). Fail-open. */
+export async function attachLocalQuoteState(rows: any[]): Promise<void> {
+  try {
+    const map = await quoteStateByEnquiry((rows ?? []).map((r) => String(r?.id ?? "")));
+    for (const r of rows ?? []) {
+      const q = map.get(String(r?.id ?? ""));
+      r.quoteStatus = q?.status ?? null;
+      r.quoteNo = q?.quoteNo ?? null;
+    }
+  } catch {
+    for (const r of rows ?? []) if (r.quoteStatus === undefined) r.quoteStatus = null;
+  }
+}
 
 export async function enquiryList(store: EnquiryStore, me: MeResponse, opts?: RedactOpts): Promise<EnquiryResult> {
   const page = Math.max(1, Math.floor(Number(opts?.page) || 0));
@@ -72,6 +89,9 @@ export async function enquiryList(store: EnquiryStore, me: MeResponse, opts?: Re
   // BOTH views — see estimate-link.ts attachZohoStatuses (attached here
   // pre-redaction so the procurement payload keeps `zohoStatus`).
   await attachZohoStatuses(enquiries as any[]);
+  // The platform's own quotation state rides each row (source of truth for the
+  // Sent/Accepted/Declined chip) — attached pre-redaction so both views read it.
+  await attachLocalQuoteState(enquiries as any[]);
   if (!opts?.redact) {
     // Sales sees final rates but never margin internals (selectedVendor /
     // markup stay Management-only). Management (root) gets the full row.
@@ -160,6 +180,7 @@ export async function enquiryGetRedacted(
   if (!row) return json(404, { error: 'not found' });
   const comments = await (store as any).listCommentsFor([String(row.id)]).catch(() => []);
   const red = await redactEnquiryRows([row], comments as any[], aiConfigured);
+  await attachLocalQuoteState(red.enquiries as any[]);
   return json(200, {
     enquiry: red.enquiries[0] ?? null,
     comments: red.comments,
@@ -580,6 +601,7 @@ export async function enquiryGet(store: EnquiryStore, me: MeResponse, id: string
   if (isRestrictedViewer(me)) return json(403, { error: "restricted", restricted: true });
   const enquiry = await store.getEnquiry(id).catch(() => null);
   if (!enquiry) return json(404, { error: "not found" });
+  await attachLocalQuoteState([enquiry as any]);
   const comments = await store.listComments(id).catch(() => []);
   const body = canManageRates(me) ? enquiry : stripMarginFields(enquiry as any, { hideRequests: !canSeeProcurementRequests(me) });
   return json(200, { enquiry: body, comments });
