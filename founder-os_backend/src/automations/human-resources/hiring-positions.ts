@@ -6,7 +6,8 @@
 import { prisma } from "../../shared/prisma";
 import { HrError } from "./errors";
 import {
-  cleanImportNames, cleanPositionName, cleanVideoUrl, positionNameKey,
+  cleanHiringDocContent, cleanImportNames, cleanPositionName, cleanVideoUrl, hiringDocIsEmpty,
+  isHiringDocKind, positionNameKey,
   type HiringDocKind,
 } from "./hiring-positions-parse";
 
@@ -30,9 +31,22 @@ export function positionDocJson(row: any) {
   };
 }
 
-export function hiringPositionJson(row: any, docs: any[]) {
+/** One editable markdown document (null when never written or cleared). */
+export function hiringDocJson(row: any) {
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    kind: docKind(row.kind),
+    content: String(row.content ?? ""),
+    updatedBy: String(row.updatedBy ?? ""),
+    createdAt: row.createdAt ?? null,
+    updatedAt: row.updatedAt ?? null,
+  };
+}
+
+export function hiringPositionJson(row: any, legacyDocs: any[], markdownDocs: any[]) {
   const slots: Record<HiringDocKind, any[]> = { jd: [], sop: [], questionnaire: [] };
-  for (const doc of docs ?? []) {
+  for (const doc of legacyDocs ?? []) {
     slots[docKind(doc?.kind)].push(positionDocJson(doc));
   }
   const newestFirst = (a: any, b: any) =>
@@ -41,13 +55,23 @@ export function hiringPositionJson(row: any, docs: any[]) {
   slots.jd.sort(newestFirst);
   slots.sop.sort(newestFirst);
   slots.questionnaire.sort(newestFirst);
+  // Exactly one markdown document per kind (null = not written yet).
+  const markdown: Record<HiringDocKind, any | null> = { jd: null, sop: null, questionnaire: null };
+  for (const doc of markdownDocs ?? []) {
+    const kind = docKind(doc?.kind);
+    const current = markdown[kind];
+    if (!current || String(doc.updatedAt ?? "") > String(current.updatedAt ?? "")) {
+      markdown[kind] = hiringDocJson(doc);
+    }
+  }
   return {
     id: String(row.id),
     name: String(row.name ?? ""),
     videoUrl: row.videoUrl ? String(row.videoUrl) : null,
     createdAt: row.createdAt ?? null,
     updatedAt: row.updatedAt ?? null,
-    docs: slots,
+    docs: markdown,
+    legacyPdfs: slots,
   };
 }
 
@@ -58,18 +82,36 @@ async function positionRow(id: string) {
 }
 
 async function docsForPositions(positionIds: string[]) {
-  if (positionIds.length === 0) return new Map<string, any[]>();
-  const rows: any[] = await (prisma as any).humanResourcesPositionDoc.findMany({
-    where: { positionId: { in: positionIds } },
-  });
+  const empty = { legacy: new Map<string, any[]>(), markdown: new Map<string, any[]>() };
+  if (positionIds.length === 0) return empty;
+  const [legacy, markdown] = await Promise.all([
+    (prisma as any).humanResourcesPositionDoc.findMany({
+      where: { positionId: { in: positionIds } },
+    }),
+    (prisma as any).humanResourcesHiringDoc.findMany({
+      where: { positionId: { in: positionIds } },
+    }).catch(() => []),
+  ]);
   const grouped = new Map<string, any[]>();
-  for (const row of rows) {
+  for (const row of (legacy ?? []) as any[]) {
     const key = String(row.positionId);
     const list = grouped.get(key) ?? [];
     list.push(row);
     grouped.set(key, list);
   }
-  return grouped;
+  const mdGrouped = new Map<string, any[]>();
+  for (const row of (markdown ?? []) as any[]) {
+    const key = String(row.positionId);
+    const list = mdGrouped.get(key) ?? [];
+    list.push(row);
+    mdGrouped.set(key, list);
+  }
+  return { legacy: grouped, markdown: mdGrouped };
+}
+
+function positionPayload(row: any, grouped: { legacy: Map<string, any[]>; markdown: Map<string, any[]> }) {
+  const id = String(row.id);
+  return hiringPositionJson(row, grouped.legacy.get(id) ?? [], grouped.markdown.get(id) ?? []);
 }
 
 export async function listHiringPositions() {
@@ -77,13 +119,13 @@ export async function listHiringPositions() {
     orderBy: { name: "asc" },
   });
   const grouped = await docsForPositions(rows.map((row) => String(row.id)));
-  return rows.map((row) => hiringPositionJson(row, grouped.get(String(row.id)) ?? []));
+  return rows.map((row) => positionPayload(row, grouped));
 }
 
 export async function getHiringPosition(id: string) {
   const row = await positionRow(id);
   const grouped = await docsForPositions([String(row.id)]);
-  return hiringPositionJson(row, grouped.get(String(row.id)) ?? []);
+  return positionPayload(row, grouped);
 }
 
 export async function createHiringPosition(input: Record<string, any>, actor: string | null) {
@@ -94,7 +136,7 @@ export async function createHiringPosition(input: Record<string, any>, actor: st
   const row: any = await (prisma as any).humanResourcesHiringPosition.create({
     data: { name, nameKey, createdBy: actor ?? "" },
   });
-  return hiringPositionJson(row, []);
+  return positionPayload(row, { legacy: new Map(), markdown: new Map() });
 }
 
 /** Seeds positions from the employee roster (one click in the UI). Skips
@@ -141,23 +183,63 @@ export async function updateHiringPosition(id: string, input: Record<string, any
     where: { id }, data,
   });
   const grouped = await docsForPositions([String(id)]);
-  return hiringPositionJson(row, grouped.get(String(id)) ?? []);
+  return positionPayload(row, grouped);
 }
 
-/** Removes the position and its document rows. Returns the KV keys so the
- *  route can delete the PDF bytes (D1 stays the source of truth). */
+/** Removes the position, its legacy PDF rows and its markdown documents.
+ *  Returns the KV keys so the route can delete the PDF bytes (D1 stays the
+ *  source of truth). */
 export async function deleteHiringPosition(id: string) {
   const row = await positionRow(id);
   const docs: any[] = await (prisma as any).humanResourcesPositionDoc.findMany({
     where: { positionId: String(row.id) },
   });
   await (prisma as any).humanResourcesPositionDoc.deleteMany({ where: { positionId: String(row.id) } });
+  await (prisma as any).humanResourcesHiringDoc.deleteMany({ where: { positionId: String(row.id) } }).catch(() => null);
   await (prisma as any).humanResourcesHiringPosition.delete({ where: { id: String(row.id) } });
   return { kvKeys: docs.map((doc) => String(doc.kvKey ?? "")).filter(Boolean) };
 }
 
 export async function getPositionDoc(id: string) {
   return (prisma as any).humanResourcesPositionDoc.findUnique({ where: { id } }) as Promise<any | null>;
+}
+
+/** Saves the single editable markdown document for (position, kind).
+ *  Empty content clears the document (the row is removed, returns null). */
+export async function saveHiringDoc(
+  positionId: string,
+  kind: unknown,
+  content: unknown,
+  updatedBy: string | null,
+) {
+  if (!isHiringDocKind(kind)) throw new HrError("kind must be 'jd', 'sop' or 'questionnaire'");
+  const position = await positionRow(String(positionId));
+  const body = cleanHiringDocContent(content);
+  const existing: any = await (prisma as any).humanResourcesHiringDoc.findFirst({
+    where: { positionId: String(position.id), kind },
+  }).catch(() => null);
+  if (hiringDocIsEmpty(body)) {
+    if (existing) {
+      await (prisma as any).humanResourcesHiringDoc.delete({ where: { id: String(existing.id) } });
+    }
+    return null;
+  }
+  if (existing) {
+    const row: any = await (prisma as any).humanResourcesHiringDoc.update({
+      where: { id: String(existing.id) },
+      data: { content: body, updatedBy: String(updatedBy ?? "").slice(0, 200) },
+    });
+    return hiringDocJson(row);
+  }
+  const row: any = await (prisma as any).humanResourcesHiringDoc.create({
+    data: {
+      positionId: String(position.id),
+      kind,
+      content: body,
+      updatedBy: String(updatedBy ?? "").slice(0, 200),
+    },
+  });
+  return hiringDocJson(row);
 }
 
 /** Adds another JD / SOP / questionnaire PDF to a position (a role can hold many). */

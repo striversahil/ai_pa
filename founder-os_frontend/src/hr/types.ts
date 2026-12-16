@@ -566,6 +566,16 @@ export const HIRING_DOC_LABEL: Record<HiringDocKind, string> = {
   questionnaire: "Questionnaire",
 };
 
+/** One editable markdown document per kind (null = never written or cleared). */
+export interface HrHiringDoc {
+  id: string;
+  kind: HiringDocKind;
+  content: string;
+  updatedBy: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
 export interface HrPositionDoc {
   id: string;
   kind: HiringDocKind;
@@ -587,7 +597,10 @@ export interface HrHiringPosition {
   videoUrl: string | null;
   createdAt: string | null;
   updatedAt: string | null;
-  docs: Record<HiringDocKind, HrPositionDoc[]>;
+  /** Exactly one editable markdown document per kind (null = not written). */
+  docs: Record<HiringDocKind, HrHiringDoc | null>;
+  /** Legacy PDF uploads (read-only; drained by the PDF→markdown backfill). */
+  legacyPdfs: Record<HiringDocKind, HrPositionDoc[]>;
 }
 
 // ── Leave & attendance policy (migration 0188) ──────────────────────────────

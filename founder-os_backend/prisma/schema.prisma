@@ -1885,6 +1885,7 @@ model HumanResourcesHiringPosition {
   createdAt DateTime                    @default(now())
   updatedAt DateTime                    @default(now())
   docs      HumanResourcesPositionDoc[]
+  markdownDocs HumanResourcesHiringDoc[]
 
   @@index([nameKey])
 }
@@ -1905,6 +1906,22 @@ model HumanResourcesPositionDoc {
 
   @@index([positionId])
   @@index([positionId, kind])
+}
+
+// One editable markdown document per (position, kind). Replaces the legacy
+// PDF uploads (mig 0246); the old table above is drained by the backfill.
+model HumanResourcesHiringDoc {
+  id         String                       @id @default(uuid())
+  positionId String
+  position   HumanResourcesHiringPosition @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  kind       String                       @default("jd") // jd | sop | questionnaire
+  content    String                       @default("")
+  updatedBy  String                       @default("")
+  createdAt  DateTime                     @default(now())
+  updatedAt  DateTime                     @default(now())
+
+  @@unique([positionId, kind])
+  @@index([positionId])
 }
 
 model HumanResourcesDocumentType {

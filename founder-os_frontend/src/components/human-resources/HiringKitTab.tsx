@@ -4,22 +4,75 @@ import React, { useMemo, useState } from "react";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import PdfViewer from "../PdfViewer";
 import HiringPositionModal from "./HiringPositionModal";
-import PositionDocSlot from "./PositionDocSlot";
+import PositionDocEditor from "./PositionDocEditor";
 import PositionVideoSlot from "./PositionVideoSlot";
 import { useLiveDashboard } from "@/hooks/useLiveData";
 import {
-  deleteHiringPosition, importHiringPositions, listHiringPositions,
+  deleteHiringPosition, deletePositionDoc, importHiringPositions, listHiringPositions,
 } from "@/hr/api";
 import {
-  filterHiringPositions, hiringPositionSuggestions, hiringStats, docsFor, isComplete, missingDocs,
+  filterHiringPositions, hasDoc, hiringPositionSuggestions, hiringStats, isComplete, legacyPdfsFor, missingDocs,
   HIRING_FILTERS, type HiringFilter,
 } from "@/hr/hiring-positions";
 import { HIRING_DOC_LABEL, type HrHiringPosition, type HrPositionDoc } from "@/hr/types";
 
 /**
- * HR hiring kit: per position, any number of JD / SOP / questionnaire PDFs
+ * HR hiring kit: per position, one editable markdown JD / SOP / questionnaire
  * plus one video walkthrough link. HR-only (same API gate as the dashboard).
  */
+function LegacyPdfList({ position, canManage, onView, onChanged }: {
+  position: HrHiringPosition;
+  canManage: boolean;
+  onView: (doc: HrPositionDoc) => void;
+  onChanged: () => void;
+}) {
+  const [removing, setRemoving] = useState<string | null>(null);
+  const legacy = (["jd", "sop", "questionnaire"] as const).flatMap((kind) =>
+    legacyPdfsFor(position, kind).map((doc) => ({ kind, doc })),
+  );
+  if (legacy.length === 0) return null;
+  return (
+    <div className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+      <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+        Old PDFs — convert to markdown, then remove
+      </div>
+      <ul className="space-y-1.5">
+        {legacy.map(({ kind, doc }) => (
+          <li key={doc.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/20 bg-white px-2.5 py-1.5 text-xs dark:bg-zinc-950">
+            <span className="font-bold text-zinc-700 dark:text-zinc-200">
+              {HIRING_DOC_LABEL[kind]} · {doc.title || doc.fileName}
+            </span>
+            <span className="ml-auto flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onView(doc)}
+                className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-500"
+              >
+                View
+              </button>
+              {canManage && (
+                <button
+                  type="button"
+                  disabled={removing === doc.id}
+                  onClick={async () => {
+                    setRemoving(doc.id);
+                    try { await deletePositionDoc(doc.id); onChanged(); }
+                    catch { /* surfaced on refresh */ }
+                    finally { setRemoving(null); }
+                  }}
+                  className="rounded-lg px-2.5 py-1 text-[11px] font-semibold text-rose-500 hover:bg-rose-500/10 disabled:opacity-50"
+                >
+                  {removing === doc.id ? "Removing…" : "Remove"}
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function HiringKitTab({ designations }: { designations: string[] }) {
   const dash = useLiveDashboard(async () => listHiringPositions(), { events: ["human-resources"], pollMs: 60000 });
   const positions = useMemo(() => dash.data?.positions ?? [], [dash.data]);
@@ -161,7 +214,7 @@ export default function HiringKitTab({ designations }: { designations: string[] 
           <div className="text-2xl">📚</div>
           <h3 className="mt-2 text-sm font-bold">No positions yet</h3>
           <p className="mx-auto mt-1 max-w-md text-xs text-zinc-500">
-            Add a position, then upload its job description, SOP and questionnaire PDFs plus a video walkthrough link for candidates.
+            Add a position, then write its job description, SOP and questionnaire as markdown plus a video walkthrough link for candidates.
           </p>
           {canManage && (
             <div className="mt-3 flex flex-wrap justify-center gap-2">
@@ -190,9 +243,6 @@ export default function HiringKitTab({ designations }: { designations: string[] 
       ) : (
         <div className="grid gap-2 xl:grid-cols-2">
           {filtered.map((position) => {
-            const jdCount = docsFor(position, "jd").length;
-            const sopCount = docsFor(position, "sop").length;
-            const qCount = docsFor(position, "questionnaire").length;
             const complete = isComplete(position);
             const missing = missingDocs(position);
             const gaps = [
@@ -201,13 +251,17 @@ export default function HiringKitTab({ designations }: { designations: string[] 
                 : "",
               position.videoUrl ? "" : "walkthrough missing",
             ].filter(Boolean).join(" · ");
+            const legacyCount = (["jd", "sop", "questionnaire"] as const)
+              .reduce((n, kind) => n + legacyPdfsFor(position, kind).length, 0);
             return (
               <div key={position.id} className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="truncate text-sm font-extrabold">{position.name}</h3>
                     <div className="mt-0.5 text-[11px] text-zinc-500">
-                      {jdCount} JD{jdCount === 1 ? "" : "s"} · {sopCount} SOP{sopCount === 1 ? "" : "s"} · {qCount} questionnaire{qCount === 1 ? "" : "s"}
+                      {(["jd", "sop", "questionnaire"] as const).map((kind) => (
+                        `${HIRING_DOC_LABEL[kind]} ${hasDoc(position, kind) ? "✓" : "—"}`
+                      )).join(" · ")}
                       {complete ? "" : ` · ${gaps}`}
                     </div>
                   </div>
@@ -235,12 +289,20 @@ export default function HiringKitTab({ designations }: { designations: string[] 
                 </div>
 
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  <PositionDocSlot position={position} kind="jd" canManage={canManage} onView={openDoc} onChanged={() => dash.refresh()} />
-                  <PositionDocSlot position={position} kind="sop" canManage={canManage} onView={openDoc} onChanged={() => dash.refresh()} />
+                  <PositionDocEditor position={position} kind="jd" canManage={canManage} onChanged={() => dash.refresh()} />
+                  <PositionDocEditor position={position} kind="sop" canManage={canManage} onChanged={() => dash.refresh()} />
                   <div className="sm:col-span-2">
-                    <PositionDocSlot position={position} kind="questionnaire" canManage={canManage} onView={openDoc} onChanged={() => dash.refresh()} />
+                    <PositionDocEditor position={position} kind="questionnaire" canManage={canManage} onChanged={() => dash.refresh()} />
                   </div>
                 </div>
+                {legacyCount > 0 && (
+                  <LegacyPdfList
+                    position={position}
+                    canManage={canManage}
+                    onView={openDoc}
+                    onChanged={() => dash.refresh()}
+                  />
+                )}
                 <PositionVideoSlot position={position} canManage={canManage} onChanged={() => dash.refresh()} />
               </div>
             );

@@ -1,0 +1,2310 @@
+[
+    {
+        "category": "machines",
+        "product_key": "drum_sieve",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "drum_dia_mm": 900,
+            "cylinder_type": "single"
+        },
+        "price_inr": 175000
+    },
+    {
+        "category": "machines",
+        "product_key": "drum_sieve",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "drum_dia_mm": 700,
+            "cylinder_type": "single"
+        },
+        "price_inr": 140000
+    },
+    {
+        "category": "machines",
+        "product_key": "drum_sieve",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "drum_dia_mm": 900,
+            "cylinder_type": "double"
+        },
+        "price_inr": 225000
+    },
+    {
+        "category": "machines",
+        "product_key": "drum_sieve",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "drum_dia_mm": 1200,
+            "cylinder_type": "single"
+        },
+        "price_inr": 250000
+    },
+    {
+        "category": "machines",
+        "product_key": "drum_sieve",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "drum_dia_mm": 1500,
+            "cylinder_type": "single"
+        },
+        "price_inr": 285000
+    },
+    {
+        "category": "machines",
+        "product_key": "pre_cleaner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1500,
+            "deck_type": "double"
+        },
+        "price_inr": 750000
+    },
+    {
+        "category": "machines",
+        "product_key": "pre_cleaner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1200,
+            "deck_type": "double"
+        },
+        "price_inr": 600000
+    },
+    {
+        "category": "machines",
+        "product_key": "pre_cleaner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1500,
+            "deck_type": "single"
+        },
+        "price_inr": 550000
+    },
+    {
+        "category": "machines",
+        "product_key": "pre_cleaner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1200,
+            "deck_type": "single"
+        },
+        "price_inr": 450000
+    },
+    {
+        "category": "machines",
+        "product_key": "pre_cleaner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1000,
+            "deck_type": "single"
+        },
+        "price_inr": 375000
+    },
+    {
+        "category": "machines",
+        "product_key": "vibro_separator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1500
+        },
+        "price_inr": 425000
+    },
+    {
+        "category": "machines",
+        "product_key": "vibro_separator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1200
+        },
+        "price_inr": 350000
+    },
+    {
+        "category": "machines",
+        "product_key": "vibro_separator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1000
+        },
+        "price_inr": 300000
+    },
+    {
+        "category": "machines",
+        "product_key": "vibro_separator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 700
+        },
+        "price_inr": 190000
+    },
+    {
+        "category": "machines",
+        "product_key": "asp_channel",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "channel_series": "vibro_separator",
+            "size_mm": 1500
+        },
+        "price_inr": 85000
+    },
+    {
+        "category": "machines",
+        "product_key": "asp_channel",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "channel_series": "vibro_separator",
+            "size_mm": 1200
+        },
+        "price_inr": 75000
+    },
+    {
+        "category": "machines",
+        "product_key": "asp_channel",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "channel_series": "vibro_separator",
+            "size_mm": 1000
+        },
+        "price_inr": 65000
+    },
+    {
+        "category": "machines",
+        "product_key": "asp_channel",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "channel_series": "vibro_separator",
+            "size_mm": 700
+        },
+        "price_inr": 40000
+    },
+    {
+        "category": "machines",
+        "product_key": "asp_channel",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "channel_series": "m_series",
+            "size_mm": 600
+        },
+        "price_inr": 45000
+    },
+    {
+        "category": "machines",
+        "product_key": "reel_machine",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "segments": 3
+        },
+        "price_inr": 185000
+    },
+    {
+        "category": "machines",
+        "product_key": "reel_machine",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "segments": 4
+        },
+        "price_inr": 250000
+    },
+    {
+        "category": "machines",
+        "product_key": "magnetic_separator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "roll_dia_mm": 100,
+            "roll_length_mm": 1000
+        },
+        "price_inr": 400000
+    },
+    {
+        "category": "machines",
+        "product_key": "magnetic_separator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "roll_dia_mm": 100,
+            "roll_length_mm": 1500
+        },
+        "price_inr": 500000
+    },
+    {
+        "category": "machines",
+        "product_key": "magnetic_separator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "roll_dia_mm": 100,
+            "roll_length_mm": 700
+        },
+        "price_inr": 350000
+    },
+    {
+        "category": "machines",
+        "product_key": "magnetic_separator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "roll_dia_mm": 100,
+            "roll_length_mm": 450
+        },
+        "price_inr": 300000
+    },
+    {
+        "category": "machines",
+        "product_key": "destoner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1500
+        },
+        "price_inr": 375000
+    },
+    {
+        "category": "machines",
+        "product_key": "destoner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1200
+        },
+        "price_inr": 300000
+    },
+    {
+        "category": "machines",
+        "product_key": "destoner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1000
+        },
+        "price_inr": 250000
+    },
+    {
+        "category": "machines",
+        "product_key": "destoner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 700
+        },
+        "price_inr": 190000
+    },
+    {
+        "category": "machines",
+        "product_key": "gravity_selector_cum_destoner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1500
+        },
+        "price_inr": 375000
+    },
+    {
+        "category": "machines",
+        "product_key": "gravity_selector_cum_destoner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1200
+        },
+        "price_inr": 275000
+    },
+    {
+        "category": "machines",
+        "product_key": "gravity_selector_cum_destoner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1000
+        },
+        "price_inr": 225000
+    },
+    {
+        "category": "machines",
+        "product_key": "intensive_dampner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 2400,
+            "material": "SS304"
+        },
+        "price_inr": 225000
+    },
+    {
+        "category": "machines",
+        "product_key": "intensive_dampner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1800,
+            "material": "SS304"
+        },
+        "price_inr": 175000
+    },
+    {
+        "category": "machines",
+        "product_key": "intensive_dampner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 2400,
+            "material": "MS"
+        },
+        "price_inr": 150000
+    },
+    {
+        "category": "machines",
+        "product_key": "intensive_dampner",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1800,
+            "material": "MS"
+        },
+        "price_inr": 125000
+    },
+    {
+        "category": "machines",
+        "product_key": "cockle_cylinder",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "cylinder_dia_mm": 700,
+            "cylinder_type": "double"
+        },
+        "price_inr": 275000
+    },
+    {
+        "category": "machines",
+        "product_key": "cockle_cylinder",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "cylinder_dia_mm": 700,
+            "cylinder_type": "single"
+        },
+        "price_inr": 150000
+    },
+    {
+        "category": "machines",
+        "product_key": "emery_roll",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "diameter_inch": 16,
+            "length_inch": 48
+        },
+        "price_inr": 175000
+    },
+    {
+        "category": "machines",
+        "product_key": "emery_roll",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "diameter_inch": 14,
+            "length_inch": 33
+        },
+        "price_inr": 110000
+    },
+    {
+        "category": "machines",
+        "product_key": "emery_roll",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "diameter_inch": 10,
+            "length_inch": 30
+        },
+        "price_inr": 85000
+    },
+    {
+        "category": "machines",
+        "product_key": "horizontal_scourer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 2400
+        },
+        "price_inr": 250000
+    },
+    {
+        "category": "machines",
+        "product_key": "horizontal_scourer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1800
+        },
+        "price_inr": 185000
+    },
+    {
+        "category": "machines",
+        "product_key": "chakki",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "stone_dia_inch": 24,
+            "duty_grade": "regular"
+        },
+        "price_inr": 60000
+    },
+    {
+        "category": "machines",
+        "product_key": "chakki",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "stone_dia_inch": 30,
+            "duty_grade": "regular"
+        },
+        "price_inr": 75000
+    },
+    {
+        "category": "machines",
+        "product_key": "chakki",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "stone_dia_inch": 24,
+            "duty_grade": "heavy_duty"
+        },
+        "price_inr": 75000
+    },
+    {
+        "category": "machines",
+        "product_key": "chakki",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "stone_dia_inch": 30,
+            "duty_grade": "heavy_duty"
+        },
+        "price_inr": 100000
+    },
+    {
+        "category": "machines",
+        "product_key": "roller_mill",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "roll_dia_inch": 10,
+            "roll_length_inch": 40,
+            "mill_type": "ci_diagonal"
+        },
+        "price_inr": 750000
+    },
+    {
+        "category": "machines",
+        "product_key": "roller_mill",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "roll_dia_inch": 10,
+            "roll_length_inch": 40,
+            "mill_type": "horizontal_gear_drive"
+        },
+        "price_inr": 850000
+    },
+    {
+        "category": "machines",
+        "product_key": "roller_mill",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "roll_dia_inch": 10,
+            "roll_length_inch": 40,
+            "mill_type": "horizontal_timing_belt"
+        },
+        "price_inr": 950000
+    },
+    {
+        "category": "machines",
+        "product_key": "plansifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "sections": 4,
+            "sieves": 12
+        },
+        "price_inr": 350000
+    },
+    {
+        "category": "machines",
+        "product_key": "plansifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "sections": 4,
+            "sieves": 16
+        },
+        "price_inr": 375000
+    },
+    {
+        "category": "machines",
+        "product_key": "plansifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "sections": 8,
+            "sieves": 20
+        },
+        "price_inr": 650000
+    },
+    {
+        "category": "machines",
+        "product_key": "plansifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "sections": 8,
+            "sieves": 16
+        },
+        "price_inr": 600000
+    },
+    {
+        "category": "machines",
+        "product_key": "plansifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "sections": 2,
+            "sieves": 10
+        },
+        "price_inr": 175000
+    },
+    {
+        "category": "machines",
+        "product_key": "plansifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "sections": 2,
+            "sieves": 12
+        },
+        "price_inr": 185000
+    },
+    {
+        "category": "machines",
+        "product_key": "centrifugal_machine",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "segments": 3,
+            "cutting_type": "regular"
+        },
+        "price_inr": 250000
+    },
+    {
+        "category": "machines",
+        "product_key": "centrifugal_machine",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "segments": 3,
+            "cutting_type": "cnc_cutting"
+        },
+        "price_inr": 275000
+    },
+    {
+        "category": "machines",
+        "product_key": "vibro_purifier",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "deck_count": 3,
+            "frame_material": "aluminium"
+        },
+        "price_inr": 475000
+    },
+    {
+        "category": "machines",
+        "product_key": "duck_type_asp_channel",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_inch": 10,
+            "fan_included": true
+        },
+        "price_inr": 75000
+    },
+    {
+        "category": "machines",
+        "product_key": "duck_type_asp_channel",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_inch": 10,
+            "fan_included": false
+        },
+        "price_inr": 55000
+    },
+    {
+        "category": "machines",
+        "product_key": "duck_type_asp_channel",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_inch": 12,
+            "fan_included": true
+        },
+        "price_inr": 85000
+    },
+    {
+        "category": "machines",
+        "product_key": "duck_type_asp_channel",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_inch": 12,
+            "fan_included": false
+        },
+        "price_inr": 65000
+    },
+    {
+        "category": "machines",
+        "product_key": "entolator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp": 7.5
+        },
+        "price_inr": 135000
+    },
+    {
+        "category": "machines",
+        "product_key": "entolator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp": 5
+        },
+        "price_inr": 125000
+    },
+    {
+        "category": "machines",
+        "product_key": "entolator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp": 10
+        },
+        "price_inr": 150000
+    },
+    {
+        "category": "machines",
+        "product_key": "vibro_bran_finisher",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {},
+        "price_inr": 150000
+    },
+    {
+        "category": "machines",
+        "product_key": "impact_detacher",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp_class": "5_and_7.5"
+        },
+        "price_inr": 95000
+    },
+    {
+        "category": "machines",
+        "product_key": "impact_detacher",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp_class": "10"
+        },
+        "price_inr": 100000
+    },
+    {
+        "category": "machines",
+        "product_key": "hammer_mill",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_inch": 30
+        },
+        "price_inr": 250000
+    },
+    {
+        "category": "machines",
+        "product_key": "hammer_mill",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_inch": 24
+        },
+        "price_inr": 200000
+    },
+    {
+        "category": "machines",
+        "product_key": "hammer_mill",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_inch": 18
+        },
+        "price_inr": 135000
+    },
+    {
+        "category": "machines",
+        "product_key": "reverse_air_jet_filter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "bag_count": 100
+        },
+        "price_inr": 850000
+    },
+    {
+        "category": "machines",
+        "product_key": "reverse_air_jet_filter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "bag_count": 81
+        },
+        "price_inr": 650000
+    },
+    {
+        "category": "machines",
+        "product_key": "reverse_air_jet_filter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "bag_count": 69
+        },
+        "price_inr": 550000
+    },
+    {
+        "category": "machines",
+        "product_key": "reverse_air_jet_filter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "bag_count": 57
+        },
+        "price_inr": 450000
+    },
+    {
+        "category": "machines",
+        "product_key": "reverse_air_jet_filter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "bag_count": 45
+        },
+        "price_inr": 400000
+    },
+    {
+        "category": "machines",
+        "product_key": "reverse_air_jet_filter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "bag_count": 37
+        },
+        "price_inr": 300000
+    },
+    {
+        "category": "machines",
+        "product_key": "reverse_air_jet_filter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "bag_count": 21
+        },
+        "price_inr": 200000
+    },
+    {
+        "category": "machines",
+        "product_key": "chain_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "meter",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "width_inch": 10,
+            "length_band": "min_10_meter"
+        },
+        "price_inr": 20000
+    },
+    {
+        "category": "machines",
+        "product_key": "chain_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "meter",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "width_inch": 10,
+            "length_band": "below_10_meter"
+        },
+        "price_inr": 22500
+    },
+    {
+        "category": "machines",
+        "product_key": "chain_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "meter",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "width_inch": 8,
+            "length_band": "min_10_meter"
+        },
+        "price_inr": 15000
+    },
+    {
+        "category": "machines",
+        "product_key": "chain_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "meter",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "width_inch": 8,
+            "length_band": "below_10_meter"
+        },
+        "price_inr": 16000
+    },
+    {
+        "category": "machines",
+        "product_key": "elevator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS304",
+            "size_inch": 8
+        },
+        "price_inr": 10500
+    },
+    {
+        "category": "machines",
+        "product_key": "elevator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS304",
+            "size_inch": 6
+        },
+        "price_inr": 8500
+    },
+    {
+        "category": "machines",
+        "product_key": "elevator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "size_inch": 8
+        },
+        "price_inr": 4250
+    },
+    {
+        "category": "machines",
+        "product_key": "elevator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "size_inch": 6
+        },
+        "price_inr": 3500
+    },
+    {
+        "category": "machines",
+        "product_key": "elevator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "size_inch": 5
+        },
+        "price_inr": 3000
+    },
+    {
+        "category": "machines",
+        "product_key": "elevator",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "size_inch": 12
+        },
+        "price_inr": 9000
+    },
+    {
+        "category": "machines",
+        "product_key": "screw_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "screw_dia_inch": 8
+        },
+        "price_inr": 2750
+    },
+    {
+        "category": "machines",
+        "product_key": "screw_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "screw_dia_inch": 10
+        },
+        "price_inr": 3000
+    },
+    {
+        "category": "machines",
+        "product_key": "screw_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "screw_dia_inch": 12
+        },
+        "price_inr": 3250
+    },
+    {
+        "category": "machines",
+        "product_key": "screw_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "screw_dia_inch": 6
+        },
+        "price_inr": 2250
+    },
+    {
+        "category": "machines",
+        "product_key": "screw_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS304",
+            "screw_dia_inch": 8
+        },
+        "price_inr": 7500
+    },
+    {
+        "category": "machines",
+        "product_key": "screw_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS304",
+            "screw_dia_inch": 10
+        },
+        "price_inr": 8500
+    },
+    {
+        "category": "machines",
+        "product_key": "screw_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS304",
+            "screw_dia_inch": 12
+        },
+        "price_inr": 9500
+    },
+    {
+        "category": "machines",
+        "product_key": "screw_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "feet",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS304",
+            "screw_dia_inch": 6
+        },
+        "price_inr": 6500
+    },
+    {
+        "category": "machines",
+        "product_key": "blower",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp": 10
+        },
+        "price_inr": 55000
+    },
+    {
+        "category": "machines",
+        "product_key": "blower",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp": 15
+        },
+        "price_inr": 65000
+    },
+    {
+        "category": "machines",
+        "product_key": "blower",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp": 20
+        },
+        "price_inr": 85000
+    },
+    {
+        "category": "machines",
+        "product_key": "blower",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp": 25
+        },
+        "price_inr": 95000
+    },
+    {
+        "category": "machines",
+        "product_key": "blower",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp": 30
+        },
+        "price_inr": 105000
+    },
+    {
+        "category": "machines",
+        "product_key": "blower",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rated_hp": 40
+        },
+        "price_inr": 135000
+    },
+    {
+        "category": "machines",
+        "product_key": "pneumatic_lift",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 88,
+            "height_ft": 45
+        },
+        "price_inr": 70000
+    },
+    {
+        "category": "machines",
+        "product_key": "pneumatic_lift",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 100,
+            "height_ft": 45
+        },
+        "price_inr": 70000
+    },
+    {
+        "category": "machines",
+        "product_key": "pneumatic_lift",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 113,
+            "height_ft": 45
+        },
+        "price_inr": 70000
+    },
+    {
+        "category": "machines",
+        "product_key": "pneumatic_lift",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 76,
+            "height_ft": 45
+        },
+        "price_inr": 70000
+    },
+    {
+        "category": "machines",
+        "product_key": "dust_cyclone",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "dia_mm": 900
+        },
+        "price_inr": 70000
+    },
+    {
+        "category": "machines",
+        "product_key": "dust_cyclone",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "dia_mm": 1020
+        },
+        "price_inr": 55000
+    },
+    {
+        "category": "machines",
+        "product_key": "dust_cyclone",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "dia_mm": 1120
+        },
+        "price_inr": 60000
+    },
+    {
+        "category": "machines",
+        "product_key": "dust_cyclone",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "dia_mm": 1220
+        },
+        "price_inr": 70000
+    },
+    {
+        "category": "machines",
+        "product_key": "dust_cyclone",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "dia_mm": 1320
+        },
+        "price_inr": 75000
+    },
+    {
+        "category": "machines",
+        "product_key": "dust_cyclone",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "dia_mm": 1520
+        },
+        "price_inr": 85000
+    },
+    {
+        "category": "machines",
+        "product_key": "airlock",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rotor_dia_mm": 140,
+            "material": "cast_iron"
+        },
+        "price_inr": 8500
+    },
+    {
+        "category": "machines",
+        "product_key": "airlock",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rotor_dia_mm": 190,
+            "material": "cast_iron"
+        },
+        "price_inr": 13500
+    },
+    {
+        "category": "machines",
+        "product_key": "airlock",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rotor_dia_mm": 250,
+            "material": "cast_iron"
+        },
+        "price_inr": 19500
+    },
+    {
+        "category": "machines",
+        "product_key": "airlock",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rotor_dia_mm": 300,
+            "material": "cast_iron"
+        },
+        "price_inr": 35000
+    },
+    {
+        "category": "machines",
+        "product_key": "airlock",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rotor_dia_mm": 140,
+            "material": "SS304"
+        },
+        "price_inr": 65000
+    },
+    {
+        "category": "machines",
+        "product_key": "airlock",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "rotor_dia_mm": 190,
+            "material": "SS304"
+        },
+        "price_inr": 80000
+    },
+    {
+        "category": "machines",
+        "product_key": "washing_whizzer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "capacity_ton_per_hr": 8
+        },
+        "price_inr": 300000
+    },
+    {
+        "category": "machines",
+        "product_key": "washing_whizzer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "capacity_ton_per_hr": 15
+        },
+        "price_inr": 425000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "dia_mm": 1800,
+            "deck_count": 1,
+            "anti_choking": true
+        },
+        "price_inr": 365000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "dia_mm": 1800,
+            "deck_count": 1,
+            "anti_choking": false
+        },
+        "price_inr": 300000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1800,
+            "deck_count": 1,
+            "anti_choking": true
+        },
+        "price_inr": 400000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1800,
+            "deck_count": 1,
+            "anti_choking": false
+        },
+        "price_inr": 350000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "dia_mm": 1200,
+            "deck_count": 1,
+            "anti_choking": true
+        },
+        "price_inr": 185000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "dia_mm": 1200,
+            "deck_count": 1,
+            "anti_choking": false
+        },
+        "price_inr": 165000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "dia_mm": 900,
+            "deck_count": 1,
+            "anti_choking": true
+        },
+        "price_inr": 155000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "dia_mm": 900,
+            "deck_count": 1,
+            "anti_choking": false
+        },
+        "price_inr": 135000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1500,
+            "deck_count": 1,
+            "anti_choking": true
+        },
+        "price_inr": 325000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1500,
+            "deck_count": 1,
+            "anti_choking": false
+        },
+        "price_inr": 275000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1500,
+            "deck_count": 2,
+            "anti_choking": true
+        },
+        "price_inr": 395000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1500,
+            "deck_count": 2,
+            "anti_choking": false
+        },
+        "price_inr": 345000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "dia_mm": 1500,
+            "deck_count": 1,
+            "anti_choking": true
+        },
+        "price_inr": 195000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "dia_mm": 1500,
+            "deck_count": 1,
+            "anti_choking": false
+        },
+        "price_inr": 185000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1200,
+            "deck_count": 1,
+            "anti_choking": true
+        },
+        "price_inr": 225000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1200,
+            "deck_count": 1,
+            "anti_choking": false
+        },
+        "price_inr": 200000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 900,
+            "deck_count": 1,
+            "anti_choking": true
+        },
+        "price_inr": 150000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 900,
+            "deck_count": 1,
+            "anti_choking": false
+        },
+        "price_inr": 125000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1200,
+            "deck_count": 2,
+            "anti_choking": true
+        },
+        "price_inr": 300000
+    },
+    {
+        "category": "machines",
+        "product_key": "gyro_sifter",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "dia_mm": 1200,
+            "deck_count": 2,
+            "anti_choking": false
+        },
+        "price_inr": 250000
+    },
+    {
+        "category": "machines",
+        "product_key": "belt_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "meter",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "belt_width_mm": 500
+        },
+        "price_inr": 10000
+    },
+    {
+        "category": "machines",
+        "product_key": "belt_conveyor",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "meter",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "belt_width_mm": 1000
+        },
+        "price_inr": 15000
+    },
+    {
+        "category": "machines",
+        "product_key": "impact_pulverizer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_inch": 24,
+            "body_material": "cast_iron"
+        },
+        "price_inr": 650000
+    },
+    {
+        "category": "machines",
+        "product_key": "mcf",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "tube_dia_mm": 169,
+            "length_mm": 1000
+        },
+        "price_inr": 45000
+    },
+    {
+        "category": "machines",
+        "product_key": "bin_discharger",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 650
+        },
+        "price_inr": 85000
+    },
+    {
+        "category": "machines",
+        "product_key": "bin_discharger",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "size_mm": 1050
+        },
+        "price_inr": 135000
+    },
+    {
+        "category": "machines",
+        "product_key": "suji_dryer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "heater_kw": 1,
+            "heater_count": 9
+        },
+        "price_inr": 105000
+    },
+    {
+        "category": "machines",
+        "product_key": "suji_dryer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "heater_kw": 1,
+            "heater_count": 9
+        },
+        "price_inr": 175000
+    },
+    {
+        "category": "machines",
+        "product_key": "suji_dryer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "heater_kw": 1.5,
+            "heater_count": 12
+        },
+        "price_inr": 125000
+    },
+    {
+        "category": "machines",
+        "product_key": "suji_dryer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "heater_kw": 1.5,
+            "heater_count": 12
+        },
+        "price_inr": 195000
+    },
+    {
+        "category": "machines",
+        "product_key": "suji_dryer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "MS",
+            "heater_kw": 1.5,
+            "heater_count": 18
+        },
+        "price_inr": 165000
+    },
+    {
+        "category": "machines",
+        "product_key": "suji_dryer",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "heater_kw": 1.5,
+            "heater_count": 18
+        },
+        "price_inr": 250000
+    },
+    {
+        "category": "machines",
+        "product_key": "suji_roaster",
+        "brand": null,
+        "material": null,
+        "machine_make_model": null,
+        "unit_of_sale": "pcs",
+        "moq": 1,
+        "has_reference_media": false,
+        "specs": {
+            "material": "SS",
+            "length_ft": 12
+        },
+        "price_inr": 400000
+    }
+]

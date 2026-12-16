@@ -32,12 +32,9 @@ import {
   recordInventoryTransaction, updateInventoryItem,
 } from '../../automations/human-resources/inventory';
 import {
-  createHiringPosition, createPositionDoc, deleteHiringPosition, deletePositionDoc, getPositionDoc,
-  importHiringPositions, listHiringPositions, updateHiringPosition,
+  createHiringPosition, deleteHiringPosition, deletePositionDoc, getPositionDoc,
+  importHiringPositions, listHiringPositions, saveHiringDoc, updateHiringPosition,
 } from '../../automations/human-resources/hiring-positions';
-import {
-  defaultDocTitle, isHiringDocKind, isPdfUpload, MAX_HIRING_DOC_BYTES,
-} from '../../automations/human-resources/hiring-positions-parse';
 import { readBody } from '../http';
 import { access, actorLabel, errorResponse } from './hr-route-shared';
 
@@ -630,10 +627,10 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     } catch (e) { return errorResponse(c, e); }
   });
 
-  // ── Hiring kit: JD / SOP / questionnaire PDFs + walkthrough per role ─────
-  // PDF bytes live in CHAT_FILES KV (`hrdocs/<uuid>.pdf`); D1 keeps metadata.
-  // Read/upload/delete are all HR/root-only (same `access()` gate as the rest
-  // of the HR dashboard) — no public document URLs.
+  // ── Hiring kit: one editable markdown JD / SOP / questionnaire per role ──
+  // D1 holds the markdown; legacy PDF rows stay readable until the backfill
+  // converts and deletes them. Read/upload/delete/save are all HR/root-only
+  // (same `access()` gate as the rest of the HR dashboard).
   app.get('/api/human-resources/hiring-positions', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
@@ -694,52 +691,30 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     } catch (e) { return errorResponse(c, e); }
   });
 
-  // Add a JD / SOP / questionnaire PDF to a position (a role can hold many).
+  // Save the editable markdown document for one kind (empty clears it).
+  app.put('/api/human-resources/hiring-positions/:id/docs/:kind', async (c) => {
+    const a = await access(c);
+    if (a.error) return a.error;
+    if (!a.canManage) return c.json({ error: 'Only HR/root users can edit hiring documents' }, 403);
+    const body = await readBody(c);
+    try {
+      const doc = await saveHiringDoc(
+        c.req.param('id') ?? '',
+        c.req.param('kind') ?? '',
+        body?.content,
+        actorLabel(a.me),
+      );
+      notifyLive(c, { type: LiveEvent.HumanResources });
+      return c.json({ ok: true, doc });
+    } catch (e) { return errorResponse(c, e); }
+  });
+
+  // Legacy PDF upload is retired: documents are markdown now. The route stays
+  // as a 410 so old clients fail loudly instead of silently dropping files.
   app.post('/api/human-resources/hiring-positions/:id/docs', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
-    if (!a.canManage) return c.json({ error: 'Only HR/root users can upload hiring documents' }, 403);
-    if (!c.env.CHAT_FILES) return c.json({ error: 'File storage is not configured' }, 501);
-    let form: FormData;
-    try {
-      form = await c.req.formData();
-    } catch {
-      return c.json({ error: 'Expected multipart/form-data' }, 400);
-    }
-    const kind = String(form.get('kind') || 'jd').trim().toLowerCase();
-    if (!isHiringDocKind(kind)) return c.json({ error: "kind must be 'jd', 'sop' or 'questionnaire'" }, 400);
-    const file = form.get('file');
-    if (!(file instanceof File)) return c.json({ error: 'file field required' }, 400);
-    if (!isPdfUpload(file.name, file.type)) return c.json({ error: 'Only PDF files are accepted' }, 400);
-    if (file.size > MAX_HIRING_DOC_BYTES) return c.json({ error: 'File too large (max 20MB)' }, 413);
-    if (file.size <= 0) return c.json({ error: 'Empty file' }, 400);
-    const title = String(form.get('title') || '').replace(/\s+/g, ' ').trim().slice(0, 200)
-      || defaultDocTitle(file.name, kind);
-    const key = `hrdocs/${crypto.randomUUID()}.pdf`;
-    try {
-      await c.env.CHAT_FILES.put(key, await file.arrayBuffer(), {
-        metadata: { name: file.name, type: 'application/pdf' },
-      });
-    } catch {
-      return c.json({ error: 'Could not store the PDF — please retry' }, 502);
-    }
-    try {
-      const doc = await createPositionDoc({
-        positionId: c.req.param('id') ?? '',
-        kind,
-        title,
-        fileName: file.name.slice(0, 200),
-        mime: 'application/pdf',
-        size: file.size,
-        kvKey: key,
-        uploadedBy: String(actorLabel(a.me) ?? '').slice(0, 200),
-      });
-      notifyLive(c, { type: LiveEvent.HumanResources });
-      return c.json({ ok: true, doc }, 201);
-    } catch (e) {
-      try { await c.env.CHAT_FILES.delete(key); } catch { /* orphan bytes best-effort */ }
-      return errorResponse(c, e);
-    }
+    return c.json({ error: 'PDF uploads are retired — edit the markdown document instead' }, 410);
   });
 
   app.delete('/api/human-resources/position-docs/:id', async (c) => {

@@ -1,8 +1,10 @@
-// hiring-kit.test.mjs — Guard: questionnaire PDFs + video walkthrough parity.
+// hiring-kit.test.mjs — Guard: one editable markdown doc per kind + video.
 //
-// A hiring position holds any number of JD / SOP / questionnaire PDFs plus
-// one http(s) video link. Backend and frontend mirrors must validate the link
-// identically and expose the same document kinds.
+// A hiring position holds exactly one markdown JD, one SOP and one
+// questionnaire (edited inline, rendered through the escaping Markdown
+// component) plus one http(s) video link. Legacy PDF rows stay readable until
+// the backfill converts and deletes them. Backend and frontend mirrors must
+// validate identically and expose the same kinds.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -24,7 +26,11 @@ const URLS = [
   "   ",
 ];
 
-describe("hiring kit: questionnaire + video walkthrough", () => {
+const pos = (docs, videoUrl = "https://youtu.be/x", legacyPdfs = { jd: [], sop: [], questionnaire: [] }) => ({
+  id: "p1", name: "Sales", videoUrl, docs, legacyPdfs,
+});
+
+describe("hiring kit: markdown documents + video walkthrough", () => {
   it("document kinds match on both mirrors", () => {
     assert.deepEqual([...be.HIRING_DOC_KINDS], ["jd", "sop", "questionnaire"]);
     assert.deepEqual([...feTypes.HIRING_DOC_KINDS], [...be.HIRING_DOC_KINDS]);
@@ -47,32 +53,79 @@ describe("hiring kit: questionnaire + video walkthrough", () => {
     }
   });
 
-  it("completeness needs all three PDFs and the link", () => {
-    const base = { id: "p1", name: "Sales", videoUrl: "https://youtu.be/x", docs: { jd: [{}], sop: [{}], questionnaire: [{}] } };
-    assert.equal(fe.isComplete(base), true);
-    assert.deepEqual(fe.missingDocs(base), []);
-    assert.equal(fe.isComplete({ ...base, videoUrl: null }), false);
-    assert.equal(fe.isComplete({ ...base, docs: { ...base.docs, questionnaire: [] } }), false);
-    assert.deepEqual(fe.missingDocs({ ...base, docs: { jd: [], sop: [{}], questionnaire: [] } }), ["jd", "questionnaire"]);
+  it("markdown content is CRLF-normalised, capped and blank-aware", () => {
+    assert.equal(be.cleanHiringDocContent("a\r\nb"), "a\nb");
+    assert.equal(be.cleanHiringDocContent("  \n\t\n "), "");
+    assert.equal(be.hiringDocIsEmpty("   "), true);
+    assert.equal(be.hiringDocIsEmpty("# Hello"), false);
+    const big = "x".repeat(be.MAX_HIRING_DOC_CHARS + 100);
+    assert.equal(be.cleanHiringDocContent(big).length, be.MAX_HIRING_DOC_CHARS);
   });
 
-  it("store JSON carries the link and a questionnaire slot", () => {
+  it("completeness needs all three markdown documents and the link", () => {
+    const md = (content) => ({ id: "d", kind: "jd", content, updatedBy: "", createdAt: null, updatedAt: null });
+    const full = pos({ jd: md("# JD"), sop: md("# SOP"), questionnaire: md("# Q") });
+    assert.equal(fe.isComplete(full), true);
+    assert.deepEqual(fe.missingDocs(full), []);
+    assert.equal(fe.isComplete({ ...full, videoUrl: null }), false);
+    assert.equal(
+      fe.isComplete(pos({ jd: md("# JD"), sop: md("  "), questionnaire: md("# Q") })),
+      false,
+    );
+    // A legacy PDF counts until the backfill drains it.
+    const withPdf = pos(
+      { jd: null, sop: md("# SOP"), questionnaire: md("# Q") },
+      "https://youtu.be/x",
+      { jd: [{ id: "p" }], sop: [], questionnaire: [] },
+    );
+    assert.equal(fe.hasDoc(withPdf, "jd"), true);
+    assert.equal(fe.isComplete(withPdf), true);
+    assert.deepEqual(
+      fe.missingDocs(pos({ jd: null, sop: md("# SOP"), questionnaire: null })),
+      ["jd", "questionnaire"],
+    );
+  });
+
+  it("store JSON carries markdown docs plus legacy PDF slots", () => {
     const store = readFileSync(join(BACKEND_DIR, "src/automations/human-resources/hiring-positions.ts"), "utf8");
     assert.match(store, /videoUrl:/);
-    assert.match(store, /questionnaire: \[\]/);
-    assert.match(store, /slots\.questionnaire/);
+    assert.match(store, /= \{ jd: null, sop: null, questionnaire: null \}/);
+    assert.match(store, /legacyPdfs: slots/);
+    assert.match(store, /saveHiringDoc/);
   });
 
-  it("migration only adds the nullable video column", () => {
-    const sql = readFileSync(join(BACKEND_DIR, "migrations/0170_hr_hiring_kit_media.sql"), "utf8");
-    assert.match(sql, /ADD COLUMN "videoUrl" TEXT/);
-    assert.doesNotMatch(sql, /UPDATE\s+"HumanResourcesHiringPosition"/i);
+  it("migration 0246 adds the unique markdown table without touching PDFs", () => {
+    const sql = readFileSync(join(BACKEND_DIR, "migrations/0246_hiring_markdown_docs.sql"), "utf8");
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS "HumanResourcesHiringDoc"/);
+    assert.match(sql, /UNIQUE.*positionId.*kind/s);
+    assert.doesNotMatch(sql, /(DROP TABLE|DELETE FROM|ALTER TABLE)\s+"?HumanResourcesPositionDoc/i);
   });
 
-  it("route accepts the questionnaire kind and PATCHes the link", () => {
+  it("PDF upload is retired; the markdown save route is HR-gated", () => {
     const route = readFileSync(join(BACKEND_DIR, "src/worker/routes/human-resources.ts"), "utf8");
-    assert.match(route, /isHiringDocKind\(kind\)/);
-    assert.match(route, /questionnaire/);
-    assert.match(route, /updateHiringPosition/);
+    assert.match(route, /hiring-positions\/:id\/docs\/:kind/);
+    assert.match(route, /saveHiringDoc/);
+    assert.match(route, /PDF uploads are retired/);
+    assert.doesNotMatch(route, /c\.req\.formData/);
+  });
+
+  it("editor renders through the escaping Markdown component with explicit save", () => {
+    const editor = readFileSync(join(FRONTEND_SRC, "components/human-resources/PositionDocEditor.tsx"), "utf8");
+    assert.match(editor, /from "\.\.\/Markdown"/);
+    assert.match(editor, /Ctrl\/⌘\+S/);
+    assert.match(editor, /ConfirmDialog/);
+    assert.doesNotMatch(editor, /dangerouslySetInnerHTML/);
+  });
+
+  it("backfill converts before it deletes and keeps failures", () => {
+    const script = readFileSync(join(BACKEND_DIR, "scripts/backfill-hiring-pdfs-to-markdown.mjs"), "utf8");
+    assert.match(script, /DELETE FROM HumanResourcesPositionDoc WHERE id/);
+    assert.match(script, /KV read failed|PDF parse failed/);
+    assert.match(script, /no extractable text/);
+    assert.match(script, /HR markdown already exists/);
+    // Deletes run only for converted rows, after the markdown write.
+    const delPos = script.indexOf("DELETE FROM HumanResourcesPositionDoc");
+    const writePos = script.indexOf("INSERT INTO HumanResourcesHiringDoc");
+    assert.ok(writePos !== -1 && delPos > writePos);
   });
 });

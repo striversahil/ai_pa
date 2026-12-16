@@ -9,6 +9,8 @@ export type HiringDocKind = (typeof HIRING_DOC_KINDS)[number];
 
 /** KV accepts 25MB; keep headroom like the CRM SO attachments. */
 export const MAX_HIRING_DOC_BYTES = 20 * 1024 * 1024;
+/** One markdown document per kind stays comfortably editable + servable. */
+export const MAX_HIRING_DOC_CHARS = 100 * 1024;
 export const MAX_POSITION_NAME_LENGTH = 80;
 export const MAX_IMPORT_POSITIONS = 200;
 export const MAX_VIDEO_URL_LENGTH = 2000;
@@ -72,6 +74,22 @@ export function cleanVideoUrl(value: unknown): string | null {
     throw new HrError("Video link must start with http:// or https://");
   }
   return parsed.toString();
+}
+
+/** Editable markdown body: CRLF normalized, capped, whitespace-only → "". */
+export function cleanHiringDocContent(value: unknown): string {
+  const text = String(value ?? "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\n+/, "");
+  const body = text.length > MAX_HIRING_DOC_CHARS ? text.slice(0, MAX_HIRING_DOC_CHARS) : text;
+  return body.trim() === "" ? "" : body.replace(/\n+$/, "");
+}
+
+/** A document counts when it has any non-whitespace content. */
+export function hiringDocIsEmpty(value: unknown): boolean {
+  return cleanHiringDocContent(value) === "";
 }
 
 /** Normalises an import payload into unique, valid position names. */

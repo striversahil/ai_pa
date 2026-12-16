@@ -1,7 +1,30 @@
 // Frontend mirror of founder-os_backend/src/automations/human-resources/
 // hiring-positions-parse.ts — keep slot rules, video URL validation, name
 // identity and filter semantics identical on both sides.
-import type { HiringDocKind, HrHiringPosition, HrPositionDoc } from "./types";
+import type { HiringDocKind, HrHiringDoc, HrHiringPosition, HrPositionDoc } from "./types";
+
+/** Non-empty markdown document for a kind, or null. */
+export function markdownFor(position: HrHiringPosition, kind: HiringDocKind): HrHiringDoc | null {
+  const doc = position.docs?.[kind] ?? null;
+  return doc && String(doc.content ?? "").trim() ? doc : null;
+}
+
+/** Legacy PDF uploads for a kind (read-only; drained by the backfill). */
+export function legacyPdfsFor(position: HrHiringPosition, kind: HiringDocKind): HrPositionDoc[] {
+  const list = position.legacyPdfs?.[kind];
+  if (Array.isArray(list)) return list;
+  // Pre-migration payloads carried PDF arrays under `docs`.
+  const old = (position as unknown as { docs?: unknown }).docs as Record<string, unknown> | null;
+  const oldList = old && Array.isArray((old as Record<string, unknown>)[kind])
+    ? ((old as Record<string, HrPositionDoc[]>)[kind] as HrPositionDoc[])
+    : [];
+  return oldList;
+}
+
+/** A kind counts when it has markdown or at least one legacy PDF. */
+export function hasDoc(position: HrHiringPosition, kind: HiringDocKind): boolean {
+  return !!markdownFor(position, kind) || legacyPdfsFor(position, kind).length > 0;
+}
 
 export type HiringFilter =
   | "all"
@@ -25,16 +48,16 @@ export function docsFor(position: HrHiringPosition, kind: HiringDocKind): HrPosi
   return Array.isArray(list) ? list : [];
 }
 
-/** Kinds with no uploaded document at all (a role may hold several later). */
+/** Kinds with no markdown document and no legacy PDF (a role holds exactly one of each). */
 export function missingDocs(position: HrHiringPosition): HiringDocKind[] {
   const out: HiringDocKind[] = [];
-  if (docsFor(position, "jd").length === 0) out.push("jd");
-  if (docsFor(position, "sop").length === 0) out.push("sop");
-  if (docsFor(position, "questionnaire").length === 0) out.push("questionnaire");
+  if (!hasDoc(position, "jd")) out.push("jd");
+  if (!hasDoc(position, "sop")) out.push("sop");
+  if (!hasDoc(position, "questionnaire")) out.push("questionnaire");
   return out;
 }
 
-/** A position is complete only with all three PDFs and a walkthrough link. */
+/** A position is complete only with all three documents and a walkthrough link. */
 export function isComplete(position: HrHiringPosition): boolean {
   return missingDocs(position).length === 0 && !!position.videoUrl;
 }
@@ -44,9 +67,15 @@ function matchesQuery(position: HrHiringPosition, query: string): boolean {
   if (!q) return true;
   if (position.name.toLowerCase().includes(q)) return true;
   if (String(position.videoUrl ?? "").toLowerCase().includes(q)) return true;
-  return [...docsFor(position, "jd"), ...docsFor(position, "sop"), ...docsFor(position, "questionnaire")].some((doc) =>
-    [doc.title, doc.fileName].some((value) => String(value ?? "").toLowerCase().includes(q)),
-  );
+  const haystacks: string[] = [];
+  for (const kind of ["jd", "sop", "questionnaire"] as const) {
+    const md = markdownFor(position, kind);
+    if (md) haystacks.push(String(md.content ?? "").slice(0, 8192));
+    for (const doc of legacyPdfsFor(position, kind)) {
+      haystacks.push(String(doc.title ?? ""), String(doc.fileName ?? ""));
+    }
+  }
+  return haystacks.some((value) => String(value ?? "").toLowerCase().includes(q));
 }
 
 export function filterHiringPositions(
@@ -55,9 +84,9 @@ export function filterHiringPositions(
   filter: HiringFilter,
 ): HrHiringPosition[] {
   return (positions ?? []).filter((position) => {
-    if (filter === "missing-jd" && docsFor(position, "jd").length > 0) return false;
-    if (filter === "missing-sop" && docsFor(position, "sop").length > 0) return false;
-    if (filter === "missing-questionnaire" && docsFor(position, "questionnaire").length > 0) return false;
+    if (filter === "missing-jd" && hasDoc(position, "jd")) return false;
+    if (filter === "missing-sop" && hasDoc(position, "sop")) return false;
+    if (filter === "missing-questionnaire" && hasDoc(position, "questionnaire")) return false;
     if (filter === "missing-video" && position.videoUrl) return false;
     if (filter === "complete" && !isComplete(position)) return false;
     return matchesQuery(position, query);

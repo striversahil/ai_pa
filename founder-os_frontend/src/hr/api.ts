@@ -1,5 +1,5 @@
 import type {
-  HrDelegationBoard, HrDelegationTask, HrEmployee, HrHiringPosition, HrLeave,
+  HrDelegationBoard, HrDelegationTask, HrEmployee, HrHiringDoc, HrHiringPosition, HrLeave,
   HrMyLeave, HrPositionDoc, HrSalaryPreview, HrSalaryTemplate, HrShift, HrTaskLog, HiringDocKind,
 } from "./types";
 import type { HrAsset, HrAssetsData, HrAssetType, HrPositionAsset } from "./assets";
@@ -129,19 +129,12 @@ export async function deleteHiringPosition(id: string): Promise<void> {
   if (!res.ok) throw new Error(await readError(res));
 }
 
-/** Adds a JD/SOP/questionnaire PDF to a position (several of each allowed). */
-export async function uploadPositionDoc(positionId: string, kind: HiringDocKind, file: File, title?: string): Promise<HrPositionDoc> {
-  const fd = new FormData();
-  fd.append("kind", kind);
-  if (title && title.trim()) fd.append("title", title.trim());
-  fd.append("file", file);
-  const res = await fetch(`/api/human-resources/hiring-positions/${positionId}/docs`, {
-    method: "POST",
-    body: fd,
-  });
+/** Saves the editable markdown document for one kind (empty clears it). */
+export async function saveHiringDoc(positionId: string, kind: HiringDocKind, content: string): Promise<HrHiringDoc | null> {
+  const res = await jsonRequest(`/api/human-resources/hiring-positions/${positionId}/docs/${kind}`, "PUT", { content });
   if (!res.ok) throw new Error(await readError(res));
   const body = await res.json();
-  return body?.doc as HrPositionDoc;
+  return (body?.doc ?? null) as HrHiringDoc | null;
 }
 
 export async function deletePositionDoc(id: string): Promise<void> {

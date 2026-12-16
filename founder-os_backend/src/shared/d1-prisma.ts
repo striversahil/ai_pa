@@ -206,6 +206,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   HumanResourcesInventoryTxn: ['createdAt'],
   HumanResourcesHiringPosition: ['createdAt', 'updatedAt'],
   HumanResourcesPositionDoc: ['createdAt', 'updatedAt'],
+  HumanResourcesHiringDoc: ['createdAt', 'updatedAt'],
   HumanResourcesTaskLog: ['createdAt'],
   Enquiry: ['createdAt', 'updatedAt'],
   EnquiryComment: ['createdAt'],
@@ -376,6 +377,7 @@ const ID_FIELDS: Record<string, string> = {
   HumanResourcesInventoryTxn: 'id',
   HumanResourcesHiringPosition: 'id',
   HumanResourcesPositionDoc: 'id',
+  HumanResourcesHiringDoc: 'id',
   HumanResourcesDocumentType: 'id',
   HumanResourcesMemberDocument: 'id',
   HumanResourcesExpenseCategory: 'id',
@@ -737,6 +739,10 @@ const RELATIONS: Record<string, Record<string, { model: string; fk: string; one?
   },
   HumanResourcesHiringPosition: {
     docs: { model: 'HumanResourcesPositionDoc', fk: 'positionId' },
+    markdownDocs: { model: 'HumanResourcesHiringDoc', fk: 'positionId' },
+  },
+  HumanResourcesHiringDoc: {
+    position: { model: 'HumanResourcesHiringPosition', fk: 'positionId', one: true },
   },
   HumanResourcesPositionDoc: {
     position: { model: 'HumanResourcesHiringPosition', fk: 'positionId', one: true },
@@ -1401,6 +1407,7 @@ export class D1PrismaClient {
   get fieldExpenseReport() { return this.model('FieldExpenseReport'); }
   get fieldExpenseReceipt() { return this.model('FieldExpenseReceipt'); }
   get humanResourcesPositionDoc() { return this.model('HumanResourcesPositionDoc'); }
+  get humanResourcesHiringDoc() { return this.model('HumanResourcesHiringDoc'); }
   get humanResourcesDocumentType() { return this.model('HumanResourcesDocumentType'); }
   get humanResourcesMemberDocument() { return this.model('HumanResourcesMemberDocument'); }
   get humanResourcesExpenseCategory() { return this.model('HumanResourcesExpenseCategory'); }
