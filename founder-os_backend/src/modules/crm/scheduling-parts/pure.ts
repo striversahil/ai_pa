@@ -513,7 +513,7 @@ export function validateLocalCancel(args: { reason?: string | null; order?: Orde
     return fail('already_cancelled', 'This sales order is already cancelled on the floor.');
   }
   if (isCancelledOrder(args?.order)) {
-    return fail('already_cancelled', 'Zoho already cancelled this sales order — nothing to cancel.');
+    return fail('already_cancelled', 'The source already cancelled this sales order — nothing to cancel.');
   }
   return validateReason(args?.reason, 'Cancellation reason');
 }

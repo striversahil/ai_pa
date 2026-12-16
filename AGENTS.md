@@ -37,7 +37,7 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 - ONE trigger `* * * * *`. `src/worker/cron.ts` dispatches `workflow_dispatch` by UTC minute alignment (`inputs.slot` gates, `all` = manual).
 - **Gate on `event.scheduledTime`, never `new Date()`** (delivery lags 1–2 min).
 - `cron-*.yml` have NO `schedule:`. Don't add one.
-- Quiet hours 21:00–09:00 IST (`isOpsWindow()`): 15-min Zoho-backed dispatches are skipped; 5-min jobs keep firing.
+- No external books provider is polled (Zoho retired 2026-12-16): there is no quiet-hours gate — every due workflow fires all hours.
 - Runners (`scripts/*-runner.js`) call `/api/runner/*` with Bearer `SHARED_SECRET`. They get AI **only** via `POST /api/ai/complete` on the Worker.
 - GH secrets: `WORKER_URL`, `SHARED_SECRET`. DB backup also needs `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SLACK_WEBHOOK_URL`. Dispatch secret `GITHUB_ACCESS_TOKEN` is set via `printf | wrangler secret put` (no `echo`).
 - Telecalling is deterministic (no LLM).

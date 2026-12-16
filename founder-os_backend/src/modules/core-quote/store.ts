@@ -18,11 +18,10 @@ export function toQuote(r: any): CoreQuote {
     id: s(r.id), quoteNo: s(r.quoteNo), enquiryId: s(r.enquiryId), org: s(r.org),
     clientName: s(r.clientName), contactName: s(r.contactName), contactEmail: s(r.contactEmail),
     contactPhone: s(r.contactPhone), shipAddress: s(r.shipAddress), currency: s(r.currency) || 'INR',
-    status: (s(r.status) || 'draft') as QuoteStatus, source: s(r.source) === 'zoho' ? 'zoho' : 'app',
+    status: (s(r.status) || 'draft') as QuoteStatus, source: 'app',
     gstPctDefault: n(r.gstPctDefault), subTotal: n(r.subTotal), gstTotal: n(r.gstTotal), total: n(r.total),
     issuedAt: s(r.issuedAt), issuedBy: s(r.issuedBy), sentAt: s(r.sentAt), acceptedAt: s(r.acceptedAt),
     declinedAt: s(r.declinedAt), soId: s(r.soId), soNumber: s(r.soNumber),
-    zohoEstimateId: s(r.zohoEstimateId || r.linkedEstimateId), zohoStatus: s(r.zohoStatus || r.linkedZohoStatus),
     region: s(r.region), createdBy: s(r.createdBy), createdAt: s(r.createdAt), updatedAt: s(r.updatedAt),
   };
 }
@@ -38,14 +37,8 @@ const toComment = (r: any): QuoteComment => ({
   kind: s(r.kind) === 'status' ? 'status' : 'note', at: s(r.at),
 });
 
-/** The Zoho estimate a quotation is linked to: its own column, else the
- *  source enquiry's estNumber (ops sending the same quotation from Zoho). */
-const LINKED_SQL = `
-  (SELECT e.estimateId FROM Estimate e JOIN Enquiry q ON q.estNumber = e.estimateNumber
-    WHERE q.id = cq.enquiryId AND q.estNumber <> '' ORDER BY e.date DESC LIMIT 1) AS linkedEstimateId,
-  (SELECT e.status FROM Estimate e JOIN Enquiry q ON q.estNumber = e.estimateNumber
-    WHERE q.id = cq.enquiryId AND q.estNumber <> '' ORDER BY e.date DESC LIMIT 1) AS linkedZohoStatus,
-  (SELECT MAX(c.at) FROM core_quote_comment c WHERE c.quoteId = cq.id AND c.kind = 'note') AS lastNoteAt`;
+/** The board's "last note" column — one lookup, no cross-domain joins. */
+const LISTED_SQL = `(SELECT MAX(c.at) FROM core_quote_comment c WHERE c.quoteId = cq.id AND c.kind = 'note') AS lastNoteAt`;
 
 export interface ListFilters { status: string[]; region: string }
 
@@ -57,13 +50,13 @@ export async function listQuotes(d1: any, req: PageRequest, f: ListFilters): Pro
   const search = searchClause(['cq.quoteNo', 'cq.clientName', 'cq.contactName', 'cq.contactPhone', 'cq.createdBy', 'cq.soNumber'], req.q);
   if (search.sql) { where.push(search.sql); binds.push(...search.binds); }
   const page = await pagedQuery<any>(d1, {
-    select: `cq.*, ${LINKED_SQL}`, from: 'core_quote cq', where, binds, orderBy: 'cq.createdAt DESC, cq.id DESC',
+    select: `cq.*, ${LISTED_SQL}`, from: 'core_quote cq', where, binds, orderBy: 'cq.createdAt DESC, cq.id DESC',
   }, req);
   return { ...page, rows: page.rows.map((r) => ({ ...toQuote(r), lastNoteAt: s(r.lastNoteAt) })) };
 }
 
 export async function getQuote(d1: any, id: string): Promise<CoreQuote | null> {
-  const r = await d1.prepare(`SELECT cq.*, ${LINKED_SQL} FROM core_quote cq WHERE cq.id = ?`).bind(id).first();
+  const r = await d1.prepare(`SELECT cq.*, ${LISTED_SQL} FROM core_quote cq WHERE cq.id = ?`).bind(id).first();
   return r ? toQuote(r) : null;
 }
 
@@ -104,8 +97,8 @@ async function insertItems(quoteId: string, items: CoreQuoteItem[], now: string)
   }
 }
 
-export async function insertQuote(header: Omit<CoreQuote, 'zohoStatus'> & { itemsJson: string; zohoStatus?: string }, items: CoreQuoteItem[]): Promise<void> {
-  await db().coreQuote.create({ data: { ...header, zohoStatus: header.zohoStatus ?? '' } });
+export async function insertQuote(header: CoreQuote & { itemsJson: string }, items: CoreQuoteItem[]): Promise<void> {
+  await db().coreQuote.create({ data: header });
   await insertItems(header.id, items, header.createdAt);
 }
 
@@ -123,8 +116,8 @@ export async function insertComment(c: QuoteComment): Promise<void> {
   await db().coreQuoteComment.create({ data: c });
 }
 
-/** Today's quotations (numbering control), oldest first. */
-export async function dayQuotes(prefix: string): Promise<Array<{ id: string; quoteNo: string }>> {
+/** This month's quotations (numbering control), oldest first. */
+export async function seriesQuotes(prefix: string): Promise<Array<{ id: string; quoteNo: string }>> {
   const rows = await db().coreQuote.findMany({ where: { quoteNo: { startsWith: prefix } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, quoteNo: true } });
   return (rows as any[]).map((r) => ({ id: s(r.id), quoteNo: s(r.quoteNo) }));
 }

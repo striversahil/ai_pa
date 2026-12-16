@@ -1,9 +1,10 @@
 "use client";
 
 // LeadEnginePanel — Sales → Lead Engine (2026-12-15; was Quick Capture).
-// Three panes, one bar: Quick Capture (the lead pipeline: New / Qualified /
-// Unqualified) · Enquiries (the tracker; its own board toggle stays hidden so
-// there is exactly one set of tabs) · Queries (this desk's thread inbox).
+// Three panes, one bar: Enquiries (the default landing — the tracker; its own
+// board toggle stays hidden so there is exactly one set of tabs) · Quick
+// Capture (the lead pipeline: New / Qualified / Unqualified) · Queries (this
+// desk's thread inbox).
 //
 // Quick Capture → Enquiries bridge: creating/linking a lead opens the
 // enquiry in the tracker (the tracker owns selection + the modal).
@@ -25,7 +26,7 @@ function SalesQueriesPane() {
 }
 
 export default function LeadEnginePanel() {
-  const [pane, setPane] = useState<Pane>("capture");
+  const [pane, setPane] = useState<Pane>("enquiries");
   const [leadCreate, setLeadCreate] = useState<{ prefill: import("@/components/enquiry-modal/lead-prefill").LeadPrefill; nonce: number } | null>(null);
   const [openEnquiryId, setOpenEnquiryId] = useState<string | null>(null);
 
@@ -51,8 +52,8 @@ export default function LeadEnginePanel() {
         size="sm"
         variant="segmented"
         items={[
-          { key: "capture", label: "Quick Capture" },
           { key: "enquiries", label: "Enquiries" },
+          { key: "capture", label: "Quick Capture" },
           { key: "queries", label: "Queries" },
         ]}
         active={pane}

@@ -442,7 +442,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
 
   // Generic staleness guard: even without a fresh-empty row, a dropped WS
   // (30s retry + 60s ping in useLiveData) can leave the list stale. Poll
-  // every 60s as a cheap safety net, matching ZohoEstimates 15m pattern but
+  // every 60s as a cheap safety net (live events stay primary) but
   // tighter for sales.
   useEffect(() => {
     const id = setInterval(() => void fetchEnquiriesRef.current(), 60000);
@@ -548,7 +548,6 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
 
   const addEnquiry = useCallback(async (enquiry: Enquiry) => {
     const saved = await persist('POST', '/api/enquiries', {
-      estNumber: enquiry.estNumber,
       source: (enquiry as any).source || 'TL',
       clientCompany: enquiry.clientCompany, contactName: enquiry.contactName,
       contactEmail: enquiry.contactEmail, contactPhone: enquiry.contactPhone,

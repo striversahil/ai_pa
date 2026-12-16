@@ -41,7 +41,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
 
   const detail = q.data;
   const doc = useMemo(() => (detail ? buildQuoteDocument(detail.quote, draft ?? detail.items, detail.template) : null), [detail, draft]);
-  const editable = detail?.quote.status === "draft" || detail?.quote.status === "issued";
+  const editable = !!detail && (detail.quote.status === "draft" || detail.quote.status === "issued" || detail.quote.status === "sent");
 
   /** fn may return its own success text (e.g. the created SO number). */
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -51,8 +51,8 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
 
   if (!detail || !doc) {
     return (
-      <Drawer title="Quotation" onClose={onClose} width="max-w-6xl">
-        <div className="p-5">{q.error ? <ErrorState message="Could not load the quotation." onRetry={q.refresh} /> : <SkeletonCard />}</div>
+      <Drawer title="Quote" onClose={onClose} width="max-w-6xl">
+        <div className="p-5">{q.error ? <ErrorState message="Could not load the quote." onRetry={q.refresh} /> : <SkeletonCard />}</div>
       </Drawer>
     );
   }
@@ -60,7 +60,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
 
   return (
     <Drawer
-      title={quote.clientName || "Quotation"}
+      title={quote.clientName || "Quote"}
       subtitle={`${quote.quoteNo} · ${inr(Number(quote.total) || 0)}`}
       onClose={onClose}
       width="max-w-6xl"
@@ -109,7 +109,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
 
           <aside className="min-w-0 space-y-4">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-[var(--border-card)] p-3">
-              <Fact label="Quotation no." value={quote.quoteNo} mono />
+              <Fact label="Quote no." value={quote.quoteNo} mono />
               <Fact label="Region" value={quote.region || "Unmapped"} />
               <Fact label="Contact" value={quote.contactName} />
               <Fact label="Phone" value={quote.contactPhone} />
@@ -124,7 +124,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
             </dl>
             <div>
               <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Follow-up notes</h4>
-              <QuoteNotes comments={detail.comments} onAdd={q.addNote} linkedToZoho={!!quote.zohoEstimateId} />
+              <QuoteNotes comments={detail.comments} onAdd={q.addNote} />
             </div>
           </aside>
         </div>

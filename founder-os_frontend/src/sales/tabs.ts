@@ -45,12 +45,12 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     if (canView(me, "telecalling")) out.push({ key: "leaderboard", label: "Leaderboard", icon: "🏆" });
     // Lead Engine (was Quick Capture): the lead pipeline + enquiry tracker.
     if (canView(me, "enquiry-tracker")) out.push({ key: "quick-capture", label: "Lead Engine", icon: "⚡" });
-    // Quotation (was Follow up, 2026-12-09): open app quotations + Zoho-sent
-    // estimates in one floor-style list; notes still feed the Analyzer AI.
-    if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotation", icon: "📄" });
+    // Quotes (was Quotation 2026-12-16): every local quote in one floor-style
+    // list; accepting one raises its Sales Order. No external source.
+    if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotes", icon: "🧾" });
     // Campaigns: timed dialer campaigns — sales head / root and team leads only.
     if (canCampaigns) out.push({ key: "campaigns", label: "Campaigns", icon: "🎯" });
-    // Analyzer: Zoho sent-estimate analysis, same audience as the leaderboard.
+    // Analyzer: local quote analysis, same audience as the leaderboard.
     if (canView(me, "telecalling")) out.push({ key: "analyzer", label: "Analyzer", icon: "📊" });
     if (caps.canView) out.push({ key: "master", label: "Customer Master", icon: "👥" });
     // Dispatch reads are open to sales agents too (server-region-scoped; the

@@ -1,6 +1,5 @@
 import { logger } from '../../shared/logger';
 import { EngineRegistry } from '../../shared/engine';
-import { SalesCopilotService } from '../../automations/zoho-sent-analyzer/service';
 import { BrainService } from '../brain/service';
 import { WhatsappEngine } from '../whatsapp/engine';
 import { EmailEngine } from '../email/engine';
@@ -19,7 +18,6 @@ export class SchedulerService {
 
     EngineRegistry.register('whatsapp', new WhatsappEngine());
     EngineRegistry.register('email', new EmailEngine());
-    EngineRegistry.register('sales_copilot', new SalesCopilotService());
     EngineRegistry.register('brain', new BrainService());
 
     await AutomationRegistry.load();

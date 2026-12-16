@@ -11,7 +11,7 @@
 //   every item dated            → scheduled            (blue)
 //   some items dispatched       → partially_dispatched (violet)
 //   every item dispatched       → dispatched           (green)
-//   Zoho status cancelled/void  → cancelled            (out of queues, kept)
+//   source status cancelled/void → cancelled            (out of queues, kept)
 //
 // A scheduled item whose date has passed and is still not dispatched is
 // OVERDUE — the UI forces the reschedule dialog (mandatory reason) before the

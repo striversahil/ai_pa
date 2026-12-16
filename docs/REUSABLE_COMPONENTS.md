@@ -203,8 +203,9 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `helpers.ts` — functions/values: `statusColor`, `leadStatusColor`
 - `types.ts` — types: `LeadStats`, `Campaign`, `DashboardData`
 
-### `components/zoho-estimates/`
-- `helpers.ts` — functions/values: `KPI_FILTERS`
+### `core-quote/`
+- `analyzer.ts` — functions/values: `PRESETS`, `presetRange`, `quoteKpis`, `movementLabel`, `quoteMovement`, `priorityQuotes`; types: `RangePreset`, `DayRange`, `QuoteKpis`, `MovementKind`, `MovementRow`, `QuoteMovement`, `PriorityRow`
+- `so-document.ts` — functions/values: `buildSoDocument`
 
 ### `crm/order-panel/`
 - `AddressCard.tsx` — components: `AddressCard`

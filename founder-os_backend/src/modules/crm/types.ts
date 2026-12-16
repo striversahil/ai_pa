@@ -141,6 +141,8 @@ export interface CrmItemRow {
   unit: string;
   rate: number;
   itemTotal: number;
+  /** GST % of the line (itemTotal is the base). 0 = unknown. */
+  gstPct: number;
   dispatchState: ItemState;
   tentativeDispatchDate: string | null;
   delayReason: string | null;

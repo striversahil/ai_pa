@@ -18,7 +18,7 @@ function at(iso: string): string {
   return `${istDate(iso)} ${time}`;
 }
 
-export default function QuoteNotes({ comments, onAdd, linkedToZoho }: { comments: QuoteComment[]; onAdd: (text: string) => Promise<unknown>; linkedToZoho: boolean }) {
+export default function QuoteNotes({ comments, onAdd }: { comments: QuoteComment[]; onAdd: (text: string) => Promise<unknown> }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -40,7 +40,7 @@ export default function QuoteNotes({ comments, onAdd, linkedToZoho }: { comments
       />
       <div className="flex items-center gap-2">
         {err ? <p className="text-[11px] text-[var(--color-danger)]">{err}</p> : (
-          <p className="text-[11px] text-[var(--text-tertiary)]">{linkedToZoho ? "Linked to the Zoho estimate — notes also feed the Analyzer AI." : "Notes stay on this quotation."}</p>
+          <p className="text-[11px] text-[var(--text-tertiary)]">Notes stay on this quote.</p>
         )}
         <Button variant="primary" size="sm" icon={<Send size={13} />} onClick={submit} disabled={!text.trim() || busy} className="ml-auto">Add note</Button>
       </div>

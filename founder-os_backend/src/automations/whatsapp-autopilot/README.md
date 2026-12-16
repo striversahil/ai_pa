@@ -13,7 +13,7 @@ queue.
 GitHub Actions runner `scripts/whatsapp-autopilot-runner.js` (every 5 min,
 `cron-every-5min.yml`). It calls the Worker's `/api/runner/autopilot/*`
 endpoints for D1 reads/writes and makes the LLM calls via Omniroute directly —
-the same pattern as `whatsapp-digest-runner.js` / `zoho-sent-runner.js`.
+the same pattern as `whatsapp-digest-runner.js`.
 
 This automation is the **read side only**:
 

@@ -20,7 +20,7 @@ import { WorkspaceRenderer } from "@/workspaces/registry";
 
 // Same chunks as SalesWorkspace — one network copy, two compositions.
 const TelecallingDashboard = dynamic(() => import("@/components/TelecallingDashboard"), { ssr: false });
-const Analyzer = dynamic(() => import("@/components/ZohoEstimates"), { ssr: false });
+const Analyzer = dynamic(() => import("@/components/QuoteAnalyzer"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("@/components/campaigns/CampaignsPanel"), { ssr: false });
 const QuotationBoard = dynamic(() => import("@/components/core-quote/QuotationBoard"), { ssr: false });
 const LeadEnginePanel = dynamic(() => import("@/components/lead-engine/LeadEnginePanel"), { ssr: false });

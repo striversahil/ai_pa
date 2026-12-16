@@ -6,7 +6,7 @@
 //
 // Lifecycle:
 //   unscheduled → partially_scheduled → scheduled → partially_dispatched → dispatched
-//   cancelled  (Zoho said cancelled/void — out of the queues, kept for audit)
+//   cancelled  (the source said cancelled/void — out of the queues, kept)
 import type { ItemState, Lifecycle } from "./types";
 
 export const REASON_MIN = 10;
@@ -18,19 +18,19 @@ export interface ItemLike {
   delayReason?: string | null;
   qty?: number;
   dispatchedQty?: number;
-  /** Client-confirmed qty override (null = follow Zoho qty). */
+  /** Client-confirmed qty override (null = follow the source qty). */
   amendedQty?: number | null;
-  /** Line name as Zoho / the floor wrote it. */
+  /** Line name as the source / the floor wrote it. */
   name?: string;
-  /** Client-confirmed name override (null = follow Zoho name). */
+  /** Client-confirmed name override (null = follow the source name). */
   amendedName?: string | null;
   /** Floor removal marker — removed lines leave every queue. */
   removedAt?: string | null;
-  /** True for lines added by the floor (no Zoho lineKey). */
+  /** True for lines added by the floor (no source lineKey). */
   isLocalAdded?: boolean | null;
 }
 
-/** Quantity the floor works against: the amended override wins over Zoho qty. */
+/** Quantity the floor works against: the amended override wins over the source qty. */
 export function effectiveQty(item: Pick<ItemLike, "qty" | "amendedQty"> | undefined | null): number {
   if (!item) return 0;
   const over = item.amendedQty;
@@ -38,7 +38,7 @@ export function effectiveQty(item: Pick<ItemLike, "qty" | "amendedQty"> | undefi
   return Number(item.qty ?? 0);
 }
 
-/** Line name the floor works against: the amended name wins over Zoho's. */
+/** Line name the floor works against: the amended name wins over the source name. */
 export function effectiveName(item: Pick<ItemLike, "name" | "amendedName"> | undefined | null): string {
   if (!item) return "";
   const over = item.amendedName;
@@ -454,7 +454,7 @@ export function validateLocalCancel(args: {
     return fail("already_cancelled", "This sales order is already cancelled on the floor.");
   }
   if (isCancelledOrder(args?.order)) {
-    return fail("already_cancelled", "Zoho already cancelled this sales order — nothing to cancel.");
+    return fail("already_cancelled", "The source already cancelled this sales order — nothing to cancel.");
   }
   return validateReason(args?.reason, "Cancellation reason");
 }

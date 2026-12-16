@@ -1,9 +1,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // routes/crm-sync.ts — runner → D1 sync for the CRM dispatch floor.
 //
-// The runner (scripts/crm-runner.js) pages Zoho Books, then POSTs the scanned
-// window here. This module is the ONLY writer of CrmSalesOrder rows, so the
-// sync rules live in one place:
+// LEGACY (2026-12-16): no runner ships any more and local orders are written by
+// modules/core-quote/accept.ts. The route stays secret-gated so a mirrored-row
+// replay still lands through one set of rules:
+//
+// The runner paged the outside book, then POSTed the scanned window here.
 //
 //   new OPEN order            → inserted at lifecycle `unscheduled`
 //   existing order            → Zoho fields refreshed, local schedule untouched

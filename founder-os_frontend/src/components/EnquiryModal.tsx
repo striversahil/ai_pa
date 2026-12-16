@@ -19,7 +19,6 @@ interface EnquiryModalProps {
   clients?: Array<{ name: string; openEstimates: number; enquiries: number }>;
   redacted?: boolean;
     onSave: (data: {
-    estNumber: string;
     source: string;
     /** Field-staff referral origin (required when source = "Field Staff"). */
     fieldStaffId: string;
@@ -56,7 +55,6 @@ export default function EnquiryModal({
   saveError = null
 }: EnquiryModalProps) {
   const pre = leadPrefillFor(editingEnquiry, prefill);
-  const [formEst, setFormEst] = useState(() => editingEnquiry?.estNumber || "");
   const [formCompany, setFormCompany] = useState(() => editingEnquiry?.clientCompany || pre?.clientCompany || "");
   const [formContactName, setFormContactName] = useState(() => editingEnquiry?.contactName || pre?.contactName || "");
   const [formContactEmail, setFormContactEmail] = useState(() => editingEnquiry?.contactEmail || pre?.contactEmail || "");
@@ -84,59 +82,6 @@ export default function EnquiryModal({
   const fieldStaffOptions = agents.filter((a) => a.type === 'field_staff');
   const selectedFieldStaff = fieldStaffOptions.find((a) => a.id === formFieldStaffId) || null;
   const [formItems, setFormItems] = useState<EnquiryItem[]>(() => (editingEnquiry?.items || []).map((it) => ({ ...it, media: [...(it.media ?? [])] })));
-  // B2B EST-No. Check & Assign: verify the Zoho estimate exists; if free,
-  // assign it to this enquiry's Lead By agent (creator). Held estimates are
-  // reported only — never stolen.
-  const [claimMsg, setClaimMsg] = useState<string | null>(null);
-  const [claimTone, setClaimTone] = useState<"ok" | "warn" | "err">("ok");
-  const [claimBusy, setClaimBusy] = useState(false);
-  const leadAgentId = editingEnquiry?.assignedAgentId || "";
-  const leadAgentName = agents.find((a) => String((a as any).id) === String(leadAgentId))?.name || "";
-  const handleCheckAssign = async () => {
-    const num = formEst.trim();
-    if (!num) { setClaimTone("warn"); setClaimMsg("Enter EST No. first"); return; }
-    if (!editingEnquiry?.id) { setClaimTone("warn"); setClaimMsg("Save the enquiry first, then check"); return; }
-    if (!leadAgentId) { setClaimTone("warn"); setClaimMsg("Enquiry has no Lead By agent"); return; }
-    setClaimBusy(true);
-    setClaimMsg(null);
-    try {
-      const lookRes = await fetch(`/api/estimates/lookup?number=${encodeURIComponent(num)}`);
-      const look = await lookRes.json().catch(() => ({}));
-      if (!look?.found) { setClaimTone("warn"); setClaimMsg("Not found in Zoho sync yet"); return; }
-      const holder = String(look.assignedTelecallerId ?? "");
-      if (holder && holder !== String(leadAgentId)) {
-        setClaimTone("warn");
-        setClaimMsg(`Already held by ${look.holderName || "another agent"}`);
-        return;
-      }
-      if (holder === String(leadAgentId)) {
-        setClaimTone("ok");
-        setClaimMsg(`Already assigned to ${look.holderName || leadAgentName || "this lead"}`);
-        return;
-      }
-      const claimRes = await fetch(`/api/enquiries/${encodeURIComponent(editingEnquiry.id)}/claim-estimate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ estNumber: num }),
-      });
-      const claimed = await claimRes.json().catch(() => ({}));
-      if (claimed?.ok) {
-        setClaimTone("ok");
-        setClaimMsg(claimed.alreadyMine ? `Already assigned to ${leadAgentName || "this lead"}` : `Assigned to ${leadAgentName || "lead agent"}`);
-      } else if (claimed?.alreadyAssigned) {
-        setClaimTone("warn");
-        setClaimMsg(`Already held by ${claimed.holderName || "another agent"}`);
-      } else {
-        setClaimTone("err");
-        setClaimMsg(claimed?.error || "Assign failed");
-      }
-    } catch (e: any) {
-      setClaimTone("err");
-      setClaimMsg(e?.message || "Check failed");
-    } finally {
-      setClaimBusy(false);
-    }
-  };
 
   if (!isOpen) return null;
 
@@ -168,7 +113,6 @@ export default function EnquiryModal({
       : formItems.filter((it) => it.name.trim() || it.qty.trim() || it.spec.trim() || (it.media ?? []).length > 0);
 
     onSave(withCaptureLeadId(isCreate, pre, {
-      estNumber: formEst.trim(),
       source: formSource,
       fieldStaffId: formSource === "Field Staff" ? formFieldStaffId : "",
       clientCompany: formCompany,
@@ -245,47 +189,13 @@ export default function EnquiryModal({
             </div>
             )}
 
-            <div className="grid grid-cols-2 gap-4">
-              {!isCreate && !redacted && (
-              <div className="space-y-1">
-                  <label className="block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">EST No.</label>
-                <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="e.g. EST-2026-0001"
-                  value={formEst}
-                  onChange={(e) => { setFormEst(e.target.value); setClaimMsg(null); }}
-                  className="flex-1 min-w-0 px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)]"
-                />
-                <button
-                  type="button"
-                  onClick={handleCheckAssign}
-                  disabled={claimBusy || isSaving}
-                  title={leadAgentName ? `Check Zoho estimate and assign to ${leadAgentName} if free` : "Check Zoho estimate"}
-                  className="shrink-0 inline-flex items-center px-3 py-2 border border-brand-indigo/40 text-brand-indigo hover:bg-brand-indigo/10 font-bold text-xs rounded-xl cursor-pointer bg-transparent disabled:opacity-50"
-                >
-                  {claimBusy ? "Checking…" : "Check & Assign"}
-                </button>
-                </div>
-                {claimMsg && (
-                  <p className={`text-[11px] font-semibold ${claimTone === "ok" ? "text-emerald-600" : claimTone === "warn" ? "text-amber-600" : "text-red-500"}`}>
-                    {claimMsg}{claimTone === "ok" && leadAgentName ? "" : ""}
-                  </p>
-                )}
-                {leadAgentName && !claimMsg && (
-                  <p className="text-[11px] text-[var(--text-tertiary)]">Lead By: {leadAgentName} — free estimates assign to them</p>
-                )}
-              </div>
-              )}
-
-              {!isCreate && !redacted && (
-              <div className="space-y-1">
-                <label className="block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">Contact Person</label>
-                <input type="text" placeholder="e.g. Sanjay Singhal" value={formContactName} onChange={(e) => setFormContactName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)]" />
-              </div>
-              )}
+            {!isCreate && !redacted && (
+            <div className="space-y-1">
+              <label className="block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider">Contact Person</label>
+              <input type="text" placeholder="e.g. Sanjay Singhal" value={formContactName} onChange={(e) => setFormContactName(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo focus:bg-[var(--bg-card)] text-sm text-[var(--text-primary)]" />
             </div>
+            )}
 
             {!isCreate && !redacted && (
             <div className="grid grid-cols-2 gap-4">

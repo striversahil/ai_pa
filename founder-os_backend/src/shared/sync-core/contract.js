@@ -1,12 +1,12 @@
-// contract.js — the identities both Zoho sync pipelines share.
+// contract.js — shared identities for the GH runners and the Worker routes.
 //
-// Every endpoint path, KV key, Setting key, and status set in this file is
-// referenced by name from the GH runners (scripts/zoho-sent-runner.js,
-// scripts/crm-runner.js, scripts/zoho-sync/*) AND the Worker routes that serve
-// them (src/worker/routes/runner.ts, src/worker/routes/estimates.ts).
-// Change a string here and both sides move together — that is the whole point.
-// Worker TS adoption is Phase 3; until then this file is runner-side truth and
-// the Worker routes are documented to mirror it (NOT the reverse).
+// Every endpoint path, KV key, Setting key and status set in this file is
+// referenced by name from the runners that remain (scripts/linkedin-daily-runner.js
+// today) and the Worker routes that serve them (src/worker/routes/runner.ts,
+// src/worker/routes/estimates.ts). Change a string here and both sides move
+// together — that is the whole point. The Zoho/CRM runners that once led this
+// list were deleted with the provider (2026-12-16); their status sets stay as
+// legacy history values.
 
 'use strict';
 

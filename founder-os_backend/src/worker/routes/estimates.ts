@@ -66,9 +66,9 @@ export function registerEstimatesRoutes(app: Hono<{ Bindings: Bindings }>): void
 
   // ── CRM manual order actions (local override layer) ─────────────────────────
   // Root operators advance/cancel a sales order from the CRM dashboard. The
-  // action is recorded in CrmOrderAction; the next crm-runner tick applies the
-  // latest action per SO on top of Zoho's raw status, so the snapshot reflects
-  // the manual change and the points diff scores it automatically.
+  // action is recorded in CrmOrderAction. Nothing applies it since the sync
+  // runner was retired (2026-12-16); local orders use the floor's own
+  // scheduling/cancel endpoints, so this is a legacy audit write.
   app.post('/api/crm/actions', async (c) => {
     const denied = await adminGuard(c); if (denied) return denied;
     const body = await readBody(c);

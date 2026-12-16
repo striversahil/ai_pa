@@ -5,7 +5,7 @@
 //
 // Comments are now written HERE, not in Zoho. They land in the same `Comment`
 // table the Zoho sync used to fill, so the Analyzer timeline (/api/estimates)
-// and the AI pass (scripts/zoho-sent-runner.js, which reads them back through
+// and the retired AI pass (which used to read them back through
 // POST /api/runner/zoho/comments/read) pick them up with no second store.
 // ─────────────────────────────────────────────────────────────────────────────
 import { prisma } from '../../shared/prisma';

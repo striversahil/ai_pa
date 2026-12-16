@@ -1,37 +1,17 @@
-# sync-core — shared logic for the Zoho sync pipelines (GH runners)
+# sync-core — shared runner identity constants
 
-One copy of everything the Zoho Books sync runners share. Consumed today by
-`scripts/zoho-sent-runner.js` (+ `scripts/zoho-sync/*`) and
-`scripts/crm-runner.js` (plain-node `require`); written as framework-free
-plain JS + JSDoc so the Cloudflare Worker bundle and Express can adopt it too
-(worker TS adoption is Phase 3 — until then the Worker routes mirror
-`contract.js`, NOT the reverse).
+`contract.js` is the one plain-node module the GitHub-Actions runners import for
+endpoint paths and Setting keys (today only `scripts/linkedin-daily-runner.js`,
+for `API.linkedinBatch`). It is framework-free plain JS + JSDoc so both the
+runners (`require`) and the Worker bundle can read the same strings; Worker
+routes mirror `contract.js`, never the reverse.
 
-| File | Owns | Moved from |
-|---|---|---|
-| `contract.js` | Every shared identity: worker endpoint paths, KV keys, Setting keys, Zoho status sets, CRM stage vocabulary | inline literals in `persist.js`, `crm-runner.js`, `fetch.js` |
-| `zoho-auth.js` | Curl-export credential parsing + lazy context (multi-org, primary-first) | `zoho-sync/fetch.js` (superset — also replaced crm-runner's older copy) |
-| `zoho-net.js` | Single-attempt fetch + the two retry policies (estimates / CRM-list) + `sleep` + 429 backoff | `zoho-sync/fetch.js`, `crm-runner.js` |
-| `zoho-dates.js` | `istDateString` (IST day boundary both pipelines key on) | both runners |
-| `zoho-comments.js` | HTML cleaning, system-comment filter, IST timestamp ordering, sales-comment extraction | `zoho-sync/comments.js` (shim deleted 2026-10-05) |
-| `zoho-orgs.js` | Org parsing, `<org>:<id>` DB namespacing, URL swapping, CRM org-scoped SO keys | `zoho-sync/orgs.js` (shim deleted 2026-10-05) + crm-runner's `orgScope` |
-| `estimate-changes.js` | Fingerprint build/parse/capped-tick merge, metadata diff, transitions, newcomer detection, work-item selection | `zoho-sync/diff.js` (shim) |
+The Zoho estimate/CRM sync modules that used to live here (`zoho-auth`,
+`zoho-net`, `zoho-orgs`, `zoho-dates`, `zoho-comments`, `estimate-changes`) were
+deleted with the provider on 2026-12-16, together with `scripts/zoho-sync/`,
+`zoho-sent-runner.js` and `crm-runner.js`. Sales reads local quotations, the
+Analyzer reads `/api/core-quotes`, and the dispatch floor is written by Accept.
 
-## Rules for editors
-
-- New Zoho reads → runner files. New comparisons/filters/identity logic → here
-  (keep it pure: no I/O, no env, no `process` — unit-testable).
-- New worker endpoint / KV key / Setting key / status → `contract.js` FIRST,
-  then use the constant on both sides. Never reintroduce a string literal a
-  constant already covers.
-- The two HTTP retry policies differ on purpose (estimates absorbs connection
-  drops; CRM fails fast and leaves its floor rows untouched). Don't unify them
-  without owning both failure paths.
-- `crmOrgScope` (always-prefixed SO keys) and `dbEstimateId`
-  (bare-for-primary DB ids) differ on purpose — see the header in
-  `zoho-orgs.js`. Don't unify without migrating stored snapshots/DB rows.
-- Fingerprint invariant (2026-09-28 + 2026-09-30 incidents): the stored value
-  may only ever contain comment ids already persisted in D1. `merge-` logic in
-  `estimate-changes.js` is the only capped-tick writer; keep it that way.
-- Verify with `node --check` + a `node -e` assertion for pure-logic changes.
-  There is no test suite yet (Phase 2) — the assertions are the suite's seed.
+| File | Owns |
+|---|---|
+| `contract.js` | Every shared identity: worker endpoint paths, KV keys, Setting keys, CRM stage vocabulary (the Zoho status sets in it are legacy history values). |

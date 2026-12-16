@@ -541,7 +541,7 @@ const FLOAT_FIELDS: Record<string, string[]> = {
   VendorRate: ['pricePerUnit', 'discountPercent', 'baseRate', 'weightPerUnit'],
   MessageLineage: ['confidence'],
   WaTaskHistory: ['confidence'],
-  CrmSoItem: ['qty', 'rate', 'itemTotal', 'dispatchedQty', 'amendedQty'],
+  CrmSoItem: ['qty', 'rate', 'itemTotal', 'gstPct', 'dispatchedQty', 'amendedQty'],
   OverrideLog: ['systemConfidence'],
   HumanResourcesSalaryComponent: ['value', 'cap', 'floor'],
   HumanResourcesSalaryTemplateComponent: ['value', 'cap', 'floor'],

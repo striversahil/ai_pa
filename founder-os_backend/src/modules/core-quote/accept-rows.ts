@@ -27,7 +27,7 @@ export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: s
   const lines = items.map((it) => ({
     id: crypto.randomUUID(), soId: so.id, lineKey: `local:${it.no}`, name: it.name, sku: '',
     description: it.description, qty: it.qty, unit: it.unit, rate: it.rate,
-    itemTotal: round2(it.amount - it.gstAmount), dispatchState: 'unscheduled', dispatchedQty: 0,
+    itemTotal: round2(it.amount - it.gstAmount), gstPct: it.gstPct, dispatchState: 'unscheduled', dispatchedQty: 0,
     isLocalAdded: 0, createdAt: so.now, updatedAt: so.now,
   }));
   const action = {

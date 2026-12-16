@@ -15,7 +15,6 @@ import emailRouter from './email';
 import pendingItemsRouter from './pending-items';
 import healthRouter from './health';
 import { BrainService } from '../modules/brain/service';
-import { SalesCopilotService } from '../automations/zoho-sent-analyzer/service';
 import { asyncHandler } from '../middleware/asyncHandler';
 
 const router = Router();
@@ -42,12 +41,6 @@ router.post('/ask-founder-ai', asyncHandler(async (req, res) => {
   if (!question) { res.status(400).json({ error: 'Missing question in request body' }); return; }
   const result = await BrainService.query(question, entityFilter);
   res.status(200).json({ question, answer: result.answer, brainMeta: { sourcesUsed: result.sourcesUsed, contextCount: result.contextCount } });
-}));
-
-router.post('/trigger/sales-sync', asyncHandler(async (req, res) => {
-  const force = req.query.force === 'true' || req.body?.force === true;
-  const result = await new SalesCopilotService().runSync(force);
-  res.status(200).json({ message: 'Sales Copilot analysis job completed', result });
 }));
 
 export default router;

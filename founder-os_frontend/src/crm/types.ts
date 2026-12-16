@@ -45,6 +45,8 @@ export interface CrmItem {
   unit: string;
   rate: number;
   itemTotal: number;
+  /** GST % of the line (itemTotal is the base). 0 = unknown. */
+  gstPct?: number;
   dispatchState: ItemState;
   tentativeDispatchDate: string | null;
   delayReason: string | null;
@@ -142,10 +144,11 @@ export interface CrmOrder {
   paidStatus: string;
   status: string;
   salesperson: string;
-  /** Zoho reference — in practice the EST number (EST-024014). */
+  /** The quote this order was raised from (its EST- number). Local orders
+   *  carry it; a legacy source row may carry its own reference instead. */
   referenceNumber: string;
-  /** Sales region owning this order (R1–R4; '' = unmapped). Derived from the
-   *  estimate behind `referenceNumber` on every sync tick. */
+  /** Sales region owning this order (R1–R4; '' = unmapped). A local order
+   *  copies the quote's region; a legacy row derives it on sync. */
   region: string;
   /** From the Zoho detail call; empty until the detail pass reaches the order. */
   billingAddress: string;

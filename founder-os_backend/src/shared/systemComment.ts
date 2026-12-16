@@ -1,5 +1,5 @@
-// System-generated Zoho Books comment detection, shared by the AI classification
-// path (SalesCopilotService) and the read route that serves comments to the UI.
+// System-generated books-provider comment detection, shared by any AI
+// classification path and the read route that serves comments to the UI.
 // Zoho auto-logs events like "Quote marked as sent", "Quote updated. Amount changed
 // from X to Y", "Quote emailed to ..." as comments attributed to the sales agent.
 // These carry no sales-intent signal and must be excluded everywhere: the UI

@@ -98,7 +98,7 @@ export function SalesOrderCard({
 
       <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-[var(--border-card)] pt-2.5 sm:grid-cols-4">
         <Fact label="SO date" value={dayLabel(order.createdDate)} />
-        <Fact label="EST no." value={order.referenceNumber || "—"} mono />
+        <Fact label="Quote no." value={order.referenceNumber || "—"} mono />
         <Fact label="Salesperson" value={order.salesperson || "Unassigned"} />
         <Fact label="Region" value={order.region || "Unmapped"} />
       </div>

@@ -31,6 +31,7 @@ export function toItemView(row: any): CrmItemRow {
     unit: str(row?.unit),
     rate: num(row?.rate),
     itemTotal: num(row?.itemTotal),
+    gstPct: num(row?.gstPct),
     dispatchState: (str(row?.dispatchState) || 'unscheduled') as ItemState,
     tentativeDispatchDate: row?.tentativeDispatchDate ? str(row.tentativeDispatchDate).slice(0, 10) : null,
     delayReason: row?.delayReason ? str(row.delayReason) : null,
@@ -248,16 +249,15 @@ export function sqlValue(v: any): any {
 
 export const ITEM_COLS = [
   'id', 'soId', 'lineKey', 'name', 'sku', 'description', 'qty', 'unit', 'rate',
-  'itemTotal', 'dispatchState', 'tentativeDispatchDate', 'delayReason',
+  'itemTotal', 'gstPct', 'dispatchState', 'tentativeDispatchDate', 'delayReason',
   'dispatchedQty', 'dispatchedAt', 'scheduledBy', 'scheduledAt', 'createdAt', 'updatedAt',
 ] as const;
 
 /**
- * Standing charges that Zoho emits as a line item on EVERY sales order but
- * that the desk neither dates nor ships ("Packaging & Forwarding"). They are
- * dropped at the door so the item list is only real, dispatchable goods.
- * MIRROR: scripts/crm-runner.js `isChargeLine` (kept in sync by hand — the
- * runner filters them out of the payload, the store refuses them anyway).
+ * Standing charges an outside book emits as a line item on EVERY sales order
+ * but that the desk neither dates nor ships ("Packaging & Forwarding"). They
+ * are dropped at the door so the item list is only real, dispatchable goods;
+ * a locally accepted quotation may carry such a line, so the store filters it.
  */
 export const CHARGE_LINES = new Set([
   'packaging & forwarding',

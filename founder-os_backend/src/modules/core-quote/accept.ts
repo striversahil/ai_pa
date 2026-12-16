@@ -12,8 +12,8 @@
 //            cache bust (mirrorOrderTouch)
 //
 // The order is `localCreatedAt`-stamped and its lines carry `local:` keys, so
-// the Zoho sync never tombstones it nor touches its lines. Lifecycle starts
-// `unscheduled`: the floor's Unscheduled tab lists it with no reader change.
+// a legacy source sync never tombstones it nor touches its lines. Lifecycle
+// starts `unscheduled`: the floor's Unscheduled bucket lists it immediately.
 // ─────────────────────────────────────────────────────────────────────────────
 import { allocateCounter } from '../../shared/setting-counter';
 import { istDayKey } from '../enquiries/types';

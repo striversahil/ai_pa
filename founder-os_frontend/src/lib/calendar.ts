@@ -23,6 +23,25 @@ export function istToday(): string {
   }
 }
 
+/** Any instant → its IST calendar day (YYYY-MM-DD; '' when unparseable). */
+export function istDayOf(iso: string | number | Date | null | undefined): string {
+  if (iso === null || iso === undefined || iso === "") return "";
+  const t = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(t.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(t);
+  } catch {
+    return t.toISOString().slice(0, 10);
+  }
+}
+
+/** Shift a YYYY-MM-DD day by whole days (UTC-safe; bad input returned as-is). */
+export function shiftDay(day: string, n: number): string {
+  const t = Date.parse(`${String(day ?? "").slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(t)) return String(day ?? "");
+  return new Date(t + n * 86_400_000).toISOString().slice(0, 10);
+}
+
 /** "2026-11-05" → "5 Nov 2026". */
 export function fmtDayLong(date: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);

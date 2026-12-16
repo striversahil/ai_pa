@@ -1,8 +1,8 @@
 // core-quote/api.ts — Sales → Quotation worker calls (the only fetches for
 // this domain; components never fetch). Routes: worker/routes/core-quotes*.ts.
-import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteDetail, QuoteTemplate, ReadyEnquiry, ZohoEstimateLine } from "./types";
+import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteDetail, QuoteTemplate, ReadyEnquiry } from "./types";
 
-export const QUOTE_EVENTS = ["core-quotes", "estimates", "enquiries"];
+export const QUOTE_EVENTS = ["core-quotes", "enquiries"];
 
 async function req<T = any>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, { ...init, cache: "no-store" });
@@ -32,7 +32,7 @@ export const fetchPrefill = (enquiryId: string) =>
 export const createQuote = (enquiryId: string, items?: CoreQuoteItem[]) => req<{ quote: CoreQuote }>("/api/core-quotes", json("POST", { enquiryId, items }));
 export const saveQuote = (id: string, patch: Partial<Pick<CoreQuote, "clientName" | "contactName" | "contactEmail" | "contactPhone" | "shipAddress">> & { items?: CoreQuoteItem[] }) =>
   req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`, json("PATCH", patch));
-export const addQuoteNote = (id: string, text: string) => req<{ comment: QuoteComment; mirrored: boolean }>(`/api/core-quotes/${encodeURIComponent(id)}/comments`, json("POST", { text }));
+export const addQuoteNote = (id: string, text: string) => req<{ comment: QuoteComment }>(`/api/core-quotes/${encodeURIComponent(id)}/comments`, json("POST", { text }));
 export const quoteAction = (id: string, action: "issue" | "send" | "accept" | "decline", reason = "") =>
   req<{ quote: CoreQuote; so?: { soId: string; soNumber: string; replay: boolean } }>(`/api/core-quotes/${encodeURIComponent(id)}/${action}`, json("POST", { reason }));
 
@@ -46,10 +46,7 @@ export async function uploadTemplateAsset(file: File): Promise<TemplateAsset> {
   return req<TemplateAsset>("/api/core-quotes/template/assets", { method: "POST", body });
 }
 
-export interface QuoteNumberingDay { day: string; counter: number; next: number; today: Array<{ id: string; quoteNo: string; serial: number }> }
+export interface QuoteNumberingDay { month: string; counter: number; next: number; today: Array<{ id: string; quoteNo: string; serial: number }> }
 export const fetchQuoteNumbering = () => req<QuoteNumberingDay>("/api/core-quotes/numbering");
 export const setNextQuoteNumber = (next: number) => req<{ next: number }>("/api/core-quotes/numbering", json("PUT", { next }));
 export const rebaseQuoteNumbers = (start: number) => req<{ next: number; renumbered: number }>("/api/core-quotes/numbering/rebase", json("POST", { start }));
-
-export const fetchZohoLines = (estimateId: string) =>
-  req<{ detail: { items: ZohoEstimateLine[]; subTotal: number; total: number; currency: string; fetchedAt: string } | null }>(`/api/core-quotes/zoho/${encodeURIComponent(estimateId)}`);

@@ -14,7 +14,6 @@ import { StorageRepository } from './modules/storage/repository';
 import { AIService } from './modules/ai/service';
 import { EmailService } from './modules/email/service';
 import { checkDatabaseConnection, useInMemoryDb, prisma } from './shared/prisma';
-import { SalesCopilotService } from './automations/zoho-sent-analyzer/service';
 import { BrainService } from './modules/brain/service';
 import { GoogleSheetsService } from './modules/google_sheets/service';
 import { asyncHandler } from './utils/asyncHandler';
@@ -1006,55 +1005,6 @@ app.put('/api/estimates/:id/next-step', asyncHandler(async (req, res) => {
     nextStep: result.estimate?.nextStep ?? null,
     nextStepDate: result.estimate?.nextStepDate ?? null,
   });
-}));
-
-let salesSyncLastCompletedAt: Date | null = null;
-let salesSyncLastError: string | null = null;
-
-/**
- * GET /api/trigger/sales-sync/status
- * Returns the current state of the Sales Copilot sync job so the UI can poll
- * instead of holding a long-lived HTTP connection open.
- */
-app.get('/api/trigger/sales-sync/status', asyncHandler(async (req, res) => {
-  res.status(200).json({
-    running: SalesCopilotService.isSyncRunning,
-    lastCompletedAt: salesSyncLastCompletedAt,
-    lastError: salesSyncLastError
-  });
-}));
-
-/**
- * POST /api/trigger/sales-sync
- * Force sync and analyze Zoho Estimates (Sales Copilot).
- * Runs the job in the background and responds immediately, because a full sync
- * (fetching comments + AI classification for every estimate) can take minutes —
- * holding the HTTP request open causes proxy timeouts ("socket hang up").
- */
-app.post('/api/trigger/sales-sync', asyncHandler(async (req, res) => {
-  if (SalesCopilotService.isSyncRunning) {
-    logger.warn('API: Sales sync trigger received while a job is already running. Rejecting request.');
-    res.status(409).json({ error: 'Sync job is already processing. Please wait.' });
-    return;
-  }
-
-  const force = Array.isArray(req.query.force) 
-    ? req.query.force[0] === 'true' 
-    : (req.query.force as string) === 'true' || req.body?.force === true;
-
-  res.status(202).json({ message: 'Sales Copilot analysis started', status: 'started' });
-
-  (async () => {
-    try {
-      await new SalesCopilotService().runSync(force);
-      salesSyncLastCompletedAt = new Date();
-      salesSyncLastError = null;
-      logger.info('API: Sales Copilot background sync completed');
-    } catch (err: any) {
-      salesSyncLastError = err.message;
-      logger.error({ error: err.message, stack: err.stack }, 'API: Sales Copilot background sync failed');
-    }
-  })();
 }));
 
 /**

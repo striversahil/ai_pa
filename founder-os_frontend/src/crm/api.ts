@@ -6,6 +6,7 @@
 // the client only echoes it back for rendering.
 import { api } from "@/api/client";
 import type { Paged } from "@/lib/paging";
+import type { QuoteTemplate } from "@/core-quote/types";
 import type { CashEntry, CashImportResult, CashSummary, CrmOrder, CrmSummary, CrmViewerMeta, ScheduleWindow, View } from "./types";
 
 /** Paged tab list (usePagedQuery base URL) — founder paging standard
@@ -69,6 +70,9 @@ export const crmApi = {
     api.post<CashImportResult>("/crm/cash/import", { text, day }),
 
   order: (id: string) => api.get<{ order: CrmOrder; viewer?: CrmViewerMeta }>(`/crm/orders/${encodeURIComponent(id)}`),
+
+  /** The quote template, so the floor prints the same sheet the quote used. */
+  soTemplate: () => api.get<{ template: QuoteTemplate }>("/crm/so-template"),
 
   schedule: (id: string, items: ScheduleItemInput[], soReason?: string | null) =>
     api.post<{ ok: true; lifecycle: string; order: CrmOrder }>(

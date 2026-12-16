@@ -24,13 +24,13 @@ export const SAMPLE_ITEMS: QuoteCoreLine[] = [
 
 export function sampleQuote(): CoreQuote {
   return {
-    id: "sample", quoteNo: "QTN-20261209-07", enquiryId: "ENQ-20261207-14", org: "default",
+    id: "sample", quoteNo: "EST-26120007", enquiryId: "ENQ-20261207-14", org: "default",
     clientName: "Shreeji Agro Foods Pvt. Ltd.", contactName: "Rakesh Patel",
     contactEmail: "rakesh@shreejiagro.example", contactPhone: "+91 98250 44120",
     shipAddress: "Plot 42, MIDC Industrial Area, Satpur, Nashik, Maharashtra 422007",
-    currency: "INR", status: "draft", source: "app", gstPctDefault: 18,
+    currency: "INR", status: "sent", source: "app", gstPctDefault: 18,
     subTotal: 0, gstTotal: 0, total: 0, issuedAt: "2026-12-09T05:15:00.000Z", issuedBy: "Priya Sharma",
-    sentAt: "", acceptedAt: "", declinedAt: "", soId: "", soNumber: "", zohoEstimateId: "", zohoStatus: "",
+    sentAt: "2026-12-09T05:15:00.000Z", acceptedAt: "", declinedAt: "", soId: "", soNumber: "",
     region: "R2", createdBy: "Priya Sharma", createdAt: "2026-12-09T04:45:00.000Z", updatedAt: "2026-12-09T05:15:00.000Z",
   };
 }

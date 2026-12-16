@@ -8,8 +8,10 @@
 //
 //   Incomplete — everything still owed: undated → dated → dispatched, right up
 //                until the payment process completes.
-//   Completed  — paid in full (Zoho `paid_status = paid`, or a closed order
-//                with nothing outstanding).
+//   Completed  — legacy mirrored rows that were paid in full (`paid_status =
+//                paid`, or a closed order with nothing outstanding). Orders
+//                raised locally have no completion step yet, so they stay
+//                under Incomplete.
 //
 // Viewing is open (founder decision 2026-12-08): everyone sees every region's
 // orders through the region chips. An agent OPENS on their own roster region
@@ -196,7 +198,7 @@ export default function SalesDispatchPanel() {
           </p>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
             {bucket === "completed"
-              ? "Orders appear here once Zoho shows them fully paid."
+              ? "Orders raised here have no completion step yet, so nothing lands here — every sales order stays under Incomplete."
               : region
                 ? `No incomplete orders in ${region === "unmapped" ? "the unmapped bucket" : region}.`
                 : "No incomplete sales orders for this view."}

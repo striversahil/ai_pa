@@ -109,7 +109,7 @@ export function OrderCard({
       {/* The facts, each with its own label — no dot-separated run-on. */}
       <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-zinc-100 pt-2.5 sm:grid-cols-4 dark:border-zinc-800">
         <Fact label="SO date" value={dayLabel(order.createdDate)} />
-        <Fact label="EST no." value={order.referenceNumber || "—"} mono />
+        <Fact label="Quote no." value={order.referenceNumber || "—"} mono />
         <Fact label="Salesperson" value={order.salesperson || "Unassigned"} />
         <Fact label="Region" value={order.region || "Unmapped"} />
       </div>

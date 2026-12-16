@@ -4,10 +4,12 @@ import { logger } from './logger';
 import { isSystemGeneratedComment } from './systemComment';
 
 // ── /api/estimates payload cache (KV-backed) ─────────────────────────────────
-// The Zoho Estimates dashboard payload includes every open estimate with its
-// FULL comment timeline. Dashboards refetch on every runner WebSocket
-// broadcast (every 5–15 min), so serving it from a short-TTL KV snapshot cuts
-// D1 row reads by ~100×. Same pattern as the telecalling risk cache.
+// The legacy estimate dashboards' payload includes every open estimate with its
+// FULL comment timeline. Callers refetch on every live broadcast, so serving it
+// from a short-TTL KV snapshot cuts D1 row reads by ~100×. Same pattern as the
+// telecalling risk cache. No sync feeds these rows since 2026-12-16 — the
+// payload is frozen history until the remaining Estimate consumers are
+// repointed at `core_quote`.
 const KEY = 'sales_copilot:estimates_cache';
 // Long TTL: the cache is invalidated on real data changes (comments, status,
 // classification) by the runner endpoints, so a long TTL only guards against

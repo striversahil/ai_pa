@@ -2,6 +2,8 @@
 
 Status: **approved** · Repo: `/home/sahildev/development/ai_pa`
 
+> **Superseded in part (2026-12-16).** The quotation + sales-order flow below shipped and then moved on: Zoho is fully decoupled from Sales. The current behaviour — **Quotes** 🧾 (the `quotation` tab key kept), `EST-YYMMNNNN` monthly numbering, Create → `sent`, Accept → local `SO-YYMMNNNN` with an SO PDF on the dispatch floor, the Analyzer reading local quotes, and the retired 15-min Zoho cron — is documented in `architecture.md` §5.1a and §6.3. This file stays as the historical plan; the "Zoho is not discarded" decision in §1 is the one line that no longer holds.
+
 Single source of truth for the Sales **Quotation** build: plan, execution order, files, data model, guards, deploy, verification.
 
 > **Naming (founder, 2026-12-09):** the quotation entity is **`core_quote`** — the canonical document table and the `core_quote_*` children below. The earlier draft's `Quote` / `QuoteComment` / `CrmQuoteLink` names are replaced throughout; the module ships as `modules/core-quote/`. The `core_` DDL carries the columns; `prisma/schema.prisma` declares the same fields — **no `@default`, no auto `DateTime`** — because d1-prisma binds model keys straight onto the table and a model-side default would land camel→camel `createdAt`/`updatedAt` next to `CREATE TABLE`'s snake `created_at`/`updated_at`.

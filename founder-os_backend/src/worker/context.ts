@@ -97,7 +97,6 @@ export const deps = () => {
   const { BrainService } = require('../modules/brain/service');
   const { AuditService } = require('../modules/audit/service');
   const { GoogleSheetsService } = require('../modules/google_sheets/service-worker');
-  const { SalesCopilotService } = require('../automations/zoho-sent-analyzer/service');
   const { OutboundService } = require('../modules/whatsapp/outbound');
   const { MessageQueueService } = require('../modules/queue/service-worker');
   const { AutomationEngine } = require('../modules/automation/engine');
@@ -113,7 +112,7 @@ export const deps = () => {
   const { EmailEngine } = require('../modules/email/engine');
   return {
     prisma, StorageRepository, WhatsAppService, DigestService, TasksService, AIService,
-    BrainService, AuditService, GoogleSheetsService, SalesCopilotService, OutboundService,
+    BrainService, AuditService, GoogleSheetsService, OutboundService,
     MessageQueueService, AutomationEngine, processMessagesToDigests, SchedulerService,
     AutomationRegistry, isSystemGeneratedComment, WhatsAppController, executeCampaign,
     getCampaignStats, normalizePhone, broadcastWhatsAppEvent, EngineRegistry, WhatsappEngine,

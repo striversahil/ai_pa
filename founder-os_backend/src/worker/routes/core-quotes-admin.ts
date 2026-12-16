@@ -8,7 +8,6 @@
 //   POST /api/core-quotes/numbering/rebase    sales-head / root   {start}
 //   GET  /api/core-quotes/ready               Quick Capture "Ready to quote"
 //   GET  /api/core-quotes/prefill/:enquiryId  per-item prefill (no vendor/markup)
-//   GET  /api/core-quotes/zoho/:estimateId    Zoho-sent quotation lines (read-only)
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
 import { createEnquiryStore, notifyLive, type Bindings } from '../context';
@@ -18,7 +17,6 @@ import { managerOr403, viewerOr403 } from './core-quote-access';
 import { getTemplate, numberingState, rebaseQuoteNos, saveTemplate, setNextQuoteNo } from '../../modules/core-quote/admin';
 import { prefillFor, readyEnquiries } from '../../modules/core-quote/service';
 import { QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
-import { estimateItems } from '../../modules/client-link/estimate-items';
 
 export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/core-quotes/template', async (c) => {
@@ -65,11 +63,5 @@ export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>):
       if (!e) return c.json({ error: 'enquiry not found' }, 404);
       return c.json(await prefillFor(e));
     } catch (e) { return writeError(c, e, 'prefill failed'); }
-  });
-  app.get('/api/core-quotes/zoho/:estimateId', async (c) => {
-    try {
-      await viewerOr403(c);
-      return c.json({ detail: await estimateItems(c.env.DB, c.req.param('estimateId')) });
-    } catch (e) { return writeError(c, e, 'zoho items failed'); }
   });
 }

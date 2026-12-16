@@ -26,7 +26,6 @@ src/automations/
 ├── _template/                    # copy-me scaffold (rule + handler flavors)
 │
 │  ── self-contained automations (full code in-folder) ──
-├── zoho-sent-analyzer/           # */15 — Zoho analyzer (service.ts) + dashboard
 ├── whatsapp-digest/              # */5 — digest batch job (process.ts)
 ├── sla-monitor/                  # * * * * * — SLA checker (sla-check.ts)
 ├── wa-engine-monitor/            # */5 — WA Engine Pro connectivity (session-monitor.ts)
@@ -83,7 +82,7 @@ Done. The registry auto-discovers the folder at boot, syncs `rule.json` into the
 
 An automation declares a dashboard by exporting `data` from its `index.ts` — the API
 then reports `hasDashboard: true` and the frontend **Automations** page (Next.js)
-renders the dashboard for it. Example: `zoho-sent-analyzer` → Zoho estimates board.
+renders the dashboard for it. Example: `debtors-tracker` → the receivables board.
 
 ## Future integrations
 
@@ -174,7 +173,7 @@ A full classify → react rule, no handler code:
 For AI that needs custom orchestration (batches, RAG over DB, multi-step), import
 `AIService` directly in the automation's `index.ts` handler or scanner. Same shared
 core, same mock/fallback/metrics. See `whatsapp-digest` (`incrementalSummarizeConversation`),
-`zoho-sent-analyzer` (`classifyEstimateComments` + `extractEnquiryAndDate`),
+`telecalling-agent-analysis` (`classifyEstimateComments` + `extractEnquiryAndDate`),
 `morning-brief` / `eod-summary` (`generateFounderBrief` / `generateDailySummary`).
 
 ```ts

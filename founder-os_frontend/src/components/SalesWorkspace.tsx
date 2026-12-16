@@ -17,7 +17,7 @@ import { TabBar } from "@/components/ui";
 // Lazy panels: opening Sales must not parse the leaderboard + customer book +
 // dispatch bundle at once. Next dynamic() keeps each in its own chunk.
 const TelecallingDashboard = dynamic(() => import("./TelecallingDashboard"), { ssr: false });
-const Analyzer = dynamic(() => import("./ZohoEstimates"), { ssr: false });
+const Analyzer = dynamic(() => import("./QuoteAnalyzer"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("./campaigns/CampaignsPanel"), { ssr: false });
 const QuotationBoard = dynamic(() => import("./core-quote/QuotationBoard"), { ssr: false });
 const LeadEnginePanel = dynamic(() => import("./lead-engine/LeadEnginePanel"), { ssr: false });

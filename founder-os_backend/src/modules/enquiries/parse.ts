@@ -205,7 +205,7 @@ export function parseRequirements(raw: string | null): EnquiryRequirement[] {
  *  parses nested item rows. Moved verbatim from routes.ts (Phase-1 split). */
 export function pickEnquiryFields(data: any): Partial<Enquiry> | null {
   const map: any = {
-    estNumber: "estNumber", enquiryNumber: "enquiryNumber", sourceLead: "sourceLead", location: "location",
+    enquiryNumber: "enquiryNumber", sourceLead: "sourceLead", location: "location",
     clientCompany: "clientCompany", contactName: "contactName",
     contactEmail: "contactEmail", contactPhone: "contactPhone",
     title: "title", description: "description",

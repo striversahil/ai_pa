@@ -181,7 +181,6 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
   });
 
   const handleSaveEnquiry = useCallback(async (data: any) => {
-    // EST No. is optional — may be filled in later via Edit Details.
     setIsSaving(true);
     setSaveError(null);
     let newId: string | null = null;
@@ -197,7 +196,6 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
         const activities = [...(original.activities || [])];
         changes.forEach((text) => activities.push(makeActivity("status_change", text, original.assignedAgentId)));
         await updateEnquiry(original.id, {
-          estNumber: data.estNumber,
           source: data.source,
           clientCompany: data.clientCompany, contactName: data.contactName, contactEmail: data.contactEmail,
           contactPhone: data.contactPhone, description: data.description,
@@ -207,7 +205,7 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
         });
       } else {
         const saved = await addEnquiry({
-          estNumber: data.estNumber, source: data.source || "TL", clientCompany: data.clientCompany, contactName: data.contactName,
+          source: data.source || "TL", clientCompany: data.clientCompany, contactName: data.contactName,
           contactEmail: data.contactEmail, contactPhone: data.contactPhone, title: "",
           description: data.description, priority: data.priority, status: data.status,
           assignedAgentId: data.assignedAgentId || "", fieldStaffId: data.fieldStaffId || "", imageUrls: data.imageUrls || [],

@@ -1,12 +1,13 @@
 // core-quote-edit-rules.test.mjs — who may change a quotation, and when (2026-12-09).
 //
-//   • items + header are editable only while draft|issued; accepted/declined
-//     are closed (patchQuote refuses with 409 before touching anything);
+//   • items + header stay editable until the client answers (draft|issued|sent;
+//     a new quote is created `sent`) — accepted/declined are closed (patchQuote
+//     refuses with 409 before touching anything);
 //   • transitions: issue←draft, send←issued, accept|decline←draft|issued|sent;
 //   • a line needs a name, qty > 0 and rate ≥ 0; GST is clamped to 0–100;
 //   • the template (labels, GST %, GST calculation) is the sales head's — an
 //     agent's PATCH can only carry header keys + items;
-//   • numbering QTN-YYYYMMDD-NN and SO SAL-YYMM-NNNN.
+//   • numbering EST-YYMMNNNN (monthly) and SO-YYMMNNNN (monthly).
 //
 // Run: node --test scripts/guards/core-quote-edit-rules.test.mjs
 import { describe, it } from 'node:test';
@@ -21,7 +22,7 @@ const service = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'core-quote', '
 
 describe('status rules', () => {
   it('editable only before the client answered', () => {
-    assert.deepEqual(['draft', 'issued', 'sent', 'accepted', 'declined'].filter(pure.canEditQuote), ['draft', 'issued']);
+    assert.deepEqual(['draft', 'issued', 'sent', 'accepted', 'declined'].filter(pure.canEditQuote), ['draft', 'issued', 'sent']);
     assert.deepEqual(['draft', 'issued', 'sent', 'accepted', 'declined'].filter(pure.isClosedQuote), ['accepted', 'declined']);
   });
   it('transition matrix', () => {
@@ -55,11 +56,13 @@ describe('line validation', () => {
 });
 
 describe('numbering', () => {
-  it('QTN-YYYYMMDD-NN and SAL-YYMM-NNNN', () => {
-    assert.equal(pure.formatQuoteNo('2026-12-09', 3), 'QTN-20261209-03');
-    assert.equal(pure.formatQuoteNo('2026-12-09', 123), 'QTN-20261209-123');
-    assert.equal(pure.parseQuoteSerial('QTN-20261209-07'), 7);
-    assert.equal(pure.formatSoNumber('2026-12-09', 42), 'SAL-2612-0042');
+  it('EST-YYMMNNNN and SO-YYMMNNNN restart each month', () => {
+    assert.equal(pure.formatQuoteNo('2026-12-09', 3), 'EST-26120003');
+    assert.equal(pure.formatQuoteNo('2026-12-09', 1234), 'EST-26121234');
+    assert.equal(pure.parseQuoteSerial('EST-26120007'), 7);
+    assert.equal(pure.parseQuoteSerial('QTN-20261209-07'), 7, 'legacy rows keep their serial');
+    assert.equal(pure.monthKey('2027-01-31'), '2701');
+    assert.equal(pure.formatSoNumber('2026-12-09', 42), 'SO-26120042');
   });
   it('template normalization keeps a valid GST mode', () => {
     assert.equal(pure.normalizeTemplate({ gstMode: 'bogus' }).gstMode, 'exclusive');

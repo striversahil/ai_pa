@@ -9,11 +9,11 @@ state and an audit trail, and a KV blob can only be diffed wholesale.
 
 Files:
 
-- `index.ts` — `handler()` is a no-op log (`POST /api/trigger/crm`; the real
-  work is `scripts/crm-runner.js` + the floor sync route). `data()` serves the
-  floor straight from D1 via `modules/crm/store` (legacy automation-registry
-  surface).
-- `rule.json` — handler, `schedule: */15 * * * *`, scope **`crm`**.
+- `index.ts` — `handler()` is a no-op log (`POST /api/trigger/crm`); the floor
+  is fed by Accept on a quotation, so no scheduled sync exists. `data()` serves
+  the floor straight from D1 via `modules/crm/store` (legacy
+  automation-registry surface).
+- `rule.json` — handler, scope **`crm`**.
 
 ## Data model (migration 0097)
 
@@ -105,10 +105,13 @@ Rules live once per side and are asserted equal by
 backend `modules/crm/scheduling.ts` ↔ frontend `src/crm/lifecycle.ts`
 (queue predicates: `modules/crm/queues.ts` ↔ `src/crm/queue.ts`).
 
-## Sync (runner → D1)
+## Writes (local)
 
-`scripts/crm-runner.js` pages Zoho and POSTs
-`/api/runner/crm/orders/sync` (Bearer `SHARED_SECRET`):
+Orders arrive from **Accept on a quotation** (`modules/core-quote/accept.ts`) —
+one D1 batch of `CrmSalesOrder` + `CrmSoItem` + `CrmOrderAction` — and the
+dispatch desk then works them through `/api/crm/*`. The historical rules below
+still govern `POST /api/runner/crm/orders/sync` (Bearer `SHARED_SECRET`), the
+legacy mirrored-row path that has no runner since 2026-12-16:
 
 | Situation | Result |
 |---|---|
@@ -130,9 +133,8 @@ on a per-tick budget (80 orders, ~2s apart) and accumulate newest-first; a floor
 order shows "No line items captured yet" until the fetcher reaches it (a 30-day
 cold start clears in ~2 ticks).
 
-One-off historical backfill (2026-11-13): `CRM_BACKFILL_FROM=2026-01-01 node
-scripts/crm-runner.js` (or the manual `CRM backfill 2026` workflow, same
-serial-Zoho concurrency group as the 15-min cron) pages Zoho until
+One-off historical backfill (2026-11-13, retired with the runner): the
+`CRM backfill 2026` workflow paged the source until
 `created_time` passes the floor and POSTs ~40-order chunks with
 `{ backfill:true }`. The Worker then bypasses the 30-day cutoff, skips
 miss/score/mirror writes, and inserts `completeHistory` lines as fully

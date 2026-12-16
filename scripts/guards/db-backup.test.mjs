@@ -46,11 +46,11 @@ describe('schedule', () => {
     assert.match(cron, /21 \* 60 \+ 30/);
   });
 
-  it('is never skipped by quiet hours (D1-only job)', () => {
-    const at = cron.indexOf('const ops = isOpsWindow(now)');
-    const gate = cron.slice(at, cron.indexOf('const inputs', at));
-    assert.match(gate, /key === 'every-15min'/);
-    assert.doesNotMatch(gate, /db-backup/);
+  it('is never skipped by a provider quiet-hours gate (D1-only job)', () => {
+    // Zoho retired 2026-12-16: no external books provider is polled, so the
+    // every-15min quiet-hours gate is gone and every due workflow fires.
+    assert.doesNotMatch(cron, /isOpsWindow/);
+    assert.doesNotMatch(cron, /every-15min/);
   });
 
   it('the workflow has no native schedule (Worker dispatch only)', () => {

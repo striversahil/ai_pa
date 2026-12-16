@@ -40,6 +40,7 @@ import { ItemStateChip } from "./order-panel/ItemStateChip";
 import { ReasonBox } from "./order-panel/ReasonBox";
 import CancelDialog from "./CancelDialog";
 import { ProofCard } from "./order-panel/ProofCard";
+import { SoDocumentButton } from "./order-panel/SoDocumentButton";
 import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 // Pieces split into ./order-panel/ (importable on their own); re-exported for compat.
@@ -285,8 +286,8 @@ export default function OrderPanel({
         if (Number.isFinite(n) && n !== effectiveQty(it as any)) qtyChanges.push({ itemId: it.id, qty: n });
       }
       const nameDraft = (amendName[it.id] ?? "").trim();
-      // A blank box means "follow Zoho again" — the same thing as typing the
-      // Zoho name back, so the overlay clears instead of saving an empty label.
+      // A blank box means "follow the source again" — the same thing as typing
+      // the source name back, so the overlay clears instead of saving an empty label.
       const nextName = nameDraft === "" ? String((it as any).name ?? "").trim() : nameDraft;
       if (nextName !== "" && nextName !== effectiveName(it as any).trim()) {
         nameChanges.push({ itemId: it.id, name: nextName });
@@ -499,13 +500,16 @@ export default function OrderPanel({
                 <span>{order.region ? `${order.region} · ${regionName(order.region)}` : "Region unmapped"}</span>
               </div>
             </div>
-            <button
-              onClick={onClose}
-              className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-              aria-label="Close"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <SoDocumentButton order={full} />
+              <button
+                onClick={onClose}
+                className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           {/* Mode switch */}
@@ -548,12 +552,12 @@ export default function OrderPanel({
 
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          {/* Client & reference — EST no. comes from Zoho's reference_number,
-              payment terms are the extracted `terms` Payment line, and the
-              addresses come from the per-order detail call (list pages omit
-              them, so they fill in as the detail budget reaches this SO).
-              Addresses are floor-editable; an edited one shows its marker and
-              the Zoho sync leaves it alone afterwards. */}
+          {/* Client & reference — the reference is the quote this SO came
+              from (its EST- number); payment terms are the extracted `terms`
+              Payment line, and the addresses come from the per-order detail
+              call (list pages omit them, so they fill in as the detail budget
+              reaches this SO). Addresses are floor-editable; an edited one
+              shows its marker and is never overwritten afterwards. */}
           {addrError && (
             <div className="mb-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300">
               Address save failed: {addrError}
@@ -573,7 +577,7 @@ export default function OrderPanel({
                 </DetailRow>
                 <DetailRow label="Salesperson">{order.salesperson || "Unassigned"}</DetailRow>
                 <DetailRow label="Payment terms">
-                  {order.paymentTerms || <span className="italic text-zinc-400">Not in the Zoho terms</span>}
+                  {order.paymentTerms || <span className="italic text-zinc-400">Not on this order</span>}
                 </DetailRow>
               </dl>
             </section>
@@ -587,7 +591,7 @@ export default function OrderPanel({
               <div className="flex items-start gap-2">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <p>
-                  Zoho stopped returning this order{order.deletedDetectedAt ? ` on ${dateLabel(order.deletedDetectedAt.slice(0, 10))}` : ""}. It
+                  The source stopped returning this order{order.deletedDetectedAt ? ` on ${dateLabel(order.deletedDetectedAt.slice(0, 10))}` : ""}. It
                   stays on the floor until someone confirms — confirming deletes it here and keeps the audit trail.
                 </p>
               </div>
@@ -663,7 +667,7 @@ export default function OrderPanel({
                           {effectiveName(it) || it.description || "—"}
                           {(it as any).amendedName && (
                             <span
-                              title={`Zoho: ${it.name || "—"}`}
+                              title={`Original: ${it.name || "—"}`}
                               className="ml-1 rounded-full bg-indigo-500/15 px-1.5 py-px text-[9px] font-bold text-indigo-600 dark:text-indigo-400"
                             >
                               renamed
@@ -734,7 +738,7 @@ export default function OrderPanel({
                 {items.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-3 py-6 text-center text-xs text-zinc-500">
-                      No line items captured yet — the Zoho detail fetch fills them on the next sync tick.
+                      No line items captured yet — they fill in on the next sync tick.
                     </td>
                   </tr>
                 )}
@@ -806,7 +810,7 @@ export default function OrderPanel({
                         className="min-w-[10rem] flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs font-medium text-zinc-800 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
                       />
                       <span className="text-[10px] text-zinc-400">
-                        Zoho {it.name || it.description || it.sku || "—"} · {it.qty}{it.unit ? ` ${it.unit}` : ""}
+                        Source {it.name || it.description || it.sku || "—"} · {it.qty}{it.unit ? ` ${it.unit}` : ""}
                       </span>
                       <label className="flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300">
                         Qty

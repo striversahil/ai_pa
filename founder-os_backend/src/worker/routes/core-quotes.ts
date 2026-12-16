@@ -73,7 +73,6 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const actor = await actorOr403(c);
       const r = await addNote(c.env.DB, c.req.param('id'), (await readBody(c))?.text, actor);
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'comment', id: r.comment.quoteId });
-      if (r.mirrored) notifyLive(c, { type: 'estimates', comment: { quoteId: r.comment.quoteId } });
       return c.json({ ok: true, ...r });
     } catch (e) { return writeError(c, e, 'comment failed'); }
   });

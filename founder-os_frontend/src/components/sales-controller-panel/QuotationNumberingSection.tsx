@@ -1,8 +1,9 @@
 "use client";
 
-// Sales Controller → Quotation numbering (2026-12-09). Quotations carry their
-// own daily series QTN-YYYYMMDD-NN (worker/routes/core-quotes-admin.ts); the
-// cards are the same SeriesNumberingCards the enquiry series uses.
+// Sales Controller → Quote numbering (2026-12-09; monthly EST series
+// 2026-12-16). Quotes carry their own monthly series EST-YYMMNNNN
+// (worker/routes/core-quotes-admin.ts); the cards are the same
+// SeriesNumberingCards the enquiry series uses.
 import { useCallback, useEffect, useState } from "react";
 import { useLiveEvent } from "@/hooks/useLiveData";
 import { fetchQuoteNumbering, rebaseQuoteNumbers, setNextQuoteNumber, type QuoteNumberingDay } from "@/core-quote/api";
@@ -31,9 +32,9 @@ export function QuotationNumberingSection() {
   return (
     <section className="space-y-4 rounded-xl border border-zinc-200 bg-zinc-50 p-5 dark:border-zinc-800 dark:bg-zinc-900">
       <div>
-        <h3 className="mb-1 text-lg font-bold">📄 Quotation numbering</h3>
+        <h3 className="mb-1 text-lg font-bold">🧾 Quote numbering</h3>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          Every quotation is numbered <span className="font-mono font-semibold">QTN-YYYYMMDD-NN</span> from its own series that restarts each IST day. Set what comes next, or re-base today&apos;s running series.
+          Every quote is numbered <span className="font-mono font-semibold">EST-YYMMNNNN</span> from its own series that restarts each IST month. Set what comes next, or re-base this month&apos;s running series.
         </p>
       </div>
       {error && <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-600 dark:text-rose-300">{error}</p>}

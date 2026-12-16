@@ -30,7 +30,7 @@ export interface CoreQuote {
   shipAddress: string;
   currency: string;
   status: QuoteStatus;
-  source: "app" | "zoho";
+  source: "app";
   gstPctDefault: number;
   subTotal: number;
   gstTotal: number;
@@ -42,8 +42,6 @@ export interface CoreQuote {
   declinedAt: string;
   soId: string;
   soNumber: string;
-  zohoEstimateId: string;
-  zohoStatus: string;
   region: string;
   createdBy: string;
   createdAt: string;
@@ -290,16 +288,4 @@ export interface ReadyEnquiry {
   items: number;
   quotable: number;
   priced: number;
-}
-
-export interface ZohoEstimateLine {
-  name: string;
-  description: string;
-  sku: string;
-  qty: number;
-  unit: string;
-  rate: number;
-  discount: string;
-  taxPct: number;
-  amount: number;
 }

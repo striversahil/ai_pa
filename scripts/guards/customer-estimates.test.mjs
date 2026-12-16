@@ -2,7 +2,7 @@
 // and concluded ones folded into Business History (founder request 2026-12-08).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -38,14 +38,11 @@ test('appended lines use a DISPLAYED category, never the hidden miscellaneous', 
   assert.match(pure, /KYP_PRODUCTS/);
 });
 
-test('runner fetches stale details before the fast path, capped', () => {
-  const runner = read('scripts/zoho-sent-runner.js');
-  const step = runner.indexOf('items.syncEstimateItems(estimates)');
-  const fast = runner.indexOf('No-change fast path');
-  assert.ok(step > 0 && step < fast, 'item step must run before the fingerprint fast path');
+test('the Zoho detail runner is retired (2026-12-16)', () => {
+  // No external estimate sync feeds these rows any more; the table + the
+  // Customer Master fold stay readable history.
+  assert.ok(!existsSync(join(ROOT, 'scripts/zoho-sent-runner.js')));
   assert.match(items, /ITEM_FETCH_CAP = \d+/);
-  const contract = read('founder-os_backend/src/shared/sync-core/contract.js');
-  assert.match(contract, /zohoEstimateItemsStale: '\/api\/runner\/zoho\/estimate-items\/stale'/);
 });
 
 test('cron appends after mapping; drawer section sits above Business History', () => {

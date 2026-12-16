@@ -1211,6 +1211,7 @@ export async function amendOrderItems(args: {
         unit: str(a.unit).slice(0, 40),
         rate,
         itemTotal: Math.round(qty * (Number.isFinite(rate) ? rate : 0) * 100) / 100,
+        gstPct: 0,
         dispatchState: 'unscheduled',
         tentativeDispatchDate: null,
         delayReason: null,
@@ -1922,6 +1923,7 @@ export async function upsertItems(
       description: str(li.description).slice(0, 500),
       unit: str(li.unit).slice(0, 40),
       rate,
+      gstPct: num(li.tax_percentage ?? li.gstPct),
       updatedAt: now,
     };
     const found = byKey.get(lineKey);

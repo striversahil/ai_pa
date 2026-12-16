@@ -204,6 +204,20 @@ function fail(c: any, e: unknown) {
 }
 
 export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
+  // ── Sales Order document template (the Quote template, read-only) ──────────
+  // The floor prints the SAME sheet the quote used. Reading the design is not
+  // a sales action, so every floor reader may ask for it.
+  app.get('/api/crm/so-template', async (c) => {
+    const v = await requireRead(c);
+    if (v instanceof Response) return v;
+    try {
+      const { getTemplate } = await import('../../modules/core-quote/admin');
+      return c.json({ template: await getTemplate() });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
   // ── List (one tab at a time) ────────────────────────────────────────────────
   app.get('/api/crm/orders', async (c) => {
     const v = await requireRead(c);

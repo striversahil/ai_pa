@@ -87,7 +87,8 @@ test('Gmail is the ONLY poller and it runs every 5 minutes', () => {
   assert.match(poll, /lastPollAt/);
   assert.match(readBackend('src/worker/cron.ts'), /pollGmail/);
   assert.ok(!existsSync(join(ROOT, 'scripts/portal-poller-runner.js')), 'portal poller runner must be gone');
-  assert.ok(!read('.github/workflows/cron-every-15min.yml').includes('portal-poller'));
+  // Zoho retired 2026-12-16: its 15-min books workflow is gone entirely.
+  assert.ok(!existsSync(join(ROOT, '.github/workflows/cron-every-15min.yml')), 'Zoho 15-min workflow must be gone');
 });
 
 test('manifest loader is the only source for providers + URLs', () => {
@@ -185,14 +186,15 @@ test('ingestion is registered in the worker behind auth exemption + no auto-live
 test('runners + workflows exist for batch processing only', () => {
   assert.ok(read('scripts/ingestion-batch-runner.js').includes('/api/runner/ingestion/claim'));
   assert.match(read('.github/workflows/cron-every-5min.yml'), /node scripts\/ingestion-batch-runner\.js/);
-  assert.ok(!read('.github/workflows/cron-every-15min.yml').includes('portal-poller'));
+  assert.ok(!existsSync(join(ROOT, '.github/workflows/cron-every-15min.yml')), 'only the 5-min workflow runs ingestion');
 });
 
-test('the zoho sync resolves its session from the gateway (file is fallback)', () => {
-  const fetch = read('scripts/zoho-sync/fetch.js');
-  assert.match(fetch, /require\('\.\/credentials'\)/);
-  assert.match(fetch, /resolveZohoRuntime/);
-  assert.match(read('scripts/zoho-sync/credentials.js'), /\/api\/runner\/integrations\/resolve/);
+test('the Zoho runner sync is retired with the provider (2026-12-16)', () => {
+  // No cron job polls Zoho Books: the sync scripts + their workflow are gone,
+  // and the adapter now lives only behind the integration gateway.
+  assert.ok(!existsSync(join(ROOT, 'scripts', 'zoho-sync')));
+  assert.ok(!existsSync(join(ROOT, 'scripts', 'zoho-sent-runner.js')));
+  assert.ok(!existsSync(join(ROOT, 'scripts', 'crm-runner.js')));
 });
 
 test('the console is the routed integration workspace, not a Settings tab', () => {

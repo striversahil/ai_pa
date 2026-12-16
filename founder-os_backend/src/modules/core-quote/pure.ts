@@ -90,8 +90,9 @@ export function normalizeItems(raw: unknown, defaultGst: number, mode: GstMode):
 }
 
 // ── Status rules ───────────────────────────────────────────────────────────
-/** Items and header are editable only before the client's answer. */
-export const canEditQuote = (s: QuoteStatus): boolean => s === 'draft' || s === 'issued';
+/** Items and header stay editable until the client answers. A quote is created
+ *  `sent` (it is the agent's working copy) and Accept/Decline closes it. */
+export const canEditQuote = (s: QuoteStatus): boolean => s === 'draft' || s === 'issued' || s === 'sent';
 export const isClosedQuote = (s: QuoteStatus): boolean => s === 'accepted' || s === 'declined';
 
 export type QuoteAction = 'issue' | 'send' | 'accept' | 'decline';
@@ -106,17 +107,23 @@ export function canTransition(from: QuoteStatus, action: QuoteAction): boolean {
 }
 
 // ── Numbering ──────────────────────────────────────────────────────────────
-/** QTN-YYYYMMDD-NN (two digits minimum, grows past 99). */
+/** YYMM of an IST day key (YYYY-MM-DD) — both local series reset each month. */
+export const monthKey = (dayKey: string): string => `${dayKey.slice(2, 4)}${dayKey.slice(5, 7)}`;
+
+/** EST-YYMMNNNN (4-digit serial, restarts each month). */
 export function formatQuoteNo(dayKey: string, n: number): string {
-  return `QTN-${dayKey.replace(/-/g, '')}-${String(n).padStart(2, '0')}`;
+  return `EST-${monthKey(dayKey)}${String(n).padStart(4, '0')}`;
 }
+/** Trailing serial of a quote number: EST-YYMMNNNN → NNNN, and a legacy
+ *  QTN-YYYYMMDD-NN row still reads its own last segment (those rows are never
+ *  renumbered — the monthly series only ever holds EST- numbers). */
 export function parseQuoteSerial(quoteNo: string): number {
-  const m = String(quoteNo ?? '').match(/-(\d+)$/);
+  const m = String(quoteNo ?? '').match(/(\d{1,4})$/);
   return m ? Number(m[1]) : 0;
 }
-/** SAL-YYMM-NNNN from the global local-SO counter. */
+/** SO-YYMMNNNN from the global local-SO counter (accepted quotes). */
 export function formatSoNumber(dayKey: string, n: number): string {
-  return `SAL-${dayKey.slice(2, 4)}${dayKey.slice(5, 7)}-${String(n).padStart(4, '0')}`;
+  return `SO-${monthKey(dayKey)}${String(n).padStart(4, '0')}`;
 }
 
 // ── Template ───────────────────────────────────────────────────────────────

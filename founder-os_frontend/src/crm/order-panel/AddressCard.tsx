@@ -4,9 +4,9 @@
 // OrderPanel.tsx re-exports everything public here, so existing imports keep working.
 import { useState } from "react";
 
-/** One address block; Zoho keeps billing and shipping separately on the SO.
+/** One address block; billing and shipping sit separately on the SO.
  *  A floor user with write access can correct either — the edit sets an
- *  edited marker and the Zoho sync leaves that address alone afterwards. */
+ *  edited marker and the sync leaves that address alone afterwards. */
 export function AddressCard({ label, value, editedBy, canEdit, onSave, saving }: {
   label: string;
   value?: string | null;
@@ -23,7 +23,7 @@ export function AddressCard({ label, value, editedBy, canEdit, onSave, saving }:
       <p className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
         <span>{label}</span>
         <span className="flex items-center gap-1.5 normal-case">
-          {editedBy && <span className="rounded-full bg-amber-500/15 px-1.5 py-px text-[9px] font-bold text-amber-600 dark:text-amber-400" title={`Corrected on the floor by ${editedBy} — the Zoho sync leaves this address alone`}>edited locally</span>}
+          {editedBy && <span className="rounded-full bg-amber-500/15 px-1.5 py-px text-[9px] font-bold text-amber-600 dark:text-amber-400" title={`Corrected on the floor by ${editedBy} — the sync leaves this address alone`}>edited locally</span>}
           {canEdit && !editing && (
             <button onClick={() => { setDraft(text); setEditing(true); }} className="cursor-pointer border-0 bg-transparent p-0 text-[10px] font-bold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400" title="Correct this address">Edit</button>
           )}
@@ -40,7 +40,7 @@ export function AddressCard({ label, value, editedBy, canEdit, onSave, saving }:
       ) : text ? (
         <p className="mt-0.5 whitespace-pre-line text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">{text}</p>
       ) : (
-        <p className="mt-0.5 text-xs italic text-zinc-400 dark:text-zinc-500">Waiting for the Zoho detail sync…</p>
+        <p className="mt-0.5 text-xs italic text-zinc-400 dark:text-zinc-500">Waiting for the detail sync…</p>
       )}
     </div>
   );

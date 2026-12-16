@@ -4,7 +4,6 @@
 // Router pattern: ONE `* * * * *` Cron Trigger (wrangler.toml [triggers]); the
 // scheduled handler runs every minute and routes by UTC minute alignment:
 //   every-5min  → minute % 5 == 0
-//   every-15min → minute % 15 == 0
 //   every-30min → minute % 30 == 0
 //   daily       → 02:30 / 13:30 / 19:30 / 21:30 UTC (one slot per job
 //                  family; the `slot` input tells the workflow which jobs run)
@@ -13,15 +12,9 @@
 // Replaces the cPanel/web-server cron that used to fire workflow_dispatch.
 // Free-plan safe (1 Cron Trigger). Heavy AI still runs on the GH Actions runner.
 //
-// Quiet hours: Zoho-backed analysis pauses 21:00–09:00 IST (no shop-floor
-// operation then). isOpsWindow() gates, all from the *scheduled* slot time:
-//   - every-15min dispatches are skipped (pure Zoho jobs:
-//     effort-sync + crm + zoho-sent-analyzer)
-//   - every-5min keeps firing (WhatsApp jobs + light triggers — it never
-//     pings Zoho; the Zoho jobs moved to every-15min)
-//   - daily brief / telecalling / retention / baseline keep running (D1)
-// Manual dispatch from the Actions tab defaults both inputs to true, so an
-// overnight manual run still works.
+// No external books provider is polled any more (Zoho retired 2026-12-16):
+// every workflow below is D1/WhatsApp mail work and runs all hours.
+// Manual dispatch from the Actions tab defaults both inputs to true.
 // ─────────────────────────────────────────────────────────────────────────────
 import { bootstrapEnv, type Bindings } from './context';
 
@@ -32,7 +25,6 @@ const GITHUB_REF = 'main';
 export const INTAKE_WORKFLOW = 'ops-enquiry-intake.yml';
 const GITHUB_WORKFLOWS: Record<string, string> = {
   'every-5min': 'cron-every-5min.yml',
-  'every-15min': 'cron-every-15min.yml',
   'every-30min': 'cron-every-30min.yml',
   daily: 'cron-daily-ist.yml',
   'db-backup': 'db-backup.yml',
@@ -63,12 +55,6 @@ export async function dispatchGitHubWorkflow(workflowFile: string, token: string
   }
 }
 
-/** Ops window 09:00–21:00 IST. Outside it, Zoho-backed analysis pauses. */
-function isOpsWindow(now: Date): boolean {
-  const istMin = (now.getUTCHours() * 60 + now.getUTCMinutes() + 330) % 1440;
-  return istMin >= 540 && istMin < 1260;
-}
-
 // Slot map (UTC → IST job family):
 //   02:30 (08:00 IST) → telecalling-distribution + morning-brief
 //   13:30 (19:00 IST) → eod-summary
@@ -94,7 +80,6 @@ function dueWorkflows(now: Date): string[] {
   const hhmm = now.getUTCHours() * 60 + min;
   const due: string[] = [];
   if (min % 5 === 0) due.push('every-5min');
-  if (min % 15 === 0) due.push('every-15min');
   if (min % 30 === 0) due.push('every-30min');
   if (DAILY_SLOTS.includes(hhmm)) due.push('daily');
   if (hhmm === DB_BACKUP_HHMM) due.push('db-backup');
@@ -247,7 +232,7 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
   bootstrapEnv(env);
   // Gate cadence on the *scheduled* slot time, not execution time — Cloudflare
   // delivers cron events up to ~1-2 min late, and minute-aligned gates would
-  // drift/skip (e.g. the 07:45 slot delivered at 07:46 would skip every-15min).
+  // drift/skip (e.g. the 07:45 slot delivered at 07:46 would miss a 15-min job).
   const now = new Date(event.scheduledTime ?? Date.now());
   const min = now.getUTCMinutes();
 
@@ -287,8 +272,7 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
 
   // Gmail polling — the ONE 0183 ingester poller, every 5 minutes, all hours.
   // Gmail has no push API; every other 0183 inbound provider is webhook-only.
-  // The legacy Zoho estimate sync is a deliberate 15-min exception. The
-  // manifest owns the interval + cursor field, and staging is idempotent on
+  // The manifest owns the interval + cursor field, and staging is idempotent on
   // the message id.
   if (min % 5 === 0) {
     ctx.waitUntil(
@@ -307,7 +291,7 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
   }
 
   // Debtors Tracker daily reminder dry-run at 10:00 IST (04:30 UTC). Native,
-  // D1-only, no Zoho/dialer — runs in quiet hours too. Logs one preview row
+  // D1-only, all hours. Logs one preview row
   // per eligible customer; live sending stays disabled until WABA template +
   // opt-in are provisioned (see automations/debtors-tracker/reminders.ts).
   if (now.getUTCHours() === 4 && min === 30) {
@@ -343,7 +327,7 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
   // Email outbox tick every minute (native, token-independent — runs before
   // the dispatcher early-return below): sends due one-shot + daily-repeat
   // mails via the Gmail API. CAS-claimed, max 10/tick, 5 attempts then dead.
-  // Sales/ops mail (not Zoho/dialer) — runs in quiet hours too.
+  // Sales/ops mail, all hours.
   ctx.waitUntil(
     (async () => {
       try {
@@ -366,8 +350,8 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
     })(),
   );
 
-  // Intake retry sweeper, every 15 min (native, LLM-only — no Zoho/dialer,
-  // so quiet hours don't apply). Heals rows whose write-path intake exited
+  // Intake retry sweeper, every 15 min (native, LLM-only). Heals rows whose
+  // write-path intake exited
   // tracelessly (Oct 2026 stuck-chip outage: a pool-wide rate-limit storm hit
   // "no AI key — skipping" at creation, leaving no done marker, no KV intake
   // record — and no sweeper existed to retry, so the classifying chip spun
@@ -380,8 +364,7 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
     ctx.waitUntil(sweepStuckIntake(env));
     // Client link (mig 0217): open (sent/draft) estimates without a Customer
     // Master link are matched natively. One indexed SELECT when nothing is
-    // pending; the Zoho bulk-upsert only posts CHANGED rows, so this is what
-    // back-maps the book and catches anything a sync tick missed. D1-only.
+    // pending. D1-only.
     ctx.waitUntil((async () => {
       try {
         const { mapOpenEstimates } = await import('../modules/client-link/estimates');
@@ -407,7 +390,7 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
   // BEFORE the team starts, whether or not anyone opened the dashboard. The
   // 14-day lookback repairs days that were never viewed (previously those days
   // produced no rows at all and vanished from the backlog). Quiet hours don't
-  // apply: no Zoho/dialer call, just two bounded D1 passes.
+  // apply: no external call, just two bounded D1 passes.
   const hhmm = now.getUTCHours() * 60 + min;
   if (hhmm === 2 * 60 + 30) {
     ctx.waitUntil(
@@ -431,19 +414,8 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
     return;
   }
   const due = dueWorkflows(now);
-  // Quiet-hours gate (21:00–09:00 IST): pause Zoho-backed analysis.
-  // every-15min (effort-sync + crm + zoho-sent-analyzer) is a pure Zoho job
-  // → skipped whole. every-5min still fires for WhatsApp +
-  // light triggers (it never pings Zoho — the Zoho jobs moved to every-15min).
-  // daily still fires (brief / telecalling / retention read D1), as does
-  // db-backup (D1 export + R2 upload — no Zoho, no shop-floor dependency).
-  const ops = isOpsWindow(now);
   const runs: Promise<void>[] = [];
   for (const key of due) {
-    if (!ops && key === 'every-15min') {
-      console.log(`[cron] quiet hours — skipping ${key}`);
-      continue;
-    }
     const inputs: Record<string, string> = {};
     if (key === 'daily') {
       // Tell the workflow which slot fired so each job runs once/day.

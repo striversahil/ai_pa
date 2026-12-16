@@ -49,7 +49,7 @@ export interface CoreQuote extends QuoteTotals {
   shipAddress: string;
   currency: string;
   status: QuoteStatus;
-  source: 'app' | 'zoho';
+  source: 'app';
   gstPctDefault: number;
   issuedAt: string;
   issuedBy: string;
@@ -58,8 +58,6 @@ export interface CoreQuote extends QuoteTotals {
   declinedAt: string;
   soId: string;
   soNumber: string;
-  zohoEstimateId: string;
-  zohoStatus: string;
   region: string;
   createdBy: string;
   createdAt: string;
