@@ -182,6 +182,18 @@ export function isProcurementHistoryEnquiry(e: EnquiryShape): boolean {
   return false;
 }
 
+/** Review STAGE of an active enquiry — `quote` once every item can be priced,
+ *  `lead` while prices are still being acquired. Same boundary as the
+ *  quotation product uses to offer "Create Quotation". Mirrors
+ *  `frontend/src/enquiry/stage.ts#enquiryStage` — change both together
+ *  (guard management-stage-split). */
+export function enquiryStage(e: { items?: any[] | null } | null | undefined): 'lead' | 'quote' {
+  const items = Array.isArray((e as any)?.items) ? (e as any).items : [];
+  const quotable = (it: any): boolean => !!it && !it.notAvailable && (Number(it.finalRate) > 0 || it.rateAvailable === true);
+  if (!items.some(quotable)) return 'lead';
+  return items.every((it: any) => quotable(it) || it?.notAvailable === true) ? 'quote' : 'lead';
+}
+
 export function isManagementPendingEnquiry(e: EnquiryShape): boolean {
   const items = (e as any).items ?? [];
   // Open sent-revision loops again — Zoho non-draft does NOT hold it terminal.

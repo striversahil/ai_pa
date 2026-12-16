@@ -132,6 +132,9 @@ export interface EnquiryItem {
   /** Per-item spec completeness vs KYP required_attributes. */
   kypMissing?: string[];
   kypComplete?: boolean;
+  /** Outstanding amendment on an already-quoted enquiry. Mirrors backend
+   *  `EnquiryItem.variation` (guard `enquiry-variation-tag`). */
+  variation?: 'new_line' | 'spec_revised';
 }
 
 export type LoopParty = 'sales' | 'procurement' | 'management';

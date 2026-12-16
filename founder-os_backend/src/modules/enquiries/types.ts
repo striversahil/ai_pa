@@ -142,6 +142,16 @@ export interface EnquiryItem {
   /** Per-item spec completeness against KYP required_attributes. */
   kypMissing?: string[];
   kypComplete?: boolean;
+  /** Outstanding amendment on an already-quoted enquiry (management panel
+   *  stage strip). Set at the write that caused it, cleared when the item is
+   *  decided (or, for 'spec_revised', when procurement lands the revised
+   *  rate). Distinguishes the two cases a bare "no rate" cannot:
+   *    'new_line'    - a line added after the enquiry went out; procurement
+   *                    must SOURCE a fresh rate.
+   *    'spec_revised'- the spec changed on a line that already carried a
+   *                    rate; procurement must REVISE that rate.
+   *  Mirror: frontend/src/types.ts (guard `enquiry-variation-tag`). */
+  variation?: 'new_line' | 'spec_revised';
 }
 
 /** Who acts in the enquiry loops. */

@@ -1,6 +1,6 @@
 // enquiry/item-desk.ts — which desk owes the next move on each ITEM of an
 // enquiry (founder ask 2026-12-07: inside one enquiry, split the items into
-// Pending from Sales / Pending from Procurement / Pending from Management).
+// Fix spec / Rates awaiting / Pending from Management).
 //
 // Pure + sync. Built ONLY from the queue predicates in ./queue and ./loops
 // (the same ones the desk queues use), plus the open query threads the desk
@@ -15,9 +15,12 @@ export type ItemDesk = "sales" | "procurement" | "management";
 export type ItemBucket = ItemDesk | "closed";
 export const ITEM_DESKS: readonly ItemDesk[] = ["sales", "procurement", "management"];
 
+// Founder naming (2026-12-16): name the WORK, not the desk — "Pending from
+// Sales" never said what sales had to do, and "Pending from Procurement"
+// misread as "they owe a rate" when the row could be them ASKING sales.
 export const ITEM_BUCKET_LABEL: Record<ItemBucket, string> = {
-  sales: "Pending from Sales",
-  procurement: "Pending from Procurement",
+  sales: "Fix spec",
+  procurement: "Rates awaiting",
   management: "Pending from Management",
   closed: "Decided / closed",
 };

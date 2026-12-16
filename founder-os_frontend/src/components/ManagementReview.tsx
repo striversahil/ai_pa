@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveDashboard, useLiveEvent } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
-import ThreadInbox from "@/components/enquiry-threads/ThreadInbox";
 import { useDeskInbox } from "@/enquiry-threads/useThreads";
 import { Table, thClass, tdClass } from "@/components/ui/Table";
 import type { Enquiry } from "@/types";
@@ -19,16 +18,31 @@ import { PageJumper } from "./management-review/PageJumper";
 import ReviewDrawer from "./management-review/ReviewDrawer";
 import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
 import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
+import { enquiryStage, type ReviewStage } from "@/enquiry/stage";
+import StageBoard from "./management-review/StageBoard";
+
+/** Union of the open sets by id, most-recent activity first. The server
+ *  partitions (unprocessed/active/spec-held/rates-awaited) OVERLAP by design —
+ *  they are lenses on who owes the next move — so the stage boards merge
+ *  them rather than pick one, and an enquiry still appears exactly once. */
+function mergeOpen(...sets: Enquiry[][]): Enquiry[] {
+  const seen = new Map<string, Enquiry>();
+  for (const set of sets) for (const e of set) if (!seen.has(e.id)) seen.set(e.id, e);
+  const stamp = (e: Enquiry) => String(e.updatedAt ?? e.createdAt ?? "");
+  return [...seen.values()].sort((x, y) => stamp(y).localeCompare(stamp(x)));
+}
 
 // Pieces split into ./management-review/ (importable on their own); re-exported for compat.
 export { isManagementPending } from "./management-review/helpers";
 
 // Management Review dashboard (mounted as the `enquiry-management`
-// automation). TABULAR with queue tabs (Active / Pending from Sales /
-// Pending from Procurement / History):
-// one row per enquiry, click-to-open review modal carrying the complete
-// information (client, requirements, all items clubbed with their rates,
-// markup + finalize).
+// automation). TABULAR, split into two review STAGES (founder ask
+// 2026-12-16) instead of a flat button bar:
+//   Lead Stage Review  — still acquiring prices
+//   Quote Stage Review — every line priced, so the work is the document
+// plus History (fully decided). One row per enquiry, click-to-open review
+// modal carrying the complete information (client, requirements, all items
+// clubbed with their rates, markup + finalize).
 export default function ManagementReview() {
   const { me, canView } = useAuth();
   // Access = whoever the admin panel grants the Management Review scope to
@@ -36,14 +50,9 @@ export default function ManagementReview() {
   const allowed = !!me && canView("enquiry-management");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const closeDrawer = useCallback(() => setSelectedId(null), []);
-  // Queue tabs: Active (awaiting YOUR decision) / Query (sales asks — answer
-  // or forward to procurement) / Pending from Sales (spec-flagged — ball with
-  // sales) / Pending from Procurement (unquoted — ball with procurement) /
-  // History (fully decided). Active rows are excluded from the Pending tabs
-  // (the Active tab owns them). Manual pick wins; otherwise land on the first
-  // non-empty queue.
-  type MgmtTab = "active" | "conversations" | "fromSales" | "fromProcurement" | "history";
-  const [tabPick, setTabPick] = useState<MgmtTab | null>(null);
+  // History is the only thing left in a tab bar: the two live stages are
+  // always on screen, stacked, so a row never hides behind a tab.
+  const [historyOpen, setHistoryOpen] = useState(false);
   // Queries with Sales and (privately) Procurement — Open = needs you first.
   // (The old loop-based "Estimates Query" tab is retired, founder ask 2026-11-21.)
   const inbox = useDeskInbox("management");
@@ -353,8 +362,6 @@ export default function ManagementReview() {
   // Pending buckets render whole (complete cached sets) — no paging. Both
   // memos above already fold in server-search + local query filtering, so
   // these are plain aliases (kept for symmetry with visibleHistoryPage).
-  const visibleSales = salesBucket;
-  const visibleProcurement = procurementBucket;
   // Item-less rows sit in NO tab queue (every predicate needs items) — the
   // server ships them separately so a fresh enquiry is never invisible.
   // Closed requirements are dead/won — never "waiting on sales".
@@ -369,23 +376,29 @@ export default function ManagementReview() {
     [queues.data, searchQuery, agents],
   );
 
-  const tab: MgmtTab = tabPick
-    ?? (pending.length > 0 ? "active"
-      : salesBucket.length > 0 ? "fromSales"
-      : procurementBucket.length > 0 ? "fromProcurement" : "history");
-  // The item split inside an enquiry opens on (and lists first) the desk this
-  // queue view is about — Pending from Sales → that enquiry's sales items.
-  const tabDesk: ItemBucket | null = tab === "active" ? "management"
-    : tab === "fromSales" ? "sales"
-      : tab === "fromProcurement" ? "procurement"
-        : tab === "history" ? "closed" : null;
-  const tabs: Array<{ id: MgmtTab; label: string; count: number }> = [
-    { id: "active", label: "Active", count: pending.length },
-    { id: "conversations", label: "Queries", count: inbox.open.length },
-    { id: "fromSales", label: "Pending from Sales", count: salesBucket.length },
-    { id: "fromProcurement", label: "Pending from Procurement", count: procurementBucket.length },
-    { id: "history", label: "History", count: historyTotal },
-  ];
+  // ── The two review stages (founder ask 2026-12-16) ────────────────────
+  // Every open enquiry lands in exactly ONE stage, by the same boundary the
+  // quotation product uses (isReadyToQuote). The old "Pending from Sales /
+  // Pending from Procurement" lenses are gone as tabs: they answered "who
+  // owes work" but not "where is this enquiry", and a row could double-list
+  // across them. Both desks are now visible as a strip inside its stage.
+  const openEnquiries: Enquiry[] = useMemo(
+    () => (pending.length > 0 || salesBucket.length > 0 || procurementBucket.length > 0
+      ? mergeOpen(unprocessedEnquiries, pending, salesBucket, procurementBucket)
+      : []),
+    [unprocessedEnquiries, pending, salesBucket, procurementBucket],
+  );
+  // Search narrows BOTH stages at once (one box, one query).
+  const stageRows = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q) return openEnquiries;
+    return openEnquiries.filter((e) => matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openEnquiries, searchQuery, agents]);
+  const leadStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "lead"), [stageRows]);
+  const quoteStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "quote"), [stageRows]);
+  // The item split inside the drawer follows the row's own stage.
+  const tabDesk: ItemBucket | null = null;
 
   // Writes use the sales-enquiry optimistic standard (the pre-paging
   // mechanism): paint instantly into the local queue sets, PATCH in the
@@ -698,6 +711,25 @@ export default function ManagementReview() {
     </Table>
   );
 
+  // ONE search box, rendered inside each stage (the stages stack, so a box at
+  // the top of the page would look like it belongs to Lead only). Both boxes
+  // share the same query and narrow both stages at once.
+  const searchBox = (count: number) => (
+    <div className="flex items-center gap-2">
+      <div className="flex-1 relative">
+        <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-tertiary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10 18a8 8 0 110-16 8 8 0 010 16z" /></svg>
+        <input value={searchQuery} onChange={(e)=> setSearchQuery(e.target.value)} placeholder="Search EST No., enquiry no., client, item, vendor… (all enquiries)" className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-card)] text-xs focus:outline-none focus:border-brand-indigo" />
+        {(searchQuery || searchActive) && <button type="button" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] text-xs">×</button>}
+      </div>
+      {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
+        : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{count} match{count === 1 ? "" : "es"} in this stage{searchHasMore ? " · top 50" : ""}</span> : null}
+    </div>
+  );
+
+  // The row table handed to each StageBoard (kept here so the row renderer
+  // and its helpers live in one place).
+  const StageRowTable = ({ rows }: { rows: Enquiry[] }) => enquiryTable(rows, "active");
+
   const info: Array<[string, string]> = sel ? ([
     ["Company", sel.clientCompany || ""],
     ["Contact", sel.contactName || ""],
@@ -724,152 +756,86 @@ export default function ManagementReview() {
           <p className="mt-1 text-sm text-[var(--text-secondary)]">Rated items will appear here for markup + finalize automatically.</p>
         </div>
       ) : (
-        <div className="space-y-4">
-          <div role="tablist" aria-label="Management queues"
-            className="flex flex-wrap gap-1 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1.5">
-            {tabs.map((t) => {
-              const selected = tab === t.id;
-              return (
-                <button key={t.id} type="button" role="tab" aria-selected={selected}
-                  onClick={() => setTabPick(t.id)}
-                  className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold cursor-pointer border-0 transition-colors ${
-                    selected
-                      ? "bg-[var(--color-brand-indigo)] text-white shadow"
-                      : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)]"
-                  }`}>
-                  {t.label}
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    selected ? "bg-white/20 text-white" : "bg-[var(--bg-input)] text-[var(--text-secondary)]"
-                  }`}>{t.count}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {tab === "active" && (
-            pending.length > 0 ? (
-              <section className="space-y-2">
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="flex-1 relative">
-                    <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-tertiary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10 18a8 8 0 110-16 8 8 0 010 16z" /></svg>
-                    <input value={searchQuery} onChange={(e)=> setSearchQuery(e.target.value)} placeholder="Search EST No., enquiry no., client, item, vendor… (all enquiries)" className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-card)] text-xs focus:outline-none focus:border-brand-indigo" />
-                    {(searchQuery || searchActive) && <button type="button" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] text-xs">×</button>}
+        <div className="space-y-8">
+          {/* Two review STAGES, vertical (founder ask 2026-12-16): the old
+              flat button bar (Active / Queries / Pending from Sales / Pending
+              from Procurement) could not say where one enquiry sat. The
+              boundary is isReadyToQuote — the same predicate that offers
+              "Create Quotation" — so no row gets a stage the product does
+              not already act on. Amendments never move a row back: a quoted
+              enquiry that gained a line or changed a spec stays in Quote
+              Stage and reports its outstanding work in the strip. */}
+          {(["lead", "quote"] as ReviewStage[]).map((stage) => {
+            const rows = stage === "lead" ? leadStage : quoteStage;
+            return (
+              <StageBoard key={stage} stage={stage} rows={rows} inbox={inbox}
+                searching={searchBox(rows.length)}
+                renderRows={StageRowTable}
+                onOpenEnquiry={(id) => setSelectedId(id)} />
+            );
+          })}
+          {/* History sits BELOW the two live stages and stays collapsed by
+              default: decided work is reference, not a queue. */}
+          <section className="space-y-2">
+            <button type="button" onClick={() => setHistoryOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 cursor-pointer">
+              <span className="text-sm font-bold text-[var(--text-primary)]">
+                History
+                <span className="ml-2 px-2 py-0.5 rounded-full bg-[var(--bg-input)] text-[10px] font-extrabold text-[var(--text-secondary)]">{historyTotal}</span>
+              </span>
+              <span className="text-[11px] font-bold text-[var(--text-secondary)]">{historyOpen ? "Hide" : "Show"}</span>
+            </button>
+            {historyOpen && (
+              ((searchActive || searchLocal) ? historyEnquiries.length : historyTotal) > 0 ? (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="flex-1 relative">
+                      <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-tertiary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10 18a8 8 0 110-16 8 8 0 010 16z" /></svg>
+                      <input value={searchQuery} onChange={(e)=> setSearchQuery(e.target.value)} placeholder="Search EST No., enquiry no., client, item, vendor… (all enquiries)" className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-card)] text-xs focus:outline-none focus:border-brand-indigo" />
+                      {(searchQuery || searchActive) && <button type="button" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] text-xs">×</button>}
+                    </div>
+                    {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
+                      : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{filteredHistory.length} match{filteredHistory.length === 1 ? "" : "es"} across all{searchHasMore ? " · top 50" : ""}</span> : null}
                   </div>
-                  {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
-                    : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{pending.length} match{pending.length === 1 ? "" : "es"} across all{searchHasMore ? " · top 50" : ""}</span> : null}
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)]">Sort</label>
+                    <select value={historySort} onChange={(e) => setHistorySort(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold cursor-pointer">
+                      <option value="updated_desc">Newest updated</option>
+                      <option value="updated_asc">Oldest updated</option>
+                      <option value="created_desc">Newest created</option>
+                      <option value="created_asc">Oldest created</option>
+                      <option value="label">Enquiry no.</option>
+                    </select>
+                    <label className="ml-2 text-[11px] font-semibold text-[var(--text-secondary)]">From</label>
+                    <input type="date" value={histFrom} onChange={(e) => setHistFrom(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)]">To</label>
+                    <input type="date" value={histTo} onChange={(e) => setHistTo(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
+                    {(histFrom || histTo || historySort !== "updated_desc") ? (
+                      <button type="button" onClick={() => { setHistFrom(""); setHistTo(""); setHistorySort("updated_desc"); }} className="text-[11px] font-bold text-[var(--color-brand-indigo)]">Reset</button>
+                    ) : null}
+                  </div>
+                  {(!searchActive && !searchLocal && hist.data == null)
+                    ? <p className="text-xs font-semibold text-[var(--text-secondary)] animate-pulse py-6 text-center">Loading history…</p>
+                    : enquiryTable(visibleHistoryPage, "history")}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[var(--border-card)] mt-3">
+                    <span className="text-xs font-semibold text-[var(--text-secondary)]">Showing {visibleHistoryPage.length ? (historyPageClamped - 1) * historyPageSize + 1 : 0}–{(historyPageClamped - 1) * historyPageSize + visibleHistoryPage.length} of {searchingNow ? filteredHistory.length : historyTotal} {historyTotalPages > 1 ? `· page ${historyPageClamped} of ${historyTotalPages}` : ""}</span>
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs font-semibold text-[var(--text-secondary)]">Show</label>
+                      <select value={historyPageSize} onChange={(e) => setHistoryPageSize(Number(e.target.value))} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold cursor-pointer">
+                        {PAGE_SIZE_OPTIONS.map(n => <option key={n} value={n}>{n} / page</option>)}
+                      </select>
+                      <PageJumper page={historyPageClamped} totalPages={historyTotalPages} onJump={setHistoryPage} />
+                    </div>
+                  </div>
                 </div>
-                {enquiryTable(pending, "active")}
-              </section>
-            ) : (
-              <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-10 text-center">
-                <p className="text-sm font-bold text-[var(--text-primary)]">No active decisions</p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">Every quoted item is decided — new vendor rates will land here automatically.</p>
-              </div>
-            )
-          )}
-
-          {tab === "conversations" && <ThreadInbox desk="management" inbox={inbox} onOpenEnquiry={(id) => setSelectedId(id)} />}
-
-          {tab === "fromSales" && (
-            visibleSales.length > 0 ? (
-              <section className="space-y-2">
-              <div className="flex items-center gap-2 mb-3">
-                <div className="flex-1 relative">
-                  <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-tertiary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10 18a8 8 0 110-16 8 8 0 010 16z" /></svg>
-                  <input value={searchQuery} onChange={(e)=> setSearchQuery(e.target.value)} placeholder="Search EST No., enquiry no., client, item, vendor… (all enquiries)" className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-card)] text-xs focus:outline-none focus:border-brand-indigo" />
-                  {(searchQuery || searchActive) && <button type="button" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] text-xs">×</button>}
+              ) : (
+                <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-10 text-center">
+                  <p className="text-sm font-bold text-[var(--text-primary)]">No decision history yet</p>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">Finalized enquiries will appear here date-wise.</p>
                 </div>
-                {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
-                  : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{visibleSales.length} match{visibleSales.length === 1 ? "" : "es"} across all{searchHasMore ? " · top 50" : ""}</span> : null}
-              </div>
-              {enquiryTable(visibleSales, "pending")}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[var(--border-card)] mt-3">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">Showing all {visibleSales.length} spec-held row{visibleSales.length === 1 ? "" : "s"} — sales must fix the spec to release them</span>
-              </div>
-               </section>
-            ) : (
-              <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-10 text-center">
-                <p className="text-sm font-bold text-[var(--text-primary)]">Nothing held with sales</p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">No open spec flags — every flagged item is already fixed or decided.</p>
-              </div>
-            )
-          )}
-
-          {tab === "fromProcurement" && (
-            visibleProcurement.length > 0 ? (
-              <section className="space-y-2">
-              <div className="flex items-center gap-2 mb-3">
-                <div className="flex-1 relative">
-                  <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-tertiary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10 18a8 8 0 110-16 8 8 0 010 16z" /></svg>
-                  <input value={searchQuery} onChange={(e)=> setSearchQuery(e.target.value)} placeholder="Search EST No., enquiry no., client, item, vendor… (all enquiries)" className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-card)] text-xs focus:outline-none focus:border-brand-indigo" />
-                  {(searchQuery || searchActive) && <button type="button" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] text-xs">×</button>}
-                </div>
-                {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
-                  : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{visibleProcurement.length} match{visibleProcurement.length === 1 ? "" : "es"} across all{searchHasMore ? " · top 50" : ""}</span> : null}
-              </div>
-              {enquiryTable(visibleProcurement, "pending")}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[var(--border-card)] mt-3">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">Showing all {visibleProcurement.length} open row{visibleProcurement.length === 1 ? "" : "s"} — procurement is still quoting</span>
-              </div>
-               </section>
-            ) : (
-              <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-10 text-center">
-                <p className="text-sm font-bold text-[var(--text-primary)]">Nothing with procurement</p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">Every open item is quoted — the rest is either awaiting your decision or decided.</p>
-              </div>
-            )
-          )}
-
-          {tab === "history" && (
-            ((searchActive || searchLocal) ? historyEnquiries.length : historyTotal) > 0 ? (
-              <section className="space-y-2">
-              <div className="flex items-center gap-2 mb-3">
-                <div className="flex-1 relative">
-                  <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-tertiary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10 18a8 8 0 110-16 8 8 0 010 16z" /></svg>
-                  <input value={searchQuery} onChange={(e)=> setSearchQuery(e.target.value)} placeholder="Search EST No., enquiry no., client, item, vendor… (all enquiries)" className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-card)] text-xs focus:outline-none focus:border-brand-indigo" />
-                  {(searchQuery || searchActive) && <button type="button" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] text-xs">×</button>}
-                </div>
-                {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
-                  : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{filteredHistory.length} match{filteredHistory.length === 1 ? "" : "es"} across all{searchHasMore ? " · top 50" : ""}</span> : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)]">Sort</label>
-                <select value={historySort} onChange={(e) => setHistorySort(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold cursor-pointer">
-                  <option value="updated_desc">Newest updated</option>
-                  <option value="updated_asc">Oldest updated</option>
-                  <option value="created_desc">Newest created</option>
-                  <option value="created_asc">Oldest created</option>
-                  <option value="label">Enquiry no.</option>
-                </select>
-                <label className="ml-2 text-[11px] font-semibold text-[var(--text-secondary)]">From</label>
-                <input type="date" value={histFrom} onChange={(e) => setHistFrom(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)]">To</label>
-                <input type="date" value={histTo} onChange={(e) => setHistTo(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
-                {(histFrom || histTo || historySort !== "updated_desc") ? (
-                  <button type="button" onClick={() => { setHistFrom(""); setHistTo(""); setHistorySort("updated_desc"); }} className="text-[11px] font-bold text-[var(--color-brand-indigo)]">Reset</button>
-                ) : null}
-              </div>
-              {(!searchActive && !searchLocal && hist.data == null)
-                ? <p className="text-xs font-semibold text-[var(--text-secondary)] animate-pulse py-6 text-center">Loading history…</p>
-                : enquiryTable(visibleHistoryPage, "history")}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[var(--border-card)] mt-3">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">Showing {visibleHistoryPage.length ? (historyPageClamped - 1) * historyPageSize + 1 : 0}–{(historyPageClamped - 1) * historyPageSize + visibleHistoryPage.length} of {searchingNow ? filteredHistory.length : historyTotal} {historyTotalPages > 1 ? `· page ${historyPageClamped} of ${historyTotalPages}` : ""}</span>
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-semibold text-[var(--text-secondary)]">Show</label>
-                  <select value={historyPageSize} onChange={(e) => setHistoryPageSize(Number(e.target.value))} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold cursor-pointer">
-                    {PAGE_SIZE_OPTIONS.map(n => <option key={n} value={n}>{n} / page</option>)}
-                  </select>
-                  <PageJumper page={historyPageClamped} totalPages={historyTotalPages} onJump={setHistoryPage} />
-                </div>
-              </div>
-               </section>
-            ) : (
-              <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-10 text-center">
-                <p className="text-sm font-bold text-[var(--text-primary)]">No decision history yet</p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">Finalized enquiries will appear here date-wise.</p>
-              </div>
-            )
-          )}
+              )
+            )}
+          </section>
 
           {emptyEnquiries.length > 0 && (
             <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-4 space-y-2">

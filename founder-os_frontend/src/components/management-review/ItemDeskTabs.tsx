@@ -1,6 +1,6 @@
 "use client";
 
-// Horizontal item split inside ONE enquiry: Pending from Sales / Procurement /
+// Horizontal item split inside ONE enquiry: Fix spec / Rates awaiting /
 // Management / Decided. The queue view the enquiry was opened from comes
 // first and is selected by default (founder ask 2026-12-07). Pure display —
 // buckets come from enquiry/item-desk.ts.
@@ -20,7 +20,9 @@ const CHIP: Record<ItemBucket, string> = {
   management: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 border-indigo-500/30",
   closed: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30",
 };
-const SHORT: Record<ItemBucket, string> = { sales: "Sales", procurement: "Procurement", management: "Management", closed: "Decided" };
+// Founder naming (2026-12-16): name the work — "Fix spec" (sales) and
+// "Rates awaiting" (procurement) say what is owed, not merely which desk holds it.
+const SHORT: Record<ItemBucket, string> = { sales: "Fix spec", procurement: "Rates awaiting", management: "Management", closed: "Decided" };
 
 /** Queue-row summary: item count per desk, and the item names the CURRENT
  *  view owes (so "Pending from Sales" says WHICH items sales must fix). */

@@ -319,6 +319,29 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       base.media = applyMediaRemovals(base.media as any[]);
       if ((base.media as any[]).length === 0) delete (base as any).media;
     }
+    // ── Amendment marker (management panel stage strip) ──────────────────
+    // A spec change on a line that ALREADY carried a vendor rate is
+    // procurement re-pricing an existing quote, not a line they must source
+    // from scratch. Recorded here because this is the only place both the
+    // stored and the incoming spec are in hand; the tag drives the panel's
+    // 'N spec revisions' strip. Cleared when the item is decided and, for a
+    // revised line, when procurement lands the new rate (see the rate-diff
+    // pass below). Never overwrites 'new_line': an appended line keeps the
+    // reason it was flagged for. Sales edits the spec too, but only an
+    // already-quoted line triggers a re-price, so the rate check is what
+    // makes this precise.
+    {
+      const storedSpec = String((stored as any)?.spec ?? '').trim();
+      const incomingSpec = String((base as any)?.spec ?? '').trim();
+      const hadRate = ((stored as any)?.rates ?? []).length > 0 || (stored as any)?.finalRate !== undefined;
+      if (hadRate && storedSpec && incomingSpec && storedSpec !== incomingSpec && !(base as any).variation) {
+        (base as any).variation = 'spec_revised';
+      } else if (!(base as any).variation) {
+        // follow the stored tag (an outstanding amendment survives saves)
+        (base as any).variation = (stored as any)?.variation;
+      }
+      if (!(base as any).variation) delete (base as any).variation;
+    }
     // ── Loop pass (deterministic records replace the old thread) ──────────
     // Writer desk (surface-aware, same derivation the old trail role used):
     // a privileged writer using the sales UI stamps as sales.
@@ -367,6 +390,10 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     if (actingProcurement && ratesChanged && ratesGrew) {
       loops = answerOpen(loops, 'rates', 'New vendor rates added', role, nowIso);
       loops = answerOpen(loops, 'query', 'Info/alternate fulfilled', role, nowIso, 'procurement');
+      // Re-priced: the spec-revision amendment is settled once procurement
+      // has quoted the changed line again (same posture as the rate loop
+      // above — the panel strip counts OUTSTANDING amendments only).
+      if ((base as any).variation === 'spec_revised') delete (base as any).variation;
     }
     if (actingProcurement && mediaAdded) {
       loops = answerOpen(loops, 'query', 'Reference shared', role, nowIso, 'procurement');
@@ -418,6 +445,9 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
         });
         if (resolved.some((l, i) => l !== loops[i])) loops = resolved;
       }
+      // A decided line has no outstanding amendment left: management has
+      // priced it, so the panel's stage strip must stop counting it.
+      delete (base as any).variation;
     }
     // Server-authored audit notes (visible, same as the old trail remarks).
     if (privileged) {
@@ -745,7 +775,22 @@ export function applyImplicitSentRevision(updates: any, ctx: { stored: any; surf
   // Strictly MORE lines = an append. Reorders, edits and deletes keep the count.
   if (!Array.isArray(incoming) || incoming.length <= storedItems.length) return false;
   reopenSentRevision(updates);
+  tagAppendedLines(updates, storedItems.length);
   return true;
+}
+
+/** Stamp `variation: 'new_line'` on the lines an append introduced, so the
+ *  management panel can say WHY a quoted enquiry came back. Only positions
+ *  at or past `storedCount` are new (reorders and edits keep the count, and a
+ *  remove-then-add keeps a line in place). Never overwrites an existing tag:
+ *  a line keeps the reason it was first flagged for until it is decided. */
+export function tagAppendedLines(updates: any, storedCount: number): void {
+  const items = (updates as any)?.items;
+  if (!Array.isArray(items) || storedCount < 0) return;
+  for (let i = storedCount; i < items.length; i++) {
+    const it = items[i];
+    if (it && !it.variation) it.variation = 'new_line';
+  }
 }
 
 /**
