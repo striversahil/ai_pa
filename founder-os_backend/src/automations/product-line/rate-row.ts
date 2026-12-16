@@ -24,6 +24,25 @@ export function baseRateFor(price: number, discount: unknown): number {
 }
 
 /**
+ * Canonical spec key + JSON used by BOTH VendorRate and SellingRate. The
+ * attribute snapshot (not the bare item) identifies a spec, so the same item
+ * with different dims/brand is a different key and never falsely exact-matches.
+ */
+export function specAttrKeyFromValues(raw: unknown): { attrValues: string; attrKey: string } {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    const key = String(k).trim().slice(0, 120);
+    const val = String(v ?? '').trim().slice(0, 500);
+    if (key && val) clean[key] = val;
+  }
+  return {
+    attrValues: JSON.stringify(clean),
+    attrKey: Object.entries(clean).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join('|').slice(0, 2000),
+  };
+}
+
+/**
  * Request body → pending VendorRate columns.
  * `isCreate` seeds the fields D1 has no default for (quotedAt, attrValues).
  */
@@ -41,16 +60,9 @@ export function rateRowData(body: any, isCreate: boolean): { data: Record<string
     data.productId = v || null;
   }
   if (body?.attrValues !== undefined) {
-    const raw = body.attrValues;
-    const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-    const clean: Record<string, string> = {};
-    for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
-      const key = String(k).trim().slice(0, 120);
-      const val = String(v ?? '').trim().slice(0, 500);
-      if (key && val) clean[key] = val;
-    }
-    data.attrValues = JSON.stringify(clean);
-    data.attrKey = Object.entries(clean).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `${k}=${v}`).join('|').slice(0, 2000);
+    const { attrValues, attrKey } = specAttrKeyFromValues(body.attrValues);
+    data.attrValues = attrValues;
+    data.attrKey = attrKey;
   } else if (isCreate) {
     data.attrValues = '{}';
     data.attrKey = '';

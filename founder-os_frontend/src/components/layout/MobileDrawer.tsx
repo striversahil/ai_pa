@@ -33,7 +33,7 @@ const DASH_ICONS: Record<string, LucideIcon> = {
   "sheet-analysis": Table2,
   sales: TrendingUp,
   crm: PackageCheck,
-  "enquiry-procurement": ClipboardCheck,
+  "procurement-panel": ClipboardCheck,
   "enquiry-management": Crown,
   "telecalling-agent-analysis": Table2,
 };

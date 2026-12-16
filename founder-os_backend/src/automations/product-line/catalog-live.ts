@@ -16,8 +16,8 @@ import { getD1Database } from '../../shared/prisma-d1';
 import { parseConditions, type SpecCondition } from './spec-conditions';
 import type { KypProduct, KypSpecProp, KypSpecRule } from './kyp-catalog';
 
-export const LIVE_CATALOG_KEY = 'product-line:catalog:v4';
-export const LIVE_CATALOG_KEY_PREV = 'product-line:catalog:v3';
+export const LIVE_CATALOG_KEY = 'product-line:catalog:v5';
+export const LIVE_CATALOG_KEY_PREV = 'product-line:catalog:v4';
 const TTL_MS = 10 * 60 * 1000;
 
 interface GuideRow {
@@ -42,11 +42,18 @@ interface ProductRow {
   name: string;
   aliases: string | null;
   active: unknown;
+  concluded: unknown;
+  concludedBy: string | null;
+  concludedAt: string | null;
 }
 
 export interface LiveProduct extends KypProduct {
   id: string;
   active: boolean;
+  /** Management locked the whole definition (mig 0245). */
+  concluded: boolean;
+  concludedBy: string;
+  concludedAt: string | null;
   /** Field-state rules from `KypGuide.condition` (bounds stay in `rules`). */
   conditions: SpecCondition[];
 }
@@ -115,7 +122,7 @@ async function load(): Promise<LiveCatalog> {
   const db = getD1Database();
   const [prodRes, guideRes] = await db.batch([
     db.prepare(
-      'SELECT id, key, category, name, aliases, active FROM ProductItem ORDER BY category, name',
+      'SELECT id, key, category, name, aliases, active, concluded, concludedBy, concludedAt FROM ProductItem ORDER BY category, name',
     ),
     db.prepare(
       'SELECT productId, attrKey, question, isRequired, sortOrder, condition, type, enumJson, minNum, maxNum, ' +
@@ -171,6 +178,9 @@ async function load(): Promise<LiveCatalog> {
         rules,
         conditions: conditions.filter((c) => c.key in props && c.whenKey in props),
         active: true,
+        concluded: p.concluded === 1 || p.concluded === true,
+        concludedBy: String(p.concludedBy ?? ''),
+        concludedAt: p.concludedAt ? String(p.concludedAt) : null,
       };
     });
 
@@ -188,8 +198,9 @@ export async function getLiveCatalog(): Promise<LiveCatalog> {
 
 export async function invalidateLiveCatalog(): Promise<void> {
   await cacheDel(LIVE_CATALOG_KEY).catch(() => {});
-  // Drop the pre-nesting key too so a rollback cannot serve a stale v3 shape.
+  // Drop the pre-nesting keys too so a rollback cannot serve a stale shape.
   await cacheDel(LIVE_CATALOG_KEY_PREV).catch(() => {});
+  await cacheDel('product-line:catalog:v3').catch(() => {});
 }
 
 /** Product lookup by row id, schema key or label (case-insensitive). */

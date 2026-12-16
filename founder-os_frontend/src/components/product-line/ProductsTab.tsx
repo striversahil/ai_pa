@@ -25,9 +25,14 @@ interface Props {
   onChanged: () => void;
   onExport: () => void;
   exporting: boolean;
+  /** Management (full): may create/delete products and conclude them. */
+  isFull?: boolean;
+  /** Procurement raises a change request for a concluded product. */
+  onRequest?: (product: KypProduct) => void;
+  onConclude?: (product: KypProduct, concluded: boolean) => void;
 }
 
-export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged, onExport, exporting }: Props) {
+export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged, onExport, exporting, isFull = false, onRequest, onConclude }: Props) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -116,7 +121,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
           <button type="button" className={ghostBtn} onClick={onExport} disabled={exporting}>
             <Download size={13} /> {exporting ? "Building JSON…" : "Download KYP JSON"}
           </button>
-          {canEdit ? (
+          {isFull ? (
             <button type="button" className={primaryBtn} onClick={() => { setCreating(true); setNewCategory(cat || catalog?.categories[0] || ""); }}>
               <Plus size={13} /> New product
             </button>
@@ -158,7 +163,14 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
                 className="w-full grid grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,1.6fr)_80px_90px_110px_28px] gap-2 px-4 py-2.5 text-left hover:bg-[var(--bg-input)] transition-colors"
               >
                 <span className="min-w-0">
-                  <span className="block text-sm font-bold text-[var(--text-primary)] truncate">{product.label}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="block text-sm font-bold text-[var(--text-primary)] truncate">{product.label}</span>
+                    {product.concluded ? (
+                      <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        Concluded
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="block text-[10px] font-mono text-[var(--text-tertiary)] truncate">{product.key}</span>
                 </span>
                 <span className="flex items-center gap-1.5 min-w-0">
@@ -200,11 +212,14 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
           product={open}
           guide={payload?.guide?.[open.id] ?? []}
           categories={catalog?.categories ?? []}
-          canEdit={canEdit}
+          canEdit={canEdit && (!open.concluded || isFull)}
           mut={mut}
           onClose={() => setOpenId(null)}
           onChanged={onChanged}
           onDelete={() => void remove(open)}
+          isFull={isFull}
+          onConclude={onConclude ? (c) => onConclude(open, c) : undefined}
+          onRequest={onRequest ? () => onRequest(open) : undefined}
         />
       ) : null}
     </div>

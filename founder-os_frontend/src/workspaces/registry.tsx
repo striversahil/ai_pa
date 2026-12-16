@@ -21,10 +21,9 @@ const AccountsDashboard = dynamic(() => import("@/components/AccountsDashboard")
 const DigitalMarketingDashboard = dynamic(() => import("@/components/DigitalMarketingDashboard"), { ssr: false });
 const HumanResourcesDashboard = dynamic(() => import("@/components/HumanResourcesDashboard"), { ssr: false });
 const AutopilotDashboard = dynamic(() => import("@/components/AutopilotDashboard"), { ssr: false });
-const ProcurementQueue = dynamic(() => import("@/components/ProcurementQueue"), { ssr: false });
-const ManagementReview = dynamic(() => import("@/components/ManagementReview"), { ssr: false });
+const ProcurementPanel = dynamic(() => import("@/components/procurement-panel/ProcurementPanel"), { ssr: false });
+const ManagementPanel = dynamic(() => import("@/components/management-panel/ManagementPanel"), { ssr: false });
 const CrmDashboard = dynamic(() => import("@/components/CrmDashboard"), { ssr: false });
-const ProductLineDashboard = dynamic(() => import("@/components/ProductLineDashboard"), { ssr: false });
 const SamarthOverviewDashboard = dynamic(() => import("@/components/SamarthOverviewDashboard"), { ssr: false });
 const SahilOverviewDashboard = dynamic(() => import("@/components/SahilOverviewDashboard"), { ssr: false });
 const LinkedinDashboard = dynamic(() => import("@/components/LinkedinDashboard"), { ssr: false });
@@ -49,10 +48,9 @@ const RENDERERS: Record<string, React.ComponentType> = {
   "digital-marketing": DigitalMarketingDashboard,
   "human-resources": HumanResourcesWorkspace,
   "whatsapp-autopilot": AutopilotDashboard,
-  "enquiry-procurement": ProcurementQueue,
-  "enquiry-management": ManagementReview,
+  "procurement-panel": ProcurementPanel,
+  "enquiry-management": ManagementPanel,
   crm: CrmDashboard,
-  "product-line": ProductLineDashboard,
   "samarth-overview": SamarthOverviewDashboard,
   "sahil-overview": SahilOverviewDashboard,
   linkedin: LinkedinDashboard,

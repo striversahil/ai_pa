@@ -204,6 +204,20 @@ export function useProductMutations(
     [run],
   );
 
+  /** Management: lock/reopen a product's whole definition (mig 0245). */
+  const concludeProduct = useCallback(
+    (id: string, concluded: boolean) =>
+      run(
+        (cat, pay) => ({
+          cat: cat ? { ...cat, products: cat.products.map((p) => (p.id === id ? { ...p, concluded } : p)) } : cat,
+          pay,
+        }),
+        () => productLineApi.concludeProduct(id, concluded),
+        true,
+      ),
+    [run],
+  );
+
   // Category edits touch many products at once: no local guess, just resync.
   const addCategory = useCallback(
     (name: string) => run((cat, pay) => ({ cat, pay }), () => productLineApi.addCategory(name), true),
@@ -218,7 +232,7 @@ export function useProductMutations(
     [run],
   );
 
-  return { saveGuide, deleteGuide, reorderGuides, saveProduct, createProduct, deleteProduct, addCategory, renameCategory, deleteCategory };
+  return { saveGuide, deleteGuide, reorderGuides, saveProduct, createProduct, deleteProduct, concludeProduct, addCategory, renameCategory, deleteCategory };
 }
 
 export type ProductMutations = ReturnType<typeof useProductMutations>;

@@ -465,13 +465,18 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     try {
       const all = await getManagementQueues(createEnquiryStore(c.env));
       if (c.req.query('queue') === 'history') {
+        // Sorting + a date window over the COMPLETE history (not the page).
+        const { historyView } = await import('../../modules/enquiries/queue-sort');
+        const history = historyView(all.history, {
+          sort: c.req.query('sort'), from: c.req.query('from'), to: c.req.query('to'),
+        });
         if (c.req.query('all') === '1') {
-          return c.json({ rows: EnquiryRoutes.stripQueueMediaUrls(all.history), total: all.history.length, computedAt: all.computedAt });
+          return c.json({ rows: EnquiryRoutes.stripQueueMediaUrls(history), total: history.length, computedAt: all.computedAt });
         }
         const page = Math.max(1, Math.floor(Number(c.req.query('page')) || 1));
         const limit = Math.min(100, Math.max(1, Math.floor(Number(c.req.query('limit')) || 50)));
-        const total = all.history.length;
-        const rows = EnquiryRoutes.stripQueueMediaUrls(all.history.slice((page - 1) * limit, page * limit));
+        const total = history.length;
+        const rows = EnquiryRoutes.stripQueueMediaUrls(history.slice((page - 1) * limit, page * limit));
         return c.json({ rows, total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)), computedAt: all.computedAt });
       }
       return c.json({

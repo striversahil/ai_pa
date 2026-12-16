@@ -4,9 +4,9 @@ Everything below was split out of an oversized file by `scripts/refactor/split-m
 
 Conventions: frontend `<Name>.tsx` = one component, `helpers.ts` = non-UI helpers, `types.ts` = types. Backend `pure.ts` = synchronous logic with **no** DB/cache/network/async (safe to reuse anywhere, including tests), `io.ts` = everything that does I/O, `types.ts` = types. `pure.ts` never imports `io.ts`.
 
-Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/ErrorState, Table, TabBar, MonthCalendar, Modal, ConfirmDialog, OverlayPortal, Popover, Pager/PageJumper/ChangesBanner) · `@/lib/format` (money/date formatters) · **paged lists** `@/hooks/usePagedQuery` + `@/lib/paging` ↔ backend `shared/paging.ts` (`parsePageQuery`, `searchClause`, `pagedQuery`) · `@/workspaces` (WorkspaceRenderer, workspaceDataUrl, useWorkspaces, useWorkspaceHost) · backend `worker/viewer.ts` (getViewer/getViewerMe), `worker/http.ts` (readBody), `modules/workspaces/` (catalog, scoping, getWorkspaceData).
+Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/ErrorState, Table, TabBar, Modal, ConfirmDialog, Popover) · `@/lib/format` (money/date formatters) · `@/workspaces` (WorkspaceRenderer, workspaceDataUrl, useWorkspaces, useWorkspaceHost) · backend `worker/viewer.ts` (getViewer/getViewerMe), `worker/http.ts` (readBody), `modules/workspaces/` (catalog, scoping, getWorkspaceData).
 
-## Frontend (133 files)
+## Frontend (308 files)
 
 ### `components/accounts-dashboard/`
 - `Controller.tsx` — components: `Controller`
@@ -15,10 +15,14 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `RosterRowEditor.tsx` — components: `RosterRowEditor`
 - `StatusChip.tsx` — components: `StatusChip`
 - `TaskRow.tsx` — components: `TaskRow`
+- `TaskThreadRow.tsx` — components: `TaskThreadRow`
 - `TeamBoard.tsx` — components: `TeamBoard`
 - `TemplateCreator.tsx` — components: `TemplateCreator`
+- `ThreadEntryRow.tsx` — components: `ThreadEntryRow`
+- `ThreadList.tsx` — components: `ThreadList`
+- `api.ts` — functions/values: `fetchThread`, `resolveLateWork`, `syncThreadWindow`
 - `helpers.ts` — functions/values: `FREQS`, `ROLES`, `fmtSize`, `fmtDur`, `fmtShort`, `istToday`, `shiftDay`, `matchSelfRoster`, `ACTOR_KEY`, `fmtToday`, `csvCell`, `PATTERN_MONTHS`, `PATTERN_WEEKDAYS`, `WEEKDAY_NUM`, `PATTERNS`, `ord`, `parseDayList`, `buildTemplateBody`
-- `types.ts` — types: `FileItem`, `TaskItem`, `UnscheduledItem`, `RosterRow`, `TemplateRow`, `TeamMember`, `FreqStat`, `TeamData`, `DashData`, `AccountsView`, `LaneStat`, `PatternKey`
+- `types.ts` — types: `FileItem`, `TaskItem`, `UnscheduledItem`, `RosterRow`, `TemplateRow`, `TeamMember`, `FreqStat`, `TeamData`, `DashData`, `ThreadCounts`, `ThreadSlot`, `ThreadRow`, `ThreadBucket`, `ThreadEntry`, `ThreadDetail`, `AccountsView`, `LaneStat`, `PatternKey`
 
 ### `components/accounts/payment-dues/`
 - `Amount.tsx` — components: `Amount`
@@ -29,11 +33,38 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `helpers.ts` — functions/values: `PAYMENT_CATEGORIES`, `identifierMeta`, `BUCKETS`, `fmtDateTime`, `WEEKDAY_SHORT`, `MONTH_SHORT`, `schedLabel`, `inputCls`, `postJson`, `groupBills`
 - `types.ts` — types: `PaymentAttachment`, `PaymentDueRow`, `PaymentSummary`, `MainTab`, `Bucket`, `BillGroup`
 
+### `components/attendance/`
+- `AttendanceDevice.tsx` — components: `AttendanceDevice`
+- `Devices.tsx` — components: `Devices`; types: `EmployeeOption`
+- `OfficeQr.tsx` — components: `OfficeQr`
+- `PunchScreen.tsx` — components: `PunchScreen`
+
+### `components/campaigns/`
+- `CampaignCard.tsx` — —
+- `CampaignDetail.tsx` — —
+- `CampaignForm.tsx` — —
+- `CampaignsPanel.tsx` — —
+
 ### `components/chat/`
+- `MentionHighlight.tsx` — functions/values: `renderBodyWithMentions`
+- `MentionPopover.tsx` — —
 - `api.ts` — functions/values: `onChannelsChanged`, `notifyChannelsChanged`, `chatListChanged`, `fetchChannels`, `fetchChannelMessages`
+- `mentions.ts` — functions/values: `findMentionQuery`, `insertMention`, `pruneMentions`, `filterMentionCandidates`; types: `MentionQuery`
+
+### `components/core-quote/`
+- `CreateQuoteDrawer.tsx` — —
+- `QuotationBoard.tsx` — —
+- `QuotationCard.tsx` — components: `MemoQuotationCard`
+- `QuotationDrawer.tsx` — —
+- `QuoteDocumentView.tsx` — —
+- `QuoteItemEditor.tsx` — functions/values: `priceLines`
+- `QuoteNotes.tsx` — —
 
 ### `components/debtors-tracker/`
+- `DashboardHeader.tsx` — —
 - `DashboardModals.tsx` — types: `DashboardModalsProps`
+- `RangeBar.tsx` — —
+- `RegionMapPanel.tsx` — —
 
 ### `components/debtors-tracker/tabs/ageing-tab/`
 - `PromiseBadge.tsx` — components: `PromiseBadge`
@@ -47,6 +78,7 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 
 ### `components/debtors-tracker/tabs/summary-tab/`
 - `AdvanceQuadrant.tsx` — components: `AdvanceQuadrant`
+- `ComparisonSection.tsx` — —
 - `MetricCard.tsx` — components: `MetricCard`
 - `RegionStrip.tsx` — components: `RegionStrip`
 - `SectionHeading.tsx` — components: `SectionHeading`
@@ -77,47 +109,147 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `types.ts` — types: `EnquiryDetailProps`
 
 ### `components/enquiry-modal/`
+- `ClientAccountPicker.tsx` — —
+- `EnquiryClientLink.tsx` — —
+- `lead-prefill.ts` — functions/values: `leadPrefillFor`, `withCaptureLeadId`; types: `LeadPrefill`
 - `source-picker.tsx` — components: `MARKETING_CHANNELS`, `SOURCE_OPTIONS`; functions/values: `isMarketingChannel`
+
+### `components/enquiry-threads/`
+- `Attachments.tsx` — components: `AttachButton`, `AttachmentList`; functions/values: `useAttachDraft`; types: `AttachDraft`
+- `EnquiryThreadsProvider.tsx` — functions/values: `useItemThreadsCtx`
+- `ItemQueries.tsx` — —
+- `NewThreadForm.tsx` — —
+- `ThreadCard.tsx` — components: `PrivateNotice`, `ReplyAsManagement`
+- `ThreadInbox.tsx` — —
 
 ### `components/enquiry-tracker/`
 - `LiveToast.tsx` — types: `LiveToastKind`, `LiveToastData`
 
-### `components/field-staff-panel/`
-- `CheckInBar.tsx` — components: `CheckInBar`
-- `FollowupBox.tsx` — components: `FollowupBox`
-- `FollowupToggle.tsx` — components: `FollowupToggle`
-- `MillFacts.tsx` — components: `MillFacts`
-- `MillList.tsx` — components: `MillList`
-- `OpenVisitBanner.tsx` — components: `OpenVisitBanner`
-- `StatusDot.tsx` — components: `StatusDot`
-- `VisitCard.tsx` — components: `VisitCard`
-- `helpers.ts` — functions/values: `inputCls`
+### `components/field-logger/`
+- `ExpenseReview.tsx` — —
+- `PairingConsole.tsx` — —
+- `RouteMap.tsx` — types: `RouteStop`
+- `StaffActivityCard.tsx` — —
+
+### `components/field-reporting/`
+- `DraftDialog.tsx` — —
+- `DraftInbox.tsx` — —
+- `FieldReportsCard.tsx` — —
 
 ### `components/human-resources/`
+- `AssetModal.tsx` — —
+- `AssetsTab.tsx` — —
+- `ChartPositionModal.tsx` — —
+- `ControllerTab.tsx` — —
+- `EmployeeDocumentsModal.tsx` — —
+- `InventoryCategoriesModal.tsx` — —
+- `LeaveDecisionModal.tsx` — —
+- `LookupModal.tsx` — —
 - `OrgPositionPicker.tsx` — —
 - `OrganizationTab.tsx` — —
+- `PolicyTab.tsx` — —
+- `PositionVideoSlot.tsx` — —
+- `ShiftSection.tsx` — —
+- `StandardModal.tsx` — —
+- `StockBadge.tsx` — —
+
+### `components/integrations/`
+- `AccountForm.tsx` — components: `AccountForm`
+- `AiTab.tsx` — components: `AiTab`
+- `DeliveriesTab.tsx` — components: `DeliveriesTab`
+- `EventDrawer.tsx` — components: `EventDrawer`
+- `IntegrationsDashboard.tsx` — —
+- `OverviewTab.tsx` — components: `OverviewTab`
+- `ProviderActivity.tsx` — components: `ProviderActivity`
+- `ProviderDrawer.tsx` — components: `ProviderDrawer`
+- `ProviderSetup.tsx` — components: `ProviderSetup`
+- `ProvidersTab.tsx` — components: `ProvidersTab`
+- `gateway-ui.tsx` — components: `ProviderGlyph`, `ProviderMark`, `CategoryBadge`, `DirectionBadge`, `DeliveryBadge`, `StatusPill`, `CopyButton`, `FieldLabel`, `EmptyState`; functions/values: `inputClass`, `textareaClass`, `selectClass`
+
+### `components/layout/`
+- `ViewAsBanner.tsx` — components: `ViewAsBanner`
 
 ### `components/layout/sidebar/`
 - `helpers.ts` — functions/values: `DASH_ICONS`
 - `types.ts` — types: `SidebarRow`, `SidebarProps`
 
+### `components/lead-engine/`
+- `LeadEnginePanel.tsx` — —
+- `LeadRow.tsx` — —
+- `LeadStageChip.tsx` — —
+- `LinkEnquiryModal.tsx` — —
+- `NewLeadModal.tsx` — —
+- `QuickCapturePane.tsx` — —
+- `UnqualifyDialog.tsx` — —
+
+### `components/management-panel/`
+- `ManagementPanel.tsx` — —
+
 ### `components/management-rates-panel/`
+- `SalesClarification.tsx` — —
+- `SalesExtras.tsx` — components: `StepLabel`
 - `types.ts` — types: `MarkupMode`, `ManagementRatesPanelProps`
 
 ### `components/management-review/`
-- `PageJumper.tsx` — components: `PageJumper`
-- `helpers.ts` — functions/values: `isManagementPending`, `pageWindow`
+- `CaptureDisclosure.tsx` — components: `CaptureLeadBlock`, `SpecPara`
+- `ClientAttachments.tsx` — —
+- `ItemDeskTabs.tsx` — components: `ItemDeskSummary`
+- `PageJumper.tsx` — —
+- `ReviewDrawer.tsx` — types: `ReviewDrawerProps`
+- `helpers.ts` — functions/values: `isManagementPending`
+
+### `components/master-data/`
+- `AccountRequestsPanel.tsx` — —
+- `BusinessOutstanding.tsx` — —
+- `ChangeRequestCard.tsx` — —
+- `ChangeRequestsPanel.tsx` — —
+- `CreateCustomerModal.tsx` — components: `CreateCustomerModal`
+- `ExportModal.tsx` — —
 
 ### `components/master-data/customer-drawer/`
-- `ChipRow.tsx` — components: `ChipRow`
-- `Pill.tsx` — components: `Pill`
+- `AuditTrail.tsx` — —
+- `BusinessHistory.tsx` — —
+- `ContactSections.tsx` — components: `PrimaryContactSection`, `AdditionalContactsSection`
+- `CurrentEstimates.tsx` — —
+- `ExtraFields.tsx` — —
+- `PendingChanges.tsx` — —
+- `ProfileSections.tsx` — components: `AddressesSection`, `LocationTaxSection`
+- `RecordHero.tsx` — types: `CopyState`
+- `SectionCard.tsx` — types: `SectionTone`
+- `Sections.tsx` — —
 - `StatusPill.tsx` — components: `StatusPill`
+- `addresses.ts` — functions/values: `ADDRESS_KEYS`, `ADDRESS_LABELS`, `ADDRESS_FIELDS`, `normalizeAddressKey`, `deriveAddressLinks`, `linkedAddressText`; types: `AddressKey`
 - `helpers.ts` — functions/values: `DRAFT_KEYS`, `MANAGER_KEYS`, `REGIONS`, `toDraft`, `draftToPatch`
-- `types.ts` — types: `Draft`
+- `types.ts` — functions/values: `secondaryFromCustomer`; types: `DraftContact`, `Draft`
 
 ### `components/master-data/master-data-view/`
+- `FilterPanel.tsx` — components: `FilterPanel`
 - `Kpi.tsx` — components: `Kpi`
-- `helpers.ts` — functions/values: `CustomerDrawer`, `EditorsPanel`, `ImportModal`, `DUPLICATE_OPTIONS`
+- `SearchPanel.tsx` — components: `SearchPanel`
+- `helpers.ts` — functions/values: `CustomerDrawer`, `EditorsPanel`, `ImportModal`, `ExportModal`, `CreateCustomerModal`
+
+### `components/my-leave/`
+- `LeaveApplicationView.tsx` — —
+- `LeaveApplyModal.tsx` — —
+
+### `components/notifications/`
+- `LevelDot.tsx` — components: `LevelDot`, `LevelChip`
+- `NotificationBell.tsx` — components: `NotificationBadge`, `NotificationBell`
+- `NotificationDrawer.tsx` — components: `NotificationDrawer`
+- `NotificationFab.tsx` — components: `NotificationFab`
+- `NotificationOverlay.tsx` — components: `NotificationOverlay`
+- `NotificationToasts.tsx` — components: `NotificationToasts`
+
+### `components/ops-console/`
+- `ClassifyDrawer.tsx` — components: `ClassifyDrawer`
+- `CoverageTab.tsx` — components: `CoverageTab`
+- `OpsConsole.tsx` — components: `OpsConsole`
+- `RulesTab.tsx` — components: `RulesTab`
+- `UnclassifiedTab.tsx` — components: `UnclassifiedTab`
+- `shared.tsx` — components: `DecisionBadge`, `CountBadge`, `FieldStrip`, `ChangedChips`, `PreviewBlock`; functions/values: `when`
+
+### `components/procurement-panel/`
+- `ProcurementPanel.tsx` — —
 
 ### `components/procurement-queue/`
 - `EnquiryStatus.tsx` — components: `EnquiryStatus`
@@ -125,29 +257,68 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `types.ts` — types: `EnquiryList`
 
 ### `components/product-line-dashboard/`
-- `helpers.ts` — functions/values: `panel`, `field`, `label`, `primaryBtn`, `ghostBtn`, `dangerBtn`, `iconBtn`, `api`, `fmtINR`, `isHttpUrl`, `isPhotoValue`, `isNum`, `shortDate`, `HUES`, `hueFor`, `attrLabel`, `specSummary`
+- `helpers.ts` — functions/values: `api`, `fmtINR`, `isHttpUrl`, `isPhotoValue`, `isNum`, `shortDate`, `HUES`, `hueFor`, `attrLabel`, `specSummary`
 - `types.ts` — types: `ProductRow`, `GuideRow`, `VendorRow`, `RateRow`, `Payload`, `Detail`
 
-### `components/product-line/` (2026-11-23)
-- `ProductsTab.tsx`, `ProductEditor.tsx`, `SpecsEditor.tsx`, `SpecRowEditor.tsx` — the editable catalogue
-- `CategoryManager.tsx` — add / rename-everywhere / delete-if-empty categories
-- `RatesSheet.tsx`, `RatesFilters.tsx`, `RateDrawer.tsx` — vendor rates as a spreadsheet
-- `PromptDrawer.tsx` — the saved rate-intake prompt (copy for a chat agent)
-- `RateImporter.tsx` — preview the agent's `{rates:[…]}`, decide new vendors, import as one batch
-- `BatchLogDrawer.tsx` — every bulk paste, its failures, and the undo
-- `VendorsTab.tsx`, `Skeletons.tsx`
+### `components/product-line/`
+- `BatchLogDrawer.tsx` — components: `BatchLogDrawer`
+- `CategoryManager.tsx` — components: `CategoryManager`
+- `PriceChat.tsx` — —
+- `ProductEditor.tsx` — components: `ProductEditor`
+- `ProductsTab.tsx` — components: `ProductsTab`
+- `PromptDrawer.tsx` — components: `PromptDrawer`
+- `RateDrawer.tsx` — components: `RateDrawer`; types: `RateDraft`
+- `RateImporter.tsx` — components: `RateImporter`
+- `RatesFilters.tsx` — components: `RatesFilters`
+- `RatesSheet.tsx` — components: `RatesSheet`
+- `RequestsTab.tsx` — components: `RequestsTab`
+- `SalesRateTab.tsx` — components: `SALES_RATE_PROMPT`, `SalesRateTab`
+- `Skeletons.tsx` — components: `SheetSkeleton`, `TableSkeleton`, `DrawerSkeleton`
+- `SpecConditionBuilder.tsx` — components: `SpecConditionBuilder`; types: `SpecOption`
+- `SpecConditionValue.tsx` — components: `OPS_BY_TYPE`, `OP_LABEL`, `SpecConditionValue`; functions/values: `opsForType`, `ruleValueFor`
+- `SpecFieldGrid.tsx` — components: `SpecFieldGrid`; functions/values: `seedSpecValues`, `specDocFrom`; types: `SpecDraft`, `SpecProduct`
+- `SpecRowEditor.tsx` — components: `SpecRowEditor`
+- `SpecsEditor.tsx` — components: `SpecsEditor`
+- `VendorsTab.tsx` — components: `VendorsTab`
 
-### `product-line/` (domain)
-- `api.ts` — `productLineApi`, `downloadKypSchema`
-- `hooks.ts` — `usePayload`, `useCatalog`, `useRates` (draft + `run()` + `patchAndRun`), `useRateDetail`, `usePrompt`, `useBatches`
-- `filters.ts` — `RateFilters`, `toQuery`, `missingFields`, `MISSING_OPTIONS`, `RATES_PAGE_MAX`
-- `types.ts` — `KypProduct`, `KypSpec`, `LiveCatalog`, `RateRow`, `RateDetail`, `Paged`
+### `components/quote-template/`
+- `AddressFormatModal.tsx` — —
+- `ColumnDragBar.tsx` — components: `PREVIEW_TABLE_HEADER_PX`; functions/values: `resizeColumns`
+- `GeneralSection.tsx` — —
+- `HeaderFooterSection.tsx` — —
+- `LabelsPanel.tsx` — —
+- `OtherSection.tsx` — —
+- `RichContentModal.tsx` — —
+- `TableSection.tsx` — —
+- `TemplateAssetField.tsx` — —
+- `TemplateBuilder.tsx` — —
+- `TemplatePreview.tsx` — types: `TemplatePreviewProps`
+- `TextStyleControl.tsx` — components: `EMPTY_STYLE`
+- `TotalsSection.tsx` — —
+- `TransactionSection.tsx` — —
+- `builder-types.ts` — functions/values: `TAB_LABELS`; types: `BuilderTab`, `UpdateDesign`, `SectionProps`
+- `controls.tsx` — components: `INPUT`, `INPUT_SM`, `Field`, `TextInput`, `NumberInput`, `ColorInput`, `ToggleRow`, `Accordion`, `Segmented`, `Select`, `SectionIntro`
 
 ### `components/sales-controller-panel/`
+- `BusinessUnitModal.tsx` — —
+- `BusinessUnitsSection.tsx` — —
+- `EnquiryNumberingSection.tsx` — components: `EnquiryNumberingSection`
 - `ExportDataSection.tsx` — components: `ExportDataSection`
 - `HistoryResetSection.tsx` — components: `HistoryResetSection`
+- `QuotationNumberingSection.tsx` — components: `QuotationNumberingSection`
+- `QuotationTemplateSection.tsx` — components: `QuotationTemplateSection`
+- `RegionModal.tsx` — —
+- `SalesRegionsSection.tsx` — —
+- `SeriesNumberingCards.tsx` — components: `SeriesNumberingCards`
 - `UnmappedSection.tsx` — components: `UnmappedSection`
 - `helpers.ts` — functions/values: `TELECALLING_EVENTS`, `hasSalesManagerAccess`, `downloadCsv`, `EXPORT_PERIODS`
+
+### `components/settings/ai-gateway/`
+- `AiGatewayPanel.tsx` — components: `AiGatewayPanel`
+- `HealthBadge.tsx` — components: `HealthBadge`
+- `NewProviderForm.tsx` — components: `NewProviderForm`
+- `PlaygroundPanel.tsx` — components: `PlaygroundPanel`
+- `ProviderCard.tsx` — components: `ProviderCard`
 
 ### `components/sheet-analysis-dashboard/`
 - `helpers.ts` — functions/values: `ACCENT_CLASS`, `formatIso`
@@ -157,6 +328,15 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `helpers.ts` — functions/values: `MAX_MEDIA_BYTES`
 - `types.ts` — types: `SpecificationsSectionProps`
 
+### `components/stock/`
+- `ItemDrawer.tsx` — components: `ItemDrawer`
+- `LocationsTab.tsx` — components: `LocationsTab`
+- `MovementDrawer.tsx` — components: `MovementDrawer`
+- `MovementsTab.tsx` — components: `MovementsTab`
+- `OverviewCards.tsx` — components: `OverviewCards`, `StaleNote`
+- `SpecFields.tsx` — components: `SpecFields`; functions/values: `seedSpecs`, `specsToValues`
+- `StockFilters.tsx` — components: `EMPTY_STOCK_FILTERS`, `StockFilters`; functions/values: `activeFilterCount`; types: `StockFilterState`
+
 ### `components/telecalling-dashboard/`
 - `CallTagControl.tsx` — components: `CallTagControl`
 - `KraBar.tsx` — components: `KraBar`
@@ -164,33 +344,57 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `NextStepControl.tsx` — components: `NextStepControl`
 - `OrgBadge.tsx` — components: `OrgBadge`
 - `QueryErrorBanner.tsx` — components: `QueryErrorBanner`
+- `RegionPipelines.tsx` — components: `RegionPipelines`; types: `RegionPipelinesProps`
 - `SatChip.tsx` — components: `SatChip`
 - `ShieldChip.tsx` — components: `ShieldChip`
 - `SnatchChip.tsx` — components: `SnatchChip`
 - `StaleChip.tsx` — components: `StaleChip`
-- `helpers.ts` — functions/values: `CALL_TAG_META`, `localIsoDay`, `kraStatus`, `regionKey`, `regionQuery`, `adaptLeaderRow`, `adaptBoardStaff`, `adaptDashData`, `adaptAgentView`, `TELECALLING_EVENTS`, `TABS`, `fmtTalk`, `fmtNum`, `fmtLakh`, `convTier`, `LIGHT_TEXT`, `LIGHT_BG`, `LIGHT_CHIP`, `worst`, `OVERALL_LABEL`
-- `types.ts` — types: `LeaderRow`, `RiskRow`, `RegionInfo`, `BoardClosedItemLite`, `UnmappedItem`, `UnmappedAcceptedItem`, `DashData`, `DailyRow`, `FollowUp`, `CallTagValue`, `CallTagDelta`, `AgentViewData`, `RosterRow`, `View`, `TrafficLight`
+- `helpers.ts` — functions/values: `CALL_TAG_META`, `localIsoDay`, `kraStatus`, `regionKey`, `regionQuery`, `adaptLeaderRow`, `adaptBoardStaff`, `adaptDashData`, `adaptAgentView`, `TELECALLING_EVENTS`, `fmtTalk`, `fmtNum`, `fmtLakh`, `convTier`, `LIGHT_TEXT`, `LIGHT_BG`, `LIGHT_CHIP`, `worst`, `OVERALL_LABEL`
+- `types.ts` — types: `LeaderRow`, `RiskRow`, `RegionInfo`, `BoardClosedItemLite`, `UnmappedItem`, `UnmappedAcceptedItem`, `DashData`, `DailyRow`, `FollowUp`, `CallTagValue`, `CallTagDelta`, `AgentViewData`, `RosterRow`, `TrafficLight`
+
+### `components/telecalling/`
+- `CustomerPushSection.tsx` — —
+- `CustomerSchemaSection.tsx` — —
 
 ### `components/telecalling/auto-dialer/`
 - `AppDownload.tsx` — components: `AppDownload`
 - `AutoDialerSection.tsx` — —
+- `CustomerCallLog.tsx` — —
+- `DialerBatches.tsx` — components: `DialerBatches`
 - `DialerSettings.tsx` — components: `DialerSettings`
 - `HourlyReport.tsx` — components: `HourlyReport`
 - `LiveBoard.tsx` — components: `LiveBoard`
+- `LiveCallAccount.tsx` — —
 - `PairRequests.tsx` — components: `PairRequests`; types: `AgentOption`
 - `Recordings.tsx` — components: `Recordings`
+- `ScheduledBreaks.tsx` — components: `ScheduledBreaks`
+- `Unreachable.tsx` — components: `Unreachable`
 
-### `components/telecalling/neo-dove-campaign-section/`
-- `AgentUrlRow.tsx` — components: `AgentUrlRow`
-- `helpers.ts` — functions/values: `jsonFetch`
-- `types.ts` — types: `Props`
+### `components/telecalling/customer-push/`
+- `HistoryTable.tsx` — —
+- `PreviewCard.tsx` — —
+
+### `components/telecalling/customer-schema/`
+- `FieldEditor.tsx` — —
+- `SchemaEditor.tsx` — —
+- `helpers.ts` — functions/values: `inputClass`, `FIELD_TYPES`, `blankField`, `blankSubfield`, `blankSection`, `setSection`, `setField`, `moveField`
 
 ### `components/ui/`
 - `Button.tsx` — components: `Button`; functions/values: `buttonClass`; types: `ButtonVariant`, `ButtonSize`
+- `DataTable.tsx` — components: `DataTable`; types: `DataColumn`
+- `DateRangePicker.tsx` — types: `DateRangeValue`, `DateRangePreset`, `DateRangePickerProps`
+- `Drawer.tsx` — components: `Drawer`
+- `FilterChips.tsx` — components: `FilterChips`; types: `FilterChip`
+- `MonthCalendar.tsx` — types: `CalendarTone`, `CalendarDayMark`, `CalendarLegendItem`, `MonthCalendarProps`
+- `Overlay.tsx` — components: `OVERLAY_Z`, `OVERLAY_TOP_Z`, `OVERLAY_PANEL_Z`, `OverlayPortal`
+- `Pager.tsx` — components: `PageJumper`, `Pager`, `ChangesBanner`
+- `SearchSelect.tsx` — components: `SearchSelect`, `SearchMultiSelect`; types: `SearchOption`
+- `SectionTabs.tsx` — components: `SectionTabs`
 - `motion.tsx` — components: `MotionStyle`, `TabPanel`, `LazySection`, `Skeleton`, `ProgressRing`
-- `MonthCalendar.tsx` — components: `MonthCalendar`; types: `CalendarTone`, `CalendarDayMark`, `CalendarLegendItem`, `MonthCalendarProps`
+- `tokens.ts` — functions/values: `panel`, `field`, `label`, `primaryBtn`, `ghostBtn`, `dangerBtn`, `iconBtn`
 
 ### `components/user-admin/`
+- `ViewAsTab.tsx` — components: `ViewAsTab`
 - `helpers.ts` — functions/values: `fmtDate`
 - `types.ts` — types: `Tab`
 
@@ -203,10 +407,6 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `helpers.ts` — functions/values: `statusColor`, `leadStatusColor`
 - `types.ts` — types: `LeadStats`, `Campaign`, `DashboardData`
 
-### `core-quote/`
-- `analyzer.ts` — functions/values: `PRESETS`, `presetRange`, `quoteKpis`, `movementLabel`, `quoteMovement`, `priorityQuotes`; types: `RangePreset`, `DayRange`, `QuoteKpis`, `MovementKind`, `MovementRow`, `QuoteMovement`, `PriorityRow`
-- `so-document.ts` — functions/values: `buildSoDocument`
-
 ### `crm/order-panel/`
 - `AddressCard.tsx` — components: `AddressCard`
 - `DetailRow.tsx` — components: `DetailRow`
@@ -216,10 +416,11 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `ProofCard.tsx` — components: `ProofCard`
 - `ProofDoc.tsx` — components: `ProofDoc`
 - `ReasonBox.tsx` — components: `ReasonBox`
+- `SoDocumentButton.tsx` — components: `SoDocumentButton`
 - `helpers.ts` — functions/values: `uploadProofFile`, `dateLabel`, `fullDateLabel`, `regionName`, `ageLabel`, `isPhotoFile`, `isPdfFile`, `proofFileFromId`
 - `types.ts` — types: `PanelMode`
 
-## Backend (76 files)
+## Backend (82 files)
 
 ### `automations/accounts/seed-tasks-parts/`
 - `pure.ts` — functions/values: `SEED_TASKS`
@@ -228,29 +429,36 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 ### `automations/accounts/service-parts/`
 - `io.ts` — functions/values: `ensureSeedTemplates`, `ensureInstances`, `splitSharedMains`, `flagOverdue`, `getCarriedOverdue`, `runDailyRollover`, `invalidateAccountsCache`, `computeDashboard`, `getAccountsDashboardData`, `getAccountsExport`, `resolveSelfAccountant`, `listAccountants`, `createAccountant`, `updateAccountant`, `listTemplates`, `createTemplate`, `updateTemplate`, `logTask`, `getPaymentTemplates`, `paymentAttachmentsByLog`, `getPaymentDues`, `syncDueReceiptMirror`, `getPaymentHistory`, `ensurePaymentInstance`, `payDue`, `createAttachmentRecord`, `getAttachment`, `deleteAttachmentRecord`, `computeTeam`
 - `pure.ts` — functions/values: `FREQUENCIES`, `OWNER_ROLES`, `PAYMENT_CATEGORIES`, `LOG_STATUSES`, `DATA_TTL_MS`, `DATA_CACHE_PREFIX`, `DUES_SIG_KEY`, `DUE_SYNC_TTL_MS`, `SLOT_MAIN`, `SLOT_SENIOR`, `SLOT_JUNIOR`, `LANE_SLOTS`, `slotsFor`, `slotKey`, `istDateStr`, `parseDay`, `fmtDay`, `daysInMonth`, `MONTH_NUM`, `WEEKDAY_NUM`, `UNSCHEDULED_RULES`, `monthNum`, `occurrenceMatch`, `evalRule`, `parseRule`, `dueDateForStatement`, `isOffsetDueOn`, `legacyDueOn`, `isDueOn`, `WINDOW_RULES`, `windowMatchToday`, `windowGraceStart`, `missStreak`, `fmtMins`, `addDays`, `diffDays`, `ISO_DAY`, `normId`, `cleanTemplateInput`, `parseRemindDays`, `statementDateFor`, `toPaymentRow`, `toPaymentAttachment`, `summarizePayments`, `toAttachmentJson`, `normName`, `mondayOf`
+- `thread.ts` — functions/values: `FY_START_MONTH`, `threadWindow`, `dueDatesBetween`, `isMissable`, `bucketOf`, `emptyCounts`, `addToCounts`, `longDate`, `missLabel`, `completionPct`; types: `ThreadWindow`, `ThreadEntryStatus`, `ThreadCounts`
 - `types.ts` — types: `LaneScope`, `PaymentBucket`, `PaymentAttachment`, `PaymentDueRow`, `PaymentSummary`
 
 ### `automations/debtors-tracker/imports-parts/`
 - `io.ts` — functions/values: `bookUnmatched`, `importDebtors`, `importCollections`, `updateInvoiceFields`, `deleteInvoice`, `deleteCollection`, `resetDebtorsTracker`
+- `plan.ts` — functions/values: `MIN_RECEIVED_DELTA`, `STATEMENTS_PER_BATCH`, `chunkStatements`, `bindValue`, `upsertStatement`, `updateStatement`, `debtorInvoiceInsert`, `debtorInvoiceUpdate`, `paymentCollectionInsert`, `paymentCollectionUpdate`, `paymentCustomerInsert`, `paymentCustomerUpdate`, `receivedEventStatement`
 - `pure.ts` — functions/values: `invKeyOf`, `custKeyOf`, `compositeKey`, `resolveBaseReceived`, `pickUnmatched`, `collectionDedupKey`, `pickInvoiceForCollection`, `INVOICE_EDITABLE_FIELDS`, `FOLLOW_UP_FIELDS`
-- `types.ts` — types: `UnmatchedIndex`, `InvoiceEditableField`
+- `types.ts` — functions/values: `IMPORT_ROWS_PER_CALL`; types: `UnmatchedIndex`, `ImportOptions`, `InvoiceEditableField`
+
+### `automations/debtors-tracker/region-map-parts/`
+- `pure.ts` — functions/values: `REGION_MATCH`, `buildRegionIndex`, `resolveRegion`
+- `service.ts` — functions/values: `remapDebtorRegions`, `regionMapState`
+- `store.ts` — functions/values: `loadMasterRegionIndex`, `loadDebtorRegionRows`, `isConfidentKind`, `resolutionFields`, `resolutionChanged`, `regionMirrorStatements`, `planRegionResolution`, `reviewRow`, `listRegionReview`, `regionMapCounts`; types: `DebtorRegionRow`, `ResolutionFields`, `PlannedResolution`
+- `text.ts` — functions/values: `normalizeMatchName`, `matchTokens`, `trigramsOf`, `dice`, `phoneDigits`, `tokenIdfDice`, `tokenCoverage`, `tokenScore`
+- `types.ts` — types: `RegionMatchKind`, `RegionCandidate`, `RegionMatch`, `RegionClientInput`, `MasterRegionRow`, `RegionSource`, `RegionReviewRow`, `RegionMapCounts`, `RemapReport`, `RegionIndex`
 
 ### `automations/debtors-tracker/types-parts/`
 - `pure.ts` — functions/values: `DEBTOR_COLUMNS_LEGEND`, `COLLECTION_COLUMNS_LEGEND`, `BUCKETS`, `BUCKET_LABELS`, `bucketFromPastedLabel`, `normalizeCustomerName`, `normalizeCustomerKey`, `normalizeInvoiceNo`
-- `types.ts` — types: `DebtorRow`, `CollectionRow`, `InvoiceNoConflict`, `ImportConflict`, `DebtorImportReport`, `CollectionImportReport`, `DebtorsTrackerPayload`, `CustomerAgeingRow`, `LiveInvoice`, `Bucket`, `ReceiptBucketKey`, `ReceiptBucketCell`, `ReceiptBucketWindow`, `ReceiptAgeingSplit`, `LiveCollection`, `CustomerLedgerEntryType`, `CustomerLedgerEntry`, `CustomerLedgerTotals`, `TopPick`, `CustomerLedger`, `LiveReminder`
+- `types.ts` — types: `DebtorRow`, `CollectionRow`, `InvoiceNoConflict`, `ImportConflict`, `DebtorImportReport`, `CollectionImportReport`, `DebtorsTrackerPayload`, `SummaryRow`, `DebtorsAsOfPoint`, `DebtorsAsOfCompare`, `CustomerAgeingRow`, `LiveInvoice`, `Bucket`, `ReceiptBucketKey`, `ReceiptBucketCell`, `ReceiptBucketWindow`, `ReceiptAgeingSplit`, `LiveCollection`, `CustomerLedgerEntryType`, `CustomerLedgerEntry`, `CustomerLedgerTotals`, `TopPick`, `CustomerLedger`, `LiveReminder`
 
 ### `automations/human-resources/service-parts/`
-- `io.ts` — functions/values: `resolveSelfHumanResourcesMember`, `computeDashboard`, `getHumanResourcesDashboardData`, `listMembers`, `createMember`, `updateMember`, `ensureAssignableMember`, `createTask`, `updateTask`, `deleteTask`, `createExpense`, `updateExpense`, `deleteExpense`, `createFundTxn`, `updateFundTxn`, `deleteFundTxn`
+- `io.ts` — functions/values: `resolveSelfHumanResourcesMember`, `computeDashboard`, `getHumanResourcesDashboardData`, `listMembers`, `ensureAssignableMember`, `createTask`, `updateTask`, `deleteTask`, `createExpense`, `updateExpense`, `deleteExpense`, `createFundTxn`, `updateFundTxn`, `deleteFundTxn`
+- `members.ts` — functions/values: `createMember`, `updateMember`
 - `pure.ts` — functions/values: `normId`, `emailTokens`, `expenseJson`, `fundTxnJson`, `splitTaskBuckets`
-
-### `automations/product-line/intake-parts/`
-- `io.ts` — functions/values: `captureSpecs`, `ensureVendorId`, `ensureProductId`, `fileDraft`, `liveCategories`, `requiredSpecs`, `fullChecklist`, `specDetails`, `specLabels`, `dedupeRates`, `refreshMissing`, `execTool`, `executeProposal`, `TOOL_DEFS`, `productLineIntakeDef`
-- `pure.ts` — functions/values: `parseAttrValues`, `parseMissingList`, `rateCard`, `SPEC_FILLER`, `SPEC_SYNONYMS`, `SPEC_SYN_MAP`, `specTokens`, `specTokenHits`, `resolveSpecKeys`, `canonicalAttrKey`, `missing`, `validDate`, `norm`, `vendorCanon`, `aliasList`, `matchVendors`, `matchProducts`, `pageArgs`, `includes`
-- `types.ts` — types: `IntakeCtx`, `IntakeDraft`, `FiledRate`
 
 ### `automations/product-line/service-parts/`
 - `io.ts` — functions/values: `getProductLineData`, `invalidateProductLineCache`, `getProductIndex`, `invalidateProductIndex`, `getRatesForProduct`, `invalidateProductRatesCache`, `getRateById`, `getVendorIndex`, `invalidateVendorIndex`, `countRatesForVendor`, `countActiveRatesForVendor`, `getProductDetail`, `invalidateProductDetailCache`
-- `pure.ts` — functions/values: `DATA_KEY`, `DATA_TTL_MS`, `parseAliases`, `parseAttrValues`, `parseCondition`, `parseMissingSpecs`, `INDEX_KEY`, `INDEX_TTL_MS`, `RATES_TTL_MS`, `VENDORS_KEY`, `VENDORS_TTL_MS`, `DETAIL_TTL_MS`
+- `missing.ts` — functions/values: `ENVELOPE_MISSING`, `missingFieldsFor`; types: `MissingContract`, `MissingRateInput`
+- `pure.ts` — functions/values: `DATA_KEY`, `DATA_TTL_MS`, `parseAliases`, `parseAttrValues`, `parseCondition`, `parseMissingSpecs`, `toRateRow`, `INDEX_KEY`, `INDEX_TTL_MS`, `RATES_TTL_MS`, `VENDORS_KEY`, `VENDORS_TTL_MS`, `DETAIL_TTL_MS`
+- `rates-page.ts` — functions/values: `RATES_PAGE_MAX`, `getProductSummary`, `listRatesPaged`, `getRateDetail`; types: `RateListFilter`
 - `types.ts` — types: `ProductIndexRow`, `VendorIndexRow`
 
 ### `automations/telecalling/client-segments-parts/`
@@ -259,8 +467,9 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `types.ts` — types: `ClientSegmentKind`, `ClientCandidate`, `ClientClass`, `ClientQueueRow`, `MasterEntry`, `MasterIndex`
 
 ### `automations/telecalling/service-parts/`
+- `drill.ts` — functions/values: `UNMAPPED_KEY`, `resolveDrillScope`, `mapFollowUpRow`, `loadFollowUps`, `loadRoster`, `buildRegionDrill`, `buildAllRegionFollowUps`; types: `DrillScope`, `DrillQuery`, `FollowUpContext`
 - `io.ts` — functions/values: `getEnquiryLeadCounts`, `runLeadConversion`, `computeTelecallingDaily`, `getTelecallingDashboardData`, `computeTelecallingDashboardData`, `buildDailySection`, `listSalesHolidays`, `markSalesHoliday`, `unmarkSalesHoliday`
-- `pure.ts` — functions/values: `toCloseMultiplier`, `RISK_LIST_CAP`, `UNATTRIBUTED_LEADS_KEY`, `UNATTRIBUTED_CLOSE_KEY`, `shiftDays`, `periodRange`, `periodPrefix`, `workingDaysBetween`, `istDayOf`, `listDays`, `WEEKDAY_SHORT`, `weekdayOf`
+- `pure.ts` — functions/values: `toCloseMultiplier`, `RISK_LIST_CAP`, `UNATTRIBUTED_LEADS_KEY`, `UNATTRIBUTED_CLOSE_KEY`, `shiftDays`, `periodRange`, `periodPrefix`, `MAX_CUSTOM_RANGE_DAYS`, `resolvePeriod`, `workingDaysBetween`, `istDayOf`, `listDays`, `WEEKDAY_SHORT`, `weekdayOf`; types: `PeriodWindow`
 - `types.ts` — types: `TelecallingDailyRow`, `SalesHoliday`
 
 ### `copilot/engine-parts/`
@@ -288,14 +497,21 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `types.ts` — types: `ChatUser`, `ChatChannel`, `ChatAttachment`, `ChatMessage`, `ChatReaction`, `ChatStore`
 
 ### `modules/crm/scheduling-parts/`
-- `pure.ts` — functions/values: `effectiveQty`, `isRemovedItem`, `isCancelledOrder`, `deriveLifecycle`, `isOverdueItem`, `isDueTodayItem`, `isOrderOverdue`, `countDueToday`, `ok`, `fail`, `str3`, `validateReason`, `validateSchedule`, `validateReschedule`, `validateDispatch`, `resolveDispatchQty`, `validateAmend`, `validateCancelItems`, `validateLocalCancel`
-- `types.ts` — types: `ItemLike`, `OrderLike`, `ValidationOk`, `ValidationFail`, `Validation`, `ScheduleEntry`, `ScheduleArgs`, `RescheduleEntry`, `RescheduleArgs`, `DispatchEntry`, `DispatchProof`, `DispatchArgs`, `AmendQtyChange`, `AmendRemove`, `AmendAdd`, `AmendArgs`, `LocalCancelArgs`
+- `pure.ts` — functions/values: `NO_INVOICE_PREFIX`, `isNoInvoiceId`, `effectiveQty`, `effectiveName`, `isRemovedItem`, `isCancelledOrder`, `deriveLifecycle`, `nextItemStateOnAmend`, `isOverdueItem`, `isDueTodayItem`, `isOrderOverdue`, `countDueToday`, `scheduledWindowLines`, `ok`, `fail`, `str3`, `validateReason`, `validateSchedule`, `validateReschedule`, `validateDispatch`, `resolveDispatchQty`, `validateAmend`, `validateCancelItems`, `validateLocalCancel`
+- `types.ts` — types: `ItemLike`, `OrderLike`, `ValidationOk`, `ValidationFail`, `Validation`, `ScheduleEntry`, `ScheduleArgs`, `RescheduleEntry`, `RescheduleArgs`, `DispatchEntry`, `DispatchProof`, `DispatchArgs`, `AmendQtyChange`, `AmendRemove`, `AmendRename`, `AmendAdd`, `AmendArgs`, `LocalCancelArgs`, `CancelItemEntry`, `CancelItemsArgs`
 
 ### `modules/crm/store-parts/`
 - `cache.ts` — functions/values: `CRM_FLOOR_ROWS_KEY`, `CRM_FLOOR_TTL_MS`, `CRM_SUMMARY_TTL_MS`, `cachedFloorRows`, `cachedFloorSummary`, `invalidateCrmFloorCache`; types: `FloorScan`
-- `io.ts` — functions/values: `mirrorOrderTouch`, `withFlags`, `itemsForOrders`, `proofDocsForOrders`, `listOrders`, `sortNewestFirst`, `matchesView`, `orderRegion`, `getOrder`, `proofsForOrder`, `verifyDispatchProof`, `syncState`, `loadRawOrder`, `loadRawItems`, `writeEvent`, `refreshLifecycle`, `scheduleOrder`, `rescheduleOrder`, `dispatchOrder`, `attachProofDocs`, `attachProofPhotos`, `hasDispatchCredit`, `creditDispatch`, `confirmSourceDeletion`, `updateAddresses`, `amendOrderItems`, `cancelOrderItems`, `cancelOrderLocal`, `reopenOrderLocal`, `loadEstimateRegionIndex`, `syncOrders`, `insertOrders`, `insertItems`, `upsertItems`, `recomputeLifecyclesById`, `dispatchSummary`
+- `io.ts` — functions/values: `mirrorOrderTouch`, `withFlags`, `itemsForOrders`, `proofDocsForOrders`, `listOrders`, `floorSnapshot`, `withProofDocs`, `selectOrders`, `sortNewestFirst`, `matchesView`, `orderRegion`, `getOrder`, `proofsForOrder`, `verifyDispatchProof`, `syncState`, `loadRawOrder`, `loadRawItems`, `writeEvent`, `refreshLifecycle`, `scheduleOrder`, `rescheduleOrder`, `dispatchOrder`, `attachProofDocs`, `attachProofPhotos`, `hasDispatchCredit`, `creditDispatch`, `confirmSourceDeletion`, `updateAddresses`, `amendOrderItems`, `cancelOrderItems`, `cancelOrderLocal`, `reopenOrderLocal`, `loadEstimateRegionIndex`, `syncOrders`, `insertOrders`, `insertItems`, `upsertItems`, `recomputeLifecyclesById`, `dispatchSummary`
 - `pure.ts` — functions/values: `iso`, `num`, `str`, `toItemView`, `toOrderView`, `ITEM_BATCH`, `proofFile`, `isPdfFile`, `isImageFile`, `CrmError`, `assertWorkable`, `PROOF_DOC_RULES`, `PROOF_DOC_SLOTS`, `SCORE_STAGES`, `STAGE_DEPT`, `STAGE_COMPLETION`, `orderStage`, `FLOOR_WINDOW_DAYS`, `dayAdd`, `isCompleteInZoho`, `lineKeyFor`, `REGION_LOOKUP_BATCH`, `ORDER_COLS`, `sqlValue`, `ITEM_COLS`, `CHARGE_LINES`, `normalizeLine`, `isChargeLine`
 - `types.ts` — types: `ListArgs`, `ProofFile`, `ActionResult`, `ProofDocSlot`, `SyncedOrder`, `SyncVerify`, `SyncResult`, `ScoreStage`
+
+### `modules/customer-push/store-parts/`
+- `book.ts` — functions/values: `listCustomersByState`, `listStateCounts`, `listDistrictCounts`, `listTypeCounts`, `lastLivePushes`, `lastDistrictPushes`
+- `db.ts` — functions/values: `pushDb`
+- `ledger.ts` — functions/values: `insertBatch`, `getBatch`, `updateBatch`, `recountBatch`, `listBatches`, `insertLeadRows`, `markOutcomes`, `markSkipped`; types: `LeadOutcome`
+- `pure.ts` — functions/values: `LIVE_CUSTOMER_WHERE`, `CUSTOMER_COLUMNS`, `BATCH_COLUMNS`, `toBatch`, `PATCHABLE`, `LEAD_COLUMNS`, `INSERT_CHUNK`
+- `roster.ts` — functions/values: `listDialerSalesHeads`, `listDialerAgents`, `listDialerTeamLeads`
 
 ### `modules/enquiries/loops-parts/`
 - `pure.ts` — functions/values: `LOOP_KINDS`, `LOOP_PARTIES`, `LOOP_STATUSES`, `MAX_LOOPS`, `isParty`, `isKind`, `cleanText`, `cleanMedia`, `parseLoopRecords`, `openLoops`, `migrateItemLoops`, `answerAllOpen`, `answerOpen`, `canOpen`, `applyLoopOps`, `defaultHolder`, `auditNote`
@@ -311,11 +527,12 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `pure.ts` — functions/values: `newId`, `mapEnquiry`, `mapComment`, `sanitize`
 
 ### `modules/enquiries/update-parts/`
-- `pure.ts` — functions/values: `normalizeItemWrites`, `normIntakeLine`, `applyIntakeBulkResult`, `applyLateQuoteReopen`, `applySentRevision`, `applyRateLifecycles`, `assertFinalizeGate`, `retitleOnSourceChange`
+- `pure.ts` — functions/values: `normalizeItemWrites`, `normIntakeLine`, `applyIntakeBulkResult`, `applyLateQuoteReopen`, `applySentRevision`, `reopenSentRevision`, `revisionIncomplete`, `applyImplicitSentRevision`, `applyRateLifecycles`, `assertFinalizeGate`, `retitleOnSourceChange`
 - `types.ts` — types: `ItemWriteCtx`, `RateWriteCtx`
 
 ### `modules/enquiries/vision-intake-parts/`
 - `io.ts` — functions/values: `loadLiveCatalog`, `runVisionIntake`
+- `match.ts` — functions/values: `normPhaseName`, `matchStoredToLines`; types: `IntakeMatchLine`, `MatchEligibility`
 - `pure.ts` — functions/values: `ROUTER_SYSTEM`, `normTok`, `lookupDeterministic`, `lookupToken`, `buildLookupList`, `LOOKUP_FALLBACK_SYSTEM`, `SPEC_CHECK_SYSTEM`, `isRateLimited`
 - `types.ts` — types: `KypKey`, `LiveCatalog`
 
@@ -323,9 +540,14 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `pure.ts` — functions/values: `bucketOf`, `normalizeRegionParam`, `normalizeMovementRange`, `aggregateSalesOrderMovement`; types: `RegionBucket`, `MovementOrderRow`, `MovementParams`, `MovementRegionTotal`, `MovementResult`
 
 ### `shared/ai-gateway-parts/`
+- `headers.ts` — functions/values: `providerEndpoint`, `AI_HEADERS_MAX`, `normalizeProviderHeaders`
+- `health.ts` — functions/values: `DEFAULT_AI_HEALTH`, `parseAiHealthConfig`, `scoreKeyHealth`; types: `AiHealthConfig`, `HealthSample`, `HealthStatus`, `KeyHealthScore`
 - `io.ts` — functions/values: `logGatewayUsage`, `readGatewayUsage`, `modelFlagged`, `flagModelDown`, `AiGateway`
-- `pure.ts` — functions/values: `GATEWAY_USAGE_TTL_MS`, `GATEWAY_USAGE_PREFIX`, `gatewayUsageKey`, `hashAI`, `FALLBACK_MODEL`, `MODEL_DOWN_TTL_MS`, `OPENROUTER_TEXT_MODEL`, `OPENROUTER_VISION_MODEL`, `PAID_CHAT_ROUTING`, `PROVIDERS`, `AiGatewayError`, `detectProvider`, `KeyPool`, `sleep`, `extractJson`, `buildVisionUserContent`; types: `AiStrategy`
+- `metrics.ts` — functions/values: `GATEWAY_ERROR_WEIGHTS`, `FATAL_ERROR_KINDS`, `classifyGatewayError`, `setGatewayMetricSink`, `emitGatewayMetric`, `metricSource`; types: `GatewayErrorKind`, `GatewayCallMetric`
+- `pure.ts` — functions/values: `FALLBACK_MODEL`, `MODEL_DOWN_TTL_MS`, `DEFAULT_TTFT_MS`, `DEFAULT_FIRST_BYTE_MS`, `DEFAULT_ATTEMPT_TIMEOUT_MS`, `DEFAULT_STREAM_TIMEOUT_MS`, `MAX_ATTEMPTS`, `PROVIDER_COOLDOWN_MS`, `PROVIDERS`, `AI_MODELS_MAX`, `normalizeModels`, `AiGatewayError`, `keyFingerprintId`, `KeyPool`, `sleep`; types: `AiStrategy`
+- `text.ts` — functions/values: `extractJson`, `buildVisionUserContent`
 - `types.ts` — types: `ProviderConfig`, `AiKey`, `KeyHealth`, `TextPart`, `ImagePart`, `MessageContent`, `ChatMessage`, `ToolDefinition`, `ToolCall`, `CompletionRequest`, `CompletionResult`
+- `usage.ts` — functions/values: `GATEWAY_USAGE_TTL_MS`, `GATEWAY_USAGE_PREFIX`, `gatewayUsageKey`, `hashAI`
 
 ### `storage/d1-provider-parts/`
 - `io.ts` — functions/values: `D1StorageProvider`

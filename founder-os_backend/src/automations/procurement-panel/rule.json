@@ -1,0 +1,11 @@
+{
+  "id": "procurement-panel",
+  "name": "Procurement Panel",
+  "description": "Vendor sourcing + the product line it quotes against. Sourcing Queue: items awaiting rates, client PII hidden. Product Line: products, specs, vendors and rates. No daily pipeline.",
+  "type": "handler",
+  "trigger": {
+    "type": "manual"
+  },
+  "enabled": true,
+  "scope": "procurement"
+}

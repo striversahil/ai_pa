@@ -28,15 +28,51 @@ export function enquirySummary(e: any) {
   };
 }
 
-/** Per-item prefill lines, money derived with the template's GST rule. */
-export function prefillLines(e: any, tpl: QuoteTemplate): CoreQuoteItem[] {
-  return normalizeItems(prefillItems(e?.items, tpl.defaultGstPct), tpl.defaultGstPct, tpl.gstMode);
+/** Per-item prefill lines, money derived with the template's GST rule.
+ *  A blank rate-available line is seeded from the management Sales Rate when
+ *  the item matches a catalogue product (mig 0245) — never overrides a decided
+ *  per-enquiry price, and a no-match leaves it at 0 for the agent. */
+export async function prefillLines(e: any, tpl: QuoteTemplate): Promise<CoreQuoteItem[]> {
+  const base = await applySellingDefaults(prefillItems(e?.items, tpl.defaultGstPct));
+  return normalizeItems(base as any, tpl.defaultGstPct, tpl.gstMode);
+}
+
+/** Fill a rate-available line from the catalogue's product-level Sales Rate. */
+async function applySellingDefaults(
+  items: Array<Omit<CoreQuoteItem, 'gstAmount' | 'amount'>>,
+): Promise<Array<Omit<CoreQuoteItem, 'gstAmount' | 'amount'>>> {
+  if (!items.length) return items;
+  let catalog: any = null;
+  let match: any = null;
+  let priceFor: any = null;
+  try {
+    ({ getLiveCatalog: catalog } = await import('../../automations/product-line/catalog-live'));
+    ({ matchCatalogueProducts: match } = await import('../../automations/product-line/match'));
+    ({ resolveSellingPrice: priceFor } = await import('../../automations/product-line/selling-rates'));
+  } catch {
+    return items;
+  }
+  const live = await catalog().catch(() => null);
+  if (!live?.products?.length) return items;
+  const products = live.products.map((p: any) => ({ id: p.id, name: p.label, aliases: p.aliases, category: p.category, active: true }));
+  const out: typeof items = [];
+  for (const it of items) {
+    if (it.rateSource === 'rate-available' && !(Number(it.rate) > 0)) {
+      const hit = match(products, String(it.name ?? ''), { limit: 1 })[0];
+      if (hit?.exact) {
+        const price = await priceFor((hit.row as any).id, {}).catch(() => null);
+        if (price && price > 0) { out.push({ ...it, rate: price, rateSource: 'management' }); continue; }
+      }
+    }
+    out.push(it);
+  }
+  return out;
 }
 
 export async function prefillFor(e: any) {
   const template = await getTemplate(s(e?.organizationId, 40));
   const live = await liveQuoteForEnquiry(s(e?.id));
-  return { enquiry: enquirySummary(e), ready: isReadyToQuote(e), live: live ? { id: live.id, quoteNo: live.quoteNo, status: live.status } : null, items: prefillLines(e, template), template };
+  return { enquiry: enquirySummary(e), ready: isReadyToQuote(e), live: live ? { id: live.id, quoteNo: live.quoteNo, status: live.status } : null, items: await prefillLines(e, template), template };
 }
 
 /** Quick Capture → "Ready to quote": priced enquiries with no live quotation. */
@@ -62,7 +98,7 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
   // sales head's default. Its template supplies the letterhead + GST defaults.
   const org = s(e.organizationId, 40) || (await defaultOrgCode());
   const tpl = await getTemplate(org);
-  const items = Array.isArray(body?.items) ? normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode) : prefillLines(e, tpl);
+  const items = Array.isArray(body?.items) ? normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode) : await prefillLines(e, tpl);
   if (!items.length) throw httpError('No quotable item on this enquiry', 400);
   const now = new Date().toISOString();
   const header = {

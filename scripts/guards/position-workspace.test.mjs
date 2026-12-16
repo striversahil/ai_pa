@@ -103,11 +103,16 @@ describe('position workspace builder (phase 1, root-only)', () => {
 
   it('sales switch is left-pinned/opaque and overlays portal above page actions', () => {
     const sales = fe('components/SalesWorkspace.tsx');
-    assert.match(sales, /sticky top-\[57px\] z-20/, 'the section switch is sticky below the mobile header');
-    assert.ok(sales.includes('md:top-0'), 'it pins to the viewport top on desktop');
-    assert.ok(sales.includes('justify-start'), 'tabs stay left-pinned');
-    assert.ok(sales.includes('bg-[var(--bg-app)] px-4'), 'the sticky strip is fully opaque (no see-through gaps)');
-    assert.ok(!sales.includes('bg-[var(--bg-app)]/95'), 'transparent sticky background is retired');
+    // The sticky strip is the shared SectionTabs shell (Sales / Procurement /
+    // Management), extracted 2026-12-16. Assert the contract where it now lives
+    // AND that Sales actually uses it.
+    const tabs = fe('components/ui/SectionTabs.tsx');
+    assert.match(tabs, /sticky top-\[57px\] z-20/, 'the section switch is sticky below the mobile header');
+    assert.ok(tabs.includes('md:top-0'), 'it pins to the viewport top on desktop');
+    assert.ok(tabs.includes('justify-start'), 'tabs stay left-pinned');
+    assert.ok(tabs.includes('bg-[var(--bg-app)] px-4'), 'the sticky strip is fully opaque (no see-through gaps)');
+    assert.ok(!tabs.includes('bg-[var(--bg-app)]/95'), 'transparent sticky background is retired');
+    assert.ok(sales.includes('SectionTabs'), 'Sales renders through the shared tab shell');
     const head = fe('views/workspace/SalesHeadDashboard.tsx');
     assert.ok(head.includes('sticky top-[57px] z-20'), 'the custom Sales dashboard shares the sticky strip');
     assert.match(head, /justify-start/, 'its tabs stay left-pinned too');

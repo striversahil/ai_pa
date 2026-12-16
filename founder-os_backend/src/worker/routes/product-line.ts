@@ -1,24 +1,28 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // routes/product-line.ts — Product Line catalogue + vendor-quote CRUD.
-// Writes need the `product-line` scope (or root) — founder decision 2026-11-23:
-// whoever maintains vendor rates also owns the catalogue they typecheck against.
-// Reads ride the automation data endpoint (/api/automations/product-line/data).
+// Writes are tiered (2026-12-16, mig 0245): management (`product-line` or
+// Management Panel) has full authority; `procurement` may add vendors + rates
+// and edit a NOT-yet-concluded product's definition (the concluded lock lives in
+// automations/product-line/capability.ts). Reads ride the automation data
+// endpoint (/api/automations/product-line/data).
 // Mirror: founder-os_backend/src/routes/product-line.ts (Express alt runtime).
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
 import { background, notifyLive, LiveEvent, type Bindings } from '../context';
 import { readBody } from '../http';
-import { requireQuoteScope, writeError, adminScopeError } from './product-line-guards';
+import { requireCatalogueWrite, requireFullCatalogue, writeError, adminScopeError } from './product-line-guards';
 import { registerProductLineBatchRoutes } from './product-line-batches';
+import { registerProductLinePanelRoutes } from './product-line-panels';
 
 export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): void {
   registerProductLineBatchRoutes(app);
+  registerProductLinePanelRoutes(app);
 
   // ── Product photos (stored in KV file storage, served via /api/chat/files) ──
   const PHOTO_PREFIX = 'product-photo/';
   const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
   app.get('/api/product-line/photos', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     if (!c.env.CHAT_FILES) return c.json({ error: 'File storage is not configured' }, 501);
     try {
       const list = await (c.env.CHAT_FILES as any).list({ prefix: PHOTO_PREFIX, limit: 100 });
@@ -32,7 +36,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     }
   });
   app.post('/api/product-line/photos', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     if (!c.env.CHAT_FILES) return c.json({ error: 'File storage is not configured' }, 501);
     let form: FormData;
     try {
@@ -100,7 +104,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // ── Products ──
   app.post('/api/product-line/products', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireFullCatalogue(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { createProduct } = await import('../../automations/product-line/update');
       const row = await createProduct(await readBody(c));
@@ -109,16 +113,17 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e: any) { return writeError(c, e); }
   });
   app.patch('/api/product-line/products/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    let cap: Awaited<ReturnType<typeof requireCatalogueWrite>>;
+    try { cap = await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { updateProduct } = await import('../../automations/product-line/update');
-      const row = await updateProduct(c.req.param('id') ?? '', await readBody(c));
+      const row = await updateProduct(c.req.param('id') ?? '', await readBody(c), cap);
       notifyLive(c, { type: LiveEvent.ProductLine });
       return c.json(row);
     } catch (e: any) { return writeError(c, e); }
   });
   app.delete('/api/product-line/products/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireFullCatalogue(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { deleteProduct } = await import('../../automations/product-line/update');
       const out = await deleteProduct(c.req.param('id') ?? '');
@@ -128,30 +133,33 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // ── Guide ──
   app.post('/api/product-line/guide', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    let cap: Awaited<ReturnType<typeof requireCatalogueWrite>>;
+    try { cap = await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { createGuide } = await import('../../automations/product-line/update');
       // The derived missing-specs sweep rides waitUntil so the editor's save
       // returns instantly even on a product with thousands of quotes.
-      const row = await createGuide(await readBody(c), (work) => background(c, work));
+      const row = await createGuide(await readBody(c), (work) => background(c, work), cap);
       notifyLive(c, { type: LiveEvent.ProductLine });
       return c.json(row, 201);
     } catch (e: any) { return writeError(c, e); }
   });
   app.patch('/api/product-line/guide/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    let cap: Awaited<ReturnType<typeof requireCatalogueWrite>>;
+    try { cap = await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { updateGuide } = await import('../../automations/product-line/update');
-      const row = await updateGuide(c.req.param('id') ?? '', await readBody(c), (work) => background(c, work));
+      const row = await updateGuide(c.req.param('id') ?? '', await readBody(c), (work) => background(c, work), cap);
       notifyLive(c, { type: LiveEvent.ProductLine });
       return c.json(row);
     } catch (e: any) { return writeError(c, e); }
   });
   app.delete('/api/product-line/guide/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    let cap: Awaited<ReturnType<typeof requireCatalogueWrite>>;
+    try { cap = await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { deleteGuide } = await import('../../automations/product-line/update');
-      const out = await deleteGuide(c.req.param('id') ?? '');
+      const out = await deleteGuide(c.req.param('id') ?? '', cap);
       notifyLive(c, { type: LiveEvent.ProductLine });
       return c.json(out);
     } catch (e: any) { return writeError(c, e); }
@@ -168,7 +176,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // GET /api/product-line/schema.json — download the KYP JSON built from D1.
   app.get('/api/product-line/schema.json', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { getLiveCatalog } = await import('../../automations/product-line/catalog-live');
       const { buildKypSchema, schemaFileName } = await import('../../automations/product-line/schema-export');
@@ -184,7 +192,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // POST /api/product-line/categories/rename — rename a category everywhere.
   app.post('/api/product-line/categories/rename', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireFullCatalogue(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const body = await readBody(c);
       const { renameCategory } = await import('../../automations/product-line/catalog-categories');
@@ -195,7 +203,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // POST /api/product-line/categories — declare a category ahead of products.
   app.post('/api/product-line/categories', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireFullCatalogue(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const body = await readBody(c);
       const { addCategory, deleteCategory } = await import('../../automations/product-line/catalog-categories');
@@ -208,7 +216,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // DELETE /api/product-line/categories/:name — only while nothing uses it.
   app.delete('/api/product-line/categories/:name', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireFullCatalogue(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { deleteCategory } = await import('../../automations/product-line/catalog-categories');
       const out = await deleteCategory(decodeURIComponent(c.req.param('name') ?? ''));
@@ -220,11 +228,12 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // POST /api/product-line/guide/reorder — spec order for one product.
   app.post('/api/product-line/guide/reorder', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    let cap: Awaited<ReturnType<typeof requireCatalogueWrite>>;
+    try { cap = await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const body = await readBody(c);
       const { reorderGuide } = await import('../../automations/product-line/update');
-      const out = await reorderGuide(String(body?.productId ?? ''), body?.ids ?? []);
+      const out = await reorderGuide(String(body?.productId ?? ''), body?.ids ?? [], cap);
       notifyLive(c, { type: LiveEvent.ProductLine });
       return c.json(out);
     } catch (e: any) { return writeError(c, e); }
@@ -232,14 +241,14 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   // GET /api/product-line/prompt — the rate-intake prompt (template + rendered).
   // POST /api/product-line/prompt — save an edit; DELETE — back to the shipped one.
   app.get('/api/product-line/prompt', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { promptForCopy } = await import('../../automations/product-line/prompt');
       return c.json(await promptForCopy());
     } catch (e: any) { return writeError(c, e); }
   });
   app.post('/api/product-line/prompt', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const body = await readBody(c);
       const { saveRatePrompt } = await import('../../automations/product-line/prompt');
@@ -247,7 +256,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e: any) { return writeError(c, e); }
   });
   app.delete('/api/product-line/prompt', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { resetRatePrompt } = await import('../../automations/product-line/prompt');
       return c.json(await resetRatePrompt());
@@ -263,7 +272,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
 
   // ── Vendors ──
   app.post('/api/product-line/vendors', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { createVendor } = await import('../../automations/product-line/update');
       const row = await createVendor(await readBody(c));
@@ -272,7 +281,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e: any) { return writeError(c, e); }
   });
   app.patch('/api/product-line/vendors/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { updateVendor } = await import('../../automations/product-line/update');
       const row = await updateVendor(c.req.param('id') ?? '', await readBody(c));
@@ -281,7 +290,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e: any) { return writeError(c, e); }
   });
   app.delete('/api/product-line/vendors/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { deleteVendor } = await import('../../automations/product-line/update');
       const out = await deleteVendor(c.req.param('id') ?? '');
@@ -291,7 +300,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // ── Rates (holders of the `product-line` scope + root) ──
   app.post('/api/product-line/rates', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { createRate } = await import('../../automations/product-line/update');
       const row = await createRate(await readBody(c));
@@ -300,7 +309,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e: any) { return writeError(c, e); }
   });
   app.patch('/api/product-line/rates/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const body = await readBody(c);
       if ((body as any)?.active !== undefined && Object.keys(body as any).length === 1) {
@@ -317,7 +326,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // Hard delete: the quote row is gone completely.
   app.delete('/api/product-line/rates/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { deleteRate } = await import('../../automations/product-line/update');
       const out = await deleteRate(c.req.param('id') ?? '');

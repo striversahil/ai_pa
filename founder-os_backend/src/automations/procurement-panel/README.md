@@ -1,4 +1,8 @@
-# Sourcing Queue (Pre-Sale Vendor Rates)
+# Procurement Panel
+
+The procurement team's merged panel: **Sourcing Queue** (this README's old
+subject — pending-only vendor-rate queue) plus **Product Line** (products,
+specs, vendors and rates). Renamed from `enquiry-procurement` 2026-12-16.
 
 Pending-only vendor-rate queue for the procurement team. Shows ONLY items
 awaiting vendor rates — never the daily sales pipeline.

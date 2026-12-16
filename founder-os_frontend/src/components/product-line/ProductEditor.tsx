@@ -4,7 +4,7 @@
 // rename-everywhere action), aliases (chips), active toggle and its spec ask.
 // Everything here feeds the KYP JSON download; nothing is hand-typed elsewhere.
 import React, { useMemo, useState } from "react";
-import { Plus, Save, Tag, Trash2, X } from "lucide-react";
+import { Lock, Plus, Save, Tag, Trash2, Unlock, X } from "lucide-react";
 import { ConfirmDialog, Drawer } from "@/components/ui";
 import { dangerBtn, field, ghostBtn, label, primaryBtn } from "../product-line-dashboard/helpers";
 import type { ProductMutations } from "@/product-line/hooks";
@@ -22,9 +22,15 @@ interface Props {
   onClose: () => void;
   onChanged: () => void;
   onDelete: () => void;
+  /** Management (full) may conclude/reopen; procurement sees the lock + a
+   *  request button instead. */
+  isFull?: boolean;
+  onConclude?: (concluded: boolean) => void;
+  /** Procurement: raise a change request for a concluded product. */
+  onRequest?: () => void;
 }
 
-export function ProductEditor({ product, guide, categories, canEdit, mut, onClose, onChanged, onDelete }: Props) {
+export function ProductEditor({ product, guide, categories, canEdit, mut, onClose, onChanged, onDelete, isFull = false, onConclude, onRequest }: Props) {
   const [name, setName] = useState(product.label);
   const [category, setCategory] = useState(product.category);
   const [aliases, setAliases] = useState<string[]>(product.aliases);
@@ -90,6 +96,24 @@ export function ProductEditor({ product, guide, categories, canEdit, mut, onClos
       <div className="space-y-4">
           {err ? (
             <div className="text-xs font-semibold text-[var(--color-danger)] bg-[var(--bg-input)] rounded-xl px-3 py-2">{err}</div>
+          ) : null}
+
+          {product.concluded ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+              <Lock size={13} />
+              <span className="min-w-0 flex-1">
+                Concluded by management{product.concludedBy ? ` (${product.concludedBy})` : ""} — the product definition is frozen.
+              </span>
+              {isFull && onConclude ? (
+                <button type="button" className={ghostBtn} onClick={() => onConclude(false)}><Unlock size={12} /> Reopen</button>
+              ) : onRequest ? (
+                <button type="button" className={ghostBtn} onClick={onRequest}>Request change</button>
+              ) : null}
+            </div>
+          ) : isFull && onConclude ? (
+            <button type="button" className={ghostBtn} onClick={() => onConclude(true)}>
+              <Lock size={12} /> Conclude product
+            </button>
           ) : null}
 
           <div className="grid grid-cols-2 gap-3">
@@ -162,19 +186,35 @@ export function ProductEditor({ product, guide, categories, canEdit, mut, onClos
             }}>
               Reset
             </button>
-            <button type="button" className={`${dangerBtn} ml-auto`} disabled={!canEdit} onClick={() => setConfirmDelete(true)}>
+            <button type="button" className={`${dangerBtn} ml-auto`} disabled={!isFull} title={isFull ? undefined : "Only management can delete a product"} onClick={() => setConfirmDelete(true)}>
               <Trash2 size={13} /> Delete product
             </button>
           </div>
 
           <div className="border-t border-[var(--border-card)] pt-3">
-            <SpecsEditor
-              product={{ ...product, label: name, category, aliases }}
-              guide={guide}
-              mut={mut}
-              onChanged={onChanged}
-              onError={setErr}
-            />
+            {product.concluded && !isFull ? (
+              <div className="space-y-2">
+                <span className={label}>Specs ({guide.length}) — frozen while concluded</span>
+                <ul className="space-y-1">
+                  {[...guide].sort((a, b) => a.sortOrder - b.sortOrder).map((g) => (
+                    <li key={g.id} className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                      <span className="font-semibold text-[var(--text-primary)]">{g.question}</span>
+                      <span className="font-mono text-[var(--text-tertiary)]">{g.attrKey}</span>
+                      {g.isRequired ? <span className="text-[var(--color-danger)]">required</span> : null}
+                    </li>
+                  ))}
+                  {!guide.length ? <li className="text-[11px] text-[var(--text-tertiary)]">No specs yet.</li> : null}
+                </ul>
+              </div>
+            ) : (
+              <SpecsEditor
+                product={{ ...product, label: name, category, aliases }}
+                guide={guide}
+                mut={mut}
+                onChanged={onChanged}
+                onError={setErr}
+              />
+            )}
           </div>
 
           {product.ask?.length ? (

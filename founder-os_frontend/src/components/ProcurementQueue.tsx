@@ -153,20 +153,43 @@ export default function ProcurementQueue() {
   const historyEnquiries: EnquiryList = useMemo(() => {
     return [...enquiries].filter(isProcurementHistoryEnquiry).sort(byActivity);
   }, [enquiries]);
+  // History sorting + date window (2026-12-16): the loaded set is complete, so
+  // this sorts/filters EVERY row locally — no page boundary hides anything.
+  const [histSort, setHistSort] = useState("updated_desc");
+  const [histFrom, setHistFrom] = useState("");
+  const [histTo, setHistTo] = useState("");
   // History search is local-first: instant filter over the COMPLETE loaded
   // set (every row, however old — no 100-row cap); the server/database
   // search fires only when nothing matches locally. Server matches still
   // pass the History predicate below, so the tab never leaks Active rows.
   const filteredHistory = useMemo(() => {
-    if (searchActive) return historyEnquiries;
-    const q = searchQuery.trim();
-    if (!q) return historyEnquiries;
-    return historyEnquiries.filter((e) => matchesEnquiryQuery(e, q));
-  }, [historyEnquiries, searchActive, searchQuery]);
+    let rows = historyEnquiries;
+    if (!searchActive) {
+      const q = searchQuery.trim();
+      if (q) rows = rows.filter((e) => matchesEnquiryQuery(e, q));
+    }
+    if (histFrom || histTo) {
+      const lo = histFrom ? Date.parse(`${histFrom}T00:00:00`) : -Infinity;
+      const hi = histTo ? Date.parse(`${histTo}T23:59:59`) : Infinity;
+      rows = rows.filter((e) => {
+        const t = Date.parse(String(e.updatedAt ?? e.createdAt ?? ""));
+        return t >= lo && t <= hi;
+      });
+    }
+    const updated = (e: Enquiry) => Date.parse(String(e.updatedAt ?? e.createdAt ?? "")) || 0;
+    const labelOf = (e: Enquiry) => String(enquiryLabel(e)).toLowerCase();
+    const out = [...rows];
+    if (histSort === "updated_asc") out.sort((a, b) => updated(a) - updated(b));
+    else if (histSort === "created_desc") out.sort((a, b) => (Date.parse(String(b.createdAt ?? "")) || 0) - (Date.parse(String(a.createdAt ?? "")) || 0));
+    else if (histSort === "created_asc") out.sort((a, b) => (Date.parse(String(a.createdAt ?? "")) || 0) - (Date.parse(String(b.createdAt ?? "")) || 0));
+    else if (histSort === "label") out.sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
+    else out.sort((a, b) => updated(b) - updated(a));
+    return out;
+  }, [historyEnquiries, searchActive, searchQuery, histSort, histFrom, histTo]);
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState<number>(50);
   const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
-  useEffect(() => { setHistoryPage(1); }, [filteredHistory.length, historyPageSize, searchQuery]);
+  useEffect(() => { setHistoryPage(1); }, [filteredHistory.length, historyPageSize, searchQuery, histSort, histFrom, histTo]);
   const historyTotalPages = Math.max(1, Math.ceil(filteredHistory.length / historyPageSize));
   const historyPageClamped = Math.min(historyPage, historyTotalPages);
   const visibleHistory = useMemo(() => filteredHistory.slice((historyPageClamped - 1) * historyPageSize, historyPageClamped * historyPageSize), [filteredHistory, historyPageClamped, historyPageSize]);
@@ -380,7 +403,7 @@ export default function ProcurementQueue() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold font-heading text-zinc-900 dark:text-white">Procurement Queue</h1>
+        <h1 className="text-2xl font-bold font-heading text-zinc-900 dark:text-white">Sourcing Queue</h1>
         <span className="px-3 py-1 text-xs font-extrabold rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
           {pending.length} enquir{pending.length === 1 ? "y" : "ies"} · {pendingItemsCount} item{pendingItemsCount === 1 ? "" : "s"} pending
         </span>
@@ -495,6 +518,23 @@ export default function ProcurementQueue() {
                 </div>
                 {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
                   : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{filteredHistory.length} match{filteredHistory.length === 1 ? "" : "es"} across all{hasMore ? " · top 50" : ""}</span> : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)]">Sort</label>
+                <select value={histSort} onChange={(e) => setHistSort(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold cursor-pointer">
+                  <option value="updated_desc">Newest updated</option>
+                  <option value="updated_asc">Oldest updated</option>
+                  <option value="created_desc">Newest created</option>
+                  <option value="created_asc">Oldest created</option>
+                  <option value="label">Enquiry no.</option>
+                </select>
+                <label className="ml-2 text-[11px] font-semibold text-[var(--text-secondary)]">From</label>
+                <input type="date" value={histFrom} onChange={(e) => setHistFrom(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)]">To</label>
+                <input type="date" value={histTo} onChange={(e) => setHistTo(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
+                {(histFrom || histTo || histSort !== "updated_desc") ? (
+                  <button type="button" onClick={() => { setHistFrom(""); setHistTo(""); setHistSort("updated_desc"); }} className="text-[11px] font-bold text-[var(--color-brand-indigo)]">Reset</button>
+                ) : null}
               </div>
               {enquiryTable(visibleHistory, "history")}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[var(--border-card)] mt-3">

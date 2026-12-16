@@ -413,6 +413,19 @@ Each domain below is a `src/modules/<name>/` core (types · pure · store · ser
 - **Per-unit views.** One chip row per axis, independent (`components/ui/FilterChips.tsx` — one home, used by the board, the Analyzer and both dispatch surfaces). Quotes board + Analyzer filter client-side in `core-quote/queue.ts#buildQuoteList` (region AND BU, with per-axis counts); both dispatch surfaces filter **server-side** (`?org=` on `/api/crm/orders` + `/api/crm/summary`, `modules/sales-organizations/pure.ts#normalizeOrgFilter`/`orgMatches`, the `orgs` facet alongside `regions`, cache keyed `<region>|<org>`). EST/SO numbering stays ONE global series.
 - Catalog is read-open (`GET` any login — the enquiry form needs it) and written by the sales head/root (`/api/sales/organizations`, `requireSalesManager`); a write announces the `core-quotes` + `telecalling` live events. Guard: `sales-org`.
 
+### 5.1c Procurement & Management panels (2026-12-16, mig 0245)
+
+- **Procurement Panel** (`procurement-panel`, hard-renamed from `enquiry-procurement`; scope stays `procurement`) and **Management Panel** (`enquiry-management`, scope key unchanged so no grant migration) are two multi-panel workspaces built on the shared sticky `components/ui/SectionTabs` shell (the Sales-workspace pattern, now one home for Sales / Procurement / Management).
+  - Procurement: **Sourcing Queue** (`ProcurementQueue`) · **Product Line** (restricted).
+  - Management: **Review Queue** (`ManagementReview`) · **Quotes** (the same `QuotationBoard`) · **Product Line** (full) · **Dispatch** (the same `SalesDispatchPanel`).
+- **Product Line dissolved** as a standalone dashboard: `product-line` is now a **headless** workspace data provider (tile removed; `/api/session/workspaces/product-line/data` + the `product-line` scope stay alive). The panel is `components/product-line/ProductLinePanel.tsx`, mode-driven (`management` | `procurement`).
+- **Tiered write capability** (`automations/product-line/capability.ts`): `full` = root/admin, `product-line` or `enquiry-management`; `restricted` = `procurement`. Procurement may CRUD **vendors + rates** and edit a NOT-yet-concluded product; product create/delete, categories, **conclude**, **Sales Rate** and **request decisions** are full-only. The concluded lock is enforced in the domain (`update.ts#assertDefinitionEditable`) on every product/spec write, not just the UI.
+- **Concluded** (`ProductItem.concluded/concludedAt/concludedBy`): management locks a product's whole definition (name/aliases/category/specs/conditions); procurement sees it read-only + a **Request change** action. Vendor rates stay editable/deletable.
+- **Change requests** (`PriceRequest`, `automations/product-line/requests.ts`): procurement raises `modify_spec` | `new_product`; management approves/rejects in Product Line › **Requests**.
+- **Sales Rate** (`SellingRate`, management-authored final selling price per product spec): its own Product Line tab + prompt/paste/price-chat authoring. A blank quote line (`rateSource = 'rate-available'`) is seeded from the matching product's Sales Rate in `core-quote/service.ts#prefillLines` — never overriding a decided per-enquiry price.
+- **Run-query price engine** (`/api/product-line/price-chat` + `automations/product-line/price-chat.ts`, `components/product-line/PriceChat.tsx`): a dedicated chat that maps a typed/pasted spec to a product + spec values and returns price rows applied through the import path (Vendor rate and Sales Rate).
+- **History sorting + date window**: Management History is filtered/sorted **server-side** over the complete set (`modules/enquiries/queue-sort.ts`, `?sort=&from=&to=` on `/api/enquiries/queues?queue=history`); Procurement History sorts date/label over its complete loaded set. Guard: `sales-panels`.
+
 ### 5.2 CRM dispatch floor
 
 - The floor is `CrmSalesOrder` + `CrmSoItem` line lifecycle (`pending → scheduled → dispatched`, plus soft `removedAt`). `GET /api/crm/orders` pages in memory over the uncapped cached floor scan (`modules/crm/list-page.ts`); today's dispatches stay unpaged.
@@ -734,6 +747,7 @@ One ingestion job rides this dispatch: `ingestion-batch` in the 5-minute workflo
 | `core-quote-edit-rules` | Editable until the client answers (draft/issued/sent); transition matrix; line validation; EST/SO number formats. |
 | `quote-analyzer` | The Analyzer reads `/api/core-quotes` + `core-quotes` events (never `/api/estimates` or the `automation` firehose); the model is pure. |
 | `sales-org` | Business-unit catalog (mig 0244): additive + re-runnable seed, one active default, per-unit template fallback, agent-chosen enquiry BU (estimate link fills only a blank), BU chips on every Sales view. |
+| `sales-panels` | Procurement/Management panel merge (mig 0245): `procurement-panel` hard rename + headless product-line, tiered catalogue capability + concluded lock, Sales Rate + change requests, price chat, history sort/date window. |
 | `crm-cache-shape` | Cached floor rows stay JSON-safe (the `Map` → `{}` incident). |
 | `crm-cash` | Cash ledger is floor-only; every verb gated root/admin + `crm` + `dispatch` + `accounts`. |
 | `crm-lifecycle` | Dispatch-floor counters/validators, both invoice-gate states. |

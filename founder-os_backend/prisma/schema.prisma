@@ -851,12 +851,62 @@ model ProductItem {
   name      String       @unique
   aliases   String? // JSON array text
   active    Boolean      @default(true)
+  /// Management-owned lock on the WHOLE product definition (mig 0245). Once
+  /// concluded, procurement may not change name/aliases/category/specs/
+  /// conditions — it raises a PriceRequest. Vendor rates stay editable.
+  concluded    Boolean   @default(false)
+  concludedAt  DateTime?
+  concludedBy  String    @default("")
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
   guide     KypGuide[]
   rates     VendorRate[]
 
   @@index([category, active])
+}
+
+/// The management-authored final SELLING price per product spec ("Sales Rate").
+/// Shown to the sales team, and used as the default quote line rate. Never a
+/// vendor quote (that is VendorRate). Migration 0245.
+model SellingRate {
+  id           String   @id @default(uuid())
+  productId    String?
+  attrKey      String   @default("")
+  attrValues   String? // JSON text {attrKey: value as quoted}
+  pricePerUnit Float?
+  unit         String   @default("")
+  notes        String?
+  batchId      String?
+  source       String   @default("manual")
+  active       Boolean  @default(true)
+  createdBy    String   @default("")
+  updatedBy    String   @default("")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([productId, attrKey])
+  @@index([batchId])
+}
+
+/// Procurement's ask to management: change a concluded product's spec, or add
+/// a new product. Actioned in Management Panel → Product Line → Requests.
+/// Migration 0245.
+model PriceRequest {
+  id           String   @id @default(uuid())
+  kind         String   @default("modify_spec") // modify_spec | new_product
+  productId    String?
+  productName  String   @default("")
+  requestedBy  String   @default("")
+  note         String   @default("")
+  payload      String   @default("{}") // JSON proposal
+  status       String   @default("open") // open | approved | rejected
+  decidedBy    String   @default("")
+  decidedAt    DateTime?
+  decisionNote String   @default("")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status, createdAt])
 }
 
 // Ultimate guide table: one row per checklist question per product.
@@ -944,6 +994,8 @@ model VendorRate {
 /// status = 'deleted' so the trace survives the undo.
 model RateBatch {
   id           String   @id @default(uuid())
+  /// 'vendor' (VendorRate paste) | 'selling' (SellingRate paste). Migration 0245.
+  kind         String   @default("vendor")
   source       String   @default("ai_paste")
   actorId      String?
   actorName    String?

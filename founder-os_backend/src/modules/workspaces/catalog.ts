@@ -44,11 +44,10 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
   { slug: 'human-resources' },
   { slug: 'debtors-tracker', aliases: ['payment-tracker'] },
   { slug: 'whatsapp-autopilot' },
-  { slug: 'enquiry-procurement' },
+  { slug: 'procurement-panel' },
   { slug: 'enquiry-management' },
   { slug: 'reporting-sheet' },
   { slug: 'crm' },
-  { slug: 'product-line' },
   { slug: 'stock' },
   { slug: 'samarth-overview' },
   { slug: 'sahil-overview' },
@@ -59,6 +58,11 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
   // Headless providers read by the Sales workspace panels.
   { slug: 'telecalling', headless: true, publicData: true },
   { slug: 'master-data', headless: true },
+  // Product Line: its dashboard dissolved 2026-12-16 into the Procurement and
+  // Management panels (Product Line tab). Kept as a headless DATA provider so
+  // /api/session/workspaces/product-line/data + the `product-line` scope stay
+  // alive for the merged panels.
+  { slug: 'product-line', headless: true },
 ];
 
 const BY_SLUG = new Map<string, WorkspaceDef>(WORKSPACES.map((w) => [w.slug, w]));

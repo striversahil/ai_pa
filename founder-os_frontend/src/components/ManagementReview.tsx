@@ -78,9 +78,17 @@ export default function ManagementReview() {
   // refetches via deps. Pending/active tabs stay complete (work queues).
   const [historyPage, setHistoryPage] = useState(1);
   const [historyPageSize, setHistoryPageSize] = useState<number>(50);
+  // History sorting + date window (2026-12-16): applied SERVER-side over the
+  // complete decided set, so the filter spans every row, not just this page.
+  const [historySort, setHistorySort] = useState("updated_desc");
+  const [histFrom, setHistFrom] = useState("");
+  const [histTo, setHistTo] = useState("");
   type HistPayload = { rows: Enquiry[]; total: number; totalPages: number };
   const hist = useLiveDashboard<HistPayload>(async () => {
-    const res = await fetch(`/api/enquiries/queues?queue=history&page=${historyPage}&limit=${historyPageSize}`, { cache: "no-store" });
+    const params = new URLSearchParams({ queue: "history", page: String(historyPage), limit: String(historyPageSize), sort: historySort });
+    if (histFrom) params.set("from", histFrom);
+    if (histTo) params.set("to", histTo);
+    const res = await fetch(`/api/enquiries/queues?${params.toString()}`, { cache: "no-store" });
     if (!res.ok) throw new Error(`Load failed (HTTP ${res.status})`);
     const d = await res.json();
     return {
@@ -88,7 +96,7 @@ export default function ManagementReview() {
       total: Number(d.total ?? 0),
       totalPages: Number(d.totalPages ?? 1),
     };
-  }, { events: ["enquiries"], pollMs: 60000, deps: [historyPage, historyPageSize] });
+  }, { events: ["enquiries"], pollMs: 60000, deps: [historyPage, historyPageSize, historySort, histFrom, histTo] });
 
   // Refresh-all handle with a stable identity for effects (the hook result
   // object itself is new every render — never put it in a dep array).
@@ -328,7 +336,7 @@ export default function ManagementReview() {
   // History renders from the server page (newest-first, page + limit above);
   // the jumper refetches via hook deps — no whole-table dump on first paint.
   const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
-  useEffect(() => { setHistoryPage(1); }, [historyPageSize, searchQuery]);
+  useEffect(() => { setHistoryPage(1); }, [historyPageSize, searchQuery, historySort, histFrom, histTo]);
   const visibleHistory = filteredHistory;
   const serverHistoryTotal = hist.data?.total ?? queues.data?.historyTotal ?? 0;
   // Counts follow the server page when idle (total + totalPages ride the
@@ -704,7 +712,7 @@ export default function ManagementReview() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold font-heading text-zinc-900 dark:text-white">Management Review</h1>
+        <h1 className="text-2xl font-bold font-heading text-zinc-900 dark:text-white">Review Queue</h1>
         <span className="px-3 py-1 text-xs font-extrabold rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
           {pending.length} enquir{pending.length === 1 ? "y" : "ies"} · {pendingItemCount} awaiting decision
         </span>
@@ -823,6 +831,23 @@ export default function ManagementReview() {
                 </div>
                 {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
                   : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{filteredHistory.length} match{filteredHistory.length === 1 ? "" : "es"} across all{searchHasMore ? " · top 50" : ""}</span> : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)]">Sort</label>
+                <select value={historySort} onChange={(e) => setHistorySort(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold cursor-pointer">
+                  <option value="updated_desc">Newest updated</option>
+                  <option value="updated_asc">Oldest updated</option>
+                  <option value="created_desc">Newest created</option>
+                  <option value="created_asc">Oldest created</option>
+                  <option value="label">Enquiry no.</option>
+                </select>
+                <label className="ml-2 text-[11px] font-semibold text-[var(--text-secondary)]">From</label>
+                <input type="date" value={histFrom} onChange={(e) => setHistFrom(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
+                <label className="text-[11px] font-semibold text-[var(--text-secondary)]">To</label>
+                <input type="date" value={histTo} onChange={(e) => setHistTo(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
+                {(histFrom || histTo || historySort !== "updated_desc") ? (
+                  <button type="button" onClick={() => { setHistFrom(""); setHistTo(""); setHistorySort("updated_desc"); }} className="text-[11px] font-bold text-[var(--color-brand-indigo)]">Reset</button>
+                ) : null}
               </div>
               {(!searchActive && !searchLocal && hist.data == null)
                 ? <p className="text-xs font-semibold text-[var(--text-secondary)] animate-pulse py-6 text-center">Loading history…</p>

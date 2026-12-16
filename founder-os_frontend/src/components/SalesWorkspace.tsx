@@ -12,7 +12,7 @@
 import React from "react";
 import dynamic from "next/dynamic";
 import { useSalesTabs } from "@/sales/tabs";
-import { TabBar } from "@/components/ui";
+import { SectionTabs } from "@/components/ui";
 
 // Lazy panels: opening Sales must not parse the leaderboard + customer book +
 // dispatch bundle at once. Next dynamic() keeps each in its own chunk.
@@ -42,44 +42,23 @@ export default function SalesWorkspace() {
   }
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-2xl font-bold tracking-tight text-[var(--text-primary)]">Sales</h1>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Leaderboard, analyzer, enquiry pipeline, customer book, region dispatch, field objections — one place.
-          </p>
-        </div>
-      </header>
-
-      {/* Sticky section switch: one left-pinned segmented track on an OPAQUE
-          full-bleed strip. A translucent bar let the scrolled board peek
-          through the padding; the portal-based Modal owns every overlay. */}
-      <div className="sticky top-[57px] z-20 -mx-4 border-b border-[var(--border-card)]/70 bg-[var(--bg-app)] px-4 py-2.5 md:top-0 md:-mx-6 md:px-6 lg:-mx-8 lg:px-8">
-        <div className="flex min-w-0 justify-start">
-          <TabBar
-            ariaLabel="Sales sections"
-            variant="segmented"
-            items={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon }))}
-            active={active}
-            onChange={(k) => setActive(k as typeof active)}
-            className="w-fit max-w-full"
-          />
-        </div>
-      </div>
-
-      <div>
-        {active === "quotation" && <QuotationBoard />}
-        {active === "quick-capture" && <LeadEnginePanel />}
-        {active === "leaderboard" && <TelecallingDashboard />}
-        {active === "campaigns" && <CampaignsPanel />}
-        {active === "analyzer" && <Analyzer />}
-        {active === "master" && <MasterDataView />}
-        {active === "dispatch" && <SalesDispatchPanel />}
-        {active === "field" && <FieldStaffPanel />}
-        {active === "objections" && <SalesObjectionsPanel />}
-        {active === "controller" && <SalesControllerPanel />}
-      </div>
-    </div>
+    <SectionTabs
+      title="Sales"
+      subtitle="Leaderboard, analyzer, enquiry pipeline, customer book, region dispatch, field objections — one place."
+      tabs={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon }))}
+      active={active}
+      onChange={(k) => setActive(k)}
+    >
+      {active === "quotation" && <QuotationBoard />}
+      {active === "quick-capture" && <LeadEnginePanel />}
+      {active === "leaderboard" && <TelecallingDashboard />}
+      {active === "campaigns" && <CampaignsPanel />}
+      {active === "analyzer" && <Analyzer />}
+      {active === "master" && <MasterDataView />}
+      {active === "dispatch" && <SalesDispatchPanel />}
+      {active === "field" && <FieldStaffPanel />}
+      {active === "objections" && <SalesObjectionsPanel />}
+      {active === "controller" && <SalesControllerPanel />}
+    </SectionTabs>
   );
 }

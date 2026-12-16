@@ -37,6 +37,10 @@ export interface KypProduct {
   rules: KypRule[];
   conditions?: SpecCondition[];
   active: boolean;
+  /** Management locked the whole definition (mig 0245). */
+  concluded?: boolean;
+  concludedBy?: string;
+  concludedAt?: string | null;
 }
 
 export interface LiveCatalog {
@@ -192,8 +196,7 @@ export interface ImportResult {
   total: number;
 }
 
-/** One bulk paste (GET /api/product-line/batches). */
-export interface RateBatchRow {
+/** One bulk paste (GET /api/product-line/batches). */export interface RateBatchRow {
   id: string;
   source: string;
   actorId: string | null;
@@ -262,4 +265,52 @@ export interface VendorDecision {
   address?: string;
   yearEstablished?: number | null;
   vendorType?: string;
+}
+
+/** Management-authored final selling price per product spec (mig 0245). */
+export interface SellingRateRow {
+  id: string;
+  productId: string | null;
+  attrKey: string;
+  attrValues: Record<string, string>;
+  pricePerUnit: number | null;
+  unit: string;
+  notes: string | null;
+  batchId: string | null;
+  active: boolean;
+  updatedAt: string;
+}
+
+export type PriceRequestKind = "modify_spec" | "new_product";
+export type PriceRequestStatus = "open" | "approved" | "rejected";
+
+/** Procurement → management product change request. */
+export interface PriceRequestRow {
+  id: string;
+  kind: PriceRequestKind;
+  productId: string | null;
+  productName: string;
+  requestedBy: string;
+  note: string;
+  payload: Record<string, unknown>;
+  status: PriceRequestStatus;
+  decidedBy: string;
+  decidedAt: string | null;
+  decisionNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One row the price chat proposes (applied through the import path). */
+export interface PriceChatRow {
+  product: string;
+  attrs: Record<string, string>;
+  price: number;
+  unit?: string;
+  notes?: string;
+}
+
+export interface PriceChatReply {
+  message: string;
+  rows: PriceChatRow[];
 }

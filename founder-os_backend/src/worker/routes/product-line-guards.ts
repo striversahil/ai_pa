@@ -2,16 +2,28 @@
 // product-line route modules (kept out of the route files so each stays inside
 // the 400-line budget).
 import { adminScopeError } from '../context';
-import { AuthError, ScopeKeys } from '../../modules/auth/types';
+import { AuthError } from '../../modules/auth/types';
 import { requireViewer } from '../viewer';
+import { canWriteCatalogue, catalogueCapability, isFullCatalogue, type CatalogueCapability } from '../../automations/product-line/capability';
 
-/** Quote + catalogue writes: whoever holds the `product-line` scope (or root). */
-export async function requireQuoteScope(c: any): Promise<void> {
+/**
+ * Catalogue writes (2026-12-16): `product-line` (full), Management Panel (full)
+ * or `procurement` (restricted). Returns the tier so the domain can enforce the
+ * concluded lock without a second viewer lookup.
+ */
+export async function requireCatalogueWrite(c: any): Promise<CatalogueCapability> {
   const me = await requireViewer(c);
-  if (me.isAdmin) return;
-  const scopes = (me as any).scopes ?? [];
-  if (!scopes.includes(ScopeKeys.ProductLine)) {
-    throw new AuthError('FORBIDDEN', "Requires 'product-line' permission", 403);
+  if (!canWriteCatalogue(me)) {
+    throw new AuthError('FORBIDDEN', 'Requires product-line, procurement or Management Panel access', 403);
+  }
+  return catalogueCapability(me);
+}
+
+/** Full-only actions: conclude a product, Sales Rate, decide change requests. */
+export async function requireFullCatalogue(c: any): Promise<void> {
+  const me = await requireViewer(c);
+  if (!isFullCatalogue(me)) {
+    throw new AuthError('FORBIDDEN', 'Management Panel (or product-line) access required', 403);
   }
 }
 

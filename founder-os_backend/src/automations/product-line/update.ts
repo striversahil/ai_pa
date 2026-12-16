@@ -21,6 +21,7 @@ import {
   normalizeDefaultValue,
   productKeyFor,
 } from './catalog-write';
+import { assertDefinitionEditable, type CatalogueCapability } from './capability';
 
 export { slugAttrKey };
 
@@ -64,7 +65,7 @@ export async function createProduct(body: any): Promise<any> {
   return row;
 }
 
-export async function updateProduct(id: string, body: any): Promise<any> {
+export async function updateProduct(id: string, body: any, cap: CatalogueCapability = 'full'): Promise<any> {
   const data: Record<string, unknown> = {};
   if (body?.category !== undefined) {
     const v = str(body.category, 120);
@@ -83,8 +84,28 @@ export async function updateProduct(id: string, body: any): Promise<any> {
   if (body?.key !== undefined) data.key = productKeyFor(body, String(body?.name ?? ''));
   if (body?.active !== undefined) data.active = body.active !== false;
   if (Object.keys(data).length === 0) fail('nothing to update');
+  // Concluded lock (restricted writers): the whole definition is frozen.
+  const current = await (prisma as any).productItem.findUnique({ where: { id: String(id) } }).catch(() => null);
+  if (!current) fail('product not found');
+  assertDefinitionEditable(cap, current);
   const row = await (prisma as any).productItem.update({ where: { id: String(id) }, data });
   await touched(String(id));
+  return row;
+}
+
+/** Management-only outcome: lock (or reopen) a product's whole definition.
+ *  Route-gated to full capability. */
+export async function concludeProduct(id: string, concluded: boolean, actor: string): Promise<any> {
+  const pid = String(id);
+  const current = await (prisma as any).productItem.findUnique({ where: { id: pid } }).catch(() => null);
+  if (!current) fail('product not found');
+  const row = await (prisma as any).productItem.update({
+    where: { id: pid },
+    data: concluded
+      ? { concluded: true, concludedAt: new Date(), concludedBy: str(actor, 200) }
+      : { concluded: false, concludedAt: null, concludedBy: '' },
+  });
+  await touched(pid);
   return row;
 }
 
@@ -93,19 +114,24 @@ export async function deleteProduct(id: string): Promise<{ ok: true }> {
   const rates = await (prisma as any).vendorRate.findMany({ where: { productId: pid }, select: { id: true } }).catch(() => []);
   if ((rates as any[]).length > 0) fail(`cannot delete — ${ (rates as any[]).length } vendor rate(s) reference this product (unlink them first)`);
   await (prisma as any).kypGuide.deleteMany({ where: { productId: pid } });
+  // Selling rates + change requests hang off the product too (no FK cascade
+  // in the D1 shim) — clear them so no orphan rows survive.
+  await (prisma as any).sellingRate.deleteMany({ where: { productId: pid } }).catch(() => null);
+  await (prisma as any).priceRequest.deleteMany({ where: { productId: pid } }).catch(() => null);
   await (prisma as any).productItem.delete({ where: { id: pid } });
   await touched(pid);
   return { ok: true };
 }
 
 // ── Guide ───────────────────────────────────────────────────────────────────
-export async function createGuide(body: any, defer?: Defer): Promise<any> {
+export async function createGuide(body: any, defer?: Defer, cap: CatalogueCapability = 'full'): Promise<any> {
   const productId = str(body?.productId);
   const question = str(body?.question, 2000);
   if (!productId) fail('productId required');
   if (!question) fail('question required');
   const product = await (prisma as any).productItem.findUnique({ where: { id: productId } }).catch(() => null);
   if (!product) fail('product not found');
+  assertDefinitionEditable(cap, product);
   const existing = await (prisma as any).kypGuide.findMany({ where: { productId }, select: { attrKey: true, sortOrder: true } }).catch(() => []);
   const taken = new Set(((existing as any[]) ?? []).map((g) => String(g.attrKey)));
   const maxOrder = Math.max(-1, ...(((existing as any[]) ?? []).map((g) => Number(g.sortOrder ?? 0))));
@@ -142,10 +168,16 @@ export async function createGuide(body: any, defer?: Defer): Promise<any> {
   return row;
 }
 
-export async function updateGuide(id: string, body: any, defer?: Defer): Promise<any> {
+export async function updateGuide(id: string, body: any, defer?: Defer, cap: CatalogueCapability = 'full'): Promise<any> {
   const data: Record<string, unknown> = {};
   // NOTE: attrKey is immutable by design (VendorRate keys off it) — edits
   // change the question text only. To rename the key, delete + re-add.
+  // Load the current row up front: the concluded lock needs its productId.
+  const cur = await (prisma as any).kypGuide.findUnique({ where: { id: String(id) } }).catch(() => null);
+  if (cap !== 'full' && cur) {
+    const product = await (prisma as any).productItem.findUnique({ where: { id: String((cur as any).productId) } }).catch(() => null);
+    assertDefinitionEditable(cap, product);
+  }
   if (body?.question !== undefined) {
     const v = str(body.question, 2000);
     if (!v) fail('question required');
@@ -159,10 +191,6 @@ export async function updateGuide(id: string, body: any, defer?: Defer): Promise
   Object.assign(data, typed);
   // Conditions need the current row: attrKey is immutable, but the stored
   // `condition` carries the numeric bounds a rule edit must preserve.
-  const needsRow = body?.conditions !== undefined || body?.condition !== undefined || hasDefault(body);
-  const cur = needsRow
-    ? await (prisma as any).kypGuide.findUnique({ where: { id: String(id) } }).catch(() => null)
-    : null;
   if (body?.conditions !== undefined || body?.condition !== undefined) {
     const pid = String((cur as any)?.productId ?? '');
     const ctx = await loadSpecContext(pid);
@@ -190,12 +218,16 @@ export async function updateGuide(id: string, body: any, defer?: Defer): Promise
   return row;
 }
 
-export async function deleteGuide(id: string): Promise<{ ok: true }> {
+export async function deleteGuide(id: string, cap: CatalogueCapability = 'full'): Promise<{ ok: true }> {
   const gid = String(id);
   // Capture the product BEFORE deleting — after the delete the lookup finds
   // nothing and the product's detail/rates caches stay stale (deleted rows
   // keep showing in an open product view: "delete is not working").
   const cur = await (prisma as any).kypGuide.findUnique({ where: { id: gid } }).catch(() => null);
+  if (cap !== 'full' && cur) {
+    const product = await (prisma as any).productItem.findUnique({ where: { id: String((cur as any).productId) } }).catch(() => null);
+    assertDefinitionEditable(cap, product);
+  }
   // Deleting a spec that live quotes still answer is blocked, with the count
   // (founder decision 2026-11-23) — the UI surfaces this message verbatim.
   await assertGuideDeletable(cur);
@@ -353,9 +385,13 @@ export async function setRateActive(id: string, active: boolean): Promise<{ ok: 
 
 // ── Catalogue order ─────────────────────────────────────────────────────────
 /** Reorder a product's spec rows (the dashboard's up/down + drag handles). */
-export async function reorderGuide(productId: string, ids: string[]): Promise<{ ok: true }> {
+export async function reorderGuide(productId: string, ids: string[], cap: CatalogueCapability = 'full'): Promise<{ ok: true }> {
   const pid = str(productId);
   if (!pid) fail('productId required');
+  if (cap !== 'full') {
+    const product = await (prisma as any).productItem.findUnique({ where: { id: pid } }).catch(() => null);
+    assertDefinitionEditable(cap, product);
+  }
   const list = (Array.isArray(ids) ? ids : []).map(String).filter(Boolean).slice(0, 200);
   if (!list.length) fail('spec order required');
   let i = 0;

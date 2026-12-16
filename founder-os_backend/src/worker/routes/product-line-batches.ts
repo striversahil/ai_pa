@@ -8,7 +8,7 @@
 import type { Hono } from 'hono';
 import { notifyLive, LiveEvent, type Bindings } from '../context';
 import { requireViewer } from '../viewer';
-import { requireQuoteScope, writeError, adminScopeError } from './product-line-guards';
+import { requireCatalogueWrite, writeError, adminScopeError } from './product-line-guards';
 
 export function registerProductLineBatchRoutes(app: Hono<{ Bindings: Bindings }>): void {
   /** Body is either `{json:"<fenced block>"}`, a bare payload, or text/plain. */
@@ -26,7 +26,7 @@ export function registerProductLineBatchRoutes(app: Hono<{ Bindings: Bindings }>
 
   // POST /api/product-line/rates/import/preview — resolve + typecheck, no writes.
   app.post('/api/product-line/rates/import/preview', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { payload } = await importBody(c);
       const { previewImport } = await import('../../automations/product-line/rate-import');
@@ -37,7 +37,7 @@ export function registerProductLineBatchRoutes(app: Hono<{ Bindings: Bindings }>
   // POST /api/product-line/rates/import — land it under one RateBatch.
   // Body: { json | payload, vendors: [{ name, action: create|map|skip, …fields }], label }
   app.post('/api/product-line/rates/import', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { payload, body } = await importBody(c);
       const me = await requireViewer(c);
@@ -57,7 +57,7 @@ export function registerProductLineBatchRoutes(app: Hono<{ Bindings: Bindings }>
 
   // GET /api/product-line/batches — the paste log, newest first.
   app.get('/api/product-line/batches', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { listBatches } = await import('../../automations/product-line/rate-batch');
       return c.json({ batches: await listBatches(Number(c.req.query('limit')) || 100) });
@@ -66,7 +66,7 @@ export function registerProductLineBatchRoutes(app: Hono<{ Bindings: Bindings }>
 
   // GET /api/product-line/batches/:id — one batch + the quotes it created.
   app.get('/api/product-line/batches/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { getBatch, batchRates } = await import('../../automations/product-line/rate-batch');
       const id = c.req.param('id') ?? '';
@@ -78,7 +78,7 @@ export function registerProductLineBatchRoutes(app: Hono<{ Bindings: Bindings }>
 
   // DELETE /api/product-line/batches/:id — undo the paste (quotes go, log stays).
   app.delete('/api/product-line/batches/:id', async (c) => {
-    try { await requireQuoteScope(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { deleteBatch } = await import('../../automations/product-line/rate-batch');
       const out = await deleteBatch(c.req.param('id') ?? '');

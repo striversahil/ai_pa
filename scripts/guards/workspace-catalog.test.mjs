@@ -19,8 +19,8 @@ const cat = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'works
 const LEGACY_DASHBOARD_SLUGS = [
   'wa-engine-monitor', 'whatsapp-marketing',
   'sales', 'accounts', 'digital-marketing', 'human-resources',
-  'debtors-tracker', 'payment-tracker', 'whatsapp-autopilot', 'enquiry-procurement',
-  'enquiry-management', 'reporting-sheet', 'crm', 'product-line', 'stock',
+  'debtors-tracker', 'payment-tracker', 'whatsapp-autopilot', 'procurement-panel',
+  'enquiry-management', 'reporting-sheet', 'crm', 'stock',
   'samarth-overview', 'sahil-overview', 'linkedin', 'ai-usage', 'telecalling-agent-analysis',
 ];
 

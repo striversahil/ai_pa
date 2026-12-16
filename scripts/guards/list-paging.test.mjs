@@ -113,7 +113,7 @@ describe('dispatch tabs are paged; today\'s dispatches stay complete', () => {
 describe('product-line rates are paged, never capped', () => {
   const io = read(join(BE_SRC, 'automations', 'product-line', 'service-parts', 'io.ts'));
   const route = read(join(BE_SRC, 'worker', 'routes', 'product-line.ts'));
-  const dash = read(join(FRONTEND_SRC, 'components', 'ProductLineDashboard.tsx'));
+  const dash = read(join(FRONTEND_SRC, 'components', 'product-line', 'ProductLinePanel.tsx'));
 
   it('dashboard payload carries COUNT totals, not a rate slice', () => {
     assert.ok(!/vendorRate\.findMany\(\{\s*orderBy:[^}]*\}\]?,\s*take:/.test(io), 'no capped whole-table rate slice');

@@ -83,10 +83,11 @@ const BOOL_FIELDS: Record<string, string[]> = {
   HumanResourcesSalarySlip: [],
   HumanResourcesInventoryItem: ['deleted'],
   HumanResourcesInventoryTxn: ['deleted'],
-  ProductItem: ['active'],
+  ProductItem: ['active', 'concluded'],
   KypGuide: ['isRequired', 'active'],
   Vendor: ['active'],
   VendorRate: ['active'],
+  SellingRate: ['active'],
   StockItem: ['active'],
   StockMovement: [],
   StockLocation: ['active'],
@@ -208,10 +209,12 @@ const DATE_FIELDS: Record<string, string[]> = {
   HumanResourcesTaskLog: ['createdAt'],
   Enquiry: ['createdAt', 'updatedAt'],
   EnquiryComment: ['createdAt'],
-  ProductItem: ['createdAt', 'updatedAt'],
+  ProductItem: ['createdAt', 'updatedAt', 'concludedAt'],
   KypGuide: ['createdAt', 'updatedAt'],
   Vendor: ['createdAt', 'updatedAt'],
   VendorRate: ['quotedAt', 'createdAt', 'updatedAt'],
+  SellingRate: ['createdAt', 'updatedAt'],
+  PriceRequest: ['createdAt', 'updatedAt', 'decidedAt'],
   StockItem: ['createdAt', 'updatedAt'],
   StockMovement: ['createdAt'],
   StockLocation: ['createdAt'],
@@ -388,6 +391,8 @@ const ID_FIELDS: Record<string, string> = {
   KypGuide: 'id',
   Vendor: 'id',
   VendorRate: 'id',
+  SellingRate: 'id',
+  PriceRequest: 'id',
   StockItem: 'id',
   StockMovement: 'id',
   StockLocation: 'id',
@@ -543,6 +548,7 @@ const FLOAT_FIELDS: Record<string, string[]> = {
   Estimate: ['total'],
   PriceQuote: ['unitPrice'],
   VendorRate: ['pricePerUnit', 'discountPercent', 'baseRate', 'weightPerUnit'],
+  SellingRate: ['pricePerUnit'],
   MessageLineage: ['confidence'],
   WaTaskHistory: ['confidence'],
   CrmSoItem: ['qty', 'rate', 'itemTotal', 'gstPct', 'dispatchedQty', 'amendedQty'],
@@ -1412,6 +1418,9 @@ export class D1PrismaClient {
   get kypGuide() { return this.model('KypGuide'); }
   get vendor() { return this.model('Vendor'); }
   get vendorRate() { return this.model('VendorRate'); }
+  /** Sales Rate + procurement change requests (migration 0245). */
+  get sellingRate() { return this.model('SellingRate'); }
+  get priceRequest() { return this.model('PriceRequest'); }
   // Stock automation (migration 0111, manual inventory).
   get stockItem() { return this.model('StockItem'); }
   get stockLocation() { return this.model('StockLocation'); }

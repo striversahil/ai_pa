@@ -16,7 +16,7 @@ const [mode, a, b] = process.argv.slice(2);
 const SLUGS = [
   'dpp-prices-dashboard', 'wa-engine-monitor', 'whatsapp-marketing',
   'sales', 'accounts', 'digital-marketing', 'human-resources',
-  'debtors-tracker', 'payment-tracker', 'whatsapp-autopilot', 'enquiry-procurement',
+  'debtors-tracker', 'payment-tracker', 'whatsapp-autopilot', 'procurement-panel',
   'enquiry-management', 'reporting-sheet', 'crm', 'product-line', 'stock', 'samarth-overview',
   'sahil-overview', 'linkedin', 'ai-usage', 'telecalling-agent-analysis',
   // headless providers + unknown

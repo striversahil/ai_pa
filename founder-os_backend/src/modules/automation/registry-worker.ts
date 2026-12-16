@@ -63,11 +63,11 @@ const RULES: Record<string, Partial<AutomationDefinition>> = {
   'data-retention': {
     id: 'data-retention', name: 'Data Retention Cleanup', description: 'Daily at 3:00 AM, delete WhatsApp messages older than 90 days.', type: 'handler', trigger: { type: 'schedule', cron: '0 3 * * *' }, enabled: true,
   },
-  'enquiry-procurement': {
-    id: 'enquiry-procurement', name: 'Sourcing Queue (Pre-Sale Vendor Rates)', description: 'Pending-only vendor-rate queue: items awaiting rates, client PII hidden. No daily pipeline — just what needs rates now.', type: 'handler', trigger: { type: 'manual' }, scope: 'procurement', enabled: true,
+  'procurement-panel': {
+    id: 'procurement-panel', name: 'Procurement Panel', description: 'Vendor sourcing + the product line it quotes against. Sourcing Queue: items awaiting rates, client PII hidden. Product Line: products, specs, vendors and rates.', type: 'handler', trigger: { type: 'manual' }, scope: 'procurement', enabled: true,
   },
   'enquiry-management': {
-    id: 'enquiry-management', name: 'Management Review', description: 'Pending-only rate review: rated items awaiting markup + finalize. No daily pipeline — just what needs a decision now.', type: 'handler', trigger: { type: 'manual' }, scope: 'enquiry-management', enabled: true,
+    id: 'enquiry-management', name: 'Management Panel', description: 'Rate review + quotes + product line + dispatch under one roof. Review Queue: rated items awaiting markup + finalize. Product Line: full catalogue control incl. Sales Rate.', type: 'handler', trigger: { type: 'manual' }, scope: 'enquiry-management', enabled: true,
   },
   'morning-queue-drain': {
     id: 'morning-queue-drain', name: 'Morning Queue Drain', description: 'Every minute, send due deferred WhatsApp messages (drain-locked, 60/cycle cap).', type: 'handler', trigger: { type: 'schedule', cron: '* * * * *' }, enabled: true,

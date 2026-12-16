@@ -8,11 +8,14 @@ import type {
   LiveCatalog,
   Paged,
   Payload,
+  PriceChatReply,
+  PriceRequestRow,
   ProductRow,
   PromptPayload,
   RateBatchRow,
   RateDetail,
   RateRow,
+  SellingRateRow,
   SpecCondition,
   VendorDecision,
   VendorRow,
@@ -55,6 +58,7 @@ export const productLineApi = {
   createProduct: (body: CatalogWrite) => api.post<ProductRow>(`${BASE}/products`, body),
   updateProduct: (id: string, body: CatalogWrite) => api.patch<ProductRow>(`${BASE}/products/${id}`, body),
   deleteProduct: (id: string) => api.del<{ ok: true }>(`${BASE}/products/${id}`),
+  concludeProduct: (id: string, concluded: boolean) => api.post<ProductRow>(`${BASE}/products/${id}/conclude`, { concluded }),
   renameCategory: (from: string, to: string) => api.post<{ updated: number }>(`${BASE}/categories/rename`, { from, to }),
 
   createGuide: (body: GuideWrite) => api.post<GuideRow>(`${BASE}/guide`, body),
@@ -91,6 +95,28 @@ export const productLineApi = {
   batches: (limit = 100) => api.get<{ batches: RateBatchRow[] }>(`${BASE}/batches?limit=${limit}`),
   batch: (id: string) => api.get<BatchDetail>(`${BASE}/batches/${id}`),
   deleteBatch: (id: string) => api.del<{ deleted: number; batchId: string }>(`${BASE}/batches/${id}`),
+
+  // ── Sales Rate (management-authored selling price) ──
+  sellingRates: (productId?: string) =>
+    api.get<{ rows: SellingRateRow[] }>(`${BASE}/selling-rates${productId ? `?productId=${encodeURIComponent(productId)}` : ""}`),
+  createSellingRate: (body: Record<string, unknown>) => api.post<SellingRateRow>(`${BASE}/selling-rates`, body),
+  updateSellingRate: (id: string, body: Record<string, unknown>) => api.patch<SellingRateRow>(`${BASE}/selling-rates/${id}`, body),
+  deleteSellingRate: (id: string) => api.del<{ ok: true }>(`${BASE}/selling-rates/${id}`),
+  importSellingRates: (json: string, label?: string) =>
+    api.post<{ batchId: string; created: number; failed: { row: number; error: string }[]; total: number }>(
+      `${BASE}/selling-rates/import`, { json, label },
+    ),
+
+  // ── Change requests (procurement → management) ──
+  requests: (status = "") => api.get<{ rows: PriceRequestRow[] }>(`${BASE}/requests${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+  createRequest: (body: { kind: string; productId?: string | null; productName?: string; note: string; payload?: unknown }) =>
+    api.post<PriceRequestRow>(`${BASE}/requests`, body),
+  decideRequest: (id: string, status: string, note = "") =>
+    api.patch<PriceRequestRow>(`${BASE}/requests/${id}`, { status, note }),
+
+  // ── Run-query → final price (dedicated price chat) ──
+  priceChat: (kind: "vendor" | "selling", messages: Array<{ role: string; content: string }>) =>
+    api.post<PriceChatReply>(`${BASE}/price-chat`, { kind, messages }),
 };
 
 /**

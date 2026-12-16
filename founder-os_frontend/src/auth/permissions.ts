@@ -26,9 +26,10 @@ export const VIEW_SCOPE: Record<string, string> = {
   "payment-tracker": "debtors-tracker", // legacy slug alias
   "whatsapp-autopilot": "autopilot",
   "enquiry-tracker": "enquiry-tracker",
-  "enquiry-procurement": "procurement",
-  // Management Review: its own grantable scope (same pattern as every other
-  // dashboard — slug-as-scope, no special cases, no person named in code).
+  // Procurement Panel (renamed from `enquiry-procurement` 2026-12-16).
+  "procurement-panel": "procurement",
+  // Management Panel (scope key kept as `enquiry-management` so no grant
+  // migration is needed; the dashboard label changed only).
   "enquiry-management": "enquiry-management",
   "telecalling-agent-analysis": "sheet-analysis",
   "crm": "crm",
