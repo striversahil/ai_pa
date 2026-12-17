@@ -12,7 +12,6 @@ import ThreadInbox from "@/components/enquiry-threads/ThreadInbox";
 import { useDeskInbox } from "@/enquiry-threads/useThreads";
 import Lightbox from "@/components/Lightbox";
 import { Table, thClass, tdClass } from "@/components/ui/Table";
-import { ClosedDropdown } from "@/components/QueueGroups";
 import type { Enquiry, EnquiryItem, EnquiryItemRate, LoopKind } from "@/types";
 import { enquiryLabel, historyDateChip } from "@/types";
 import { itemNeedsRates, isOpenSpecFlag, isProcurementHistoryEnquiry, isSubmitted, isFreshQuotableItem, isZohoCancelledStatus, isZohoClosedStatus, procurementSubmittable, hasOpenSalesLoop, openLoops } from "@/enquiry/queue";
@@ -744,14 +743,9 @@ export default function ProcurementQueue() {
                       />
                     ))
                   )}
-                  {hidden.length > 0 && (
-                    <ClosedDropdown
-                      count={hidden.length}
-                      label={`Already priced — read-only (${hidden.length} rate available / not available / internal)`}
-                    >
-                      <div className="space-y-2.5">{hidden.map(bypassCard)}</div>
-                    </ClosedDropdown>
-                  )}
+                  {/* Bypassed lines stay VISIBLE, read-only, marked Decided
+                      (founder ask 2026-12-17) — no collapsed "already priced" fold. */}
+                  {hidden.map(bypassCard)}
                 </>
               );
             })()}

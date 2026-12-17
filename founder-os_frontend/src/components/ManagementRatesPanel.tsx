@@ -704,18 +704,29 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
               {items.filter((it) => isOpenSpecFlag(it)).length} item{items.filter((it) => isOpenSpecFlag(it)).length === 1 ? "" : "s"} flagged — intimating Sales, vendor rates remain actionable below.
             </p>
           )}
-          {items.some((it) => it.rateAvailable) && (
-            <p className="text-[11px] font-semibold text-[var(--text-tertiary)]">
-              {items.filter((it) => it.rateAvailable).length} item{items.filter((it) => it.rateAvailable).length === 1 ? "" : "s"} with available rates — skipped (no decision needed).
-            </p>
-          )}
           {items.map((it, i) => {
-            // Rate available / not available overrides everything — keep state hidden (like the
-            // procurement queue's `visible = !rateAvailable && !internalRates`);
-            // the item stays in D1 (rates/flag preserved) but this view shows
-            // nothing. Once toggled off, the stored flag/rates reappear.
             if (itemFilter && !itemFilter(i)) return null; // item split (ItemDeskTabs)
-            if (it.rateAvailable) return null; // rate already available — skips Management entirely
+            // Rate available = decided automatically (founder ask 2026-12-17):
+            // the item stays VISIBLE as a read-only decided card instead of a
+            // "skipped" line, so management sees every line of the enquiry.
+            if (it.rateAvailable) {
+              return (
+                <div key={i} className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-2">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="text-xs font-extrabold text-[var(--text-primary)]">Item {i + 1}{it.name ? ` — ${it.name}` : ""}</span>
+                    {it.qty && <span className="text-[11px] text-[var(--text-secondary)] font-semibold">Qty: {it.qty}</span>}
+                    <span className="ml-auto px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30">
+                      Decided · rate available
+                    </span>
+                  </div>
+                  {it.spec && (
+                    <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed" />
+                  )}
+                  <ItemMediaStrip media={it.media} onOpen={openLightbox} />
+                  <ItemQueries itemIndex={i} itemName={it.name} />
+                </div>
+              );
+            }
             if ((it as any).notAvailable) {
               return (
                 <div key={i} className="rounded-xl border border-[var(--border-card)] bg-[var(--surface-sunken)] p-3 space-y-2">
