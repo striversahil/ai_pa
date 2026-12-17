@@ -21,6 +21,10 @@
  * in-memory map with the same TTL contract, so the code paths are identical.
  */
 import { logger } from './logger';
+import {
+  initCacheGens, readGens, sameGens, bumpGen, genKeyForPrefix, type Gens,
+} from './cache-gens';
+export { settleInvalidations } from './cache-gens';
 
 const NS = 'kvx'; // namespace prefix so cache keys can't collide with chat files
 const GRACE_MS = 5 * 60 * 1000; // keep stale entries around for stale-on-error
@@ -36,10 +40,11 @@ interface KvLike {
 
 let kv: KvLike | null = null;
 
-const memory = new Map<string, { payload: unknown; computedAt: number }>();
+const memory = new Map<string, { payload: unknown; computedAt: number; gens?: Gens }>();
 
-export function initCache(env?: { CACHE_KV?: KvLike } | null): void {
+export function initCache(env?: { CACHE_KV?: KvLike; DB?: unknown } | null): void {
   kv = env?.CACHE_KV ?? null;
+  initCacheGens((env as any)?.DB ?? null);
 }
 
 export function hasKvCache(): boolean {
@@ -49,6 +54,9 @@ export function hasKvCache(): boolean {
 interface CacheEntry<T> {
   value: T;
   computedAt: string;
+  /** Invalidation generations read BEFORE the value was computed (see
+   *  cache-gens.ts). Absent on plain cacheSet values (counters, sessions). */
+  gens?: Gens;
 }
 
 function isFresh(computedAt: string, ttlMs: number): boolean {
@@ -57,14 +65,14 @@ function isFresh(computedAt: string, ttlMs: number): boolean {
   return Number.isFinite(t) && Date.now() - t < ttlMs;
 }
 
-/** Read a cached value; null when absent or stale (caller recomputes). */
-export async function cacheGet<T>(key: string, ttlMs: number): Promise<T | null> {
+/** Raw fresh-by-TTL entry (memory first, then KV), or null. */
+async function readEntry<T>(key: string, ttlMs: number): Promise<{ value: T; gens?: Gens } | null> {
   const fullKey = `${NS}:${key}`;
   // Fast path: per-isolate memory first — avoids KV read latency/throttling
   // entirely once this isolate has computed the value.
   const mem = memory.get(fullKey);
   if (mem) {
-    if (Date.now() - mem.computedAt < ttlMs) return mem.payload as T;
+    if (Date.now() - mem.computedAt < ttlMs) return { value: mem.payload as T, gens: mem.gens };
     memory.delete(fullKey);
   }
   if (kv) {
@@ -72,24 +80,34 @@ export async function cacheGet<T>(key: string, ttlMs: number): Promise<T | null>
       const raw = await kv.get(fullKey);
       if (raw) {
         const entry = JSON.parse(raw) as CacheEntry<T>;
-        if (isFresh(entry.computedAt, ttlMs)) return entry.value;
+        if (isFresh(entry.computedAt, ttlMs)) return { value: entry.value, gens: entry.gens };
       }
     } catch (e: any) {
       logger.warn({ err: e?.message, key }, 'kv cache read failed');
     }
-    return null;
   }
   return null;
 }
 
+/** Read a cached value; null when absent, stale, or invalidated since it was
+ *  computed (an entry carrying `gens` is checked against the database — so a
+ *  cacheDel/cacheDelPrefix/bumpRev anywhere is seen by every isolate at once). */
+export async function cacheGet<T>(key: string, ttlMs: number): Promise<T | null> {
+  const e = await readEntry<T>(key, ttlMs);
+  if (!e) return null;
+  if (e.gens && !sameGens(e.gens, await readGens(key))) return null;
+  return e.value;
+}
+
 /** Write a value with a TTL. Keeps an extra GRACE window for stale fallback.
  *  Always writes the in-memory copy too — so when KV hits the free-tier daily
- *  put quota (write errors are swallowed), the cache still works per-isolate. */
-export async function cacheSet<T>(key: string, value: T, ttlMs: number): Promise<void> {
+ *  put quota (write errors are swallowed), the cache still works per-isolate.
+ *  `gens` = the invalidation generations read before computing `value`. */
+export async function cacheSet<T>(key: string, value: T, ttlMs: number, gens?: Gens | null): Promise<void> {
   const fullKey = `${NS}:${key}`;
   const computedAt = new Date().toISOString();
-  const entry: CacheEntry<T> = { value, computedAt };
-  memory.set(fullKey, { payload: value, computedAt: Date.now() });
+  const entry: CacheEntry<T> = gens ? { value, computedAt, gens } : { value, computedAt };
+  memory.set(fullKey, { payload: value, computedAt: Date.now(), ...(gens ? { gens } : {}) });
   if (kv) {
     try {
       await kv.put(fullKey, JSON.stringify(entry), { expirationTtl: Math.ceil((ttlMs + GRACE_MS) / 1000) });
@@ -110,6 +128,8 @@ export async function cacheDel(key: string): Promise<void> {
   // (Cross-isolate staleness up to TTL remains — writers should also broadcast
   // a live event so clients refetch, and readers re-check KV after TTL.)
   memory.delete(fullKey);
+  // Cross-isolate: every reader checks this generation before serving.
+  await bumpGen(key);
   if (kv) {
     try {
       await kv.delete(fullKey);
@@ -131,6 +151,8 @@ export async function cacheDelPrefix(prefix: string): Promise<number> {
       deleted++;
     }
   }
+  // Cross-isolate: readers of any key under this prefix see the bump at once.
+  await bumpGen(genKeyForPrefix(prefix));
   if (kv) {
     try {
       // KV list() pages in chunks of 1000; loop until exhausted.
@@ -168,8 +190,12 @@ const REV_PREFIX = 'rev:';
 const REV_MEMO_MS = 10_000;
 const revMemo = new Map<string, { value: string; at: number }>();
 
-/** Current revision of a data family ('0' when it has never been bumped). */
+/** Current revision of a data family ('0' when it has never been bumped).
+ *  With the database bound, the revision IS the database generation — read
+ *  fresh every time, so a bump in any isolate moves every reader's key. */
 export async function cacheRev(name: string): Promise<string> {
+  const g = await readGens(`${REV_PREFIX}${name}`, true);
+  if (g) return `g${g[`${REV_PREFIX}${name}`] ?? 0}`;
   const memo = revMemo.get(name);
   if (memo && Date.now() - memo.at < REV_MEMO_MS) return memo.value;
   const fullKey = `${NS}:${REV_PREFIX}${name}`;
@@ -196,6 +222,7 @@ export async function cacheRevs(names: string[]): Promise<string> {
 
 /** Bump a data family so every cache key that folded it in is abandoned. */
 export async function bumpRev(name: string): Promise<string> {
+  await bumpGen(`${REV_PREFIX}${name}`);
   const next = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   revMemo.set(name, { value: next, at: Date.now() });
   memory.set(`${NS}:${REV_PREFIX}${name}`, { payload: next, computedAt: Date.now() });
@@ -252,16 +279,23 @@ export async function cacheKeys(prefix: string, cap = 1000): Promise<string[]> {
 const inFlight = new Map<string, Promise<unknown>>();
 
 export async function cached<T>(key: string, ttlMs: number, compute: () => Promise<T>): Promise<T> {
-  const hit = await cacheGet<T>(key, ttlMs);
-  if (hit !== null) return hit;
+  // Generations are read BEFORE the hit check and the compute: a write that
+  // lands mid-compute bumps past this snapshot, so the stored copy is already
+  // marked outdated and the next read recomputes (never serves pre-save data).
+  const gens = await readGens(key);
+  const e = await readEntry<T>(key, ttlMs);
+  if (e && (!gens || (e.gens && sameGens(e.gens, gens)))) return e.value;
 
-  const existing = inFlight.get(key);
+  // Single-flight per generation: a compute started before a write is never
+  // shared with a reader that arrives after it.
+  const flightKey = gens ? `${key}#${JSON.stringify(gens)}` : key;
+  const existing = inFlight.get(flightKey);
   if (existing) return existing as Promise<T>;
 
   const job = (async (): Promise<T> => {
     try {
       const computed = await compute();
-      await cacheSet(key, computed, ttlMs);
+      await cacheSet(key, computed, ttlMs, gens);
       return computed;
     } catch (e: any) {
       // Graceful degradation: serve stale (even past TTL) rather than error out.
@@ -272,11 +306,11 @@ export async function cached<T>(key: string, ttlMs: number, compute: () => Promi
       }
       throw e;
     } finally {
-      inFlight.delete(key);
+      inFlight.delete(flightKey);
     }
   })();
 
-  inFlight.set(key, job);
+  inFlight.set(flightKey, job);
   return job;
 }
 

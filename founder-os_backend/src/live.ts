@@ -5,6 +5,8 @@
 // The hub is backing-store agnostic; `broadcastLive` is a no-op when EVENT_HUB
 // is not bound (e.g. local/dev without the Durable Object).
 
+import { settleInvalidations } from "./shared/cache-gens";
+
 export const LiveEvent = {
   Estimates: "estimates",
   Baseline: "baseline",
@@ -116,6 +118,27 @@ export function hasLiveBroadcasted(c: any): boolean {
   try { return !!c[LIVE_BROADCAST_MARKER]; } catch { return false; }
 }
 
+const HELD_LIVE = "__heldLiveSends";
+
+/** Request middleware (createApp): hold this request's live sends, then after
+ *  the handler, wait for its cache invalidations and release them. Writes
+ *  also return only after their invalidations landed, so a client's own
+ *  reload after the response can never read a pre-save copy. */
+export async function flushLiveAfterWrite(c: any, next: () => Promise<void>): Promise<void> {
+  const held: Array<() => Promise<unknown>> = [];
+  try { c.set(HELD_LIVE, held); } catch { /* no context store: send directly */ }
+  try {
+    await next();
+  } finally {
+    try { c.set(HELD_LIVE, undefined); } catch { /* ignore */ }
+    await settleInvalidations();
+    for (const send of held) {
+      if (c.executionCtx && typeof c.executionCtx.waitUntil === "function") c.executionCtx.waitUntil(send());
+      else void send();
+    }
+  }
+}
+
 export function broadcastLive(
   c: any,
   type: string,
@@ -127,16 +150,22 @@ export function broadcastLive(
     if (!ns) return;
     const stub = ns.get(ns.idFromName("global"));
     if (c.executionCtx && typeof c.executionCtx.waitUntil === "function") {
-      c.executionCtx.waitUntil(
-        stub
-          .fetch(
-            new Request("https://hub/broadcast", {
-              method: "POST",
-              body: JSON.stringify({ type, ...extra }),
-            }),
-          )
-          .catch(() => {}),
-      );
+      // A live event makes every open screen reload. It must not leave before
+      // the cache invalidations of this write are visible (cache-gens.ts), or
+      // the reload is answered with the pre-save payload. Inside a request the
+      // send is held until the response is ready (flushLiveAfterWrite); after
+      // that (background work) it waits for pending invalidations itself.
+      const send = () => settleInvalidations().then(() => stub
+        .fetch(
+          new Request("https://hub/broadcast", {
+            method: "POST",
+            body: JSON.stringify({ type, ...extra }),
+          }),
+        ))
+        .catch(() => {});
+      const held: Array<() => Promise<unknown>> | undefined = typeof c.get === "function" ? c.get(HELD_LIVE) : undefined;
+      if (held) held.push(send);
+      else c.executionCtx.waitUntil(send());
     }
   } catch {
     /* never block the write path */

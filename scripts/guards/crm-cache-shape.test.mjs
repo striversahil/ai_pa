@@ -34,6 +34,12 @@ writeFileSync(
   rewrite(join(SRC, 'shared', 'cache.ts'), `from './logger-stub.mjs'`, `from './logger'`),
 );
 writeFileSync(join(TMP, 'logger-stub.mjs'), `export const logger = { warn(){}, debug(){}, info(){}, error(){} };\n`);
+// cache.ts imports its database-backed invalidation sibling (no D1 bound here
+// → plain TTL semantics, which is what this shape guard exercises).
+writeFileSync(
+  join(TMP, 'cache-gens.ts'),
+  rewrite(join(SRC, 'shared', 'cache-gens.ts'), `from './logger-stub.mjs'`, `from './logger'`),
+);
 const mod = await import(bundleToFile(
   (() => {
     writeFileSync(

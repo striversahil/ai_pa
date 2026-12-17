@@ -642,6 +642,14 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     // dashboard fan-out.
     '/api/trigger/',
   ];
+  // Write ordering (2026-12-17): live events and the write's own response go
+  // out only after its cache invalidations are visible to every isolate
+  // (shared/cache-gens.ts) — registered BEFORE auto-live so its broadcast is
+  // held too. Otherwise screens reload into the pre-save copy.
+  app.use('*', async (c, next) => {
+    const { flushLiveAfterWrite } = require('../live') as typeof import('../live');
+    await flushLiveAfterWrite(c, next);
+  });
   app.use('*', async (c, next) => {
     await next();
     if (c.res?.status && c.res.status >= 400) return; // only successful writes
