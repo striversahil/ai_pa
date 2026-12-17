@@ -106,6 +106,27 @@ export function OrderCard({
         {order.customerName || "—"}
       </button>
 
+      {/* Sales hand-off (2026-12-17): the dispatch ref no. + note the sales team
+          typed at Accept. The floor works from these, so they ride the card —
+          not only the drawer. */}
+      {(order.dispatchRefNo || order.dispatchNote) && (
+        <div className="mt-2 rounded-lg border border-indigo-500/25 bg-indigo-500/5 px-2.5 py-1.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+            <span className="text-[9px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">From sales</span>
+            {order.dispatchRefNo ? (
+              <span className="font-mono font-semibold text-zinc-700 dark:text-zinc-200" title="Dispatch reference from sales">
+                Ref {order.dispatchRefNo}
+              </span>
+            ) : null}
+          </div>
+          {order.dispatchNote ? (
+            <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-[11px] text-zinc-600 dark:text-zinc-300" title={order.dispatchNote}>
+              {order.dispatchNote}
+            </p>
+          ) : null}
+        </div>
+      )}
+
       {/* The facts, each with its own label — no dot-separated run-on. */}
       <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-zinc-100 pt-2.5 sm:grid-cols-4 dark:border-zinc-800">
         <Fact label="SO date" value={dayLabel(order.createdDate)} />

@@ -270,6 +270,28 @@ export const CHARGE_LINES = new Set([
 
 export const normalizeLine = (v: unknown) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+/**
+ * Floor search haystack (2026-12-17): SO number, customer, salesperson, quote
+ * (referenceNumber) and — new — the sales hand-off text (`dispatchRefNo` +
+ * `dispatchNote`) captured at Accept, so the desk finds an SO from the
+ * reference sales quoted on the phone. Case-insensitive substring; `q` is
+ * expected lower-cased/trimmed by the caller (empty = no filter).
+ */
+export function matchesFloorSearch(
+  o: { soNumber?: unknown; customerName?: unknown; salesperson?: unknown; referenceNumber?: unknown; dispatchRefNo?: unknown; dispatchNote?: unknown },
+  q: string,
+): boolean {
+  if (!q) return true;
+  return (
+    str(o?.soNumber).toLowerCase().includes(q) ||
+    str(o?.customerName).toLowerCase().includes(q) ||
+    str(o?.salesperson).toLowerCase().includes(q) ||
+    str(o?.referenceNumber).toLowerCase().includes(q) ||
+    str(o?.dispatchRefNo).toLowerCase().includes(q) ||
+    str(o?.dispatchNote).toLowerCase().includes(q)
+  );
+}
+
 export function isChargeLine(...names: Array<string | null | undefined>): boolean {
   // Exact (normalized) match only — "Packing Straps" is a real item and must
   // not be swallowed by a loose /packing/ prefix.

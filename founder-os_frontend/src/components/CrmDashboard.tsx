@@ -217,14 +217,23 @@ export default function CrmDashboard() {
           })}
         </nav>
         {tab !== "cash" && (
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-400" />
-            <input
-              value={list.q}
-              onChange={(e) => list.setQ(e.target.value)}
-              placeholder="SO number, customer, salesperson…"
-              className="w-64 rounded-lg border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/60"
-            />
+          <div className="flex flex-col items-end gap-1">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-400" />
+              <input
+                value={list.q}
+                onChange={(e) => list.setQ(e.target.value)}
+                placeholder="SO number, customer, ref no…"
+                className="w-64 rounded-lg border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/60"
+              />
+            </div>
+            {/* A typed search spans every tab (server-side), so a dispatch ref
+                no. finds its SO wherever it currently sits. */}
+            {list.q.trim() ? (
+              <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                Searching every tab · {list.total} match{list.total === 1 ? "" : "es"}
+              </span>
+            ) : null}
           </div>
         )}
       </div>

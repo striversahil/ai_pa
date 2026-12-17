@@ -15,7 +15,7 @@ import { commitWith } from "../../../shared/commit";
 import { logOrderEvent, orderEventEntry } from "../audit";
 import type { OrderEventInput } from "../audit";
 import { getD1Database } from "../../../shared/prisma-d1";
-import { ITEM_BATCH, toItemView, str, toOrderView, num, iso, proofFile, CrmError, isPdfFile, isImageFile, assertWorkable, PROOF_DOC_SLOTS, PROOF_DOC_RULES, REGION_LOOKUP_BATCH, dayAdd, FLOOR_WINDOW_DAYS, SCORE_STAGES, STAGE_COMPLETION, isCompleteInZoho, orderStage, STAGE_DEPT, ORDER_COLS, sqlValue, ITEM_COLS, isChargeLine, lineKeyFor } from "./pure";
+import { ITEM_BATCH, toItemView, str, toOrderView, num, iso, proofFile, CrmError, isPdfFile, isImageFile, assertWorkable, PROOF_DOC_SLOTS, PROOF_DOC_RULES, REGION_LOOKUP_BATCH, dayAdd, FLOOR_WINDOW_DAYS, SCORE_STAGES, STAGE_COMPLETION, isCompleteInZoho, orderStage, STAGE_DEPT, ORDER_COLS, sqlValue, ITEM_COLS, isChargeLine, lineKeyFor, matchesFloorSearch } from "./pure";
 import type { ListArgs, ProofFile, ActionResult, ProofDocSlot, SyncedOrder, SyncVerify, SyncResult, ScoreStage } from "./types";
 import { cachedFloorRows, cachedFloorSummary, invalidateCrmFloorCache } from "./cache";
 
@@ -166,6 +166,11 @@ export async function selectOrders(args: ListArgs): Promise<CrmOrderRow[]> {
   const orders = rows.map((r) => withFlags(toOrderView(r, items[str(r.id)] || []), today));
 
   const q = str(args.q).trim().toLowerCase();
+  // A typed search spans EVERY tab (founder ask 2026-12-17): a dispatch ref no.,
+  // SO number or customer must surface its order wherever it currently sits —
+  // tab membership only narrows an empty search. Source-deleted rows stay out
+  // (their own tab owns them).
+  const searching = q !== '';
   const region = normalizeRegionFilter(args.region);
   const org = normalizeOrgFilter(args.org);
   const filtered = orders.filter((o) => {
@@ -173,14 +178,11 @@ export async function selectOrders(args: ListArgs): Promise<CrmOrderRow[]> {
     if (o.sourceState === 'deleted_source') return false;
     if (!regionMatches(o.region, region)) return false;
     if (!orgMatches(o.org, org)) return false;
-    if (!matchesView(o, view, today)) return false;
+    if (!searching && !matchesView(o, view, today)) return false;
     if (!q) return true;
-    return (
-      o.soNumber.toLowerCase().includes(q) ||
-      o.customerName.toLowerCase().includes(q) ||
-      o.salesperson.toLowerCase().includes(q) ||
-      o.referenceNumber.toLowerCase().includes(q)
-    );
+    // Sales hand-off text (dispatch ref no. + note) searches with the rest, so
+    // the floor finds an SO from the reference sales quoted on the phone.
+    return matchesFloorSearch(o, q);
   });
 
   // Every tab reads newest-first: most recent SO at the top, tie-broken by SO

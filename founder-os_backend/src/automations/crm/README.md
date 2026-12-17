@@ -100,6 +100,14 @@ carry a Docs strip (Before/After packing, Transport receipt, Courier receipt,
 Packing list — pending until attached on any proof). Every tab
 reads newest-first (created date desc, then SO number desc).
 
+**Search spans every tab (2026-12-17).** The floor search box matches SO
+number, customer, salesperson, the quote number (`referenceNumber`) and the
+sales hand-off (`dispatchRefNo` + `dispatchNote`, written at Accept) — see
+`matchesFloorSearch` in `store-parts/pure.ts` (guard `crm-floor-search`). A
+typed query drops the tab predicate, so a dispatch ref no. finds its SO
+wherever it sits; the region and business-unit chips still filter. The same
+ref + note render as a **From sales** strip on every card.
+
 Rules live once per side and are asserted equal by
 `scripts/guards/crm-lifecycle.test.mjs`:
 backend `modules/crm/scheduling.ts` ↔ frontend `src/crm/lifecycle.ts`
