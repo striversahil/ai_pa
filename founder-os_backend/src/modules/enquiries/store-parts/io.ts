@@ -130,6 +130,13 @@ export class D1EnquiryStore implements EnquiryStore {
     const { results } = await this.db.prepare("SELECT * FROM Enquiry ORDER BY createdAt DESC").all();
     return ((results || []) as any[]).map(mapEnquiry).filter(Boolean) as Enquiry[];
   }
+  async dataRevision() {
+    try {
+      const r: any = await this.db.prepare("SELECT rev FROM EnquiryDataRev WHERE id = 1").first();
+      const n = Number(r?.rev);
+      return Number.isFinite(n) ? n : null;
+    } catch { return null; }
+  }
   async listEnquiriesPaged(offset: number, limit: number) {
     const off = Math.max(0, Math.floor(offset));
     const lim = Math.min(100, Math.max(1, Math.floor(limit)));

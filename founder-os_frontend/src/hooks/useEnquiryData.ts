@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Enquiry, Comment, Agent, Activity, EnquiryItem } from '../types';
 import { toEnquiry, toComment, initialsOf } from '@/enquiry/normalize';
-import { preserveItemMedia, preserveRowsMedia } from '@/enquiry/merge';
+import { isOlderCopy, preserveItemMedia, preserveRowsMedia } from '@/enquiry/merge';
 import { matchesEnquiryQuery } from '@/enquiry/search';
 import { useLiveEvent } from './useLiveData';
 
@@ -416,7 +416,11 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       if (!res.ok) throw new Error('single fetch failed');
       const data = await res.json();
       if (!data?.enquiry) throw new Error('empty row');
-      const row = preserveItemMedia(enquiriesRef.current.find((x) => x.id === id), toEnquiry(data.enquiry));
+      const held = enquiriesRef.current.find((x) => x.id === id);
+      const incoming = toEnquiry(data.enquiry);
+      // A read that left the server before a save the screen shows: ignore.
+      if (isOlderCopy(held, incoming)) return;
+      const row = preserveItemMedia(held, incoming);
       setEnquiriesSynced(enquiriesRef.current.some((x) => x.id === id)
         ? enquiriesRef.current.map((x) => (x.id === id ? row : x))
         : [row, ...enquiriesRef.current]);
@@ -595,6 +599,9 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
     } catch (err) {
       console.error('updateEnquiry failed, resyncing:', err);
       setSaveError(err instanceof Error ? err.message : 'Save failed — your change was NOT saved. Retry.');
+      // Roll the optimistic row back first: its fresh local stamp would
+      // otherwise make the resync's server copy look "older" and be ignored.
+      if (current) setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === id ? current : x)));
       void fetchEnquiriesRef.current();
       throw err;
     }

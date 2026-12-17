@@ -9,17 +9,15 @@
 // predicates, and serves every render from KV after that.
 //
 // Cost contract:
-//   - Per render (Active/Unprocessed/History page): ONE KV read, zero D1.
-//   - Per TTL window (60s): at most ONE full scan, however many viewers.
-//   - On enquiry writes: dirty-marked, recomputed at most once per 45s
-//     coalesce window no matter how large the burst (stale ≤45s only under
-//     write storms; zero staleness when idle). Live events re-trigger the
-//     read, which recomputes when the window lapses.
+//   - Per render: one 1-row D1 read (data revision) + one cache read.
+//   - Per TTL window (60s): at most ONE full scan per isolate when idle.
+//   - After any Enquiry/Estimate write: the next read rebuilds (never serves
+//     a copy older than the database). See readQueues.
 //
 // Frontend mirror: `ManagementReview.tsx` reads Active/Unprocessed whole and
 // History whole (`GET /api/enquiries/queues?queue=history&all=1`).
 // Queue semantics live in `queues.ts` — this file only caches + partitions.
-import { cached, cacheDel, cacheGet, cacheSet } from '../../shared/cache';
+import { cached, cacheSet } from '../../shared/cache';
 import { estimateStatusByNumbers } from './estimate-link';
 import {
   isManagementPendingEnquiry,
@@ -33,7 +31,7 @@ import {
 } from './queues';
 import type { EnquiryStore } from './types';
 
-export const MGMT_QUEUES_KEY = 'enquiries:queues:v3';
+export const MGMT_QUEUES_KEY = 'enquiries:queues:v4';
 export const MGMT_QUEUES_TTL_MS = 60_000;
 const SALES_QUOTED_CAP = 100;
 
@@ -81,6 +79,8 @@ interface CachedQueues {
   salesQuoted: string[];
   historyTotal: number;
   computedAt: string;
+  /** EnquiryDataRev.rev read before the scan (null = unavailable). */
+  rev: number | null;
 }
 
 /** Attach live Zoho status onto rows (org-preferring rule, same as
@@ -124,7 +124,7 @@ async function attachQueueZoho(rows: any[]): Promise<void> {
   }
 }
 
-async function computeManagementQueues(store: EnquiryStore): Promise<CachedQueues> {
+async function computeManagementQueues(store: EnquiryStore, rev: number | null): Promise<CachedQueues> {
   // Newest-first (store contract) — every queue below inherits the order.
   const all = await store.listEnquiries();
   await attachQueueZoho(all as any[]);
@@ -171,6 +171,7 @@ async function computeManagementQueues(store: EnquiryStore): Promise<CachedQueue
     salesQuoted: ids(salesQuoted),
     historyTotal: history.length,
     computedAt: new Date().toISOString(),
+    rev,
   };
 }
 
@@ -199,38 +200,40 @@ export async function getManagementQueues(store: EnquiryStore): Promise<Manageme
   };
 }
 
-const QUEUES_DIRTY_KEY = 'enquiries:queues:dirty';
-// Max staleness under a write storm: every write marks dirty, but recompute
-// happens at most once per window. Zero staleness when idle (no dirty flag →
-// plain TTL semantics, unchanged).
-const QUEUES_COALESCE_MS = 45_000;
+// Freshness is decided by the DATABASE, not by timers or KV flags (fix
+// 2026-12-17: a save was routinely overwritten on screen by a queue copy built
+// before it — the old dirty flag only forced a rebuild once the copy was 45s
+// old, each isolate kept its own memory copy, and KV propagates late).
+// Mig 0251 triggers bump `EnquiryDataRev.rev` on every Enquiry/Estimate write,
+// whatever code path made it. Each read costs one 1-row D1 read; a copy built
+// from an older revision is rebuilt before it is served. The revision is read
+// BEFORE the scan, so a write landing mid-scan leaves the copy marked older
+// and the next read rebuilds again — a stale copy can never pass as current.
+const rebuilding = new Map<number, Promise<CachedQueues>>();
 
 async function readQueues(store: EnquiryStore): Promise<CachedQueues> {
+  const rev = store.dataRevision ? await store.dataRevision() : null;
   const c = await cached<CachedQueues>(MGMT_QUEUES_KEY, MGMT_QUEUES_TTL_MS, () =>
-    computeManagementQueues(store),
+    computeManagementQueues(store, rev),
   );
-  let dirtyAt = 0;
-  try {
-    const dirty: any = await cacheGet<{ at: number }>(QUEUES_DIRTY_KEY, 120_000);
-    dirtyAt = Number(dirty?.at ?? 0);
-  } catch { /* no flag → plain TTL path below */ }
-  if (dirtyAt > 0 && Date.now() - Date.parse(String(c.computedAt ?? '')) > QUEUES_COALESCE_MS) {
-    try {
-      await cacheDel(MGMT_QUEUES_KEY);
-      await cacheDel(QUEUES_DIRTY_KEY);
-    } catch { /* best-effort */ }
-    return cached<CachedQueues>(MGMT_QUEUES_KEY, MGMT_QUEUES_TTL_MS, () =>
-      computeManagementQueues(store),
-    );
+  // No revision available (non-D1 runtime): plain TTL semantics.
+  if (rev === null || (typeof c.rev === 'number' && c.rev >= rev)) return c;
+  // Single-flight per isolate and revision: concurrent readers share one scan.
+  let p = rebuilding.get(rev);
+  if (!p) {
+    p = (async () => {
+      const fresh = await computeManagementQueues(store, rev);
+      await cacheSet(MGMT_QUEUES_KEY, fresh, MGMT_QUEUES_TTL_MS);
+      return fresh;
+    })().finally(() => rebuilding.delete(rev));
+    rebuilding.set(rev, p);
   }
-  return c;
+  return p;
 }
 
-/** Call after every enquiry write (create/update/delete/claim/requirement).
- *  Marks dirty instead of deleting: the next read recomputes only if the
- *  cached compute is older than the coalesce window (see readQueues). */
+/** Kept for existing callers (Worker routes, cron, frozen Express). Queue
+ *  freshness no longer depends on it: the database revision above detects
+ *  every write, including ones that never call this. */
 export async function invalidateManagementQueues(): Promise<void> {
-  try {
-    await cacheSet(QUEUES_DIRTY_KEY, { at: Date.now() }, 120_000);
-  } catch { /* best-effort */ }
+  /* no-op since mig 0251 — see readQueues */
 }

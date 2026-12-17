@@ -88,14 +88,31 @@ export function preserveItemMedia(stored: Enquiry | null | undefined, fresh: Enq
   return changed ? { ...fresh, items: merged } : fresh;
 }
 
+const stamp = (e: Enquiry | null | undefined): number => {
+  const t = Date.parse(String((e as any)?.updatedAt ?? ''));
+  return Number.isFinite(t) ? t : 0;
+};
+
+/** True when `incoming` is an OLDER copy of the row already held (its
+ *  updatedAt is earlier). Such a copy comes from a response that left the
+ *  server before the save the screen already shows — it must never replace
+ *  it (fix 2026-12-17: saves "undoing themselves" on screen). Every write
+ *  bumps updatedAt server-side (store-parts/io.ts, revision.ts). */
+export function isOlderCopy(held: Enquiry | null | undefined, incoming: Enquiry): boolean {
+  return !!held && stamp(incoming) > 0 && stamp(incoming) < stamp(held);
+}
+
 /** Preserve hydrated media across an array merge: each `fresh` row pairs with
  *  the stored row of the same id. Used by the store's `merge` branches (polls,
- *  live events, queue refetches) so a list payload can't un-hydrate an open row. */
+ *  live events, queue refetches) so a list payload can't un-hydrate an open row
+ *  — and can't roll a row back to an older copy (isOlderCopy). */
 export function preserveRowsMedia(stored: Enquiry[], fresh: Enquiry[]): Enquiry[] {
   if (!Array.isArray(fresh) || fresh.length === 0 || !Array.isArray(stored) || stored.length === 0) return fresh;
   const byId = new Map(stored.map((e) => [e.id, e] as const));
   return fresh.map((row) => {
     const prev = byId.get(row.id);
-    return prev ? preserveItemMedia(prev, row) : row;
+    if (!prev) return row;
+    if (isOlderCopy(prev, row)) return prev;
+    return preserveItemMedia(prev, row);
   });
 }

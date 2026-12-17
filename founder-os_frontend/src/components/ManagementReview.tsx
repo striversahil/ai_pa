@@ -14,6 +14,7 @@ import { revisionUndecidedItems } from "@/enquiry/revise";
 import { toEnquiry } from "@/enquiry/normalize";
 import { enquirySalesSignal } from "@/enquiry/sales-signal";
 import { preserveItemMedia } from "@/enquiry/merge";
+import { useHeldSaves } from "@/hooks/useHeldSaves";
 import { isManagementPending } from "./management-review/helpers";
 import ReviewDrawer from "./management-review/ReviewDrawer";
 import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
@@ -511,6 +512,8 @@ export default function ManagementReview() {
       }
     } catch { /* best-effort — queues stay the fallback */ }
   }, []);
+  // A queue reload older than a confirmed save never rolls it back on screen.
+  const holdSave = useHeldSaves(findRow, spliceRow, [queues.data, hist.data]);
   const updateEnquiry = useCallback(async (id: string, updates: Partial<Enquiry>) => {
     const run = async () => {
       // 1. Paint instantly from the latest local row (never a stale snapshot).
@@ -530,7 +533,11 @@ export default function ManagementReview() {
         const saved = await res.json().catch(() => null);
         // 3. Reconcile with server truth (single row — no queue refetch).
         const body = saved && !saved.id && saved.enquiry ? saved.enquiry : saved;
-        if (body && body.id) spliceRow(toEnquiry(body));
+        if (body && body.id) {
+          const confirmed = toEnquiry(body);
+          spliceRow(confirmed);
+          holdSave(confirmed);
+        }
         return saved;
       } catch (err) {
         // Never sit on a lie — resync, then surface the error.
@@ -543,7 +550,7 @@ export default function ManagementReview() {
     const next = prev.then(run, run);
     chainsRef.current[id] = next.catch(() => {});
     return next;
-  }, [findRow, spliceRow]);
+  }, [findRow, spliceRow, holdSave]);
 
   const leadName = useCallback((agentId: string) => {
     if (!agentId) return "";

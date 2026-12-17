@@ -269,6 +269,9 @@ export interface EnquiryComment {
 
 export interface EnquiryStore {
   listEnquiries(): Promise<Enquiry[]>;
+  /** Database-maintained change counter (mig 0251 triggers on Enquiry +
+   *  Estimate). Null when unavailable (non-D1 runtimes / table missing). */
+  dataRevision?(): Promise<number | null>;
   listEnquiriesPaged(offset: number, limit: number): Promise<{ rows: Enquiry[]; total: number }>;
   /** Keyset page newest-first: rows strictly older than the cursor
    *  (createdAt, id). Null cursor = first page. nextCursor null = exhausted.
