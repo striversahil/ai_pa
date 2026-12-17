@@ -6,12 +6,10 @@ on:
   # unreliable and would double-fire alongside the Worker.
   workflow_dispatch:
 
-# WhatsApp + light triggers only — NO Zoho pingers here. crm +
-# zoho-sent-analyzer moved to cron-every-15min.yml (2026-09-28): the 5-min
-# cadence throttled Zoho Books into 429s, and overlapping ticks piled more
-# 429s on top (death spiral). Zoho syncs run serially, one at a time, every
-# 15 min. This workflow keeps no concurrency group: whatsapp jobs are
-# independent and idempotent.
+# WhatsApp + light triggers only. There is no Zoho job anywhere: the Zoho
+# sync and its 15-min workflow were retired on 2026-12-16 (quotations are
+# local, written and broadcast instantly). This workflow keeps no
+# concurrency group: whatsapp jobs are independent and idempotent.
 
 jobs:
   whatsapp-digest:
@@ -33,9 +31,6 @@ jobs:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           SHARED_SECRET: ${{ secrets.SHARED_SECRET }}
         run: node scripts/whatsapp-autopilot-runner.js
-
-  # Zoho-backed jobs (crm + zoho-sent-analyzer) live in cron-every-15min.yml —
-  # see the header note. This workflow never pings Zoho.
 
   # Batch half of the unified ingestion pipeline (mig 0183): lease the rows
   # the webhook door staged for `deliveryMode=batch` instances and ack them.

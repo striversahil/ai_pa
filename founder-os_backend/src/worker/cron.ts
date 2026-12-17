@@ -373,6 +373,15 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
       } catch (e: any) {
         console.error('[cron] client-link estimates failed', e?.message ?? e);
       }
+      // Local quotations → Estimate rows (the leaderboard's source until it is
+      // repointed at core_quote): backfill + safety net for the write hooks.
+      try {
+        const { healQuoteEstimates } = await import('../modules/core-quote/estimate-mirror');
+        const q = await healQuoteEstimates(env.DB);
+        if (q.mirrored) console.log(`[cron] quote→estimate mirror scanned=${q.scanned} mirrored=${q.mirrored}`);
+      } catch (e: any) {
+        console.error('[cron] quote→estimate mirror failed', e?.message ?? e);
+      }
       // Concluded estimates (accepted/declined since 2026-12-08) fold into the
       // account's Business History once (mig 0219 marker) + a core_log row.
       try {

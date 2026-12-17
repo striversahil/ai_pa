@@ -4,6 +4,12 @@ import CalendarRibbon from "./CalendarRibbon";
 import FilterControls from "./FilterControls";
 import EnquiryRowItem from "./EnquiryRowItem";
 import { Button, Card, EmptyState } from "./ui";
+import { enquiryRateState } from "@/enquiry/rate-state";
+
+/** Quotation created (local quote, or a legacy sent estimate) and not under
+ *  revision — the SAME `sent` the row's status chip reads (2026-12-17: the
+ *  stage filter no longer depends on a Zoho "marked as sent"). */
+const quotationCreated = (e: Enquiry): boolean => enquiryRateState(e).sent;
 
 interface EnquiryListProps {
   enquiries: Enquiry[];
@@ -41,7 +47,9 @@ export default function EnquiryList({
   const [searchQuery, setSearchQuery] = useState("");
   const [agentFilter, setAgentFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
-  const [ratesFilter, setRatesFilter] = useState("awaiting");
+  // Stage filter (2026-12-17): Lead stage by default; an enquiry moves to
+  // "Quotation created" once its quotation exists.
+  const [ratesFilter, setRatesFilter] = useState("lead");
   const [selectedDate, setSelectedDate] = useState<string | null>(() => {
     return new Date().toISOString().split("T")[0];
   });
@@ -53,7 +61,7 @@ export default function EnquiryList({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(50);
   const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
-  const sentView = ratesFilter === "sent";
+  const quotedView = ratesFilter === "quoted";
 
   const dateInputRef = useRef<HTMLInputElement>(null);
 
@@ -160,10 +168,11 @@ export default function EnquiryList({
         ? e.assignedAgentId === currentAgentId
         : (agentFilter === "all" || e.assignedAgentId === agentFilter);
       const matchSource = sourceFilter === "all" || (e.source || "TL") === sourceFilter;
+      const quoted = quotationCreated(e);
       const matchRates = ratesFilter === "all"
-        || (ratesFilter === "ready" && (e.rateStatus ?? "") === "finalized")
-        || (ratesFilter === "awaiting" && (e.rateStatus ?? "") !== "sent")
-        || (ratesFilter === "sent" && (e.rateStatus ?? "") === "sent");
+        || (ratesFilter === "ready" && !quoted && (e.rateStatus ?? "") === "finalized")
+        || (ratesFilter === "lead" && !quoted)
+        || (ratesFilter === "quoted" && quoted);
 
       // Calendar date: today tab re-appears overdue not-sent enquiries (created before today) every day until sent.
       // Search bypasses date as before. Scoped overdue respects own-only (via matchAgent above).
@@ -176,8 +185,8 @@ export default function EnquiryList({
         const eDateStr = e.createdAt ? new Date(e.createdAt).toISOString().split("T")[0] : "";
         if (eDateStr === selectedDate) {
           matchDate = true;
-        } else if (isTodaySelected && (e.rateStatus ?? "") !== "sent" && eDateStr && eDateStr < selectedDate) {
-          // Overdue: not sent and created before today → line up on today tab every day
+        } else if (isTodaySelected && !quoted && eDateStr && eDateStr < selectedDate) {
+          // Overdue: no quotation yet and created before today → line up on today tab every day
           matchDate = true;
         } else {
           matchDate = false;
@@ -198,7 +207,7 @@ export default function EnquiryList({
   const visibleEnquiries = filteredEnquiries.slice((pageClamped - 1) * pageSize, pageClamped * pageSize);
 
   const shown = filteredEnquiries.length;
-  const viewNote = sentView ? " · sent" : "";
+  const viewNote = quotedView ? " · quotation created" : "";
 
   return (
     <div className="space-y-4 animate-fade-in">

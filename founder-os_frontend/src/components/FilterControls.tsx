@@ -43,11 +43,11 @@ export default function FilterControls({
       </div>
 
       {setRatesFilter && (
-        <select value={ratesFilter} onChange={(e) => setRatesFilter(e.target.value)} className={select} aria-label="Rate status">
-          <option value="all">All rate states</option>
-          <option value="ready">Rates ready</option>
-          <option value="awaiting">Not sent</option>
-          <option value="sent">Marked as sent</option>
+        <select value={ratesFilter} onChange={(e) => setRatesFilter(e.target.value)} className={select} aria-label="Stage">
+          <option value="lead">Lead stage</option>
+          <option value="ready">Rates ready — create quotation</option>
+          <option value="quoted">Quotation created</option>
+          <option value="all">All stages</option>
         </select>
       )}
 

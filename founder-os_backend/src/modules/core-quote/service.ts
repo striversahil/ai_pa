@@ -10,6 +10,7 @@ import { defaultOrgCode } from '../sales-organizations/admin';
 import { canEditQuote, canTransition, cleanNote, computeTotals, httpError, normalizeItems, type QuoteAction } from './pure';
 import { isQuotableItem, isReadyToQuote, prefillItems } from './queues';
 import { logQuote } from './audit';
+import { mirrorQuoteToEstimate } from './estimate-mirror';
 import {
   getQuote, insertComment, insertQuote, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds, replaceItems, updateQuote,
 } from './store';
@@ -114,7 +115,9 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
   await insertQuote(header, items);
   await insertComment(statusNote(header.id, actor, `Quote ${header.quoteNo} created and sent to the client`, now));
   await logQuote({ quoteId: header.id, quoteNo: header.quoteNo, eventType: 'quote.created', actorName: actor, source: 'UI', correlationId: s(e.id) }).catch(() => {});
-  return (await getQuote(d1, header.id)) ?? (header as CoreQuote);
+  const created = (await getQuote(d1, header.id)) ?? (header as CoreQuote);
+  await mirrorQuoteToEstimate(created); // leaderboard still reads Estimate (never throws)
+  return created;
 }
 
 async function mustQuote(d1: any, id: string): Promise<CoreQuote> {
@@ -149,7 +152,9 @@ export async function patchQuote(d1: any, id: string, body: any, actor: string) 
   }
   await updateQuote(id, data);
   await logQuote({ quoteId: id, quoteNo: q.quoteNo, eventType: 'quote.updated', actorName: actor, source: 'UI' }).catch(() => {});
-  return quoteDetail(d1, id);
+  const detail = await quoteDetail(d1, id);
+  await mirrorQuoteToEstimate(detail.quote);
+  return detail;
 }
 
 const STAMP: Record<Exclude<QuoteAction, 'accept'>, { status: string; at: string; label: string }> = {
@@ -162,7 +167,9 @@ export async function transitionQuote(d1: any, id: string, action: QuoteAction, 
   const q = await mustQuote(d1, id);
   if (action === 'accept') {
     const so = await acceptQuote(d1, q, actor);
-    return { quote: (await getQuote(d1, id))!, so };
+    const accepted = (await getQuote(d1, id))!;
+    await mirrorQuoteToEstimate(accepted); // the win lands on the leaderboard
+    return { quote: accepted, so };
   }
   if (!canTransition(q.status, action)) throw httpError(`A ${q.status} quotation cannot be ${STAMP[action].label.toLowerCase()}`, 409);
   const now = new Date().toISOString();
@@ -180,7 +187,9 @@ export async function transitionQuote(d1: any, id: string, action: QuoteAction, 
     eventType: action === 'issue' ? 'quote.issued' : action === 'send' ? 'quote.sent' : 'quote.declined',
     actorName: actor, source: 'UI', from: q.status, to: STAMP[action].status, note: why || undefined,
   }).catch(() => {});
-  return { quote: (await getQuote(d1, id))! };
+  const moved = (await getQuote(d1, id))!;
+  await mirrorQuoteToEstimate(moved);
+  return { quote: moved };
 }
 
 /** Daily follow-up note (local only — the board reads the newest one). */

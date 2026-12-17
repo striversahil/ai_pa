@@ -67,6 +67,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
         await store.updateEnquiry(enquiryId, { rateStatus: 'sent' } as any).catch(() => null);
       }
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'created', id: quote.id });
+      notifyLive(c, { type: 'estimates', action: 'quote-created', id: quote.id });
       if (enquiryId) notifyLive(c, { type: LiveEvent.Enquiries, action: 'quoted', id: enquiryId });
       return c.json({ ok: true, quote });
     } catch (e: any) {
@@ -83,6 +84,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const actor = await actorOr403(c);
       const detail = await patchQuote(c.env.DB, c.req.param('id'), await readBody(c), actor);
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'edited', id: detail.quote.id });
+      notifyLive(c, { type: 'estimates', action: 'quote-edited', id: detail.quote.id });
       return c.json({ ok: true, ...detail });
     } catch (e) { return writeError(c, e, 'save failed'); }
   });
@@ -103,6 +105,8 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const actor = await actorOr403(c);
       const r = await transitionQuote(c.env.DB, c.req.param('id'), action, actor, String((await readBody(c))?.reason ?? ''));
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action, id: r.quote.id });
+      // The quote is mirrored onto its Estimate row → the leaderboard refreshes now.
+      notifyLive(c, { type: 'estimates', action: `quote-${action}`, id: r.quote.id });
       // The enquiry chip follows the local quote through its lifecycle
       // (Sent → Accepted / Declined) — refresh the enquiry list too.
       if (r.quote?.enquiryId) notifyLive(c, { type: LiveEvent.Enquiries, action: 'quoted', id: String(r.quote.enquiryId) });
