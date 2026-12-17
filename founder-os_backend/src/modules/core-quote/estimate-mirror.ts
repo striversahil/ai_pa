@@ -100,6 +100,13 @@ export async function mirrorQuoteToEstimate(q: CoreQuote | null | undefined): Pr
     if (!sameStatus(current, q.status)) {
       const { applyStatusUpdates } = await import('../estimates/status-sync');
       await applyStatusUpdates([{ estimateId, status: estimateStatusFor(q.status) }]);
+      // The status writer stamps TODAY; a heal that runs later must keep the
+      // quotation's real won/lost day (the board's period filters read it).
+      const day = (iso: string) => (iso ? istDayKey(new Date(iso)) : '');
+      const fix: Record<string, unknown> = {};
+      if (q.status === 'accepted' && day(q.acceptedAt)) fix.acceptedAt = day(q.acceptedAt);
+      if (q.status === 'declined' && day(q.declinedAt)) fix.declinedAt = day(q.declinedAt);
+      if (Object.keys(fix).length) await model.update({ where: { estimateId }, data: fix }).catch(() => null);
       wrote = true;
     }
     if (wrote) {
