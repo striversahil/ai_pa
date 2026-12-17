@@ -292,6 +292,12 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                     </div>
                   ) : (
                     <div>
+                      {/* Open queries first — above the item and its rate (founder ask 2026-12-17). */}
+                      {!redacted && (
+                        <div className="mb-2 empty:hidden">
+                          <ItemQueries itemIndex={idx} itemName={it.name} part="open" />
+                        </div>
+                      )}
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <span className="font-extrabold text-[var(--text-primary)]">Item {idx + 1}{it.name ? ` — ${it.name}` : ""}</span>
                         {editable && (
@@ -506,7 +512,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                             askKinds={[] /* retired 2026-11-20: sales asks go through per-item queries (enquiry-threads) */}
                           />
                           {/* Sales asks: on a sent estimate any item; otherwise only once management gave this item's rate, never on rate-available items (founder asks 2026-11-21). */}
-                          <ItemQueries itemIndex={idx} itemName={it.name} canAsk={salesSent || (it.finalRate !== undefined && it.finalRate !== null && !it.rateAvailable)} />
+                          <ItemQueries itemIndex={idx} itemName={it.name} part="actions" canAsk={salesSent || (it.finalRate !== undefined && it.finalRate !== null && !it.rateAvailable)} />
                         </div>
                       )}
                       {it.qty && <div className="text-[11px] font-bold text-[var(--text-secondary)]">Qty: {it.qty}</div>}

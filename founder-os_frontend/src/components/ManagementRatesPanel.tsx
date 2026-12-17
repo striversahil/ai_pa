@@ -891,6 +891,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             const isItemLocked = it.finalRate !== undefined && it.finalRate !== null && !revise[i];
             return (
               <div key={i} className="rounded-xl border border-[var(--border-card)] p-3 space-y-2">
+                {/* Open queries first — above the item and its rate (founder ask 2026-12-17). */}
+                <ItemQueries itemIndex={i} itemName={it.name} part="open" context={<ItemPriceFacts it={it} />} />
                 <div className="flex items-baseline justify-between gap-2">
                   <label className="flex items-center gap-2 min-w-0">
                     <span className="text-xs font-extrabold text-[var(--text-primary)] truncate">Item {i + 1}{it.name ? ` — ${it.name}` : ""}</span>
@@ -1312,7 +1314,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                 />
                 </div>
                 )}
-                <ItemQueries itemIndex={i} itemName={it.name} context={<ItemPriceFacts it={it} />} />
+                <ItemQueries itemIndex={i} itemName={it.name} part="actions" />
               </div>
             );
           })}

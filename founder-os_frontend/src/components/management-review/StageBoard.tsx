@@ -25,8 +25,9 @@ const STAGE_TONE: Record<string, string> = {
 
 export type StageRowRenderer = React.FC<{ rows: Enquiry[]; stage: ReviewStage; onOpenEnquiry: (id: string) => void }>;
 
-/** Aggregate strip over every enquiry in the stage. */
-function StageSummary({ rows }: { rows: Enquiry[] }) {
+/** Aggregate line over every enquiry in the stage — rendered beside the
+ *  stage tabs (compact layout, founder ask 2026-12-17). */
+export function StageSummary({ rows }: { rows: Enquiry[] }) {
   const totals = useMemo(() => {
     const acc = { newLine: 0, specRevised: 0, awaitingDecision: 0, ratesAwaiting: 0, fixSpec: 0, queries: 0 };
     for (const e of rows) {
@@ -42,7 +43,7 @@ function StageSummary({ rows }: { rows: Enquiry[] }) {
   }, [rows]);
   if (rows.length === 0 || noVariation(totals)) return null;
   return (
-    <p className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)]/40 px-3 py-2 text-[11px] font-semibold text-[var(--text-secondary)]">
+    <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
       {variationText(totals)}
     </p>
   );
@@ -59,13 +60,10 @@ export default function StageBoard(props: {
   const Rows = renderRows;
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-2">
       {searching}
-      <StageSummary rows={rows} />
-
-      {/* Queries live INSIDE each enquiry as the "Open queries" item split
-          (founder ask 2026-12-17); each row shows its query count. */}
-
+      {/* The summary line sits beside the stage tabs; queries live INSIDE
+          each enquiry as the "Open queries" item split (2026-12-17). */}
       {rows.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-8 text-center">
           <p className="text-sm font-bold text-[var(--text-primary)]">Nothing in {STAGE_LABEL[stage]}</p>

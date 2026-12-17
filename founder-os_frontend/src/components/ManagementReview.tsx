@@ -18,7 +18,7 @@ import ReviewDrawer from "./management-review/ReviewDrawer";
 import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
 import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
 import { enquiryStage, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
-import StageBoard from "./management-review/StageBoard";
+import StageBoard, { StageSummary } from "./management-review/StageBoard";
 import { useQueriedEnquiries } from "./management-review/useQueriedEnquiries";
 
 /** Union of the open sets by id, most-recent activity first. The server
@@ -760,10 +760,13 @@ export default function ManagementReview() {
   ].filter(([, v]) => v) as Array<[string, string]>) : [];
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold font-heading text-zinc-900 dark:text-white">Review Queue</h1>
-        <span className="px-3 py-1 text-xs font-extrabold rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold font-heading text-zinc-900 dark:text-white">Review Queue</h1>
+        {/* Review counts read in red (founder ask 2026-12-17). */}
+        <span className={`px-3 py-1 text-xs font-extrabold rounded-full border ${pendingItemCount > 0
+          ? "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/40"
+          : "bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-card)]"}`}>
           {pending.length} enquir{pending.length === 1 ? "y" : "ies"} · {pendingItemCount} awaiting decision
         </span>
       </div>
@@ -774,7 +777,7 @@ export default function ManagementReview() {
           <p className="mt-1 text-sm text-[var(--text-secondary)]">Rated items will appear here for markup + finalize automatically.</p>
         </div>
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-3">
           {/* Two review STAGES, vertical (founder ask 2026-12-16): the old
               flat button bar (Active / Queries / Pending from Sales / Pending
               from Procurement) could not say where one enquiry sat. The
@@ -815,7 +818,7 @@ export default function ManagementReview() {
                 )}
             </section>
           ) : (<>
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-card)] pb-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {(["lead", "quote"] as ReviewStage[]).map((s) => {
               const rows = s === "lead" ? leadStage : quoteStage;
               const qc = queryCountFor(rows);
@@ -823,15 +826,17 @@ export default function ManagementReview() {
               return (
                 <button key={s} type="button" onClick={() => setReviewStage(s)}
                   className={"cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-extrabold transition " +
-                    (on ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/40" : "bg-transparent text-[var(--text-secondary)] border-transparent hover:bg-[var(--bg-input)]")}>
+                    (on ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/40" : "bg-transparent text-[var(--text-secondary)] border-[var(--border-card)] hover:bg-[var(--bg-input)]")}>
                   {STAGE_LABEL[s]}
-                  <span className="ml-2 rounded-full bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px]">{rows.length}</span>
-                  {s === "quote" && qc > 0 && (
-                    <span className="ml-1 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-600 dark:text-sky-400">{qc} q</span>
+                  {/* Counts in red so pending work stands out (2026-12-17). */}
+                  <span className={`ml-2 rounded-full px-1.5 py-0.5 text-[10px] ${rows.length > 0 ? "bg-red-500 text-white" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}>{rows.length}</span>
+                  {qc > 0 && (
+                    <span className="ml-1 rounded-full bg-red-500/15 px-1.5 py-0.5 text-[10px] text-red-600 dark:text-red-400" title="Open queries">{qc} quer{qc === 1 ? "y" : "ies"}</span>
                   )}
                 </button>
               );
             })}
+            <span className="ml-auto"><StageSummary rows={reviewStage === "lead" ? leadStage : quoteStage} /></span>
           </div>
           {(() => {
             const rows = reviewStage === "lead" ? leadStage : quoteStage;
