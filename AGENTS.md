@@ -65,6 +65,10 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 ## Caching (`src/shared/cache.ts`)
 - `cached(key, ttl, compute)`: single-flight, stale-on-error, `kvx:` namespace. Invalidate with `cacheDel(Prefix)` or `bumpRev` where a domain uses revs.
 - Write paths MUST call the matching invalidator (`invalidateDerivedEstimateCaches`, `invalidateRiskCache`, `getMe` cache on access writes) or dashboards go stale.
+- Invalidation is cross-isolate via D1 generations (`shared/cache-gens.ts`, table `CacheGen`): only `cached()`/`cacheDel`/`cacheDelPrefix`/`bumpRev`. Never add a TTL/dirty-flag/per-isolate staleness window of your own (2026-12-17: saves "undid themselves" on screen).
+- Live events and write responses wait for invalidations (`live.ts#flushLiveAfterWrite`). Never send a broadcast around that path.
+- A cached payload a writer can forget to invalidate gets a DB trigger revision instead (pattern: `EnquiryDataRev`, mig 0251).
+- Screens never replace a row with an older copy (`enquiry/merge.ts#isOlderCopy`, `hooks/useHeldSaves`). Never keep a failed optimistic row: roll it back before resyncing.
 
 ## Auth and scopes
 - `AUTH_EXEMPT` skips OAuth. Runners use `requireSecret`. Management-root actions use `requireAdminScope`. Sales roster/config writes use `requireSalesManager`.
