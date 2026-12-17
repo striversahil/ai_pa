@@ -49,7 +49,6 @@ export default function ItemDeskTabs({ buckets, items, active, preferred, onPick
   preferred: ItemBucket | null;
   onPick: (b: ItemBucket | "all") => void;
 }) {
-  const names = (b: ItemBucket) => buckets[b].map((i) => items[i]?.name || `Item ${i + 1}`).join(", ");
   const btn = (key: ItemBucket | "all", label: string, count: number, title: string) => {
     const on = active === key;
     return (
@@ -67,8 +66,8 @@ export default function ItemDeskTabs({ buckets, items, active, preferred, onPick
   return (
     <div role="tablist" aria-label="Items by desk"
       className="flex gap-1 overflow-x-auto rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1.5">
-      {bucketOrder(preferred).map((b) => btn(b, ITEM_BUCKET_LABEL[b], buckets[b].length, names(b) || "No items"))}
-      {btn("all", "All items", items.length, "Every item on this enquiry")}
+      {bucketOrder(preferred).map((b) => btn(b, ITEM_BUCKET_LABEL[b], buckets[b].length, `${buckets[b].length} item${buckets[b].length === 1 ? "" : "s"}`))}
+      {btn("all", "All items", items.length, `${items.length} item${items.length === 1 ? "" : "s"}`)}
     </div>
   );
 }
