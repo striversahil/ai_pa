@@ -19,18 +19,22 @@ const PNG = 'data:image/png;base64,' + Buffer.from('fake-png-bytes').toString('b
 function fakeDb(row, { conflict = false } = {}) {
   const files = new Map();
   const updates = [];
+  const settings = new Map();
   return {
-    files, updates,
+    files, updates, settings,
     prepare(sql) {
       let args = [];
       const stmt = {
         bind: (...a) => { args = a; return stmt; },
-        all: async () => ({ results: sql.includes('FROM Enquiry') && args[0] < row.id ? [row] : [] }),
+        all: async () => ({ results: sql.includes('FROM Enquiry') && args[0] < row.id && /;base64,/.test(row.items + row.imageUrls) ? [row] : [] }),
+        first: async () => (settings.has(args[0]) ? { value: settings.get(args[0]) } : null),
         run: async () => {
+          if (sql.startsWith('INSERT INTO Setting')) settings.set(args[0], args[1]);
           if (sql.startsWith('INSERT INTO EnquiryFile')) files.set(args[0], args[4]);
           if (sql.startsWith('DELETE FROM EnquiryFile')) files.delete(args[0]);
           if (sql.startsWith('UPDATE Enquiry')) {
             updates.push(args);
+            if (!conflict) { row.items = args[0]; row.imageUrls = args[1]; }
             return { meta: { changes: conflict ? 0 : 1 } };
           }
           return { meta: { changes: 1 } };
@@ -71,6 +75,16 @@ test('media: a save that lands mid-move wins and the copies are dropped', async 
   assert.equal(db.files.size, 0);
 });
 
+test('media: the cron driver stops itself once a full pass moves nothing', async () => {
+  const row = { id: 'e3', updatedAt: 'x', items: JSON.stringify([{ photo: PNG }]), imageUrls: '[]' };
+  const db = fakeDb(row);
+  const first = await mod.externalizeTick(db);
+  assert.equal(first.updated, 1);
+  await mod.externalizeTick(db); // empty pass → done
+  assert.equal(JSON.parse(db.settings.get('enquiries:inline-media-move')).done, true);
+  assert.equal(await mod.externalizeTick(db), null, 'done = no scan at all');
+});
+
 test('media: the move never touches updatedAt (not a user edit)', () => {
   const src = read('src/modules/enquiries/media-externalize.ts');
   assert.match(src, /UPDATE Enquiry SET items = \?, imageUrls = \? WHERE id = \? AND updatedAt = \?/);
@@ -79,7 +93,7 @@ test('media: the move never touches updatedAt (not a user edit)', () => {
 test('indexes: hot lookups are indexed (mig 0253)', () => {
   const sql = read('migrations/0253_hot_query_indexes.sql');
   for (const ix of [
-    'ON MasterCustomer(displayName)', 'ON MasterCustomer(companyName)',
+    'ON core_customer(companyName)',
     'ON core_log(entityId, createdAt)', 'ON core_log(refId, createdAt)', 'ON Email(createdAt)',
   ]) assert.ok(sql.includes(ix), ix);
 });

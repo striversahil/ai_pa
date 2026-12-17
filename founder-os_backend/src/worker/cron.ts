@@ -394,6 +394,16 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
     })());
   }
 
+  // Legacy inline enquiry photos → EnquiryFile (2026-12-17), a few rows per
+  // tick until a pass moves nothing; then one Setting read per tick.
+  ctx.waitUntil((async () => {
+    try {
+      const { externalizeTick } = await import('../modules/enquiries/media-externalize');
+      const r = await externalizeTick(env.DB);
+      if (r?.scanned) console.log(`[cron] enquiry media move ${JSON.stringify(r)}`);
+    } catch (e: any) { console.error('[cron] enquiry media move failed', e?.message ?? e); }
+  })());
+
   // Accounts task threads (migration 0166) — native, deterministic, D1-only.
   // Fires once at 02:30 UTC (08:00 IST) so every working day has its instances
   // BEFORE the team starts, whether or not anyone opened the dashboard. The

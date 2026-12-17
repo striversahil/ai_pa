@@ -133,3 +133,24 @@ export async function externalizeInlineMedia(db: any, opts: { cursor?: string; l
   res.nextCursor = rows.length === limit ? String(rows[rows.length - 1].id) : null;
   return res;
 }
+
+/** Cron driver: one small batch per tick, resuming from a stored cursor, until
+ *  a whole pass moves nothing — then it marks itself done and costs one
+ *  Setting read per tick. Unmovable photos stay inline and are not retried. */
+const TICK_KEY = 'enquiries:inline-media-move';
+
+export async function externalizeTick(db: any): Promise<ExternalizeResult | null> {
+  const row: any = await db.prepare(`SELECT value FROM Setting WHERE key = ?`).bind(TICK_KEY).first();
+  const state = safeJsonParse<{ done?: boolean; cursor?: string; passUpdated?: number }>(row?.value, {});
+  if (state.done) return null;
+  const r = await externalizeInlineMedia(db, { cursor: state.cursor ?? '', limit: 3 });
+  const passUpdated = (state.passUpdated ?? 0) + r.updated + r.conflicts;
+  const next = r.nextCursor
+    ? { cursor: r.nextCursor, passUpdated }
+    : passUpdated === 0 ? { done: true } : { cursor: '', passUpdated: 0 };
+  await db
+    .prepare(`INSERT INTO Setting(key, value, updatedAt) VALUES(?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt`)
+    .bind(TICK_KEY, JSON.stringify(next), new Date().toISOString())
+    .run();
+  return r;
+}
