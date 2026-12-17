@@ -123,7 +123,8 @@ describe("lead-engine — enquiry wiring", () => {
     assert.ok(feApi.includes("rawText"), "the capture list carries the raw language");
     const search = core.slice(core.indexOf("listCaptureLeads"), core.indexOf("captureCounts"));
     assert.ok(search.includes("rawText"), "server search covers the raw language");
-    assert.ok(disclosure.includes("<details"), "management review keeps it behind a closed disclosure");
+    // Collapsed toggle (restyled 2026-12-17): closed until clicked.
+    assert.ok(/useState\(false\)/.test(disclosure) && disclosure.includes("aria-expanded"), "management review keeps it behind a closed disclosure");
   });
 });
 
@@ -132,8 +133,9 @@ describe("lead-engine — management review disclosure", () => {
     assert.match(reviewDrawer, /CaptureLeadBlock/);
     assert.match(reviewDrawer, /fetchCaptureByEnquiry/);
     assert.doesNotMatch(reviewDrawer, /\{sel\.description && \(/, "the open description paragraph must be gone");
-    assert.match(disclosure, /<details/);
-    assert.match(disclosure, /Original capture/);
+    assert.match(disclosure, /const \[open, setOpen\] = useState\(false\)/);
+    assert.match(disclosure, /\{open && text && \(/, "the capture text renders only once opened");
+    assert.match(disclosure, /Original enquiry text/);
   });
 
   it("raw aiPending item specs collapse behind the lead id in management review", () => {
