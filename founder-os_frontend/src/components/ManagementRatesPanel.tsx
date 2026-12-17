@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import type { EnquiryItem, EnquiryItemRate } from "@/types";
+import type { EnquiryItem, EnquiryItemRate, EnquiryMedia } from "@/types";
 import { parseMoneyInput, parseSignedMoneyInput, historyDateChip } from "@/types";
-import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey } from "@/enquiry/pricing";
-import { isOpenSpecFlag } from "@/enquiry/queue";
+import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, type RowPriceDraft } from "@/enquiry/pricing";
+import { isOpenSpecFlag, isSpecDraftPendingManagement, isSpecForwardedToSales } from "@/enquiry/queue";
 import LoopCards from "@/components/LoopCards";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
@@ -17,6 +17,8 @@ import Lightbox from "@/components/Lightbox";
 import { SpecPara } from "@/components/management-review/CaptureDisclosure";
 import SalesClarification from "./management-rates-panel/SalesClarification";
 import SalesExtras, { StepLabel } from "./management-rates-panel/SalesExtras";
+import SharedRatePrice from "./management-rates-panel/SharedRatePrice";
+import FixSpecDraft from "./management-rates-panel/FixSpecDraft";
 import type { ManagementRatesPanelProps, MarkupMode } from "./management-rates-panel/types";
 
 // Re-exported from @/enquiry/pricing (single home for pricing math); kept
@@ -72,6 +74,9 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   // to the stored flag at save, so live procurement edits never silently
   // unshare). Keyed vendor+rate so appended/dropped rows can't shift them.
   const [shareToggled, setShareToggled] = useState<Record<string, boolean>>({});
+  // Per-alternate sales price draft, keyed item|row. Each shared quote may use
+  // its own margin % or its own Final ₹ (founder ask 2026-12-17).
+  const [sharedInputs, setSharedInputs] = useState<Record<string, RowPriceDraft>>({});
   // shareKey (vendor+rate identity) lives in @/enquiry/pricing.
   // Founder override on committed (finalized/sent) items: sales keeps the
   // previous rate until a revision is saved — revise unlocks one item at a
@@ -137,6 +142,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     setConfirming(false);
     setStagedRates({});
     setShowKnown({});
+    setSharedInputs(sharedDraftsFromItems(items));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enquiry.id]);
 
@@ -198,13 +204,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       .filter(({ r, k }) => k === ri || rowShared(i, r))
       .map(({ k }) => k);
   };
-  // Multi-quote mode: selected + ≥1 shared alternate. One margin % applies
-  // respectively to every shared row; direct Final ₹ is locked out (a single
-  // final can't express per-quote finals).
-  const isMultiQuote = (i: number, it: EnquiryItem): boolean => {
-    const ri = selRateIdx(i, it);
-    return ri !== undefined && sharedRows(i, it).some((k) => k !== ri);
-  };
   // The item's margin %: typed input, else stored-markup-derived. Signed —
   // net/below-cost rates carry a negative margin (final below vendor cost).
   const resolvePct = (i: number, it: EnquiryItem): number | null => {
@@ -220,20 +219,19 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     }
     return null;
   };
-  // Per-row sales finals under the item's margin % (discount first, same
-  // finalRound). Keyed by row index; rows without a resolvable % are absent.
-  const sharedFinals = (i: number, it: EnquiryItem): Record<number, number> => {
-    const out: Record<number, number> = {};
-    const p = resolvePct(i, it);
-    if (p === null || !Number.isFinite(p)) return out;
+  // Per-alternate price draft. The selected row still prices through the item
+// controls; every other shared row prices independently (its own % or ₹).
+  const rowDraft = (i: number, r: EnquiryItemRate): RowPriceDraft | undefined => sharedInputs[shareKey(i, r)];
+  const setRowDraft = (i: number, r: EnquiryItemRate, next: RowPriceDraft): void =>
+    setSharedInputs((prev) => ({ ...prev, [shareKey(i, r)]: next }));
+  const rowFinal = (i: number, it: EnquiryItem, k: number): number | undefined => {
+    const ri = selRateIdx(i, it);
+    if (k === ri) return computeItem(i, it)?.finalRate;
+    const r = (it.rates ?? [])[k];
+    if (!r || !rowShared(i, r)) return undefined;
     const discount = discountFor(i, it);
-    if (!Number.isFinite(discount) || discount < 0 || discount > 100) return out;
-    for (const k of sharedRows(i, it)) {
-      const rate = (it.rates ?? [])[k]?.rate;
-      if (rate === undefined) continue;
-      out[k] = finalRound(rate * (1 - discount / 100) * (1 + p / 100));
-    }
-    return out;
+    if (!Number.isFinite(discount) || discount < 0 || discount > 100) return undefined;
+    return rowFinalFromDraft(Number(r.rate), discount, rowDraft(i, r), resolvePct(i, it)) ?? undefined;
   };
 
   const discountFor = (i: number, it: EnquiryItem): number => {
@@ -264,8 +262,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     const discount = discountFor(i, it);
     if (!Number.isFinite(discount) || discount < 0 || discount > 100) return null;
     const base = rate !== undefined ? rate * (1 - discount / 100) : undefined;
-    // Multi-quote items are margin-%-only (see isMultiQuote).
-    const mode: MarkupMode = isMultiQuote(i, it) ? "percent" : (modes[i] ?? "percent");
+    const mode: MarkupMode = modes[i] ?? "percent";
     if (mode === "final") {
       const raw = finalInputs[i];
       const f = raw !== undefined && raw.trim() !== ""
@@ -319,13 +316,14 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       // quoted rate); other rows follow the founder's toggle, else stored.
       if (ri !== undefined) (out as any).selectedRateIdx = ri;
       else delete (out as any).selectedRateIdx;
-      const finals = sharedFinals(i, it);
+      const c = computeItem(i, it);
       out.rates = (out.rates ?? []).map((r: any, k: number) => {
         const want = k === ri || rowShared(i, r);
+        const sharedFinal = want ? rowFinal(i, it, k) : undefined;
         return {
           ...r,
           sharedWithSales: want ? true : undefined,
-          sharedFinalRate: want && finals[k] !== undefined ? finals[k] : undefined,
+          sharedFinalRate: sharedFinal !== undefined ? sharedFinal : undefined,
         };
       });
       // Forwardable salesNote: if founder edited it for the selected ROW,
@@ -345,7 +343,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       // is sent IMMEDIATELY via sendFlagNow (not staged) — see below. Items
       // arriving here already carry the stored request, which spreads through
       // untouched (withdrawing uses withdrawFlagNow's explicit "").
-      const c = computeItem(i, it);
       // Final customer discount % (0–100) — management's decided giveaway on
       // this item's vendor rate (before markup). Empty/0 = no discount.
       const discRaw = discountInputs[i];
@@ -497,13 +494,15 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       }
     })();
   };
-  const loopForwardNow = (i: number, id: string, to: "management" | "procurement") => {
+  const loopForwardNow = (i: number, id: string, to: "management" | "procurement" | "sales", text?: string, media?: EnquiryMedia[]) => {
     setSaveError(null);
     setFlagBusy(true);
     void (async () => {
       try {
         await onSave(
-          items.map((it, j) => (j === i ? { ...it, loopForward: { id, to } } : it)),
+          items.map((it, j) => (j === i
+            ? { ...it, loopForward: { id, to, ...(text !== undefined ? { text } : {}), ...(media !== undefined ? { media } : {}) } }
+            : it)),
           false,
         );
       } catch (e: any) {
@@ -624,6 +623,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       setFinalInputs({});
       setDiscountInputs({});
       setSalesNotes({});
+      setSharedInputs(sharedDraftsFromItems(built));
       setModes(m);
       setReqOpen(null);
       setRevise({});
@@ -699,9 +699,15 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
         <p className="text-xs text-[var(--text-tertiary)] italic">No items on this enquiry yet.</p>
       ) : (
         <div className="space-y-3">
-          {items.some((it) => isOpenSpecFlag(it)) && (
+          {(items.some((it) => isSpecDraftPendingManagement(it)) || items.some((it) => isSpecForwardedToSales(it))) && (
             <p className="text-[11px] font-semibold text-amber-400/90">
-              {items.filter((it) => isOpenSpecFlag(it)).length} item{items.filter((it) => isOpenSpecFlag(it)).length === 1 ? "" : "s"} flagged — intimating Sales, vendor rates remain actionable below.
+              {items.filter((it) => isSpecDraftPendingManagement(it)).length > 0 && (
+                <>{items.filter((it) => isSpecDraftPendingManagement(it)).length} fix-spec draft{items.filter((it) => isSpecDraftPendingManagement(it)).length === 1 ? "" : "s"} from Procurement — confirm before Sales sees them. </>
+              )}
+              {items.filter((it) => isSpecForwardedToSales(it)).length > 0 && (
+                <>{items.filter((it) => isSpecForwardedToSales(it)).length} spec request{items.filter((it) => isSpecForwardedToSales(it)).length === 1 ? "" : "s"} sent to Sales. </>
+              )}
+              Vendor rates remain actionable below.
             </p>
           )}
           {items.map((it, i) => {
@@ -837,12 +843,20 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             }
             // Flagged intimates only — vendor rates stay visible and actionable (per founder: open spec with rates shows in Management).
             // Answered asks show no banner (audit trail lives in the loop cards below).
-            const openSpec = openLoops(it, 'spec')[0];
-            const flaggedBanner = openSpec && !sent ? (
+            // Procurement's fix-spec request stays a draft until Management confirms
+            // or edits it; only then does it become a Sales-facing hold.
+            const specDraft = openLoops(it, 'spec', 'management').find((l) => l.openedBy === 'procurement');
+            const forwardedSpec = !isSpecDraftPendingManagement(it) ? openLoops(it, 'spec', 'sales')[0] : undefined;
+            const flaggedBanner = sent ? null : specDraft ? (
+              <FixSpecDraft key={specDraft.id} draft={specDraft} busy={flagBusy}
+                onForward={(id, text, media) => loopForwardNow(i, id, 'sales', text, media)}
+                onReject={(id) => loopRejectNow(i, id)}
+                onOpenLightbox={openLightbox} />
+            ) : forwardedSpec ? (
               <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-2.5 text-[11px] leading-relaxed">
-                <p className="font-extrabold text-red-400 uppercase tracking-wide text-[10px]">Spec Flagged — intimating only</p>
-                <p className="mt-0.5 text-[var(--text-secondary)] whitespace-pre-wrap">{openSpec.text}</p>
-                <p className="mt-1 text-[var(--text-tertiary)]">Flagged {historyDateChip(openSpec.openedAt) || "recently"} · shown read-only banner, rates remain actionable.</p>
+                <p className="font-extrabold text-red-400 uppercase tracking-wide text-[10px]">Spec flagged — sent to Sales</p>
+                <p className="mt-0.5 text-[var(--text-secondary)] whitespace-pre-wrap">{forwardedSpec.text}</p>
+                <p className="mt-1 text-[var(--text-tertiary)]">Sent {historyDateChip(forwardedSpec.forwarded?.at ?? forwardedSpec.openedAt) || "recently"} · Sales is fixing the spec; rates remain actionable.</p>
               </div>
             ) : null;
             // Legacy internal rows with no rate yet: enter the sourced rate
@@ -892,10 +906,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             const rates = it.rates ?? [];
             const ri = selRateIdx(i, it);
             const rate = ri === undefined ? undefined : rates[ri]?.rate;
-            // Multi-quote: margin-%-only, one % respectively per shared row.
-            const multi = isMultiQuote(i, it);
-            const finals = sharedFinals(i, it);
-            const mode: MarkupMode = multi ? "percent" : (modes[i] ?? "percent");
+            const mode: MarkupMode = modes[i] ?? "percent";
             const computed = computeItem(i, it);
             const preview = computed ? computed.finalRate : null;
             const wasRounded = !!computed && computed.unrounded !== computed.finalRate;
@@ -1043,16 +1054,18 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                                 {(shareToggled[shareKey(i, r)] ?? (r as any)?.sharedWithSales === true) ? "Shared ✓" : "Share with sales"}
                               </button>
                             )}
-                            {multi && finals[rj] !== undefined && (ri === rj || rowShared(i, r)) && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30" title="What sales will see for this option under the item margin %">
-                                → {fmtINR(finals[rj])} for sales
-                              </span>
-                            )}
-                 {(!locked || revise[i] || it.finalRate === undefined || it.finalRate === null) && (
+                            {(!locked || revise[i] || it.finalRate === undefined || it.finalRate === null) && (
                                <button type="button" onClick={() => dropRate(i, rj)} title="Remove incorrect rate"
                                 className="text-[var(--text-tertiary)] hover:text-red-400 font-bold cursor-pointer bg-transparent border-0 flex-shrink-0 px-0.5">×</button>
                             )}
                           </span>
+                          {!isItemLocked && ri !== rj && rowShared(i, r) && (
+                            <span className="block">
+                              <SharedRatePrice rate={r} discount={discountFor(i, it)}
+                                fallbackPct={resolvePct(i, it)} draft={rowDraft(i, r)}
+                                onChange={(next) => setRowDraft(i, r, next)} />
+                            </span>
+                          )}
                           {r.description && (
                             <span className="block text-[var(--text-tertiary)] whitespace-pre-wrap leading-relaxed mt-0.5">{r.description}</span>
                           )}
@@ -1161,11 +1174,9 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         % Markup
                       </button>
                       <button type="button"
-                        onClick={() => { if (!multi) setModes((prev) => ({ ...prev, [i]: "final" })); }}
-                        disabled={multi}
-                        title={multi ? "Disabled: one margin % applies to every shared quote — a single Final ₹ can't price them respectively" : undefined}
-                        className={`px-2.5 py-1.5 border-0 ${multi ? "bg-transparent text-[var(--text-tertiary)] cursor-not-allowed opacity-50" : `cursor-pointer ${mode === "final" ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-secondary)]"}`}`}>
-                        Final ₹{multi ? " 🔒" : ""}
+                        onClick={() => setModes((prev) => ({ ...prev, [i]: "final" }))}
+                        className={`px-2.5 py-1.5 border-0 cursor-pointer ${mode === "final" ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-secondary)]"}`}>
+                        Final ₹
                       </button>
                     </div>
                     {mode === "percent" ? (

@@ -158,7 +158,7 @@ describe('the sales surface answers through the reply window only', () => {
   it('SpecFlagChat is ONE "Corrected spec" box that carries the answer and the spec', () => {
     const src = readFe('components/SpecFlagChat.tsx');
     assert.ok(src.includes('AttachButton') && src.includes('AttachmentList'), 'the window must carry attachments');
-    assert.ok(src.includes('openLoops(item, "spec")'), 'the window must read the open spec flag');
+    assert.ok(src.includes('openLoops(item, "spec", "sales")'), 'the window must read only the spec flag transmitted to Sales');
     // Founder report 2026-12-02: two boxes ("Corrected spec" + "Reply to
     // Procurement") confused the desk — the pre-filled one never cleared the
     // flag. One textarea, labelled "Corrected spec", is both the spec and

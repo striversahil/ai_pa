@@ -4,10 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveDashboard, useLiveEvent } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
 import { useDeskInbox } from "@/enquiry-threads/useThreads";
+import { isMyTurn } from "@/enquiry-threads/types";
 import { Table, thClass, tdClass } from "@/components/ui/Table";
 import type { Enquiry } from "@/types";
 import { enquiryLabel, historyDateChip } from "@/types";
-import { itemNeedsDecision, isOpenSpecFlag, isManagementPendingEnquiry, isManagementHistoryEnquiry, isZohoClosedStatus, ratesCoverage, hasOpenQuery, hasResolvedQuery } from "@/enquiry/queue";
+import { itemNeedsDecision, isOpenSpecFlag, isManagementPendingEnquiry, isManagementHistoryEnquiry, isZohoClosedStatus, ratesCoverage, hasOpenQuery, hasResolvedQuery, isSpecDraftPendingManagement } from "@/enquiry/queue";
 import { matchesEnquiryQuery } from "@/enquiry/search";
 import { revisionUndecidedItems } from "@/enquiry/revise";
 import { toEnquiry } from "@/enquiry/normalize";
@@ -18,6 +19,7 @@ import ReviewDrawer from "./management-review/ReviewDrawer";
 import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
 import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
 import { enquiryStage, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
+import { filterBucket, filterReviewRows, reviewFilterCounts, type ReviewFilter } from "@/enquiry/review-filter";
 import StageBoard, { StageSummary } from "./management-review/StageBoard";
 import { useQueriedEnquiries } from "./management-review/useQueriedEnquiries";
 
@@ -53,9 +55,19 @@ export default function ManagementReview() {
   // Which stage tab is shown. Quote first: a desk reviewing quotations is
   // usually there to finish one, and Quote holds the send/amend work.
   const [reviewStage, setReviewStage] = useState<ReviewStage>("quote");
+  // Per-stage desk filter. Default "All": every pending row is visible; the
+  // other filters are lenses that also choose the drawer's item bucket.
+  const [stageFilters, setStageFilters] = useState<Record<ReviewStage, ReviewFilter>>({ lead: "all", quote: "all" });
   // Queries with Sales and (privately) Procurement — Open = needs you first.
   // (The old loop-based "Estimates Query" tab is retired, founder ask 2026-11-21.)
   const inbox = useDeskInbox("management");
+  // Management Review lists only queries that still owe Management a reply.
+  // An answered thread waits on Sales/Procurement and must drop out of every
+  // management query count, filter and item split (founder ask 2026-12-17).
+  const managementQueryThreads = useMemo(
+    () => inbox.open.filter((t) => isMyTurn(t, "management")),
+    [inbox.open],
+  );
 
   // ── Data layer: KV-cached server queues (flat D1 cost) ──
   // Active + Unprocessed + item-less arrive COMPLETE from the cached
@@ -277,8 +289,8 @@ export default function ManagementReview() {
   // Open sales→management threads waiting on management also hold the row
   // here — threads never set loop flags, so `hasOpenFlag` can't see them.
   const threadWaitingIds = useMemo(() => new Set(
-    inbox.open.filter((t) => t.channel === "sales" && t.status === "open" && t.waitingOn === "management").map((t) => t.enquiryId)
-  ), [inbox.open]);
+    managementQueryThreads.map((t) => t.enquiryId)
+  ), [managementQueryThreads]);
   const salesBase = useMemo(
     () => queueUnprocessed.filter((e) => hasOpenFlag(e) || threadWaitingIds.has(e.id)),
     [queueUnprocessed, threadWaitingIds],
@@ -346,12 +358,12 @@ export default function ManagementReview() {
     queues.data?.query ?? [], queues.data?.queryResolved ?? [], queues.data?.empty ?? [],
   ).map((e) => e.id)), [queues.data]);
   const queriedFetched = useQueriedEnquiries(
-    useMemo(() => inbox.open.map((t) => t.enquiryId), [inbox.open]),
+    useMemo(() => managementQueryThreads.map((t) => t.enquiryId), [managementQueryThreads]),
     queueIds,
-    inbox.open.map((t) => t.updatedAt).sort().pop() ?? "",
+    managementQueryThreads.map((t) => t.updatedAt).sort().pop() ?? "",
   );
   const queriedSent: Enquiry[] = useMemo(() => {
-    if (inbox.open.length === 0) return [];
+    if (managementQueryThreads.length === 0) return [];
     // Threads carry only an enquiryId, so the row is picked up from whatever
     // the panel already holds. Sent rows live in the `query` bucket exactly
     // when an item loop or a thread is still open on them.
@@ -361,10 +373,10 @@ export default function ManagementReview() {
       queues.data?.empty ?? [],
     );
     const byId = new Map([...known, ...queriedFetched].map((e) => [e.id, e]));
-    return inbox.open
+    return managementQueryThreads
       .map((t) => byId.get(t.enquiryId))
       .filter((e): e is Enquiry => !!e);
-  }, [inbox.open, queues.data, queriedFetched]);
+  }, [managementQueryThreads, queues.data, queriedFetched]);
   const openEnquiries: Enquiry[] = useMemo(
     () => (pending.length > 0 || salesBucket.length > 0 || procurementBucket.length > 0 || queriedSent.length > 0
       ? mergeOpen(unprocessedEnquiries, pending, salesBucket, procurementBucket, queriedSent)
@@ -383,11 +395,11 @@ export default function ManagementReview() {
       b.management.length ? 0 : b.procurement.length ? 1 : b.sales.length ? 2 : b.query.length ? 3 : 4;
     const ranked = openEnquiries
       .filter((e) => !q || matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]))
-      .map((e) => ({ e, r: rank(itemBuckets(e, inbox.open)) }))
+      .map((e) => ({ e, r: rank(itemBuckets(e, managementQueryThreads, "management")) }))
       .filter((x) => x.r < 4);
     return ranked.sort((a, b) => a.r - b.r || byActivity(a.e, b.e)).map((x) => x.e);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openEnquiries, searchQuery, agents, inbox.open]);
+  }, [openEnquiries, searchQuery, agents, managementQueryThreads]);
   // The ONE search result list (History panel removed, founder ask
   // 2026-12-17): every loaded row that matches paints instantly, the
   // database matches merge in when they land. Pending rows first (same order
@@ -402,16 +414,26 @@ export default function ManagementReview() {
     const local = pool.filter((e) => matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]));
     const all = mergeOpen(local, searchRows);
     const rank = (e: Enquiry) => {
-      const b = itemBuckets(e, inbox.open);
+      const b = itemBuckets(e, managementQueryThreads, "management");
       return b.management.length ? 0 : b.procurement.length ? 1 : b.sales.length ? 2 : b.query.length ? 3 : 4;
     };
     return all.map((e) => ({ e, r: rank(e) })).sort((a, b) => a.r - b.r || byActivity(a.e, b.e)).map((x) => x.e);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchQuery, searchRows, queues.data, hist.data, queriedFetched, inbox.open, agents]);
+  }, [searchQuery, searchRows, queues.data, hist.data, queriedFetched, managementQueryThreads, agents]);
   const leadStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "lead"), [stageRows]);
   const quoteStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "quote"), [stageRows]);
-  // The item split inside the drawer follows the row's own stage.
-  const tabDesk: ItemBucket | null = null;
+  const activeFilter = stageFilters[reviewStage];
+  const stageCounts = useMemo(
+    () => reviewFilterCounts(reviewStage === "lead" ? leadStage : quoteStage, managementQueryThreads),
+    [reviewStage, leadStage, quoteStage, managementQueryThreads],
+  );
+  const visibleStageRows = useMemo(
+    () => filterReviewRows(reviewStage === "lead" ? leadStage : quoteStage, activeFilter, managementQueryThreads),
+    [reviewStage, leadStage, quoteStage, activeFilter, managementQueryThreads],
+  );
+  // Opening from a filter lands on that item bucket; All opens every item.
+  const drawerPreferred: ItemBucket | "all" = filterBucket(activeFilter);
+  const tabDesk: ItemBucket | null = drawerPreferred === "all" ? null : drawerPreferred;
 
   // Writes use the sales-enquiry optimistic standard (the pre-paging
   // mechanism): paint instantly into the local queue sets, PATCH in the
@@ -668,8 +690,14 @@ export default function ManagementReview() {
         </td>
         <td className={tdClass}>
           <span className="font-bold text-[var(--text-primary)]">{items.length} item{items.length === 1 ? "" : "s"}</span>{covBadge}
+          {items.some((it) => isSpecDraftPendingManagement(it)) && (
+            <span className="ml-2 inline-block rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 align-middle text-[10px] font-extrabold text-amber-700 dark:text-amber-300"
+              title="Procurement's fix-spec request is a draft with Management — confirm it before Sales sees it">
+              Fix spec requested
+            </span>
+          )}
           <span className="block text-[11px] text-[var(--text-secondary)] truncate max-w-[22rem]">{itemNames(e)}</span>
-          <ItemDeskSummary buckets={itemBuckets(e, inbox.open)} items={items} focus={tabDesk} />
+          <ItemDeskSummary buckets={itemBuckets(e, managementQueryThreads, "management")} items={items} focus={tabDesk} />
           {(() => {
             const sig = enquirySalesSignal(e as any);
             return sig ? (
@@ -728,7 +756,7 @@ export default function ManagementReview() {
   // Open queries whose enquiry sits in these rows — the number on the tab.
   const queryCountFor = (rows: Enquiry[]) => {
     const ids = new Set(rows.map((e) => e.id));
-    return inbox.open.filter((t) => ids.has(t.enquiryId)).length;
+    return managementQueryThreads.filter((t) => ids.has(t.enquiryId)).length;
   };
 
   // The row table handed to each StageBoard (kept here so the row renderer
@@ -758,7 +786,7 @@ export default function ManagementReview() {
         </span>
       </div>
 
-      {pending.length === 0 && historyTotal === 0 && salesBucket.length === 0 && procurementBucket.length === 0 && inbox.open.length === 0 && inbox.resolved.length === 0 ? (
+      {pending.length === 0 && historyTotal === 0 && salesBucket.length === 0 && procurementBucket.length === 0 && managementQueryThreads.length === 0 && inbox.resolved.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-10 text-center">
           <p className="text-lg font-bold text-[var(--text-primary)]">Nothing awaiting review 🎉</p>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">Rated items will appear here for markup + finalize automatically.</p>
@@ -826,9 +854,11 @@ export default function ManagementReview() {
             <span className="ml-auto"><StageSummary rows={reviewStage === "lead" ? leadStage : quoteStage} /></span>
           </div>
           {(() => {
-            const rows = reviewStage === "lead" ? leadStage : quoteStage;
             return (
-              <StageBoard key={reviewStage} stage={reviewStage} rows={rows}
+              <StageBoard key={reviewStage} stage={reviewStage} rows={visibleStageRows}
+                filter={activeFilter}
+                onFilter={(f) => setStageFilters((prev) => ({ ...prev, [reviewStage]: f }))}
+                counts={stageCounts}
                 renderRows={StageRowTable}
                 onOpenEnquiry={(id) => setSelectedId(id)} />
             );
@@ -882,8 +912,8 @@ export default function ManagementReview() {
           key={sel.id}
           sel={sel}
           info={info}
-          preferred={tabDesk}
-          threads={inbox.open}
+          preferred={drawerPreferred}
+          threads={managementQueryThreads}
           revisePending={revisePending}
           concludeBusy={concludeBusy}
           reviseError={reviseError}

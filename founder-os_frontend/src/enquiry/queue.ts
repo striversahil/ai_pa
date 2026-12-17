@@ -184,6 +184,18 @@ export function isOpenSpecFlag(it: any): boolean {
   return openLoops(it, 'spec').length > 0;
 }
 
+/** Procurement's fix-spec request held by Management as a draft. It is not
+ *  transmitted to Sales until Management confirms/edits it. Mirror:
+ *  backend loops `defaultHolder('spec','procurement') === 'management'`. */
+export function isSpecDraftPendingManagement(it: any): boolean {
+  return openLoops(it, 'spec', 'management').some((l) => l.openedBy === 'procurement');
+}
+
+/** Management has transmitted the fix-spec request to Sales. */
+export function isSpecForwardedToSales(it: any): boolean {
+  return openLoops(it, 'spec', 'sales').length > 0;
+}
+
 /** Submit readiness: every quotable loop item carries ≥1 vendor rate. */
 export function procurementSubmittable(e: Pick<Enquiry, "items">): { ok: boolean; reason: string } {
   const items = e.items ?? [];

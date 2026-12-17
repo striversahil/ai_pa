@@ -213,14 +213,21 @@ describe('decide resolves flags: a committed decision auto-answers pre-save open
     assert.strictEqual(out.finalRate, 54920);
   });
 
-  it('fresh spec re-flag still wipes the decision (re-quote rule stands)', () => {
+  it('procurement spec draft waits for management; forwarding to sales reopens the decision', () => {
     const stored = flaggedDecided();
     stored.loops = [];
     const incoming = flaggedDecided();
     incoming.loops = [];
     incoming.specIssue = 'dimension missing';
-    const out = normalizeItemWrites([incoming], { ...CTX.procurementViewer, storedItems: [stored] })[0];
-    assert.strictEqual(out.finalRate, undefined);
-    assert.ok(openOf(out).some((l) => l.kind === 'spec'));
+    const draft = normalizeItemWrites([incoming], { ...CTX.procurementViewer, storedItems: [stored] })[0];
+    assert.strictEqual(draft.finalRate, 54920, 'an unconfirmed draft never wipes the decision');
+    const spec = openOf(draft).find((l) => l.kind === 'spec');
+    assert.equal(spec?.holder, 'management');
+    const forwarded = normalizeItemWrites(
+      [{ ...draft, loopForward: { id: spec.id, to: 'sales', text: 'management confirmed' } }],
+      { ...CTX.management, storedItems: [draft] },
+    )[0];
+    assert.strictEqual(forwarded.finalRate, undefined, 'forwarding the spec reopens the item for re-quote');
+    assert.ok(openOf(forwarded).some((l) => l.kind === 'spec' && l.holder === 'sales'));
   });
 });

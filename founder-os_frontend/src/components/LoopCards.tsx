@@ -103,7 +103,20 @@ export default function LoopCards({
   const [askMedia, setAskMedia] = useState<EnquiryMedia[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const allRecords = asksOnly ? [] : allLoops(item).filter((l) => !(mode === "sales" && l.kind === "spec" && l.status === "open"));
+  const allRecords = asksOnly ? [] : allLoops(item).filter((l) => {
+    // One path per ask: Sales answers a spec flag in SpecFlagChat, never in
+    // the generic loop list.
+    if (mode === "sales" && l.kind === "spec" && l.status === "open") return false;
+    // Management Review only shows queries still waiting on Management; an
+    // answered/forwarded query is another desk's turn and must not linger in
+    // the management panel.
+    if (mode === "management" && l.kind === "query" && l.status === "open" && l.holder !== "management") return false;
+    // The procurement spec draft has ONE confirmation editor in the rate
+    // panel; the generic loop card would offer a second, wrong action.
+    if (mode === "management" && l.kind === "spec" && l.status === "open"
+      && l.openedBy === "procurement" && l.holder === "management") return false;
+    return true;
+  });
   const closedCount = collapseClosed ? allRecords.filter((l) => l.status !== "open").length : 0;
   const records = collapseClosed && !historyOpen ? allRecords.filter((l) => l.status === "open") : allRecords;
   // Bypassed items run no quoting loop (rate available / not available /

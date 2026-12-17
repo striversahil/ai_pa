@@ -118,6 +118,14 @@ export interface EnquiryItem {
   /** Deterministic loop records (spec asks, queries, rate asks, not-available
    *  asks, notes). Sole routing + audit mechanism — see backend loops.ts. */
   loops?: LoopRecord[];
+  /** Client → server loop verbs (open/answer/forward/withdraw/reject).
+   *  Validated + applied in the backend loop engine, never persisted. */
+  loopOpen?: { kind: LoopKind; text: string; media?: EnquiryMedia[] };
+  loopAnswer?: { id: string; text: string; media?: EnquiryMedia[] };
+  /** Forward a query, or transmit a procurement spec draft to Sales. */
+  loopForward?: { id: string; to: LoopParty; text?: string; media?: EnquiryMedia[] };
+  loopWithdraw?: { id: string };
+  loopReject?: { id: string; text?: string };
   /** AI bulk intake: true = raw "Add via AI" item awaiting the GH intake
    *  action, which replaces it with vision-split items. */
   aiPending?: boolean;

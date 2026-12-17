@@ -16,7 +16,8 @@
 // stored on the item as the spec AND sent to the opener as the reply, so
 // what sales types is exactly what procurement reads.
 // Backend mirror: founder-os_backend/src/modules/enquiries/loops-parts/pure.ts
-// (no field-change auto-answer; defaultHolder('spec') === 'sales').
+// (no field-change auto-answer; a procurement spec draft stays with
+// management until forwarded, so Sales only reads holder === 'sales').
 import React, { useState } from "react";
 import type { EnquiryItem, EnquiryMedia } from "@/types";
 import type { ThreadAttachment } from "@/enquiry-threads/types";
@@ -49,7 +50,9 @@ const [text, setText] = useState("");
 const [sentId, setSentId] = useState<string | null>(null);
 const [busy, setBusy] = useState(false);
 
-const flag = openLoops(item, "spec")[0];
+// Only a spec request transmitted to Sales is answerable here. A procurement
+// draft held by Management must never surface before it is forwarded.
+const flag = openLoops(item, "spec", "sales")[0];
 if (!flag || item.rateAvailable || (item as any).notAvailable) return null;
 
 const who = DESK[flag.openedBy] || "Procurement";

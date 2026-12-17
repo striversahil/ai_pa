@@ -8,7 +8,7 @@
 // desks at once (a flagged spec that already carries quotes waits on sales
 // AND on the management decision); the buckets are lenses, like the tabs.
 import type { Enquiry, EnquiryItem } from "@/types";
-import { itemNeedsDecision, itemNeedsRates, isOpenSpecFlag } from "./queue";
+import { itemNeedsDecision, itemNeedsRates, isOpenSpecFlag, isSpecDraftPendingManagement, isSpecForwardedToSales } from "./queue";
 import { allLoops, openLoops } from "./loops";
 
 export type ItemDesk = "sales" | "procurement" | "management";
@@ -38,24 +38,40 @@ export interface ItemThreadShape {
   waitingOnAll?: string[];
 }
 
-function threadWaits(threads: readonly ItemThreadShape[], enquiryId: string, i: number): Set<string> {
+function threadWaits(threads: readonly ItemThreadShape[], enquiryId: string, i: number, viewDesk?: ItemDesk): Set<string> {
   const out = new Set<string>();
   for (const t of threads) {
     if (t.status !== "open" || t.enquiryId !== enquiryId || t.itemIndex !== i) continue;
-    for (const d of t.waitingOnAll?.length ? t.waitingOnAll : [t.waitingOn]) out.add(d);
+    const waited = t.waitingOnAll?.length ? t.waitingOnAll : [t.waitingOn];
+    // The Management Review panel is an action list, not a conversation
+    // archive: a query Management has already answered waits on another desk
+    // and must not keep the enquiry in Management's pending split.
+    if (viewDesk && !waited.includes(viewDesk)) continue;
+    for (const d of waited) out.add(d);
   }
   return out;
 }
 
-/** Desks that owe the next move on one item (empty = nothing pending). */
-export function itemDesks(it: EnquiryItem, waits: Set<string> = new Set()): Set<ItemDesk> {
+/** Desks that owe the next move on one item (empty = nothing pending).
+ *  `viewDesk` narrows query-driven work to the viewing desk: Management sees
+ *  only queries still waiting on Management, never ones it already answered. */
+export function itemDesks(it: EnquiryItem, waits: Set<string> = new Set(), viewDesk?: ItemDesk): Set<ItemDesk> {
   const out = new Set<ItemDesk>();
   const bypassed = !!it?.rateAvailable || !!(it as any)?.notAvailable;
   const notAvailAsk = openLoops(it, "not_available").length > 0;
   if (!bypassed) {
-    if (isOpenSpecFlag(it) || openLoops(it, undefined, "sales").length > 0) out.add("sales");
-    if ((itemNeedsRates(it) && !isOpenSpecFlag(it)) || openLoops(it, undefined, "procurement").length > 0) out.add("procurement");
-    if (itemNeedsDecision(it) || openLoops(it, undefined, "management").length > 0) out.add("management");
+    if (viewDesk === "management") {
+      // Fix spec: only after Management transmitted the draft to Sales.
+      if (isSpecForwardedToSales(it)) out.add("sales");
+      // A procurement spec draft sits with Management under Rates awaiting
+      // until confirmed/edited (founder ask 2026-12-17).
+      if (isSpecDraftPendingManagement(it) || itemNeedsRates(it)) out.add("procurement");
+      if (itemNeedsDecision(it) || notAvailAsk || openLoops(it, "query", "management").length > 0) out.add("management");
+    } else {
+      if (isOpenSpecFlag(it) || openLoops(it, undefined, "sales").length > 0) out.add("sales");
+      if ((itemNeedsRates(it) && !isOpenSpecFlag(it)) || openLoops(it, undefined, "procurement").length > 0) out.add("procurement");
+      if (itemNeedsDecision(it) || openLoops(it, undefined, "management").length > 0) out.add("management");
+    }
   }
   if (notAvailAsk) out.add("management");
   for (const d of ITEM_DESKS) if (waits.has(d)) out.add(d);
@@ -64,15 +80,18 @@ export function itemDesks(it: EnquiryItem, waits: Set<string> = new Set()): Set<
 
 export type ItemBuckets = Record<ItemBucket, number[]>;
 
-/** Item indices per bucket for one enquiry. */
-export function itemBuckets(e: Pick<Enquiry, "id" | "items">, threads: readonly ItemThreadShape[] = []): ItemBuckets {
+/** Item indices per bucket for one enquiry. `viewDesk` narrows query work to
+ *  the desk reading the split (Management Review passes "management"). */
+export function itemBuckets(e: Pick<Enquiry, "id" | "items">, threads: readonly ItemThreadShape[] = [], viewDesk?: ItemDesk): ItemBuckets {
   const out: ItemBuckets = { sales: [], procurement: [], management: [], query: [], closed: [] };
   (e.items ?? []).forEach((it, i) => {
-    const waits = threadWaits(threads, e.id, i);
-    const desks = itemDesks(it, waits);
+    const waits = threadWaits(threads, e.id, i, viewDesk);
+    const desks = itemDesks(it, waits, viewDesk);
     if (desks.size === 0) out.closed.push(i);
     for (const d of desks) out[d].push(i);
-    if (waits.size > 0 || openLoops(it, "query").length > 0) out.query.push(i);
+    const waitsOnView = viewDesk ? waits.has(viewDesk) : waits.size > 0;
+    const openQueryLoops = viewDesk ? openLoops(it, "query", viewDesk) : openLoops(it, "query");
+    if (waitsOnView || openQueryLoops.length > 0) out.query.push(i);
   });
   return out;
 }

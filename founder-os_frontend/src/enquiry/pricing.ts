@@ -3,6 +3,9 @@
 // Extracted from ManagementRatesPanel.tsx (no behavior change). Everything
 // here is pure (no React): final-rate computation, bulk-split, share keys.
 // The panel component keeps ONLY staged-input state + rendering.
+import { parseMoneyInput, parseSignedMoneyInput } from "@/types";
+import type { EnquiryItem } from "@/types";
+
 export const RATE_STATUS_LABEL: Record<string, string> = {
   "": "Rate Pending",
   rate_pending: "Rate Pending",
@@ -28,6 +31,57 @@ export function finalFromMargin(vendorRate: number, discountPercent: number | un
   const d = discountPercent !== undefined && Number.isFinite(discountPercent) ? discountPercent : 0;
   const discounted = vendorRate * (1 - d / 100);
   return finalRound(discounted * (1 + marginPercent / 100));
+}
+
+/** Per-alternate price draft: each shared quote may carry its own margin %
+ *  or its own direct final ₹ (founder ask 2026-12-17). */
+export interface RowPriceDraft {
+  mode: "percent" | "final";
+  pct: string;
+  final: string;
+}
+
+/** Final for one shared quote. `fallbackPct` is the item's margin %, used
+ *  until management types a per-row override. */
+export function rowFinalFromDraft(
+  vendorRate: number,
+  discountPercent: number | undefined,
+  draft: RowPriceDraft | undefined,
+  fallbackPct: number | null,
+): number | null {
+  const d = discountPercent !== undefined && Number.isFinite(discountPercent) ? discountPercent : 0;
+  const base = vendorRate * (1 - d / 100);
+  if (!Number.isFinite(base)) return null;
+  if (draft?.mode === "final") {
+    const f = draft.final.trim() ? parseMoneyInput(draft.final) : null;
+    return f !== null && Number.isFinite(f) && f >= 0 ? finalRound(f) : null;
+  }
+  const typed = draft?.pct.trim() ? parseSignedMoneyInput(draft.pct) : null;
+  const pct = typed !== null && Number.isFinite(typed) ? typed : fallbackPct;
+  if (pct === null || !Number.isFinite(pct)) return null;
+  return finalRound(base * (1 + pct / 100));
+}
+
+/** Draft inputs for every stored shared alternate, keyed item|row. Existing
+ *  finals reopen in Final ₹ mode so a saved number is never re-derived. */
+export function sharedDraftsFromItems(items: EnquiryItem[]): Record<string, RowPriceDraft> {
+  const out: Record<string, RowPriceDraft> = {};
+  items.forEach((it, i) => {
+    const rawDisc = Number((it as any).finalDiscountPercent);
+    const disc = Number.isFinite(rawDisc) && rawDisc >= 0 && rawDisc <= 100 ? rawDisc : 0;
+    (it.rates ?? []).forEach((r) => {
+      if ((r as any).sharedWithSales !== true) return;
+      const stored = Number((r as any).sharedFinalRate);
+      if (!Number.isFinite(stored) || stored < 0) return;
+      const pct = marginFromFinal(Number(r.rate), disc, stored);
+      out[shareKey(i, r)] = {
+        mode: "final",
+        final: String(stored),
+        pct: pct !== null && Number.isFinite(pct) ? String(Math.round(pct * 100) / 100) : "",
+      };
+    });
+  });
+  return out;
 }
 
 /** Margin % implied by a direct final-₹ entry (for display/validation). */

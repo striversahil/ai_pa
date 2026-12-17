@@ -122,6 +122,14 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       });
       base.rates = merged;
       delete (base as any).removedRates;
+      // Audit trail for the union rescue/deletion (the guard expects a note
+      // record, never a silent rewrite of money rows).
+      if (reinstated.length > 0 || deleted > 0) {
+        const bits: string[] = [];
+        if (reinstated.length > 0) bits.push(`${reinstated.length} quote${reinstated.length === 1 ? "" : "s"} kept from a stale snapshot`);
+        if (deleted > 0) bits.push(`${deleted} quote${deleted === 1 ? "" : "s"} removed`);
+        (base as any).ratesTrailNote = bits.join(" · ");
+      }
       // Dangling-selection guard: a stale save naming a vendor absent from
       // the unioned quotes keeps the stored selection (recoverable re-point,
       // not loss). An explicit empty selection still clears.
@@ -403,8 +411,13 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     {
       const storedOpenSpec = openLoops({ loops: migrateItemLoops(stored) }, 'spec');
       const nowOpenSpec = openLoops({ loops }, 'spec');
+      // A procurement draft held by management is not yet a re-quote ask:
+      // wait until management confirms and transmits it to Sales before a
+      // decision is wiped (founder ask 2026-12-17).
+      const storedForwardedSpec = storedOpenSpec.some((l: any) => l.holder === 'sales');
+      const nowForwardedSpec = nowOpenSpec.some((l: any) => l.holder === 'sales');
       if (stored.finalRate !== undefined && stored.finalRate !== null
-        && storedOpenSpec.length === 0 && nowOpenSpec.length > 0) {
+        && !storedForwardedSpec && nowForwardedSpec) {
         base.selectedVendor = undefined;
         (base as any).selectedRateIdx = undefined;
         base.markup = undefined;

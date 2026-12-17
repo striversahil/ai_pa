@@ -8,7 +8,7 @@ import LoopCards from "@/components/LoopCards";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import type { EnquiryItem, EnquiryItemRate } from "@/types";
 import { historyDateChip } from "@/types";
-import { isOpenSpecFlag, openLoops } from "@/enquiry/queue";
+import { isOpenSpecFlag, isSpecDraftPendingManagement, openLoops } from "@/enquiry/queue";
 import { filesToUploadedMedia, dragHasFiles } from "@/lib/imageFiles";
 
 interface ProcurementItemCardProps {
@@ -52,6 +52,7 @@ export default function ProcurementItemCard({
   // Hold banner/chip follow the OPEN spec record only — answered asks are
   // audit trail, never a hold.
   const flagged = isOpenSpecFlag(item);
+  const specDraft = isSpecDraftPendingManagement(item);
   const openQuery = openLoops(item, 'query')[0];
   const alternateRequested = !!openQuery;
   const alternateFromMgmt = openQuery?.holder === 'management';
@@ -125,7 +126,7 @@ export default function ProcurementItemCard({
               : "bg-zinc-500/10 text-zinc-500 border-zinc-500/30"
         }`}>
           {/* Rate available = decided automatically (2026-12-17). */}
-          {item.rateAvailable ? "Decided · rate available" : flagged ? "Awaiting sales fix" : alternateRequested ? (alternateFromMgmt ? "Query with management" : "Alternate requested") : rates.length === 0 ? "Needs rates" : `${rates.length} rate${rates.length === 1 ? "" : "s"}`}
+          {item.rateAvailable ? "Decided · rate available" : specDraft ? "Fix spec requested — with management" : flagged ? "Awaiting sales fix" : alternateRequested ? (alternateFromMgmt ? "Query with management" : "Alternate requested") : rates.length === 0 ? "Needs rates" : `${rates.length} rate${rates.length === 1 ? "" : "s"}`}
         </span>
         {item.internalRates && (
           <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-violet-500/10 text-violet-500 border-violet-500/30">
@@ -336,7 +337,11 @@ export default function ProcurementItemCard({
             <p className="w-full text-[10px] font-semibold text-amber-600 dark:text-amber-400">Finalized row — a new quote reopens the decision for management.</p>
           )}
           {flagged && !readOnly && (
-            <p className="w-full text-[10px] font-semibold text-red-400/80">Spec flagged — held from management, but you can still add vendor rates while sales replies.</p>
+            <p className="w-full text-[10px] font-semibold text-red-400/80">
+              {specDraft
+                ? "Fix spec requested — management confirms/edits it before sending to Sales. Vendor rates can still be added."
+                : "Spec flagged — held from management, but you can still add vendor rates while sales replies."}
+            </p>
           )}
           {showAdd ? (
             <div className="flex-1 min-w-[12rem]">

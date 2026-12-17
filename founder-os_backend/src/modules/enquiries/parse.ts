@@ -292,6 +292,14 @@ export function pickEnquiryFields(data: any): Partial<Enquiry> | null {
         loopForward: (r as any)?.loopForward !== undefined ? {
           id: String((r as any)?.loopForward?.id ?? '').slice(0, 64),
           to: String((r as any)?.loopForward?.to ?? ''),
+          // Management may edit a procurement spec draft before transmitting
+          // it to Sales; media is ""-preserving via presence (empty clears).
+          ...((r as any)?.loopForward?.text !== undefined
+            ? { text: String((r as any).loopForward.text).slice(0, 2000) }
+            : {}),
+          ...((r as any)?.loopForward?.media !== undefined
+            ? { media: parseItemMedia((r as any).loopForward.media) }
+            : {}),
         } : undefined,
         loopWithdraw: (r as any)?.loopWithdraw !== undefined ? {
           id: String((r as any)?.loopWithdraw?.id ?? '').slice(0, 64),

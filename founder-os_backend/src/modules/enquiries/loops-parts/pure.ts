@@ -228,7 +228,8 @@ export function canOpen(kind: LoopKind, w: LoopWriter): boolean {
   if (kind === 'rates') return w.privileged;
   // Spec flags ride the procurement desk, whoever covers it — plus
   // privileged management so Management Review can flag incorrect spec the
-  // same way (holder stays sales, so the sales Fix-spec path clears both).
+  // same way. Procurement requests land with management as a draft; a
+  // management-raised flag goes straight to sales.
   if (kind === 'spec') return w.desk === 'procurement' || (w.privileged && w.desk === 'management');
   // Not-available asks stay procurement-only.
   return w.desk === 'procurement';
@@ -311,14 +312,31 @@ export function applyLoopOps(
   }
   const vf = verb((it as any)?.loopForward);
   if (vf && typeof vf.id === 'string' && vf.id && isParty(vf.to)) {
-    // Forward: management-only, query records only.
+    // Forward: management-only. Queries route between desks; a procurement
+    // spec draft is transmitted to Sales only after management confirms/edits
+    // it (founder ask 2026-12-17). A draft is an open spec record opened by
+    // procurement and still held by management.
     const rec = findOpen(vf.id);
-    if (rec && rec.kind === 'query' && w.privileged && vf.to !== rec.holder) {
-      touch();
-      Object.assign(rec, {
-        holder: vf.to,
-        forwarded: { by: w.desk, at: nowIso, from: rec.holder, to: vf.to },
-      });
+    if (rec && w.privileged) {
+      if (rec.kind === 'query' && vf.to !== rec.holder) {
+        touch();
+        Object.assign(rec, {
+          holder: vf.to,
+          forwarded: { by: w.desk, at: nowIso, from: rec.holder, to: vf.to },
+        });
+      } else if (rec.kind === 'spec'
+        && rec.openedBy === 'procurement'
+        && rec.holder === 'management'
+        && vf.to === 'sales') {
+        touch();
+        const edited = cleanText(vf.text, 2000);
+        Object.assign(rec, {
+          holder: 'sales',
+          ...(edited ? { text: edited } : {}),
+          ...(Object.prototype.hasOwnProperty.call(vf, 'media') ? { media: cleanMedia(vf.media) } : {}),
+          forwarded: { by: w.desk, at: nowIso, from: rec.holder, to: vf.to },
+        });
+      }
     }
   }
   const vw = verb((it as any)?.loopWithdraw);
@@ -368,7 +386,7 @@ export function applyLoopOps(
     const hadStored = !!String(stored?.specIssue ?? '').trim();
     if (typeof incoming === 'string' && incoming.trim() && !hadStored) {
       if (!loops.some((l) => l.status === 'open' && l.kind === 'spec')) {
-        doOpen('spec', incoming.trim().slice(0, 2000), undefined, w.desk, nowIso, 'sales');
+        doOpen('spec', incoming.trim().slice(0, 2000), undefined, w.desk, nowIso);
       }
     }
   }
@@ -472,7 +490,9 @@ export function applyLoopOps(
 export function defaultHolder(kind: LoopKind, opener: LoopParty): LoopParty {
   if (kind === 'query') return 'management';
   if (kind === 'rates') return 'procurement';
-  if (kind === 'spec') return 'sales';
+  // Procurement's fix-spec request is a DRAFT for Management first; only
+  // management-opened spec asks go straight to Sales (founder ask 2026-12-17).
+  if (kind === 'spec') return opener === 'procurement' ? 'management' : 'sales';
   if (kind === 'not_available') return 'management';
   return opener;
 }

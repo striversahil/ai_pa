@@ -131,7 +131,9 @@ export interface EnquiryItem {
    *  Validated + applied in normalizeItemWrites, never persisted. */
   loopOpen?: { kind: LoopKind; text: string; media?: EnquiryMedia[] };
   loopAnswer?: { id: string; text: string; media?: EnquiryMedia[] };
-  loopForward?: { id: string; to: LoopParty };
+  /** Forward a query, or transmit a procurement spec draft to Sales after
+   *  management confirms/edits it. */
+  loopForward?: { id: string; to: LoopParty; text?: string; media?: EnquiryMedia[] };
   loopWithdraw?: { id: string };
   loopReject?: { id: string; text?: string };
   aiPending?: boolean;

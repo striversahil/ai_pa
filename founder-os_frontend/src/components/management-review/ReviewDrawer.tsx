@@ -20,7 +20,7 @@ import ClientAttachments from "./ClientAttachments";
 export interface ReviewDrawerProps {
   sel: Enquiry;
   info: Array<[string, string]>;
-  preferred: ItemBucket | null;
+  preferred: ItemBucket | "all" | null;
   threads: readonly ItemThreadShape[];
   revisePending: unknown[];
   concludeBusy: boolean;
@@ -35,9 +35,9 @@ const btn = "px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:o
 export default function ReviewDrawer(p: ReviewDrawerProps) {
   const { sel } = p;
   const items = sel.items ?? [];
-  const buckets = useMemo(() => itemBuckets(sel, p.threads), [sel, p.threads]);
+  const buckets = useMemo(() => itemBuckets(sel, p.threads, "management"), [sel, p.threads]);
   const [pick, setPick] = useState<ItemBucket | "all" | null>(null);
-  const active = pick ?? defaultBucket(buckets, p.preferred);
+  const active = pick ?? (p.preferred === "all" ? "all" : defaultBucket(buckets, p.preferred));
   const shown = active === "all" ? null : new Set(buckets[active]);
   const revising = !!(sel as any).sentRevisionAt;
   // Lead Engine capture: the original unstructured text hides behind the
@@ -131,7 +131,8 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
 
         {items.length > 0 && (
           <div className="sticky top-[57px] z-[5] -mx-5 px-5 py-2 bg-[var(--bg-card)]">
-            <ItemDeskTabs buckets={buckets} items={items} active={active} preferred={p.preferred} onPick={setPick} />
+            <ItemDeskTabs buckets={buckets} items={items} active={active}
+              preferred={p.preferred === "all" ? null : p.preferred} onPick={setPick} />
           </div>
         )}
         {shown && shown.size === 0 && (

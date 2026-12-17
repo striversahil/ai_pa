@@ -17,6 +17,7 @@ import React, { useMemo } from "react";
 import type { Enquiry } from "@/types";
 import { STAGE_LABEL, variationSummary, variationText, noVariation } from "@/enquiry/stage";
 import type { ReviewStage } from "@/enquiry/stage";
+import { REVIEW_FILTERS, type ReviewFilter } from "@/enquiry/review-filter";
 
 const STAGE_TONE: Record<string, string> = {
   lead: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30",
@@ -53,24 +54,52 @@ export default function StageBoard(props: {
   stage: ReviewStage;
   rows: Enquiry[];
   searching?: React.ReactNode;
+  filter: ReviewFilter;
+  onFilter: (f: ReviewFilter) => void;
+  counts: Record<ReviewFilter, number>;
   renderRows: StageRowRenderer;
   onOpenEnquiry: (id: string) => void;
 }) {
-  const { stage, rows, searching, renderRows, onOpenEnquiry } = props;
+  const { stage, rows, searching, filter, onFilter, counts, renderRows, onOpenEnquiry } = props;
   const Rows = renderRows;
+  const active = REVIEW_FILTERS.find((f) => f.key === filter);
 
   return (
     <section className="space-y-2">
       {searching}
-      {/* The summary line sits beside the stage tabs; queries live INSIDE
-          each enquiry as the "Open queries" item split (2026-12-17). */}
+      {/* Horizontal desk filters (founder ask 2026-12-17). "All" is the
+          default and lists every pending row in the stage; the others are
+          lenses over the same stage split. */}
+      <div role="tablist" aria-label={`${STAGE_LABEL[stage]} filters`}
+        className="flex gap-1 overflow-x-auto rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1.5">
+        {REVIEW_FILTERS.map((f) => {
+          const on = filter === f.key;
+          return (
+            <button key={f.key} type="button" role="tab" aria-selected={on} title={f.hint}
+              onClick={() => onFilter(f.key)}
+              className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-3 py-1.5 text-[11px] font-extrabold cursor-pointer border-0 transition-colors ${
+                on ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 ring-1 ring-indigo-500/40"
+                  : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)]"
+              }`}>
+              {f.label}
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${on ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}>
+                {counts[f.key]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
       {rows.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-8 text-center">
-          <p className="text-sm font-bold text-[var(--text-primary)]">Nothing in {STAGE_LABEL[stage]}</p>
+          <p className="text-sm font-bold text-[var(--text-primary)]">
+            {filter === "all" ? `Nothing in ${STAGE_LABEL[stage]}` : `Nothing under ${active?.label ?? "this filter"}`}
+          </p>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            {stage === "lead"
-              ? "Every active enquiry has its prices — they are all in Quote Stage Review."
-              : "No enquiry has every line priced yet."}
+            {filter === "all"
+              ? stage === "lead"
+                ? "Every active enquiry has its prices — they are all in Quote Stage Review."
+                : "No enquiry has every line priced yet."
+              : "Switch to All to see every pending enquiry in this stage."}
           </p>
         </div>
       ) : (

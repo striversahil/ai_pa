@@ -178,7 +178,11 @@ export function stripMarginFields<T extends Record<string, any>>(enquiry: T, opt
       if (Array.isArray((rest as any).loops)) {
         (rest as any).loops = (rest as any).loops.filter((l: any) => {
           if (!l || typeof l !== 'object') return false;
-          if (opts?.hideRequests && ((l as any)?.kind === 'rates' || (l as any)?.internal === true)) return false;
+          if (!opts?.hideRequests) return true;
+          if ((l as any)?.kind === 'rates' || (l as any)?.internal === true) return false;
+          // A procurement fix-spec draft is Management's copy until it is
+          // confirmed/transmitted: Sales must never receive it early.
+          if ((l as any)?.kind === 'spec' && (l as any)?.openedBy === 'procurement' && (l as any)?.holder === 'management') return false;
           return true;
         });
       }
@@ -225,6 +229,12 @@ export function validateRatesInput(items: unknown): string | null {
       if (d !== undefined && d !== null && d !== '') {
         const n = Number(String(d).trim());
         if (!Number.isFinite(n) || n < 0 || n > 100) return `Item ${i + 1}, quote ${j + 1}: discount must be 0–100%`;
+      }
+      // Per-alternate sales final (management may price each shared quote
+      // individually). Same money validation as every other rate field.
+      const sf = r?.sharedFinalRate;
+      if (sf !== undefined && sf !== null && sf !== '' && normalizeMoneyInput(sf) === undefined) {
+        return `Item ${i + 1}, quote ${j + 1}: "${String(sf)}" is not a valid shared final rate — use digits only`;
       }
     }
   }

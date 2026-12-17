@@ -35,7 +35,11 @@ export default function ItemQueries({ itemIndex, itemName = "", canAsk = true, c
   if (!ctx) return null;
   const { desk, enquiryId, threads, act } = ctx;
   const mine = threads.filter((t) => t.itemIndex === itemIndex);
-  const open = mine.filter((t) => t.status === "open");
+  // Management Review is an action list: once Management replies, the query
+  // waits on the other desk and drops out of Management's open-query view
+  // until that desk answers (founder ask 2026-12-17).
+  const open = mine.filter((t) => t.status === "open" && (desk !== "management" || isMyTurn(t, desk)));
+  const resolved = mine.filter((t) => t.status === "resolved");
   if (part === "open") {
     if (open.length === 0) return null;
     return (
@@ -52,8 +56,8 @@ export default function ItemQueries({ itemIndex, itemName = "", canAsk = true, c
       </div>
     );
   }
-  if (!canAsk && (part === "actions" ? mine.length - open.length : mine.length) === 0) return null;
-  const resolved = mine.filter((t) => t.status === "resolved");
+  const shownCount = part === "actions" ? resolved.length : open.length + resolved.length;
+  if (!canAsk && shownCount === 0) return null;
   const targets = startTargets(desk);
   const askLabel = targets.length === 1 ? `Ask ${DESK_LABEL[targets[0]]} a query` : "Ask a query";
 

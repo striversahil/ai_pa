@@ -80,6 +80,28 @@ describe('open queries are an item split inside the enquiry', () => {
     const b = d.itemBuckets({ id: 'e10', items: [{ name: 'X', rateAvailable: true, loops: [loop('spec', 'sales')] }] });
     assert.deepEqual([b.sales, b.procurement, b.management, b.query], [[], [], [], []]);
   });
+  it('a procurement fix-spec draft sits under Rates awaiting until management forwards it to Sales', () => {
+    const draft = { id: 'd', items: [{ name: 'X', rates: [{ vendor: 'V', rate: 10 }], loops: [{ ...loop('spec', 'management'), openedBy: 'procurement' }] }] };
+    const held = d.itemBuckets(draft, [], 'management');
+    assert.deepEqual(held.sales, [], 'Sales must not see the draft');
+    assert.deepEqual(held.procurement, [0], 'draft shows under Rates awaiting');
+    const sent = d.itemBuckets({ id: 'd', items: [{ name: 'X', rates: [{ vendor: 'V', rate: 10 }], loops: [{ ...loop('spec', 'sales'), openedBy: 'procurement' }] }] }, [], 'management');
+    assert.deepEqual(sent.sales, [0], 'transmitted spec moves to Fix spec');
+  });
+  it('management Open Queries drops a thread once management has replied', () => {
+    const e = { id: 'q', items: [{ name: 'A' }] };
+    const waitingOnMgmt = [{ enquiryId: 'q', itemIndex: 0, status: 'open', waitingOn: 'management', waitingOnAll: ['management', 'procurement'] }];
+    const waitingOnSales = [{ enquiryId: 'q', itemIndex: 0, status: 'open', waitingOn: 'sales', waitingOnAll: ['sales'] }];
+    assert.deepEqual(d.itemBuckets(e, waitingOnMgmt, 'management').query, [0]);
+    assert.deepEqual(d.itemBuckets(e, waitingOnSales, 'management').query, [], 'answered query drops out of management view');
+    assert.deepEqual(d.itemBuckets(e, waitingOnSales, 'management').sales, [], 'a sales query is not Fix-spec work');
+  });
+  it('management Open Queries only counts loop queries still held by management', () => {
+    const held = d.itemBuckets({ id: 'l', items: [{ name: 'A', loops: [loop('query', 'management')] }] }, [], 'management');
+    const forwarded = d.itemBuckets({ id: 'l', items: [{ name: 'A', loops: [loop('query', 'procurement')] }] }, [], 'management');
+    assert.deepEqual(held.query, [0]);
+    assert.deepEqual(forwarded.query, [], 'forwarded query is another desk turn');
+  });
   it('stage rows list only pending enquiries, management > rates > spec, and fetch queried rows by id', () => {
     const mr = read('components', 'ManagementReview.tsx');
     assert.match(mr, /b\.management\.length \? 0 : b\.procurement\.length \? 1 : b\.sales\.length \? 2/);

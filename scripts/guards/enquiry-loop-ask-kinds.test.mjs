@@ -91,7 +91,7 @@ describe('note composer stays retired', () => {
     assert.ok(be.includes("kind === 'spec'") && be.includes("w.privileged && w.desk === 'management'"), 'backend canOpen must allow privileged management spec');
     const mgmt = readFe('components/ManagementRatesPanel.tsx');
     assert.ok(mgmt.includes('"spec"') && mgmt.includes('Flag incorrect spec'), 'management composer must offer spec');
-    assert.ok(mgmt.includes('Spec Flagged'), 'management banner must read generic Spec Flagged');
+    assert.ok(mgmt.includes('Spec flagged — sent to Sales') || mgmt.includes('Fix spec requested'), 'management must show the draft/forwarded spec banner');
     assert.ok(!mgmt.includes('Procurement flagged incorrect spec'), 'opener-specific management banner must not come back');
   });
 });
