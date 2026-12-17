@@ -12,7 +12,12 @@ import { useLiveEvent } from './useLiveData';
 //
 // Row normalization lives in @/enquiry/normalize (single home); queue
 // predicates in @/enquiry/queue; pricing math in @/enquiry/pricing.
-export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?: { pageSize?: number }) {
+export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?: { pageSize?: number; salesQueue?: boolean }) {
+  // Sales Lead Engine (2026-12-17): the store is the COMPLETE pending queue
+  // (no quotation yet / under revision) plus the newest quoted rows, served
+  // off the cached scan. No date paging, no "Load older" — search finds the
+  // rest. Background refreshes upsert (rows opened from search stay put).
+  const salesQueue = !!paging?.salesQueue;
   const AGENT_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#f43f5e', '#06b6d4', '#8b5cf6', '#ec4899', '#84cc16'];
   const redactedView = view === "procurement";
   // Cursor-capped queue mode: pageSize > 0 loads the newest pageSize rows and
@@ -193,7 +198,9 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
         }
         return;
       }
-      const url = mode === 'more'
+      const url = salesQueue
+        ? '/api/enquiries/queues?queue=sales-pending'
+        : mode === 'more'
         ? `/api/enquiries${qs}${qs ? "&" : "?"}limit=${pageSize}&cursor=${encodeURIComponent(nextCursorRef.current ?? '')}`
         : `/api/enquiries${qs}${baseQs}`;
       const parts = queueSplit && mode !== 'more'
@@ -246,7 +253,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
           const ids = new Set(prev.map((x) => x.id));
           return [...prev, ...freshComs.filter((x: Comment) => !ids.has(x.id))];
         });
-      } else if (cursorMode && mode === 'merge' && !queueSplit) {
+      } else if ((cursorMode || salesQueue) && mode === 'merge' && !queueSplit) {
         // List payloads strip item media bytes — preserve already-hydrated
         // (full-row) media so a poll/event merge never drops an open photo.
         const freshRows = preserveRowsMedia(enquiriesRef.current, list.map(toEnquiry));
@@ -289,7 +296,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       if (mode === 'more') loadingMoreRef.current = false;
       setLoaded(true);
     }
-  }, [qs, baseQs, cursorMode, queueSplit]);
+  }, [qs, baseQs, cursorMode, queueSplit, salesQueue]);
 
   useEffect(() => {
     void fetchStatic();
@@ -381,7 +388,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
   // Background refreshes merge page 1 in cursor mode (never wipe loaded
   // older pages); full-list mode keeps the legacy replace.
   const fetchEnquiriesRef = useRef<() => void>(() => {});
-  fetchEnquiriesRef.current = () => { void fetchEnquiries(cursorMode ? 'merge' : 'reset'); };
+  fetchEnquiriesRef.current = () => { void fetchEnquiries(cursorMode || salesQueue ? 'merge' : 'reset'); };
   const loadMore = useCallback(() => { void fetchEnquiries('more'); }, [fetchEnquiries]);
   const pageSizeRef = useRef(pageSize);
   pageSizeRef.current = pageSize;

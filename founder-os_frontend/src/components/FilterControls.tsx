@@ -13,6 +13,7 @@ interface FilterControlsProps {
   setSourceFilter?: (source: string) => void;
   ratesFilter?: string;
   setRatesFilter?: (rates: string) => void;
+  searchPlaceholder?: string;
 }
 
 const field =
@@ -23,7 +24,7 @@ const select = `${field} cursor-pointer px-3 sm:w-auto sm:min-w-[150px]`;
 // (sales view); the lead filter hides for identity-redacted viewers.
 export default function FilterControls({
   searchQuery, setSearchQuery, agentFilter, setAgentFilter, agents,
-  hideAgentFilter = false, sourceFilter = "all", setSourceFilter, ratesFilter = "all", setRatesFilter,
+  hideAgentFilter = false, sourceFilter = "all", setSourceFilter, ratesFilter = "all", setRatesFilter, searchPlaceholder,
 }: FilterControlsProps) {
   const active = (searchQuery ? 1 : 0) + (agentFilter !== "all" ? 1 : 0) + (sourceFilter !== "all" ? 1 : 0);
   return (
@@ -36,7 +37,7 @@ export default function FilterControls({
           type="search"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={hideAgentFilter ? "Search by title…" : "Search EST No., client, phone, item…"}
+          placeholder={searchPlaceholder ?? (hideAgentFilter ? "Search by title…" : "Search EST No., client, phone, item…")}
           aria-label="Search enquiries"
           className={`${field} pl-9 pr-3 placeholder:text-[var(--text-tertiary)]`}
         />

@@ -1,26 +1,44 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { Agent, Enquiry } from "../types";
-import CalendarRibbon from "./CalendarRibbon";
 import FilterControls from "./FilterControls";
 import EnquiryRowItem from "./EnquiryRowItem";
-import { Button, Card, EmptyState } from "./ui";
+import { Button, Card, EmptyState, Skeleton } from "./ui";
 import { enquiryRateState } from "@/enquiry/rate-state";
+import { useEnquirySearch } from "@/hooks/useEnquirySearch";
+import type { EnquiryQueryStatus } from "@/enquiry-threads/query-status";
 
 /** Quotation created (local quote, or a legacy sent estimate) and not under
  *  revision — the SAME `sent` the row's status chip reads (2026-12-17: the
  *  stage filter no longer depends on a Zoho "marked as sent"). */
 const quotationCreated = (e: Enquiry): boolean => enquiryRateState(e).sent;
 
+/** Search haystack: EST No. (with or without the EST- prefix, partial digits),
+ *  daily No, source, lead fields, title/description, items, lead name. */
+function matchesSearch(e: Enquiry, query: string, agentName: string): boolean {
+  const parts: string[] = [
+    e.clientCompany ?? "", e.title ?? "", e.contactName ?? "", e.estNumber ?? "",
+    (e as any).enquiryNumber ?? "", (e as any).sourceLead ?? "", (e as any).location ?? "",
+    e.contactPhone ?? "", (e as any).contactEmail ?? "", e.description ?? "", e.source ?? "",
+    String(e.dailyNo ?? ""), (e as any).quoteNo ?? "",
+    ...(((e as any).items ?? []) as any[]).flatMap((it: any) => [it?.name ?? "", it?.qty ?? "", it?.spec ?? "", it?.verbatim ?? ""]),
+    agentName,
+  ];
+  if (parts.join(" ").toLowerCase().includes(query)) return true;
+  const digits = query.replace(/\D/g, "");
+  return digits.length >= 3 && (e.estNumber ?? "").replace(/\D/g, "").includes(digits);
+}
+
 interface EnquiryListProps {
   enquiries: Enquiry[];
   agents: Agent[];
   redacted?: boolean;
-  /** Sales scoping: non-admin agents see own enquiries only unless searching. */
   currentAgentId?: string | null;
   isAdmin?: boolean;
   /** Pending-only queue (procurement/management): {label, predicate}. When
    *  provided, the list defaults to pending items with an "All" toggle. */
   queueToggle?: { pendingLabel: string; isPending: (e: Enquiry) => boolean };
+  /** Open queries per enquiry (Sales desk): row shows asked / answered. */
+  queryStatus?: Map<string, EnquiryQueryStatus>;
   onViewDetail: (enquiryId: string) => void;
   onOpenCreate: () => void;
   onExportCSV: () => void;
@@ -29,195 +47,85 @@ interface EnquiryListProps {
   triggerCSVInput: () => void;
 }
 
+const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
+
+// Sales Lead Engine list (2026-12-17). The store holds every PENDING enquiry
+// (no quotation yet, or under revision) plus the newest quoted ones. There is
+// no day navigator: anything else — older quotes, won, lost — is found with
+// the search box, which matches loaded rows instantly and searches the whole
+// database in the background (same contract as Management Review).
 export default function EnquiryList({
-  enquiries,
-  agents,
-  redacted = false,
-  currentAgentId = null,
-  isAdmin = false,
-  queueToggle,
-  onViewDetail,
-  onOpenCreate,
-  onExportCSV,
-  onImportCSV,
-  fileInputRef,
-  triggerCSVInput
+  enquiries, agents, redacted = false, queueToggle, queryStatus,
+  onViewDetail, onOpenCreate, onImportCSV, fileInputRef,
 }: EnquiryListProps) {
-  // Localized filters state
   const [searchQuery, setSearchQuery] = useState("");
   const [agentFilter, setAgentFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
-  // Stage filter (2026-12-17): Lead stage by default; an enquiry moves to
-  // "Quotation created" once its quotation exists.
+  // Lead stage by default (includes rates-ready rows and revisions); an
+  // enquiry moves to "Quotation created" once its quotation exists.
   const [ratesFilter, setRatesFilter] = useState("lead");
-  const [selectedDate, setSelectedDate] = useState<string | null>(() => {
-    return new Date().toISOString().split("T")[0];
-  });
-  const [queueOnly, setQueueOnly] = useState(true);
-  // Conversations (Open / Resolved) live in their own board view now
-  // (EnquiryTracker → Conversations); the old loop-based All / Open threads /
-  // Needs action filter is retired (founder ask 2026-11-20).
-  // Pagination: 50/100/200 per page for all filters to avoid tremendous growth
+  const [queueOnly] = useState(true);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(50);
-  const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
   const quotedView = ratesFilter === "quoted";
+  const query = searchQuery.trim().toLowerCase();
+  const db = useEnquirySearch(searchQuery);
 
-  const dateInputRef = useRef<HTMLInputElement>(null);
+  const agentNameById = useMemo(() => new Map(agents.map(a => [a.id, (a.name || "").toLowerCase()])), [agents]);
+  const hasOpenQuery = (e: Enquiry) => (queryStatus?.get(e.id)?.open ?? 0) > 0;
 
-  const handleCalendarClick = () => {
-    if (dateInputRef.current) {
-      try {
-        dateInputRef.current.showPicker();
-      } catch {
-        dateInputRef.current.click();
-      }
-    }
-  };
+  // Search mode: every stage, loaded matches first (instant), then the
+  // database's matches merged in without duplicates.
+  const searchRows = useMemo(() => {
+    if (!query) return [];
+    const local = enquiries.filter(e => matchesSearch(e, query, agentNameById.get(e.assignedAgentId) ?? ""));
+    const seen = new Set(local.map(e => e.id));
+    return [...local, ...db.rows.filter(e => !seen.has(e.id))];
+  }, [query, enquiries, db.rows, agentNameById]);
 
-  // Generate date list for ribbon
-  const dateTabs = useMemo(() => {
-    const datesMap: Record<string, number> = {};
-    
-    // Initialize last 5 days with 0 counts
-    const today = new Date();
-    for (let i = 0; i < 5; i++) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const dateStr = d.toISOString().split("T")[0];
-      datesMap[dateStr] = 0;
-    }
-
-    // Append selected date dynamically if it is outside the last 5 days
-    if (selectedDate && datesMap[selectedDate] === undefined) {
-      datesMap[selectedDate] = 0;
-    }
-
-    // Count enquiries per day
-    enquiries.forEach(e => {
-      if (e.createdAt) {
-        const dateStr = new Date(e.createdAt).toISOString().split("T")[0];
-        if (datesMap[dateStr] !== undefined) {
-          datesMap[dateStr]++;
-        }
-      }
-    });
-
-    // Convert to sorted array (newest first)
-    return Object.keys(datesMap)
-      .sort((a, b) => b.localeCompare(a))
-      .map(dateStr => {
-        const dateObj = new Date(dateStr);
-        const dayOfWeek = dateObj.toLocaleDateString("en-US", { weekday: "short" }); // e.g. "Mon"
-        const dayOfMonth = dateObj.toLocaleDateString("en-US", { day: "numeric" }); // e.g. "26"
-        const monthStr = dateObj.toLocaleDateString("en-US", { month: "short" }); // e.g. "Jun"
-        return {
-          dateStr,
-          dayOfWeek,
-          dayOfMonth,
-          monthStr,
-          count: datesMap[dateStr]
-        };
-      });
-  }, [enquiries, selectedDate]);
-
-  // Filtered queries pipeline — search hits EST No. (with or without EST- prefix, partial digits), daily No, source, lead fields, title/description, items
   const filteredEnquiries = useMemo(() => {
+    if (query) return searchRows;
     const inQueue = queueToggle && queueOnly ? enquiries.filter(queueToggle.isPending) : enquiries;
-    const agentNameById = new Map(agents.map(a => [a.id, (a.name || "").toLowerCase()]));
-    const todayStr = new Date().toISOString().split("T")[0];
-    const isTodaySelected = selectedDate === todayStr;
-    const rawSearch = searchQuery.trim();
-    // Founder decision 2026-09-22: no scoping — everyone sees everyone even without search
-    const isScoped = false;
-    return inQueue.filter(e => {
-      const rawQuery = rawSearch.toLowerCase();
-      const query = rawQuery;
-      // Empty query matches all
-      let matchSearch = true;
-      if (query) {
-        const haystackParts: string[] = [
-          e.clientCompany ?? "",
-          e.title ?? "",
-          e.contactName ?? "",
-          e.estNumber ?? "",
-          (e as any).enquiryNumber ?? "",
-          (e as any).sourceLead ?? "",
-          (e as any).location ?? "",
-          e.contactPhone ?? "",
-          (e as any).contactEmail ?? "",
-          e.description ?? "",
-          e.source ?? "",
-          String(e.dailyNo ?? ""),
-          // item names/specs as searchable text
-          ...(((e as any).items ?? []) as any[]).flatMap((it: any) => [it?.name ?? "", it?.qty ?? "", it?.spec ?? "", it?.verbatim ?? ""]),
-          agentNameById.get(e.assignedAgentId) ?? "",
-        ];
-        const haystack = haystackParts.join(" ").toLowerCase();
-        // Direct substring match (covers "023460" inside "EST-023460")
-        const direct = haystack.includes(query);
-        // EST-normalized: allow "23460" to match "023460" and vice-versa via digit-only fallback
-        const queryDigits = query.replace(/\D/g, "");
-        const estDigits = (e.estNumber ?? "").replace(/\D/g, "");
-        const digitMatch = queryDigits.length >= 3 && estDigits.includes(queryDigits);
-        matchSearch = direct || digitMatch;
-      }
-
-      // Agent scoping: own-only when scoped and no search; otherwise respect agentFilter dropdown
-      const matchAgent = isScoped
-        ? e.assignedAgentId === currentAgentId
-        : (agentFilter === "all" || e.assignedAgentId === agentFilter);
+    const rows = inQueue.filter(e => {
+      const matchAgent = agentFilter === "all" || e.assignedAgentId === agentFilter;
       const matchSource = sourceFilter === "all" || (e.source || "TL") === sourceFilter;
       const quoted = quotationCreated(e);
+      const lead = !quoted || hasOpenQuery(e);
       const matchRates = ratesFilter === "all"
         || (ratesFilter === "ready" && !quoted && (e.rateStatus ?? "") === "finalized")
-        || (ratesFilter === "lead" && !quoted)
+        || (ratesFilter === "lead" && lead)
         || (ratesFilter === "quoted" && quoted);
-
-      // Calendar date: today tab re-appears overdue not-sent enquiries (created before today) every day until sent.
-      // Search bypasses date as before. Scoped overdue respects own-only (via matchAgent above).
-      let matchDate: boolean;
-      if (rawQuery) {
-        matchDate = true;
-      } else if (!selectedDate) {
-        matchDate = true;
-      } else {
-        const eDateStr = e.createdAt ? new Date(e.createdAt).toISOString().split("T")[0] : "";
-        if (eDateStr === selectedDate) {
-          matchDate = true;
-        } else if (isTodaySelected && !quoted && eDateStr && eDateStr < selectedDate) {
-          // Overdue: no quotation yet and created before today → line up on today tab every day
-          matchDate = true;
-        } else {
-          matchDate = false;
-        }
-      }
-
-      return matchSearch && matchAgent && matchSource && matchRates && matchDate;
+      return matchAgent && matchSource && matchRates;
     });
-  }, [enquiries, agents, searchQuery, agentFilter, sourceFilter, ratesFilter, selectedDate, queueToggle, queueOnly, currentAgentId, isAdmin, redacted]);
+    // Answered queries first (Sales owes the next step), then open queries,
+    // then newest. Quotation view: newest first only.
+    const rank = (e: Enquiry) => {
+      const s = queryStatus?.get(e.id);
+      return s?.answered ? 2 : s?.open ? 1 : 0;
+    };
+    return quotedView ? rows : [...rows].sort((a, b) => rank(b) - rank(a) || String(b.createdAt).localeCompare(String(a.createdAt)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, searchRows, enquiries, agentFilter, sourceFilter, ratesFilter, queueToggle, queueOnly, queryStatus, quotedView]);
 
-  const pendingCount = queueToggle ? enquiries.filter(queueToggle.isPending).length : enquiries.length;
-
-  // Reset page on any filter/search/pageSize change
-  useEffect(() => { setPage(1); }, [ratesFilter, searchQuery, agentFilter, sourceFilter, selectedDate, queueOnly, pageSize]);
+  useEffect(() => { setPage(1); }, [ratesFilter, searchQuery, agentFilter, sourceFilter, pageSize]);
 
   const totalPages = Math.max(1, Math.ceil(filteredEnquiries.length / pageSize));
   const pageClamped = Math.min(page, totalPages);
   const visibleEnquiries = filteredEnquiries.slice((pageClamped - 1) * pageSize, pageClamped * pageSize);
-
   const shown = filteredEnquiries.length;
-  const viewNote = quotedView ? " · quotation created" : "";
+  const searchingDb = !!query && query.length >= 2 && db.searching;
+  const viewNote = query
+    ? ` matching “${searchQuery.trim()}”${db.capped ? " · top 50 from the database" : ""}`
+    : quotedView ? " · quotation created" : ratesFilter === "lead" ? " pending" : "";
 
   return (
     <div className="space-y-4 animate-fade-in">
       <input type="file" ref={fileInputRef} onChange={onImportCSV} accept=".csv" className="hidden" />
 
-      {/* Page header: what this is + the one primary action */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-heading text-section tracking-tight text-[var(--text-primary)]">Daily enquiries</h2>
-          <p className="mt-0.5 text-caption text-[var(--text-secondary)]">Pick a day, filter, then open an enquiry to quote it. Today also lists older enquiries not yet sent.</p>
+          <h2 className="font-heading text-section tracking-tight text-[var(--text-primary)]">Lead enquiries</h2>
+          <p className="mt-0.5 text-caption text-[var(--text-secondary)]">Every enquiry still waiting for a quotation, plus any under revision. Search to find any other enquiry.</p>
         </div>
         {!redacted && (
           <Button variant="primary" onClick={onOpenCreate} icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>}>
@@ -226,41 +134,34 @@ export default function EnquiryList({
         )}
       </div>
 
-      {/* Toolbar: day navigator over search + filters, one card */}
-      <Card padded={false} className="divide-y divide-[var(--border-card)]">
-        <div className="p-3 md:px-4">
-          <CalendarRibbon
-            selectedDate={selectedDate}
-            setSelectedDate={setSelectedDate}
-            dateTabs={dateTabs}
-            dateInputRef={dateInputRef}
-            handleCalendarClick={handleCalendarClick}
-            totalCount={enquiries.length}
-          />
-        </div>
+      <Card padded={false}>
         <div className="p-3 md:px-4">
           <FilterControls
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
+            searchPlaceholder="Search EST No., enquiry no., client, phone, item… (all enquiries)"
             agentFilter={agentFilter}
             setAgentFilter={setAgentFilter}
             agents={agents}
-            hideAgentFilter={redacted}
+            hideAgentFilter={redacted || !!query}
             sourceFilter={sourceFilter}
-            setSourceFilter={redacted ? undefined : setSourceFilter}
+            setSourceFilter={redacted || query ? undefined : setSourceFilter}
             ratesFilter={ratesFilter}
-            setRatesFilter={redacted ? undefined : setRatesFilter}
+            setRatesFilter={redacted || query ? undefined : setRatesFilter}
           />
         </div>
       </Card>
 
-      {/* Results bar: count · page size */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <span className="text-caption font-medium text-[var(--text-secondary)]">
-            <span className="font-bold text-[var(--text-primary)]">{shown}</span> {shown === 1 ? "enquiry" : "enquiries"}{viewNote}
-          </span>
-        </div>
+        <span className="flex items-center gap-2 text-caption font-medium text-[var(--text-secondary)]">
+          <span><span className="font-bold text-[var(--text-primary)]">{shown}</span> {shown === 1 ? "enquiry" : "enquiries"}{viewNote}</span>
+          {searchingDb && (
+            <span className="inline-flex items-center gap-1.5 text-[var(--color-brand-indigo)]">
+              <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+              Searching all enquiries…
+            </span>
+          )}
+        </span>
         <label className="flex items-center gap-2 text-caption font-medium text-[var(--text-secondary)]">
           Rows
           <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="h-8 cursor-pointer rounded-[var(--radius-sm)] border border-[var(--border-card)] bg-[var(--bg-input)] px-2 text-caption font-semibold text-[var(--text-primary)] outline-none">
@@ -269,11 +170,17 @@ export default function EnquiryList({
         </label>
       </div>
 
-      {shown === 0 ? (
+      {shown === 0 && query && !db.done ? (
+        <Card padded={false} className="divide-y divide-[var(--border-card)] overflow-hidden">
+          {[0, 1, 2].map(i => (
+            <div key={i} className="space-y-2 px-5 py-4"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-3 w-1/2" /></div>
+          ))}
+        </Card>
+      ) : shown === 0 ? (
         <EmptyState
           icon={<svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><circle cx="11" cy="11" r="7" /><path strokeLinecap="round" d="m20 20-3.5-3.5" /></svg>}
-          title="No enquiries for this view"
-          description="Try another day, clear a filter, or search by EST No. or client."
+          title={query ? `No enquiry matches “${searchQuery.trim()}”` : "Nothing pending in this view"}
+          description={query ? "Searched every enquiry in the database." : "Clear a filter, or search by EST No., enquiry no. or client to find any enquiry."}
         />
       ) : (
         <div className="space-y-3">
@@ -284,6 +191,7 @@ export default function EnquiryList({
                 enq={enq}
                 agent={agents.find(a => a.id === enq.assignedAgentId)}
                 hideIdentity={redacted}
+                queries={queryStatus?.get(enq.id)}
                 onViewDetail={onViewDetail}
               />
             ))}

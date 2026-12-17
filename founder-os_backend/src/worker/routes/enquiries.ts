@@ -461,6 +461,19 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
         return c.json({ error: e?.message ?? 'queues failed' }, 500);
       }
     }
+    // Sales Lead Engine: every enquiry without a quotation (or under
+    // revision), complete — the unredacted sales view, so restricted
+    // (procurement-only) viewers are refused.
+    if (qq === 'sales-pending') {
+      if (EnquiryRoutes.isRestrictedViewer(me)) return c.json({ error: 'Sales access only' }, 403);
+      try {
+        const { salesQueueList } = await import('../../modules/enquiries/routes-parts/sales-queue');
+        const r = await salesQueueList(createEnquiryStore(c.env), me as any);
+        return c.json(r.body, r.status as any);
+      } catch (e: any) {
+        return c.json({ error: e?.message ?? 'queues failed' }, 500);
+      }
+    }
     if (!canManageRates(me as any)) return c.json({ error: 'Management access only' }, 403);
     try {
       const all = await getManagementQueues(createEnquiryStore(c.env));

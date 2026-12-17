@@ -179,8 +179,11 @@ test('thread writes commit log-first (thread.replied is triage-eligible)', () =>
   assert.match(store, /export function insertThreadStatement\(db: D1, t: EnquiryThread\): any/);
   assert.match(store, /export function saveThreadStateStatement\(db: D1, t: EnquiryThread\): any/);
   const svc = read('src/modules/enquiry-threads/service.ts');
-  assert.match(svc, /commitWith\(\{ DB: db \}, \[entry\], \[insertThreadStatement\(db, r\.value\)\], \{\}\)/);
-  assert.match(svc, /commitWith\(\{ DB: db \}, \[entry\], \[saveThreadStateStatement\(db, next\)\], \{\}\)/);
+  // The thread write leads its batch; a revision change (a Sales query on a
+  // quoted enquiry, enquiry-threads/revision.ts) rides the SAME batch.
+  assert.match(svc, /const stmts = \[insertThreadStatement\(db, r\.value\)\];/);
+  assert.match(svc, /commitWith\(\{ DB: db \}, \[entry\], stmts, \{\}\)/);
+  assert.match(svc, /commitWith\(\{ DB: db \}, \[entry\], end \? \[saveThreadStateStatement\(db, next\), end\] : \[saveThreadStateStatement\(db, next\)\], \{\}\)/);
   // No post-write best-effort log remains on these paths.
   assert.doesNotMatch(svc, /logThread\(/);
   const audit = read('src/modules/enquiry-threads/audit.ts');

@@ -2,18 +2,21 @@ import React from "react";
 import { Agent, Enquiry, enquiryLabel } from "../types";
 import { Badge, StatusBadge, PriorityBadge } from "./ui";
 import { enquiryHeading, enquiryRateState, zohoTone } from "@/enquiry/rate-state";
+import type { EnquiryQueryStatus } from "@/enquiry-threads/query-status";
 
 interface EnquiryRowItemProps {
   enq: Enquiry;
   agent: Agent | undefined;
   hideIdentity?: boolean;
+  /** Open queries this desk raised on the enquiry (asked vs answered). */
+  queries?: EnquiryQueryStatus;
   onViewDetail: (id: string) => void;
 }
 
 // One scannable row: identity on the left (label · date, title, client ·
 // EST), status chips beneath, stage / priority / lead pinned right. Rendered
 // inside EnquiryList's divided card — no per-row card chrome.
-export default function EnquiryRowItem({ enq, agent, hideIdentity = false, onViewDetail }: EnquiryRowItemProps) {
+export default function EnquiryRowItem({ enq, agent, hideIdentity = false, queries, onViewDetail }: EnquiryRowItemProps) {
   const s = enquiryRateState(enq);
   const isField = !hideIdentity && (enq.source === "Field Staff" || agent?.type === "field_staff");
   const rawZoho = String((enq as any).zohoStatus ?? "");
@@ -43,6 +46,16 @@ export default function EnquiryRowItem({ enq, agent, hideIdentity = false, onVie
         )}
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {!hideIdentity && <span title={s.title}><Badge tone={s.tone} dot>{s.label}</Badge></span>}
+          {queries && queries.answered > 0 && (
+            <span title="Management has answered your query — open the enquiry to read it, then mark it resolved">
+              <Badge tone="success" dot>✓ Management replied{queries.answered > 1 ? ` · ${queries.answered}` : ""}</Badge>
+            </span>
+          )}
+          {queries && queries.open - queries.answered > 0 && (
+            <span title="Query asked — waiting on management's answer">
+              <Badge tone="violet" dot>Query asked · waiting on management{queries.open - queries.answered > 1 ? ` · ${queries.open - queries.answered}` : ""}</Badge>
+            </span>
+          )}
           {s.overdue && (
             <Badge tone="danger" className={s.overdue.level >= 1 ? "!bg-[var(--color-danger)] !text-white" : ""}>{s.overdue.label}</Badge>
           )}

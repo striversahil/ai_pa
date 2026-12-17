@@ -56,7 +56,6 @@ page.tsx
     │   ├── ActivityTimeline.tsx      # Chronological feed
     │   └── CommentNode.tsx           # Comment thread
     ├── EnquiryModal.tsx              # Modal overlay for enquiry detail
-    ├── CalendarRibbon.tsx            # Weekly calendar strip
     ├── KpiCard.tsx                   # Metric widget
     ├── PipelineFunnel.tsx            # Funnel chart
     ├── TrendChart.tsx                # Chart.js wrapper

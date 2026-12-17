@@ -37,6 +37,21 @@ export function isSentReopened(e: { sentRevisionAt?: string }): boolean {
   return !!String((e as any)?.sentRevisionAt ?? "").trim();
 }
 
+/** Sales Lead Engine work queue (founder ask 2026-12-17): every enquiry that
+ *  has no quotation yet, plus any reopened for revision. Quoted, won and lost
+ *  rows are found by search only. A quoted row with an OPEN query joins the
+ *  sales view on the client (threads live in their own table).
+ *  mirror: frontend `EnquiryList.tsx` "Lead stage" = !quotationCreated (guard
+ *  `sales-lead-queue`). */
+export function isSalesPendingEnquiry(e: { rateStatus?: string | null; status?: string | null; sentRevisionAt?: string; zohoStatus?: string | null }): boolean {
+  const st = String((e as any)?.status ?? '').toLowerCase();
+  if (st === 'won' || st === 'lost') return false;
+  if (isSentReopened(e as any)) return true;
+  if (String((e as any)?.rateStatus ?? '') === 'sent') return false;
+  const zs = String((e as any)?.zohoStatus ?? '').trim().toLowerCase();
+  return !zs || zs === 'draft';
+}
+
 /** Explicit procurement handoff ("Enquiry Concluded"). */
 export function isSubmitted(e: { procurementSubmittedAt?: string }): boolean {
   return !!String(e?.procurementSubmittedAt ?? "").trim();

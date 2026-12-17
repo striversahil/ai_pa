@@ -21,7 +21,14 @@ function send(c: any, r: { ok: true; value: unknown } | { ok: false; status: num
 }
 
 function live(c: any, action: string, r: any) {
-  if (r?.ok) notifyLive(c, { type: 'enquiry-threads' as any, action, enquiryId: r.value?.enquiryId, id: r.value?.id });
+  if (!r?.ok) return;
+  notifyLive(c, { type: 'enquiry-threads' as any, action, enquiryId: r.value?.enquiryId, id: r.value?.id });
+  // The query moved its enquiry into / out of revision: refresh the queues
+  // and every open enquiry list (see enquiry-threads/revision.ts).
+  if (r.value?.revised || r.value?.revisionConcluded) {
+    c.executionCtx?.waitUntil?.(import('../../modules/enquiries/queues-cache').then((m) => m.invalidateManagementQueues()).catch(() => null));
+    notifyLive(c, { type: 'enquiries', action: 'updated', id: r.value.enquiryId } as any);
+  }
 }
 
 export function registerEnquiryThreadRoutes(app: Hono<{ Bindings: Bindings }>): void {

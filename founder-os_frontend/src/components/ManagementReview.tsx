@@ -535,22 +535,9 @@ export default function ManagementReview() {
     await fetchSelFull(id);
   }, [updateEnquiry, fetchSelFull]);
 
-  // Sent-revision: reopen a `sent` enquiry for additional scope (root only).
-  // The row drops to `finalized` with a revision marker — new items then loop
-  // procurement → management → sent again instead of stranding invisible.
-  const [reviseBusy, setReviseBusy] = useState(false);
+  // No manual "Reopen for revision" (2026-12-17): a Sales query on a quoted
+  // enquiry opens the revision (backend enquiry-threads/revision.ts).
   const [reviseError, setReviseError] = useState<string | null>(null);
-  const handleRevise = useCallback(async (id: string) => {
-    setReviseBusy(true);
-    setReviseError(null);
-    try {
-      await updateEnquiry(id, { reviseSent: true } as any);
-    } catch (e: any) {
-      setReviseError(e?.message || "Reopen failed");
-    } finally {
-      setReviseBusy(false);
-    }
-  }, [updateEnquiry]);
 
   // Conclude the open revision — the same verb and the same scope as the
   // sales header, offered here because the desk that OPENS a revision is
@@ -898,10 +885,8 @@ export default function ManagementReview() {
           preferred={tabDesk}
           threads={inbox.open}
           revisePending={revisePending}
-          reviseBusy={reviseBusy}
           concludeBusy={concludeBusy}
           reviseError={reviseError}
-          onRevise={() => void handleRevise(sel.id)}
           onConclude={() => void handleConclude(sel.id)}
           onSave={(items, finalize) => handleSaveRates(sel.id, items, finalize)}
           onClose={closeDrawer}

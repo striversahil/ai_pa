@@ -41,7 +41,7 @@ function Banner({ tone, title, children, onDismiss }: { tone: "warning" | "dange
 export default function EnquiryDetail({
   selectedEnquiry, agents, currentAgent,
   onUpdateStatus, onUpdateAgent, onUpdateItems, onAddRequirement, onAcceptSuggestion,
-  onReviseSent, onConcludeRevision, onDeleteEnquiry, onOpenEdit, onBack, onOpenLightbox,
+  onConcludeRevision, onDeleteEnquiry, onOpenEdit, onBack, onOpenLightbox,
   redacted = false, ratesMode, saveError, onDismissSaveError,
 }: EnquiryDetailProps) {
   const userInitial = String(currentAgent?.name || currentAgent?.id || "S").trim().charAt(0).toUpperCase() || "S";
@@ -54,11 +54,9 @@ export default function EnquiryDetail({
   const quoteReady = canQuote && isReadyToQuote(selectedEnquiry);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
-  // Revise: any team member may reopen a sent enquiry — new items still need
-  // procurement + management before re-sent.
-  const [confirmRevise, setConfirmRevise] = useState(false);
-  const [reviseBusy, setReviseBusy] = useState(false);
-  const [reviseError, setReviseError] = useState<string | null>(null);
+  // No manual "Reopen for revision" (2026-12-17): a Sales query on a quoted
+  // enquiry puts it under revision; resolving the last query concludes it
+  // (backend enquiry-threads/revision.ts).
   // Conclude revision: an under-revision row goes back out as Sent once every
   // line the revision added is decided (the server re-checks the same scope).
   const [confirmConclude, setConfirmConclude] = useState(false);
@@ -82,7 +80,6 @@ export default function EnquiryDetail({
   const rateLoopItems = (selectedEnquiry.items ?? []).filter((it) => !isOpenSpecFlag(it) && !it.rateAvailable);
   const decidedRateItems = rateLoopItems.filter((it) => it.finalRate !== undefined && it.finalRate !== null).length;
   const showPartialTag = !state.sent && sentState !== "finalized" && decidedRateItems > 0;
-  const canRevise = !redacted && !!onReviseSent && (sentState === "sent" || state.isZohoSent) && !state.revising;
   const ref = selectedEnquiry.estNumber || "This enquiry";
 
   return (
@@ -97,7 +94,6 @@ export default function EnquiryDetail({
         onAddItems={() => setItemsOpen(true)}
         onCreateQuote={() => setQuoteOpen(true)}
         onEdit={() => onOpenEdit(selectedEnquiry)}
-        onRevise={canRevise ? () => { setReviseError(null); setConfirmRevise(true); } : undefined}
         onConcludeRevision={!redacted && onConcludeRevision ? () => { setConcludeError(null); setConfirmConclude(true); } : undefined}
         onToggleCopilot={() => toggleCopilot(!copilotOpen)}
         onDelete={() => setConfirmDelete(true)}
@@ -105,7 +101,7 @@ export default function EnquiryDetail({
 
       {state.revising && !redacted && (
         <Banner tone="warning" title="Under revision — add items to re-quote">
-          <p>Management reopened this sent enquiry. New items loop procurement → management → sent again; once they are decided, <span className="font-semibold text-[var(--text-primary)]">Conclude revision</span> puts it back out as Sent.</p>
+          <p>A query raised on this quoted enquiry put it under revision. Once Management answers, mark the query resolved and it goes back to Quotation created. New items loop procurement → management first; <span className="font-semibold text-[var(--text-primary)]">Conclude revision</span> also puts it back out once they are decided.</p>
         </Banner>
       )}
 
@@ -176,27 +172,6 @@ export default function EnquiryDetail({
         />
       )}
       {openQuoteId && <QuotationDrawer id={openQuoteId} onClose={() => setOpenQuoteId(null)} />}
-
-      <ConfirmDialog
-        open={confirmRevise}
-        danger={false}
-        busy={reviseBusy}
-        title="Reopen for revision?"
-        confirmLabel="Reopen"
-        message={<>
-          <span className="font-mono font-semibold">{ref}</span>{selectedEnquiry.title ? ` — ${selectedEnquiry.title}` : ""} goes back to rates-ready so new items loop procurement → management → sent again. Nothing already decided is lost.
-          {reviseError && <span className="mt-2 block font-semibold text-[var(--color-danger)]">{reviseError}</span>}
-        </>}
-        onCancel={() => setConfirmRevise(false)}
-        onConfirm={() => {
-          if (!onReviseSent) { setConfirmRevise(false); return; }
-          setReviseBusy(true);
-          void onReviseSent(selectedEnquiry.id)
-            .then(() => setConfirmRevise(false))
-            .catch((e: any) => setReviseError(e?.message || "Reopen failed"))
-            .finally(() => setReviseBusy(false));
-        }}
-      />
 
 
       <ConfirmDialog

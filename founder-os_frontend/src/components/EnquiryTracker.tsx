@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useCallback, useRef, useEffect } from "react";
+import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { queryStatusByEnquiry } from "@/enquiry-threads/query-status";
 import { useEnquiryData } from "@/hooks/useEnquiryData";
 import { useLiveEvent } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
@@ -80,8 +81,8 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
     addEnquiry, updateEnquiry, deleteEnquiry,
     addComment, updateItems, addRequirement, makeActivity, clients,
     saveError: itemsSaveError, dismissSaveError: dismissItemsSaveError,
-    mergeSingle, hasMore, loadMore, loadedCount,
-  } = useEnquiryData("sales", { pageSize: 500 });
+    mergeSingle,
+  } = useEnquiryData("sales", { salesQueue: true });
   // Fallback telecaller roster for root: /api/enquiries/agents is filtered for restricted viewers; Telecaller table is the source of truth for UN fallback
   const [telecallers, setTelecallers] = useState<any[]>([]);
   useEffect(() => {
@@ -99,6 +100,9 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
   // Board view: the enquiry list, or this desk's conversations (Open | Resolved).
   const [board, setBoard] = useState<"enquiries" | "conversations">("enquiries");
   const inbox = useDeskInbox("sales");
+  // Compact rows show each enquiry's open queries: asked (waiting on
+  // management) vs answered (Sales' turn to read and resolve).
+  const queryStatus = useMemo(() => queryStatusByEnquiry(inbox.open, "sales"), [inbox.open]);
   // Customer Master is its own tab in the Sales bar (same masterCapabilities
   // gate in sales/tabs.ts) — no second in-board toggle here.
 
@@ -272,10 +276,6 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
     await updateEnquiry(id, { rateStatus: 'sent' });
   }, [updateEnquiry]);
 
-  const handleReviseSent = useCallback(async (id: string) => {
-    await updateEnquiry(id, { reviseSent: true } as any);
-  }, [updateEnquiry]);
-
   // Conclude revision: an under-revision row goes back out as Sent once every
   // line the revision added is decided — the server re-checks that scope and
   // refuses with the count while a new line is still unquoted.
@@ -342,7 +342,6 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
           onDismissSaveError={dismissItemsSaveError}
           onAcceptSuggestion={(id, idx) => handleAcceptSuggestion(id, idx)}
           onMarkSent={(id) => handleMarkSent(id)}
-          onReviseSent={(id) => handleReviseSent(id)}
           onConcludeRevision={(id) => handleConcludeRevision(id)}
           onDeleteEnquiry={(id) => void handleDeleteEnquiry(id)}
           onOpenEdit={(e) => { setEditingEnquiry(e); setIsAddModalOpen(true); }}
@@ -351,6 +350,7 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
         />
       ) : (
         <EnquiryList enquiries={enquiries} agents={agents.length ? agents : telecallers} currentAgentId={currentAgent?.id ?? null} isAdmin={isAdmin}
+          queryStatus={queryStatus}
           onViewDetail={(id) => { setSelectedId(id); }}
           onOpenCreate={() => { setEditingEnquiry(null); setIsAddModalOpen(true); }}
           onExportCSV={handleExportCSV}
@@ -358,13 +358,6 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
           fileInputRef={fileInputRef}
           triggerCSVInput={() => fileInputRef.current?.click()}
         />
-      )}
-      {/* Cursor paging: newest 500 load first (flat DB cost); older rows append
-          here without disturbing the loaded pipeline. */}
-      {!selectedEnquiry && board === "enquiries" && hasMore && (
-        <div className="flex justify-center pt-1">
-          <Button size="sm" onClick={loadMore}>Load older enquiries · {loadedCount} loaded</Button>
-        </div>
       )}
 
       {isAddModalOpen && (

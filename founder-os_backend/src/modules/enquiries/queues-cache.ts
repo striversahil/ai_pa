@@ -29,11 +29,13 @@ import {
   isSentReopened,
   hasOpenQuery,
   hasResolvedQuery,
+  isSalesPendingEnquiry,
 } from './queues';
 import type { EnquiryStore } from './types';
 
-export const MGMT_QUEUES_KEY = 'enquiries:queues:v2';
+export const MGMT_QUEUES_KEY = 'enquiries:queues:v3';
 export const MGMT_QUEUES_TTL_MS = 60_000;
+const SALES_QUOTED_CAP = 100;
 
 export interface ManagementQueues {
   active: any[];
@@ -52,6 +54,10 @@ export interface ManagementQueues {
    *  answered (Query tab Resolved filter). Same scan, complete sets. */
   query: any[];
   queryResolved: any[];
+  /** Sales Lead Engine work queue (no quotation yet / under revision). */
+  salesPending: any[];
+  /** Newest-touched quoted enquiries ("Quotation created" stage, capped). */
+  salesQuoted: any[];
   computedAt: string;
 }
 
@@ -71,6 +77,8 @@ interface CachedQueues {
   procHistory: string[];
   query: string[];
   queryResolved: string[];
+  salesPending: string[];
+  salesQuoted: string[];
   historyTotal: number;
   computedAt: string;
 }
@@ -142,6 +150,13 @@ async function computeManagementQueues(store: EnquiryStore): Promise<CachedQueue
   // the Active/History partition — a query row keeps its decision tab too.
   const query = (all as any[]).filter((e) => hasOpenQuery(e as any));
   const queryResolved = (all as any[]).filter((e) => hasResolvedQuery(e as any));
+  const salesPending = (all as any[]).filter((e) => isSalesPendingEnquiry(e as any));
+  // "Quotation created" stage: the most recently touched quoted enquiries
+  // (older ones are found by search — the list never pages the whole table).
+  const salesQuoted = (all as any[])
+    .filter((e) => !isSalesPendingEnquiry(e as any) && String((e as any)?.rateStatus ?? '') === 'sent')
+    .sort((a, b) => String((b as any)?.updatedAt ?? '').localeCompare(String((a as any)?.updatedAt ?? '')))
+    .slice(0, SALES_QUOTED_CAP);
   return {
     byId,
     active: ids(active),
@@ -152,6 +167,8 @@ async function computeManagementQueues(store: EnquiryStore): Promise<CachedQueue
     procHistory: ids(procHistory),
     query: ids(query),
     queryResolved: ids(queryResolved),
+    salesPending: ids(salesPending),
+    salesQuoted: ids(salesQuoted),
     historyTotal: history.length,
     computedAt: new Date().toISOString(),
   };
@@ -176,6 +193,8 @@ export async function getManagementQueues(store: EnquiryStore): Promise<Manageme
     procHistory: rows(c.procHistory),
     query: rows(c.query),
     queryResolved: rows(c.queryResolved),
+    salesPending: rows(c.salesPending ?? []),
+    salesQuoted: rows(c.salesQuoted ?? []),
     computedAt: c.computedAt,
   };
 }

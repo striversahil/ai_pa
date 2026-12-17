@@ -23,10 +23,8 @@ export interface ReviewDrawerProps {
   preferred: ItemBucket | null;
   threads: readonly ItemThreadShape[];
   revisePending: unknown[];
-  reviseBusy: boolean;
   concludeBusy: boolean;
   reviseError: string | null;
-  onRevise: () => void;
   onConclude: () => void;
   onSave: (items: EnquiryItem[], finalize: boolean) => Promise<void> | void;
   onClose: () => void;
@@ -62,12 +60,6 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
             ? `${p.revisePending.length} line${p.revisePending.length === 1 ? "" : "s"} added under revision still need a decision`
             : "Close this revision — the enquiry goes back out as Sent"}>
           {p.concludeBusy ? "Concluding…" : "Conclude revision"}
-        </button>
-      )}
-      {sel.rateStatus === "sent" && !revising && (
-        <button type="button" className={btn} disabled={p.reviseBusy} onClick={p.onRevise}
-          title="Reopen this sent enquiry for additional scope — new items loop procurement → management → sent again">
-          {p.reviseBusy ? "Reopening…" : "Reopen for revision"}
         </button>
       )}
     </>

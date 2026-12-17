@@ -24,7 +24,6 @@ founder-os_frontend/
 │       ├── ClientProfile.tsx      # Client snapshot panel with deal history
 │       ├── CommentNode.tsx        # Recursive Twitter-thread-style comment renderer
 │       ├── FilterControls.tsx     # Generic filter chip bar
-│       ├── CalendarRibbon.tsx     # Weekly calendar strip component
 │       ├── ActivityTimeline.tsx   # Chronological activity feed
 │       ├── KpiCard.tsx            # Metric card widget
 │       ├── PipelineFunnel.tsx     # Sales pipeline funnel chart
