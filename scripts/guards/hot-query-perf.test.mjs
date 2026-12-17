@@ -27,7 +27,12 @@ function fakeDb(row, { conflict = false } = {}) {
       const stmt = {
         bind: (...a) => { args = a; return stmt; },
         all: async () => ({ results: sql.includes('FROM Enquiry') && args[0] < row.id && /;base64,/.test(row.items + row.imageUrls) ? [row] : [] }),
-        first: async () => (settings.has(args[0]) ? { value: settings.get(args[0]) } : null),
+        first: async () => {
+          if (sql.includes('FROM Setting')) return settings.has(args[0]) ? { value: settings.get(args[0]) } : null;
+          if (sql.includes('FROM EnquiryFile')) return files.has(args[0]) ? { n: files.get(args[0]).length } : null;
+          if (sql.includes('AS mine')) return { mine: row.items === args[0] && row.imageUrls === args[1] ? 1 : 0 };
+          return null;
+        },
         run: async () => {
           if (sql.startsWith('INSERT INTO Setting')) settings.set(args[0], args[1]);
           if (sql.startsWith('INSERT INTO EnquiryFile')) files.set(args[0], args[4]);
@@ -35,7 +40,8 @@ function fakeDb(row, { conflict = false } = {}) {
           if (sql.startsWith('UPDATE Enquiry')) {
             updates.push(args);
             if (!conflict) { row.items = args[0]; row.imageUrls = args[1]; }
-            return { meta: { changes: conflict ? 0 : 1 } };
+            // Live D1 counts the mig 0251 trigger's write too: a success is 2.
+            return { meta: { changes: conflict ? 0 : 2 } };
           }
           return { meta: { changes: 1 } };
         },
@@ -64,6 +70,16 @@ test('media: every data-URI in items and imageUrls becomes a locker URL', async 
   assert.match(items[0].photo, /^\/api\/enquiries\/files\/enq\/[0-9a-f-]+\.png$/);
   assert.equal(items[0].note, 'data: is fine as text?', 'text that is not a data-URI is untouched');
   assert.equal(JSON.parse(imagesJson)[1], '/api/enquiries/files/enq/already.jpg');
+});
+
+test('media: success is judged by the row, not meta.changes (trigger counts too)', async () => {
+  const row = { id: 'e4', updatedAt: 'x', items: JSON.stringify([{ photo: PNG }]), imageUrls: '[]' };
+  const db = fakeDb(row);
+  const r = await mod.externalizeInlineMedia(db, {});
+  assert.equal(r.updated, 1);
+  assert.equal(r.conflicts, 0);
+  const key = JSON.parse(row.items)[0].photo.replace('/api/enquiries/files/', '');
+  assert.ok(db.files.has(key), 'every linked file still exists');
 });
 
 test('media: a save that lands mid-move wins and the copies are dropped', async () => {

@@ -110,24 +110,52 @@ export async function externalizeInlineMedia(db: any, opts: { cursor?: string; l
         .bind(key, parsed.mime, name, bytes.length, bytes, new Date().toISOString())
         .run();
       written.push(key);
+      // Read-back gate (same as the upload route): never link a file that
+      // is not servable.
+      const check: any = await db.prepare(`SELECT length(data) AS n FROM EnquiryFile WHERE key = ?`).bind(key).first();
+      if (Number(check?.n ?? -1) !== bytes.length) throw new Error(`read-back mismatch for ${key}`);
       bytesThisRow += bytes.length;
       return `/api/enquiries/files/${key}`;
     };
-    const items = await replaceInlineMedia(safeJsonParse<unknown>(row.items, null), put);
-    const images = await replaceInlineMedia(safeJsonParse<unknown>(row.imageUrls, null), put);
+    const dropCopies = async () => {
+      for (const key of written) await db.prepare(`DELETE FROM EnquiryFile WHERE key = ?`).bind(key).run();
+    };
+    let items: { value: unknown; changed: boolean };
+    let images: { value: unknown; changed: boolean };
+    try {
+      items = await replaceInlineMedia(safeJsonParse<unknown>(row.items, null), put);
+      images = await replaceInlineMedia(safeJsonParse<unknown>(row.imageUrls, null), put);
+    } catch {
+      res.conflicts++;
+      await dropCopies();
+      continue;
+    }
     if (!items.changed && !images.changed) continue;
-    const upd: any = await db
-      .prepare(`UPDATE Enquiry SET items = ?, imageUrls = ? WHERE id = ? AND updatedAt = ?`)
-      .bind(JSON.stringify(items.value ?? []), JSON.stringify(images.value ?? []), id, row.updatedAt)
+    const newItems = JSON.stringify(items.value ?? []);
+    const newImages = JSON.stringify(images.value ?? []);
+    // Still inline = no other run moved it first; same updatedAt = no save since.
+    await db
+      .prepare(
+        `UPDATE Enquiry SET items = ?, imageUrls = ? WHERE id = ? AND updatedAt = ?
+           AND (items LIKE '%;base64,%' OR imageUrls LIKE '%;base64,%')`,
+      )
+      .bind(newItems, newImages, id, row.updatedAt)
       .run();
-    if (Number(upd?.meta?.changes ?? 0) === 1) {
+    // Decide by what the row now holds, never by `meta.changes`: the mig 0251
+    // trigger's write is counted too (2026-12-17: a success read as a clash,
+    // the files were deleted and 21 rows briefly linked to missing photos).
+    const now: any = await db
+      .prepare(`SELECT (items = ? AND imageUrls = ?) AS mine FROM Enquiry WHERE id = ?`)
+      .bind(newItems, newImages, id)
+      .first();
+    if (Number(now?.mine ?? 0) === 1) {
       res.updated++;
       res.moved += written.length;
       res.movedBytes += bytesThisRow;
     } else {
-      // A save landed in between: drop this run's copies, retry next run.
+      // A save (or another run) got there first: drop this run's copies.
       res.conflicts++;
-      for (const key of written) await db.prepare(`DELETE FROM EnquiryFile WHERE key = ?`).bind(key).run();
+      await dropCopies();
     }
   }
   res.nextCursor = rows.length === limit ? String(rows[rows.length - 1].id) : null;
