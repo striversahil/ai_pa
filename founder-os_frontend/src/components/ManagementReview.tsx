@@ -14,7 +14,6 @@ import { toEnquiry } from "@/enquiry/normalize";
 import { enquirySalesSignal } from "@/enquiry/sales-signal";
 import { preserveItemMedia } from "@/enquiry/merge";
 import { isManagementPending } from "./management-review/helpers";
-import { PageJumper } from "./management-review/PageJumper";
 import ReviewDrawer from "./management-review/ReviewDrawer";
 import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
 import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
@@ -51,9 +50,6 @@ export default function ManagementReview() {
   const allowed = !!me && canView("enquiry-management");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const closeDrawer = useCallback(() => setSelectedId(null), []);
-  // History is the only thing left in a tab bar: the two live stages are
-  // always on screen, stacked, so a row never hides behind a tab.
-  const [historyOpen, setHistoryOpen] = useState(false);
   // Which stage tab is shown. Quote first: a desk reviewing quotations is
   // usually there to finish one, and Quote holds the send/amend work.
   const [reviewStage, setReviewStage] = useState<ReviewStage>("quote");
@@ -85,17 +81,14 @@ export default function ManagementReview() {
   }, { events: ["enquiries"], pollMs: 60000 });
   const queuesLoaded = queues.data != null;
 
-  // Complete server history — one fetch off the same cached computation
-  // (no D1 within TTL), revalidated on the same live events as the queues.
-  // History pages server-side newest-first (page + limit); the jumper below
-  // refetches via deps. Pending/active tabs stay complete (work queues).
-  const [historyPage, setHistoryPage] = useState(1);
-  const [historyPageSize, setHistoryPageSize] = useState<number>(50);
-  // History sorting + date window (2026-12-16): applied SERVER-side over the
-  // complete decided set, so the filter spans every row, not just this page.
-  const [historySort, setHistorySort] = useState("updated_desc");
-  const [histFrom, setHistFrom] = useState("");
-  const [histTo, setHistTo] = useState("");
+  // Newest decided rows (first server page): no History panel any more
+  // (founder ask 2026-12-17) — they seed the instant search pool and the
+  // drawer lookup; anything older is found by the database search.
+  const historyPage = 1;
+  const historyPageSize = 50;
+  const historySort = "updated_desc";
+  const histFrom = "";
+  const histTo = "";
   type HistPayload = { rows: Enquiry[]; total: number; totalPages: number };
   const hist = useLiveDashboard<HistPayload>(async () => {
     const params = new URLSearchParams({ queue: "history", page: String(historyPage), limit: String(historyPageSize), sort: historySort });
@@ -125,19 +118,11 @@ export default function ManagementReview() {
       .catch(() => {});
   }, []);
 
-  // Server search (≥2 chars, debounced 300ms, min 2, in-flight aborted):
-  // the match set spans ALL rows; tabs split it with the same predicates.
-  // Clearing restores the queue views. A late response for a stale query is
-  // ignored so it can never freeze the match set on screen (empty box, no ×).
-  //
-  // Local-first: the tabs already hold EVERY row, so a query that matches
-  // locally filters instantly with zero backend traffic (`searchLocal`); the
-  // database search below fires ONLY on a local miss. The gate and the tab
-  // memos share `matchesEnquiryQuery` (+ roster agent name), so a gate "hit"
-  // always renders and a "miss" always falls through.
+  // Search: loaded rows match instantly (searchResults), and the database
+  // search (≥2 chars, debounced 300ms, in-flight aborted) always runs behind
+  // a loader and merges in. A late response for a stale query is ignored.
   const [searchQuery, setSearchQuery] = useState("");
   const [searchActive, setSearchActive] = useState(false);
-  const [searchLocal, setSearchLocal] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchHasMore, setSearchHasMore] = useState(false);
   const [searchRows, setSearchRows] = useState<Enquiry[]>([]);
@@ -152,7 +137,7 @@ export default function ManagementReview() {
       searchAbortRef.current?.abort();
       searchAbortRef.current = null;
       setSearching(false);
-      setSearchLocal(false);
+      setSearchRows([]);
       if (searchActiveRef.current) {
         searchActiveRef.current = false;
         setSearchActive(false);
@@ -163,28 +148,12 @@ export default function ManagementReview() {
       }
       return;
     }
-    // Local-first gate (synchronous — paints on the same keystroke): every
-    // loaded row across all three queues plus the item-less set. A hit stays
-    // fully local; only a miss pays for the database round-trip below.
-    const agentOf = (id: any) => (agents ?? []).find((a: any) => String(a.id) === String(id))?.name ?? "";
-    const localHit = (e: any) => matchesEnquiryQuery(e, q, [agentOf((e as any).assignedAgentId)]);
-    const pool = [...(queues.data?.active ?? []), ...(queues.data?.unprocessed ?? []), ...(queues.data?.query ?? []), ...(queues.data?.queryResolved ?? []), ...(hist.data?.rows ?? []), ...(queues.data?.empty ?? [])];
-    if (pool.some(localHit)) {
-      searchAbortRef.current?.abort();
-      searchAbortRef.current = null;
-      setSearching(false);
-      setSearchHasMore(false);
-      if (searchActiveRef.current) {
-        // Coming back from a server match set: drop it — the queues underneath
-        // are already complete, so the local filter has everything to show.
-        searchActiveRef.current = false;
-        setSearchActive(false);
-        setSearchRows([]);
-      }
-      setSearchLocal(true);
-      return;
-    }
-    setSearchLocal(false);
+    // Optimistic search (founder ask 2026-12-17, History panel removed): the
+    // loaded rows match on the same keystroke (`searchResults` below) while
+    // the database search ALWAYS runs behind a loader and merges in — so a
+    // decided enquiry is found from the one search box.
+    setSearchRows([]);
+    setSearchHasMore(false);
     setSearching(true);
     const t = setTimeout(async () => {
       searchAbortRef.current?.abort();
@@ -196,11 +165,10 @@ export default function ManagementReview() {
         const data = await res.json();
         if (searchAbortRef.current !== ac) return; // superseded
         if (searchQueryRef.current.trim() !== q) return; // box moved on
+        // Server matches merge into the local ones (searchResults); the
+        // queue views underneath stay on their complete live sets.
         setSearchRows(((data.enquiries ?? []) as any[]).map(toEnquiry));
         setSearchHasMore(data.hasMore === true);
-        searchActiveRef.current = true;
-        setSearchActive(true);
-        setSearchLocal(false);
       } catch (e: any) {
         if (e?.name !== "AbortError") console.error("Search failed:", e);
       } finally {
@@ -346,26 +314,8 @@ export default function ManagementReview() {
     if (!q) return historyEnquiries;
     return historyEnquiries.filter((e) => matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]));
   }, [historyEnquiries, searchActive, searchQuery, agents]);
-  // History renders from the server page (newest-first, page + limit above);
-  // the jumper refetches via hook deps — no whole-table dump on first paint.
-  const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
-  useEffect(() => { setHistoryPage(1); }, [historyPageSize, searchQuery, historySort, histFrom, histTo]);
   const visibleHistory = filteredHistory;
-  const serverHistoryTotal = hist.data?.total ?? queues.data?.historyTotal ?? 0;
-  // Counts follow the server page when idle (total + totalPages ride the
-  // payload); a typed query counts the match set instead.
-  const searchingNow = !!searchQuery.trim();
-  const historyTotal = searchingNow ? filteredHistory.length : serverHistoryTotal;
-  const historyTotalPages = searchingNow
-    ? Math.max(1, Math.ceil(Math.max(historyTotal, 1) / historyPageSize))
-    : Math.max(1, hist.data?.totalPages ?? Math.ceil(Math.max(historyTotal, 1) / historyPageSize));
-  const historyPageClamped = Math.min(historyPage, historyTotalPages);
-  const visibleHistoryPage = searchingNow
-    ? visibleHistory.slice((historyPageClamped - 1) * historyPageSize, historyPageClamped * historyPageSize)
-    : visibleHistory;
-  // Pending buckets render whole (complete cached sets) — no paging. Both
-  // memos above already fold in server-search + local query filtering, so
-  // these are plain aliases (kept for symmetry with visibleHistoryPage).
+  const historyTotal = hist.data?.total ?? queues.data?.historyTotal ?? 0;
   // Item-less rows sit in NO tab queue (every predicate needs items) — the
   // server ships them separately so a fresh enquiry is never invisible.
   // Closed requirements are dead/won — never "waiting on sales".
@@ -438,6 +388,26 @@ export default function ManagementReview() {
     return ranked.sort((a, b) => a.r - b.r || byActivity(a.e, b.e)).map((x) => x.e);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openEnquiries, searchQuery, agents, inbox.open]);
+  // The ONE search result list (History panel removed, founder ask
+  // 2026-12-17): every loaded row that matches paints instantly, the
+  // database matches merge in when they land. Pending rows first (same order
+  // as the stages), then decided ones; newest activity breaks ties.
+  const searchResults: Enquiry[] = useMemo(() => {
+    const q = searchQuery.trim();
+    if (!q) return [];
+    const pool = mergeOpen(
+      queues.data?.active ?? [], queues.data?.unprocessed ?? [], queues.data?.query ?? [],
+      queues.data?.queryResolved ?? [], queues.data?.empty ?? [], hist.data?.rows ?? [], queriedFetched,
+    );
+    const local = pool.filter((e) => matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]));
+    const all = mergeOpen(local, searchRows);
+    const rank = (e: Enquiry) => {
+      const b = itemBuckets(e, inbox.open);
+      return b.management.length ? 0 : b.procurement.length ? 1 : b.sales.length ? 2 : b.query.length ? 3 : 4;
+    };
+    return all.map((e) => ({ e, r: rank(e) })).sort((a, b) => a.r - b.r || byActivity(a.e, b.e)).map((x) => x.e);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery, searchRows, queues.data, hist.data, queriedFetched, inbox.open, agents]);
   const leadStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "lead"), [stageRows]);
   const quoteStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "quote"), [stageRows]);
   // The item split inside the drawer follows the row's own stage.
@@ -764,8 +734,7 @@ export default function ManagementReview() {
         <input value={searchQuery} onChange={(e)=> setSearchQuery(e.target.value)} placeholder="Search EST No., enquiry no., client, item, vendor… (all enquiries)" className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-card)] text-xs focus:outline-none focus:border-brand-indigo" />
         {(searchQuery || searchActive) && <button type="button" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] text-xs">×</button>}
       </div>
-      {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
-        : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{count} match{count === 1 ? "" : "es"} in this stage{searchHasMore ? " · top 50" : ""}</span> : null}
+      {searchQuery.trim() && !searching ? <span className="text-xs text-[var(--text-secondary)]">{count} match{count === 1 ? "" : "es"}{searchHasMore ? " · top 50 from the database" : ""}</span> : null}
     </div>
   );
 
@@ -818,6 +787,34 @@ export default function ManagementReview() {
               screen at a time, each tab carrying the count of enquiries AND
               of open queries waiting in it. A Lead query can never render
               under Quote because only the active tab's slots are mounted. */}
+          {searchBox(searchResults.length)}
+          {searchQuery.trim() ? (
+            <section className="space-y-2">
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-bold text-[var(--text-primary)]">
+                  Search results
+                  <span className="ml-2 px-2 py-0.5 rounded-full bg-[var(--bg-input)] text-[10px] font-extrabold text-[var(--text-secondary)]">{searchResults.length}</span>
+                </p>
+                {searching && (
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                    <span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-500/30 border-t-indigo-500" aria-hidden />
+                    Searching all enquiries…
+                  </span>
+                )}
+              </div>
+              {searchResults.length > 0 ? enquiryTable(searchResults, "active")
+                : searching ? (
+                  <div className="space-y-2" aria-busy="true">
+                    {[0, 1, 2].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-[var(--bg-input)]" />)}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-8 text-center">
+                    <p className="text-sm font-bold text-[var(--text-primary)]">No enquiry matches “{searchQuery.trim()}”</p>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">Searched every enquiry — open, quoted and decided.</p>
+                  </div>
+                )}
+            </section>
+          ) : (<>
           <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-card)] pb-2">
             {(["lead", "quote"] as ReviewStage[]).map((s) => {
               const rows = s === "lead" ? leadStage : quoteStage;
@@ -839,74 +836,14 @@ export default function ManagementReview() {
           {(() => {
             const rows = reviewStage === "lead" ? leadStage : quoteStage;
             return (
-              <StageBoard key={reviewStage} stage={reviewStage} rows={rows}                searching={searchBox(rows.length)}
+              <StageBoard key={reviewStage} stage={reviewStage} rows={rows}
                 renderRows={StageRowTable}
                 onOpenEnquiry={(id) => setSelectedId(id)} />
             );
           })()}
-          {/* History sits BELOW the two live stages and stays collapsed by
-              default: decided work is reference, not a queue. */}
-          <section className="space-y-2">
-            <button type="button" onClick={() => setHistoryOpen((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 cursor-pointer">
-              <span className="text-sm font-bold text-[var(--text-primary)]">
-                History
-                <span className="ml-2 px-2 py-0.5 rounded-full bg-[var(--bg-input)] text-[10px] font-extrabold text-[var(--text-secondary)]">{historyTotal}</span>
-              </span>
-              <span className="text-[11px] font-bold text-[var(--text-secondary)]">{historyOpen ? "Hide" : "Show"}</span>
-            </button>
-            {historyOpen && (
-              ((searchActive || searchLocal) ? historyEnquiries.length : historyTotal) > 0 ? (
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2 mb-3">
-                    <div className="flex-1 relative">
-                      <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--text-tertiary)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M10 18a8 8 0 110-16 8 8 0 010 16z" /></svg>
-                      <input value={searchQuery} onChange={(e)=> setSearchQuery(e.target.value)} placeholder="Search EST No., enquiry no., client, item, vendor… (all enquiries)" className="w-full pl-8 pr-3 py-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-card)] text-xs focus:outline-none focus:border-brand-indigo" />
-                      {(searchQuery || searchActive) && <button type="button" onClick={clearSearch} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] text-xs">×</button>}
-                    </div>
-                    {searching ? <span className="text-xs text-[var(--text-secondary)]">Searching…</span>
-                      : (searchActive || searchLocal) ? <span className="text-xs text-[var(--text-secondary)]">{filteredHistory.length} match{filteredHistory.length === 1 ? "" : "es"} across all{searchHasMore ? " · top 50" : ""}</span> : null}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 mb-2">
-                    <label className="text-[11px] font-semibold text-[var(--text-secondary)]">Sort</label>
-                    <select value={historySort} onChange={(e) => setHistorySort(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold cursor-pointer">
-                      <option value="updated_desc">Newest updated</option>
-                      <option value="updated_asc">Oldest updated</option>
-                      <option value="created_desc">Newest created</option>
-                      <option value="created_asc">Oldest created</option>
-                      <option value="label">Enquiry no.</option>
-                    </select>
-                    <label className="ml-2 text-[11px] font-semibold text-[var(--text-secondary)]">From</label>
-                    <input type="date" value={histFrom} onChange={(e) => setHistFrom(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
-                    <label className="text-[11px] font-semibold text-[var(--text-secondary)]">To</label>
-                    <input type="date" value={histTo} onChange={(e) => setHistTo(e.target.value)} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold" />
-                    {(histFrom || histTo || historySort !== "updated_desc") ? (
-                      <button type="button" onClick={() => { setHistFrom(""); setHistTo(""); setHistorySort("updated_desc"); }} className="text-[11px] font-bold text-[var(--color-brand-indigo)]">Reset</button>
-                    ) : null}
-                  </div>
-                  {(!searchActive && !searchLocal && hist.data == null)
-                    ? <p className="text-xs font-semibold text-[var(--text-secondary)] animate-pulse py-6 text-center">Loading history…</p>
-                    : enquiryTable(visibleHistoryPage, "history")}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[var(--border-card)] mt-3">
-                    <span className="text-xs font-semibold text-[var(--text-secondary)]">Showing {visibleHistoryPage.length ? (historyPageClamped - 1) * historyPageSize + 1 : 0}–{(historyPageClamped - 1) * historyPageSize + visibleHistoryPage.length} of {searchingNow ? filteredHistory.length : historyTotal} {historyTotalPages > 1 ? `· page ${historyPageClamped} of ${historyTotalPages}` : ""}</span>
-                    <div className="flex items-center gap-2">
-                      <label className="text-xs font-semibold text-[var(--text-secondary)]">Show</label>
-                      <select value={historyPageSize} onChange={(e) => setHistoryPageSize(Number(e.target.value))} className="px-2 py-1 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs font-semibold cursor-pointer">
-                        {PAGE_SIZE_OPTIONS.map(n => <option key={n} value={n}>{n} / page</option>)}
-                      </select>
-                      <PageJumper page={historyPageClamped} totalPages={historyTotalPages} onJump={setHistoryPage} />
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-10 text-center">
-                  <p className="text-sm font-bold text-[var(--text-primary)]">No decision history yet</p>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">Finalized enquiries will appear here date-wise.</p>
-                </div>
-              )
-            )}
-          </section>
-
+          </>)}
+          {/* History panel removed (founder ask 2026-12-17): decided enquiries
+              are found from the search box above. */}
           {emptyEnquiries.length > 0 && (
             <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-4 space-y-2">
               <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">
