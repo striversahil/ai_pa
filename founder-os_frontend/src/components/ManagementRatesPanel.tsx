@@ -1002,7 +1002,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         </div>
                       </>
                     )}
-                    <p className="text-[11px] text-[var(--text-tertiary)] italic">Or add a vendor rate here to finalize against a quote instead.</p>
                     {!isItemLocked && (
                       <ItemRateForm
                         submitLabel="Add rate & finalize"

@@ -2,9 +2,10 @@ import React, { useState, useMemo, useEffect } from "react";
 import { Agent, Enquiry } from "../types";
 import FilterControls from "./FilterControls";
 import EnquiryRowItem from "./EnquiryRowItem";
-import { Button, Card, EmptyState, Skeleton } from "./ui";
+import { Button, Card, EmptyState, Skeleton, TabBar } from "./ui";
 import { enquiryRateState } from "@/enquiry/rate-state";
 import { useEnquirySearch } from "@/hooks/useEnquirySearch";
+import { filterLeadRows, leadFilterCounts, type LeadFilter } from "@/enquiry/lead-filter";
 import type { EnquiryQueryStatus } from "@/enquiry-threads/query-status";
 
 /** Quotation created (local quote, or a legacy sent estimate) and not under
@@ -39,6 +40,8 @@ interface EnquiryListProps {
   queueToggle?: { pendingLabel: string; isPending: (e: Enquiry) => boolean };
   /** Open queries per enquiry (Sales desk): row shows asked / answered. */
   queryStatus?: Map<string, EnquiryQueryStatus>;
+  /** Queried enquiries that are not in the loaded queue (sent rows found by id). */
+  extraRows?: Enquiry[];
   onViewDetail: (enquiryId: string) => void;
   onOpenCreate: () => void;
   onExportCSV: () => void;
@@ -55,24 +58,28 @@ const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
 // the search box, which matches loaded rows instantly and searches the whole
 // database in the background (same contract as Management Review).
 export default function EnquiryList({
-  enquiries, agents, redacted = false, queueToggle, queryStatus,
+  enquiries, agents, redacted = false, queueToggle, queryStatus, extraRows,
   onViewDetail, onOpenCreate, onImportCSV, fileInputRef,
 }: EnquiryListProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [agentFilter, setAgentFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("all");
-  // Lead stage by default (includes rates-ready rows and revisions); an
-  // enquiry moves to "Quotation created" once its quotation exists.
-  const [ratesFilter, setRatesFilter] = useState("lead");
+  // Lead Engine horizontal lenses (founder ask 2026-12-17). All is the default.
+  const [leadFilter, setLeadFilter] = useState<LeadFilter>("all");
   const [queueOnly] = useState(true);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(50);
-  const quotedView = ratesFilter === "quoted";
   const query = searchQuery.trim().toLowerCase();
   const db = useEnquirySearch(searchQuery);
 
   const agentNameById = useMemo(() => new Map(agents.map(a => [a.id, (a.name || "").toLowerCase()])), [agents]);
   const hasOpenQuery = (e: Enquiry) => (queryStatus?.get(e.id)?.open ?? 0) > 0;
+  // Open queries per enquiry — the Queries lens + its badge.
+  const openByEnquiry = useMemo(() => {
+    const m = new Map<string, number>();
+    queryStatus?.forEach((v, id) => { if (v.open > 0) m.set(id, v.open); });
+    return m;
+  }, [queryStatus]);
 
   // Search mode: every stage, loaded matches first (instant), then the
   // database's matches merged in without duplicates.
@@ -83,40 +90,47 @@ export default function EnquiryList({
     return [...local, ...db.rows.filter(e => !seen.has(e.id))];
   }, [query, enquiries, db.rows, agentNameById]);
 
+  // The desk's actionable pool: the complete pending queue + queried rows
+  // fetched by id (a sent enquiry with an open query is not in the queue
+  // payload). Quoted rows only enter through an open query, exactly like the
+  // old "Lead stage" view; otherwise they are found by search.
+  const baseRows = useMemo(() => {
+    const extra = (extraRows ?? []).filter((e) => !enquiries.some((x) => x.id === e.id));
+    const pool = [...enquiries, ...extra];
+    const inQueue = queueToggle && queueOnly ? pool.filter(queueToggle.isPending) : pool;
+    return inQueue.filter((e) => {
+      if (agentFilter !== "all" && e.assignedAgentId !== agentFilter) return false;
+      if (sourceFilter !== "all" && (e.source || "TL") !== sourceFilter) return false;
+      return !quotationCreated(e) || (queryStatus?.get(e.id)?.open ?? 0) > 0;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enquiries, extraRows, agentFilter, sourceFilter, queueToggle, queueOnly, queryStatus]);
+
+  const counts = useMemo(() => leadFilterCounts(baseRows, openByEnquiry), [baseRows, openByEnquiry]);
+
   const filteredEnquiries = useMemo(() => {
     if (query) return searchRows;
-    const inQueue = queueToggle && queueOnly ? enquiries.filter(queueToggle.isPending) : enquiries;
-    const rows = inQueue.filter(e => {
-      const matchAgent = agentFilter === "all" || e.assignedAgentId === agentFilter;
-      const matchSource = sourceFilter === "all" || (e.source || "TL") === sourceFilter;
-      const quoted = quotationCreated(e);
-      const lead = !quoted || hasOpenQuery(e);
-      const matchRates = ratesFilter === "all"
-        || (ratesFilter === "ready" && !quoted && (e.rateStatus ?? "") === "finalized")
-        || (ratesFilter === "lead" && lead)
-        || (ratesFilter === "quoted" && quoted);
-      return matchAgent && matchSource && matchRates;
-    });
+    const rows = filterLeadRows(baseRows, leadFilter, openByEnquiry);
     // Answered queries first (Sales owes the next step), then open queries,
-    // then newest. Quotation view: newest first only.
+    // then newest.
     const rank = (e: Enquiry) => {
       const s = queryStatus?.get(e.id);
       return s?.answered ? 2 : s?.open ? 1 : 0;
     };
-    return quotedView ? rows : [...rows].sort((a, b) => rank(b) - rank(a) || String(b.createdAt).localeCompare(String(a.createdAt)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, searchRows, enquiries, agentFilter, sourceFilter, ratesFilter, queueToggle, queueOnly, queryStatus, quotedView]);
+    return [...rows].sort((a, b) => rank(b) - rank(a) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  }, [query, searchRows, baseRows, leadFilter, openByEnquiry, queryStatus]);
 
-  useEffect(() => { setPage(1); }, [ratesFilter, searchQuery, agentFilter, sourceFilter, pageSize]);
+  useEffect(() => { setPage(1); }, [leadFilter, searchQuery, agentFilter, sourceFilter, pageSize]);
 
   const totalPages = Math.max(1, Math.ceil(filteredEnquiries.length / pageSize));
   const pageClamped = Math.min(page, totalPages);
   const visibleEnquiries = filteredEnquiries.slice((pageClamped - 1) * pageSize, pageClamped * pageSize);
   const shown = filteredEnquiries.length;
   const searchingDb = !!query && query.length >= 2 && db.searching;
+  const leadNote: Record<LeadFilter, string> = { all: " pending", fixspec: " · fix spec", ratesready: " · rates ready", queries: " · queries" };
   const viewNote = query
     ? ` matching “${searchQuery.trim()}”${db.capped ? " · top 50 from the database" : ""}`
-    : quotedView ? " · quotation created" : ratesFilter === "lead" ? " pending" : "";
+    : leadNote[leadFilter];
 
   return (
     <div className="space-y-4 animate-fade-in">
@@ -146,11 +160,28 @@ export default function EnquiryList({
             hideAgentFilter={redacted || !!query}
             sourceFilter={sourceFilter}
             setSourceFilter={redacted || query ? undefined : setSourceFilter}
-            ratesFilter={ratesFilter}
-            setRatesFilter={redacted || query ? undefined : setRatesFilter}
           />
         </div>
       </Card>
+
+      {/* Horizontal lenses — All is the default; Fix Spec carries the red
+          pending-item count. Hidden while searching (the match set spans every
+          stage, so the lenses make no sense there). */}
+      {!query && (
+        <TabBar<LeadFilter>
+          variant="segmented"
+          ariaLabel="Lead stage"
+          items={[
+            { key: "all", label: "All", count: counts.all, title: "Every pending enquiry" },
+            { key: "fixspec", label: "Fix Spec", count: counts.fixspec, tone: "danger", title: "Items Sales must fix before they can be priced" },
+            { key: "ratesready", label: "Rates Ready", count: counts.ratesready, title: "Every line priced — Create quotation is available" },
+            { key: "queries", label: "Queries", count: counts.queries, title: "Open queries still waiting to be resolved" },
+          ]}
+          active={leadFilter}
+          onChange={(k) => { setLeadFilter(k); setPage(1); }}
+          className="w-fit"
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="flex items-center gap-2 text-caption font-medium text-[var(--text-secondary)]">

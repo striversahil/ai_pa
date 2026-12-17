@@ -5,6 +5,7 @@
 // answers a query with the item's money in view, without scrolling the steps.
 import type { EnquiryItem, EnquiryItemRate } from "@/types";
 import { inr } from "@/lib/format";
+import { marginFromFinal, round2 } from "@/enquiry/pricing";
 
 /** The decided quote, else the cheapest one procurement logged. */
 export function purchaseQuote(it: EnquiryItem): { q: EnquiryItemRate; decided: boolean } | null {
@@ -32,6 +33,10 @@ export default function ItemPriceFacts({ it }: { it: EnquiryItem }) {
   const pq = purchaseQuote(it);
   const quoted = Number(it.finalRate) > 0 ? Number(it.finalRate) : null;
   const unit = it.rateUnit || pq?.q.size || "";
+  // `it.markup` is stored as a rupee AMOUNT (final − discounted purchase),
+  // never a percentage — derive the true % with the shared pricing helper
+  // (was printing the rupee amount with a % sign: "₹85" → "85%").
+  const markupPct = pq && quoted ? marginFromFinal(Number(pq.q.rate), it.finalDiscountPercent, quoted) : null;
   return (
     <div className="grid gap-2 rounded-xl border border-violet-500/30 bg-violet-500/5 p-2 sm:grid-cols-3">
       <Fact label={pq?.decided ? "Purchase price (chosen)" : "Purchase price (lowest quote)"}
@@ -39,7 +44,7 @@ export default function ItemPriceFacts({ it }: { it: EnquiryItem }) {
         sub={pq ? [pq.q.vendor, pq.q.size, pq.q.discountPercent ? `${pq.q.discountPercent}% vendor discount` : ""].filter(Boolean).join(" · ") : undefined} />
       <Fact label="Quoted to sales" value={quoted ? inr(quoted) : "Not decided yet"} strong
         sub={quoted ? [unit && `per ${unit}`, it.finalDiscountPercent ? `${it.finalDiscountPercent}% discount` : ""].filter(Boolean).join(" · ") || undefined : undefined} />
-      <Fact label="Markup" value={it.markup != null && quoted ? `${it.markup}%` : "—"}
+      <Fact label="Markup" value={markupPct != null ? `${round2(markupPct)}%` : "—"}
         sub={pq && quoted ? `${inr(quoted - pq.q.rate)} over purchase` : undefined} />
     </div>
   );

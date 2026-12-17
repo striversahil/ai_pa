@@ -50,7 +50,9 @@ export default function ItemQueries({ itemIndex, itemName = "", canAsk = true, c
         {context}
         {open.map((t) => (
           <ThreadCard key={t.id} thread={t} desk={desk} showItem={false}
-            defaultOpen={desk === "management" || isMyTurn(t, desk)}
+            // The open-query banner exists to show what is pending — expand
+            // every open thread on both desks, not just the ones on this turn.
+            defaultOpen
             onReply={(x, a) => act.reply(t.id, x, a)} onResolve={() => act.resolve(t.id)} onReopen={() => act.reopen(t.id)} />
         ))}
       </div>

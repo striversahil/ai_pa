@@ -13,8 +13,8 @@ interface EnquiryRowItemProps {
   onViewDetail: (id: string) => void;
 }
 
-// One scannable row: identity on the left (label · date, title, client ·
-// EST), status chips beneath, stage / priority / lead pinned right. Rendered
+// One scannable row: identity on the left (label · date, title, client),
+// status chips beneath, stage / priority / lead pinned right. Rendered
 // inside EnquiryList's divided card — no per-row card chrome.
 export default function EnquiryRowItem({ enq, agent, hideIdentity = false, queries, onViewDetail }: EnquiryRowItemProps) {
   const s = enquiryRateState(enq);
@@ -40,20 +40,18 @@ export default function EnquiryRowItem({ enq, agent, hideIdentity = false, queri
         {!hideIdentity && (
           <p className="truncate text-label font-medium text-[var(--text-secondary)]">
             {enq.clientCompany || "—"}
-            <span className="mx-1.5 text-[var(--text-tertiary)]">·</span>
-            <span className="font-mono text-caption">{enq.estNumber || "No EST yet"}</span>
           </p>
         )}
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {!hideIdentity && <span title={s.title}><Badge tone={s.tone} dot>{s.label}</Badge></span>}
           {queries && queries.answered > 0 && (
             <span title="Management has answered your query — open the enquiry to read it, then mark it resolved">
-              <Badge tone="success" dot>✓ Management replied{queries.answered > 1 ? ` · ${queries.answered}` : ""}</Badge>
+              <Badge tone="success" dot>✓ Management replied</Badge>
             </span>
           )}
           {queries && queries.open - queries.answered > 0 && (
             <span title="Query asked — waiting on management's answer">
-              <Badge tone="violet" dot>Query asked · waiting on management{queries.open - queries.answered > 1 ? ` · ${queries.open - queries.answered}` : ""}</Badge>
+              <Badge tone="violet" dot>Query asked · waiting on management</Badge>
             </span>
           )}
           {s.overdue && (
@@ -61,9 +59,6 @@ export default function EnquiryRowItem({ enq, agent, hideIdentity = false, queri
           )}
           {s.noItems && (
             <span title="No line items yet — open the enquiry and add items before quoting"><Badge tone="violet">⚠ No items</Badge></span>
-          )}
-          {!hideIdentity && s.notAvailableCount > 0 && !s.sent && (
-            <span title={s.notAvailableTitle}><Badge>{s.notAvailableCount} not available</Badge></span>
           )}
           {enq.estNumber && rawZoho && (
             <span title="Live Zoho status (5-min sync)"><Badge tone={zohoTone(rawZoho)}>Zoho · {rawZoho}</Badge></span>

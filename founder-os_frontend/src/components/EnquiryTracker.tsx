@@ -5,9 +5,9 @@ import { queryStatusByEnquiry } from "@/enquiry-threads/query-status";
 import { useEnquiryData } from "@/hooks/useEnquiryData";
 import { useLiveEvent } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
-import { Button, Skeleton, SkeletonCard, TabBar } from "@/components/ui";
-import ThreadInbox from "@/components/enquiry-threads/ThreadInbox";
+import { Button, Skeleton, SkeletonCard } from "@/components/ui";
 import { useDeskInbox } from "@/enquiry-threads/useThreads";
+import { useQueriedEnquiries } from "@/enquiry-threads/useQueriedEnquiries";
 import EnquiryList from "@/components/EnquiryList";
 import EnquiryDetail from "@/components/EnquiryDetail";
 import EnquiryModal from "@/components/EnquiryModal";
@@ -22,8 +22,7 @@ import { isOpenSpecFlag } from "@/enquiry/queue";
 // Sales-only: the full daily pipeline with PII + lead attribution.
 // Procurement and Management have their own pending-only dashboards
 // (`enquiry-procurement`, `enquiry-management`) — no tabs here.
-export default function EnquiryTracker({ showBoardTabs = true, createTrigger = null, externalOpenId = null, onExternalOpened = undefined }: {
-  showBoardTabs?: boolean;
+export default function EnquiryTracker({ createTrigger = null, externalOpenId = null, onExternalOpened = undefined }: {
   /** Quick Capture "Create enquiry": opens the modal prefilled for this lead. */
   createTrigger?: { prefill: import("@/components/enquiry-modal/lead-prefill").LeadPrefill; nonce: number } | null;
   /** Quick Capture "Open enquiry": jumps the tracker to this row. */
@@ -97,12 +96,19 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
   }, [isAdmin]);
 
   const selectedEnquiry = enquiries.find((e) => e.id === selectedId) || null;
-  // Board view: the enquiry list, or this desk's conversations (Open | Resolved).
-  const [board, setBoard] = useState<"enquiries" | "conversations">("enquiries");
   const inbox = useDeskInbox("sales");
   // Compact rows show each enquiry's open queries: asked (waiting on
   // management) vs answered (Sales' turn to read and resolve).
   const queryStatus = useMemo(() => queryStatusByEnquiry(inbox.open, "sales"), [inbox.open]);
+  // Queries lens must also see sent/quoted enquiries that carry an open query
+  // but are not in the queue payload (same fix as Management Review).
+  const threadEnquiryIds = useMemo(
+    () => [...new Set(inbox.open.map((t) => String(t.enquiryId ?? "")).filter(Boolean))],
+    [inbox.open],
+  );
+  const knownIds = useMemo(() => new Set(enquiries.map((e) => e.id)), [enquiries]);
+  const threadRev = useMemo(() => inbox.open.map((t) => `${t.id}:${t.updatedAt}`).join("|"), [inbox.open]);
+  const queriedRows = useQueriedEnquiries(threadEnquiryIds, knownIds, threadRev);
   // Customer Master is its own tab in the Sales bar (same masterCapabilities
   // gate in sales/tabs.ts) — no second in-board toggle here.
 
@@ -315,22 +321,7 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
 
   return (
     <div className="space-y-3">
-      {!selectedEnquiry && showBoardTabs && (
-        <TabBar
-          variant="segmented"
-          ariaLabel="Enquiry board view"
-          items={[
-            { key: "enquiries", label: "Enquiries" },
-            { key: "conversations", label: "Queries", count: inbox.open.length, tone: inbox.waitingOnYou > 0 ? "danger" : undefined },
-          ]}
-          active={board}
-          onChange={setBoard}
-          className="w-fit"
-        />
-      )}
-      {!selectedEnquiry && board === "conversations" ? (
-        <ThreadInbox desk="sales" inbox={inbox} onOpenEnquiry={(id) => setSelectedId(id)} />
-      ) : selectedEnquiry ? (
+      {selectedEnquiry ? (
         <EnquiryDetail selectedEnquiry={selectedEnquiry} agents={agents} currentAgent={currentAgent} comments={comments}
           ratesMode="none"
           onUpdateStatus={(id, s) => void handleUpdateStatus(id, s)}
@@ -351,6 +342,7 @@ export default function EnquiryTracker({ showBoardTabs = true, createTrigger = n
       ) : (
         <EnquiryList enquiries={enquiries} agents={agents.length ? agents : telecallers} currentAgentId={currentAgent?.id ?? null} isAdmin={isAdmin}
           queryStatus={queryStatus}
+          extraRows={queriedRows}
           onViewDetail={(id) => { setSelectedId(id); }}
           onOpenCreate={() => { setEditingEnquiry(null); setIsAddModalOpen(true); }}
           onExportCSV={handleExportCSV}

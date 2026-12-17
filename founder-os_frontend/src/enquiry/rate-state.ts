@@ -5,6 +5,7 @@ import type { Enquiry } from "@/types";
 import type { Tone } from "@/components/ui";
 import { isOpenSpecFlag } from "@/enquiry/queue";
 import { companiesDiffer } from "@/enquiry/company";
+import { canCreateQuote } from "@/core-quote/queue";
 
 export interface EnquiryRateState {
   label: string;
@@ -69,13 +70,19 @@ export function enquiryRateState(enq: Enquiry, now = Date.now()): EnquiryRateSta
     ? { label: hours >= 48 ? `${Math.floor(hours / 24)}d overdue` : `${hours}h overdue`, level: Math.min(3, Math.floor((hours - 24) / 24)) }
     : null;
 
+  // "Rates Ready" must mean the Create-quotation gate is open, not merely that
+  // the header flag says finalized (a ₹0 / undecided line would otherwise read
+  // ready while the button is hidden — Enquiry No 2 - 15 DEC TL, 2026-12-17).
+  const quotable = canCreateQuote(enq as any);
   const [label, tone]: [string, Tone] = revising ? ["Under revision", "brand"]
     : quoteStatus === "accepted" ? ["Accepted", "success"]
     : quoteStatus === "declined" ? ["Declined", "danger"]
     : sent ? ["Sent", "sky"]
-    : notAvailable ? ["Not Available", "neutral"]
+    // Fix Spec wins over Not Available so a spec ask is never masked.
     : flagged ? ["Fix Spec", "danger"]
-    : finalized ? ["Rates Ready", "success"]
+    : finalized && quotable ? ["Rates Ready", "success"]
+    : finalized ? ["Needs rate", "warning"]
+    : notAvailable ? ["Not Available", "neutral"]
     : hasPartialRates ? ["Partial rates", "warning"]
     : hasRates ? ["Rating…", "warning"]
     : ["Awaiting rates", "neutral"];

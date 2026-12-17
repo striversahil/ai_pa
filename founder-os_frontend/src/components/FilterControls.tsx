@@ -11,8 +11,6 @@ interface FilterControlsProps {
   hideAgentFilter?: boolean;
   sourceFilter?: string;
   setSourceFilter?: (source: string) => void;
-  ratesFilter?: string;
-  setRatesFilter?: (rates: string) => void;
   searchPlaceholder?: string;
 }
 
@@ -24,7 +22,7 @@ const select = `${field} cursor-pointer px-3 sm:w-auto sm:min-w-[150px]`;
 // (sales view); the lead filter hides for identity-redacted viewers.
 export default function FilterControls({
   searchQuery, setSearchQuery, agentFilter, setAgentFilter, agents,
-  hideAgentFilter = false, sourceFilter = "all", setSourceFilter, ratesFilter = "all", setRatesFilter, searchPlaceholder,
+  hideAgentFilter = false, sourceFilter = "all", setSourceFilter, searchPlaceholder,
 }: FilterControlsProps) {
   const active = (searchQuery ? 1 : 0) + (agentFilter !== "all" ? 1 : 0) + (sourceFilter !== "all" ? 1 : 0);
   return (
@@ -42,15 +40,6 @@ export default function FilterControls({
           className={`${field} pl-9 pr-3 placeholder:text-[var(--text-tertiary)]`}
         />
       </div>
-
-      {setRatesFilter && (
-        <select value={ratesFilter} onChange={(e) => setRatesFilter(e.target.value)} className={select} aria-label="Stage">
-          <option value="lead">Lead stage</option>
-          <option value="ready">Rates ready — create quotation</option>
-          <option value="quoted">Quotation created</option>
-          <option value="all">All stages</option>
-        </select>
-      )}
 
       {!hideAgentFilter && (
         <select value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)} className={select} aria-label="Lead">

@@ -21,7 +21,7 @@ import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
 import { enquiryStage, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
 import { filterBucket, filterReviewRows, reviewFilterCounts, type ReviewFilter } from "@/enquiry/review-filter";
 import StageBoard, { StageSummary } from "./management-review/StageBoard";
-import { useQueriedEnquiries } from "./management-review/useQueriedEnquiries";
+import { useQueriedEnquiries } from "@/enquiry-threads/useQueriedEnquiries";
 
 /** Union of the open sets by id, most-recent activity first. The server
  *  partitions (unprocessed/active/spec-held/rates-awaited) OVERLAP by design —

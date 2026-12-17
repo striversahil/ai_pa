@@ -99,6 +99,8 @@ describe('an enquiry that already has a quotation cannot create another', () => 
 
   it('the enquiry detail hides the affordance once quoted', () => {
     const detail = fe('components', 'EnquiryDetail.tsx');
-    assert.match(detail, /isReadyToQuote\(selectedEnquiry\) && !hasLocalQuote\(selectedEnquiry\)/);
+    // One shared gate (`canCreateQuote` = ready && no local quote) drives the
+    // button AND the Sales "Rates Ready" lens, so they cannot disagree.
+    assert.match(detail, /canCreateQuote\(selectedEnquiry\)/);
   });
 });

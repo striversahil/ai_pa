@@ -48,16 +48,19 @@ describe("lead-engine — layout and quotation move", () => {
     assert.doesNotMatch(tabs, /label: "Quick Capture"/);
   });
 
-  it("one bar with three panes — capture, enquiries, queries", () => {
+  it("one bar with two panes — enquiries and quick capture; Queries is a list lens", () => {
     assert.match(panel, /Quick Capture/);
     assert.match(panel, /Enquiries/);
-    assert.match(panel, /Queries/);
     assert.match(panel, /QuickCapturePane/);
-    assert.match(panel, /showBoardTabs=\{false\}/);
+    assert.doesNotMatch(panel, /ThreadInbox/);
+    const list = read("founder-os_frontend/src/components/EnquiryList.tsx");
+    assert.match(list, /label: "Fix Spec"/);
+    assert.match(list, /label: "Rates Ready"/);
+    assert.match(list, /label: "Queries"/);
   });
 
   it("rates-ready enquiries quote from the maximized view, no Ready pane", () => {
-    assert.match(detail, /isReadyToQuote\(selectedEnquiry\)/);
+    assert.match(detail, /canCreateQuote\(selectedEnquiry\)/);
     assert.match(detail, /CreateQuoteDrawer/);
     assert.match(drawer, /fetchPrefill/);
     assert.match(drawer, /createQuote/);

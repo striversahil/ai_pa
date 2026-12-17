@@ -4,7 +4,7 @@ import ChatbaseCopilot from "./ChatbaseCopilot";
 import { useIntake } from "../hooks/useIntake";
 import { useAuth } from "@/auth/AuthContext";
 import { canView } from "@/auth/permissions";
-import { hasLocalQuote, isReadyToQuote } from "@/core-quote/queue";
+import { canCreateQuote } from "@/core-quote/queue";
 import CreateQuoteDrawer from "./core-quote/CreateQuoteDrawer";
 import QuotationDrawer from "./core-quote/QuotationDrawer";
 import ClientProfile from "./ClientProfile";
@@ -53,7 +53,7 @@ export default function EnquiryDetail({
   // from the Quotes board, never re-created).
   const { me } = useAuth();
   const canQuote = !redacted && ratesMode === "none" && canView(me, "telecalling");
-  const quoteReady = canQuote && isReadyToQuote(selectedEnquiry) && !hasLocalQuote(selectedEnquiry);
+  const quoteReady = canQuote && canCreateQuote(selectedEnquiry);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
   // No manual "Reopen for revision" (2026-12-17): a Sales query on a quoted

@@ -1,9 +1,10 @@
 "use client";
 
 // Enquiries that carry an open query but are not in any loaded queue bucket
-// (bug 2026-12-17: all four open Sales queries sat on SENT enquiries the
-// queue payload does not include, so Quote Stage showed none of them).
-// Fetches just those rows by id; refetches when the set of ids changes.
+// (bug 2026-12-17: open Sales queries sat on SENT enquiries the queue payload
+// does not include). Fetches just those rows by id; refetches when the set of
+// ids changes. Shared by Management Review and the Sales Lead Engine Queries
+// lens (moved out of management-review/ 2026-12-17).
 import { useEffect, useMemo, useState } from "react";
 import type { Enquiry } from "@/types";
 import { api } from "@/api/client";

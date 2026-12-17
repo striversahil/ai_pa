@@ -33,6 +33,15 @@ export function hasLocalQuote(e: { quoteStatus?: string | null; quoteNo?: string
   return !!(String(e?.quoteNo ?? "").trim() || String(e?.quoteStatus ?? "").trim());
 }
 
+/** THE "Create quotation" gate: every line priced (or not available) and no
+ *  local quote yet. The detail button and the Sales "Rates Ready" tab both
+ *  use this, so they can never disagree. */
+export function canCreateQuote(
+  e: ({ items?: ItemShape[] | null } & { quoteStatus?: string | null; quoteNo?: string | null }) | null | undefined,
+): boolean {
+  return isReadyToQuote(e as any) && !hasLocalQuote(e as any);
+}
+
 export const STALE_AFTER_DAYS = 3;
 export function isStaleQuote(lastNoteAt: string | null | undefined, createdAt: string, now = Date.now()): boolean {
   const t = Date.parse(String(lastNoteAt || createdAt || ""));

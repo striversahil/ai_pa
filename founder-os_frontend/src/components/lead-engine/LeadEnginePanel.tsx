@@ -1,29 +1,21 @@
 "use client";
 
 // LeadEnginePanel — Sales → Lead Engine (2026-12-15; was Quick Capture).
-// Three panes, one bar: Enquiries (the default landing — the tracker; its own
-// board toggle stays hidden so there is exactly one set of tabs) · Quick
-// Capture (the lead pipeline: New / Qualified / Unqualified) · Queries (this
-// desk's thread inbox).
+// Two panes, one bar: Enquiries (the default landing — the tracker; its
+// Queries lens now lives in the list's horizontal tabs, 2026-12-17) · Quick
+// Capture (the lead pipeline: New / Qualified / Unqualified).
 //
 // Quick Capture → Enquiries bridge: creating/linking a lead opens the
 // enquiry in the tracker (the tracker owns selection + the modal).
 import React, { useState } from "react";
 import dynamic from "next/dynamic";
 import { TabBar } from "@/components/ui";
-import { useDeskInbox } from "@/enquiry-threads/useThreads";
-import ThreadInbox from "@/components/enquiry-threads/ThreadInbox";
 import type { CaptureLead } from "@/lead-engine/types";
 
 const EnquiryTracker = dynamic(() => import("@/components/EnquiryTracker"), { ssr: false });
 const QuickCapturePane = dynamic(() => import("@/components/lead-engine/QuickCapturePane"), { ssr: false });
 
-type Pane = "capture" | "enquiries" | "queries";
-
-function SalesQueriesPane() {
-  const inbox = useDeskInbox("sales");
-  return <ThreadInbox desk="sales" inbox={inbox} />;
-}
+type Pane = "capture" | "enquiries";
 
 export default function LeadEnginePanel() {
   const [pane, setPane] = useState<Pane>("enquiries");
@@ -54,18 +46,14 @@ export default function LeadEnginePanel() {
         items={[
           { key: "enquiries", label: "Enquiries" },
           { key: "capture", label: "Quick Capture" },
-          { key: "queries", label: "Queries" },
         ]}
         active={pane}
         onChange={setPane}
       />
       {pane === "capture" ? (
         <QuickCapturePane onCreateEnquiry={createFromLead} onOpenEnquiry={openEnquiry} />
-      ) : pane === "queries" ? (
-        <SalesQueriesPane />
       ) : (
         <EnquiryTracker
-          showBoardTabs={false}
           createTrigger={leadCreate}
           externalOpenId={openEnquiryId}
           onExternalOpened={() => setOpenEnquiryId(null)}
