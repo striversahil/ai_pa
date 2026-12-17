@@ -417,6 +417,8 @@ export default function ManagementReview() {
     return openEnquiries.filter((e) => matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openEnquiries, searchQuery, agents]);
+  // Item lookup for the stage's query rows (search must not hide an item).
+  const enquiryById = useMemo(() => new Map(openEnquiries.map((e) => [e.id, e])), [openEnquiries]);
   const leadStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "lead"), [stageRows]);
   const quoteStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "quote"), [stageRows]);
   // The item split inside the drawer follows the row's own stage.
@@ -818,7 +820,7 @@ export default function ManagementReview() {
           {(() => {
             const rows = reviewStage === "lead" ? leadStage : quoteStage;
             return (
-              <StageBoard key={reviewStage} stage={reviewStage} rows={rows} inbox={inbox}
+              <StageBoard key={reviewStage} stage={reviewStage} rows={rows} inbox={inbox} enquiries={enquiryById}
                 searching={searchBox(rows.length)}
                 renderRows={StageRowTable}
                 onOpenEnquiry={(id) => setSelectedId(id)} />

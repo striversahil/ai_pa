@@ -15,9 +15,9 @@
 // Pure display: every predicate comes from enquiry/stage.ts. The caller owns
 // the data (ManagementReview keeps the live queries + optimistic writes) and
 // injects the row renderer, so the table markup stays in one place.
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import type { Enquiry } from "@/types";
-import ThreadInbox from "@/components/enquiry-threads/ThreadInbox";
+import PendingQueries from "./PendingQueries";
 import type { DeskInbox } from "@/enquiry-threads/useThreads";
 import { STAGE_HINT, STAGE_LABEL, variationSummary, variationText, noVariation } from "@/enquiry/stage";
 import type { ReviewStage } from "@/enquiry/stage";
@@ -59,8 +59,11 @@ export default function StageBoard(props: {
   searching?: React.ReactNode;
   renderRows: StageRowRenderer;
   onOpenEnquiry: (id: string) => void;
+  /** Every enquiry the panel holds, by id — a query's item is looked up here
+   *  (its enquiry may sit outside this stage's filtered rows). */
+  enquiries: Map<string, Enquiry>;
 }) {
-  const { stage, rows, inbox, searching, renderRows, onOpenEnquiry } = props;
+  const { stage, rows, inbox, searching, renderRows, onOpenEnquiry, enquiries } = props;
   // Queries shown with THIS stage: a thread belongs to the stage its enquiry
   // is in right now, so Lead and Quote never both claim the same question.
   // A query belongs to the stage it was RAISED from (stamped on the thread),
@@ -82,8 +85,6 @@ export default function StageBoard(props: {
     waitingOnYou: inbox.open.filter((t: any) => keep(t) && t.waitingOn === "management").length,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [inbox, stageOfThread]) as DeskInbox;
-  const [showQueries, setShowQueries] = useState(false);
-  const queryCount = stageInbox.open.length;
   const Rows = renderRows;
 
   return (
@@ -97,23 +98,9 @@ export default function StageBoard(props: {
       {searching}
       <StageSummary rows={rows} />
 
-      {queryCount > 0 && (
-        <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-3">
-          <button type="button" onClick={() => setShowQueries((v) => !v)}
-            className="flex w-full items-center justify-between gap-2 bg-transparent border-0 cursor-pointer text-left">
-            <span className="text-xs font-extrabold text-[var(--text-primary)]">
-              Queries in this stage
-              <span className="ml-2 px-2 py-0.5 rounded-full bg-[var(--bg-input)] text-[10px] font-extrabold text-[var(--text-secondary)]">{queryCount}</span>
-            </span>
-            <span className="text-[11px] font-bold text-[var(--text-secondary)]">{showQueries ? "Hide" : "Show"}</span>
-          </button>
-          {showQueries && (
-            <div className="mt-3">
-              <ThreadInbox desk="management" inbox={stageInbox} onOpenEnquiry={onOpenEnquiry} />
-            </div>
-          )}
-        </div>
-      )}
+      {/* Queries item-wise, answered in place (founder ask 2026-12-17): no
+          "Open enquiry" detour just to read a question. */}
+      <PendingQueries inbox={stageInbox} enquiries={enquiries} />
 
       {rows.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-8 text-center">

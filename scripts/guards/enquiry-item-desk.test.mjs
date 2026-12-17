@@ -63,3 +63,20 @@ describe('enquiry item desk split', () => {
     assert.match(review, /<ItemDeskSummary /);
   });
 });
+
+// Founder ask 2026-12-17: a stage's queries are item-wise pending rows that
+// open inline (item price + thread), never a flat inbox whose only way to
+// see the item was an "Open enquiry" button.
+describe('review stage queries are item-wise and inline', () => {
+  const board = read('components', 'management-review', 'StageBoard.tsx');
+  const pq = read('components', 'management-review', 'PendingQueries.tsx');
+  it('the stage board renders PendingQueries, not the flat ThreadInbox', () => {
+    assert.match(board, /<PendingQueries /);
+    assert.doesNotMatch(board, /<ThreadInbox /);
+  });
+  it('query rows show purchase price + quoted rate and pass no open-enquiry jump', () => {
+    assert.match(pq, /Purchase price/);
+    assert.match(pq, /Quoted to sales/);
+    assert.doesNotMatch(pq, /onOpenEnquiry/);
+  });
+});
