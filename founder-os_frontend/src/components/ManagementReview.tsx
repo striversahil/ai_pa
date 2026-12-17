@@ -633,19 +633,8 @@ export default function ManagementReview() {
   // Club rows under their enquiry: header expands to the item table.
   // One row per enquiry — quote detail (vendors, markup inputs) lives in
   // the modal. Decided items never appear as rows; the progress column
-  // keeps partial work visible ("2 of 5 decided").
-  const itemNames = (e: Enquiry): string => {
-    const names = (e.items ?? []).map((it, idx) => {
-      const n = it.name || `Item ${idx + 1}`;
-      const sizes = [...new Set(((it.rates ?? []) as any[]).map((r) => String(r?.size ?? "").trim()).filter(Boolean))].slice(0, 3);
-      const sizeTxt = sizes.length ? ` · ${sizes.join(" / ").slice(0, 60)}` : "";
-      return it.qty ? `${n} \u00d7 ${it.qty}${sizeTxt}` : `${n}${sizeTxt}`;
-    });
-    if (names.length === 0) return "\u2014";
-    const shown = names.slice(0, 3).join(" \u00b7 ");
-    return names.length > 3 ? `${shown} +${names.length - 3} more` : shown;
-  };
-
+  // keeps partial work visible ("2 of 5 decided"). The row shows the item
+  // COUNT only — item names live in the drawer, never the compact queue.
   const loopProgress = (e: Enquiry): { done: number; total: number } => {
     const loop = (e.items ?? []).filter((it) => !isOpenSpecFlag(it) && !it.rateAvailable);
     // Decided means decided — late vendor quotes never reopen the queue
@@ -679,8 +668,7 @@ export default function ManagementReview() {
               Fix spec requested
             </span>
           )}
-          <span className="block text-[11px] text-[var(--text-secondary)] truncate max-w-[22rem]">{itemNames(e)}</span>
-          <ItemDeskSummary buckets={itemBuckets(e, managementQueryThreads, "management")} items={items} focus={tabDesk} />
+          <ItemDeskSummary buckets={itemBuckets(e, managementQueryThreads, "management")} focus={tabDesk} />
           {(() => {
             const sig = enquirySalesSignal(e as any);
             return sig ? (

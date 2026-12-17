@@ -324,8 +324,8 @@ export default function ProcurementQueue() {
 
   const selEnquiry = selectedId ? enquiries.find((e) => e.id === selectedId) ?? null : null;
 
-  // One row per enquiry — item names/rates aggregate in the row, full
-  // item detail (spec, attachments, rate forms) lives in the modal.
+  // One row per enquiry — the row shows counts only; full item detail
+  // (names, specs, attachments, rate forms) lives in the modal.
   const renderEnquiryRows = (list: Enquiry[], mode: "active" | "history") => list.map((e) => {
     const items = e.items ?? [];
     const quoted = items.filter((it) => (it.rates ?? []).length > 0).length;
@@ -335,14 +335,6 @@ export default function ProcurementQueue() {
     const needRates = mode === "active"
       ? needRatesActive
       : items.filter((it) => (it.rates ?? []).length > 0 && openLoops(it, 'rates').length === 0).length;
-    const names = items.map((it, i) => {
-      const n = it.name || `Item ${i + 1}`;
-      const sizes = [...new Set(((it.rates ?? []) as any[]).map((r) => String(r?.size ?? "").trim()).filter(Boolean))].slice(0, 3);
-      const sizeTxt = sizes.length ? ` · ${sizes.join(" / ").slice(0, 60)}` : "";
-      return it.qty ? `${n} × ${it.qty}${sizeTxt}` : `${n}${sizeTxt}`;
-    });
-    const shown = names.slice(0, 3).join(" · ");
-    const rest = names.length > 3 ? ` +${names.length - 3} more` : "";
     return (
       <tr
         key={e.id}
@@ -355,9 +347,6 @@ export default function ProcurementQueue() {
         </td>
         <td className={tdClass}>
           <span className="font-bold text-[var(--text-primary)]">{items.length} item{items.length === 1 ? "" : "s"}</span>
-          {shown && (
-            <span className="block text-[11px] text-[var(--text-secondary)] truncate max-w-[22rem]">{shown}{rest}</span>
-          )}
           {(() => {
             const sig = enquirySalesSignal(e);
             return sig ? (

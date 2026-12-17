@@ -26,10 +26,9 @@ const CHIP: Record<ItemBucket, string> = {
 // "Rates awaiting" (procurement) say what is owed, not merely which desk holds it.
 const SHORT: Record<ItemBucket, string> = { sales: "Fix spec", procurement: "Rates awaiting", management: "Management", query: "Queries", closed: "Decided" };
 
-/** Queue-row summary: item count per desk, and the item names the CURRENT
- *  view owes (so "Pending from Sales" says WHICH items sales must fix). */
-export function ItemDeskSummary({ buckets, items, focus }: { buckets: ItemBuckets; items: EnquiryItem[]; focus: ItemBucket | null }) {
-  const focusNames = focus ? buckets[focus].map((i) => items[i]?.name || `Item ${i + 1}`) : [];
+/** Queue-row summary: item COUNT per desk (the compact row never prints item
+ *  names — they live in the drawer). */
+export function ItemDeskSummary({ buckets, focus }: { buckets: ItemBuckets; focus: ItemBucket | null }) {
   return (
     <span className="mt-1 block">
       <span className="flex flex-wrap gap-1">
@@ -39,11 +38,6 @@ export function ItemDeskSummary({ buckets, items, focus }: { buckets: ItemBucket
           </span>
         ))}
       </span>
-      {focusNames.length > 0 && (
-        <span className="mt-0.5 block text-[11px] font-semibold text-[var(--text-primary)] max-w-[24rem] line-clamp-2" title={focusNames.join(", ")}>
-          {SHORT[focus!]}: {focusNames.slice(0, 4).join(" · ")}{focusNames.length > 4 ? ` +${focusNames.length - 4} more` : ""}
-        </span>
-      )}
     </span>
   );
 }
