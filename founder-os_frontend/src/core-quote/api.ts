@@ -45,8 +45,13 @@ export const createQuote = (enquiryId: string, items?: CoreQuoteItem[]) => req<{
 export const saveQuote = (id: string, patch: Partial<Pick<CoreQuote, "clientName" | "contactName" | "contactEmail" | "contactPhone" | "shipAddress">> & { items?: CoreQuoteItem[] }) =>
   req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`, json("PATCH", patch));
 export const addQuoteNote = (id: string, text: string) => req<{ comment: QuoteComment }>(`/api/core-quotes/${encodeURIComponent(id)}/comments`, json("POST", { text }));
-export const quoteAction = (id: string, action: "issue" | "send" | "accept" | "decline", reason = "") =>
-  req<{ quote: CoreQuote; so?: { soId: string; soNumber: string; replay: boolean } }>(`/api/core-quotes/${encodeURIComponent(id)}/${action}`, json("POST", { reason }));
+/** Accept carries the mandatory sales → dispatch context (note + reference). */
+export interface DispatchContext { note?: string; refNo?: string }
+export const quoteAction = (id: string, action: "issue" | "send" | "accept" | "decline", reason = "", dispatch?: DispatchContext) =>
+  req<{ quote: CoreQuote; so?: { soId: string; soNumber: string; replay: boolean } }>(
+    `/api/core-quotes/${encodeURIComponent(id)}/${action}`,
+    json("POST", { reason, ...(dispatch ? { dispatchNote: dispatch.note ?? "", dispatchRefNo: dispatch.refNo ?? "" } : {}) }),
+  );
 
 export const fetchTemplate = (org = "") =>
   req<{ template: QuoteTemplate }>(`/api/core-quotes/template${org ? `?org=${encodeURIComponent(org)}` : ""}`);

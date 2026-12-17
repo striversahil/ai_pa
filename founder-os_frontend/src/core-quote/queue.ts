@@ -26,6 +26,13 @@ export function isReadyToQuote(e: { items?: ItemShape[] | null }): boolean {
   return items.every((it) => isQuotableItem(it) || it?.notAvailable === true);
 }
 
+/** True when the enquiry already carries a local quotation (any status) — the
+ *  Create quotation affordance must hide. The server is the hard gate: a
+ *  second quote is refused by `createFromEnquiry` (modules/core-quote/service.ts). */
+export function hasLocalQuote(e: { quoteStatus?: string | null; quoteNo?: string | null } | null | undefined): boolean {
+  return !!(String(e?.quoteNo ?? "").trim() || String(e?.quoteStatus ?? "").trim());
+}
+
 export const STALE_AFTER_DAYS = 3;
 export function isStaleQuote(lastNoteAt: string | null | undefined, createdAt: string, now = Date.now()): boolean {
   const t = Date.parse(String(lastNoteAt || createdAt || ""));

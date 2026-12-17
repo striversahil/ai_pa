@@ -172,6 +172,10 @@ export interface CrmOrder {
   localCancelledAt?: string | null;
   localCancelledBy?: string | null;
   localCancelReason?: string | null;
+  /** Sales → dispatch hand-off written at Accept ('' on legacy orders): the
+   *  note the floor must read + the sales reference it answers. */
+  dispatchNote?: string;
+  dispatchRefNo?: string;
   items: CrmItem[];
   itemCount: number;
   dueToday?: number;

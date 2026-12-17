@@ -13,8 +13,18 @@ export function assertAcceptable(q: Pick<CoreQuote, 'status'>, items: Array<Pick
   if (bad) throw httpError(`Item "${bad.name}" needs a qty above 0 and a rate`, 400);
 }
 
+/** Accept is a hand-off to the dispatch floor: the sales team must leave both
+ *  a dispatch note and its reference number. Trimmed; empty is refused. */
+export function assertDispatchContext(note: unknown, refNo: unknown): { note: string; refNo: string } {
+  const n = String(note ?? '').trim().slice(0, 500);
+  const r = String(refNo ?? '').trim().slice(0, 120);
+  if (!n) throw httpError('A dispatch note is required before accepting', 400);
+  if (!r) throw httpError('A reference number is required before accepting', 400);
+  return { note: n, refNo: r };
+}
+
 /** The CRM rows one accepted quotation becomes. */
-export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string }) {
+export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string; dispatchNote?: string; dispatchRefNo?: string }) {
   const order = {
     id: so.id, org: so.org, soNumber: so.soNumber, zohoId: '', customerName: q.clientName, customerId: '',
     value: round2(q.total), currency: q.currency || 'INR', orderStatus: 'local', invoicedStatus: 'local',
@@ -22,6 +32,7 @@ export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: s
     referenceNumber: q.quoteNo, region: q.region, shippingAddress: q.shipAddress, createdDate: so.day,
     lifecycle: 'unscheduled', sourceState: 'active', fingerprint: '', missCount: 0,
     firstSeenAt: so.now, lastSeenAt: so.now, localCreatedAt: so.now, localCreatedBy: so.actor,
+    dispatchNote: String(so.dispatchNote ?? ''), dispatchRefNo: String(so.dispatchRefNo ?? ''),
     createdAt: so.now, updatedAt: so.now,
   };
   const lines = items.map((it) => ({
@@ -32,7 +43,7 @@ export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: s
   }));
   const action = {
     id: crypto.randomUUID(), soNumber: so.soNumber, action: 'created-from-quotation', fromStage: null,
-    toStage: 'confirm', reason: `Quotation ${q.quoteNo} accepted`, actor: so.actor, day: so.day, createdAt: so.now,
+    toStage: 'confirm', reason: `Quotation ${q.quoteNo} accepted${so.dispatchRefNo ? ` · Ref ${so.dispatchRefNo}` : ''}`, actor: so.actor, day: so.day, createdAt: so.now,
   };
   return { order, lines, action };
 }

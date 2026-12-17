@@ -4,7 +4,7 @@ import ChatbaseCopilot from "./ChatbaseCopilot";
 import { useIntake } from "../hooks/useIntake";
 import { useAuth } from "@/auth/AuthContext";
 import { canView } from "@/auth/permissions";
-import { isReadyToQuote } from "@/core-quote/queue";
+import { hasLocalQuote, isReadyToQuote } from "@/core-quote/queue";
 import CreateQuoteDrawer from "./core-quote/CreateQuoteDrawer";
 import QuotationDrawer from "./core-quote/QuotationDrawer";
 import ClientProfile from "./ClientProfile";
@@ -48,10 +48,12 @@ export default function EnquiryDetail({
   const [itemsOpen, setItemsOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // Lead Engine (2026-12-15): a rates-ready enquiry turns into a quotation
-  // from this maximized view — the Ready-to-quote pane is gone.
+  // from this maximized view — the Ready-to-quote pane is gone. Once the
+  // enquiry already HAS a quotation the affordance hides (the quote is edited
+  // from the Quotes board, never re-created).
   const { me } = useAuth();
   const canQuote = !redacted && ratesMode === "none" && canView(me, "telecalling");
-  const quoteReady = canQuote && isReadyToQuote(selectedEnquiry);
+  const quoteReady = canQuote && isReadyToQuote(selectedEnquiry) && !hasLocalQuote(selectedEnquiry);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
   // No manual "Reopen for revision" (2026-12-17): a Sales query on a quoted

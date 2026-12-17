@@ -44,6 +44,17 @@ describe('order rows', () => {
     }
     assert.equal(r.action.action, 'created-from-quotation');
   });
+  it('carries the sales dispatch note + reference onto the order', () => {
+    const r = accept.buildOrderRows(quote, items, { id: 'so1', soNumber: 'SAL-2612-0001', org: quote.org, day: '2026-12-09', now: '2026-12-09T06:00:00Z', actor: 'Agent', dispatchNote: 'Call client before dispatch', dispatchRefNo: 'PO-7781' });
+    assert.equal(r.order.dispatchNote, 'Call client before dispatch');
+    assert.equal(r.order.dispatchRefNo, 'PO-7781');
+    assert.match(r.action.reason, /PO-7781/);
+  });
+  it('refuses an Accept with no dispatch note or reference', () => {
+    assert.throws(() => accept.assertDispatchContext('', 'PO-1'), /dispatch note/);
+    assert.throws(() => accept.assertDispatchContext('note', '   '), /reference/);
+    assert.deepEqual(accept.assertDispatchContext('  note  ', ' PO-1 '), { note: 'note', refNo: 'PO-1' });
+  });
   it('refuses an un-dispatchable SO', () => {
     assert.throws(() => accept.assertAcceptable({ status: 'accepted' }, items), /cannot be accepted/);
     assert.throws(() => accept.assertAcceptable({ status: 'sent' }, []), /at least one item/);
@@ -64,6 +75,11 @@ describe('idempotency + ordering (source)', () => {
   it('the SO number comes from the global so:local:next counter', () => {
     assert.match(src, /SO_COUNTER_KEY = 'so:local:next'/);
     assert.match(body, /formatSoNumber\(day, await allocateCounter\(SO_COUNTER_KEY\)\)/);
+  });
+  it('requires the dispatch context before it claims the SO link', () => {
+    const ctx = body.indexOf('assertDispatchContext(');
+    const claim = body.indexOf('claimSoLink(');
+    assert.ok(ctx > 0 && ctx < claim, 'context validated before claiming the link');
   });
   it('raw INSERTs only target non-core CRM tables', () => {
     for (const m of src.matchAll(/insertSql\('(\w+)'/g)) assert.doesNotMatch(m[1], /^core_/);

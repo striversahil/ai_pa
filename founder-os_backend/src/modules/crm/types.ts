@@ -122,6 +122,10 @@ export interface CrmOrderRow {
   localCancelledAt: string | null;
   localCancelledBy: string | null;
   localCancelReason: string | null;
+  /** Sales → dispatch context written once at Accept ('' on legacy orders):
+   *  what the dispatch team must know + the sales reference it answers. */
+  dispatchNote: string;
+  dispatchRefNo: string;
   items?: CrmItemRow[];
   /** Number of line items on this order (populated on list views). */
   itemCount?: number;

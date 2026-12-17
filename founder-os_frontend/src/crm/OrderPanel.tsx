@@ -558,6 +558,18 @@ export default function OrderPanel({
               call (list pages omit them, so they fill in as the detail budget
               reaches this SO). Addresses are floor-editable; an edited one
               shows its marker and is never overwritten afterwards. */}
+          {/* Sales → dispatch hand-off (2026-12-17): the note + reference the
+              agent wrote at Accept. Shown in every mode so the floor never has
+              to chase sales for context. */}
+          {full.dispatchNote || full.dispatchRefNo ? (
+            <div className="mb-4 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">From sales</span>
+                {full.dispatchRefNo ? <span className="font-mono font-semibold text-zinc-700 dark:text-zinc-200">Ref {full.dispatchRefNo}</span> : null}
+              </div>
+              {full.dispatchNote ? <p className="mt-1 whitespace-pre-wrap text-zinc-700 dark:text-zinc-200">{full.dispatchNote}</p> : null}
+            </div>
+          ) : null}
           {addrError && (
             <div className="mb-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300">
               Address save failed: {addrError}

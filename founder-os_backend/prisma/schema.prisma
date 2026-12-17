@@ -2440,6 +2440,11 @@ model CrmSalesOrder {
   // Zoho sync's miss counter / deletion detector skips these rows.
   localCreatedAt          String    @default("")
   localCreatedBy          String    @default("")
+  // Sales → dispatch context captured ONCE at Accept (mandatory, mig 0250):
+  // the note the dispatch team must read and the sales reference it answers.
+  // The outside-book sync never writes either.
+  dispatchNote            String    @default("")
+  dispatchRefNo           String    @default("")
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 

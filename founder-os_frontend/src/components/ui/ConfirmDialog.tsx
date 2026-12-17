@@ -16,6 +16,7 @@ export default function ConfirmDialog({
   cancelLabel = "Cancel",
   danger = true,
   busy = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: {
@@ -26,6 +27,8 @@ export default function ConfirmDialog({
   cancelLabel?: string;
   danger?: boolean;
   busy?: boolean;
+  /** Blocks Confirm until the caller's own required fields are filled. */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -61,7 +64,7 @@ export default function ConfirmDialog({
           </button>
           <button
             onClick={onConfirm}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             className={`px-4 py-2 text-sm rounded-lg font-semibold text-white disabled:opacity-50 ${
               danger ? "bg-rose-600 hover:bg-rose-500" : "bg-indigo-600 hover:bg-indigo-500"
             }`}

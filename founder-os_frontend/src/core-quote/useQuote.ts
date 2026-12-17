@@ -9,6 +9,7 @@
 import { useCallback } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { addQuoteNote, fetchQuote, fetchQuoteOrder, quoteAction, saveQuote } from "./api";
+import type { DispatchContext } from "./api";
 import type { CrmOrder } from "@/crm/types";
 import type { CoreQuoteItem, QuoteDetail } from "./types";
 
@@ -28,6 +29,7 @@ export function useQuote(id: string) {
     saveItems: (items: CoreQuoteItem[]) => after(saveQuote(id, { items })),
     saveHeader: (patch: Parameters<typeof saveQuote>[1]) => after(saveQuote(id, patch)),
     addNote: (text: string) => after(addQuoteNote(id, text)),
-    act: (action: "issue" | "send" | "accept" | "decline", reason = "") => after(quoteAction(id, action, reason)),
+    act: (action: "issue" | "send" | "accept" | "decline", reason = "", dispatch?: DispatchContext) =>
+      after(quoteAction(id, action, reason, dispatch)),
   };
 }

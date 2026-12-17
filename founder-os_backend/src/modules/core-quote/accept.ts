@@ -3,12 +3,14 @@
 // the CRM dispatch floor (founder decision #4, Qutation_Plan.md §5).
 //
 //  1 replay: a quotation that already owns a link returns that SO (idempotent)
-//  2 guard:  status draft|issued|sent, ≥1 line, qty > 0, rate ≥ 0
-//  3 claim:  core_quote_so_link (PK quoteId) is written FIRST, so a concurrent
+//  2 context: a dispatch note + reference number are MANDATORY (the hand-off
+//            to the floor) and ride on the order's `dispatchNote`/`dispatchRefNo`
+//  3 guard:  status draft|issued|sent, ≥1 line, qty > 0, rate ≥ 0
+//  4 claim:  core_quote_so_link (PK quoteId) is written FIRST, so a concurrent
 //            second Accept loses here and replays the winner's SO
-//  4 batch:  CrmSalesOrder + CrmSoItem×n + CrmOrderAction in one D1 batch
+//  5 batch:  CrmSalesOrder + CrmSoItem×n + CrmOrderAction in one D1 batch
 //            (released link on failure, so a retry starts clean)
-//  5 stamp:  core_quote accepted + soId/soNumber, then the core mirror + floor
+//  6 stamp:  core_quote accepted + soId/soNumber, then the core mirror + floor
 //            cache bust (mirrorOrderTouch)
 //
 // The order is `localCreatedAt`-stamped and its lines carry `local:` keys, so
@@ -19,7 +21,7 @@ import { allocateCounter } from '../../shared/setting-counter';
 import { istDayKey } from '../enquiries/types';
 import { formatSoNumber, httpError } from './pure';
 import { claimSoLink, dropSoLink, getSoLink, insertComment, listItems, updateQuote } from './store';
-import { assertAcceptable, buildOrderRows, insertSql } from './accept-rows';
+import { assertAcceptable, assertDispatchContext, buildOrderRows, insertSql } from './accept-rows';
 import { buildQuoteEntry } from './audit';
 import { logStatement } from '../../shared/core-log';
 import type { CoreQuote } from './types';
@@ -37,11 +39,14 @@ async function orderOrg(d1: any, q: CoreQuote): Promise<string> {
   return String(r?.org ?? '');
 }
 
-export async function acceptQuote(d1: any, q: CoreQuote, actor: string): Promise<AcceptResult> {
+export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch?: { note?: unknown; refNo?: unknown }): Promise<AcceptResult> {
   const prior = await getSoLink(q.id);
   if (prior) return { ...prior, replay: true };
   const items = await listItems(q.id);
   assertAcceptable(q, items);
+  // Accept hands the order to dispatch: the note + reference are MANDATORY and
+  // travel onto the order so the floor sees the sales context in the UI.
+  const context = assertDispatchContext(dispatch?.note, dispatch?.refNo);
   const now = new Date().toISOString();
   const day = istDayKey(new Date());
   const soNumber = formatSoNumber(day, await allocateCounter(SO_COUNTER_KEY));
@@ -51,7 +56,7 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string): Promise
     if (won) return { ...won, replay: true };
     throw httpError('Accept is already in progress — try again', 409);
   }
-  const rows = buildOrderRows(q, items, { id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor });
+  const rows = buildOrderRows(q, items, { id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor, ...context });
   try {
     const stmts = [insertSql('CrmSalesOrder', rows.order), ...rows.lines.map((l) => insertSql('CrmSoItem', l)), insertSql('CrmOrderAction', rows.action)];
     // The SO creation and its audit rows commit together (D1 batch = one
@@ -74,7 +79,11 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string): Promise
     throw e;
   }
   await updateQuote(q.id, { status: 'accepted', acceptedAt: now, soId, soNumber, updatedAt: now });
-  await insertComment({ id: crypto.randomUUID(), quoteId: q.id, author: actor, text: `Accepted — Sales Order ${soNumber} created (unscheduled)`, kind: 'status', at: now });
+  await insertComment({
+    id: crypto.randomUUID(), quoteId: q.id, author: actor,
+    text: `Accepted — Sales Order ${soNumber} created (unscheduled) · Dispatch ref ${context.refNo}: ${context.note}`,
+    kind: 'status', at: now,
+  });
   try {
     const { mirrorOrderTouch } = await import('../crm/store-parts/io');
     await mirrorOrderTouch(soId);

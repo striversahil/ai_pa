@@ -44,6 +44,11 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"accept" | "decline" | null>(null);
   const [reason, setReason] = useState("");
+  // Accept is the hand-off to dispatch: both fields are mandatory and the
+  // server refuses an Accept without them (modules/core-quote/accept.ts).
+  const [dispatchNote, setDispatchNote] = useState("");
+  const [dispatchRefNo, setDispatchRefNo] = useState("");
+  const dispatchReady = dispatchNote.trim() !== "" && dispatchRefNo.trim() !== "";
 
   const detail = q.data;
   const order = q.order;
@@ -88,7 +93,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
           {quote.status === "draft" || quote.status === "issued" || quote.status === "sent" ? (
             <>
               <Button size="sm" variant="danger" disabled={busy} onClick={() => setConfirm("decline")}>Declined</Button>
-              <Button size="sm" variant="primary" disabled={busy} onClick={() => setConfirm("accept")}>Accepted</Button>
+              <Button size="sm" variant="primary" disabled={busy} onClick={() => { setDispatchNote(""); setDispatchRefNo(""); setConfirm("accept"); }}>Accepted</Button>
             </>
           ) : null}
         </div>
@@ -109,6 +114,12 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
                   : `${order.itemCount ?? order.items?.length ?? 0} line(s) on the dispatch floor`
                 : "linked sales order on the dispatch floor"}
             </span>
+            {order?.dispatchRefNo || order?.dispatchNote ? (
+              <p className="w-full border-t border-emerald-500/20 pt-1.5 text-[11px] text-emerald-800/90 dark:text-emerald-200/90">
+                {order.dispatchRefNo ? <span className="font-mono font-semibold">Ref {order.dispatchRefNo}</span> : null}
+                {order.dispatchNote ? <span className="whitespace-pre-wrap">{order.dispatchRefNo ? " — " : ""}{order.dispatchNote}</span> : null}
+              </p>
+            ) : null}
           </div>
         ) : null}
         {msg ? <p className={`text-xs font-semibold ${msg.tone === "ok" ? "text-emerald-600" : "text-[var(--color-danger)]"}`}>{msg.text}</p> : null}
@@ -168,8 +179,31 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
         danger={confirm === "decline"}
         busy={busy}
         confirmLabel={confirm === "accept" ? "Accept + create SO" : "Mark declined"}
+        confirmDisabled={confirm === "accept" && !dispatchReady}
         message={confirm === "accept" ? (
-          <span>An <b>unscheduled Sales Order</b> for {inr(Number(quote.total) || 0)} with these {detail.items.length} lines is created on the CRM dispatch floor. A quotation creates its SO only once.</span>
+          <div className="space-y-2">
+            <p>An <b>unscheduled Sales Order</b> for {inr(Number(quote.total) || 0)} with these {detail.items.length} lines is created on the CRM dispatch floor. A quotation creates its SO only once.</p>
+            <label className="block">
+              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Reference no. <span className="text-[var(--color-danger)]">*</span></span>
+              <input
+                value={dispatchRefNo}
+                onChange={(e) => setDispatchRefNo(e.target.value)}
+                placeholder="PO / enquiry reference the floor should quote"
+                className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Dispatch note <span className="text-[var(--color-danger)]">*</span></span>
+              <textarea
+                value={dispatchNote}
+                onChange={(e) => setDispatchNote(e.target.value)}
+                rows={3}
+                placeholder="What the dispatch team must know — packing, transport, delivery instructions, client contact…"
+                className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
+              />
+            </label>
+            {!dispatchReady ? <p className="text-[11px] text-[var(--text-tertiary)]">Both the note and the reference are required to hand the order to dispatch.</p> : null}
+          </div>
         ) : (
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Why did the client decline? (optional)" className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs" />
         )}
@@ -178,7 +212,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
           const action = confirm!;
           setConfirm(null);
           void run(async () => {
-            const r = await q.act(action, action === "decline" ? reason : "");
+            const r = await q.act(action, action === "decline" ? reason : "", action === "accept" ? { note: dispatchNote, refNo: dispatchRefNo } : undefined);
             return r.so ? `Sales Order ${r.so.soNumber} ${r.so.replay ? "already exists" : "created"} — unscheduled on the dispatch floor.` : undefined;
           }, action === "accept" ? "Accepted." : "Marked declined.");
         }}

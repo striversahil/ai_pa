@@ -103,7 +103,10 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
     if (!ACTIONS.includes(action)) return c.json({ error: 'unknown action' }, 404);
     try {
       const actor = await actorOr403(c);
-      const r = await transitionQuote(c.env.DB, c.req.param('id'), action, actor, String((await readBody(c))?.reason ?? ''));
+      const body = await readBody(c);
+      const r = await transitionQuote(c.env.DB, c.req.param('id'), action, actor, String(body?.reason ?? ''), {
+        note: body?.dispatchNote, refNo: body?.dispatchRefNo,
+      });
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action, id: r.quote.id });
       // The quote is mirrored onto its Estimate row → the leaderboard refreshes now.
       notifyLive(c, { type: 'estimates', action: `quote-${action}`, id: r.quote.id });

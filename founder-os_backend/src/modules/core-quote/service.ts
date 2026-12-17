@@ -163,10 +163,13 @@ const STAMP: Record<Exclude<QuoteAction, 'accept'>, { status: string; at: string
   decline: { status: 'declined', at: 'declinedAt', label: 'Declined' },
 };
 
-export async function transitionQuote(d1: any, id: string, action: QuoteAction, actor: string, reason = ''): Promise<{ quote: CoreQuote; so?: AcceptResult }> {
+export async function transitionQuote(
+  d1: any, id: string, action: QuoteAction, actor: string, reason = '',
+  dispatch?: { note?: unknown; refNo?: unknown },
+): Promise<{ quote: CoreQuote; so?: AcceptResult }> {
   const q = await mustQuote(d1, id);
   if (action === 'accept') {
-    const so = await acceptQuote(d1, q, actor);
+    const so = await acceptQuote(d1, q, actor, dispatch);
     const accepted = (await getQuote(d1, id))!;
     await mirrorQuoteToEstimate(accepted); // the win lands on the leaderboard
     return { quote: accepted, so };

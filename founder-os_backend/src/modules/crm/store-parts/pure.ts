@@ -83,6 +83,8 @@ export function toOrderView(row: any, items: CrmItemRow[]): CrmOrderRow {
     localCancelledAt: iso(row?.localCancelledAt),
     localCancelledBy: row?.localCancelledBy ? str(row.localCancelledBy) : null,
     localCancelReason: row?.localCancelReason ? str(row.localCancelReason) : null,
+    dispatchNote: str(row?.dispatchNote),
+    dispatchRefNo: str(row?.dispatchRefNo),
     items,
     itemCount: items.length,
   };

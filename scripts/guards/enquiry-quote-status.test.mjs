@@ -23,6 +23,7 @@ const be = (...p) => read(BACKEND_DIR, ...p);
 const fe = (...p) => read(FRONTEND_SRC, ...p);
 
 const rateState = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'enquiry', 'rate-state.ts'), { alias: { '@': FRONTEND_SRC } })).href);
+const quoteQueue = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'core-quote', 'queue.ts'), { alias: { '@': FRONTEND_SRC } })).href);
 
 describe('creating a quotation marks the enquiry sent', () => {
   const route = be('src', 'worker', 'routes', 'core-quotes.ts');
@@ -84,5 +85,20 @@ describe('the status derivation prefers the platform quote', () => {
     const header = fe('components', 'enquiry-detail', 'DetailHeader.tsx');
     assert.doesNotMatch(header, /awaiting Zoho send/);
     assert.match(header, /Finalized · awaiting quotation/);
+  });
+});
+
+describe('an enquiry that already has a quotation cannot create another', () => {
+  it('hasLocalQuote is true whenever a local quote exists', () => {
+    assert.equal(quoteQueue.hasLocalQuote({ quoteNo: 'QTN-1', quoteStatus: 'sent' }), true);
+    assert.equal(quoteQueue.hasLocalQuote({ quoteStatus: 'draft' }), true);
+    assert.equal(quoteQueue.hasLocalQuote({ quoteNo: 'QTN-1' }), true);
+    assert.equal(quoteQueue.hasLocalQuote({}), false);
+    assert.equal(quoteQueue.hasLocalQuote(null), false);
+  });
+
+  it('the enquiry detail hides the affordance once quoted', () => {
+    const detail = fe('components', 'EnquiryDetail.tsx');
+    assert.match(detail, /isReadyToQuote\(selectedEnquiry\) && !hasLocalQuote\(selectedEnquiry\)/);
   });
 });
