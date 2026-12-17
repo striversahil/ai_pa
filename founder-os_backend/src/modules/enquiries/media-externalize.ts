@@ -1,0 +1,135 @@
+// media-externalize.ts — move legacy inline photos out of Enquiry rows.
+//
+// Why (2026-12-17): enquiries created before the EnquiryFile locker (Sep–Nov
+// 2026) carry photos as base64 data-URIs inside `items` / `imageUrls` — ~39 MB
+// across 76 rows of a 1k-row table (one row 5 MB). Every queue rebuild read
+// all of it (250 ms of exclusive D1 time per scan, ~4.4k scans a day) and the
+// result overflowed KV's 25 MB value cap, so it was never shared across
+// isolates. Each data-URI moves into EnquiryFile and the row keeps the short
+// `/api/enquiries/files/<key>` URL — the same shape new uploads already use,
+// so every reader renders it unchanged.
+//
+// Safety: rows are rewritten only if `updatedAt` is unchanged since the read
+// (a concurrent save wins; its row is retried on the next run), `updatedAt`
+// itself is not touched (not a user edit), and a data-URI that cannot move
+// (unknown mime, undecodable, > D1's 2 MB value cap) stays inline.
+import {
+  parseEnquiryFileDataUrl,
+  isAllowedEnquiryFileMime,
+  buildEnquiryFileKey,
+} from '../../shared/enquiry-files';
+import { safeJsonParse } from '../../shared/json';
+
+/** D1 rejects a value over 2,000,000 bytes. */
+const MAX_FILE_BYTES = 1_900_000;
+
+export interface ExternalizeResult {
+  scanned: number;
+  updated: number;
+  conflicts: number;
+  moved: number;
+  movedBytes: number;
+  keptInline: number;
+  nextCursor: string | null;
+}
+
+type Put = (dataUrl: string) => Promise<string | null>;
+
+/** Replace every string value that IS a data-URI with what `put` returns
+ *  (a locker URL), recursing through arrays and objects. Pure apart from `put`. */
+export async function replaceInlineMedia(value: unknown, put: Put): Promise<{ value: unknown; changed: boolean }> {
+  if (typeof value === 'string') {
+    if (!value.startsWith('data:')) return { value, changed: false };
+    const url = await put(value);
+    return url ? { value: url, changed: true } : { value, changed: false };
+  }
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out: unknown[] = [];
+    for (const v of value) {
+      const r = await replaceInlineMedia(v, put);
+      changed = changed || r.changed;
+      out.push(r.value);
+    }
+    return { value: out, changed };
+  }
+  if (value && typeof value === 'object') {
+    let changed = false;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      const r = await replaceInlineMedia(v, put);
+      changed = changed || r.changed;
+      out[k] = r.value;
+    }
+    return { value: out, changed };
+  }
+  return { value, changed: false };
+}
+
+function decode(b64: string): Uint8Array | null {
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+/** One batch, oldest id first after `cursor`. Callers loop on `nextCursor`. */
+export async function externalizeInlineMedia(db: any, opts: { cursor?: string; limit?: number } = {}): Promise<ExternalizeResult> {
+  const limit = Math.max(1, Math.min(10, Math.floor(Number(opts.limit) || 3)));
+  const res: ExternalizeResult = { scanned: 0, updated: 0, conflicts: 0, moved: 0, movedBytes: 0, keptInline: 0, nextCursor: null };
+  const { results } = await db
+    .prepare(
+      `SELECT id, items, imageUrls, updatedAt FROM Enquiry
+        WHERE id > ? AND (items LIKE '%;base64,%' OR imageUrls LIKE '%;base64,%')
+        ORDER BY id LIMIT ?`,
+    )
+    .bind(String(opts.cursor ?? ''), limit)
+    .all();
+  const rows: any[] = results ?? [];
+  for (const row of rows) {
+    res.scanned++;
+    const id = String(row.id);
+    const written: string[] = [];
+    let bytesThisRow = 0;
+    const put: Put = async (dataUrl) => {
+      const parsed = parseEnquiryFileDataUrl(dataUrl);
+      const bytes = 'error' in parsed || !isAllowedEnquiryFileMime(parsed.mime) ? null : decode(parsed.b64);
+      if (!bytes || bytes.length === 0 || bytes.length > MAX_FILE_BYTES || 'error' in parsed) {
+        res.keptInline++;
+        return null;
+      }
+      const ext = parsed.mime.split('/')[1] || 'bin';
+      const name = `photo.${ext}`;
+      const key = buildEnquiryFileKey(name, crypto.randomUUID());
+      await db
+        .prepare(`INSERT INTO EnquiryFile(key, mime, name, size, data, createdAt) VALUES(?, ?, ?, ?, ?, ?)`)
+        .bind(key, parsed.mime, name, bytes.length, bytes, new Date().toISOString())
+        .run();
+      written.push(key);
+      bytesThisRow += bytes.length;
+      return `/api/enquiries/files/${key}`;
+    };
+    const items = await replaceInlineMedia(safeJsonParse<unknown>(row.items, null), put);
+    const images = await replaceInlineMedia(safeJsonParse<unknown>(row.imageUrls, null), put);
+    if (!items.changed && !images.changed) continue;
+    const upd: any = await db
+      .prepare(`UPDATE Enquiry SET items = ?, imageUrls = ? WHERE id = ? AND updatedAt = ?`)
+      .bind(JSON.stringify(items.value ?? []), JSON.stringify(images.value ?? []), id, row.updatedAt)
+      .run();
+    if (Number(upd?.meta?.changes ?? 0) === 1) {
+      res.updated++;
+      res.moved += written.length;
+      res.movedBytes += bytesThisRow;
+    } else {
+      // A save landed in between: drop this run's copies, retry next run.
+      res.conflicts++;
+      for (const key of written) await db.prepare(`DELETE FROM EnquiryFile WHERE key = ?`).bind(key).run();
+    }
+  }
+  res.nextCursor = rows.length === limit ? String(rows[rows.length - 1].id) : null;
+  return res;
+}

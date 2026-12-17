@@ -18,9 +18,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
 import {
-  enquiryMe, isApproved,
+  enquiryMe, isApproved, requireSecret,
   type Bindings,
 } from '../context';
+import { externalizeInlineMedia } from '../../modules/enquiries/media-externalize';
 import {
   MAX_ENQUIRY_FILE_BYTES,
   parseEnquiryFileDataUrl,
@@ -128,4 +129,15 @@ export function registerEnquiryFileRoutes(app: Hono<{ Bindings: Bindings }>): vo
     return new Response(buf, { headers });
   });
 
+  // Maintenance (runner secret): move legacy inline data-URI photos out of
+  // Enquiry rows into this locker, a few rows per call. Loop on `nextCursor`.
+  app.post('/api/runner/enquiries/externalize-media', async (c) => {
+    if (!requireSecret(c)) return c.text('Unauthorized', 401);
+    const database = db(c);
+    if (!database) return c.json({ error: 'File storage is not configured' }, 501);
+    const body: any = await c.req.json().catch(() => ({}));
+    const r = await externalizeInlineMedia(database, { cursor: body?.cursor, limit: body?.limit });
+    console.log(`[enquiry-files] externalize ${JSON.stringify(r)}`);
+    return c.json(r);
+  });
 }

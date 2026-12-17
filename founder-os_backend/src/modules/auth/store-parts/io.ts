@@ -143,22 +143,23 @@ export class MemoryAuthStore implements AuthStore {
     };
   }
 }
-
-// ── D1 (Cloudflare Worker) ───────────────────────────────────────────────────
+// ── D1 (Cloudflare Worker) ── roleTablesReady: per isolate, schema never shrinks
+let roleTablesReady = false;
 export class D1AuthStore implements AuthStore {
   constructor(private db: any) {}
 
-  /** Ensure the auth_role tables exist. Creates them on first use if the
-   *  migration hasn't been applied yet — idempotent (CREATE TABLE IF NOT EXISTS). */
+  /** Ensure the auth_role tables exist (creates them if the migration hasn't run).
+   *  Once per isolate (2026-12-17: was 2 D1 round trips per auth read, ~60k/day). */
   private async ensureRoleTables(): Promise<boolean> {
+    if (roleTablesReady) return true;
+    return (roleTablesReady = await this.checkRoleTables());
+  }
+  private async checkRoleTables(): Promise<boolean> {
     const row = await this.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'auth_role'")
       .first();
     if (row) {
-      // Migrate pre-0146 tables that lack the position column.
-      try {
-        await this.db.prepare("ALTER TABLE auth_role ADD COLUMN position TEXT").run();
-      } catch { /* column already exists */ }
+      try { await this.db.prepare("ALTER TABLE auth_role ADD COLUMN position TEXT").run(); } catch { /* pre-0146 migration; column exists */ }
       return true;
     }
     try {
