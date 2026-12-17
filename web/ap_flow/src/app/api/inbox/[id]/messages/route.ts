@@ -31,6 +31,13 @@ export async function POST(
   const { id } = await params;
   const conversation = await getConversation(id);
   if (!conversation) return bad("Conversation not found.", 404);
+  if (conversation.channel !== "WHATSAPP") {
+    return bad(
+      "This lead arrived from another channel. Replies are sent from that channel, not WhatsApp.",
+      409,
+      { code: "CHANNEL_READ_ONLY" }
+    );
+  }
   if (conversation.opted_out || (await isSuppressed(conversation.phone))) {
     return bad("This contact opted out. Remove the suppression before sending.", 409, {
       code: "OPTED_OUT",

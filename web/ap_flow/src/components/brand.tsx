@@ -26,7 +26,7 @@ export function Brand({
             ap<span className="text-[var(--brand)]">_</span>flow
           </p>
           <p className={cn("mt-1.5 text-[8.5px] font-semibold uppercase tracking-[0.19em]", light ? "text-slate-500" : "text-[var(--muted)]")}>
-            WhatsApp operations
+            Marketing operations
           </p>
         </div>
       ) : null}

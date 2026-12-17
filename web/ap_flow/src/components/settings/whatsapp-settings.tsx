@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
-  ChevronDown,
   Clipboard,
   ExternalLink,
-  Globe2,
   Info,
   KeyRound,
   Loader2,
@@ -21,26 +20,8 @@ import {
   XCircle,
 } from "lucide-react";
 import type { ConnectionInfo, PublicSettings } from "@/lib/types";
-import { PageHeader, cn } from "./ui";
-import { WebhookStatus } from "./webhook-status";
-
-const COUNTRIES = [
-  ["IN", "India (+91)"],
-  ["US", "United States (+1)"],
-  ["GB", "United Kingdom (+44)"],
-  ["AE", "United Arab Emirates (+971)"],
-  ["SA", "Saudi Arabia (+966)"],
-  ["ID", "Indonesia (+62)"],
-  ["BR", "Brazil (+55)"],
-  ["MX", "Mexico (+52)"],
-  ["SG", "Singapore (+65)"],
-  ["AU", "Australia (+61)"],
-  ["ZA", "South Africa (+27)"],
-  ["NG", "Nigeria (+234)"],
-  ["DE", "Germany (+49)"],
-  ["FR", "France (+33)"],
-  ["ES", "Spain (+34)"],
-];
+import { PageHeader, cn } from "../ui";
+import { WebhookStatus } from "../webhook-status";
 
 function Field({
   label,
@@ -60,7 +41,7 @@ function Field({
   );
 }
 
-export function SettingsForm({ initial }: { initial: PublicSettings }) {
+export function WhatsAppSettings({ initial }: { initial: PublicSettings }) {
   const [wabaId, setWabaId] = useState(initial.meta.wabaId);
   const [phoneNumberId, setPhoneNumberId] = useState(initial.meta.phoneNumberId);
   const [appId, setAppId] = useState(initial.meta.appId);
@@ -72,7 +53,6 @@ export function SettingsForm({ initial }: { initial: PublicSettings }) {
   const [hasAppSecret, setHasAppSecret] = useState(initial.meta.hasAppSecret);
   const [tokenPreview, setTokenPreview] = useState(initial.meta.tokenPreview);
   const [clearToken, setClearToken] = useState(false);
-  const [defaultCountry, setDefaultCountry] = useState(initial.sending.defaultCountry);
   const [maxRate, setMaxRate] = useState(initial.sending.maxRate);
   const [origin, setOrigin] = useState("");
   const [copied, setCopied] = useState("");
@@ -117,12 +97,12 @@ export function SettingsForm({ initial }: { initial: PublicSettings }) {
             appSecret: appSecret.trim() || undefined,
             clearToken,
           },
-          sending: { defaultCountry, maxRate },
+          sending: { maxRate },
         }),
       });
       const data = (await response.json()) as { settings?: PublicSettings; error?: string };
       if (!response.ok || !data.settings) {
-        setError(data.error || "Could not save settings.");
+        setError(data.error || "Could not save WhatsApp settings.");
         return;
       }
       setHasToken(data.settings.meta.hasToken);
@@ -131,7 +111,7 @@ export function SettingsForm({ initial }: { initial: PublicSettings }) {
       setAccessToken("");
       setAppSecret("");
       setClearToken(false);
-      setNotice("Settings saved and encrypted.");
+      setNotice("WhatsApp settings saved and encrypted.");
     } catch {
       setError("Could not reach the server.");
     } finally {
@@ -161,14 +141,19 @@ export function SettingsForm({ initial }: { initial: PublicSettings }) {
   return (
     <div className="fade-up">
       <PageHeader
-        eyebrow="Workspace"
-        title="Settings"
-        description="Connect your official WhatsApp Cloud API account, then choose how ap_flow sends."
+        eyebrow="Configuration · Integrations"
+        title="WhatsApp Cloud API"
+        description="Connect the official Meta WhatsApp Cloud API for templates, campaigns and the Global Inbox."
         actions={
-          <button type="button" onClick={save} disabled={saving} className="btn btn-primary">
-            {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-            {saving ? "Saving..." : "Save changes"}
-          </button>
+          <>
+            <Link href="/settings/integrations" className="btn btn-ghost">
+              <Plug size={14} /> All integrations
+            </Link>
+            <button type="button" onClick={save} disabled={saving} className="btn btn-primary">
+              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+              {saving ? "Saving..." : "Save changes"}
+            </button>
+          </>
         }
       />
 
@@ -193,15 +178,10 @@ export function SettingsForm({ initial }: { initial: PublicSettings }) {
                 <h2 className="text-[13px] font-semibold text-slate-900">Connection</h2>
                 <p className="mt-0.5 text-[10.5px] text-slate-400">Official Meta WhatsApp Cloud API · Graph {graphVersion}</p>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700">
-                  <span className="h-1.5 w-1.5 rounded-full bg-current" /> Live
-                </span>
-                <button type="button" onClick={test} disabled={testing} className="btn btn-ghost btn-sm">
-                  {testing ? <Loader2 size={12} className="animate-spin" /> : <Plug size={12} />}
-                  {testing ? "Testing..." : "Test connection"}
-                </button>
-              </div>
+              <button type="button" onClick={test} disabled={testing} className="btn btn-ghost btn-sm self-start">
+                {testing ? <Loader2 size={12} className="animate-spin" /> : <Plug size={12} />}
+                {testing ? "Testing..." : "Test connection"}
+              </button>
             </div>
             <div className="px-5 py-4">
               {connection ? (
@@ -278,21 +258,11 @@ export function SettingsForm({ initial }: { initial: PublicSettings }) {
           </section>
 
           <section className="app-card overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div>
-                <div className="flex items-center gap-2"><Globe2 size={13} className="text-slate-400" /><h2 className="text-[13px] font-semibold text-slate-900">Sending defaults</h2></div>
-                <p className="mt-0.5 text-[10.5px] text-slate-400">Applied to new campaigns and Excel imports.</p>
-              </div>
+            <div className="border-b border-slate-100 px-5 py-4">
+              <h2 className="text-[13px] font-semibold text-slate-900">Sending behaviour</h2>
+              <p className="mt-0.5 text-[10.5px] text-slate-400">Applies to WhatsApp campaigns only. Email has its own limits.</p>
             </div>
-            <div className="grid grid-cols-1 gap-3.5 px-5 py-4 sm:grid-cols-2">
-              <Field label="Default country" hint="Numbers without a country code are normalised to this region.">
-                <div className="relative">
-                  <select value={defaultCountry} onChange={(event) => setDefaultCountry(event.target.value)} className="select appearance-none pr-8">
-                    {COUNTRIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
-                  <ChevronDown size={13} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                </div>
-              </Field>
+            <div className="px-5 py-4">
               <Field label="Maximum sending rate" hint="Messages per second per campaign. Meta's default throughput is 80/s.">
                 <div className="flex items-center gap-3">
                   <input type="range" min={1} max={80} value={maxRate} onChange={(event) => setMaxRate(Number(event.target.value))} className="w-full accent-emerald-500" />
@@ -373,9 +343,7 @@ export function SettingsForm({ initial }: { initial: PublicSettings }) {
       </div>
 
       <div className="sticky bottom-4 z-10 mt-5 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur">
-        <p className="text-[10.5px] text-slate-400">
-          Live mode — messages are billed by Meta.
-        </p>
+        <p className="text-[10.5px] text-slate-400">Live mode — WhatsApp messages are billed by Meta.</p>
         <button type="button" onClick={save} disabled={saving} className="btn btn-primary">
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
           {saving ? "Saving..." : "Save changes"}

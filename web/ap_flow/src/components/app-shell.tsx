@@ -11,14 +11,18 @@ import {
   LayoutDashboard,
   LayoutTemplate,
   LogOut,
+  Mail,
+  Megaphone,
   Menu,
   Plus,
   Search,
   Send,
+  Plug,
   Settings,
   ShieldCheck,
   Sparkles,
   Users,
+  Webhook,
   X,
 } from "lucide-react";
 import { Brand } from "./brand";
@@ -33,40 +37,79 @@ type NavItem = {
   description: string;
   badge?: boolean;
   keywords?: string;
+  /** Only highlight on an exact path match (used for parents that have children). */
+  exact?: boolean;
 };
 
-const PRIMARY_NAV: NavItem[] = [
-  { href: "/", label: "Overview", icon: LayoutDashboard, description: "Pulse, activity and recent sends", keywords: "home dashboard stats" },
-  { href: "/inbox", label: "Inbox", icon: Inbox, description: "Conversations and 24-hour replies", badge: true, keywords: "chat messages replies" },
-  { href: "/templates", label: "Templates", icon: LayoutTemplate, description: "Approved message library", keywords: "messages content meta" },
-  { href: "/campaigns", label: "Campaigns", icon: Send, description: "Bulk sends and delivery", keywords: "broadcast bulk sending" },
-  { href: "/audience", label: "Audience", icon: Users, description: "Imports, opt-outs and contacts", keywords: "contacts opt outs excel" },
-];
+type NavSection = { label: string; items: NavItem[] };
 
-const SECONDARY_NAV: NavItem[] = [
-  { href: "/settings", label: "Settings", icon: Settings, description: "Meta connection and sending rules", keywords: "configuration credentials api" },
+const OVERVIEW_ITEM: NavItem = {
+  href: "/",
+  label: "Overview",
+  icon: LayoutDashboard,
+  description: "All-channel pulse and recent leads",
+  keywords: "home dashboard stats leads channels",
+};
+
+const NAV_SECTIONS: NavSection[] = [
+  {
+    label: "Leads",
+    items: [
+      { href: "/inbox", label: "Global Inbox", icon: Inbox, description: "Every lead and conversation in one pool", badge: true, keywords: "chat messages replies leads marketplace email" },
+      { href: "/lead-sources", label: "Lead Sources", icon: Webhook, description: "Website form webhooks and lead capture", keywords: "forms webhooks custom sources capture website" },
+      { href: "/audience", label: "Audience", icon: Users, description: "Contacts, imports, opt-outs and email audience", keywords: "contacts audience opt outs email suppression imports" },
+    ],
+  },
+  {
+    label: "Marketing",
+    items: [
+      { href: "/campaigns", label: "WhatsApp Campaigns", icon: Send, description: "Bulk WhatsApp sends and delivery", keywords: "whatsapp broadcast bulk sending campaigns" },
+      { href: "/templates", label: "WhatsApp Templates", icon: LayoutTemplate, description: "Approved WhatsApp message library", keywords: "whatsapp messages content templates meta" },
+      { href: "/email", label: "Email Marketing", icon: Mail, description: "Email campaigns, audience and deliverability", keywords: "email mail newsletter campaigns deliverability dkim spf" },
+      { href: "/ads", label: "Meta Ads", icon: Megaphone, description: "Meta lead ads, CTWA and landing tracking", keywords: "ads meta facebook instagram campaigns ctwa lead forms tracking" },
+    ],
+  },
+  {
+    label: "Configuration",
+    items: [
+      { href: "/settings/integrations", label: "Integrations", icon: Plug, description: "WhatsApp, Meta Ads, Email and Marketplaces", keywords: "integrations connections whatsapp meta email marketplaces credentials" },
+      { href: "/settings", label: "Settings", icon: Settings, description: "Workspace defaults and admin", keywords: "configuration defaults workspace admin", exact: true },
+    ],
+  },
 ];
 
 const COMMANDS: Array<NavItem & { group: string }> = [
-  ...PRIMARY_NAV.map((item) => ({ ...item, group: "Go to" })),
-  ...SECONDARY_NAV.map((item) => ({ ...item, group: "Go to" })),
-  { href: "/campaigns/new", label: "Create a campaign", icon: Send, description: "Pick a template and launch a send", group: "Create", keywords: "new campaign launch" },
-  { href: "/templates/new", label: "Create a template", icon: LayoutTemplate, description: "Build a message for Meta review", group: "Create", keywords: "new template build" },
-  { href: "/audience", label: "Import an audience", icon: Users, description: "Upload an Excel or CSV file", group: "Create", keywords: "upload excel csv import" },
+  { ...OVERVIEW_ITEM, group: "Go to" },
+  ...NAV_SECTIONS.flatMap((section) =>
+    section.items.map((item) => ({ ...item, group: "Go to" }))
+  ),
+  { href: "/lead-sources?new=1", label: "Create a lead source", icon: Webhook, description: "Add a website form webhook", group: "Create", keywords: "new form webhook source capture" },
+  { href: "/campaigns/new", label: "Create a WhatsApp campaign", icon: Send, description: "Pick a template and launch a send", group: "Create", keywords: "new campaign launch whatsapp" },
+  { href: "/templates/new", label: "Create a WhatsApp template", icon: LayoutTemplate, description: "Build a message for Meta review", group: "Create", keywords: "new template build whatsapp" },
+  { href: "/email", label: "Create an email campaign", icon: Mail, description: "Write and send an email campaign", group: "Create", keywords: "new email campaign" },
 ];
 
 const PAGE_META: Array<{ prefix: string; label: string; section: string }> = [
-  { prefix: "/inbox", label: "Inbox", section: "Conversations" },
-  { prefix: "/templates/new", label: "New template", section: "Message library" },
-  { prefix: "/templates", label: "Templates", section: "Message library" },
-  { prefix: "/campaigns/new", label: "New campaign", section: "Bulk messaging" },
-  { prefix: "/campaigns", label: "Campaigns", section: "Bulk messaging" },
-  { prefix: "/audience", label: "Audience", section: "Contacts" },
-  { prefix: "/settings", label: "Settings", section: "Workspace" },
+  { prefix: "/inbox", label: "Global Inbox", section: "Leads" },
+  { prefix: "/lead-sources", label: "Lead Sources", section: "Leads" },
+  { prefix: "/audience", label: "Audience", section: "Leads" },
+  { prefix: "/templates/new", label: "New WhatsApp template", section: "WhatsApp" },
+  { prefix: "/templates", label: "WhatsApp Templates", section: "WhatsApp" },
+  { prefix: "/campaigns/new", label: "New WhatsApp campaign", section: "WhatsApp" },
+  { prefix: "/campaigns", label: "WhatsApp Campaigns", section: "WhatsApp" },
+  { prefix: "/email", label: "Email Marketing", section: "Email" },
+  { prefix: "/ads", label: "Meta Ads", section: "Meta Ads" },
+  { prefix: "/settings/integrations/whatsapp", label: "WhatsApp Cloud API", section: "Configuration" },
+  { prefix: "/settings/integrations/meta-ads", label: "Meta Ads connection", section: "Configuration" },
+  { prefix: "/settings/integrations/email", label: "Email sending", section: "Configuration" },
+  { prefix: "/settings/integrations/marketplaces", label: "Marketplaces", section: "Configuration" },
+  { prefix: "/settings/integrations", label: "Integrations", section: "Configuration" },
+  { prefix: "/settings", label: "Settings", section: "Configuration" },
 ];
 
-function isActive(pathname: string, href: string): boolean {
+function isActive(pathname: string, href: string, exact = false): boolean {
   if (href === "/") return pathname === "/";
+  if (exact) return pathname === href;
   return pathname === href || pathname.startsWith(href + "/");
 }
 
@@ -90,7 +133,7 @@ function SidebarContent({
   onCommand: () => void;
 }) {
   function NavLink({ item }: { item: NavItem }) {
-    const active = isActive(pathname, item.href);
+    const active = isActive(pathname, item.href, item.exact);
     return (
       <Link
         key={item.href}
@@ -135,45 +178,49 @@ function SidebarContent({
           <kbd>⌘K</kbd>
         </button>
 
-        <Link href="/campaigns/new" onClick={onNavigate} className="sidebar-cta">
+        <button type="button" onClick={onCommand} className="sidebar-cta w-full text-left">
           <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#141412] text-[#d9ff57]"><Plus size={15} /></span>
           <span className="flex-1">
-            <span className="block text-[11.5px] font-semibold">New campaign</span>
-            <span className="block text-[9.5px] text-[#596b13]">Send in three steps</span>
+            <span className="block text-[11.5px] font-semibold">Quick create</span>
+            <span className="block text-[9.5px] text-[#596b13]">Campaign, email or source</span>
           </span>
           <ArrowRight size={14} />
-        </Link>
+        </button>
 
         <p className="nav-section-label">Workspace</p>
         <nav className="space-y-0.5" aria-label="Workspace">
-          {PRIMARY_NAV.map((item) => <NavLink key={item.href} item={item} />)}
+          <NavLink item={OVERVIEW_ITEM} />
         </nav>
 
-        <p className="nav-section-label mt-5">Configure</p>
-        <nav className="space-y-0.5" aria-label="Configure">
-          {SECONDARY_NAV.map((item) => <NavLink key={item.href} item={item} />)}
-        </nav>
+        {NAV_SECTIONS.map((section) => (
+          <div key={section.label}>
+            <p className="nav-section-label mt-5">{section.label}</p>
+            <nav className="space-y-0.5" aria-label={section.label}>
+              {section.items.map((item) => <NavLink key={item.href} item={item} />)}
+            </nav>
+          </div>
+        ))}
       </div>
 
       <div className="mt-auto space-y-3 px-3 pb-4">
         <div className="rounded-[15px] border border-white/[0.08] bg-white/[0.035] p-3.5">
           <div className="flex items-center justify-between">
             <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-              {live ? "Live connection" : "Not connected"}
+              {live ? "Integrations ready" : "Integrations pending"}
             </span>
             <span className={cn("live-dot", !live && "live-dot-test")} />
           </div>
           <p className="mt-1.5 text-[10.5px] leading-relaxed text-slate-400">
             {live
-              ? "Connected to the official WhatsApp Cloud API."
-              : "Add Meta credentials in Settings to start sending."}
+              ? "WhatsApp Cloud API connected. Manage Meta Ads, email and marketplaces in Integrations."
+              : "Connect WhatsApp, Meta Ads, email or marketplace credentials to start capturing and sending."}
           </p>
           <Link
-            href="/settings"
+            href="/settings/integrations"
             onClick={onNavigate}
             className="mt-2 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--brand)] hover:text-[#e7ff91]"
           >
-            {live ? "Connection details" : "Connect Meta"} <ArrowUpRight size={11} />
+            Open Integrations <ArrowUpRight size={11} />
           </Link>
         </div>
 
@@ -300,7 +347,7 @@ function CommandPalette({
               const header = item.group !== lastGroup ? item.group : null;
               lastGroup = item.group;
               const selected = index === active;
-              const current = isActive(pathname, item.href) && item.href !== "/campaigns/new" && item.href !== "/templates/new";
+              const current = isActive(pathname, item.href, item.exact) && item.href !== "/campaigns/new" && item.href !== "/templates/new";
               return (
                 <div key={item.href + item.label}>
                   {header ? <p className="px-3 pb-1 pt-3 text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-400">{header}</p> : null}

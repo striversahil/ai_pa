@@ -19,6 +19,10 @@ const STATUS_STYLES: Record<string, string> = {
   INVALID: "bg-rose-50 text-rose-700 ring-rose-200/70",
   SUPPRESSED: "bg-amber-50 text-amber-700 ring-amber-200/70",
   VALID: "bg-emerald-50 text-emerald-700 ring-emerald-200/70",
+  BOUNCED: "bg-rose-50 text-rose-700 ring-rose-200/70",
+  COMPLAINED: "bg-rose-50 text-rose-700 ring-rose-200/70",
+  UNSUBSCRIBED: "bg-slate-100 text-slate-600 ring-slate-200/80",
+  SENDING: "bg-sky-50 text-sky-700 ring-sky-200/70",
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -40,6 +44,10 @@ const STATUS_LABELS: Record<string, string> = {
   INVALID: "Invalid",
   SUPPRESSED: "Suppressed",
   VALID: "Valid",
+  BOUNCED: "Bounced",
+  COMPLAINED: "Complained",
+  UNSUBSCRIBED: "Unsubscribed",
+  SENDING: "Sending",
 };
 
 export function StatusBadge({ status, dot = true }: { status: string; dot?: boolean }) {

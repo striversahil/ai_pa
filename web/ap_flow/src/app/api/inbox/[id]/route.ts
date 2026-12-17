@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getConversation, listMessages, renameConversation } from "@/lib/inbox";
+import { getLeadDetail } from "@/lib/leads";
 import { bad, ok } from "@/lib/http";
 
 export async function GET(
@@ -13,8 +14,11 @@ export async function GET(
   const conversation = await getConversation(id);
   if (!conversation) return bad("Conversation not found.", 404);
   const before = new URL(request.url).searchParams.get("before");
-  const messages = await listMessages(id, before);
-  return ok({ conversation, messages });
+  const [messages, lead] = await Promise.all([
+    listMessages(id, before),
+    conversation.lead_id ? getLeadDetail(conversation.lead_id) : Promise.resolve(null),
+  ]);
+  return ok({ conversation, messages, lead });
 }
 
 export async function PATCH(

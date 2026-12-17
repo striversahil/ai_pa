@@ -8,6 +8,9 @@ export interface MetaConfig {
   verifyToken: string;
 }
 
+import type { PublicMetaAdsSettings } from "./ads-types";
+import type { PublicEmailSettings } from "./email-types";
+
 export interface SendingSettings {
   defaultCountry: string;
   maxRate: number;
@@ -24,6 +27,8 @@ export interface PublicSettings {
     verifyToken: string;
     tokenPreview: string;
   };
+  metaAds: PublicMetaAdsSettings;
+  email: PublicEmailSettings;
   sending: SendingSettings;
 }
 
@@ -155,9 +160,122 @@ export type ConversationMode = "AUTO" | "HUMAN";
 export type MessageDirection = "INBOUND" | "OUTBOUND";
 export type MessageStatus = "RECEIVED" | "PENDING" | "SENT" | "DELIVERED" | "READ" | "FAILED";
 
+export type Channel =
+  | "WHATSAPP"
+  | "EMAIL"
+  | "INDIAMART"
+  | "TRADEINDIA"
+  | "ALIBABA"
+  | "JUSTDIAL"
+  | "META_ADS"
+  | "WEB"
+  | "MANUAL"
+  | "OTHER";
+
+export type LeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "QUOTED" | "WON" | "LOST" | "SPAM";
+export type LeadPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
+
+export interface ContactRecord {
+  id: string;
+  name: string;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContactIdentityRecord {
+  id: string;
+  contact_id: string;
+  channel: Channel;
+  identifier: string;
+  display_name: string | null;
+  created_at: string;
+}
+
+export interface LeadSourceRecord {
+  id: string;
+  channel: Channel;
+  provider: string;
+  name: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  last_synced_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeadRecord {
+  id: string;
+  contact_id: string;
+  source_id: string | null;
+  conversation_id: string | null;
+  external_id: string | null;
+  title: string | null;
+  description: string | null;
+  status: LeadStatus;
+  priority: LeadPriority;
+  assignee: string | null;
+  value: number | null;
+  currency: string;
+  tags: string[];
+  payload: Record<string, unknown>;
+  last_activity_at: string | null;
+  created_at: string;
+  updated_at: string;
+  contact_name?: string | null;
+  contact_company?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  source_name?: string | null;
+  channel?: Channel | null;
+  assignee_name?: string | null;
+}
+
+export interface LeadEventRecord {
+  id: string;
+  lead_id: string;
+  contact_id: string | null;
+  conversation_id: string | null;
+  type: string;
+  channel: Channel | null;
+  actor: string | null;
+  actor_name?: string | null;
+  summary: string | null;
+  detail: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface LeadTimelineItem {
+  id: string;
+  kind: "event" | "message";
+  type: string;
+  summary: string;
+  detail: string | null;
+  actor: string | null;
+  channel: Channel | null;
+  direction: MessageDirection | null;
+  created_at: string;
+}
+
+export interface LeadDetail {
+  lead: LeadRecord;
+  contact: ContactRecord | null;
+  identities: ContactIdentityRecord[];
+  timeline: LeadTimelineItem[];
+}
+
 export interface ConversationRecord {
   id: string;
   phone: string;
+  channel: Channel;
+  contact_id?: string | null;
+  lead_id?: string | null;
+  thread_key?: string | null;
   name: string | null;
   profile_name: string | null;
   mode: ConversationMode;
@@ -171,6 +289,17 @@ export interface ConversationRecord {
   updated_at: string;
   window_open?: boolean;
   opted_out?: boolean;
+  contact_company?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  lead_status?: LeadStatus | null;
+  lead_priority?: LeadPriority | null;
+  lead_assignee?: string | null;
+  lead_title?: string | null;
+  source_id?: string | null;
+  source_name?: string | null;
+  source_channel?: Channel | null;
+  assignee_name?: string | null;
 }
 
 export interface MessageRecord {
@@ -192,6 +321,16 @@ export interface MessageRecord {
 }
 
 export type InboxFilter = "all" | "unread" | "open" | "needs_template";
+
+export interface InboxQuery {
+  filter?: InboxFilter;
+  search?: string;
+  channel?: Channel | "all";
+  status?: LeadStatus | "all";
+  source?: string | "all";
+  assignee?: string | "all" | "unassigned";
+  limit?: number;
+}
 
 export interface InboxCounts {
   all: number;

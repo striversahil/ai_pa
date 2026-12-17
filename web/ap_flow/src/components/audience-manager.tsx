@@ -37,10 +37,12 @@ export function AudienceManager({
   initialSuppressions,
   metrics,
   defaultCountry,
+  embedded = false,
 }: {
   initialSuppressions: Suppression[];
   metrics: Metrics;
   defaultCountry: string;
+  embedded?: boolean;
 }) {
   const [suppressions, setSuppressions] = useState(initialSuppressions);
   const [phone, setPhone] = useState("");
@@ -108,12 +110,14 @@ export function AudienceManager({
   }
 
   return (
-    <div className="fade-up">
-      <PageHeader
-        eyebrow="Contacts & consent"
-        title="Audience"
-        description="Everyone who has opted out is removed before a campaign is queued. Add or review opt-outs here."
-      />
+    <div className={embedded ? "" : "fade-up"}>
+      {embedded ? null : (
+        <PageHeader
+          eyebrow="Contacts & consent"
+          title="Audience"
+          description="Everyone who has opted out is removed before a campaign is queued. Add or review opt-outs here."
+        />
+      )}
 
       <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[

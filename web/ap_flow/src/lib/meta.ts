@@ -48,13 +48,15 @@ function retryableCode(code: number | null): boolean {
   return [130429, 131057, 131000, 131016].includes(code);
 }
 
-function graphUrl(config: MetaConfig, path: string): URL {
+export type GraphConfig = Pick<MetaConfig, "graphVersion" | "accessToken" | "appSecret">;
+
+function graphUrl(config: GraphConfig, path: string): URL {
   const clean = path.replace(/^\/+/, "");
   return new URL("https://graph.facebook.com/" + config.graphVersion + "/" + clean);
 }
 
-async function graphRequest<T>(
-  config: MetaConfig,
+export async function graphRequest<T>(
+  config: GraphConfig,
   path: string,
   init: RequestInit = {}
 ): Promise<T> {

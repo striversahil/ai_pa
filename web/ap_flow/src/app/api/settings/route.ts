@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { getPublicSettings, saveMetaSettings, saveSendingSettings } from "@/lib/settings";
+import { getPublicSettings, saveMetaAdsSettings, saveMetaSettings, saveSendingSettings } from "@/lib/settings";
+import type { MetaAdsInput } from "@/lib/settings";
+import { saveEmailSettings } from "@/lib/email-settings";
+import type { EmailSettingsInput } from "@/lib/email-types";
 import { bad, ok } from "@/lib/http";
 
 export async function GET(): Promise<NextResponse> {
@@ -24,6 +27,8 @@ export async function PUT(request: Request): Promise<NextResponse> {
         appSecret?: string;
         clearToken?: boolean;
       };
+      metaAds?: MetaAdsInput;
+      email?: EmailSettingsInput;
       sending?: { defaultCountry?: string; maxRate?: number };
     };
     if (body.meta) {
@@ -37,6 +42,12 @@ export async function PUT(request: Request): Promise<NextResponse> {
         appSecret: body.meta.appSecret,
         clearToken: body.meta.clearToken,
       });
+    }
+    if (body.metaAds) {
+      await saveMetaAdsSettings(body.metaAds);
+    }
+    if (body.email) {
+      await saveEmailSettings(body.email);
     }
     if (body.sending) {
       await saveSendingSettings({

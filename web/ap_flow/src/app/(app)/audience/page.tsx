@@ -1,8 +1,20 @@
+import type { Metadata } from "next";
 import { q } from "@/lib/db";
 import { getSendingSettings } from "@/lib/settings";
-import { AudienceManager } from "@/components/audience-manager";
+import { AudienceWorkspace } from "@/components/audience/audience-workspace";
 
-export default async function AudiencePage() {
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Audience — ap_flow",
+};
+
+export default async function AudiencePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const params = await searchParams;
   const [suppressions, metrics, settings] = await Promise.all([
     q<{ id: string; phone: string; reason: string; source: string; created_at: string }>(
       "SELECT * FROM suppressions ORDER BY created_at DESC"
@@ -13,10 +25,11 @@ export default async function AudiencePage() {
     getSendingSettings(),
   ]);
   return (
-    <AudienceManager
+    <AudienceWorkspace
       initialSuppressions={suppressions.rows}
       metrics={metrics.rows[0] || { contacts: 0, suppressed_imports: 0, failed: 0, sent: 0 }}
       defaultCountry={settings.defaultCountry}
+      initialTab={params.tab === "email" ? "email" : "whatsapp"}
     />
   );
 }

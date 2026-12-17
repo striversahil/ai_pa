@@ -1,22 +1,49 @@
 import { randomUUID } from "node:crypto";
 import { one, q } from "./db";
 import { previewText } from "./inbox-utils";
+import { leadEventSummary } from "./lead-utils";
+import { ensureWhatsAppContact, renameContact, updateContactFields } from "./contacts";
+import { createLeadEvent, ensureLeadForConversation } from "./leads";
 import type {
   ConversationMode,
   ConversationRecord,
   InboxCounts,
   InboxFilter,
+  InboxQuery,
+  Channel,
   MessageRecord,
   MessageStatus,
 } from "./types";
 
 const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
+const OPEN_SQL = `((c.channel = 'WHATSAPP' AND c.service_window_expires_at IS NOT NULL AND c.service_window_expires_at > ${NOW_SQL})
+  OR (c.channel != 'WHATSAPP' AND COALESCE(l.status, 'NEW') NOT IN ('WON', 'LOST', 'SPAM')))`;
+
+const NEEDS_TEMPLATE_SQL = `(c.channel = 'WHATSAPP'
+  AND (c.service_window_expires_at IS NULL OR c.service_window_expires_at <= ${NOW_SQL})
+  AND NOT EXISTS (SELECT 1 FROM suppressions sx WHERE sx.phone = c.phone))`;
+
 const CONVERSATION_SELECT = `
   SELECT c.*,
     (c.service_window_expires_at IS NOT NULL AND c.service_window_expires_at > ${NOW_SQL}) AS window_open,
-    EXISTS (SELECT 1 FROM suppressions s WHERE s.phone = c.phone) AS opted_out
+    (c.channel = 'WHATSAPP' AND EXISTS (SELECT 1 FROM suppressions s WHERE s.phone = c.phone)) AS opted_out,
+    ct.company AS contact_company,
+    ct.email AS contact_email,
+    ct.phone AS contact_phone,
+    l.status AS lead_status,
+    l.priority AS lead_priority,
+    l.assignee AS lead_assignee,
+    l.title AS lead_title,
+    ls.id AS source_id,
+    ls.name AS source_name,
+    ls.channel AS source_channel,
+    u.name AS assignee_name
   FROM conversations c
+  LEFT JOIN contacts ct ON ct.id = c.contact_id
+  LEFT JOIN leads l ON l.id = c.lead_id
+  LEFT JOIN lead_sources ls ON ls.id = l.source_id
+  LEFT JOIN users u ON u.id = l.assignee
 `;
 
 const STATUS_RANK: Record<string, number> = {
@@ -26,28 +53,49 @@ const STATUS_RANK: Record<string, number> = {
   READ: 3,
 };
 
-export async function listConversations(filter: InboxFilter = "all", search = ""): Promise<ConversationRecord[]> {
+export async function listConversations(query: InboxQuery = {}): Promise<ConversationRecord[]> {
+  const filter: InboxFilter = query.filter || "all";
   const params: unknown[] = [];
   const clauses: string[] = [];
   if (filter === "unread") clauses.push("c.unread_count > 0");
-  if (filter === "open") {
-    clauses.push("c.service_window_expires_at IS NOT NULL AND c.service_window_expires_at > " + NOW_SQL);
+  if (filter === "open") clauses.push(OPEN_SQL);
+  if (filter === "needs_template") clauses.push(NEEDS_TEMPLATE_SQL);
+  if (query.channel && query.channel !== "all") {
+    params.push(query.channel);
+    clauses.push("c.channel = $" + params.length);
   }
-  if (filter === "needs_template") {
+  if (query.status && query.status !== "all") {
+    params.push(query.status);
+    clauses.push("COALESCE(l.status, 'NEW') = $" + params.length);
+  }
+  if (query.source && query.source !== "all") {
+    params.push(query.source);
+    clauses.push("ls.id = $" + params.length);
+  }
+  if (query.assignee === "unassigned") {
+    clauses.push("(l.assignee IS NULL OR l.assignee = '')");
+  } else if (query.assignee && query.assignee !== "all") {
+    params.push(query.assignee);
+    clauses.push("l.assignee = $" + params.length);
+  }
+  const term = (query.search || "").trim().toLowerCase();
+  if (term) {
+    params.push("%" + term + "%");
+    const n = params.length;
     clauses.push(
-      "(c.service_window_expires_at IS NULL OR c.service_window_expires_at <= " +
-        NOW_SQL +
-        ") AND NOT EXISTS (SELECT 1 FROM suppressions sx WHERE sx.phone = c.phone)"
+      `(LOWER(COALESCE(c.name, '')) LIKE $${n} OR LOWER(c.phone) LIKE $${n}
+        OR LOWER(COALESCE(ct.company, '')) LIKE $${n} OR LOWER(COALESCE(ct.email, '')) LIKE $${n}
+        OR LOWER(COALESCE(ct.phone, '')) LIKE $${n} OR LOWER(COALESCE(ls.name, '')) LIKE $${n}
+        OR LOWER(COALESCE(l.title, '')) LIKE $${n})`
     );
   }
-  const term = search.trim();
-  if (term) {
-    params.push("%" + term.toLowerCase() + "%");
-    clauses.push("(LOWER(COALESCE(c.name, '')) LIKE $" + params.length + " OR LOWER(c.phone) LIKE $" + params.length + ")");
-  }
   const where = clauses.length > 0 ? " WHERE " + clauses.join(" AND ") : "";
+  const limit = Math.max(1, Math.min(100, query.limit || 100));
   const result = await q<ConversationRecord>(
-    CONVERSATION_SELECT + where + " ORDER BY c.last_message_at DESC NULLS LAST, c.created_at DESC LIMIT 100",
+    CONVERSATION_SELECT +
+      where +
+      " ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.created_at DESC LIMIT $" +
+      (params.push(limit), params.length),
     params
   );
   return result.rows;
@@ -58,16 +106,17 @@ export async function getConversation(id: string): Promise<ConversationRecord | 
 }
 
 export async function getConversationByPhone(phone: string): Promise<ConversationRecord | null> {
-  return one<ConversationRecord>(CONVERSATION_SELECT + " WHERE c.phone = $1", [phone]);
+  return one<ConversationRecord>(CONVERSATION_SELECT + " WHERE c.phone = $1 AND c.channel = 'WHATSAPP'", [phone]);
 }
 
 export async function getInboxCounts(): Promise<InboxCounts> {
   const row = await one<{ total: number; unread: number; open_count: number; needs_template: number }>(
     `SELECT COUNT(*) AS total,
-       COALESCE(SUM(CASE WHEN unread_count > 0 THEN 1 ELSE 0 END),0) AS unread,
-       COALESCE(SUM(CASE WHEN service_window_expires_at IS NOT NULL AND service_window_expires_at > ${NOW_SQL} THEN 1 ELSE 0 END),0) AS open_count,
-       COALESCE(SUM(CASE WHEN (service_window_expires_at IS NULL OR service_window_expires_at <= ${NOW_SQL}) AND NOT EXISTS (SELECT 1 FROM suppressions s WHERE s.phone = conversations.phone) THEN 1 ELSE 0 END),0) AS needs_template
-     FROM conversations`
+       COALESCE(SUM(CASE WHEN c.unread_count > 0 THEN 1 ELSE 0 END), 0) AS unread,
+       COALESCE(SUM(CASE WHEN ${OPEN_SQL} THEN 1 ELSE 0 END), 0) AS open_count,
+       COALESCE(SUM(CASE WHEN ${NEEDS_TEMPLATE_SQL} THEN 1 ELSE 0 END), 0) AS needs_template
+     FROM conversations c
+     LEFT JOIN leads l ON l.id = c.lead_id`
   );
   return {
     all: Number(row?.total || 0),
@@ -77,21 +126,44 @@ export async function getInboxCounts(): Promise<InboxCounts> {
   };
 }
 
-export async function ensureConversationForPhone(phone: string, profileName?: string | null): Promise<ConversationRecord> {
+export async function ensureConversationForPhone(
+  phone: string,
+  profileName?: string | null
+): Promise<ConversationRecord> {
   const name = profileName?.trim() || null;
+  const contact = await ensureWhatsAppContact(phone, name);
+  const threadKey = "WHATSAPP:" + phone;
   await q(
-    "INSERT OR IGNORE INTO conversations (id, phone, name, profile_name, created_at, updated_at) VALUES ($1,$2,$3,$4,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
-    [randomUUID(), phone, name || phone, name]
+    `INSERT OR IGNORE INTO conversations
+       (id, phone, channel, thread_key, contact_id, name, profile_name, created_at, updated_at)
+     VALUES ($1,$2,'WHATSAPP',$3,$4,$5,$6,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+    [randomUUID(), phone, threadKey, contact.id, name || contact.name || phone, name]
   );
   let conversation = await getConversationByPhone(phone);
   if (!conversation) throw new Error("Could not create conversation.");
+
+  if (!conversation.contact_id) {
+    await q("UPDATE conversations SET contact_id = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1", [
+      conversation.id,
+      contact.id,
+    ]);
+  }
   if (name && conversation.profile_name !== name) {
     await q(
       "UPDATE conversations SET name = $2, profile_name = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
       [conversation.id, name]
     );
-    conversation = (await getConversation(conversation.id)) as ConversationRecord;
+    await updateContactFields(contact.id, { name });
   }
+  if (!conversation.lead_id) {
+    await ensureLeadForConversation({
+      conversationId: conversation.id,
+      contactId: conversation.contact_id || contact.id,
+      channel: "WHATSAPP",
+      title: conversation.name || phone,
+    });
+  }
+  conversation = (await getConversation(conversation.id)) as ConversationRecord;
   return conversation;
 }
 
@@ -103,7 +175,11 @@ export async function openConversationForPhone(
   if (existing) {
     const clean = name?.trim() || "";
     if (clean && existing.name === existing.phone) {
-      await q("UPDATE conversations SET name = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1", [existing.id, clean]);
+      await q("UPDATE conversations SET name = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1", [
+        existing.id,
+        clean,
+      ]);
+      if (existing.contact_id) await renameContact(existing.contact_id, clean);
       return { conversation: (await getConversation(existing.id)) as ConversationRecord, created: false };
     }
     return { conversation: existing, created: false };
@@ -113,7 +189,9 @@ export async function openConversationForPhone(
 
 export async function renameConversation(id: string, name: string): Promise<ConversationRecord | null> {
   await q("UPDATE conversations SET name = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1", [id, name]);
-  return getConversation(id);
+  const conversation = await getConversation(id);
+  if (conversation?.contact_id) await renameContact(conversation.contact_id, name);
+  return conversation;
 }
 
 export async function getLastWebhookAt(): Promise<string | null> {
@@ -167,12 +245,13 @@ export async function recordInboundMessage(args: {
   const windowExpires = new Date(timestamp.getTime() + 24 * 60 * 60 * 1000).toISOString();
   const inserted = await q<MessageRecord>(
     `INSERT OR IGNORE INTO messages
-      (id, conversation_id, direction, type, body, wamid, status, media_id, media_mime, raw, created_at, updated_at)
-     VALUES ($1,$2,'INBOUND',$3,$4,$5,'RECEIVED',$6,$7,$8,$9,$9)
+      (id, conversation_id, channel, direction, type, body, wamid, status, media_id, media_mime, raw, created_at, updated_at)
+     VALUES ($1,$2,$3,'INBOUND',$4,$5,$6,'RECEIVED',$7,$8,$9,$10,$10)
      RETURNING *`,
     [
       randomUUID(),
       conversation.id,
+      conversation.channel || "WHATSAPP",
       args.type,
       args.body,
       args.wamid,
@@ -199,6 +278,13 @@ export async function recordInboundMessage(args: {
      WHERE id = $1`,
     [conversation.id, args.profileName || "", iso, previewText(args.body), windowExpires]
   );
+  await q(
+    `UPDATE leads SET
+       last_activity_at = CASE WHEN last_activity_at IS NULL OR datetime(last_activity_at) < datetime($2) THEN $2 ELSE last_activity_at END,
+       updated_at = CURRENT_TIMESTAMP
+     WHERE id = $1`,
+    [conversation.lead_id || "", iso]
+  );
 
   const updated = (await getConversation(conversation.id)) as ConversationRecord;
   return { conversation: updated, message };
@@ -211,14 +297,28 @@ export async function recordOutboundMessage(args: {
   templateId?: string | null;
   wamid?: string | null;
   status?: MessageStatus;
+  channel?: Channel;
 }): Promise<MessageRecord> {
   const status = args.status || "SENT";
+  const conversation = await one<{ channel: Channel }>("SELECT channel FROM conversations WHERE id = $1", [
+    args.conversationId,
+  ]);
+  const channel = args.channel || conversation?.channel || "WHATSAPP";
   const inserted = await q<MessageRecord>(
     `INSERT INTO messages
-      (id, conversation_id, direction, type, body, template_id, wamid, status, created_at, updated_at)
-     VALUES ($1,$2,'OUTBOUND',$3,$4,$5,$6,$7,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+      (id, conversation_id, channel, direction, type, body, template_id, wamid, status, created_at, updated_at)
+     VALUES ($1,$2,$3,'OUTBOUND',$4,$5,$6,$7,$8,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
      RETURNING *`,
-    [randomUUID(), args.conversationId, args.type, args.body, args.templateId || null, args.wamid || null, status]
+    [
+      randomUUID(),
+      args.conversationId,
+      channel,
+      args.type,
+      args.body,
+      args.templateId || null,
+      args.wamid || null,
+      status,
+    ]
   );
   await q(
     `UPDATE conversations SET
@@ -230,6 +330,27 @@ export async function recordOutboundMessage(args: {
      WHERE id = $1`,
     [args.conversationId, previewText(args.body)]
   );
+  const lead = await one<{ id: string; contact_id: string; status: string; channel: Channel | null }>(
+    "SELECT id, contact_id, status, channel FROM leads WHERE conversation_id = $1 ORDER BY created_at ASC LIMIT 1",
+    [args.conversationId]
+  );
+  if (lead) {
+    await q("UPDATE leads SET last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1", [
+      lead.id,
+    ]);
+    if (lead.status === "NEW") {
+      await q("UPDATE leads SET status = 'CONTACTED', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [lead.id]);
+      await createLeadEvent({
+        leadId: lead.id,
+        contactId: lead.contact_id,
+        conversationId: args.conversationId,
+        type: "STATUS_CHANGED",
+        channel: lead.channel || channel,
+        summary: leadEventSummary("status", "NEW", "CONTACTED"),
+        detail: "Triggered by the first outbound reply",
+      });
+    }
+  }
   return inserted.rows[0];
 }
 

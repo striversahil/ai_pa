@@ -18,6 +18,11 @@
       "database_id": "e7d765b1-a801-40b0-a255-8de43ebd3f8c"
     }
   ],
+  "send_email": [
+    {
+      "name": "EMAIL"
+    }
+  ],
   "vars": {
     "APP_URL": "https://ap-flow.connect-bui2.workers.dev",
     "META_GRAPH_VERSION": "v27.0",

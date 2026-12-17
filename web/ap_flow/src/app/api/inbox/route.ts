@@ -1,29 +1,24 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getInboxCounts, listConversations, openConversationForPhone } from "@/lib/inbox";
+import { listLeadSources, listUsers } from "@/lib/lead-sources";
+import { parseInboxQuery } from "@/lib/lead-utils";
 import { normalizePhone } from "@/lib/phone";
 import { getSendingSettings } from "@/lib/settings";
 import { bad, ok } from "@/lib/http";
-import type { InboxFilter } from "@/lib/types";
-
-const FILTERS = new Set(["all", "unread", "open", "needs_template"]);
-
-function parseFilter(value: string | null): InboxFilter {
-  const filter = String(value || "all");
-  return FILTERS.has(filter) ? (filter as InboxFilter) : "all";
-}
 
 export async function GET(request: Request): Promise<NextResponse> {
   const user = await getCurrentUser();
   if (!user) return bad("Sign in required.", 401);
   const url = new URL(request.url);
-  const filter = parseFilter(url.searchParams.get("filter"));
-  const search = url.searchParams.get("q") || "";
-  const [conversations, counts] = await Promise.all([
-    listConversations(filter, search),
+  const query = parseInboxQuery(url.searchParams);
+  const [conversations, counts, sources, users] = await Promise.all([
+    listConversations(query),
     getInboxCounts(),
+    listLeadSources(),
+    listUsers(),
   ]);
-  return ok({ conversations, counts });
+  return ok({ conversations, counts, sources, users });
 }
 
 export async function POST(request: Request): Promise<NextResponse> {

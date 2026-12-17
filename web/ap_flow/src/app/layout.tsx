@@ -3,7 +3,7 @@ import { APP_DESCRIPTION, APP_NAME } from "@/lib/brand";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: APP_NAME + " — WhatsApp operations",
+  title: APP_NAME + " — Marketing operations",
   description: APP_DESCRIPTION,
 };
 

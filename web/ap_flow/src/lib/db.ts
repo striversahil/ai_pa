@@ -22,9 +22,16 @@ const JSON_COLUMNS = new Set([
   "raw",
   "params",
   "payload",
+  "config",
+  "tags",
+  "targeting",
+  "promoted_object",
+  "special_ad_categories",
+  "metadata",
+  "linter",
 ]);
 
-const BOOLEAN_COLUMNS = new Set(["window_open", "opted_out", "opted_in", "has_token"]);
+const BOOLEAN_COLUMNS = new Set(["window_open", "opted_out", "opted_in", "has_token", "enabled"]);
 
 const ISO_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 

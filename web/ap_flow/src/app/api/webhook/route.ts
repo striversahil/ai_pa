@@ -7,6 +7,7 @@ import { applyTemplateWebhook } from "@/lib/templates";
 import { normalizePhone } from "@/lib/phone";
 import { applyMessageStatus, recordInboundMessage } from "@/lib/inbox";
 import { describeInboundMessage } from "@/lib/inbox-utils";
+import { handleLeadGenWebhook, handleWhatsAppReferral } from "@/lib/meta-leads";
 
 export async function GET(request: Request): Promise<NextResponse> {
   const url = new URL(request.url);
@@ -54,6 +55,17 @@ export async function POST(request: Request): Promise<NextResponse> {
         field,
         JSON.stringify({ field, value }),
       ]);
+      if (field === "leadgen") {
+        try {
+          await handleLeadGenWebhook(value);
+        } catch (error) {
+          // Return 200 so Meta does not replay the whole lead batch forever.
+          console.error("Could not ingest Meta leadgen webhook", {
+            leadgenId: String(value.leadgen_id || ""),
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
       if (field === "messages") {
         const statuses = Array.isArray(value.statuses) ? value.statuses : [];
         for (const status of statuses as Array<Record<string, unknown>>) {
@@ -87,8 +99,9 @@ export async function POST(request: Request): Promise<NextResponse> {
           const profileName = contactNames.get(String(message.from)) || null;
           const content = describeInboundMessage(message);
           const timestamp = Number(message.timestamp) * 1000;
+          let recordedConversationId: string | null = null;
           try {
-            await recordInboundMessage({
+            const recorded = await recordInboundMessage({
               phone,
               profileName,
               wamid: String(message.id || "wamid.inbound." + randomUUID()),
@@ -99,6 +112,7 @@ export async function POST(request: Request): Promise<NextResponse> {
               timestamp: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp) : new Date(),
               raw: message,
             });
+            recordedConversationId = recorded?.conversation.id || null;
           } catch (error) {
             // Keep the webhook 200 so Meta does not replay the entire batch.
             console.error("Could not record inbound WhatsApp message", {
@@ -106,6 +120,24 @@ export async function POST(request: Request): Promise<NextResponse> {
               phone,
               error: error instanceof Error ? error.message : String(error),
             });
+          }
+          const referral = message.referral;
+          if (referral && typeof referral === "object") {
+            try {
+              await handleWhatsAppReferral({
+                conversationId: recordedConversationId,
+                phone,
+                wamid: String(message.id || "wamid.referral." + randomUUID()),
+                referral,
+                occurredAt: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp) : new Date(),
+              });
+            } catch (error) {
+              console.error("Could not record WhatsApp ad referral", {
+                wamid: String(message.id || ""),
+                phone,
+                error: error instanceof Error ? error.message : String(error),
+              });
+            }
           }
           const text = content.type === "TEXT" ? content.body : "";
           if (/^(stop|unsubscribe|opt.?out)$/i.test(text.trim())) {
