@@ -30,7 +30,8 @@ export function toQuote(r: any): QuoteRow {
 
 const toItem = (r: any): CoreQuoteItem => ({
   no: n(r.no), itemIndex: n(r.itemIndex), name: s(r.name), description: s(r.description), qty: n(r.qty),
-  unit: s(r.unit), rate: n(r.rate), gstPct: n(r.gstPct), gstAmount: n(r.gstAmount), amount: n(r.amount),
+  unit: s(r.unit), rate: n(r.rate), discountPct: n(r.discountPct), gstPct: n(r.gstPct),
+  gstAmount: n(r.gstAmount), amount: n(r.amount),
   rateSource: (s(r.rateSource) || 'manual') as CoreQuoteItem['rateSource'],
 });
 
@@ -144,7 +145,8 @@ export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, En
 
 const itemRow = (quoteId: string, it: CoreQuoteItem, now: string) => ({
   id: crypto.randomUUID(), quoteId, no: it.no, itemIndex: it.itemIndex, name: it.name, description: it.description,
-  qty: it.qty, unit: it.unit, rate: it.rate, gstPct: it.gstPct, gstAmount: it.gstAmount, amount: it.amount,
+  qty: it.qty, unit: it.unit, rate: it.rate, discountPct: it.discountPct, gstPct: it.gstPct,
+  gstAmount: it.gstAmount, amount: it.amount,
   rateSource: it.rateSource, createdAt: now, updatedAt: now,
 });
 

@@ -56,7 +56,7 @@ export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
           {tpl ? (
             <>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                Prices are prefilled from Management. A rate-available line has no management price — enter your own rate. Remove any line the client did not ask for.
+                Prices and Management discounts are prefilled. A rate-available line has no management price — enter your own rate. Remove any line the client did not ask for.
               </p>
               <QuoteItemEditor items={lines} onChange={setItems} labels={tpl.columnLabels} gstMode={tpl.gstMode} defaultGst={tpl.defaultGstPct} showSummary={false} />
               <div className="sticky bottom-[-20px] -mx-5 -mb-5 flex flex-wrap items-center gap-3 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-5 py-3 text-xs">

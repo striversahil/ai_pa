@@ -24,7 +24,13 @@ export interface CoreQuoteItem {
   description: string;
   qty: number;
   unit: string;
+  /** List/gross unit rate — the price BEFORE `discountPct` (founder ask
+   *  2026-12-17: a Management discount travels to Sales as a real quote line
+   *  discount, not as a net-only price). Existing rows carry 0 discount. */
   rate: number;
+  /** Customer discount % Management granted (0–100). The taxable base is
+   *  rate × qty × (1 − discountPct/100); 0 leaves the old math untouched. */
+  discountPct: number;
   gstPct: number;
   gstAmount: number;
   amount: number;

@@ -2935,6 +2935,7 @@ model core_quote_item {
   qty         Float  @default(0)
   unit        String @default("")
   rate        Float  @default(0)
+  discountPct Float  @default(0)
   gstPct      Float  @default(18)
   gstAmount   Float  @default(0)
   amount      Float  @default(0)

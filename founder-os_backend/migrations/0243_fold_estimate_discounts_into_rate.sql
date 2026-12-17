@@ -1,5 +1,10 @@
 -- 0243 — Fold a stored estimate discount into the line RATE (2026-12-16).
 --
+-- SUPERSEDED 2026-12-17 (founder ask): new quotations carry a real
+-- `discountPct` (mig 0254) — Sales see the list rate and the discount. This
+-- fold remains the correct treatment for these HISTORICAL backfilled rows
+-- only, where the pre-discount list is not recoverable.
+--
 -- Founder rule (and the dated quotation decision of 2026-12-09): a discount is
 -- management's, never the sales view's. Sales see the FINAL price — the same
 -- way an enquiry hands them `finalRate` and never the vendor rate, markup or

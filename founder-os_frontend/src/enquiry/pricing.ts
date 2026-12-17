@@ -25,6 +25,28 @@ export const ceil5 = (x: number): number => Math.ceil((x - 1e-6) / 5) * 5;
  *  to the rupee. Mirrors the same rule in ManagementRatesPanel. */
 export const finalRound = (x: number): number => (x < 100 ? Math.round(x) : ceil5(x));
 
+export const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
+/** 4-decimal rounding for a derived list rate (net ÷ (1 − d) repeats). */
+export const round4 = (n: number): number => Math.round((Number(n) || 0) * 10000) / 10000;
+
+/** The list/gross unit rate behind a net rate at a customer discount %
+ *  (founder ask 2026-12-17). A ₹2100 list at 20% off and a ₹1680 net are the
+ *  same money: discount-first-then-margin == margin-first-then-discount.
+ *  Mirror: founder-os_backend/src/modules/core-quote/pure.ts#listRateFromNet. */
+export function listRateFromNet(net: number, discountPct: number | undefined): number {
+  const d = discountPct !== undefined && Number.isFinite(discountPct) ? Math.min(100, Math.max(0, discountPct)) : 0;
+  const n = Number(net) || 0;
+  if (d <= 0 || d >= 100) return round4(n);
+  return round4(n / (1 - d / 100));
+}
+
+/** Rupee discount behind a net price at a customer discount % (list − net). */
+export function discountAmountFromNet(net: number, discountPct: number | undefined, qty = 1): number {
+  const n = (Number(net) || 0) * (Number(qty) || 0);
+  const gross = listRateFromNet(net, discountPct) * (Number(qty) || 0);
+  return round2(gross - n);
+}
+
 /** Final customer rate: vendor rate → vendor discount → management margin →
  *  finalRound (ceil5 >=100, rupee-round <100). Mirrors the backend decision math (same order, same rounding). */
 export function finalFromMargin(vendorRate: number, discountPercent: number | undefined, marginPercent: number): number {

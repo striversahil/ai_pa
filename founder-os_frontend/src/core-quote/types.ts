@@ -11,7 +11,11 @@ export interface CoreQuoteItem {
   description: string;
   qty: number;
   unit: string;
+  /** List/gross unit rate — BEFORE `discountPct`. */
   rate: number;
+  /** Customer discount % Management granted (0–100); taxable base =
+   *  rate × qty × (1 − discountPct/100). 0 = legacy identical math. */
+  discountPct: number;
   gstPct: number;
   gstAmount: number;
   amount: number;

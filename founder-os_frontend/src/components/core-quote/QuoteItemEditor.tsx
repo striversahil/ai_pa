@@ -30,19 +30,20 @@ export default function QuoteItemEditor({
 }) {
   const set = (i: number, patch: Partial<CoreQuoteItem>) => onChange(priceLines(items.map((it, j) => (j === i ? { ...it, ...patch } : it)), gstMode));
   const remove = (i: number) => onChange(priceLines(items.filter((_, j) => j !== i), gstMode));
-  const add = () => onChange(priceLines([...items, { no: 0, itemIndex: -1, name: "", description: "", qty: 1, unit: "", rate: 0, gstPct: defaultGst, gstAmount: 0, amount: 0, rateSource: "manual" }], gstMode));
+  const add = () => onChange(priceLines([...items, { no: 0, itemIndex: -1, name: "", description: "", qty: 1, unit: "", rate: 0, discountPct: 0, gstPct: defaultGst, gstAmount: 0, amount: 0, rateSource: "manual" }], gstMode));
   const totals = computeTotals(items);
   const n = (v: string) => (v === "" ? 0 : Number(v));
 
   return (
     <div className="space-y-2">
       <div className="overflow-x-auto rounded-xl border border-[var(--border-card)]">
-        <table className="w-full min-w-[640px] text-xs">
+        <table className="w-full min-w-[760px] text-xs">
           <thead className="bg-[var(--bg-input)] text-left text-[11px] text-[var(--text-secondary)]">
             <tr>
               <th className="px-2 py-1.5">{labels.no}</th>
               <th className="px-2 py-1.5">{labels.name}</th>
               <th className="w-24 px-2 py-1.5">{labels.rate}</th>
+              <th className="w-16 px-2 py-1.5" title="Customer discount on the list rate (Management's offer, editable before the client answers)">Disc %</th>
               <th className="w-20 px-2 py-1.5">{labels.qty}</th>
               <th className="w-16 px-2 py-1.5">Unit</th>
               <th className="w-16 px-2 py-1.5">{labels.gst} %</th>
@@ -60,6 +61,7 @@ export default function QuoteItemEditor({
                   <Badge tone={it.rateSource === "management" ? "success" : it.rateSource === "rate-available" ? "warning" : "neutral"}>{SOURCE_LABEL[it.rateSource]}</Badge>
                 </td>
                 <td className="px-2 py-1.5"><input type="number" min={0} step="0.01" className={`${INPUT} ${it.rate <= 0 ? "border-[var(--color-warning)]" : ""}`} value={it.rate || ""} onChange={(e) => set(i, { rate: n(e.target.value) })} placeholder={it.rateSource === "rate-available" ? "Your rate" : undefined} /></td>
+                <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" title="Discount off the list rate" className={INPUT} value={it.discountPct || ""} onChange={(e) => set(i, { discountPct: Math.min(100, Math.max(0, n(e.target.value))) })} placeholder="0" /></td>
                 <td className="px-2 py-1.5"><input type="number" min={0} step="any" className={INPUT} value={it.qty || ""} onChange={(e) => set(i, { qty: n(e.target.value) })} /></td>
                 <td className="px-2 py-1.5"><input className={INPUT} value={it.unit} onChange={(e) => set(i, { unit: e.target.value })} /></td>
                 <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" className={INPUT} value={it.gstPct} onChange={(e) => set(i, { gstPct: n(e.target.value) })} /></td>

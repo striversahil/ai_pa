@@ -90,7 +90,7 @@ describe('a linked quote reads the floor', () => {
   });
 });
 
-describe('a discount is never visible to sales', () => {
+describe('legacy estimate discounts stay net; new quote discounts are real', () => {
   it('the backfilled line rate carries the discount (net price prints)', () => {
     assert.match(fold, /rate = ROUND\(amount \/ \(1 \+ gstPct \/ 100\.0\) \/ qty, 4\)/);
     assert.match(fold, /quoteId IN \(SELECT id FROM core_quote WHERE zohoEstimateId <> ''\)/);
@@ -106,10 +106,10 @@ describe('a discount is never visible to sales', () => {
     assert.equal(soDoc.printedRate({ rate: 250, qty: 0, itemTotal: 0 }), 250);
   });
 
-  it('no quote line model carries a discount field', () => {
+  it('the quote line model carries the new customer discount (founder 2026-12-17)', () => {
     const beTypes = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'types.ts');
     const itemBlock = beTypes.slice(beTypes.indexOf('export interface CoreQuoteItem'), beTypes.indexOf('export interface QuoteTotals'));
-    assert.doesNotMatch(itemBlock, /discount/i);
+    assert.match(itemBlock, /discountPct/);
   });
 });
 

@@ -4,10 +4,10 @@ import type { QuoteCoreLine } from "./document";
 import { computeLine } from "./document";
 
 const make = (no: number, name: string, description: string, qty: number, unit: string, rate: number, gstPct = 18, discountPct = 0): QuoteCoreLine => {
-  const money = computeLine({ qty, rate, gstPct }, "exclusive");
+  const money = computeLine({ qty, rate, gstPct, discountPct }, "exclusive");
   return {
-    no, itemIndex: no - 1, name, description, qty, unit, rate, gstPct,
-    gstAmount: money.gstAmount, amount: money.amount, rateSource: "management", discountPct,
+    no, itemIndex: no - 1, name, description, qty, unit, rate, discountPct, gstPct,
+    gstAmount: money.gstAmount, amount: money.amount, rateSource: "management",
   };
 };
 

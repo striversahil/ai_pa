@@ -12,8 +12,9 @@ import type { CoreQuote, CoreQuoteItem, GstMode, QuoteColumnLabels, QuoteTemplat
 import { normalizeColumns } from "./template";
 import { amountInWords } from "./words";
 
-/** A quotation line plus the optional discount the editor may carry. */
-export type QuoteCoreLine = CoreQuoteItem & { discountPct?: number };
+/** A quotation line. `discountPct` (from `CoreQuoteItem`) is the customer
+ *  discount carried onto the printed document. */
+export type QuoteCoreLine = CoreQuoteItem;
 
 export const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
 const num = (v: unknown): number => {
@@ -27,8 +28,19 @@ export function clampGst(v: unknown, fallback = 18): number {
   return Math.min(100, Math.max(0, round2(n)));
 }
 
-export function computeLine(input: { qty: number; rate: number; gstPct: number }, mode: GstMode = "exclusive"): { gstAmount: number; amount: number } {
-  const base = num(input.rate) * num(input.qty);
+/** Customer discount % clamped to 0–100. */
+export function clampDiscount(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, round2(n)));
+}
+
+/** One line's money: gross = rate × qty, taxable base = gross ×
+ *  (1 − discountPct/100). Existing lines carry 0, so the old math is
+ *  unchanged. Mirror: backend core-quote/pure.ts#computeLine. */
+export function computeLine(input: { qty: number; rate: number; gstPct: number; discountPct?: number }, mode: GstMode = "exclusive"): { gstAmount: number; amount: number } {
+  const gross = num(input.rate) * num(input.qty);
+  const base = gross * (1 - clampDiscount(input.discountPct) / 100);
   const pct = clampGst(input.gstPct);
   if (mode === "inclusive") {
     const amount = round2(base);
@@ -77,11 +89,11 @@ export interface QuoteDocRow {
   gstPct: number;
   gstAmount: number;
   amount: number;
-  /** Rupee discount folded into the rate (never stored on the line). */
+  /** Rupee discount on this line (gross − discounted base). */
   discount: number;
-  /** Discount as a share of the undiscounted line value. */
+  /** Discount as a share of the list line value. */
   discountPct: number;
-  /** qty × rate BEFORE the discount = amount + discount. */
+  /** qty × list rate BEFORE the discount = discounted base + discount. */
   gross: number;
   /** Optional per-line cell overrides (keyed by column id). */
   align: Record<string, "left" | "center" | "right">;
@@ -123,10 +135,10 @@ export interface QuoteDocument {
   fileName: string;
 }
 
-/** The discount a line can print: already folded into the rate, so it is
- *  derived, never added to the total. */
+/** The discount a line prints: `rate` is the list/gross unit rate, so the
+ *  discount is a real reduction to the taxable base (never added twice). */
 export function lineDiscount(pct: unknown, qty: number, rate: number): { discount: number; discountPct: number; gross: number } {
-  const p = Math.min(100, Math.max(0, num(pct)));
+  const p = clampDiscount(pct);
   const gross = round2(num(rate) * num(qty));
   const discount = round2((gross * p) / 100);
   return { discount, discountPct: round2(p), gross };

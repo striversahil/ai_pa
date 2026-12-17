@@ -15,6 +15,9 @@ export function httpError(message: string, status: number): Error {
 }
 
 export const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
+/** 4-decimal rounding — a pre-discount list rate derived from a net final can
+ *  land on repeating decimals (₹950 net at 28% off → ₹1319.4444). */
+export const round4 = (n: number): number => Math.round((Number(n) || 0) * 10000) / 10000;
 const num = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -28,10 +31,33 @@ export function clampGst(v: unknown, fallback = 18): number {
   return Math.min(100, Math.max(0, round2(n)));
 }
 
-/** One line's stored money. exclusive: gst = rate×qty×pct/100, amount = base + gst.
- *  inclusive: amount = rate×qty, gst = amount − amount/(1+pct/100). */
-export function computeLine(input: { qty: number; rate: number; gstPct: number }, mode: GstMode = 'exclusive'): { gstAmount: number; amount: number } {
-  const base = num(input.rate) * num(input.qty);
+/** Customer discount % clamped to 0–100 (a typo can never give away more than
+ *  the whole line). */
+export function clampDiscount(v: unknown): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, round2(n)));
+}
+
+/** The list/gross unit rate that prints BEFORE a customer discount, from the
+ *  net rate Management committed. Mirrors the enquiry-side discount semantics
+ *  (discount-first-then-margin = margin-first-then-discount): a line
+ *  rate 2100 · 20% off and a net 1680 describe the same money. A fully
+ *  discounted (100%) or free line has no recoverable list rate — the caller
+ *  keeps it net with no discount instead. */
+export function listRateFromNet(net: number, discountPct: unknown): number {
+  const d = clampDiscount(discountPct);
+  const n = num(net);
+  if (d <= 0 || d >= 100) return round4(n);
+  return round4(n / (1 - d / 100));
+}
+
+/** One line's stored money: gross = rate × qty, taxable base = gross ×
+ *  (1 − discountPct/100). exclusive: gst = base×pct/100, amount = base + gst.
+ *  inclusive: amount = base, gst = amount − amount/(1+pct/100). */
+export function computeLine(input: { qty: number; rate: number; gstPct: number; discountPct?: number }, mode: GstMode = 'exclusive'): { gstAmount: number; amount: number } {
+  const gross = num(input.rate) * num(input.qty);
+  const base = gross * (1 - clampDiscount(input.discountPct) / 100);
   const pct = clampGst(input.gstPct);
   if (mode === 'inclusive') {
     const amount = round2(base);
@@ -68,7 +94,13 @@ export function normalizeItem(raw: any, index: number, defaultGst: number, mode:
   if (qty <= 0) throw httpError(`Item ${index + 1} (${name}): qty must be above 0`, 400);
   if (rate < 0) throw httpError(`Item ${index + 1} (${name}): rate cannot be negative`, 400);
   const gstPct = clampGst(raw?.gstPct ?? defaultGst, defaultGst);
-  const line = computeLine({ qty, rate, gstPct }, mode);
+  const discountPct = clampDiscount(raw?.discountPct);
+  // A discounted line's list rate comes from net ÷ (1 − d) and can repeat
+  // (₹950 net at 28% off → ₹1319.4444); keep 4 decimals so the discounted base
+  // still lands on Management's committed net. Undiscounted money stays
+  // 2-decimal as before.
+  const listRate = discountPct > 0 ? round4(rate) : round2(rate);
+  const line = computeLine({ qty, rate: listRate, gstPct, discountPct }, mode);
   return {
     no: index + 1,
     itemIndex: Number.isInteger(raw?.itemIndex) ? Number(raw.itemIndex) : -1,
@@ -76,7 +108,8 @@ export function normalizeItem(raw: any, index: number, defaultGst: number, mode:
     description: txt(raw?.description, 1000),
     qty,
     unit: txt(raw?.unit, 24),
-    rate: round2(rate),
+    rate: listRate,
+    discountPct,
     gstPct,
     ...line,
     rateSource: SOURCES.includes(raw?.rateSource) ? raw.rateSource : 'manual',

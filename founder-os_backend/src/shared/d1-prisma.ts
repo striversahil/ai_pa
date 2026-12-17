@@ -544,7 +544,7 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
 const FLOAT_FIELDS: Record<string, string[]> = {
   // Sales → Quotation (mig 0222). No DATE/BOOL fields: timestamps are ISO TEXT.
   core_quote: ['gstPctDefault', 'subTotal', 'gstTotal', 'total'],
-  core_quote_item: ['qty', 'rate', 'gstPct', 'gstAmount', 'amount'],
+  core_quote_item: ['qty', 'rate', 'discountPct', 'gstPct', 'gstAmount', 'amount'],
   core_quote_comment: [],
   core_quote_so_link: [],
   Estimate: ['total'],

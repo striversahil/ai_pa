@@ -12,6 +12,7 @@ import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import { openLoops } from "@/enquiry/loops";
 import { enquiryRateState } from "@/enquiry/rate-state";
 import { orderBriefFor } from "@/enquiry/brief";
+import { listRateFromNet } from "@/enquiry/pricing";
 import { filesToUploadedMedia, dragHasFiles } from "../lib/imageFiles";
 import type { SpecificationsSectionProps } from "./specifications-section/types";
 import { MAX_MEDIA_BYTES } from "./specifications-section/helpers";
@@ -588,8 +589,15 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                 {(it as any).rateUnit
                                   ? ` · Unit: ${String((it as any).rateUnit).slice(0, 24)}`
                                   : (selRate as any)?.size ? ` · Size: ${String((selRate as any).size).slice(0, 60)}` : ""}
-                                {/* discount hidden in enquiry-tracker (sales) — management-only */}
-                                {mode !== "none" && (it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% off` : ""}
+                                {/* Management's customer discount is Sales-facing too
+                                    (founder ask 2026-12-17): show list → discount → net,
+                                    never the net alone. */}
+                                {(() => {
+                                  const fd = Number((it as any).finalDiscountPercent) || 0;
+                                  if (!fd) return "";
+                                  const net = Number(it.finalRate) || 0;
+                                  return ` · ${fd}% off (list ₹${listRateFromNet(net, fd).toLocaleString("en-IN")})`;
+                                })()}
                               </p>
                             )}
                             {refs.length > 0 && (
@@ -621,10 +629,11 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                 {alts.map((a, ai) => {
                                   const altFinal = (a as any)?.sharedFinalRate !== undefined && (a as any)?.sharedFinalRate !== null
                                     ? Number((a as any).sharedFinalRate) : Number(a.rate);
+                                  const altDiscount = Number((it as any).finalDiscountPercent) || 0;
                                   return (
                                   <div key={ai} className="space-y-0.5">
                                     <p className="text-[11px] font-bold text-[var(--text-primary)]">
-                                      Alternate option {ai + 1} · <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">₹{altFinal.toLocaleString("en-IN")}</span>{(a as any)?.size ? ` · ${String((a as any).size).slice(0, 60)}` : ""}
+                                      Alternate option {ai + 1} · <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">₹{altFinal.toLocaleString("en-IN")}</span>{altDiscount > 0 ? ` · ${altDiscount}% off (list ₹${listRateFromNet(altFinal, altDiscount).toLocaleString("en-IN")})` : ""}{(a as any)?.size ? ` · ${String((a as any).size).slice(0, 60)}` : ""}
                                     </p>
                                     {(a as any)?.salesNote && (
                                       <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">{String((a as any).salesNote)}</p>

@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import type { EnquiryItem, EnquiryItemRate, EnquiryMedia } from "@/types";
 import { parseMoneyInput, parseSignedMoneyInput, historyDateChip } from "@/types";
-import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, type RowPriceDraft } from "@/enquiry/pricing";
+import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, listRateFromNet, type RowPriceDraft } from "@/enquiry/pricing";
 import { isOpenSpecFlag, isSpecDraftPendingManagement, isSpecForwardedToSales } from "@/enquiry/queue";
 import LoopCards from "@/components/LoopCards";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
@@ -679,7 +679,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           <span className="font-extrabold text-emerald-400">₹{Number(it.finalRate).toLocaleString("en-IN")}</span>
                         </span>
                         {(it as any).finalDiscountPercent ? (
-                          <span className="text-[var(--text-tertiary)]">{String((it as any).finalDiscountPercent)}% off</span>
+                          <span className="text-[var(--text-tertiary)]">{String((it as any).finalDiscountPercent)}% off · list ₹{listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")}</span>
                         ) : null}
                         {it.finalizedAt && (
                           <span className="text-[var(--text-tertiary)]">{historyDateChip(it.finalizedAt)}</span>
@@ -1113,7 +1113,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 space-y-1.5">
                       <p className="text-[11px] font-extrabold text-emerald-400">
                         {it.internalRates ? "Rate available internally" : !it.selectedVendor && (it.rates ?? []).length === 0 ? "Direct final (no vendor quote)" : "Rate Received"}: ₹{Number(it.finalRate).toLocaleString("en-IN")}
-                        {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% off` : ""}
+                        {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% off (list ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")})` : ""}
                         {(it as any).rateUnit ? ` · Unit: ${String((it as any).rateUnit)}` : ""}
                       </p>
                       {(() => {
@@ -1140,7 +1140,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           </>
                         );
                       })()}
-                      <p className="text-[10px] text-[var(--text-tertiary)]">Committed — sales sees this rate.{(it as any).finalDiscountPercent ? ` Discount ${String((it as any).finalDiscountPercent)}% applied.` : ""}</p>
+                      <p className="text-[10px] text-[var(--text-tertiary)]">Committed — sales sees this price.{(it as any).finalDiscountPercent ? ` List ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")} − ${String((it as any).finalDiscountPercent)}% discount.` : ""}</p>
                       {/* Keep / Revise flag: Keep confirms the committed rate,
                           Revise unlocks the vendor list + margin to override
                           with another quote. One Save applies + re-stamps. */}
@@ -1162,15 +1162,24 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   ) : (
                   <>
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       <input
                         value={discountInputs[i] ?? ""}
                         onChange={(e) => setDiscountInputs((prev) => ({ ...prev, [i]: e.target.value }))}
-                        placeholder="Disc. %"
+                        placeholder="Custom disc. %"
+                        title="Customer discount Management offers to Sales — travels to the quotation as a real line discount"
                         inputMode="decimal"
-                        className="w-20 px-2 py-1 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                        className="w-28 px-2 py-1 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
                       />
                       <span className="text-[11px] font-bold text-[var(--text-tertiary)]">% off</span>
+                      {ri !== undefined && Number((rates[ri] as any)?.discountPercent) > 0 && (
+                        <button type="button"
+                          onClick={() => setDiscountInputs((prev) => ({ ...prev, [i]: String(Number((rates[ri] as any).discountPercent)) }))}
+                          title="Use the vendor's own discount as Management's customer discount"
+                          className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 text-[10px] font-extrabold cursor-pointer border-0 whitespace-nowrap">
+                          Use vendor {String((rates[ri] as any).discountPercent)}%
+                        </button>
+                      )}
                     </div>
                     <div className="flex rounded-lg border border-[var(--border-card)] overflow-hidden text-[11px] font-bold">
                       <button type="button"
@@ -1225,6 +1234,11 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         {mode === "final" && discBase !== undefined && preview !== null && computed && (
                           <p className="text-[10px] text-[var(--text-tertiary)]">
                             Markup derived: {fmtINR(computed.markup)} over {fmtINR(discBase)}{disc > 0 ? " (discounted)" : ""}
+                          </p>
+                        )}
+                        {disc > 0 && preview !== null && (
+                          <p className="text-[10px] font-semibold text-indigo-400">
+                            Sales sees: list {fmtINR(listRateFromNet(preview, disc))} − {disc}% = {fmtINR(preview)} net
                           </p>
                         )}
                       </>

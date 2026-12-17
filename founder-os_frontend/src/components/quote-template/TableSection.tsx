@@ -113,7 +113,7 @@ export default function TableSection({ design, update }: SectionProps) {
             </div>
           ) : null}
         </div>
-        <p className="rounded-md bg-[var(--bg-input)] px-2 py-1.5 text-[10px] leading-snug text-[var(--text-tertiary)]">Discount columns read the discount the sales head types on each quotation line (it already reduces the line rate, so totals never change). A custom column is a free heading — it prints empty until the quotation data carries a value for it. HSN/SAC still travels inside the item description.</p>
+        <p className="rounded-md bg-[var(--bg-input)] px-2 py-1.5 text-[10px] leading-snug text-[var(--text-tertiary)]">Discount columns read the discount typed on each quotation line (Management prefills it). The discount reduces the line&apos;s taxable value; the totals print it above the sub total. A custom column is a free heading — it prints empty until the quotation data carries a value for it. HSN/SAC still travels inside the item description.</p>
       </Accordion>
 
       <Accordion title="Pagination" subtitle={`1 page up to ${t.singlePageMaxItems} items`} defaultOpen>
