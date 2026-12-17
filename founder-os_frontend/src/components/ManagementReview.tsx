@@ -8,7 +8,7 @@ import { isMyTurn } from "@/enquiry-threads/types";
 import { Table, thClass, tdClass } from "@/components/ui/Table";
 import type { Enquiry } from "@/types";
 import { enquiryLabel, historyDateChip } from "@/types";
-import { itemNeedsDecision, isOpenSpecFlag, isManagementPendingEnquiry, isManagementHistoryEnquiry, isZohoClosedStatus, ratesCoverage, hasOpenQuery, hasResolvedQuery, isSpecDraftPendingManagement } from "@/enquiry/queue";
+import { itemNeedsDecision, isOpenSpecFlag, isManagementPendingEnquiry, isManagementHistoryEnquiry, isZohoClosedStatus, hasOpenQuery, hasResolvedQuery, isSpecDraftPendingManagement } from "@/enquiry/queue";
 import { matchesEnquiryQuery } from "@/enquiry/search";
 import { revisionUndecidedItems } from "@/enquiry/revise";
 import { toEnquiry } from "@/enquiry/normalize";
@@ -651,30 +651,6 @@ export default function ManagementReview() {
     const items = e.items ?? [];
     const { done, total } = loopProgress(e);
     const held = items.filter((it) => isOpenSpecFlag(it)).length;
-    // Rates coverage badge: did procurement quote every loop item?
-    // True bypasses (rateAvailable/internal/notAvailable) are excluded, but
-    // spec-HELD items still have no rates — they block green and show as
-    // held (with sales). Count + tooltip naming what's missing; row only.
-    const cov = ratesCoverage(e);
-    const covDenom = cov.total + cov.held;
-    const covBits: string[] = [];
-    if (cov.pending.length > 0) covBits.push(`Awaiting rates: ${cov.pending.slice(0, 5).join(", ")}${cov.pending.length > 5 ? ` +${cov.pending.length - 5} more` : ""}`);
-    if (cov.held > 0) covBits.push(`Held — awaiting sales fix: ${cov.heldNames.slice(0, 5).join(", ")}${cov.heldNames.length > 5 ? ` +${cov.heldNames.length - 5} more` : ""}`);
-    const covTitle = covDenom === 0
-      ? "No quotable items — bypass only"
-      : cov.complete
-        ? `All ${cov.total} items quoted by procurement`
-        : covBits.join(" · ");
-    const covBadge = covDenom === 0 ? (
-      <span title={covTitle}
-        className="ml-2 inline-block px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-zinc-500/10 text-zinc-500 border border-zinc-500/30 align-middle">No rates needed</span>
-    ) : cov.complete ? (
-      <span title={covTitle}
-        className="ml-2 inline-block px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 align-middle">✓ {cov.rated}/{covDenom} rates in</span>
-    ) : (
-      <span title={covTitle}
-        className="ml-2 inline-block px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 align-middle">{cov.rated}/{covDenom} rates in{cov.held > 0 ? ` · ${cov.held} held` : ""}</span>
-    );
     const latest = mode === "history"
       ? (items.map((it) => it.finalizedAt ?? "").sort().reverse()[0] || undefined)
       : undefined;
@@ -689,7 +665,7 @@ export default function ManagementReview() {
           <span className="font-semibold text-[var(--text-primary)]">{e.clientCompany || "\u2014"}</span>
         </td>
         <td className={tdClass}>
-          <span className="font-bold text-[var(--text-primary)]">{items.length} item{items.length === 1 ? "" : "s"}</span>{covBadge}
+          <span className="font-bold text-[var(--text-primary)]">{items.length} item{items.length === 1 ? "" : "s"}</span>
           {items.some((it) => isSpecDraftPendingManagement(it)) && (
             <span className="ml-2 inline-block rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 align-middle text-[10px] font-extrabold text-amber-700 dark:text-amber-300"
               title="Procurement's fix-spec request is a draft with Management — confirm it before Sales sees it">
