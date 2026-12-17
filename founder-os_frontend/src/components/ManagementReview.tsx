@@ -660,14 +660,11 @@ export default function ManagementReview() {
           <span className="font-semibold text-[var(--text-primary)]">{e.clientCompany || "\u2014"}</span>
         </td>
         <td className={tdClass}>
-          <span className="font-bold text-[var(--text-primary)]">{items.length} item{items.length === 1 ? "" : "s"}</span>
-          {items.some((it) => isSpecDraftPendingManagement(it)) && (
-            <span className="ml-2 inline-block rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 align-middle text-[10px] font-extrabold text-amber-700 dark:text-amber-300"
-              title="Procurement's fix-spec request is a draft with Management — confirm it before Sales sees it">
-              Fix spec requested
-            </span>
-          )}
-          <ItemDeskSummary buckets={itemBuckets(e, managementQueryThreads, "management")} focus={tabDesk} />
+          <ItemDeskSummary
+            buckets={itemBuckets(e, managementQueryThreads, "management")}
+            focus={tabDesk}
+            total={items.length}
+            draftCount={items.filter((it) => isSpecDraftPendingManagement(it)).length} />
         </td>
         <td className={tdClass}>
           <span className="text-[11px] text-[var(--text-secondary)] whitespace-nowrap">

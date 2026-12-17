@@ -26,18 +26,38 @@ const CHIP: Record<ItemBucket, string> = {
 // "Rates awaiting" (procurement) say what is owed, not merely which desk holds it.
 const SHORT: Record<ItemBucket, string> = { sales: "Fix spec", procurement: "Rates awaiting", management: "Management", query: "Queries", closed: "Decided" };
 
-/** Queue-row summary: item COUNT per desk (the compact row never prints item
- *  names — they live in the drawer). */
-export function ItemDeskSummary({ buckets, focus }: { buckets: ItemBuckets; focus: ItemBucket | null }) {
+/** Queue-row summary: total items, then one tidy row of PENDING desk counts
+ *  (the compact row never prints item names — they live in the drawer).
+ *  `Decided` is dropped here: the Decisions column already reports it. */
+export function ItemDeskSummary({ buckets, focus, total, draftCount = 0 }: {
+  buckets: ItemBuckets;
+  focus: ItemBucket | null;
+  total: number;
+  draftCount?: number;
+}) {
+  const pending = bucketOrder(focus).filter((b) => b !== "closed" && buckets[b].length > 0);
   return (
-    <span className="mt-1 block">
-      <span className="flex flex-wrap gap-1">
-        {bucketOrder(focus).filter((b) => buckets[b].length > 0).map((b) => (
-          <span key={b} className={`px-1.5 py-0.5 rounded-full border text-[10px] font-extrabold whitespace-nowrap ${CHIP[b]}`}>
-            {SHORT[b]} {buckets[b].length}
-          </span>
-        ))}
+    <span className="mt-1 flex flex-col gap-1">
+      <span className="text-[11px] font-extrabold leading-none text-[var(--text-primary)]">
+        {total} item{total === 1 ? "" : "s"}
       </span>
+      {(pending.length > 0 || draftCount > 0) && (
+        <span className="flex flex-wrap items-center gap-1">
+          {pending.map((b) => (
+            <span key={b} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold leading-none whitespace-nowrap ${CHIP[b]}`}>
+              {SHORT[b]}
+              <span className="tabular-nums opacity-80">{buckets[b].length}</span>
+            </span>
+          ))}
+          {draftCount > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold leading-none whitespace-nowrap text-amber-700 dark:text-amber-300"
+              title="Procurement's fix-spec request is a draft with Management — confirm it before Sales sees it">
+              Fix spec requested
+              <span className="tabular-nums opacity-80">{draftCount}</span>
+            </span>
+          )}
+        </span>
+      )}
     </span>
   );
 }

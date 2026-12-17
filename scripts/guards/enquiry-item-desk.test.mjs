@@ -60,7 +60,7 @@ describe('enquiry item desk split', () => {
     assert.match(drawer, /itemFilter=\{shown \? \(i\) => shown\.has\(i\) : undefined\}/);
     const review = read('components', 'ManagementReview.tsx');
     assert.doesNotMatch(review, /<Modal/);
-    assert.match(review, /<ItemDeskSummary /);
+    assert.match(review, /<ItemDeskSummary/);
   });
 });
 
