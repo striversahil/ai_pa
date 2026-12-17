@@ -12,7 +12,6 @@ import { itemNeedsDecision, isOpenSpecFlag, isManagementPendingEnquiry, isManage
 import { matchesEnquiryQuery } from "@/enquiry/search";
 import { revisionUndecidedItems } from "@/enquiry/revise";
 import { toEnquiry } from "@/enquiry/normalize";
-import { enquirySalesSignal } from "@/enquiry/sales-signal";
 import { preserveItemMedia } from "@/enquiry/merge";
 import { useHeldSaves } from "@/hooks/useHeldSaves";
 import { isManagementPending } from "./management-review/helpers";
@@ -669,14 +668,6 @@ export default function ManagementReview() {
             </span>
           )}
           <ItemDeskSummary buckets={itemBuckets(e, managementQueryThreads, "management")} focus={tabDesk} />
-          {(() => {
-            const sig = enquirySalesSignal(e as any);
-            return sig ? (
-              <span className="mt-0.5 block text-[10px] text-emerald-600 dark:text-emerald-400 whitespace-pre-wrap leading-relaxed border-l-2 border-emerald-500/30 pl-1.5 max-w-[22rem] line-clamp-2" title={sig}>
-                <span className="font-bold">For sales: </span>{sig.length > 90 ? `${sig.slice(0, 90)}…` : sig}
-              </span>
-            ) : null;
-          })()}
         </td>
         <td className={tdClass}>
           <span className="text-[11px] text-[var(--text-secondary)] whitespace-nowrap">

@@ -17,7 +17,6 @@ import { enquiryLabel, historyDateChip } from "@/types";
 import { itemNeedsRates, isOpenSpecFlag, isProcurementHistoryEnquiry, isSubmitted, isFreshQuotableItem, isZohoCancelledStatus, isZohoClosedStatus, procurementSubmittable, hasOpenSalesLoop, openLoops } from "@/enquiry/queue";
 import { matchesEnquiryQuery } from "@/enquiry/search";
 import { toEnquiry } from "@/enquiry/normalize";
-import { enquirySalesSignal } from "@/enquiry/sales-signal";
 import { isProcurementPending, byNewest, fmtDate } from "./procurement-queue/helpers";
 import type { EnquiryList } from "./procurement-queue/types";
 import { EnquiryStatus } from "./procurement-queue/EnquiryStatus";
@@ -347,14 +346,7 @@ export default function ProcurementQueue() {
         </td>
         <td className={tdClass}>
           <span className="font-bold text-[var(--text-primary)]">{items.length} item{items.length === 1 ? "" : "s"}</span>
-          {(() => {
-            const sig = enquirySalesSignal(e);
-            return sig ? (
-              <span className="mt-0.5 block text-[10px] text-emerald-600 dark:text-emerald-400 whitespace-pre-wrap leading-relaxed border-l-2 border-emerald-500/30 pl-1.5 max-w-[22rem] line-clamp-2" title={sig}>
-                <span className="font-bold">For sales: </span>{sig.length > 90 ? `${sig.slice(0, 90)}…` : sig}
-              </span>
-            ) : null;
-          })()}
+
         </td>
         <td className={tdClass}>
           <span className="text-[11px] text-[var(--text-secondary)] whitespace-nowrap">
