@@ -76,6 +76,16 @@ describe('open queries are an item split inside the enquiry', () => {
     assert.deepEqual(d.itemBuckets(e, [{ enquiryId: 'q1', itemIndex: 1, status: 'resolved', waitingOn: 'management' }]).query, []);
     assert.deepEqual(d.itemBuckets({ id: 'q2', items: [{ name: 'L', loops: [loop('query', 'management')] }] }).query, [0]);
   });
+  it('a stale spec flag on a rate-available item is nothing pending (all buckets empty but closed)', () => {
+    const b = d.itemBuckets({ id: 'e10', items: [{ name: 'X', rateAvailable: true, loops: [loop('spec', 'sales')] }] });
+    assert.deepEqual([b.sales, b.procurement, b.management, b.query], [[], [], [], []]);
+  });
+  it('stage rows list only pending enquiries, management > rates > spec, and fetch queried rows by id', () => {
+    const mr = read('components', 'ManagementReview.tsx');
+    assert.match(mr, /b\.management\.length \? 0 : b\.procurement\.length \? 1 : b\.sales\.length \? 2/);
+    assert.match(mr, /\.filter\(\(x\) => x\.r < 4\)/);
+    assert.match(mr, /useQueriedEnquiries\(/);
+  });
   it('the stage board has no flat inbox / Open enquiry detour', () => {
     const board = read('components', 'management-review', 'StageBoard.tsx');
     assert.doesNotMatch(board, /<ThreadInbox /);

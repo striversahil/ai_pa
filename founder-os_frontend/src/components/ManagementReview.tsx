@@ -20,6 +20,7 @@ import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
 import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
 import { enquiryStage, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
 import StageBoard from "./management-review/StageBoard";
+import { useQueriedEnquiries } from "./management-review/useQueriedEnquiries";
 
 /** Union of the open sets by id, most-recent activity first. The server
  *  partitions (unprocessed/active/spec-held/rates-awaited) OVERLAP by design —
@@ -389,6 +390,16 @@ export default function ManagementReview() {
   // when somebody is still asking about it (founder rule 2026-12-17): all
   // four open Sales queries sit on sent enquiries, and without this they
   // belonged to no stage, so the panel showed them under neither tab.
+  // Sent rows the queue payload never carries are fetched by id.
+  const queueIds = useMemo(() => new Set(mergeOpen(
+    queues.data?.active ?? [], queues.data?.unprocessed ?? [],
+    queues.data?.query ?? [], queues.data?.queryResolved ?? [], queues.data?.empty ?? [],
+  ).map((e) => e.id)), [queues.data]);
+  const queriedFetched = useQueriedEnquiries(
+    useMemo(() => inbox.open.map((t) => t.enquiryId), [inbox.open]),
+    queueIds,
+    inbox.open.map((t) => t.updatedAt).sort().pop() ?? "",
+  );
   const queriedSent: Enquiry[] = useMemo(() => {
     if (inbox.open.length === 0) return [];
     // Threads carry only an enquiryId, so the row is picked up from whatever
@@ -399,11 +410,11 @@ export default function ManagementReview() {
       queues.data?.query ?? [], queues.data?.queryResolved ?? [],
       queues.data?.empty ?? [],
     );
-    const byId = new Map(known.map((e) => [e.id, e]));
+    const byId = new Map([...known, ...queriedFetched].map((e) => [e.id, e]));
     return inbox.open
       .map((t) => byId.get(t.enquiryId))
       .filter((e): e is Enquiry => !!e);
-  }, [inbox.open, queues.data]);
+  }, [inbox.open, queues.data, queriedFetched]);
   const openEnquiries: Enquiry[] = useMemo(
     () => (pending.length > 0 || salesBucket.length > 0 || procurementBucket.length > 0 || queriedSent.length > 0
       ? mergeOpen(unprocessedEnquiries, pending, salesBucket, procurementBucket, queriedSent)
@@ -411,12 +422,22 @@ export default function ManagementReview() {
     [unprocessedEnquiries, pending, salesBucket, procurementBucket, queriedSent],
   );
   // Search narrows BOTH stages at once (one box, one query).
+  // A row is listed only when one of its items is actually pending — the
+  // same split the drawer opens with (bug 2026-12-17: a stale spec flag on a
+  // rate-available item listed an enquiry with nothing to do). Order: waiting
+  // on Management first, then Rates awaiting, then Fix spec, then queries
+  // only (founder ask 2026-12-17); newest activity breaks ties.
   const stageRows = useMemo(() => {
     const q = searchQuery.trim();
-    if (!q) return openEnquiries;
-    return openEnquiries.filter((e) => matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]));
+    const rank = (b: ReturnType<typeof itemBuckets>) =>
+      b.management.length ? 0 : b.procurement.length ? 1 : b.sales.length ? 2 : b.query.length ? 3 : 4;
+    const ranked = openEnquiries
+      .filter((e) => !q || matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]))
+      .map((e) => ({ e, r: rank(itemBuckets(e, inbox.open)) }))
+      .filter((x) => x.r < 4);
+    return ranked.sort((a, b) => a.r - b.r || byActivity(a.e, b.e)).map((x) => x.e);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openEnquiries, searchQuery, agents]);
+  }, [openEnquiries, searchQuery, agents, inbox.open]);
   const leadStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "lead"), [stageRows]);
   const quoteStage = useMemo(() => stageRows.filter((e) => enquiryStage(e as any) === "quote"), [stageRows]);
   // The item split inside the drawer follows the row's own stage.

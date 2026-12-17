@@ -15,7 +15,7 @@
 // injects the row renderer, so the table markup stays in one place.
 import React, { useMemo } from "react";
 import type { Enquiry } from "@/types";
-import { STAGE_HINT, STAGE_LABEL, variationSummary, variationText, noVariation } from "@/enquiry/stage";
+import { STAGE_LABEL, variationSummary, variationText, noVariation } from "@/enquiry/stage";
 import type { ReviewStage } from "@/enquiry/stage";
 
 const STAGE_TONE: Record<string, string> = {
@@ -60,12 +60,6 @@ export default function StageBoard(props: {
 
   return (
     <section className="space-y-3">
-      {/* The stage name and count live in the tab bar above; this board only
-          explains what the stage means and what is outstanding in it. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] text-[var(--text-tertiary)]">{STAGE_HINT[stage]}</span>
-      </div>
-
       {searching}
       <StageSummary rows={rows} />
 
