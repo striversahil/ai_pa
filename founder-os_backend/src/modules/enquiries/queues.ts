@@ -182,12 +182,18 @@ export function isProcurementHistoryEnquiry(e: EnquiryShape): boolean {
   return false;
 }
 
-/** Review STAGE of an active enquiry — `quote` once every item can be priced,
+/** Review STAGE of an enquiry — `quote` once every item can be priced,
  *  `lead` while prices are still being acquired. Same boundary as the
  *  quotation product uses to offer "Create Quotation". Mirrors
  *  `frontend/src/enquiry/stage.ts#enquiryStage` — change both together
  *  (guard management-stage-split). */
-export function enquiryStage(e: { items?: any[] | null } | null | undefined): 'lead' | 'quote' {
+export function enquiryStage(e: { items?: any[] | null; rateStatus?: string | null } | null | undefined): 'lead' | 'quote' {
+  // SENT means the quotation is prepared (founder rule 2026-12-17): finance
+  // may have dropped the rate fields of an item that went out, so item
+  // pricing alone would claim a completed quotation was never priced.
+  // Quotes in hand: 961 of 995 sent rows carry a core_quote; the other 34
+  // hold no open query, so this never resurrects a closed row.
+  if (String((e as any)?.rateStatus ?? '') === 'sent') return 'quote';
   const items = Array.isArray((e as any)?.items) ? (e as any).items : [];
   const quotable = (it: any): boolean => !!it && !it.notAvailable && (Number(it.finalRate) > 0 || it.rateAvailable === true);
   if (!items.some(quotable)) return 'lead';

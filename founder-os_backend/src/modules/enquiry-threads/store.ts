@@ -19,6 +19,7 @@ function rowToThread(r: any): EnquiryThread {
     itemIndex: Number(r.itemIndex) || 0, itemName: String(r.itemName ?? ''),
     channel: r.channel === 'internal' ? 'internal' : 'sales',
     category: r.category === 'product_query' || r.category === 'rate_negotiation' ? r.category : null,
+    stage: r.stage === 'lead' || r.stage === 'quote' ? r.stage : null,
     status: r.status === 'resolved' ? 'resolved' : 'open',
     openedBy: r.openedBy, waitingOn: r.waitingOn,
     parentThreadId: r.parentThreadId ? String(r.parentThreadId) : null,
@@ -98,11 +99,13 @@ export async function readMemberName(db: D1, email: string): Promise<string> {
 }
 
 /** Item name snapshot without loading the (multi-MB) items blob. */
-export async function readItemName(db: D1, enquiryId: string, itemIndex: number): Promise<{ exists: boolean; name: string }> {
+export async function readItemName(db: D1, enquiryId: string, itemIndex: number): Promise<{ exists: boolean; name: string; rateStatus: string | null; items: unknown }> {
   const r = await db
-    .prepare(`SELECT id, json_extract(items, '$[' || CAST(? AS INTEGER) || '].name') AS name FROM Enquiry WHERE id = ?`)
+    .prepare(`SELECT id, rateStatus, items, json_extract(items, '$[' || CAST(? AS INTEGER) || '].name') AS name FROM Enquiry WHERE id = ?`)
     .bind(Math.max(0, Math.floor(itemIndex)), enquiryId).first();
-  return { exists: !!r, name: String(r?.name ?? '') };
+  let items: unknown = [];
+  try { items = JSON.parse(String(r?.items ?? '[]')); } catch { items = []; }
+  return { exists: !!r, name: String(r?.name ?? ''), rateStatus: r?.rateStatus == null ? null : String(r.rateStatus), items };
 }
 
 /** Vendor names quoted on one item — used to scrub procurement-authored text
@@ -130,10 +133,10 @@ export async function readItemVendors(db: D1, enquiryId: string, itemIndex: numb
 export function insertThreadStatement(db: D1, t: EnquiryThread): any {
   return db
     .prepare(
-      `INSERT INTO EnquiryThread (id, enquiryId, itemIndex, itemName, channel, category, status, openedBy, waitingOn, parentThreadId, messages, createdAt, updatedAt, resolvedAt, resolvedBy)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO EnquiryThread (id, enquiryId, itemIndex, itemName, channel, category, stage, status, openedBy, waitingOn, parentThreadId, messages, createdAt, updatedAt, resolvedAt, resolvedBy)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(t.id, t.enquiryId, t.itemIndex, t.itemName, t.channel, t.category ?? null, t.status, t.openedBy, t.waitingOn, t.parentThreadId,
+    .bind(t.id, t.enquiryId, t.itemIndex, t.itemName, t.channel, t.category ?? null, t.stage ?? null, t.status, t.openedBy, t.waitingOn, t.parentThreadId,
       JSON.stringify(t.messages), t.createdAt, t.updatedAt, t.resolvedAt, t.resolvedBy);
 }
 

@@ -18,7 +18,7 @@ import { PageJumper } from "./management-review/PageJumper";
 import ReviewDrawer from "./management-review/ReviewDrawer";
 import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
 import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
-import { enquiryStage, type ReviewStage } from "@/enquiry/stage";
+import { enquiryStage, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
 import StageBoard from "./management-review/StageBoard";
 
 /** Union of the open sets by id, most-recent activity first. The server
@@ -53,6 +53,9 @@ export default function ManagementReview() {
   // History is the only thing left in a tab bar: the two live stages are
   // always on screen, stacked, so a row never hides behind a tab.
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Which stage tab is shown. Quote first: a desk reviewing quotations is
+  // usually there to finish one, and Quote holds the send/amend work.
+  const [reviewStage, setReviewStage] = useState<ReviewStage>("quote");
   // Queries with Sales and (privately) Procurement — Open = needs you first.
   // (The old loop-based "Estimates Query" tab is retired, founder ask 2026-11-21.)
   const inbox = useDeskInbox("management");
@@ -382,11 +385,30 @@ export default function ManagementReview() {
   // Pending from Procurement" lenses are gone as tabs: they answered "who
   // owes work" but not "where is this enquiry", and a row could double-list
   // across them. Both desks are now visible as a strip inside its stage.
+  // A SENT enquiry whose quotation was firmed up is still Quote Stage work
+  // when somebody is still asking about it (founder rule 2026-12-17): all
+  // four open Sales queries sit on sent enquiries, and without this they
+  // belonged to no stage, so the panel showed them under neither tab.
+  const queriedSent: Enquiry[] = useMemo(() => {
+    if (inbox.open.length === 0) return [];
+    // Threads carry only an enquiryId, so the row is picked up from whatever
+    // the panel already holds. Sent rows live in the `query` bucket exactly
+    // when an item loop or a thread is still open on them.
+    const known = mergeOpen(
+      queues.data?.active ?? [], queues.data?.unprocessed ?? [],
+      queues.data?.query ?? [], queues.data?.queryResolved ?? [],
+      queues.data?.empty ?? [],
+    );
+    const byId = new Map(known.map((e) => [e.id, e]));
+    return inbox.open
+      .map((t) => byId.get(t.enquiryId))
+      .filter((e): e is Enquiry => !!e);
+  }, [inbox.open, queues.data]);
   const openEnquiries: Enquiry[] = useMemo(
-    () => (pending.length > 0 || salesBucket.length > 0 || procurementBucket.length > 0
-      ? mergeOpen(unprocessedEnquiries, pending, salesBucket, procurementBucket)
+    () => (pending.length > 0 || salesBucket.length > 0 || procurementBucket.length > 0 || queriedSent.length > 0
+      ? mergeOpen(unprocessedEnquiries, pending, salesBucket, procurementBucket, queriedSent)
       : []),
-    [unprocessedEnquiries, pending, salesBucket, procurementBucket],
+    [unprocessedEnquiries, pending, salesBucket, procurementBucket, queriedSent],
   );
   // Search narrows BOTH stages at once (one box, one query).
   const stageRows = useMemo(() => {
@@ -726,6 +748,12 @@ export default function ManagementReview() {
     </div>
   );
 
+  // Open queries whose enquiry sits in these rows — the number on the tab.
+  const queryCountFor = (rows: Enquiry[]) => {
+    const ids = new Set(rows.map((e) => e.id));
+    return inbox.open.filter((t) => ids.has(t.enquiryId)).length;
+  };
+
   // The row table handed to each StageBoard (kept here so the row renderer
   // and its helpers live in one place).
   const StageRowTable = ({ rows }: { rows: Enquiry[] }) => enquiryTable(rows, "active");
@@ -765,15 +793,37 @@ export default function ManagementReview() {
               not already act on. Amendments never move a row back: a quoted
               enquiry that gained a line or changed a spec stays in Quote
               Stage and reports its outstanding work in the strip. */}
-          {(["lead", "quote"] as ReviewStage[]).map((stage) => {
-            const rows = stage === "lead" ? leadStage : quoteStage;
+          {/* Stage tabs (horizontal, founder ask 2026-12-17): one stage on
+              screen at a time, each tab carrying the count of enquiries AND
+              of open queries waiting in it. A Lead query can never render
+              under Quote because only the active tab's slots are mounted. */}
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-card)] pb-2">
+            {(["lead", "quote"] as ReviewStage[]).map((s) => {
+              const rows = s === "lead" ? leadStage : quoteStage;
+              const qc = queryCountFor(rows);
+              const on = s === reviewStage;
+              return (
+                <button key={s} type="button" onClick={() => setReviewStage(s)}
+                  className={"cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-extrabold transition " +
+                    (on ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/40" : "bg-transparent text-[var(--text-secondary)] border-transparent hover:bg-[var(--bg-input)]")}>
+                  {STAGE_LABEL[s]}
+                  <span className="ml-2 rounded-full bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px]">{rows.length}</span>
+                  {s === "quote" && qc > 0 && (
+                    <span className="ml-1 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-600 dark:text-sky-400">{qc} q</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {(() => {
+            const rows = reviewStage === "lead" ? leadStage : quoteStage;
             return (
-              <StageBoard key={stage} stage={stage} rows={rows} inbox={inbox}
+              <StageBoard key={reviewStage} stage={reviewStage} rows={rows} inbox={inbox}
                 searching={searchBox(rows.length)}
                 renderRows={StageRowTable}
                 onOpenEnquiry={(id) => setSelectedId(id)} />
             );
-          })}
+          })()}
           {/* History sits BELOW the two live stages and stays collapsed by
               default: decided work is reference, not a queue. */}
           <section className="space-y-2">

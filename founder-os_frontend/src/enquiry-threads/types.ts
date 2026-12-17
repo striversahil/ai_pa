@@ -14,6 +14,13 @@ export type ThreadStatus = 'open' | 'resolved';
 export type ThreadCategory = 'product_query' | 'rate_negotiation';
 export const THREAD_CATEGORIES: readonly ThreadCategory[] = ['product_query', 'rate_negotiation'];
 
+/** Which Review stage this query came from (founder ask 2026-12-17). Stamped
+ *  by the server when the thread opens, from the enquiry's stage at that
+ *  moment — a query on a SENT enquiry is a Quote Stage query. NULL = row
+ *  created before stages existed; the panel derives its stage instead. */
+export type ThreadStage = 'lead' | 'quote';
+export const THREAD_STAGES: readonly ThreadStage[] = ['lead', 'quote'];
+
 /** Enquiry-locker URL only (uploaded first via lib/imageFiles uploadMediaFile). */
 export interface ThreadAttachment {
   url: string;
@@ -42,6 +49,8 @@ export interface EnquiryThread {
   itemName: string;
   channel: ThreadChannel;
   category: ThreadCategory | null;
+  /** Review stage the query was raised from; null on legacy rows. */
+  stage: ThreadStage | null;
   status: ThreadStatus;
   openedBy: ThreadDesk;
   waitingOn: ThreadDesk;

@@ -9,6 +9,8 @@ import { FRONTEND_SRC, BACKEND_DIR, bundleToFile } from './_bundle.mjs';
 
 const fe = await import(bundleToFile(join(FRONTEND_SRC, 'enquiry', 'stage.ts'), { alias: { '@': FRONTEND_SRC } }));
 const be = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'queues.ts'), { alias: { '@': join(BACKEND_DIR, 'src') } }));
+const th = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiry-threads', 'pure.ts'), { alias: { '@': join(BACKEND_DIR, 'src') } }));
+const regionStage = th.stageOf;
 
 const priced = (name) => ({ name, qty: '1', spec: 's', media: [], finalRate: 10 });
 const unpriced = (name) => ({ name, qty: '1', spec: 's', media: [] });
@@ -55,5 +57,26 @@ describe('review stage split', () => {
   it('null and empty enquiries are Lead, never Quote', () => {
     assert.equal(fe.enquiryStage(null), 'lead');
     assert.equal(fe.enquiryStage({}), 'lead');
+  });
+  it('a SENT enquiry is Quote even when its items no longer carry rates', () => {
+    // Finance may drop the rate fields of an item that already went out, so
+    // item pricing alone would claim a completed quotation was never priced.
+    const e = { id: 'e', rateStatus: 'sent', items: [unpriced('a')] };
+    assert.equal(fe.enquiryStage(e), 'quote');
+    assert.equal(be.enquiryStage(e), 'quote');
+  });
+
+  it('a query raised on a sent enquiry is stamped Quote by the server rule', () => {
+    // The panel routes a query by the stage the thread recorded, so the
+    // stamp and the enquiry stage must be the same answer for sent rows.
+    const sent = { id: 'e', rateStatus: 'sent', items: [unpriced('a')] };
+    assert.equal(regionStage(sent), be.enquiryStage(sent));
+    assert.equal(regionStage({ id: 'e', rateStatus: 'rate_pending', items: [unpriced('a')] }), 'lead');
+  });
+
+  it('sent + priced rows keep the two rules in agreement', () => {
+    const e = { id: 'e', rateStatus: 'sent', items: [priced('a')] };
+    assert.equal(fe.enquiryStage(e), 'quote');
+    assert.equal(regionStage(e), 'quote');
   });
 });

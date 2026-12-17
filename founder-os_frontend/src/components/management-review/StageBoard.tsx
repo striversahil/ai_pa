@@ -63,24 +63,34 @@ export default function StageBoard(props: {
   const { stage, rows, inbox, searching, renderRows, onOpenEnquiry } = props;
   // Queries shown with THIS stage: a thread belongs to the stage its enquiry
   // is in right now, so Lead and Quote never both claim the same question.
-  const ids = useMemo(() => new Set(rows.map((e) => e.id)), [rows]);
+  // A query belongs to the stage it was RAISED from (stamped on the thread),
+  // falling back to its enquiry's current stage for legacy rows that carry
+  // none. That keeps a question asked during quotation with the quotation
+  // even after the enquiry is amended.
+  const stageOfThread = useMemo(() => {
+    const byId = new Map(rows.map((e) => [e.id, stage]));
+    return (t: any) => {
+      const own = t.stage === "lead" || t.stage === "quote" ? t.stage : null;
+      return own ?? byId.get(t.enquiryId) ?? "lead";
+    };
+  }, [rows, stage]);
+  const keep = (t: any) => stageOfThread(t) === stage;
   const stageInbox = useMemo(() => ({
     ...inbox,
-    open: inbox.open.filter((t: any) => ids.has(t.enquiryId)),
-    resolved: inbox.resolved.filter((t: any) => ids.has(t.enquiryId)),
-    waitingOnYou: inbox.open.filter((t: any) => ids.has(t.enquiryId) && t.waitingOn === "management").length,
-  }), [inbox, ids]) as DeskInbox;
+    open: inbox.open.filter((t: any) => keep(t)),
+    resolved: inbox.resolved.filter((t: any) => keep(t)),
+    waitingOnYou: inbox.open.filter((t: any) => keep(t) && t.waitingOn === "management").length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [inbox, stageOfThread]) as DeskInbox;
   const [showQueries, setShowQueries] = useState(false);
   const queryCount = stageInbox.open.length;
   const Rows = renderRows;
 
   return (
     <section className="space-y-3">
+      {/* The stage name and count live in the tab bar above; this board only
+          explains what the stage means and what is outstanding in it. */}
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-bold font-heading text-[var(--text-primary)]">{STAGE_LABEL[stage]}</h2>
-        <span className={"px-2 py-0.5 rounded-full border text-[11px] font-extrabold " + STAGE_TONE[stage]}>
-          {rows.length}
-        </span>
         <span className="text-[11px] text-[var(--text-tertiary)]">{STAGE_HINT[stage]}</span>
       </div>
 

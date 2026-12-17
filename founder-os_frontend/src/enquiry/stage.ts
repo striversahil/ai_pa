@@ -38,10 +38,18 @@ export const STAGE_HINT: Record<ReviewStage, string> = {
   quote: "Every item priced — create, send, amend and close the quotation.",
 };
 
-type StageEnquiry = { items?: any[] | null };
+type StageEnquiry = { items?: any[] | null; rateStatus?: string | null };
 
-/** Active enquiry or not: a row with no items cannot be quoted. */
+/** A SENT enquiry is in Quote — the quotation is prepared. Finance may have
+ *  dropped the rate fields of an item that went out, so item pricing alone
+ *  would claim a completed quotation was never priced. */
+export function isSent(e: StageEnquiry | null | undefined): boolean {
+  return String((e as any)?.rateStatus ?? "") === "sent";
+}
+
+/** Stage of an enquiry: a row with no items cannot be quoted. */
 export function enquiryStage(e: StageEnquiry | null | undefined): ReviewStage {
+  if (isSent(e)) return "quote";
   return isReadyToQuote(e as any) ? "quote" : "lead";
 }
 

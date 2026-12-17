@@ -23,7 +23,7 @@ import { isSafeEnquiryFileKey } from '../../shared/enquiry-files';
 import {
   THREAD_CATEGORIES,
   MAX_THREAD_ATTACHMENTS, MAX_THREAD_MESSAGES, MAX_THREAD_TEXT, THREAD_DESKS,
-  type EnquiryThread, type ThreadActor, type ThreadAttachment, type ThreadCategory, type ThreadChannel, type ThreadDesk, type ThreadMessage, type ThreadResult,
+  type EnquiryThread, type ThreadActor, type ThreadAttachment, type ThreadCategory, type ThreadChannel, type ThreadDesk, type ThreadMessage, type ThreadResult, type ThreadStage,
 } from './types';
 
 export const DESK_LABEL: Record<ThreadDesk, string> = { sales: 'Sales', procurement: 'Procurement', management: 'Management' };
@@ -76,6 +76,24 @@ export function deskAllowed(me: MeResponse | null, desk: ThreadDesk): boolean {
  *  conversations and keep `null`. */
 export function normalizeCategory(v: unknown): ThreadCategory {
   return v === 'rate_negotiation' ? 'rate_negotiation' : 'product_query';
+}
+
+/** Stage stamp, or null when the caller could not resolve one (the panel then
+ *  derives the stage from the enquiry). */
+export function normalizeStage(v: unknown): ThreadStage | null {
+  return v === 'lead' || v === 'quote' ? v : null;
+}
+
+/** Review stage an enquiry is in, for stamping a newly raised query. A SENT
+ *  enquiry has its quotation prepared, so it is Quote (founder rule
+ *  2026-12-17). Mirrors `enquiries/queues.ts#enquiryStage` — change both
+ *  together (guard management-stage-split). */
+export function stageOf(e: { rateStatus?: string | null; items?: unknown } | null | undefined): ThreadStage {
+  if (String(e?.rateStatus ?? '') === 'sent') return 'quote';
+  const items = Array.isArray(e?.items) ? (e!.items as any[]) : [];
+  const quotable = (it: any): boolean => !!it && !it.notAvailable && (Number(it.finalRate) > 0 || it.rateAvailable === true);
+  if (!items.some(quotable)) return 'lead';
+  return items.every((it: any) => quotable(it) || it?.notAvailable === true) ? 'quote' : 'lead';
 }
 
 export function isCategory(v: unknown): v is ThreadCategory {
@@ -212,6 +230,7 @@ function body(rawText: unknown, rawFiles: unknown): { text: string; files: Threa
 export function createThread(input: {
   enquiryId: string; itemIndex: number; itemName: string; actor: ThreadActor; to: ThreadDesk;
   text: string; now: string; parentThreadId?: string | null; attachments?: unknown; category?: unknown;
+  stage?: unknown;
 }): ThreadResult<EnquiryThread> {
   const channel = channelBetween(input.actor.desk, input.to);
   if (!channel) return { ok: false, status: 400, error: `${DESK_LABEL[input.actor.desk]} cannot start a thread with ${DESK_LABEL[input.to]}` };
@@ -229,7 +248,7 @@ export function createThread(input: {
     value: {
       id: newId('th'), enquiryId: input.enquiryId,
       itemIndex: Math.max(0, Math.floor(input.itemIndex)), itemName: String(input.itemName ?? '').slice(0, 200),
-      channel, category, status: 'open', openedBy: input.actor.desk, waitingOn: input.to,
+      channel, category, stage: normalizeStage(input.stage), status: 'open', openedBy: input.actor.desk, waitingOn: input.to,
       parentThreadId: input.parentThreadId ?? null,
       messages: [message(input.actor, b.text, input.now, false, b.files)],
       createdAt: input.now, updatedAt: input.now, resolvedAt: null, resolvedBy: null,

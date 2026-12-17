@@ -10,7 +10,7 @@
 import type { MeResponse } from '../auth/types';
 import {
   canSee, createThread, deskAllowed, isDesk, looksLikeEmail, prettifyAuthorName, reopenThread, replyThread,
-  resolveThread, serveForDesk, stampSalesCopy, DESK_LABEL,
+  resolveThread, serveForDesk, stampSalesCopy, stageOf, DESK_LABEL,
 } from './pure';
 import {
   countOpenByEnquiry, getThread, insertThreadStatement, listInbox, listThreadsForEnquiry, readItemName, readItemVendors,
@@ -80,6 +80,10 @@ export async function startThread(db: D1, me: MeResponse | null, body: any): Pro
     enquiryId, itemIndex, itemName: item.name || String(body?.itemName ?? ''),
     actor: await actorFor(db, me as MeResponse, g.value), to: body.to, text: body?.text, now: new Date().toISOString(),
     attachments: body?.attachments, category: body?.category,
+    // Stamp the Review stage at the moment the query is raised, so the
+    // panel can say which stage a question came from even after the enquiry
+    // moves on (founder ask 2026-12-17). Same predicate as the panel.
+    stage: stageOf({ rateStatus: item.rateStatus, items: item.items }),
   });
   if (r.ok) {
     const entry = threadEntry({

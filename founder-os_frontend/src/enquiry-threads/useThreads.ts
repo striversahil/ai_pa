@@ -93,6 +93,9 @@ export function useThreadActions(
     return {
       id: tmpId("th"), enquiryId, itemIndex, itemName, channel,
       category: channel === "sales" ? (category ?? "product_query") : null,
+      // The server stamps the real stage on save; the echo has no enquiry
+      // context, so it stays null until the refresh lands.
+      stage: null,
       status: "open", openedBy: desk, waitingOn: to, parentThreadId: null,
       waitingOnAll: [to],
       messages: [{ id: tmpId("tm"), by: desk, authorName: "", text, at: now, ...(attachments?.length ? { attachments } : {}) }],
