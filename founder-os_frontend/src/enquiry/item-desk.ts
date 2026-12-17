@@ -12,7 +12,10 @@ import { itemNeedsDecision, itemNeedsRates, isOpenSpecFlag } from "./queue";
 import { allLoops, openLoops } from "./loops";
 
 export type ItemDesk = "sales" | "procurement" | "management";
-export type ItemBucket = ItemDesk | "closed";
+/** "query" is a lens, not a desk (founder ask 2026-12-17): items with an
+ *  UNRESOLVED query, shown in the same split so management reads the
+ *  question under its item. An item can be in "query" and a desk bucket. */
+export type ItemBucket = ItemDesk | "query" | "closed";
 export const ITEM_DESKS: readonly ItemDesk[] = ["sales", "procurement", "management"];
 
 // Founder naming (2026-12-16): name the WORK, not the desk — "Pending from
@@ -22,6 +25,7 @@ export const ITEM_BUCKET_LABEL: Record<ItemBucket, string> = {
   sales: "Fix spec",
   procurement: "Rates awaiting",
   management: "Pending from Management",
+  query: "Open queries",
   closed: "Decided / closed",
 };
 
@@ -62,25 +66,30 @@ export type ItemBuckets = Record<ItemBucket, number[]>;
 
 /** Item indices per bucket for one enquiry. */
 export function itemBuckets(e: Pick<Enquiry, "id" | "items">, threads: readonly ItemThreadShape[] = []): ItemBuckets {
-  const out: ItemBuckets = { sales: [], procurement: [], management: [], closed: [] };
+  const out: ItemBuckets = { sales: [], procurement: [], management: [], query: [], closed: [] };
   (e.items ?? []).forEach((it, i) => {
-    const desks = itemDesks(it, threadWaits(threads, e.id, i));
+    const waits = threadWaits(threads, e.id, i);
+    const desks = itemDesks(it, waits);
     if (desks.size === 0) out.closed.push(i);
     for (const d of desks) out[d].push(i);
+    if (waits.size > 0 || openLoops(it, "query").length > 0) out.query.push(i);
   });
   return out;
 }
 
-/** The bucket a queue view opens on: the view's own desk when it has items,
- *  else the first non-empty desk, else closed. */
+/** The bucket an enquiry opens on: the view's own desk when it has items,
+ *  else unresolved queries (founder ask 2026-12-17), else the first
+ *  non-empty desk, else closed. */
 export function defaultBucket(b: ItemBuckets, preferred: ItemBucket | null): ItemBucket {
   if (preferred && b[preferred].length > 0) return preferred;
+  if (b.query.length > 0) return "query";
   return ITEM_DESKS.find((d) => b[d].length > 0) ?? "closed";
 }
 
-/** Bucket order for the button row: the view's desk first, the rest stable. */
+/** Bucket order for the button row: the view's desk first, then open
+ *  queries, the rest stable. */
 export function bucketOrder(preferred: ItemBucket | null): ItemBucket[] {
-  const all: ItemBucket[] = [...ITEM_DESKS, "closed"];
+  const all: ItemBucket[] = ["query", ...ITEM_DESKS, "closed"];
   return preferred ? [preferred, ...all.filter((b) => b !== preferred)] : all;
 }
 

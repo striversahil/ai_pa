@@ -11,6 +11,7 @@ const TONE: Record<ItemBucket, string> = {
   sales: "bg-amber-500 text-white",
   procurement: "bg-sky-600 text-white",
   management: "bg-[var(--color-brand-indigo)] text-white",
+  query: "bg-violet-600 text-white",
   closed: "bg-emerald-600 text-white",
 };
 
@@ -18,11 +19,12 @@ const CHIP: Record<ItemBucket, string> = {
   sales: "text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/30",
   procurement: "text-sky-600 dark:text-sky-400 bg-sky-500/10 border-sky-500/30",
   management: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 border-indigo-500/30",
+  query: "text-violet-600 dark:text-violet-400 bg-violet-500/10 border-violet-500/30",
   closed: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30",
 };
 // Founder naming (2026-12-16): name the work — "Fix spec" (sales) and
 // "Rates awaiting" (procurement) say what is owed, not merely which desk holds it.
-const SHORT: Record<ItemBucket, string> = { sales: "Fix spec", procurement: "Rates awaiting", management: "Management", closed: "Decided" };
+const SHORT: Record<ItemBucket, string> = { sales: "Fix spec", procurement: "Rates awaiting", management: "Management", query: "Queries", closed: "Decided" };
 
 /** Queue-row summary: item count per desk, and the item names the CURRENT
  *  view owes (so "Pending from Sales" says WHICH items sales must fix). */

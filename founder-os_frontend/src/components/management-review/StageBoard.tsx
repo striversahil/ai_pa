@@ -8,8 +8,6 @@
 // Layout per stage:
 //   heading + count  — how much work the stage holds
 //   amendment strip  — why the open rows are open, in the desk own words
-//   queries strip    — open conversations for the rows in THIS stage only
-//                      (a query belongs to its enquiry stage)
 //   the row table    — one row per enquiry (detail lives in the drawer)
 //
 // Pure display: every predicate comes from enquiry/stage.ts. The caller owns
@@ -17,8 +15,6 @@
 // injects the row renderer, so the table markup stays in one place.
 import React, { useMemo } from "react";
 import type { Enquiry } from "@/types";
-import PendingQueries from "./PendingQueries";
-import type { DeskInbox } from "@/enquiry-threads/useThreads";
 import { STAGE_HINT, STAGE_LABEL, variationSummary, variationText, noVariation } from "@/enquiry/stage";
 import type { ReviewStage } from "@/enquiry/stage";
 
@@ -55,36 +51,11 @@ function StageSummary({ rows }: { rows: Enquiry[] }) {
 export default function StageBoard(props: {
   stage: ReviewStage;
   rows: Enquiry[];
-  inbox: DeskInbox;
   searching?: React.ReactNode;
   renderRows: StageRowRenderer;
   onOpenEnquiry: (id: string) => void;
-  /** Every enquiry the panel holds, by id — a query's item is looked up here
-   *  (its enquiry may sit outside this stage's filtered rows). */
-  enquiries: Map<string, Enquiry>;
 }) {
-  const { stage, rows, inbox, searching, renderRows, onOpenEnquiry, enquiries } = props;
-  // Queries shown with THIS stage: a thread belongs to the stage its enquiry
-  // is in right now, so Lead and Quote never both claim the same question.
-  // A query belongs to the stage it was RAISED from (stamped on the thread),
-  // falling back to its enquiry's current stage for legacy rows that carry
-  // none. That keeps a question asked during quotation with the quotation
-  // even after the enquiry is amended.
-  const stageOfThread = useMemo(() => {
-    const byId = new Map(rows.map((e) => [e.id, stage]));
-    return (t: any) => {
-      const own = t.stage === "lead" || t.stage === "quote" ? t.stage : null;
-      return own ?? byId.get(t.enquiryId) ?? "lead";
-    };
-  }, [rows, stage]);
-  const keep = (t: any) => stageOfThread(t) === stage;
-  const stageInbox = useMemo(() => ({
-    ...inbox,
-    open: inbox.open.filter((t: any) => keep(t)),
-    resolved: inbox.resolved.filter((t: any) => keep(t)),
-    waitingOnYou: inbox.open.filter((t: any) => keep(t) && t.waitingOn === "management").length,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [inbox, stageOfThread]) as DeskInbox;
+  const { stage, rows, searching, renderRows, onOpenEnquiry } = props;
   const Rows = renderRows;
 
   return (
@@ -98,9 +69,8 @@ export default function StageBoard(props: {
       {searching}
       <StageSummary rows={rows} />
 
-      {/* Queries item-wise, answered in place (founder ask 2026-12-17): no
-          "Open enquiry" detour just to read a question. */}
-      <PendingQueries inbox={stageInbox} enquiries={enquiries} />
+      {/* Queries live INSIDE each enquiry as the "Open queries" item split
+          (founder ask 2026-12-17); each row shows its query count. */}
 
       {rows.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-8 text-center">

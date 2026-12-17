@@ -67,16 +67,25 @@ describe('enquiry item desk split', () => {
 // Founder ask 2026-12-17: a stage's queries are item-wise pending rows that
 // open inline (item price + thread), never a flat inbox whose only way to
 // see the item was an "Open enquiry" button.
-describe('review stage queries are item-wise and inline', () => {
-  const board = read('components', 'management-review', 'StageBoard.tsx');
-  const pq = read('components', 'management-review', 'PendingQueries.tsx');
-  it('the stage board renders PendingQueries, not the flat ThreadInbox', () => {
-    assert.match(board, /<PendingQueries /);
+describe('open queries are an item split inside the enquiry', () => {
+  it('an item with an open thread or query loop lands in the query bucket, and the enquiry opens on it', () => {
+    const e = { id: 'q1', items: [{ name: 'A' }, { name: 'B', rates: [{ vendor: 'V', rate: 10 }], finalRate: 12 }] };
+    const b = d.itemBuckets(e, [{ enquiryId: 'q1', itemIndex: 1, status: 'open', waitingOn: 'management' }]);
+    assert.deepEqual(b.query, [1]);
+    assert.equal(d.defaultBucket(b, null), 'query');
+    assert.deepEqual(d.itemBuckets(e, [{ enquiryId: 'q1', itemIndex: 1, status: 'resolved', waitingOn: 'management' }]).query, []);
+    assert.deepEqual(d.itemBuckets({ id: 'q2', items: [{ name: 'L', loops: [loop('query', 'management')] }] }).query, [0]);
+  });
+  it('the stage board has no flat inbox / Open enquiry detour', () => {
+    const board = read('components', 'management-review', 'StageBoard.tsx');
     assert.doesNotMatch(board, /<ThreadInbox /);
   });
-  it('query rows show purchase price + quoted rate and pass no open-enquiry jump', () => {
-    assert.match(pq, /Purchase price/);
-    assert.match(pq, /Quoted to sales/);
-    assert.doesNotMatch(pq, /onOpenEnquiry/);
+  it('management opens unresolved queries under the item with purchase vs quoted price', () => {
+    const iq = read('components', 'enquiry-threads', 'ItemQueries.tsx');
+    assert.match(iq, /desk === "management" \|\| isMyTurn/);
+    assert.match(read('components', 'ManagementRatesPanel.tsx'), /context=\{<ItemPriceFacts /);
+    const facts = read('components', 'management-rates-panel', 'ItemPriceFacts.tsx');
+    assert.match(facts, /Purchase price/);
+    assert.match(facts, /Quoted to sales/);
   });
 });

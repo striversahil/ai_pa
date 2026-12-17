@@ -15,9 +15,12 @@ const ChatIcon = () => (
 // Per-item queries inside an item card: "Ask a query" + this item's threads
 // (open ones shown, resolved behind a toggle). Renders nothing outside an
 // EnquiryThreadsProvider, so item cards stay usable anywhere.
-export default function ItemQueries({ itemIndex, itemName = "", canAsk = true }: {
+export default function ItemQueries({ itemIndex, itemName = "", canAsk = true, context }: {
   itemIndex: number;
   itemName?: string;
+  /** Shown above the OPEN queries only (management: the item's purchase
+   *  price vs quoted rate). Nothing renders when no query is open. */
+  context?: React.ReactNode;
   /** false hides the "Ask a query" button (existing threads still show).
    *  Sales passes "rate given, not rate-available" (founder ask 2026-11-21). */
   canAsk?: boolean;
@@ -36,7 +39,9 @@ export default function ItemQueries({ itemIndex, itemName = "", canAsk = true }:
 
   const card = (t: (typeof mine)[number]) => (
     <ThreadCard key={t.id} thread={t} desk={desk} showItem={false}
-      defaultOpen={t.status === "open" && isMyTurn(t, desk)}
+      // Management reads every UNRESOLVED query expanded under its item
+      // (founder ask 2026-12-17); other desks open only the ones on their turn.
+      defaultOpen={t.status === "open" && (desk === "management" || isMyTurn(t, desk))}
       onReply={(x, a) => act.reply(t.id, x, a)} onResolve={() => act.resolve(t.id)} onReopen={() => act.reopen(t.id)} />
   );
 
@@ -56,6 +61,7 @@ export default function ItemQueries({ itemIndex, itemName = "", canAsk = true }:
         <NewThreadForm desk={desk} onCancel={() => setAsking(false)}
           onStart={(to, text, attachments, category?: ThreadCategory) => act.start({ to, enquiryId, itemIndex, itemName, text, attachments, category })} />
       )}
+      {open.length > 0 && context}
       {open.map(card)}
       {showResolved && resolved.map(card)}
     </div>

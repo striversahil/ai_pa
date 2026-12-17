@@ -8,6 +8,7 @@ import { isOpenSpecFlag } from "@/enquiry/queue";
 import LoopCards from "@/components/LoopCards";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
+import ItemPriceFacts from "@/components/management-rates-panel/ItemPriceFacts";
 import KnownRatesPicker from "@/components/KnownRatesPicker";
 import type { KnownRateRow as KnownPick } from "@/enquiry/api";
 import { openLoops } from "@/enquiry/loops";
@@ -1311,7 +1312,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                 />
                 </div>
                 )}
-                <ItemQueries itemIndex={i} itemName={it.name} />
+                <ItemQueries itemIndex={i} itemName={it.name} context={<ItemPriceFacts it={it} />} />
               </div>
             );
           })}
