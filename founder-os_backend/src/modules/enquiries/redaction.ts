@@ -153,6 +153,8 @@ const redacted = await Promise.all(enquiries.map(async (e: any) => {
     }
     // Rate-availability is live workflow metadata too.
     served.rateAvailable = (it as any)?.rateAvailable === true;
+    if ((it as any)?.rateAvailableNote) served.rateAvailableNote = String((it as any).rateAvailableNote).slice(0, 500);
+    if ((it as any)?.rateAvailableAt) served.rateAvailableAt = String((it as any).rateAvailableAt);
     served.notAvailable = (it as any)?.notAvailable === true;
     if ((it as any)?.notAvailableReason) served.notAvailableReason = String((it as any).notAvailableReason).slice(0, 500);
     if ((it as any)?.notAvailableAt) served.notAvailableAt = String((it as any).notAvailableAt);

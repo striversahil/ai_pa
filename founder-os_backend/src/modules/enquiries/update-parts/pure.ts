@@ -11,8 +11,8 @@ import type { ItemWriteCtx, RateWriteCtx } from "./types";
  * Merge client item writes over stored rows by index.
  * - Non-management writers can never set or wipe decisions
  *   (selectedVendor/markup/finalRate/finalizedAt follow stored).
- * - Restricted (procurement) writers own rates + spec flags only: identity
- *   follows stored, media appends, availability pinned.
+ * - Restricted (procurement) writers own rates + spec flags + the
+ *   price-list bypass only: identity follows stored, media appends.
  * - Privileged rate requests reopen the procurement handoff without
  *   touching quotes or decisions (flagging never deletes); loop trail is
  *   server-authored (client remarks kept once each), capped at 50.
@@ -237,7 +237,9 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       const incomingMedia = parseItemMedia(base.media ?? []);
       const seenMedia = new Set(storedMedia.map((m: any) => `${m.type}:${m.url}`));
       base.media = [...storedMedia, ...incomingMedia.filter((m: any) => !seenMedia.has(`${m.type}:${m.url}`))];
-      base.rateAvailable = stored.rateAvailable === true;
+      // Procurement may refer an item to the price list (rateAvailable +
+      // note): follow the incoming bypass like Sales does.
+      base.rateAvailable = base.rateAvailable === true;
       // Expected price is sales-owned (client target): procurement sees it
       // as the negotiation target but follows the stored value, like
       // availability above.
@@ -473,6 +475,27 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       if (internalCleared) {
         base.internalRatesAt = undefined;
         note('Returned to the procurement queue');
+      }
+    }
+    // Rate availability (bypass) lifecycle: Sales toggles it directly, and
+    // Procurement sets it with a reason through "Refer to price list". The
+    // note + timestamp exist only while the bypass is on; turning it off
+    // clears both so a later re-mark starts clean.
+    {
+      const incomingNote = typeof (base as any).rateAvailableNote === 'string'
+        ? String((base as any).rateAvailableNote).trim().slice(0, 300) : '';
+      const storedNote = stored.rateAvailable === true && typeof stored.rateAvailableNote === 'string'
+        ? String(stored.rateAvailableNote).trim().slice(0, 300) : '';
+      if ((base as any).rateAvailable === true) {
+        const noteText = incomingNote || storedNote;
+        if (noteText) (base as any).rateAvailableNote = noteText;
+        else delete (base as any).rateAvailableNote;
+        (base as any).rateAvailableAt = stored.rateAvailable === true
+          ? (stored.rateAvailableAt ?? (base as any).rateAvailableAt ?? nowIso)
+          : nowIso;
+      } else {
+        delete (base as any).rateAvailableNote;
+        delete (base as any).rateAvailableAt;
       }
     }
     if (!(stored as any)?.notAvailable && (base as any)?.notAvailable === true && !approveNA) {

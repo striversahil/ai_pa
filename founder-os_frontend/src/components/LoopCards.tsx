@@ -303,7 +303,7 @@ export default function LoopCards({
 
       {!readOnly && asksHidden && (
         <p className="text-[10px] text-[var(--text-tertiary)]">
-          {item.rateAvailable ? "Rate available — no further asks needed." : "Not in the quoting loop — no further asks needed."}
+          {item.rateAvailable ? `Rate available${(item as any).rateAvailableNote ? ` — ${String((item as any).rateAvailableNote)}` : ""} — no further asks needed.` : "Not in the quoting loop — no further asks needed."}
         </p>
       )}
       {!readOnly && askable.length > 0 && (

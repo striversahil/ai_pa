@@ -118,6 +118,12 @@ export interface EnquiryItem {
   finalDiscountPercent?: number;
   finalizedAt?: string;
   rateAvailable?: boolean;
+  /** Why the rate is available without vendor quotes (Procurement's
+   *  "Refer to price list"). Shown to Sales/Management; cleared with
+   *  `rateAvailable`. */
+  rateAvailableNote?: string;
+  /** ISO instant `rateAvailable` was last turned on (server-stamped). */
+  rateAvailableAt?: string;
   notAvailable?: boolean;
   notAvailableReason?: string;
   notAvailableAt?: string;

@@ -281,7 +281,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                       {(draft.rates ?? []).length === 0 && (
                         <ToggleSwitch
                           checked={draft.rateAvailable === true}
-                          onChange={(next) => setDraft({ ...draft, rateAvailable: next })}
+                          onChange={(next) => setDraft({ ...draft, rateAvailable: next, ...(next ? {} : { rateAvailableNote: undefined, rateAvailableAt: undefined }) })}
                           label="Rate available"
                         />
                       )}
@@ -307,7 +307,11 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                 checked={it.rateAvailable === true}
                                 onChange={(next) => {
                                   if (!onUpdateItems) return;
-                                  saveItems((prev) => prev.map((x, i) => (i === idx ? { ...x, rateAvailable: next } : x)));
+                                  saveItems((prev) => prev.map((x, i) => (i === idx
+                                    ? (next
+                                      ? { ...x, rateAvailable: true }
+                                      : { ...x, rateAvailable: false, rateAvailableNote: undefined, rateAvailableAt: undefined })
+                                    : x)));
                                 }}
                                 label="Rate available"
                                 title="Toggle live — the procurement/management queues update instantly"
@@ -322,7 +326,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                       {(it.rateAvailable || String((selectedEnquiry as any).rateStatus ?? "") === "sent") ? (
                         it.rateAvailable ? (
                           <div className="mt-1 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-indigo-500/10 border border-indigo-500/30 text-indigo-600 dark:text-indigo-400 text-[11px] font-extrabold">
-                            Rate available
+                            Rate available{(it as any).rateAvailableNote ? ` — ${String((it as any).rateAvailableNote)}` : ""}
                           </div>
                         ) : null
                       ) : null}

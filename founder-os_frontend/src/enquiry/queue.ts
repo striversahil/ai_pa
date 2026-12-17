@@ -34,9 +34,15 @@ export function isSubmitted(e: { procurementSubmittedAt?: string }): boolean {
   return !!String(e?.procurementSubmittedAt ?? "").trim();
 }
 
-/** Loop-eligible for Management: quoted/internal, undecided — open spec asks intimate, rates-available normal flow not blocked. */
+/** Loop-eligible for Management: quoted/internal, undecided — rates-available
+ *  normal flow not blocked. An OPEN spec ask (draft with Management, or
+ *  transmitted to Sales) holds the line out of Management's decision bucket:
+ *  nobody can price a spec still being fixed, so it reads Fix spec / Rates
+ *  awaiting, never Pending from Management (founder report 2026-12-17:
+ *  Enquiry No 16 - 14 DEC TL showed in both). mirror: backend queues.ts. */
 export function itemNeedsDecision(it: ItemDecisionShape): boolean {
   return !it?.rateAvailable && !(it as any)?.notAvailable
+    && openLoops(it, 'spec').length === 0
     && (((it?.rates ?? []).length > 0) || it?.internalRates === true)
     && (it?.finalRate === undefined || it?.finalRate === null);
 }

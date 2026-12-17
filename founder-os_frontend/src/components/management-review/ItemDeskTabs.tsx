@@ -37,20 +37,20 @@ export function ItemDeskSummary({ buckets, focus, total, draftCount = 0 }: {
 }) {
   const pending = bucketOrder(focus).filter((b) => b !== "closed" && buckets[b].length > 0);
   return (
-    <span className="mt-1 flex flex-col gap-1">
-      <span className="text-[11px] font-extrabold leading-none text-[var(--text-primary)]">
+    <span className="mt-1 flex flex-col gap-1.5">
+      <span className="text-xs font-extrabold leading-none text-[var(--text-primary)]">
         {total} item{total === 1 ? "" : "s"}
       </span>
       {(pending.length > 0 || draftCount > 0) && (
-        <span className="flex flex-wrap items-center gap-1">
+        <span className="flex flex-wrap items-center gap-1.5">
           {pending.map((b) => (
-            <span key={b} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold leading-none whitespace-nowrap ${CHIP[b]}`}>
+            <span key={b} className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-extrabold leading-tight whitespace-nowrap ${CHIP[b]}`}>
               {SHORT[b]}
               <span className="tabular-nums opacity-80">{buckets[b].length}</span>
             </span>
           ))}
           {draftCount > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold leading-none whitespace-nowrap text-amber-700 dark:text-amber-300"
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-extrabold leading-tight whitespace-nowrap text-amber-700 dark:text-amber-300"
               title="Procurement's fix-spec request is a draft with Management — confirm it before Sales sees it">
               Fix spec requested
               <span className="tabular-nums opacity-80">{draftCount}</span>
@@ -74,12 +74,12 @@ export default function ItemDeskTabs({ buckets, items, active, preferred, onPick
     return (
       <button key={key} type="button" role="tab" aria-selected={on} title={title}
         onClick={() => onPick(key)}
-        className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-3 py-2 text-[11px] font-extrabold cursor-pointer border-0 transition-colors ${
+        className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-extrabold cursor-pointer border-0 transition-colors ${
           on ? `${key === "all" ? "bg-zinc-700 text-white" : TONE[key]} shadow`
             : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)]"
         }`}>
         {label}
-        <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${on ? "bg-white/20" : "bg-[var(--bg-input)]"}`}>{count}</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] ${on ? "bg-white/20" : "bg-[var(--bg-input)]"}`}>{count}</span>
       </button>
     );
   };

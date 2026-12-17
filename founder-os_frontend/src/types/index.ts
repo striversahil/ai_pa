@@ -103,9 +103,16 @@ export interface EnquiryItem {
   finalDiscountPercent?: number;
   /** ISO instant the item was finalized. */
   finalizedAt?: string;
-  /** Rate availability (sales-marked): true = rate already available, the item
-   *  skips the procurement→management loop. False/absent = rate unavailable. */
+  /** Rate availability: true = rate already available, the item skips the
+   *  procurement→management loop. Sales marks it directly; Procurement sets it
+   *  through "Refer to price list". False/absent = rate unavailable. */
   rateAvailable?: boolean;
+  /** Why the rate is available without vendor quotes. Procurement's
+   *  "Refer to price list" stamps "Refer to price list" here; shown to Sales
+   *  and Management. Cleared with `rateAvailable`. */
+  rateAvailableNote?: string;
+  /** ISO instant `rateAvailable` was last turned on (server-stamped). */
+  rateAvailableAt?: string;
   /** Not available: procurement asks (loop record), management approves with
    *  shared text → sales sees badge. */
   notAvailable?: boolean;

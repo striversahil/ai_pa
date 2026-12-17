@@ -256,6 +256,18 @@ export default function ProcurementQueue() {
     void patchItems(enquiryId, (items) => items.map((it, i) =>
       i === itemIdx ? { ...it, rates: (it.rates ?? []).map((r, j) => (j === rateIdx ? rate : r)) } : it)), [patchItems]);
 
+  // Refer to price list (founder ask 2026-12-17): the item is priced from the
+  // shared price list instead of a vendor quote, so it bypasses the whole
+  // procurement→management loop and reads rate-available with a reason. Undo
+  // restores the unquoted item (stored quotes are never deleted).
+  const handleReferPriceList = useCallback((enquiryId: string, itemIdx: number, refer: boolean) =>
+    void patchItems(enquiryId, (items) => items.map((it, i) => {
+      if (i !== itemIdx) return it;
+      return refer
+        ? { ...it, rateAvailable: true, rateAvailableNote: "Refer to price list" }
+        : { ...it, rateAvailable: false, rateAvailableNote: undefined, rateAvailableAt: undefined };
+    })), [patchItems]);
+
   // Loop intents (deterministic records — no thread). Procurement opens spec /
   // not-available asks and answers records it holds. Answers
   // need no separate action: adding/editing a rate or attaching reference
@@ -697,6 +709,7 @@ export default function ProcurementQueue() {
                   onLoopWithdraw={(id) => handleLoopWithdraw(selEnquiry.id, itemIdx, id)}
                   onOpenLightbox={handleOpenLightbox}
                   onAddItemMedia={(media) => handleAddItemMedia(selEnquiry.id, itemIdx, media)}
+                  onReferPriceList={!submitted ? (refer) => handleReferPriceList(selEnquiry.id, itemIdx, refer) : undefined}
                   readOnly
                 />
               );
@@ -720,6 +733,7 @@ export default function ProcurementQueue() {
                         onLoopWithdraw={(id) => handleLoopWithdraw(selEnquiry.id, itemIdx, id)}
                         onOpenLightbox={handleOpenLightbox}
                         onAddItemMedia={(media) => handleAddItemMedia(selEnquiry.id, itemIdx, media)}
+                        onReferPriceList={(!submitted || isFreshQuotableItem(item)) ? (refer) => handleReferPriceList(selEnquiry.id, itemIdx, refer) : undefined}
                         readOnly={!!(item as any).notAvailable || openLoops(item, 'not_available').length > 0}
                       />
                     ))

@@ -21,6 +21,9 @@ interface ProcurementItemCardProps {
   onLoopWithdraw: (id: string) => void;
   onOpenLightbox: (url: string, list?: string[], idx?: number) => void;
   onAddItemMedia?: (media: import("@/types").EnquiryMedia[]) => void;
+  /** Procurement bypass: mark this line priced-from-price-list (true) or undo
+   *  it (false). Sets rateAvailable + the "Refer to price list" note. */
+  onReferPriceList?: (refer: boolean) => void;
   /** History rendering: given rates visible, all mutation UI hidden. */
   readOnly?: boolean;
   /** Late-quote window: the row is finalized (committed) but still accepting
@@ -36,6 +39,7 @@ interface ProcurementItemCardProps {
 // vendor rates while Sales fixes the spec — they queue until the fix clears.
 export default function ProcurementItemCard({
   item, itemIdx, onAddRate, onEditRate, onLoopOpen, onLoopAnswer, onLoopWithdraw, onOpenLightbox, onAddItemMedia,
+  onReferPriceList,
   readOnly = false,
   lateQuote = false,
 }: ProcurementItemCardProps) {
@@ -114,7 +118,7 @@ export default function ProcurementItemCard({
         {item.qty && (
           <span className="text-[10px] font-bold text-[var(--text-secondary)]">Qty: {item.qty}</span>
         )}
-        <span className={`ml-auto px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap ${
+        <span className={`ml-auto px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap ${
           item.rateAvailable
             ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
             : flagged
@@ -129,17 +133,17 @@ export default function ProcurementItemCard({
           {item.rateAvailable ? "Decided · rate available" : specDraft ? "Fix spec requested — with management" : flagged ? "Awaiting sales fix" : alternateRequested ? (alternateFromMgmt ? "Query with management" : "Alternate requested") : rates.length === 0 ? "Needs rates" : `${rates.length} rate${rates.length === 1 ? "" : "s"}`}
         </span>
         {item.internalRates && (
-          <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-violet-500/10 text-violet-500 border-violet-500/30">
+          <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-violet-500/10 text-violet-500 border-violet-500/30">
             Internal — management
           </span>
         )}
         {(item as any).notAvailable && (
-          <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-[var(--surface-soft)] text-[var(--text-secondary)] border-[var(--border-card)]">
+          <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-[var(--surface-soft)] text-[var(--text-secondary)] border-[var(--border-card)]">
             Not available
           </span>
         )}
         {openLoops(item, 'not_available').length > 0 && !(item as any).notAvailable && (
-          <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-amber-500/10 text-amber-600 border-amber-500/30">
+          <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-amber-500/10 text-amber-600 border-amber-500/30">
             Not available requested
           </span>
         )}
@@ -203,6 +207,23 @@ export default function ProcurementItemCard({
           <p className="mt-1 text-[var(--text-tertiary)]">
             Marked {historyDateChip((item as any).notAvailableAt) || "recently"} · Sales sees this as not available.
           </p>
+        </div>
+      )}
+
+      {item.rateAvailable && item.rateAvailableNote && (
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 text-[11px] leading-relaxed">
+          <p className="font-extrabold text-emerald-600 dark:text-emerald-400 uppercase tracking-wide text-[10px]">
+            Rate available — {String(item.rateAvailableNote)}
+          </p>
+          <p className="mt-1 text-[var(--text-tertiary)]">
+            No vendor quote needed — sales prices this line from the price list.
+          </p>
+          {onReferPriceList && String(item.rateAvailableNote) === "Refer to price list" && (
+            <button type="button" onClick={() => onReferPriceList(false)}
+              className="mt-1.5 text-[11px] font-bold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer bg-transparent border-0 p-0">
+              Undo price-list referral
+            </button>
+          )}
         </div>
       )}
 
@@ -331,6 +352,17 @@ export default function ProcurementItemCard({
             <button type="button" onClick={() => { setShowKnown(true); setShowAdd(false); setEditingRate(null); }}
               className="px-2.5 py-1.5 bg-indigo-500/10 text-indigo-500 hover:bg-indigo-500/20 font-bold text-[11px] rounded-lg cursor-pointer border-0">
               📚 Known rates
+            </button>
+          )}
+          {/* Refer to price list: skip the quoting loop entirely and let Sales
+              price the line from the shared price list. Hidden once management
+              committed a rate (never override a decision). */}
+          {!readOnly && !lateQuote && item.finalRate === undefined && onReferPriceList && (
+            <button type="button"
+              onClick={() => onReferPriceList(true)}
+              title="Mark this line rate available from the price list — no vendor quote needed, skips the management loop"
+              className="px-2.5 py-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 font-bold text-[11px] rounded-lg cursor-pointer border-0">
+              📋 Refer to price list
             </button>
           )}
           {lateQuote && readOnly && (

@@ -17,7 +17,7 @@ describe('enquiry item desk split', () => {
     { name: 'Unquoted' },                                                    // procurement
     { name: 'Quoted', rates: [{ vendor: 'V', rate: 10 }] },                  // management
     { name: 'Flagged', loops: [loop('spec', 'sales')] },                      // sales only
-    { name: 'Flagged+quoted', rates: [{ vendor: 'V', rate: 10 }], loops: [loop('spec', 'sales')] }, // sales + management
+    { name: 'Flagged+quoted', rates: [{ vendor: 'V', rate: 10 }], loops: [loop('spec', 'sales')] }, // sales only (open spec holds it out of Management)
     { name: 'Decided', rates: [{ vendor: 'V', rate: 10 }], finalRate: 12 },  // closed
     { name: 'Available', rateAvailable: true },                              // closed
     { name: 'NA ask', loops: [loop('not_available', 'management')] },        // management
@@ -26,7 +26,7 @@ describe('enquiry item desk split', () => {
 
   it('buckets every item by the desk that owes the next move', () => {
     assert.deepEqual(b.procurement, [0]);
-    assert.deepEqual(b.management, [1, 3, 6]);
+    assert.deepEqual(b.management, [1, 6]);
     assert.deepEqual(b.sales, [2, 3]);
     assert.deepEqual(b.closed, [4, 5]);
   });
@@ -85,8 +85,29 @@ describe('open queries are an item split inside the enquiry', () => {
     const held = d.itemBuckets(draft, [], 'management');
     assert.deepEqual(held.sales, [], 'Sales must not see the draft');
     assert.deepEqual(held.procurement, [0], 'draft shows under Rates awaiting');
+    assert.deepEqual(held.management, [], 'a draft spec never reads as a Management decision');
     const sent = d.itemBuckets({ id: 'd', items: [{ name: 'X', rates: [{ vendor: 'V', rate: 10 }], loops: [{ ...loop('spec', 'sales'), openedBy: 'procurement' }] }] }, [], 'management');
     assert.deepEqual(sent.sales, [0], 'transmitted spec moves to Fix spec');
+    assert.deepEqual(sent.management, [], 'transmitted spec is not a pending decision either');
+  });
+  it('a flagged line with rates is Fix spec, never Pending from Management (Enquiry No 16 - 14 DEC TL)', () => {
+    // Live shape: a management-transmitted spec ask on a quoted line (samarth
+    // sir, ₹0) with no final rate. It matched itemNeedsDecision as well as the
+    // spec hold, so the row listed under both filters (founder report
+    // 2026-12-17). The management view must show it only under Fix spec.
+    const e16 = {
+      id: 'e16',
+      items: [{
+        name: 'WATER DAMPER ROTOR',
+        rates: [{ vendor: 'samarth sir', rate: 0 }],
+        loops: [{ id: 'lp_spec', kind: 'spec', text: 'brand - drawing and ref photo', openedBy: 'management', openedAt: now, holder: 'sales', status: 'open' }],
+      }],
+    };
+    const b16 = d.itemBuckets(e16, [], 'management');
+    assert.deepEqual(b16.sales, [0], 'shows under Fix spec');
+    assert.deepEqual(b16.management, [], 'must not show under Pending from Management');
+    assert.deepEqual(b16.procurement, [], 'has a rate, so nothing to source');
+    assert.deepEqual(b16.closed, [], 'not decided — a spec is still open');
   });
   it('management Open Queries drops a thread once management has replied', () => {
     const e = { id: 'q', items: [{ name: 'A' }] };

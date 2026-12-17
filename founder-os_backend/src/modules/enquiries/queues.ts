@@ -22,9 +22,13 @@ export function itemNeedsRates(it: ItemRateShape): boolean {
   return !it?.rateAvailable && !(it as any)?.notAvailable && openItemLoops(it, 'not_available').length === 0 && !it?.internalRates && (((it?.rates ?? []).length === 0) || openItemLoops(it, 'rates').length > 0);
 }
 
-/** Loop-eligible for Management: quoted/internal, undecided — spec holds intimate, rates-available normal flow not blocked. */
+/** Loop-eligible for Management: quoted/internal, undecided — rates-available
+ *  normal flow not blocked. An OPEN spec ask keeps the line out of the
+ *  decision bucket (it reads Fix spec / Rates awaiting) — a spec still being
+ *  fixed can never be priced. Mirrors `frontend/src/enquiry/queue.ts`. */
 export function itemNeedsDecision(it: ItemDecisionShape): boolean {
   return !it?.rateAvailable && !(it as any)?.notAvailable
+    && openItemLoops(it, 'spec').length === 0
     && ((((it as any)?.rates ?? []).length > 0) || (it as any)?.internalRates === true)
     && ((it as any)?.finalRate === undefined || (it as any)?.finalRate === null);
 }

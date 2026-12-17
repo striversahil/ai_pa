@@ -77,12 +77,12 @@ export default function StageBoard(props: {
           return (
             <button key={f.key} type="button" role="tab" aria-selected={on} title={f.hint}
               onClick={() => onFilter(f.key)}
-              className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-3 py-1.5 text-[11px] font-extrabold cursor-pointer border-0 transition-colors ${
+              className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-extrabold cursor-pointer border-0 transition-colors ${
                 on ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 ring-1 ring-indigo-500/40"
                   : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)]"
               }`}>
               {f.label}
-              <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${on ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[11px] ${on ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}>
                 {counts[f.key]}
               </span>
             </button>
