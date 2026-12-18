@@ -155,13 +155,13 @@ export class D1AuthStore implements AuthStore {
     return (roleTablesReady = await this.checkRoleTables());
   }
   private async checkRoleTables(): Promise<boolean> {
-    const row = await this.db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'auth_role'")
-      .first();
-    if (row) {
-      try { await this.db.prepare("ALTER TABLE auth_role ADD COLUMN position TEXT").run(); } catch { /* pre-0146 migration; column exists */ }
+    // One read in the normal case. The old sqlite_master lookup + ALTER TABLE
+    // attempt ran on every cold isolate (a write, failing every time) and
+    // added two D1 round-trips before the auth snapshot on the leaderboard path.
+    try {
+      await this.db.prepare("SELECT 1 AS ok FROM auth_role LIMIT 1").first();
       return true;
-    }
+    } catch { /* table missing — create below */ }
     try {
       await this.db.batch([
         this.db.prepare("CREATE TABLE IF NOT EXISTS auth_role (key TEXT PRIMARY KEY, label TEXT NOT NULL, description TEXT, position TEXT)"),

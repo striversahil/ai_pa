@@ -39,19 +39,28 @@ export class AutomationEngine {
    * Optional dashboard data provider (`GET /api/automations/:slug/data`).
    * Query params (e.g. start/end) are exposed to `data()` via `ctx.subject`.
    */
-  static async getData(slug: string, query: Record<string, any> = {}): Promise<any> {
+  static async getData(
+    slug: string,
+    query: Record<string, any> = {},
+    waitUntil?: (p: Promise<unknown>) => void,
+  ): Promise<any> {
     const entry = this.loaded.get(slug);
     if (!entry) throw new Error('automation not loaded');
     if (!entry.module.data) throw new Error('no data provider');
-    return entry.module.data(this.ctxFor(slug, query ?? {}));
+    return entry.module.data(this.ctxFor(slug, query ?? {}, waitUntil));
   }
 
-  private static ctxFor(slug: string, subject: Record<string, any>): AutomationContext {
+  private static ctxFor(
+    slug: string,
+    subject: Record<string, any>,
+    waitUntil?: (p: Promise<unknown>) => void,
+  ): AutomationContext {
     return {
       subject,
       payload: subject,
       record: subject,
       config: this.loaded.get(slug)?.def.config ?? {},
+      ...(waitUntil ? { waitUntil } : {}),
       log: (level, msg, meta) => {
         if (level === 'error') logger.error({ slug, ...(meta ?? {}) }, msg);
         else if (level === 'warn') logger.warn({ slug, ...(meta ?? {}) }, msg);

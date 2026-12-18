@@ -12,6 +12,7 @@
 // classification, latest real note, risk verdict and call-tag overlay. That is
 // all this module reads — no leaderboard aggregation runs here.
 import { prisma } from '../../../shared/prisma';
+import { loadSentEstimatesWithClassification } from '../open-estimates';
 import { logger } from '../../../shared/logger';
 import { isSystemGeneratedComment } from '../../../shared/systemComment';
 import { DATE_RE, IN_BATCH, istDate } from '../util';
@@ -20,7 +21,7 @@ import type { EstimateRisk, RiskItem } from '../risk';
 import { REGIONS } from '../regions';
 import { displayNameForEmail } from '../../../shared/employee-name';
 import { loadEmployeeNameIndex } from '../../../shared/employee-name-store';
-import { overlayCallTags, overlayNextSteps } from '../call-tags';
+import { overlayFollowUpLive } from '../call-tags';
 
 /** Region key used by the dashboard tabs: '' → "UNMAPPED". */
 export const UNMAPPED_KEY = 'UNMAPPED';
@@ -147,13 +148,13 @@ async function loadLatestComments(ids: string[]): Promise<FollowUpContext['lates
   const best = new Map<string, { ts: number; v: { text: string; commentedBy: string; dateFormatted: string | null } }>();
   if (ids.length === 0) return new Map();
   try {
-    const rows: any[] = [];
-    for (let i = 0; i < ids.length; i += IN_BATCH) {
-      rows.push(...await prisma.comment.findMany({
-        where: { estimateId: { in: ids.slice(i, i + IN_BATCH) } },
-        select: { estimateId: true, description: true, commentedBy: true, date: true, dateFormatted: true },
-      }));
-    }
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += IN_BATCH) chunks.push(ids.slice(i, i + IN_BATCH));
+    const parts = await Promise.all(chunks.map((chunk) => prisma.comment.findMany({
+      where: { estimateId: { in: chunk } },
+      select: { estimateId: true, description: true, commentedBy: true, date: true, dateFormatted: true },
+    })));
+    const rows: any[] = parts.flat() as any[];
     for (const c of rows as any[]) {
       const text = String(c.description || '').trim();
       if (!text) continue;
@@ -186,20 +187,15 @@ export async function loadFollowUps(opts: {
   region: string | null;
   nameByTelecallerId: Map<string, string>;
   day?: string;
+  /** A fresh compute already read callTag/nextStep on the Estimate rows. */
+  skipOverlays?: boolean;
 }): Promise<{ rows: Record<string, unknown>[]; openByRegion: Map<string, { count: number; value: number }> }> {
   const day = opts.day && DATE_RE.test(opts.day) ? opts.day : istDate();
-  const where = opts.region === null ? { status: 'sent' } : { region: opts.region, status: 'sent' };
   const openByRegion = new Map<string, { count: number; value: number }>();
   let estimates: any[] = [];
   try {
-    estimates = await prisma.estimate.findMany({
-      where,
-      // Highest-value estimates first — staff see the biggest deals at the top.
-      orderBy: [{ total: 'desc' }, { date: 'asc' }],
-      // 15-min Zoho analyzer verdict — drives the Satisfactory chip. D1's shim
-      // resolves relations via `include`, not a nested `select` relation.
-      include: { classification: true },
-    }) as any[];
+    // One LEFT JOIN read (not the shim's chunked include queries).
+    estimates = await loadSentEstimatesWithClassification(opts.region);
   } catch (e: any) {
     logger.warn({ err: e?.message }, 'follow-up estimate read failed');
     return { rows: [], openByRegion };
@@ -224,8 +220,8 @@ export async function loadFollowUps(opts: {
   // a single-row write with no invalidation, and this merge makes it visible on
   // the very next read without forcing a full recompute.
   try {
-    if (rows.length > 0) {
-      await Promise.all([overlayCallTags(rows), overlayNextSteps(rows)]);
+    if (rows.length > 0 && !opts.skipOverlays) {
+      await overlayFollowUpLive(rows);
     }
   } catch { /* overlay best-effort; rows render as stored */ }
   return { rows, openByRegion };
@@ -233,22 +229,22 @@ export async function loadFollowUps(opts: {
 
 /** Telecaller names for attribution + the roster the scope resolver needs. */
 export async function loadRoster(): Promise<{ telecallers: any[]; nameById: Map<string, string> }> {
-  let telecallers: any[] = [];
-  try {
-    telecallers = await prisma.telecaller.findMany({ where: { deleted: false }, orderBy: { order: 'asc' } }) as any[];
-  } catch (e: any) {
-    logger.warn({ err: e?.message }, 'drill roster read failed');
+  // Roster + HR name index are independent D1 reads — one round-trip phase.
+  const [telecallers, employees] = await Promise.all([
+    prisma.telecaller.findMany({ where: { deleted: false }, orderBy: { order: 'asc' } }).catch((e: any) => {
+      logger.warn({ err: e?.message }, 'drill roster read failed');
+      return [] as any[];
+    }),
+    loadEmployeeNameIndex().catch(() => null),
+  ]);
+  const nameById = new Map<string, string>();
+  for (const t of (telecallers as any[]) ?? []) {
+    const id = String(t.id);
+    nameById.set(id, employees
+      ? displayNameForEmail(employees, (t as any).email, String(t.name ?? ''))
+      : String(t.name ?? ''));
   }
-  let nameById = new Map<string, string>();
-  try {
-    const employees = await loadEmployeeNameIndex();
-    nameById = new Map(telecallers.map((t) => [
-      String(t.id), displayNameForEmail(employees, (t as any).email, String(t.name ?? '')),
-    ]));
-  } catch {
-    nameById = new Map(telecallers.map((t) => [String(t.id), String(t.name ?? '')]));
-  }
-  return { telecallers, nameById };
+  return { telecallers: (telecallers as any[]) ?? [], nameById };
 }
 
 /** Region metadata for the drill header. */
@@ -318,9 +314,13 @@ export async function buildAllRegionFollowUps(input: {
   /** Region keys the viewer may see (scoped staff: own region(s) only). */
   allowedRegions?: string[] | null;
   day?: string;
+  /** Fresh compute: rows already carry live tags/next steps. */
+  skipOverlays?: boolean;
 }): Promise<Record<string, any>> {
   const { nameById } = await loadRoster();
-  const { rows, openByRegion } = await loadFollowUps({ region: null, nameByTelecallerId: nameById, day: input.day });
+  const { rows, openByRegion } = await loadFollowUps({
+    region: null, nameByTelecallerId: nameById, day: input.day, skipOverlays: input.skipOverlays,
+  });
   const grouped = new Map<string, Record<string, unknown>[]>();
   for (const r of rows) {
     const key = String(r.region ?? '') || UNMAPPED_KEY;

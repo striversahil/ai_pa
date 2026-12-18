@@ -16,7 +16,7 @@ const CONNECTED_CALLS_PER_DAY = 120;
 const LEADS_PER_AGENT_PER_DAY = 10;
 import type { AutomationContext } from "../../../modules/automation/types";
 import { DATE_RE, istDate } from "../util";
-import { cached, cacheGet, cacheRevs } from "../../../shared/cache";
+import { cached, cacheGet, cacheSet, cacheRevs, cachedWithStatus } from "../../../shared/cache";
 import { resolveDrillScope, buildRegionDrill, buildAllRegionFollowUps, loadRoster } from "./drill";
 import { isValidRegion, REGIONS, tlRegions, DAILY_TL_RESELLER_TARGET, TL_LEVELS } from "../regions";
 import { loadSalesRegions } from "../../../modules/sales-regions/regions";
@@ -32,6 +32,38 @@ import { DEFAULT_TARGET_START, TARGET_START_KEY, weekStartOf, buildRegionTargets
 import type { RegionTarget } from "../targets";
 import { istDayOf, UNATTRIBUTED_LEADS_KEY, listDays, UNATTRIBUTED_CLOSE_KEY, weekdayOf, resolvePeriod, periodPrefix, RISK_LIST_CAP } from "./pure";
 import type { TelecallingDailyRow, SalesHoliday } from "./types";
+
+const TELE_LAST_TTL_MS = 30 * 60 * 1000;
+
+/** Stale-while-revalidate cache for the (expensive) telecalling payloads:
+ *  a fresh cache hit is returned as-is; when the revision moved or TTL expired
+ *  the last good snapshot (stable key, no generation check) paints immediately
+ *  and the fresh compute runs via waitUntil. The client schedules one silent
+ *  refresh when `meta.swrPending` is set. */
+async function swrCached<T>(
+  key: string,
+  lastKey: string,
+  ttlMs: number,
+  compute: () => Promise<T>,
+  waitUntil?: (p: Promise<unknown>) => void,
+): Promise<{ value: T; hit: boolean; stale: boolean }> {
+  const fresh = await cacheGet<T>(key, ttlMs).catch(() => null);
+  if (fresh !== null) return { value: fresh, hit: true, stale: false };
+  const run = () => cachedWithStatus<T>(key, ttlMs, async () => {
+    const value = await compute();
+    // Stable last-good copy deliberately carries no generation snapshot: a
+    // stale fallback must be readable with one KV/memory read, never a D1 check.
+    await cacheSet(lastKey, value, TELE_LAST_TTL_MS).catch(() => {});
+    return value;
+  });
+  const last = await cacheGet<T>(lastKey, TELE_LAST_TTL_MS).catch(() => null);
+  if (last !== null && waitUntil) {
+    waitUntil(run().catch(() => undefined));
+    return { value: last, hit: false, stale: true };
+  }
+  const got = await run();
+  return { value: got.value, hit: got.hit, stale: false };
+}
 
 export async function getEnquiryLeadCounts(from: string, to: string): Promise<Map<string, number>> {
   const out = new Map<string, number>();
@@ -282,23 +314,38 @@ export async function getTelecallingDashboardData(ctx?: AutomationContext): Prom
   const selfAgentId = typeof q.selfAgentId === 'string' && q.selfAgentId ? q.selfAgentId : '';
   const wantDaily = String(q.daily ?? '') === '1' || String(q.daily ?? '').toLowerCase() === 'true';
   const wantFollowUps = String(q.follow_ups ?? '') === '1' || String(q.follow_ups ?? '').toLowerCase() === 'true';
-  const cacheKey = `telecalling:dashboard:${revs}:${periodToken}:${requestedDay}:${agent}:${selfAgentId}:${wantDaily ? 'daily' : ''}`;
-  // Cache flag for the perf chip: a `cached()` call hides whether it computed.
-  const hit = await cacheGet<any>(cacheKey, DASH_TTL_MS);
-  const basePromise = hit ? Promise.resolve(hit) : cached<any>(cacheKey, DASH_TTL_MS, () => computeTelecallingDashboardData(ctx));
-  // Managers' follow-ups do not depend on the base payload — start them in
-  // parallel so a cold board pays one combined wait, not two stacked ones.
+  const cacheKey = `telecalling:dashboard:v3:${revs}:${periodToken}:${requestedDay}:${agent}:${selfAgentId}:${wantDaily ? 'daily' : ''}`;
+  const lastBaseKey = `telecalling-swr:dashboard:${periodToken}:${requestedDay}:${agent}:${selfAgentId}:${wantDaily ? 'daily' : ''}`;
+  const waitUntil = ctx?.waitUntil;
+  const followUpsFor = async (scopeKey: string, allowed: string[] | null) => {
+    const got = await swrCached<Record<string, any>>(
+      `telecalling:followups:v5:${revs}:${requestedDay}:${scopeKey}`,
+      `telecalling-swr:followups:${requestedDay}:${scopeKey}`,
+      DASH_TTL_MS,
+      () => buildAllRegionFollowUps({ allowedRegions: allowed, day: requestedDay, skipOverlays: true }),
+      waitUntil,
+    );
+    return got;
+  };
+  // Start the base board + manager follow-ups together so their cache
+  // generation reads and (on a miss) computes overlap.
+  const basePromise = swrCached<any>(
+    cacheKey, lastBaseKey, DASH_TTL_MS,
+    () => computeTelecallingDashboardData(ctx), waitUntil,
+  );
   const allFollowUpsPromise = wantFollowUps && !selfAgentId
-    ? cached<Record<string, any>>(
-        `telecalling:followups:${revs}:${requestedDay}:all`,
-        DRILL_TTL_MS,
-        () => buildAllRegionFollowUps({ allowedRegions: null, day: requestedDay }),
-      ).catch(() => null)
+    ? followUpsFor('all', null).catch(() => null)
     : null;
-  const base = await basePromise;
+  const baseRes = await basePromise;
+  const base = baseRes.value;
+  let swrPending = baseRes.stale;
   const payload: any = {
     ...base,
-    meta: { ...((base as any)?.meta ?? {}), cacheHit: hit !== null, computeMs: hit ? 0 : (base as any)?.meta?.computeMs ?? null },
+    meta: {
+      ...((base as any)?.meta ?? {}),
+      cacheHit: baseRes.hit,
+      computeMs: baseRes.hit ? 0 : (base as any)?.meta?.computeMs ?? null,
+    },
   };
 
   // ── One request for every region's follow-ups (`?follow_ups=1`) ─────────
@@ -307,7 +354,10 @@ export async function getTelecallingDashboardData(ctx?: AutomationContext): Prom
   // come from ONE query here, cached per viewer scope.
   if (allFollowUpsPromise) {
     const got = await allFollowUpsPromise;
-    if (got) payload.regionFollowUps = got;
+    if (got) {
+      payload.regionFollowUps = got.value;
+      if (got.stale) swrPending = true;
+    }
   } else if (wantFollowUps) {
     const staffRow = selfAgentId
       ? ((payload?.meta?.staff ?? []) as any[]).find((s) => String(s.id) === selfAgentId) ?? null
@@ -322,13 +372,12 @@ export async function getTelecallingDashboardData(ctx?: AutomationContext): Prom
       : null;
     const scopeKey = allowed ? [...allowed].sort().join('+') : 'all';
     try {
-      payload.regionFollowUps = await cached<Record<string, any>>(
-        `telecalling:followups:${revs}:${requestedDay}:${scopeKey}`,
-        DRILL_TTL_MS,
-        () => buildAllRegionFollowUps({ allowedRegions: allowed, day: requestedDay }),
-      );
+      const got = await followUpsFor(scopeKey, allowed);
+      payload.regionFollowUps = got.value;
+      if (got.stale) swrPending = true;
     } catch { /* the board still renders; region tabs fall back to a drill fetch */ }
   }
+  payload.meta = { ...(payload.meta ?? {}), swrPending };
   return payload;
 }
 

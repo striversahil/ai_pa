@@ -18,6 +18,7 @@ import { workspaceDataUrl } from "@/workspaces/api";
 import type { DashData, CallTagValue, AgentViewData, CallTagDelta } from "./telecalling-dashboard/types";
 import { adaptDashData, TELECALLING_EVENTS, regionKey, regionQuery, adaptAgentView, adaptBoardStaff, fmtNum } from "./telecalling-dashboard/helpers";
 import { RegionPipelines } from "./telecalling-dashboard/RegionPipelines";
+import { useSwrRefresh } from "@/hooks/useSwrRefresh";
 
 // Pieces split into ./telecalling-dashboard/ (importable on their own); re-exported for compat.
 export type { DashData, DailyRow, CallTagDelta, RosterRow } from "./telecalling-dashboard/types";
@@ -51,9 +52,7 @@ export default function TelecallingDashboard() {
     { events: TELECALLING_EVENTS, deps: [periodQuery], clearOnError: false },
   );
 
-  // The board carries every region open pipeline too (regionFollowUps): the
-  // pipelines run on the SAME one request. 2026-12-01: the Lead Conversion /
-  // Lead Generation tabs are gone, one leaderboard dashboard remains.
+  useSwrRefresh(dash.data?.meta as { swrPending?: boolean } | null | undefined, dash.refresh);
 
   const [regionFilter, setRegionFilter] = useState<string | null>(null);
   // Call-tag filters (Sheets-style): Not answering / Busy / Callback (+ due-by

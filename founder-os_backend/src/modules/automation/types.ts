@@ -72,6 +72,8 @@ export interface AutomationContext {
   record?: Record<string, any>;
   config: Record<string, any>;
   ai?: Record<string, any>;
+  /** Cloudflare executionCtx.waitUntil passthrough (background cache refreshes). */
+  waitUntil?: (p: Promise<unknown>) => void;
   log: (level: 'info' | 'warn' | 'error', msg: string, meta?: Record<string, unknown>) => void;
 }
 

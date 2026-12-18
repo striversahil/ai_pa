@@ -92,6 +92,21 @@ describe('Leaderboard avoids serial cold-compute work', () => {
   it('the log-only sales shadow compare is fire-and-forget', () => {
     const io = be('automations', 'telecalling', 'service-parts', 'io.ts');
     assert.match(io, /void cached\('telecalling:sales_shadow'/);
-    assert.match(io, /allFollowUpsPromise[\s\S]*buildAllRegionFollowUps/);
+    assert.match(io, /swrCached<Record<string, any>>\(/);
+    assert.match(io, /buildAllRegionFollowUps\(\{ allowedRegions: allowed, day: requestedDay, skipOverlays: true \}\)/);
+    assert.match(io, /telecalling-swr:dashboard:/);
+    assert.match(io, /swrPending/);
+    assert.match(be('automations', 'telecalling', 'call-tags.ts'), /cacheDelPrefix\('telecalling:followups:'\)/);
+  });
+
+  it('stale-while-revalidate + one-query follow-up loader stay in place', () => {
+    const io = be('automations', 'telecalling', 'service-parts', 'io.ts');
+    assert.match(io, /telecalling-swr:dashboard:/);
+    assert.match(io, /telecalling-swr:followups:/);
+    assert.match(io, /waitUntil\(run\(\)\.catch/);
+    assert.match(be('automations', 'telecalling', 'open-estimates.ts'), /LEFT JOIN Classification/);
+    assert.match(be('modules', 'automation', 'types.ts'), /waitUntil\?:/);
+    assert.match(fe('components', 'TelecallingDashboard.tsx'), /useSwrRefresh\(/);
+    assert.match(be('modules', 'auth', 'service.ts'), /auth:me:/);
   });
 });

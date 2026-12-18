@@ -58,7 +58,8 @@ describe('sales board — region drills never pay for the aggregation', () => {
 
   it('the drill reads only what it renders (no accepted/declined/target work)', () => {
     const src = read(DRILL);
-    assert.ok(src.includes("opts.region === null ? { status: 'sent' } : { region: opts.region, status: 'sent' }"));
+    assert.ok(src.includes('loadSentEstimatesWithClassification(opts.region)'), 'drill uses the one-query LEFT JOIN loader');
+    assert.ok(!src.includes('include: { classification: true }'), 'no chunked include fan-out in the drill');
     assert.ok(!src.includes('loadAcceptedSnapshot'), 'a drill must not build the accepted snapshot');
     assert.ok(!src.includes('loadDeclinedSnapshot'), 'a drill must not build the declined snapshot');
     assert.ok(!src.includes('classifyClients'), 'a drill must not classify clients');
@@ -69,7 +70,8 @@ describe('sales board — region drills never pay for the aggregation', () => {
     assert.ok(existsSync(DRILL));
     assert.match(read(DRILL), /export async function buildAllRegionFollowUps/);
     const src = read(IO);
-    assert.match(src, /payload\.regionFollowUps = await cached/, 'the board must attach regionFollowUps when asked');
+    assert.match(src, /payload\.regionFollowUps = got\.value/, 'the board must attach regionFollowUps when asked');
+    assert.match(src, /swrCached<Record<string, any>>\(/, 'follow-ups serve the stale-while-revalidate cache');
     assert.ok(!/:region:\$\{regionKey\}/.test(src), 'the region must not fork the board cache key again');
   });
 });
@@ -91,7 +93,7 @@ describe('sales board — invalidation is one revision bump', () => {
   it('the board cache key folds in the revisions', () => {
     const src = read(IO);
     assert.match(src, /const revs = await cacheRevs\(\['est'\]\)/);
-    assert.match(src, /const cacheKey = `telecalling:dashboard:\$\{revs\}:/);
+    assert.match(src, /const cacheKey = `telecalling:dashboard:(?:v\d+:)?\$\{revs\}:/);
   });
 });
 

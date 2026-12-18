@@ -92,7 +92,7 @@ describe('sales range — the dashboard cache key rides the RESOLVED window', ()
   const src = readFileSync(IO, 'utf8');
 
   it('the board key uses the resolved token, never the raw range', () => {
-    assert.match(src, /telecalling:dashboard:\$\{revs\}:\$\{periodToken\}/);
+    assert.match(src, /telecalling:dashboard:(?:v\d+:)?\$\{revs\}:\$\{periodToken\}/);
     assert.ok(!src.includes('q.from'), 'raw client dates must never reach a key or a read');
   });
 

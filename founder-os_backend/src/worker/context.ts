@@ -437,6 +437,16 @@ export function background(c: any, work: Promise<unknown>): void {
 // ── App factory (middleware + boot + auth gate) ─────────────────────────────
 export function createApp(): Hono<{ Bindings: Bindings }> {
   const app = new Hono<{ Bindings: Bindings }>();
+  // Server-Timing: expose total Worker time (auth + handler + D1/KV waits) so
+  // slow-load reports can be split from network/transport time with curl.
+  app.use('*', async (c, next) => {
+    const t0 = Date.now();
+    await next();
+    try {
+      const prev = c.res.headers.get('Server-Timing');
+      c.res.headers.set('Server-Timing', `${prev ? `${prev}, ` : ''}total;dur=${Date.now() - t0}`);
+    } catch { /* immutable response */ }
+  });
   // AI gateway telemetry: every provider call emits one metric. The ledger
   // write rides waitUntil, so completion latency is never coupled to D1.
   app.use('*', async (c, next) => {

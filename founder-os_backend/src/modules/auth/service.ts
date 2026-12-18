@@ -2,6 +2,7 @@ import { AuthScope, AuthRole, AuthUser, AuthError, MeResponse, ROOT_EMAIL } from
 import { AuthStore, createAuthStore } from "./store";
 import { buildGoogleAuthUrl, exchangeGoogleCode, GoogleConfig } from "./google";
 import { SESSION_COOKIE, SESSION_MAX_AGE, readSessionCookie } from "./session";
+import { cached, cacheDel, cacheDelPrefix } from "../../shared/cache";
 
 /** Scope that grants user & role management (Admin panel) WITHOUT root access.
  *  Holders can assign roles, but top-down only: never the root user, never
@@ -182,18 +183,27 @@ function toMe(user: AuthUser, scopes: string[], roles: string[]): MeResponse {
   };
 }
 
+const AUTH_ME_TTL_MS = 60_000;
+const authMeKey = (sessionId: string) => `auth:me:${sessionId}`;
+
 export async function getMe(store: AuthStore, sessionId: string | null): Promise<MeResponse | null> {
   if (!sessionId) return null;
-  const cached = getMeCache.get(sessionId);
-  if (cached) {
-    if (cached.expiresAt > Date.now()) return cached.me;
+  const memo = getMeCache.get(sessionId);
+  if (memo) {
+    if (memo.expiresAt > Date.now()) return memo.me;
     getMeCache.delete(sessionId);
   }
-  const sess = await store.getSession(sessionId);
-  if (!sess) return null;
-  // One-shot batched read (user + scopes + roles + role→scopes) — the auth
-  // gate runs on every request, so this collapses 5 D1 queries into 2.
-  const me = meFromSnapshot(await store.getAuthSnapshot(sess.userId));
+  // Cross-isolate KV cache (60s): a cold isolate used to re-read session +
+  // user + scopes + roles from D1 on every dashboard request (the Sales
+  // workspace data path is publicData/AUTH_EXEMPT, so its scoper resolves the
+  // viewer). Invalidate on logout + role/scope saves below.
+  const me = await cached<MeResponse | null>(authMeKey(sessionId), AUTH_ME_TTL_MS, async () => {
+    const sess = await store.getSession(sessionId);
+    if (!sess) return null;
+    // One-shot batched read (user + scopes + roles + role→scopes) — the auth
+    // gate runs on every request, so this collapses 5 D1 queries into 2.
+    return meFromSnapshot(await store.getAuthSnapshot(sess.userId));
+  }).catch(() => null);
   if (!me) return null;
   getMeCache.set(sessionId, { me, expiresAt: Date.now() + GET_ME_CACHE_MS });
   return me;
@@ -208,11 +218,13 @@ const getMeCache = new Map<string, { me: MeResponse; expiresAt: number }>();
 /** Invalidate a cached session (e.g. logout, scope change). */
 export function invalidateSessionCache(sessionId: string): void {
   getMeCache.delete(sessionId);
+  void cacheDel(authMeKey(sessionId)).catch(() => undefined);
 }
 
 /** Clear every cached session — used after admin scope/role changes. */
 export function invalidateAllSessionCaches(): void {
   getMeCache.clear();
+  void cacheDelPrefix('auth:me:').catch(() => undefined);
 }
 
 /** Throws AuthError(UNAUTHENTICATED) when no valid session; used as a gate. */

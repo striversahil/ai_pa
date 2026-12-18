@@ -279,18 +279,27 @@ export async function cacheKeys(prefix: string, cap = 1000): Promise<string[]> {
 const inFlight = new Map<string, Promise<unknown>>();
 
 export async function cached<T>(key: string, ttlMs: number, compute: () => Promise<T>): Promise<T> {
+  return (await cachedWithStatus(key, ttlMs, compute)).value;
+}
+
+/** `cached()` plus whether the value came from a fresh cache entry. Callers
+ *  that have a cheap live overlay (e.g. call tags on top of cached estimate
+ *  rows) can skip it when the value was just computed from the database. */
+export async function cachedWithStatus<T>(
+  key: string, ttlMs: number, compute: () => Promise<T>,
+): Promise<{ value: T; hit: boolean }> {
   // Generations are read BEFORE the hit check and the compute: a write that
   // lands mid-compute bumps past this snapshot, so the stored copy is already
   // marked outdated and the next read recomputes (never serves pre-save data).
   const gens = await readGens(key);
   const e = await readEntry<T>(key, ttlMs);
-  if (e && (!gens || (e.gens && sameGens(e.gens, gens)))) return e.value;
+  if (e && (!gens || (e.gens && sameGens(e.gens, gens)))) return { value: e.value, hit: true };
 
   // Single-flight per generation: a compute started before a write is never
   // shared with a reader that arrives after it.
   const flightKey = gens ? `${key}#${JSON.stringify(gens)}` : key;
   const existing = inFlight.get(flightKey);
-  if (existing) return existing as Promise<T>;
+  if (existing) return { value: (await existing) as T, hit: false };
 
   const job = (async (): Promise<T> => {
     try {
@@ -311,7 +320,7 @@ export async function cached<T>(key: string, ttlMs: number, compute: () => Promi
   })();
 
   inFlight.set(flightKey, job);
-  return job;
+  return { value: await job, hit: false };
 }
 
 /** Upper bound for stale-on-error fallback: past this age the failure must

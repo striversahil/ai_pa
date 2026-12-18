@@ -7,6 +7,7 @@
 // who GENERATED the enquiry (Estimate.createdBy), never to an individual
 // holder. Uses a 15-min KV cache. No engine writes here.
 import { prisma } from '../../shared/prisma';
+import { loadSentEstimatesWithClassification } from './open-estimates';
 import { displayNameForEmail } from '../../shared/employee-name';
 import { loadEmployeeNameIndex } from '../../shared/employee-name-store';
 import { logger } from '../../shared/logger';
@@ -75,23 +76,24 @@ export async function latestCommentDates(estimateIds: string[]): Promise<Map<str
   const out = new Map<string, string>();
   if (estimateIds.length === 0) return out;
   try {
-    // Chunked at IN_BATCH — D1 caps bound variables at 100/statement (see above).
-    for (let i = 0; i < estimateIds.length; i += IN_BATCH) {
-      const comments = await prisma.comment.findMany({
-        where: { estimateId: { in: estimateIds.slice(i, i + IN_BATCH) } },
-        select: { estimateId: true, date: true, dateFormatted: true },
-      });
-      for (const c of comments) {
-        if (!c?.estimateId) continue;
-        // Prefer the full IST timestamp (has time-of-day); the plain `date` is
-        // date-only and would read as midnight UTC. Keep the true newest comment
-        // per estimate (orderBy date is ambiguous within a day).
-        const raw = c.dateFormatted ?? c.date ?? '';
-        const ts = parseCommentDateMs(raw);
-        const cur = out.get(c.estimateId);
-        const curTs = cur ? parseCommentDateMs(cur) : null;
-        if (curTs === null || (ts !== null && ts > curTs)) out.set(c.estimateId, raw);
-      }
+    // Chunked at IN_BATCH (D1 caps bound variables at 100/statement) — run
+    // the chunks in parallel so a cold risk scan pays one round-trip phase.
+    const chunks: string[][] = [];
+    for (let i = 0; i < estimateIds.length; i += IN_BATCH) chunks.push(estimateIds.slice(i, i + IN_BATCH));
+    const parts = await Promise.all(chunks.map((chunk) => prisma.comment.findMany({
+      where: { estimateId: { in: chunk } },
+      select: { estimateId: true, date: true, dateFormatted: true },
+    })));
+    for (const c of parts.flat() as any[]) {
+      if (!c?.estimateId) continue;
+      // Prefer the full IST timestamp (has time-of-day); the plain `date` is
+      // date-only and would read as midnight UTC. Keep the true newest comment
+      // per estimate (orderBy date is ambiguous within a day).
+      const raw = c.dateFormatted ?? c.date ?? '';
+      const ts = parseCommentDateMs(raw);
+      const cur = out.get(c.estimateId);
+      const curTs = cur ? parseCommentDateMs(cur) : null;
+      if (curTs === null || (ts !== null && ts > curTs)) out.set(c.estimateId, raw);
     }
   } catch (e: any) {
     logger.warn({ err: e?.message }, 'latestCommentDates failed — risk model degrades to classification only');
@@ -169,10 +171,7 @@ export async function computeRiskCache(): Promise<RiskCache> {
     t.id, displayNameForEmail(employees, (t as any).email, String(t.name ?? '')),
   ]));
 
-  const sentOpen = await prisma.estimate.findMany({
-    where: { status: 'sent' },
-    include: { classification: true },
-  });
+  const sentOpen = await loadSentEstimatesWithClassification();
   const lastComments = await latestCommentDates(sentOpen.map((e) => e.estimateId));
 
   const todayIST = istDate(new Date(nowMs));

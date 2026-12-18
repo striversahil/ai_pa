@@ -5,6 +5,7 @@
 // Sheets-style live overlays that merge them onto cached dashboard rows.
 // Engines never write these columns — the risk model only reads them.
 import { prisma } from '../../shared/prisma';
+import { cacheDelPrefix } from '../../shared/cache';
 import { DATE_RE, IN_BATCH, istDate } from './util';
 
 // ── Agent call-disposition tags ─────────────────────────────────────────────
@@ -65,10 +66,11 @@ export async function setEstimateCallTag(opts: {
       callTagAt: rawTag ? new Date().toISOString() : null,
     },
   });
-  // DELIBERATELY no invalidateRiskCache(): tags bypass the dashboard cache via
-  // the post-cache overlay in getTelecallingDashboardData (Sheets-style — the
-  // write is a single-row UPDATE and the next read merges it live, so a tag
-  // save never forces the multi-second risk/leaderboard recompute).
+  // Tags still bypass the heavy dashboard/risk recompute (additive update +
+  // live `telecalling-tag` delta), but the follow-up pipeline cache is
+  // invalidated so a fresh load recomputes with the tag (stale-while-
+  // revalidate paints the previous snapshot immediately).
+  try { await cacheDelPrefix('telecalling:followups:'); } catch { /* best-effort */ }
   return { ok: true, estimate };
 }
 
@@ -167,6 +169,49 @@ export async function overlayCallTags(rows: any[]): Promise<void> {
     r.callbackDate = (live as any).callbackDate ?? null;
     r.callTagBy = (live as any).callTagBy ?? null;
     r.callTagAt = (live as any).callTagAt ?? null;
+    const by = (live as any).callTagBy ? String((live as any).callTagBy) : '';
+    if (by) {
+      if (!names) {
+        try {
+          const tcs = await prisma.telecaller.findMany({ select: { id: true, name: true } });
+          names = new Map((tcs as any[]).map((t) => [String(t.id), String(t.name ?? '')]));
+        } catch { names = new Map(); }
+      }
+      r.callTagByName = names.get(by) ?? null;
+    } else {
+      r.callTagByName = null;
+    }
+  }
+}
+
+
+/** One-query live overlay for all follow-up rows: call tags + dated next steps
+ *  in a single `status='sent'` read (no IN chunks, no second pass). Tag/next
+ *  step writes intentionally bypass the dashboard cache; this keeps cached
+ *  rows fresh without paying six D1 round-trips. */
+export async function overlayFollowUpLive(rows: any[]): Promise<void> {
+  if (!rows || rows.length === 0) return;
+  const liveById = new Map<string, any>();
+  try {
+    const found = await prisma.estimate.findMany({
+      where: { status: 'sent' },
+      select: {
+        estimateId: true, callTag: true, callbackDate: true, callTagBy: true, callTagAt: true,
+        nextStep: true, nextStepDate: true,
+      },
+    });
+    for (const e of found as any[]) liveById.set(String(e.estimateId), e);
+  } catch { return; }
+  let names: Map<string, string> | null = null;
+  for (const r of rows) {
+    const live = liveById.get(String(r?.estimateId ?? ''));
+    if (!live) continue;
+    r.callTag = (live as any).callTag ?? null;
+    r.callbackDate = (live as any).callbackDate ?? null;
+    r.callTagBy = (live as any).callTagBy ?? null;
+    r.callTagAt = (live as any).callTagAt ?? null;
+    r.nextStep = (live as any).nextStep ?? null;
+    r.nextStepDate = (live as any).nextStepDate ?? null;
     const by = (live as any).callTagBy ? String((live as any).callTagBy) : '';
     if (by) {
       if (!names) {
