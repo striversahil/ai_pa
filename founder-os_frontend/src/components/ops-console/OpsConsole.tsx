@@ -12,12 +12,14 @@ import type { ClassifyTarget } from "@/ops/types";
 import { UnclassifiedTab } from "./UnclassifiedTab";
 import { CoverageTab } from "./CoverageTab";
 import { RulesTab } from "./RulesTab";
+import { WorkTab } from "./WorkTab";
 import { ClassifyDrawer } from "./ClassifyDrawer";
 
-type Tab = "unclassified" | "coverage" | "rules";
+type Tab = "unclassified" | "work" | "coverage" | "rules";
 
 const TABS: { key: Tab; label: string }[] = [
   { key: "unclassified", label: "Unclassified events" },
+  { key: "work", label: "Open tasks" },
   { key: "coverage", label: "Coverage" },
   { key: "rules", label: "Rules" },
 ];
@@ -44,6 +46,8 @@ export function OpsConsole() {
 
       {tab === "unclassified" ? (
         <UnclassifiedTab key={reloadKey} onClassify={setTarget} />
+      ) : tab === "work" ? (
+        <WorkTab />
       ) : tab === "coverage" ? (
         <CoverageTab key={reloadKey} />
       ) : (

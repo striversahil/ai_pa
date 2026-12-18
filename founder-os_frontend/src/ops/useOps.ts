@@ -8,7 +8,7 @@
 import { useCallback, useState } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { PAGE_SIZE } from "@/lib/paging";
-import { fetchCoverage, fetchRecipients, fetchRules, fetchUnclassified } from "./api";
+import { fetchCoverage, fetchOpsWork, fetchRecipients, fetchRules, fetchUnclassified } from "./api";
 
 const POLL_MS = 30_000;
 
@@ -60,4 +60,20 @@ export function useRules() {
 /** HR employees as notify recipients (the HR employee key is the inbox id). */
 export function useRecipients() {
   return useLiveQuery(fetchRecipients, { events: [], deps: [] });
+}
+
+/** Live work + needs-assignment for management (§12.3, P3-6). */
+export function useOpsWork() {
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState("");
+  const query = useLiveQuery(() => fetchOpsWork({ page, limit: PAGE_SIZE, q }), {
+    events: ["tasks", "data-changed"],
+    deps: [page, q],
+    pollMs: POLL_MS,
+  });
+  const search = useCallback((next: string) => {
+    setPage(1);
+    setQ(next);
+  }, []);
+  return { ...query, page, setPage, q, search };
 }

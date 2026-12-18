@@ -128,3 +128,31 @@ export interface ClassifyTarget {
   fields: UnclassifiedGroup["fields"];
   changed: UnclassifiedGroup["changed"];
 }
+/** A live task in the management view (§12.3) — the same `core_action` rows. */
+export interface OpsWorkRow {
+  id: string;
+  category: string;
+  title: string;
+  entityType: string | null;
+  entityId: string | null;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  dueAt: string | null;
+  priority: string;
+  status: string;
+  createdAt: string | null;
+}
+
+/** An event whose recipient resolved to no login (§8.3, P3-6). */
+export interface AssignmentExceptionRow {
+  id: string;
+  logId: string;
+  entityType: string;
+  entityId: string;
+  reason: string;
+  at: string;
+}
+
+export interface OpsWorkPage extends Paged<OpsWorkRow> {
+  exceptions: AssignmentExceptionRow[];
+}

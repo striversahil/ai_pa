@@ -1,7 +1,10 @@
-// modules/core/projectors.ts — Phase 2: estimate-followup projection +
-// log-only escalation sweep. Idempotent: at most one OPEN action per
-// (Estimate, estimateId, estimate_followup). Never throws to callers —
+// modules/core/projectors.ts — the task producer: estimate-followup projection
+// and the rule-driven task open/transition. Idempotent: at most one OPEN action
+// per (Estimate, estimateId, estimate_followup). Never throws to callers —
 // projection failures are returned as { error } and the read proceeds.
+//
+// The time-only overdue signal moved to modules/ops/overdue.ts (P4-4): the old
+// log-only placeholder rows are gone; overdue is a `core_log` event now.
 import { logger } from '../../shared/logger';
 
 const CATEGORY = 'estimate_followup';
@@ -123,63 +126,6 @@ export async function projectEstimateFollowups(p: any, limit = 500): Promise<Pro
     try { logger.warn({ err: summary.error }, 'projectEstimateFollowups failed (non-blocking)'); } catch { /* never throw */ }
   }
   return summary;
-}
-
-export interface SweepSummary {
-  checked: number;
-  due: number;
-  error?: string;
-}
-
-/**
- * Log-only escalation sweep (Phase 2): finds OPEN actions past their
- * nextEscalationAt and records WOULD_ESCALATE job rows. The daily in-app digest
- * rides beside it; the log row is what keeps it once-per-day.
- */
-export async function sweepEscalationsLogOnly(p: any, assigneeIds: string[], limit = 200): Promise<SweepSummary> {
-  const out: SweepSummary = { checked: 0, due: 0 };
-  try {
-    if (!assigneeIds.length) return out;
-    const now = nowIso().slice(0, 10); // dueAt may be day-only; day compare
-    const actions: any[] = await p.coreAction.findMany({ where: { status: 'OPEN', assigneeId: { in: assigneeIds } }, take: limit });
-    out.checked = actions.length;
-    const due = actions.filter((a) => a.nextEscalationAt && String(a.nextEscalationAt).slice(0, 10) <= now);
-    if (!due.length) return out;
-    const recent: any[] = await p.coreSystemJob.findMany({ take: 200 }).catch(() => []);
-    const logged = new Set(
-      recent
-        .filter((j) => j.key === 'escalation-sweep' && String(j.startedAt ?? '').slice(0, 10) === now)
-        .map((j) => { try { return JSON.parse(String(j.detail ?? '{}')).actionId; } catch { return null; } })
-        .filter(Boolean),
-    );
-    for (const a of due) {
-      if (logged.has(a.id)) continue;
-      await p.coreSystemJob.create({
-        data: {
-          id: newId(), key: 'escalation-sweep', status: 'WOULD_ESCALATE',
-          startedAt: nowIso(), finishedAt: nowIso(),
-          detail: JSON.stringify({ actionId: a.id, assigneeId: a.assigneeId, category: a.category, dueAt: a.dueAt, level: a.escalationLevel ?? 0 }),
-        },
-      });
-      out.due++;
-      // Phase 6a producer: overdue digest as a real in-app notification
-      // (alongside the WOULD_ESCALATE log row — same once-per-day dedupe).
-      try {
-        const { notifyUsers } = await import('./notify');
-        if (a.assigneeId) {
-          await notifyUsers([{
-            employeeId: String(a.assigneeId), title: 'Follow-up overdue',
-            body: String(a.title ?? 'A follow-up is past its due date.'),
-            entityType: 'core_action', entityId: a.id, actionId: a.id,
-          }]);
-        }
-      } catch { /* never block the sweep */ }
-    }
-  } catch (e: any) {
-    out.error = e?.message ?? 'sweep failed';
-    try { logger.warn({ err: out.error }, 'sweepEscalationsLogOnly failed (non-blocking)'); } catch { /* never throw */ }
-  }
-  return out;
 }
 
 // ── P4: the rule-driven task producer ───────────────────────────────────────

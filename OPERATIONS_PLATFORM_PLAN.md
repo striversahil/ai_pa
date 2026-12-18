@@ -1047,7 +1047,7 @@ Once you sign the decisions, **Phase 0** (audit + proposals, no behaviour change
 - [x] **P3-3** Worker routes: `/api/ops/unclassified` (grouped `GROUP BY` + `COUNT(*)`, paged via `shared/paging.ts`), `/api/ops/coverage`, `/api/ops/events/trail`. — `worker/routes/ops.ts` + `modules/ops/api.ts`; also `/api/ops/rules` (GET/POST/DELETE), `/api/ops/preview`, `/api/ops/rules/:id/effects`; admin-gated; deployed `d0e85440` ✅
 - [x] **P3-4** Console FE replacing `components/notifications-console/*` + `views/notifications/*`: grouped queue · field-presence strip · changed-field expansion · scope selector. — `components/ops-console/*` (queue · coverage · rules · classify drawer), `ops/{api,types,useOps}.ts`; old console deleted; `/notifications` keeps its URL but mounts the new console; FE `tsc` 0 errors, webpack build + Pages deep-link verify ✅
 - [x] **P3-5** Silent backfill job (opt-in, time-bounded task creation) — §6.4. — `queue.ts › backfillRule` (ignore/notify only, never re-notifies, idempotent via `hlp_log_delivery`); fired from `POST /api/ops/rules` when `applyBackfill` ✅ (task creation waits for Phase 4)
-- [ ] **P3-6** "Needs assignment" section (`hlp_assignment_exception`).
+- [x] **P3-6** "Needs assignment" section (`hlp_assignment_exception`). — `GET /api/ops/work` (`modules/ops/work-api.ts#listAssignmentExceptions`, admin-gated) + the console's **Open tasks** tab (`components/ops-console/WorkTab.tsx`) lists every exception with entity, reason and age alongside the paged live-work list (`listOpenWork`, `COUNT(*)` totals); guard `ops-work` pins the route + SQL ✅
 - [ ] **P3-7** Ownership + queue aging SLA + daily digest (§12.6).
 - [x] **P3-8** **Delete** `modules/notifications/*`, `hlp_notification_rule/_delivery/_state`, sweep, old console. — `modules/notifications/` (15 files) deleted; inbox extracted to `modules/inbox/{read,levels,types}.ts`; `routes/notifications.ts` is inbox-only (4 handlers); cron sweep arm removed; `scripts/gen-schema-relations.mjs` + the engine guard deleted; migration `0236` applied — live: 0 `hlp_notification%` tables, engine settings gone, palette Setting kept, **1469 inbox rows intact**; bundle has no `notification-rules`/`runNotificationSweep` ✅
 - [x] **P3-9** Guards: `scripts/guards/ops-coverage.test.mjs` + `rule.*` audit-catalog keys. — 12-test guard green; `rule.created/updated` (atomic, via `commit`) + `rule.backfilled` declared; triage whitelist ⊆ covered keys ✅
@@ -1057,8 +1057,8 @@ Once you sign the decisions, **Phase 0** (audit + proposals, no behaviour change
 
 - [x] **P4-1** `hlp_task_metadata` sidecar on `core_action` (ack/start/source/resolution/slaInstanceIds). — `migrations/0237_task_metadata.sql` applied to remote D1 (table present, 0 rows); written by `modules/ops/tasks.ts` on every created task ✅
 - [x] **P4-2** Generalize `modules/core/projectors.ts` from estimate-followup-only to the rule-driven producer. — `projectRuleTask()` (converges on category+entity, `core_action_event('opened')`, no writes to the retired audit table); the `task` action is accepted by the rule store and executed by `modules/ops/{tasks,outcomes}.ts`; classify drawer offers **Create task** (assignee · title · due-in-hours · priority); core lock re-signed (one reviewed block) ✅
-- [x] **P4-3** Lifecycle + `/api/work/*` views (My · Dept · Manager · Founder), scoped via `modules/workspaces/scoping.ts`. — `projectors.ts#transitionTask` (closed state machine OPEN→ACKNOWLEDGED→IN_PROGRESS→DONE, blocked/cancelled/reopen; illegal move = 409; never writes the retired audit table) + `modules/ops/work.ts` (view resolution + sidecar timestamps) + `GET /api/work/queue?view=my|team|department|founder` + `POST /api/work/actions/:id/transition`; scoping reuses the ONE caller resolver (`resolveCaller`), founder view is ALL-only; the old `/complete` URL is now the DONE transition ✅
-- [ ] **P4-4** Replace the log-only `WOULD_ESCALATE` path.
+- [x] **P4-3** Lifecycle + `/api/work/*` views (My · Dept · Manager · Founder), scoped via `modules/workspaces/scoping.ts`. — `projectors.ts#transitionTask` (closed state machine OPEN→ACKNOWLEDGED→IN_PROGRESS→DONE, blocked/cancelled/reopen; illegal move = 409; never writes the retired audit table) + `modules/ops/work.ts` (view resolution + sidecar timestamps) + `GET /api/work/queue?view=my|team|department|founder` + `POST /api/work/actions/:id/transition`; scoping reuses the ONE caller resolver (`resolveCaller`), founder view is ALL-only; the old `/complete` URL is now the DONE transition. FE surfaces: the FAB drawer's **Tasks** tab (`components/work/TaskPanel.tsx` → `/api/work/queue?view=my`, legal next moves only, deadline filler) and the console **Open tasks** tab; guard `ops-work` pins the FE↔BE transition mirror + `timeLeft` ✅
+- [x] **P4-4** Replace the log-only `WOULD_ESCALATE` path. — `modules/ops/overdue.ts#sweepOverdue` emits a deterministic `core_log` signal per due task (`eventType: task.overdue`, `domain: signal`, `eventId = task.overdue:<actionId>:<IST day>`, `INSERT OR IGNORE` dedupe, row id = delivery key) once per task per day; the cron due-scan (`min % 30 === 0`) replaces the GET-path sweep, and the old `core_system_job` `WOULD_ESCALATE` write + `sweepEscalationsLogOnly` are deleted (the default assignee digest rides on the same emission); `task.overdue` declared in the audit catalogue; guard `ops-work` proves the once-per-day dedupe on real SQLite ✅
 - [ ] **P4-5** Link existing `HumanResourcesTask` / Accounts boards by reference (no fork).
 - [ ] **P4-6** Verify + deploy + report.
 
@@ -1095,7 +1095,7 @@ Once you sign the decisions, **Phase 0** (audit + proposals, no behaviour change
 - [~] **X-2** New write paths declare their key in `shared/audit-catalog.ts` (`rule.*`, `message.*`, `access.read`). — `message.sent` + `rule.created/updated/backfilled` `covered` (triaged via `TRIAGE_EVENT_TYPES`, not a second event list); `access.read` still planned (lands with the console reveal).
 - [x] **X-3** Dual-runtime: logic in `src/modules|shared`; `REDIRECTS` in `scripts/build-worker.mjs` for `*-worker.ts` twins. — new code is plain TS under `src/modules/ops` + `src/shared`; no twins needed ✅
 - [x] **X-4** No ratchet rise: `scripts/guards/rewrite-baseline.json`; `node scripts/dup-audit.mjs` must not grow. — `dup-audit` exit 0; new ops code reuses shared helpers ✅
-- [x] **X-5** Deploy backend-first every phase; never `--no-verify`; no stray files. — backend `cdfbe08b` (work views + lifecycle; core lock re-signed for `projectors.ts` + `work.ts`) over `a24ad051`; FE `0a9f7d5b` unchanged this step ✅
+- [x] **X-5** Deploy backend-first every phase; never `--no-verify`; no stray files. — backend `2417280d` (P4-4 overdue ledger signal; built from an isolated worktree because a concurrent session had ~89 unrelated files dirty) over `3c0b1afa`; FE unchanged this step (work surfaces already live) ✅
 
 ### Progress
 
@@ -1104,8 +1104,8 @@ Once you sign the decisions, **Phase 0** (audit + proposals, no behaviour change
 | 0 · Audit/CRs | 8 | 7 | 🟡 (1 human gate) |
 | 1 · Entry | 8 | 3 | 🟡 |
 | 2 · Delivery+ledger | 11 | 9 | 🟡 |
-| 3 · Induction | 10 | 7 | 🟡 (engine + API + console live; P3-6/7 + the auth walkthrough open) |
-| 4 · Work | 6 | 3 | 🟡 (producer + task outcome + views/lifecycle live; P4-4/5 open) |
+| 3 · Induction | 10 | 8 | 🟡 (engine + API + console live; P3-7 + the auth walkthrough open) |
+| 4 · Work | 6 | 4 | 🟡 (producer + task outcome + views/lifecycle + overdue signal live; P4-5 open) |
 | 5 · SLA | 4 | 0 | ⬜ |
 | 6 · Escalation | 4 | 0 | ⬜ |
 | 7 · Ingestion | 4 | 0 | ⬜ |

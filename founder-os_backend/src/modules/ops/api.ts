@@ -24,11 +24,11 @@ export interface Page<T> {
   totalPages: number;
 }
 
-function pageOf<T>(rows: T[], total: number, req: OpsPageReq): Page<T> {
+export function pageOf<T>(rows: T[], total: number, req: OpsPageReq): Page<T> {
   return { rows, total, page: req.page, limit: req.limit, totalPages: Math.max(1, Math.ceil(total / req.limit)) };
 }
 
-function searchWhere(cols: string[], q: string, start = 1): { sql: string; binds: unknown[] } {
+export function searchWhere(cols: string[], q: string, start = 1): { sql: string; binds: unknown[] } {
   if (!q) return { sql: '', binds: [] };
   const pat = `%${q.toLowerCase()}%`;
   return { sql: `(${cols.map((c) => `LOWER(COALESCE(${c}, '')) LIKE ?`).join(' OR ')})`, binds: cols.map(() => pat) };

@@ -11,8 +11,9 @@ import { useNotifications } from "@/notifications/NotificationProvider";
 import { relAgo as relTime } from "@/lib/format";
 import { LevelChip, LevelDot } from "./LevelDot";
 import type { NotificationPanelItem } from "@/notifications/types";
+import { TaskPanel } from "@/components/work/TaskPanel";
 
-type Filter = "all" | "unread" | "2" | "3" | "4" | "5";
+type Filter = "all" | "unread" | "2" | "3" | "4" | "5" | "tasks";
 
 function Row({ item, onRead, readOnly }: { item: NotificationPanelItem; onRead: (id: string) => void; readOnly?: boolean }) {
   const unread = item.status === "QUEUED";
@@ -54,6 +55,7 @@ export function NotificationDrawer() {
   // render → React threw, and because NotificationOverlay sits outside the
   // page ErrorBoundary the whole app died ("This page couldn't load").
   const filtered = useMemo(() => {
+    if (filter === "tasks") return [];
     if (filter === "all") return items;
     if (filter === "unread") return items.filter((n) => n.status === "QUEUED");
     const level = Number(filter);
@@ -81,11 +83,14 @@ export function NotificationDrawer() {
             { key: "all", label: `All ${items.length}` },
             { key: "unread", label: `Unread ${unread}` },
             ...levels.filter((l) => l.level >= 2).map((l) => ({ key: String(l.level), label: `${l.level} ${l.label.split(" / ")[0]}` })),
+            { key: "tasks", label: "Tasks" },
           ]}
         />
       </div>
       {refreshing ? <div className="px-4 py-1 text-[10px] font-medium text-[var(--text-tertiary)]">Refreshing…</div> : null}
-      {error && items.length === 0 ? (
+      {filter === "tasks" ? (
+        <TaskPanel />
+      ) : error && items.length === 0 ? (
         <div className="p-4">
           <EmptyState title="Could not load notifications" description={String((error as any)?.message ?? "Try again in a moment.")} />
         </div>

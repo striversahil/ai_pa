@@ -19,6 +19,7 @@ import type { Condition } from '../../modules/ops/conditions';
 import { normalizeRuleInput, ruleStatements, validateRuleInput, type Rule, type RuleInput } from '../../modules/ops/rules';
 import { backfillRule, listUnclassifiedGroups } from '../../modules/ops/queue';
 import { coverageKpi, getRuleForEdit, listCoverage, listRulesPage, listTrail, previewCondition, ruleEffects } from '../../modules/ops/api';
+import { listAssignmentExceptions, listOpenWork } from '../../modules/ops/work-api';
 import { ruleBackfilledEntry, ruleSavedEntry } from '../../modules/ops/audit';
 
 /** Kick the one-shot silent backfill off the response (§6.4). */
@@ -61,6 +62,22 @@ export function registerOpsRoutes(app: Hono<{ Bindings: Bindings }>): void {
       return c.json({ ...page, kpi });
     } catch (e) {
       return writeError(c, e, 'could not load coverage');
+    }
+  });
+
+  // ── Read: live work + needs-assignment (§12.3, P3-6) ──────────────────────
+  app.get('/api/ops/work', async (c) => {
+    const denied = await adminGuard(c);
+    if (denied) return denied;
+    try {
+      const req = parsePageQuery((k) => c.req.query(k));
+      const [work, exceptions] = await Promise.all([
+        listOpenWork(c.env.DB, req),
+        listAssignmentExceptions(c.env.DB),
+      ]);
+      return c.json({ ...work, exceptions });
+    } catch (e) {
+      return writeError(c, e, 'could not load the work queue');
     }
   });
 

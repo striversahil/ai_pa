@@ -307,6 +307,12 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'rule.backfilled', domain: 'rule', status: 'covered', atomic: false,
     summary: 'Historical unmatched events were resolved by a new coverage',
     file: 'src/worker/routes/ops.ts' },
+// ── Time-only signal (due-clock, §4) ────────────────────────────────────────
+// The overdue sweep is a clock, not a mutation: once per task per day it emits a
+// signal the same dispatcher consumes. Replaces the old log-only placeholder.
+  { key: 'task.overdue', domain: 'signal', status: 'covered', atomic: false,
+    summary: 'A task passed its escalation clock',
+    file: 'src/modules/ops/overdue.ts' },
 ];
 
 const BY_KEY = new Map(AUDIT_CATALOG.map((d) => [d.key, d]));

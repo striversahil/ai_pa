@@ -11,7 +11,7 @@ import type { Hono } from 'hono';
 import { authStore, deps, getMe, notifyLive, LiveEvent, readSessionCookie, type Bindings } from '../context';
 import { readBody } from '../http';
 import { resolveCaller } from '../../modules/core/permissions';
-import { projectEstimateFollowups, sweepEscalationsLogOnly, transitionTask } from '../../modules/core/projectors';
+import { projectEstimateFollowups, transitionTask } from '../../modules/core/projectors';
 import { canActOnTask, recordTransitionMeta, resolveWorkView, shapeWorkAction, type WorkView } from '../../modules/ops/work';
 import { notifyAndBroadcast } from '../../modules/ops/notify';
 
@@ -41,17 +41,16 @@ export function registerWorkRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const { prisma } = deps();
       const caller = await resolveCaller(prisma as any, v.me.user?.id ?? null, v.me);
       if (!caller.employeeId) return c.json({ actions: [], scope: caller.scope });
-      const [projection, sweep] = await Promise.all([
-        projectEstimateFollowups(prisma as any),
-        sweepEscalationsLogOnly(prisma as any, [caller.employeeId]),
-      ]);
+      // Overdue is a cron due-scan now (modules/ops/overdue.ts, P4-4); a GET is
+      // not a place to emit ledger events. This read still projects follow-ups.
+      const projection = await projectEstimateFollowups(prisma as any);
       const rows: any[] = await (prisma as any).coreAction.findMany({
         where: { status: 'OPEN', assigneeId: caller.employeeId },
         orderBy: { createdAt: 'desc' },
         take: 200,
       }).catch(() => []);
       const names = await employeeNames(prisma as any, rows.map((r) => r.assigneeId).filter(Boolean));
-      return c.json({ actions: rows.map((r) => shapeWorkAction(r, names)), scope: caller.scope, projection, sweep });
+      return c.json({ actions: rows.map((r) => shapeWorkAction(r, names)), scope: caller.scope, projection });
     } catch (e: any) {
       return c.json({ error: e?.message ?? 'work queue unavailable' }, 500);
     }
@@ -72,12 +71,8 @@ export function registerWorkRoutes(app: Hono<{ Bindings: Bindings }>): void {
         where = { ...where, assigneeId: { in: caller.visibleEmployeeIds } };
       }
       const rows: any[] = await (prisma as any).coreAction.findMany({ where, orderBy: { createdAt: 'desc' }, take: 300 }).catch(() => []);
-      const sweepIds = caller.scope === 'ALL' || caller.scope === 'DEPARTMENT'
-        ? [...new Set(rows.map((r) => r.assigneeId).filter(Boolean))]
-        : caller.visibleEmployeeIds;
-      const sweep = await sweepEscalationsLogOnly(prisma as any, sweepIds);
       const names = await employeeNames(prisma as any, rows.map((r) => r.assigneeId).filter(Boolean));
-      return c.json({ actions: rows.map((r) => shapeWorkAction(r, names)), scope: caller.scope, sweep });
+      return c.json({ actions: rows.map((r) => shapeWorkAction(r, names)), scope: caller.scope });
     } catch (e: any) {
       return c.json({ error: e?.message ?? 'team queue unavailable' }, 500);
     }

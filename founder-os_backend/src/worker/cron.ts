@@ -253,6 +253,26 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
     })(),
   );
 
+  // Overdue work sweep — the time-only producer (§4, P4-4). Runs every 30 min;
+  // the ledger's deterministic eventId makes it once per task per IST day, so
+  // re-running is free. Each due task gets a `task.overdue` core_log row, which
+  // the drain arm above (or the next tick) runs through the rule engine; the
+  // default assignee digest rides on the same emission.
+  if (min % 30 === 0) {
+    ctx.waitUntil(
+      (async () => {
+        try {
+          const { prisma } = await import('../shared/prisma-d1');
+          const { sweepOverdue } = await import('../modules/ops/overdue');
+          const r = await sweepOverdue(prisma as any, [], 200);
+          if (r.emitted > 0) console.log(`[cron] overdue due=${r.due} emitted=${r.emitted}`);
+        } catch (e: any) {
+          console.error('[cron] overdue sweep failed:', String(e?.message ?? e).slice(0, 160));
+        }
+      })(),
+    );
+  }
+
   // AI key health sweep — every 5 min, ALL hours (a key that died at 02:00
   // is still dead at 09:00; telemetry must not sleep). Native D1: scores the
   // last 24 h of calls, auto-disables under-threshold keys, prunes >30 d.

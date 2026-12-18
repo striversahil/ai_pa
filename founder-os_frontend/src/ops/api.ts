@@ -11,6 +11,7 @@ import type {
   PreviewResult,
   RuleRow,
   UnclassifiedPage,
+  OpsWorkPage,
 } from "./types";
 
 export const fetchUnclassified = (params: { page: number; limit: number; q?: string; sort?: string; eventType?: string }) => {
@@ -64,3 +65,11 @@ export const retireRule = (id: string) => api.del<{ ok: boolean; rule: RuleRow }
 /** The HR employee roster — the notify rule's explicit recipients (§8.3 Phase 3). */
 export const fetchRecipients = () =>
   api.get<{ people: { employee: { id: string; name: string; displayName: string; department: string | null } }[] }>("/org/people");
+/** Live work + needs-assignment for management (§12.3, P3-6). */
+export const fetchOpsWork = (params: { page: number; limit: number; q?: string }) => {
+  const qs = new URLSearchParams();
+  qs.set("page", String(params.page));
+  qs.set("limit", String(params.limit));
+  if (params.q) qs.set("q", params.q);
+  return api.get<OpsWorkPage>(`/ops/work?${qs.toString()}`);
+};

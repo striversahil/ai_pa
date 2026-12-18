@@ -6,7 +6,7 @@
 // Producers (all edge-triggered, never per-read spam):
 //   - action opened → notify assignee
 //   - action reassigned → notify the new assignee
-//   - action overdue at sweep → notify assignee (alongside WOULD_ESCALATE)
+//   - action overdue at sweep → notify assignee (modules/ops/overdue.ts)
 //   - action completed by someone else → notify assignee
 // This module NEVER throws. Dual-runtime safe (D1-null no-op off-Worker).
 import { getD1Database } from '../../shared/prisma-d1';
