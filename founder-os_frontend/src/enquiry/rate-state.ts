@@ -3,7 +3,7 @@
 // EnquiryRowItem so both surfaces stop re-deriving it inline.
 import type { Enquiry } from "@/types";
 import type { Tone } from "@/components/ui";
-import { isOpenSpecFlag } from "@/enquiry/queue";
+import { isVisibleSpecFlag } from "@/enquiry/queue";
 import { companiesDiffer } from "@/enquiry/company";
 import { canCreateQuote } from "@/core-quote/queue";
 
@@ -59,7 +59,7 @@ export function enquiryRateState(enq: Enquiry, now = Date.now()): EnquiryRateSta
   const revising = !!String((enq as any)?.sentRevisionAt ?? "").trim();
   const sent = !revising && (quoteSent || rateStatus === "sent" || (!quoteStatus && isZohoSent));
   // Rate available / not available overrides the hold; resolved flags are audit trail only.
-  const flagged = items.some((it) => isOpenSpecFlag(it) && !it.rateAvailable && !(it as any).notAvailable && !(it as any).internalRates);
+  const flagged = items.some((it) => isVisibleSpecFlag(it));
   const naItems = items.filter((it) => (it as any).notAvailable) as any[];
   const notAvailable = naItems.length > 0;
   const hasPartialRates = !finalized && !sent && items.some((it) => it.finalRate !== undefined && it.finalRate !== null);

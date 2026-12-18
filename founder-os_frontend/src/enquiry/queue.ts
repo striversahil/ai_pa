@@ -190,6 +190,16 @@ export function isOpenSpecFlag(it: any): boolean {
   return openLoops(it, 'spec').length > 0;
 }
 
+/** The Fix-Spec flag a person can actually see: an open spec ask on an item
+ *  that is NOT bypassed (rate available / not available / internal). A bypass
+ *  that landed after the ask strands the loop — it must not light the Sales
+ *  "Fix Spec" lens, badge or count (founder report 2026-12-18: Enquiry No 5 -
+ *  16 DEC TL had every line rate-available; No 3 - 17 DEC TL had a
+ *  not-available line, yet both sat under Fix Spec with no flagged item). */
+export function isVisibleSpecFlag(it: any): boolean {
+  return isOpenSpecFlag(it) && !it?.rateAvailable && !(it as any)?.notAvailable && !(it as any)?.internalRates;
+}
+
 /** Procurement's fix-spec request held by Management as a draft. It is not
  *  transmitted to Sales until Management confirms/edits it. Mirror:
  *  backend loops `defaultHolder('spec','procurement') === 'management'`. */

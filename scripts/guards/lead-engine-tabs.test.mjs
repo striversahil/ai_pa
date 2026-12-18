@@ -29,6 +29,20 @@ describe("lead engine filters", () => {
     assert.equal(lf.hasFixSpec({ items: [openThreadItem] }), false);
   });
 
+  it("a stranded spec loop on a bypassed item is NOT Fix Spec", () => {
+    // Live 2026-12-18: No 5 - 16 DEC TL (all rateAvailable) and No 3 - 17 DEC
+    // TL (notAvailable) sat in Fix Spec with no visibly flagged item.
+    const bypassed = { items: [
+      { loops: [specLoop], rateAvailable: true },
+      { loops: [specLoop], notAvailable: true },
+      { loops: [specLoop], internalRates: true },
+    ] };
+    assert.equal(lf.hasFixSpec(bypassed), false);
+    assert.equal(lf.fixSpecItemCount(bypassed), 0);
+    const mixed = { items: [{ loops: [specLoop], rateAvailable: true }, { loops: [specLoop] }] };
+    assert.equal(lf.fixSpecItemCount(mixed), 1, "only the non-bypassed line counts");
+  });
+
   it("Rates Ready is the Create-quotation gate, not the finalized header flag", () => {
     assert.equal(lf.isRatesReady({ rateStatus: "finalized", items: [{ finalRate: 100 }] }), true);
     // ₹0 decided line: header says finalized, but nothing can be quoted.

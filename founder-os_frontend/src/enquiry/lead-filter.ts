@@ -6,7 +6,7 @@
 // The Rates Ready lens uses the SAME gate as the "Create quotation" button
 // (`canCreateQuote`), so the tab and the button cannot disagree.
 import type { Enquiry } from "@/types";
-import { isOpenSpecFlag } from "./queue";
+import { isVisibleSpecFlag } from "./queue";
 import { enquiryStage } from "./stage";
 import { canCreateQuote } from "@/core-quote/queue";
 
@@ -19,14 +19,15 @@ export const LEAD_FILTERS: readonly { key: LeadFilter; label: string; hint: stri
   { key: "queries", label: "Queries", hint: "Open queries still waiting to be resolved" },
 ];
 
-/** Any item held on a sales spec ask. */
+/** Any item with a VISIBLE sales spec ask (bypassed items excluded — a
+ *  stranded loop on a rate-available/not-available line is not Fix Spec). */
 export function hasFixSpec(e: Pick<Enquiry, "items">): boolean {
-  return (e.items ?? []).some((it) => isOpenSpecFlag(it));
+  return (e.items ?? []).some((it) => isVisibleSpecFlag(it));
 }
 
 /** Number of items waiting on a Sales spec fix (the red tab count). */
 export function fixSpecItemCount(e: Pick<Enquiry, "items">): number {
-  return (e.items ?? []).filter((it) => isOpenSpecFlag(it)).length;
+  return (e.items ?? []).filter((it) => isVisibleSpecFlag(it)).length;
 }
 
 /** Ready to turn into a quotation right now — the exact button gate. */
