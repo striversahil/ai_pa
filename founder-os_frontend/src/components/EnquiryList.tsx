@@ -1,10 +1,11 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useMemo, useState } from "react";
 import { Agent, Enquiry } from "../types";
 import FilterControls from "./FilterControls";
 import EnquiryRowItem from "./EnquiryRowItem";
 import { Button, Card, EmptyState, Skeleton, TabBar } from "./ui";
 import { enquiryRateState } from "@/enquiry/rate-state";
 import { useEnquirySearch } from "@/hooks/useEnquirySearch";
+import { useSessionStorage } from "@/hooks/useSessionStorage";
 import { filterLeadRows, leadFilterCounts, type LeadFilter } from "@/enquiry/lead-filter";
 import type { EnquiryQueryStatus } from "@/enquiry-threads/query-status";
 
@@ -51,26 +52,51 @@ interface EnquiryListProps {
 }
 
 const PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
+const LEAD_VIEW_KEY = "lead_engine_view_v1";
+const LEAD_FILTER_KEYS: readonly LeadFilter[] = ["all", "fixspec", "ratesready", "queries"];
+
+interface LeadListView {
+  searchQuery: string;
+  agentFilter: string;
+  sourceFilter: string;
+  leadFilter: LeadFilter;
+  page: number;
+  pageSize: number;
+}
+
+const LEAD_VIEW_DEFAULTS: LeadListView = {
+  searchQuery: "", agentFilter: "all", sourceFilter: "all", leadFilter: "all", page: 1, pageSize: 50,
+};
 
 // Sales Lead Engine list (2026-12-17). The store holds every PENDING enquiry
 // (no quotation yet, or under revision) plus the newest quoted ones. There is
 // no day navigator: anything else — older quotes, won, lost — is found with
 // the search box, which matches loaded rows instantly and searches the whole
 // database in the background (same contract as Management Review).
+//
+// View persistence (founder ask 2026-12-18): search, agent/source filters, the
+// stage lens, page and page size live in sessionStorage, so opening an enquiry
+// (detail unmounts this list), switching Quick Capture ↔ Enquiries, or leaving
+// for another Sales tab and returning restores the exact view.
 export default function EnquiryList({
   enquiries, agents, redacted = false, queueToggle, queryStatus, extraRows,
   onViewDetail, onOpenCreate, onImportCSV, fileInputRef,
 }: EnquiryListProps) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [agentFilter, setAgentFilter] = useState("all");
-  const [sourceFilter, setSourceFilter] = useState("all");
-  // Lead Engine horizontal lenses (founder ask 2026-12-17). All is the default.
-  const [leadFilter, setLeadFilter] = useState<LeadFilter>("all");
+  const [view, setView] = useSessionStorage<LeadListView>(LEAD_VIEW_KEY, LEAD_VIEW_DEFAULTS);
+  const { searchQuery, agentFilter, sourceFilter, page } = view;
+  const leadFilter: LeadFilter = LEAD_FILTER_KEYS.includes(view.leadFilter) ? view.leadFilter : "all";
+  const pageSize = (PAGE_SIZE_OPTIONS as readonly number[]).includes(view.pageSize) ? view.pageSize : 50;
   const [queueOnly] = useState(true);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(50);
+  const setSearchQuery = (v: string) => setView(prev => ({ ...prev, searchQuery: v, page: 1 }));
+  const setAgentFilter = (v: string) => setView(prev => ({ ...prev, agentFilter: v, page: 1 }));
+  const setSourceFilter = (v: string) => setView(prev => ({ ...prev, sourceFilter: v, page: 1 }));
+  const setLeadFilter = (v: LeadFilter) => setView(prev => ({ ...prev, leadFilter: v, page: 1 }));
+  const setPage = (p: number) => setView(prev => ({ ...prev, page: p }));
+  const setPageSize = (n: number) => setView(prev => ({ ...prev, pageSize: n, page: 1 }));
   const query = searchQuery.trim().toLowerCase();
-  const db = useEnquirySearch(searchQuery);
+  // Agent/source filters stay visible and apply to database search too, so a
+  // search inside "one agent" does not spend the top-50 cap on other leads.
+  const db = useEnquirySearch(searchQuery, { agentId: agentFilter, source: sourceFilter });
 
   const agentNameById = useMemo(() => new Map(agents.map(a => [a.id, (a.name || "").toLowerCase()])), [agents]);
   const hasOpenQuery = (e: Enquiry) => (queryStatus?.get(e.id)?.open ?? 0) > 0;
@@ -82,13 +108,17 @@ export default function EnquiryList({
   }, [queryStatus]);
 
   // Search mode: every stage, loaded matches first (instant), then the
-  // database's matches merged in without duplicates.
+  // database's matches merged in without duplicates. The lead/source filters
+  // apply here too (the agent dropdown stays usable while searching).
   const searchRows = useMemo(() => {
     if (!query) return [];
-    const local = enquiries.filter(e => matchesSearch(e, query, agentNameById.get(e.assignedAgentId) ?? ""));
+    const matchesFilters = (e: Enquiry) =>
+      (agentFilter === "all" || e.assignedAgentId === agentFilter)
+      && (sourceFilter === "all" || (e.source || "TL") === sourceFilter);
+    const local = enquiries.filter(e => matchesFilters(e) && matchesSearch(e, query, agentNameById.get(e.assignedAgentId) ?? ""));
     const seen = new Set(local.map(e => e.id));
-    return [...local, ...db.rows.filter(e => !seen.has(e.id))];
-  }, [query, enquiries, db.rows, agentNameById]);
+    return [...local, ...db.rows.filter(e => !seen.has(e.id) && matchesFilters(e))];
+  }, [query, enquiries, db.rows, agentNameById, agentFilter, sourceFilter]);
 
   // The desk's actionable pool: the complete pending queue + queried rows
   // fetched by id (a sent enquiry with an open query is not in the queue
@@ -120,10 +150,8 @@ export default function EnquiryList({
     return [...rows].sort((a, b) => rank(b) - rank(a) || String(b.createdAt).localeCompare(String(a.createdAt)));
   }, [query, searchRows, baseRows, leadFilter, openByEnquiry, queryStatus]);
 
-  useEffect(() => { setPage(1); }, [leadFilter, searchQuery, agentFilter, sourceFilter, pageSize]);
-
   const totalPages = Math.max(1, Math.ceil(filteredEnquiries.length / pageSize));
-  const pageClamped = Math.min(page, totalPages);
+  const pageClamped = Math.min(Math.max(1, page), totalPages);
   const visibleEnquiries = filteredEnquiries.slice((pageClamped - 1) * pageSize, pageClamped * pageSize);
   const shown = filteredEnquiries.length;
   const searchingDb = !!query && query.length >= 2 && db.searching;
@@ -157,9 +185,9 @@ export default function EnquiryList({
             agentFilter={agentFilter}
             setAgentFilter={setAgentFilter}
             agents={agents}
-            hideAgentFilter={redacted || !!query}
+            hideAgentFilter={redacted}
             sourceFilter={sourceFilter}
-            setSourceFilter={redacted || query ? undefined : setSourceFilter}
+            setSourceFilter={redacted ? undefined : setSourceFilter}
           />
         </div>
       </Card>
@@ -178,7 +206,7 @@ export default function EnquiryList({
             { key: "queries", label: "Queries", count: counts.queries, title: "Open queries still waiting to be resolved" },
           ]}
           active={leadFilter}
-          onChange={(k) => { setLeadFilter(k); setPage(1); }}
+          onChange={setLeadFilter}
           className="w-fit"
         />
       )}

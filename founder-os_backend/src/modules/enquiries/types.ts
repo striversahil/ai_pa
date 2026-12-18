@@ -287,8 +287,9 @@ export interface EnquiryStore {
     limit: number,
   ): Promise<{ rows: Enquiry[]; nextCursor: string | null }>;
   /** Server search newest-first (EST no., enquiry no., client/contact,
-   *  title, description, item/vendor text). Capped — refine to narrow. */
-  searchEnquiries(query: string, limit: number): Promise<{ rows: Enquiry[]; hasMore: boolean }>;
+   *  title, description, item/vendor text). Capped — refine to narrow.
+   *  Optional agent/source scope keeps the top-50 cap on the filtered slice. */
+  searchEnquiries(query: string, limit: number, filters?: { agentId?: string; source?: string }): Promise<{ rows: Enquiry[]; hasMore: boolean }>;
   listCommentsFor(enquiryIds: string[]): Promise<EnquiryComment[]>;
   allocateDailyNo(now?: Date): Promise<number>;
   /** The day's allocated counter (Setting `enquiry:daily:<day>`); 0 = none. */

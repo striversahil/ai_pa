@@ -74,6 +74,10 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
       setRateError(`"${d.rate.trim()}" is not a valid amount — use digits only (e.g. 1200 or 1200.50).`);
       return;
     }
+    if (rate <= 0) {
+      setRateError("Rate must be greater than ₹0.");
+      return;
+    }
     setRateError(null);
     const specSame = d.specMode !== "diff";
     saveItems((prev) => prev.map((it, i) => (i === idx ? { ...it, rates: [...(it.rates ?? []), {

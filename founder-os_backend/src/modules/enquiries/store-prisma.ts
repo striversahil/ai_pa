@@ -93,15 +93,20 @@ export class PrismaEnquiryStore implements EnquiryStore {
       nextCursor: slice.length > lim && last ? encodeEnquiryCursor(last.createdAt, last.id) : null,
     };
   }
-  async searchEnquiries(query: string, limit: number) {
+  async searchEnquiries(query: string, limit: number, filters?: { agentId?: string; source?: string }) {
     const lim = Math.min(50, Math.max(1, Math.floor(limit)));
     const q = String(query ?? "");
     // Tight-column search (same rule as the D1 store): the write-maintained
     // searchText identity mark, never the items blob. Numeric fast path stays.
     const ors: any[] = [{ searchText: { contains: q, mode: "insensitive" as const } }];
     if (/^\d{1,9}$/.test(q.trim())) ors.push({ dailyNo: Number(q.trim()) });
+    const where: any = { OR: ors };
+    if (filters?.agentId) where.assignedAgentId = filters.agentId;
+    if (filters?.source) {
+      where.AND = [{ OR: filters.source === "TL" ? [{ source: "TL" }, { source: "" }] : [{ source: filters.source }] }];
+    }
     const rows = await this.prisma.enquiry.findMany({
-      where: { OR: ors },
+      where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: lim + 1,
     });

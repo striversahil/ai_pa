@@ -57,6 +57,22 @@ export function computeTotals(items: Array<Pick<CoreQuoteItem, "gstAmount" | "am
   return { subTotal: round2(total - gstTotal), gstTotal: round2(gstTotal), total: round2(total) };
 }
 
+/** Move `from` to the drop position `before`/`after` another row (quote item
+ *  drag-and-drop reorder, founder ask 2026-12-18). Pure + stable: returns a
+ *  new array; out-of-range or same-row drops leave the order untouched. The
+ *  caller renumbers (`priceLines`) so `no` stays 1..n. */
+export function reorderItem<T>(items: readonly T[], from: number, over: number, pos: "before" | "after"): T[] {
+  if (!Number.isInteger(from) || !Number.isInteger(over)) return [...items];
+  if (from < 0 || from >= items.length || over < 0 || over >= items.length || from === over) return [...items];
+  const next = [...items];
+  const [moved] = next.splice(from, 1);
+  let dest = pos === "before" ? over : over + 1;
+  if (from < dest) dest -= 1;
+  dest = Math.max(0, Math.min(next.length, dest));
+  next.splice(dest, 0, moved);
+  return next;
+}
+
 /** Grouping only — core-quote/currency.ts owns the locale and the symbol. */
 export { money } from "./currency";
 

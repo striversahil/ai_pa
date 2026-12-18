@@ -19,6 +19,7 @@ import SalesClarification from "./management-rates-panel/SalesClarification";
 import SalesExtras, { StepLabel } from "./management-rates-panel/SalesExtras";
 import SharedRatePrice from "./management-rates-panel/SharedRatePrice";
 import FixSpecDraft from "./management-rates-panel/FixSpecDraft";
+import { hasPositiveVendorRate, isZeroOnlyItem, markRateAvailableItem } from "./management-rates-panel/zero-rate";
 import type { ManagementRatesPanelProps, MarkupMode } from "./management-rates-panel/types";
 
 // Re-exported from @/enquiry/pricing (single home for pricing math); kept
@@ -120,14 +121,17 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
         const pct = (Number(it.markup) / base) * 100;
         if (Number.isFinite(pct)) p[i] = String(Math.round(pct * 100) / 100);
       }
-      if (it.finalRate !== undefined && it.finalRate !== null) f[i] = String(it.finalRate);
+      if (it.finalRate !== undefined && it.finalRate !== null) {
+        f[i] = String(it.finalRate);
+        // A stored positive final on a line with NO positive vendor quote
+        // (direct final, or a legacy ₹0 vendor row) reopens in Final ₹ mode
+        // so it keeps computing as decided — never as a markup over ₹0.
+        if (!hasPositiveVendorRate(it)) m[i] = "final";
+      }
       if (disc !== undefined && disc !== null && String(disc).trim() !== "" && Number(disc) !== 0) d[i] = String(disc);
       const selRate: any = (it.rates ?? []).find((r: any) => r.vendor === (it.selectedVendor ?? ""));
       if (selRate?.salesNote) sn[i] = String(selRate.salesNote);
       if ((it as any).rateUnit) ru[i] = String((it as any).rateUnit);
-      // Stored direct final (finalRate with no vendor quote, blank vendor):
-      // reopen in Final ₹ mode so it keeps computing as decided.
-      if ((it.finalRate !== undefined && it.finalRate !== null) && !it.selectedVendor && (it.rates ?? []).length === 0) m[i] = "final";
     });
     setSel(s);
     setModes(m);
@@ -157,7 +161,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   // — they must stay editable + savable even while the rest of the row is
   // locked. Resolved flags don't block (audit trail only).
   const hasUndecidedInLocked =
-    locked && items.some((it) => !isOpenSpecFlag(it) && !it.rateAvailable && !(it as any).notAvailable && (it.finalRate === undefined || it.finalRate === null));
+    locked && items.some((it) => !isOpenSpecFlag(it) && !it.rateAvailable && !(it as any).notAvailable && !(Number(it.finalRate) > 0));
   const canSaveLocked = revisingLocked || hasUndecidedInLocked;
 
   // Live auto-select single-rate items (procurement just added the only quote while the panel is open)
@@ -226,12 +230,16 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     setSharedInputs((prev) => ({ ...prev, [shareKey(i, r)]: next }));
   const rowFinal = (i: number, it: EnquiryItem, k: number): number | undefined => {
     const ri = selRateIdx(i, it);
-    if (k === ri) return computeItem(i, it)?.finalRate;
+    if (k === ri) {
+      const f = computeItem(i, it)?.finalRate;
+      return f !== undefined && f > 0 ? f : undefined;
+    }
     const r = (it.rates ?? [])[k];
     if (!r || !rowShared(i, r)) return undefined;
     const discount = discountFor(i, it);
     if (!Number.isFinite(discount) || discount < 0 || discount > 100) return undefined;
-    return rowFinalFromDraft(Number(r.rate), discount, rowDraft(i, r), resolvePct(i, it)) ?? undefined;
+    const f = rowFinalFromDraft(Number(r.rate), discount, rowDraft(i, r), resolvePct(i, it)) ?? undefined;
+    return f !== undefined && f > 0 ? f : undefined;
   };
 
   const discountFor = (i: number, it: EnquiryItem): number => {
@@ -268,23 +276,17 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       const f = raw !== undefined && raw.trim() !== ""
         ? parseMoneyInput(raw)
         : (it.finalRate !== undefined && it.finalRate !== null ? Number(it.finalRate) : NaN);
-      if (f === null || !Number.isFinite(f) || f < 0) return null;
+      // ₹0 / negative final price is not allowed (founder ask 2026-12-18).
+      if (f === null || !Number.isFinite(f) || f <= 0) return null;
       const final = finalRound(f);
       const markup = base !== undefined ? final - base : final;
       return { markup, finalRate: final, unrounded: f, discount };
     }
     const p = resolvePct(i, it);
-    // Zero-rate quote (₹0 price-list lines): any margin on zero is zero — a
-    // committed ₹0 line must keep computing, otherwise one ₹0 item bricks
-    // Finalize for the whole enquiry (allDecided never reaches 100%).
-    // Fresh undecided zero lines stay undecided (explicit choice required).
-    if ((p === null || !Number.isFinite(p)) && base === 0) {
-      if (it.finalRate === undefined || it.finalRate === null) return null;
-      return { markup: Number(it.markup ?? 0), finalRate: 0, unrounded: 0, discount };
-    }
-    if (p === null || !Number.isFinite(p) || base === undefined) return null;
+    if (p === null || !Number.isFinite(p) || base === undefined || base <= 0) return null;
     const unrounded = base * (1 + p / 100);
     const final = finalRound(unrounded);
+    if (!(final > 0)) return null;
     return { markup: final - base, finalRate: final, unrounded, discount };
   };
 
@@ -317,6 +319,15 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       if (ri !== undefined) (out as any).selectedRateIdx = ri;
       else delete (out as any).selectedRateIdx;
       const c = computeItem(i, it);
+      // Legacy ₹0 line: never forward ₹0. Unpriced → mark rate available for
+      // Sales; a positive direct final typed now prices it directly without
+      // the invalid ₹0 vendor row (founder ask 2026-12-18).
+      if (isZeroOnlyItem(it)) {
+        if (!c || !(c.finalRate > 0)) return markRateAvailableItem(out);
+        delete out.selectedVendor;
+        delete (out as any).selectedRateIdx;
+        out.rates = [];
+      }
       out.rates = (out.rates ?? []).map((r: any, k: number) => {
         const want = k === ri || rowShared(i, r);
         const sharedFinal = want ? rowFinal(i, it, k) : undefined;
@@ -550,6 +561,20 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     const rec = openLoops(items[i], 'rates')[0];
     if (!rec) return;
     loopWithdrawNow(i, rec.id);
+  };
+
+  const handleMarkRateAvailable = (i: number) => {
+    setSaveError(null);
+    setFlagBusy(true);
+    void (async () => {
+      try {
+        await onSave(items.map((it, j) => (j === i ? markRateAvailableItem(it) : it)), false);
+      } catch (e: any) {
+        setSaveError(e?.message || "Mark failed — please retry.");
+      } finally {
+        setFlagBusy(false);
+      }
+    })();
   };
 
   const handleNotAvailable = (i: number) => {
@@ -920,7 +945,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             const computed = computeItem(i, it);
             const preview = computed ? computed.finalRate : null;
             const wasRounded = !!computed && computed.unrounded !== computed.finalRate;
-            const isItemLocked = it.finalRate !== undefined && it.finalRate !== null && !revise[i];
+            const isItemLocked = it.finalRate !== undefined && it.finalRate !== null && Number(it.finalRate) > 0 && !revise[i];
+            const zeroOnly = isZeroOnlyItem(it);
             return (
               <div key={i} className="rounded-xl border border-[var(--border-card)] p-3 space-y-2">
                 {/* Open queries first — above the item and its rate (founder ask 2026-12-17). */}
@@ -981,10 +1007,22 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   <div className="space-y-2">
                     {isItemLocked ? null : (
                       <>
-                        <p className="text-[11px] text-[var(--text-secondary)]">
-                          No vendor rates yet — set the final price directly below (no vendor quote needed)
-                          {isOpenSpecFlag(it) ? " — this overrides the spec hold, flagged for the record" : ""}.
-                        </p>
+                        {zeroOnly ? (
+                          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2 space-y-1.5">
+                            <p className="text-[11px] font-semibold text-amber-500 dark:text-amber-400">
+                              This line only has a ₹0 rate. ₹0 is not a valid price — enter a final price above ₹0 below, or mark it rate available so Sales prices it.
+                            </p>
+                            <button type="button" onClick={() => handleMarkRateAvailable(i)} disabled={flagBusy}
+                              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] rounded-lg cursor-pointer border-0 disabled:opacity-50">
+                              {flagBusy ? "Saving…" : "Mark rate available"}
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            No vendor rates yet — set the final price directly below (no vendor quote needed)
+                            {isOpenSpecFlag(it) ? " — this overrides the spec hold, flagged for the record" : ""}.
+                          </p>
+                        )}
                         <div className="flex flex-wrap items-center gap-2">
                           <input
                             value={finalInputs[i] ?? ""}
@@ -1020,7 +1058,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           type="radio"
                           name={`vendor-${enquiry.id}-${i}`}
                           checked={ri === rj}
-                          disabled={isItemLocked}
+                          disabled={isItemLocked || !(Number(r.rate) > 0)}
+                          title={!(Number(r.rate) > 0) ? "₹0 vendor rates are not valid prices" : undefined}
                           onChange={() => {
                             setSel((prev) => ({ ...prev, [i]: rj }));
                             // Switching rows drops the other row's note draft —

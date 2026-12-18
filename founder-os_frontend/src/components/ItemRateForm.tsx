@@ -20,7 +20,8 @@ interface ItemRateFormProps {
 /** Standalone vendor-rate entry form (same fields + validation as the
  *  SpecificationsSection inline form): vendor name/address textarea,
  *  description textarea, rate input, spec same/different selector with a
- *  conditional differing-spec box. Vendor + valid non-negative rate required. */
+ *  conditional differing-spec box. Vendor + a rate greater than ₹0 required
+ *  (₹0 is not a price — founder ask 2026-12-18). */
 export default function ItemRateForm({ onAdd, initial, seedVendor, submitLabel = "Add rate", onCancel }: ItemRateFormProps) {
   const [vendor, setVendor] = useState(initial?.vendor ?? seedVendor ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -52,6 +53,10 @@ export default function ItemRateForm({ onAdd, initial, seedVendor, submitLabel =
     }
     if (r === null) {
       setFormError(`"${rate.trim()}" is not a valid amount — use digits only (e.g. 1200 or 1200.50).`);
+      return;
+    }
+    if (r <= 0) {
+      setFormError("Rate must be greater than ₹0.");
       return;
     }
     let disc: number | undefined = undefined;

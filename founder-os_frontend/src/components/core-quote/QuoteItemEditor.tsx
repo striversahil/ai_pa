@@ -4,10 +4,12 @@
 // management final price; rate-available lines start blank for the agent's own
 // price). Template + columns are fixed by the sales head; only lines change.
 // Live preview math = core-quote/document.ts#computeLine (mirror of the server).
-import React from "react";
+// Item order is the agent's: drag the handle (or ↑/↓ on it) to place a line
+// above/below another (founder ask 2026-12-18).
+import React, { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
-import { computeLine, computeTotals, money } from "@/core-quote/document";
+import { computeLine, computeTotals, money, reorderItem } from "@/core-quote/document";
 import type { CoreQuoteItem, GstMode, QuoteColumnLabels } from "@/core-quote/types";
 
 const INPUT = "w-full rounded-md border border-[var(--border-card)] bg-[var(--bg-input)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-brand-indigo";
@@ -28,11 +30,19 @@ export default function QuoteItemEditor({
   /** The totals row beside Add item (hidden when the host owns the footer). */
   showSummary?: boolean;
 }) {
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ index: number; pos: "before" | "after" } | null>(null);
   const set = (i: number, patch: Partial<CoreQuoteItem>) => onChange(priceLines(items.map((it, j) => (j === i ? { ...it, ...patch } : it)), gstMode));
   const remove = (i: number) => onChange(priceLines(items.filter((_, j) => j !== i), gstMode));
   const add = () => onChange(priceLines([...items, { no: 0, itemIndex: -1, name: "", description: "", qty: 1, unit: "", rate: 0, discountPct: 0, gstPct: defaultGst, gstAmount: 0, amount: 0, rateSource: "manual" }], gstMode));
   const totals = computeTotals(items);
   const n = (v: string) => (v === "" ? 0 : Number(v));
+  const resetDrag = () => { setDragIndex(null); setDropTarget(null); };
+  const applyReorder = (from: number, over: number, pos: "before" | "after") => {
+    const next = reorderItem(items, from, over, pos);
+    if (next.every((it, idx) => it === items[idx])) return;
+    onChange(priceLines(next, gstMode));
+  };
 
   return (
     <div className="space-y-2">
@@ -40,7 +50,7 @@ export default function QuoteItemEditor({
         <table className="w-full min-w-[760px] text-xs">
           <thead className="bg-[var(--bg-input)] text-left text-[11px] text-[var(--text-secondary)]">
             <tr>
-              <th className="px-2 py-1.5">{labels.no}</th>
+              <th className="px-2 py-1.5" title="Drag the handle to reorder items">#</th>
               <th className="px-2 py-1.5">{labels.name}</th>
               <th className="w-24 px-2 py-1.5">{labels.rate}</th>
               <th className="w-16 px-2 py-1.5" title="Customer discount on the list rate (Management's offer, editable before the client answers)">Disc %</th>
@@ -52,30 +62,79 @@ export default function QuoteItemEditor({
             </tr>
           </thead>
           <tbody>
-            {items.map((it, i) => (
-              <tr key={i} className="border-t border-[var(--border-card)] align-top">
-                <td className="px-2 py-1.5 text-[var(--text-tertiary)]">{i + 1}</td>
-                <td className="space-y-1 px-2 py-1.5">
-                  <input className={INPUT} value={it.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Item name" />
-                  <textarea className={INPUT} rows={1} value={it.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="Spec / description" />
-                  <Badge tone={it.rateSource === "management" ? "success" : it.rateSource === "rate-available" ? "warning" : "neutral"}>{SOURCE_LABEL[it.rateSource]}</Badge>
-                </td>
-                <td className="px-2 py-1.5"><input type="number" min={0} step="0.01" className={`${INPUT} ${it.rate <= 0 ? "border-[var(--color-warning)]" : ""}`} value={it.rate || ""} onChange={(e) => set(i, { rate: n(e.target.value) })} placeholder={it.rateSource === "rate-available" ? "Your rate" : undefined} /></td>
-                <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" title="Discount off the list rate" className={INPUT} value={it.discountPct || ""} onChange={(e) => set(i, { discountPct: Math.min(100, Math.max(0, n(e.target.value))) })} placeholder="0" /></td>
-                <td className="px-2 py-1.5"><input type="number" min={0} step="any" className={INPUT} value={it.qty || ""} onChange={(e) => set(i, { qty: n(e.target.value) })} /></td>
-                <td className="px-2 py-1.5"><input className={INPUT} value={it.unit} onChange={(e) => set(i, { unit: e.target.value })} /></td>
-                <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" className={INPUT} value={it.gstPct} onChange={(e) => set(i, { gstPct: n(e.target.value) })} /></td>
-                <td className="px-2 py-1.5 text-right tabular-nums text-[var(--text-primary)]">{money(it.amount)}</td>
-                <td className="px-1 py-1.5">
-                  <button type="button" onClick={() => remove(i)} className="rounded p-1 text-[var(--text-tertiary)] hover:text-[var(--color-danger)]" aria-label={`Remove item ${i + 1}`}><Trash2 size={13} /></button>
-                </td>
-              </tr>
-            ))}
+            {items.map((it, i) => {
+              const marked = dragIndex !== null && dropTarget?.index === i && dragIndex !== i;
+              return (
+                <tr
+                  key={i}
+                  onDragOver={(e) => {
+                    if (dragIndex === null) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pos = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+                    setDropTarget((prev) => (prev?.index === i && prev.pos === pos ? prev : { index: i, pos }));
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                    setDropTarget((prev) => (prev?.index === i ? null : prev));
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const raw = e.dataTransfer.getData("text/plain");
+                    const from = dragIndex !== null ? dragIndex : raw === "" ? null : Number(raw);
+                    if (from !== null && Number.isInteger(from) && dropTarget) applyReorder(from, dropTarget.index, dropTarget.pos);
+                    resetDrag();
+                  }}
+                  style={marked ? { boxShadow: dropTarget!.pos === "before" ? "inset 0 2px 0 0 var(--color-brand-indigo)" : "inset 0 -2px 0 0 var(--color-brand-indigo)" } : undefined}
+                  className={`border-t border-[var(--border-card)] align-top ${dragIndex === i ? "opacity-50" : ""}`}
+                >
+                  <td className="px-2 py-1.5 text-[var(--text-tertiary)]">
+                    <span className="flex items-center gap-1">
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        draggable
+                        onDragStart={(e) => {
+                          setDragIndex(i);
+                          e.dataTransfer.effectAllowed = "move";
+                          try { e.dataTransfer.setData("text/plain", String(i)); } catch { /* older browsers */ }
+                        }}
+                        onDragEnd={resetDrag}
+                        onKeyDown={(e) => {
+                          if (e.key === "ArrowUp" && i > 0) { e.preventDefault(); applyReorder(i, i - 1, "before"); }
+                          else if (e.key === "ArrowDown" && i < items.length - 1) { e.preventDefault(); applyReorder(i, i + 1, "after"); }
+                        }}
+                        title="Drag to reorder (↑/↓ keys also move this item)"
+                        aria-label={`Reorder item ${i + 1}`}
+                        className="inline-flex cursor-grab select-none items-center justify-center rounded px-1 py-0.5 text-[13px] leading-none text-[var(--text-tertiary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] active:cursor-grabbing"
+                      >⋮⋮</span>
+                      <span>{i + 1}</span>
+                    </span>
+                  </td>
+                  <td className="space-y-1 px-2 py-1.5">
+                    <input className={INPUT} value={it.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Item name" />
+                    <textarea className={INPUT} rows={1} value={it.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="Spec / description" />
+                    <Badge tone={it.rateSource === "management" ? "success" : it.rateSource === "rate-available" ? "warning" : "neutral"}>{SOURCE_LABEL[it.rateSource]}</Badge>
+                  </td>
+                  <td className="px-2 py-1.5"><input type="number" min={0} step="0.01" className={`${INPUT} ${it.rate <= 0 ? "border-[var(--color-warning)]" : ""}`} value={it.rate || ""} onChange={(e) => set(i, { rate: n(e.target.value) })} placeholder={it.rateSource === "rate-available" ? "Your rate" : undefined} /></td>
+                  <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" title="Discount off the list rate" className={INPUT} value={it.discountPct || ""} onChange={(e) => set(i, { discountPct: Math.min(100, Math.max(0, n(e.target.value))) })} placeholder="0" /></td>
+                  <td className="px-2 py-1.5"><input type="number" min={0} step="any" className={INPUT} value={it.qty || ""} onChange={(e) => set(i, { qty: n(e.target.value) })} /></td>
+                  <td className="px-2 py-1.5"><input className={INPUT} value={it.unit} onChange={(e) => set(i, { unit: e.target.value })} /></td>
+                  <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" className={INPUT} value={it.gstPct} onChange={(e) => set(i, { gstPct: n(e.target.value) })} /></td>
+                  <td className="px-2 py-1.5 text-right tabular-nums text-[var(--text-primary)]">{money(it.amount)}</td>
+                  <td className="px-1 py-1.5">
+                    <button type="button" onClick={() => remove(i)} className="rounded p-1 text-[var(--text-tertiary)] hover:text-[var(--color-danger)]" aria-label={`Remove item ${i + 1}`}><Trash2 size={13} /></button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={add}>Add item</Button>
+        <span className="text-[11px] text-[var(--text-tertiary)]">Drag ⋮⋮ (or ↑/↓) to reorder items.</span>
         {showSummary ? (
           <p className="ml-auto text-xs text-[var(--text-secondary)]">
             Sub total <span className="font-semibold tabular-nums">{money(totals.subTotal)}</span> · GST <span className="font-semibold tabular-nums">{money(totals.gstTotal)}</span> · Total <span className="font-bold tabular-nums text-[var(--text-primary)]">{money(totals.total)}</span>

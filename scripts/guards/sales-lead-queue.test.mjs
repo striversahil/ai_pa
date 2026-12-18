@@ -70,7 +70,7 @@ describe('sales lead engine UI', () => {
   it('no day navigator; search covers the database', () => {
     const l = fe('components/EnquiryList.tsx');
     assert.doesNotMatch(l, /CalendarRibbon/);
-    assert.match(l, /useEnquirySearch\(searchQuery\)/);
+    assert.match(l, /useEnquirySearch\(searchQuery, \{ agentId: agentFilter, source: sourceFilter \}\)/);
     assert.match(l, /Searching all enquiries…/);
   });
   it('no Reopen for revision button anywhere', () => {

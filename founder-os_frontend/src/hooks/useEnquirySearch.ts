@@ -20,16 +20,26 @@ export interface EnquirySearch {
   capped: boolean;
 }
 
-export function useEnquirySearch(query: string): EnquirySearch {
+export interface EnquirySearchFilters {
+  agentId?: string;
+  source?: string;
+}
+
+export function useEnquirySearch(query: string, filters?: EnquirySearchFilters): EnquirySearch {
   const q = query.trim().slice(0, 40);
+  const agentId = filters?.agentId && filters.agentId !== "all" ? filters.agentId : "";
+  const source = filters?.source && filters.source !== "all" ? filters.source : "";
   const [state, setState] = useState<EnquirySearch>({ rows: [], searching: false, done: false, capped: false });
   const seq = useRef(0);
   useEffect(() => {
     const mine = ++seq.current;
     if (q.length < 2) { setState({ rows: [], searching: false, done: false, capped: false }); return; }
-    setState((s) => ({ ...s, searching: true, done: false }));
+    setState({ rows: [], searching: true, done: false, capped: false });
     const t = setTimeout(() => {
-      api.get<{ enquiries?: unknown[]; hasMore?: boolean }>(`/enquiries?q=${encodeURIComponent(q)}&limit=50`)
+      const params = new URLSearchParams({ q, limit: "50" });
+      if (agentId) params.set("agentId", agentId);
+      if (source) params.set("source", source);
+      api.get<{ enquiries?: unknown[]; hasMore?: boolean }>(`/enquiries?${params.toString()}`)
         .then((d) => {
           if (seq.current !== mine) return;
           const rows = (Array.isArray(d?.enquiries) ? d.enquiries : []).map((e) => toEnquiry(e as any));
@@ -38,6 +48,6 @@ export function useEnquirySearch(query: string): EnquirySearch {
         .catch(() => { if (seq.current === mine) setState({ rows: [], searching: false, done: true, capped: false }); });
     }, 250);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, agentId, source]);
   return state;
 }

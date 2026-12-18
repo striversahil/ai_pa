@@ -53,7 +53,9 @@ export async function enquiryList(store: EnquiryStore, me: MeResponse, opts?: Re
       let fitted = qRaw;
       const enc = new TextEncoder();
       while (enc.encode(fitted).length > 48) fitted = fitted.slice(0, -1);
-      const found = await store.searchEnquiries(fitted, 50);
+      const agentId = typeof (opts as any)?.agentId === "string" ? (opts as any).agentId.trim() : "";
+      const source = typeof (opts as any)?.source === "string" ? (opts as any).source.trim() : "";
+      const found = await store.searchEnquiries(fitted, 50, { agentId, source });
       enquiries = found.rows;
       meta = { q: fitted, hasMore: found.hasMore, limit: 50 };
       comments = await store.listCommentsFor(enquiries.map((e: any) => String(e.id)));
@@ -401,9 +403,10 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
   // as sent (clears sentRevisionAt). Read off `body` — never stored.
   if ((body as any)?.concludeRevision === true) updates.concludeRevision = true;
   if (!Object.keys(updates).length) return json(400, { error: "no valid fields" });
+  const storedForItems = await store.getEnquiry(id).catch(() => null);
   // Reject junk quote amounts with a message instead of dropping them.
   if (Array.isArray((body as any)?.items)) {
-    const rateError = validateRatesInput((body as any).items);
+    const rateError = validateRatesInput((body as any).items, (storedForItems as any)?.items);
     if (rateError) return json(400, { error: rateError });
   }
   // Items derive from manual entry — except `aiPending` raw items from the
@@ -419,7 +422,6 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
   // writer can never claim a higher role than their scopes allow.
   const declaredSurface = String((body as any)?.surface ?? '').trim().toLowerCase();
   const actingProcurement = restricted || (privileged && declaredSurface === 'procurement');
-  const storedForItems = await store.getEnquiry(id).catch(() => null);
   // Field Staff attribution: revalidate only when the SOURCE changes or a
   // different field staff is picked. Partial updates (status/rates/comments)
   // never touch attribution, so historical rows stay editable even after the

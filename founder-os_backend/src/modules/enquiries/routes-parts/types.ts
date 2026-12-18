@@ -35,6 +35,10 @@ export interface RedactOpts {
    *  write-maintained `searchText` identity mark — never the items blob or
    *  full description (same exclusion Zoho enforces in COQL criteria). */
   q?: string;
+  /** Server-search scope (Sales Lead Engine, 2026-12-18): restrict the top-50
+   *  database search to one assigned agent / enquiry source. */
+  agentId?: string;
+  source?: string;
   /** False when no AI keys are configured — the redacted view then withholds
    *  free text with an explicit badge instead of failing silently. */
   aiConfigured?: boolean;

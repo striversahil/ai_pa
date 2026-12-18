@@ -342,7 +342,9 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const limitQ = c.req.query('limit');
     const cursorQ = c.req.query('cursor');
     const qQ = c.req.query('q');
-    const opts: { redact?: boolean; page?: number; limit?: number; cursor?: string; q?: string; aiConfigured?: boolean } | undefined =
+    const agentIdQ = c.req.query('agentId');
+    const sourceQ = c.req.query('source');
+    const opts: { redact?: boolean; page?: number; limit?: number; cursor?: string; q?: string; agentId?: string; source?: string; aiConfigured?: boolean } | undefined =
       restricted || pageQ !== undefined || limitQ !== undefined || cursorQ !== undefined || qQ !== undefined
         ? {
             ...(restricted ? { redact: true, aiConfigured: await aiConfigured(c) } : {}),
@@ -350,6 +352,8 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
             ...(limitQ !== undefined ? { limit: Number(limitQ) } : {}),
             ...(cursorQ !== undefined ? { cursor: cursorQ } : {}),
             ...(qQ !== undefined ? { q: qQ } : {}),
+            ...(agentIdQ !== undefined ? { agentId: agentIdQ } : {}),
+            ...(sourceQ !== undefined ? { source: sourceQ } : {}),
           }
         : undefined;
     const r = await EnquiryRoutes.enquiryList(createEnquiryStore(c.env), me, opts);

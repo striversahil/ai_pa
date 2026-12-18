@@ -198,32 +198,58 @@ export function normalizeMoneyInput(v: unknown): number | undefined {
 
 /** Rate validation: vendor name + junk amount → 400 message, never silent drop.
  *  Markup is signed (net/below-cost rates carry a negative ₹ markup); final
- *  rate, expected price and vendor quotes stay non-negative. */
-export function validateRatesInput(items: unknown): string | null {
+ *  rate, expected price and vendor quotes stay non-negative.
+ *
+ *  ₹0 is not a valid price (founder ask 2026-12-18): a new/edited management
+ *  final rate or vendor quote must be > 0. Stored legacy rows that already
+ *  carry ₹0 are allowed to survive unchanged (so an unrelated edit is never
+ *  blocked); the screens clean them — management marks them rate-available. */
+export function validateRatesInput(items: unknown, storedItems?: unknown): string | null {
   if (!Array.isArray(items)) return null;
+  const stored = Array.isArray(storedItems) ? storedItems : [];
   for (let i = 0; i < items.length; i++) {
-    const rawMarkup = (items[i] as any)?.markup;
+    const item = items[i] as any;
+    const sameItem = (s: any, si: number) => si === i || (!!item?.name && String(s?.name ?? '') === String(item.name));
+    const storedPairs = stored.map((s, si) => ({ s, si }));
+    const rawMarkup = item?.markup;
     if (rawMarkup !== undefined && rawMarkup !== null && rawMarkup !== '' && strictSignedNum(rawMarkup) === undefined) {
       return `Item ${i + 1}: "${String(rawMarkup)}" is not a valid markup — use digits only (negative allowed for net rates)`;
     }
     for (const f of ['finalRate', 'expectedRate'] as const) {
-      const raw = (items[i] as any)?.[f];
-      if (raw !== undefined && raw !== null && raw !== '' && normalizeMoneyInput(raw) === undefined) {
+      const raw = item?.[f];
+      if (raw === undefined || raw === null || raw === '') continue;
+      const amt = normalizeMoneyInput(raw);
+      if (amt === undefined) {
         return `Item ${i + 1}: "${String(raw)}" is not a valid ${f === 'finalRate' ? 'final rate' : 'expected price'} — use digits only`;
       }
+      if (f === 'finalRate' && amt === 0) {
+        const legacyZero = storedPairs.some(({ s, si }) => sameItem(s, si) && normalizeMoneyInput(s?.finalRate) === 0);
+        if (!legacyZero) return `Item ${i + 1}: final rate must be greater than ₹0`;
+      }
     }
-    const fd = (items[i] as any)?.finalDiscountPercent;
+    const fd = item?.finalDiscountPercent;
     if (fd !== undefined && fd !== null && fd !== '') {
       const n = Number(String(fd).trim());
       if (!Number.isFinite(n) || n < 0 || n > 100) return `Item ${i + 1}: discount must be 0–100%`;
     }
-    const rates = (items[i] as any)?.rates;
+    const rates = item?.rates;
     if (!Array.isArray(rates)) continue;
+    const bypass = item?.rateAvailable === true || item?.notAvailable === true;
     for (let j = 0; j < rates.length; j++) {
       const r = rates[j] as any;
-      if (!String(r?.vendor ?? '').trim()) continue;
-      if (normalizeMoneyInput(r?.rate) === undefined) {
+      const vendor = String(r?.vendor ?? '').trim();
+      if (!vendor) continue;
+      const amt = normalizeMoneyInput(r?.rate);
+      if (amt === undefined) {
         return `Item ${i + 1}, quote ${j + 1}: "${String(r?.rate ?? '')}" is not a valid amount — use digits only (e.g. 1200 or 1200.50)`;
+      }
+      if (amt === 0) {
+        const storedSame = storedPairs.some(({ s, si }) => sameItem(s, si) && (Array.isArray(s?.rates) ? s.rates : []).some(
+          (sr: any) => String(sr?.vendor ?? '').trim() === vendor && normalizeMoneyInput(sr?.rate) === 0,
+        ));
+        if (!storedSame && !bypass) {
+          return `Item ${i + 1}, quote ${j + 1}: vendor rate must be greater than ₹0`;
+        }
       }
       const d = r?.discountPercent;
       if (d !== undefined && d !== null && d !== '') {
@@ -233,8 +259,19 @@ export function validateRatesInput(items: unknown): string | null {
       // Per-alternate sales final (management may price each shared quote
       // individually). Same money validation as every other rate field.
       const sf = r?.sharedFinalRate;
-      if (sf !== undefined && sf !== null && sf !== '' && normalizeMoneyInput(sf) === undefined) {
-        return `Item ${i + 1}, quote ${j + 1}: "${String(sf)}" is not a valid shared final rate — use digits only`;
+      if (sf !== undefined && sf !== null && sf !== '') {
+        const sfAmt = normalizeMoneyInput(sf);
+        if (sfAmt === undefined) {
+          return `Item ${i + 1}, quote ${j + 1}: "${String(sf)}" is not a valid shared final rate — use digits only`;
+        }
+        if (sfAmt === 0) {
+          const storedSame = storedPairs.some(({ s, si }) => sameItem(s, si) && (Array.isArray(s?.rates) ? s.rates : []).some(
+            (sr: any) => String(sr?.vendor ?? '').trim() === vendor && normalizeMoneyInput(sr?.sharedFinalRate) === 0,
+          ));
+          if (!storedSame && !bypass) {
+            return `Item ${i + 1}, quote ${j + 1}: shared final rate must be greater than ₹0`;
+          }
+        }
       }
     }
   }

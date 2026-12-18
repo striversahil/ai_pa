@@ -70,11 +70,13 @@ export class MemoryEnquiryStore implements EnquiryStore {
     const set = new Set(enquiryIds);
     return this.comments.filter((c) => set.has(c.enquiryId)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
-  async searchEnquiries(query: string, limit: number) {
+  async searchEnquiries(query: string, limit: number, filters?: { agentId?: string; source?: string }) {
     const lim = Math.min(50, Math.max(1, Math.floor(limit)));
     const q = String(query ?? "").trim().toLowerCase();
     const num = /^\d{1,9}$/.test(q) ? Number(q) : null;
     const hit = (e: Enquiry) => {
+      if (filters?.agentId && e.assignedAgentId !== filters.agentId) return false;
+      if (filters?.source && (e.source || "TL") !== filters.source) return false;
       if (num !== null && Number((e as any)?.dailyNo) === num) return true;
       // Same identity mark as the D1 searchText column (composed on the fly
       // here — the memory store is dev-only, no write path maintains it).
@@ -171,7 +173,7 @@ export class D1EnquiryStore implements EnquiryStore {
       nextCursor: slice.length > lim && last ? encodeEnquiryCursor(last.createdAt, last.id) : null,
     };
   }
-  async searchEnquiries(query: string, limit: number) {
+  async searchEnquiries(query: string, limit: number, filters?: { agentId?: string; source?: string }) {
     // Single tight-column sweep: `searchText` (write-maintained identity mark,
     // KBs/row) instead of the old 11-column LIKE over `items` (megabytes of
     // base64 per row) + `description`. Same exclusions Zoho enforces in COQL
@@ -186,10 +188,13 @@ export class D1EnquiryStore implements EnquiryStore {
       conds.push("dailyNo = ?");
       binds.push(Number(q.trim()));
     }
+    const scope: string[] = [];
+    if (filters?.agentId) { scope.push("assignedAgentId = ?"); binds.push(filters.agentId); }
+    if (filters?.source) { scope.push("COALESCE(NULLIF(source, ''), 'TL') = ?"); binds.push(filters.source); }
     const take = lim + 1;
     const { results } = await this.db
       .prepare(
-        `SELECT * FROM Enquiry WHERE (${conds.join(" OR ")}) ORDER BY createdAt DESC, id DESC LIMIT ?`,
+        `SELECT * FROM Enquiry WHERE (${conds.join(" OR ")})${scope.length ? ` AND ${scope.join(" AND ")}` : ""} ORDER BY createdAt DESC, id DESC LIMIT ?`,
       )
       .bind(...binds, take)
       .all();
