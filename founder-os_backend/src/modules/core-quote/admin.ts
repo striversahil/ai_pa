@@ -1,8 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// modules/core-quote/admin.ts — sales-head controls for Sales → Quotes:
-// the template agents inherit and the quotation series (Setting counter
-// `core_quote:monthly:<YYMM>`), re-basable exactly like the enquiry numbering
-// (modules/enquiries/numbering).
+// modules/core-quote/admin.ts — Sales → Quotes template design + the
+// automatic monthly quotation series (Setting `core_quote:monthly:<YYMM>`).
+// Quote numbering has no manual Controller view/controls (removed 2026-12-18).
 //
 // TEMPLATE (2026-12-16). `core_quote:template` is the DEFAULT design. A business
 // unit (modules/sales-organizations) may carry its OWN design under
@@ -11,11 +10,9 @@
 // prints exactly what every quote printed before.
 // ─────────────────────────────────────────────────────────────────────────────
 import { prisma } from '../../shared/prisma';
-import { allocateCounter, readCounter, setCounterNext } from '../../shared/setting-counter';
+import { allocateCounter } from '../../shared/setting-counter';
 import { istDayKey } from '../enquiries/types';
-import { NUMBERING_MAX, parseSerial, planRebase } from '../enquiries/numbering';
-import { formatQuoteNo, httpError, monthKey, normalizeTemplate, parseQuoteSerial } from './pure';
-import { seriesQuotes, setQuoteNo } from './store';
+import { formatQuoteNo, monthKey, normalizeTemplate } from './pure';
 import type { QuoteTemplate } from './types';
 
 export const TEMPLATE_KEY = 'core_quote:template';
@@ -59,41 +56,3 @@ export async function allocateQuoteNo(now = new Date()): Promise<string> {
   return formatQuoteNo(day, await allocateCounter(monthlyKey(monthKey(day))));
 }
 
-const monthPrefix = (day: string) => `EST-${monthKey(day)}`;
-
-export async function numberingState() {
-  const day = istDayKey(new Date());
-  const month = monthKey(day);
-  const counter = await readCounter(monthlyKey(month));
-  const today = await seriesQuotes(monthPrefix(day));
-  return { month, counter, next: counter + 1, today: today.map((r) => ({ ...r, serial: parseQuoteSerial(r.quoteNo) })) };
-}
-
-/** Point the counter at `next`. A jump into a number already used this month is
- *  refused (that is the rebase case, never a silent duplicate). */
-export async function setNextQuoteNo(raw: unknown): Promise<{ month: string; next: number }> {
-  const next = parseSerial(raw);
-  if (next === null) throw httpError(`next must be a whole number 1–${NUMBERING_MAX}`, 400);
-  const day = istDayKey(new Date());
-  const month = monthKey(day);
-  const held = (await seriesQuotes(monthPrefix(day))).map((r) => parseQuoteSerial(r.quoteNo)).filter((s) => s >= next);
-  if (held.length) throw Object.assign(httpError(`No ${next} is already in use this month (${held.join(', ')}). Use "Renumber running" to re-base the series.`, 409), { used: held });
-  await setCounterNext(monthlyKey(month), next);
-  return { month, next };
-}
-
-/** Re-base this month's series oldest → newest from `start`. Two passes (park on
- *  a unique temp label first) so a swap can never hit the quoteNo UNIQUE. */
-export async function rebaseQuoteNos(raw: unknown): Promise<{ month: string; next: number; renumbered: number }> {
-  const start = parseSerial(raw);
-  if (start === null) throw httpError(`start must be a whole number 1–${NUMBERING_MAX}`, 400);
-  const day = istDayKey(new Date());
-  const month = monthKey(day);
-  const rows = (await seriesQuotes(monthPrefix(day))).map((r) => ({ id: r.id, dailyNo: parseQuoteSerial(r.quoteNo) }));
-  const plan = planRebase(rows, start);
-  if (!plan) throw httpError(`The series would pass No ${NUMBERING_MAX}`, 400);
-  for (const r of plan.rows) await setQuoteNo(r.id, `${formatQuoteNo(day, r.dailyNo)}~${r.id.slice(0, 8)}`);
-  for (const r of plan.rows) await setQuoteNo(r.id, formatQuoteNo(day, r.dailyNo));
-  await setCounterNext(monthlyKey(month), plan.next);
-  return { month, next: plan.next, renumbered: plan.rows.length };
-}

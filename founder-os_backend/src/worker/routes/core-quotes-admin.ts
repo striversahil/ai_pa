@@ -3,9 +3,6 @@
 // BEFORE routes/core-quotes.ts so `/:id` never swallows them).
 //   GET  /api/core-quotes/template            any quote viewer (?org=<code>)
 //   PUT  /api/core-quotes/template            sales-head / root (?org=<code>)
-//   GET  /api/core-quotes/numbering           sales-head / root
-//   PUT  /api/core-quotes/numbering           sales-head / root   {next}
-//   POST /api/core-quotes/numbering/rebase    sales-head / root   {start}
 //   GET  /api/core-quotes/ready               Quick Capture "Ready to quote"
 //   GET  /api/core-quotes/prefill/:enquiryId  per-item prefill (no vendor/markup)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -14,7 +11,7 @@ import { createEnquiryStore, notifyLive, type Bindings } from '../context';
 import { getViewer } from '../viewer';
 import { readBody, writeError } from '../http';
 import { managerOr403, viewerOr403 } from './core-quote-access';
-import { getTemplate, numberingState, rebaseQuoteNos, saveTemplate, setNextQuoteNo } from '../../modules/core-quote/admin';
+import { getTemplate, saveTemplate } from '../../modules/core-quote/admin';
 import { prefillFor, readyEnquiries } from '../../modules/core-quote/service';
 import { QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
 
@@ -31,25 +28,6 @@ export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>):
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'template' });
       return c.json({ ok: true, template });
     } catch (e) { return writeError(c, e, 'template save failed'); }
-  });
-  app.get('/api/core-quotes/numbering', async (c) => {
-    try { await managerOr403(c); return c.json(await numberingState()); } catch (e) { return writeError(c, e, 'numbering failed'); }
-  });
-  app.put('/api/core-quotes/numbering', async (c) => {
-    try {
-      await managerOr403(c);
-      const r = await setNextQuoteNo((await readBody(c))?.next);
-      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'numbering' });
-      return c.json({ ok: true, ...r });
-    } catch (e: any) { return e?.used ? c.json({ error: e.message, used: e.used }, 409) : writeError(c, e, 'numbering failed'); }
-  });
-  app.post('/api/core-quotes/numbering/rebase', async (c) => {
-    try {
-      await managerOr403(c);
-      const r = await rebaseQuoteNos((await readBody(c))?.start);
-      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'renumbered' });
-      return c.json({ ok: true, ...r });
-    } catch (e) { return writeError(c, e, 'rebase failed'); }
   });
   app.get('/api/core-quotes/ready', async (c) => {
     try {

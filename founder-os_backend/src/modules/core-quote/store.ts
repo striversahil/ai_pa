@@ -209,16 +209,6 @@ export async function insertComment(c: QuoteComment): Promise<void> {
   await db().coreQuoteComment.create({ data: c });
 }
 
-/** This month's quotations (numbering control), oldest first. */
-export async function seriesQuotes(prefix: string): Promise<Array<{ id: string; quoteNo: string }>> {
-  const rows = await db().coreQuote.findMany({ where: { quoteNo: { startsWith: prefix } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, quoteNo: true } });
-  return (rows as any[]).map((r) => ({ id: s(r.id), quoteNo: s(r.quoteNo) }));
-}
-
-export async function setQuoteNo(id: string, quoteNo: string): Promise<void> {
-  await db().coreQuote.update({ where: { id }, data: { quoteNo } });
-}
-
 // ── Quotation → Sales Order link (one per quotation, PK = quoteId) ─────────
 export async function getSoLink(quoteId: string): Promise<{ soId: string; soNumber: string } | null> {
   const r: any = await db().coreQuoteSoLink.findUnique({ where: { quoteId } }).catch(() => null);

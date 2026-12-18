@@ -79,7 +79,3 @@ export async function uploadTemplateAsset(file: File): Promise<TemplateAsset> {
   return req<TemplateAsset>("/api/core-quotes/template/assets", { method: "POST", body });
 }
 
-export interface QuoteNumberingDay { month: string; counter: number; next: number; today: Array<{ id: string; quoteNo: string; serial: number }> }
-export const fetchQuoteNumbering = () => req<QuoteNumberingDay>("/api/core-quotes/numbering");
-export const setNextQuoteNumber = (next: number) => req<{ next: number }>("/api/core-quotes/numbering", json("PUT", { next }));
-export const rebaseQuoteNumbers = (start: number) => req<{ next: number; renumbered: number }>("/api/core-quotes/numbering/rebase", json("POST", { start }));

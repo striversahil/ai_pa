@@ -23,7 +23,6 @@ import { HistoryResetSection } from "./sales-controller-panel/HistoryResetSectio
 import { ExportDataSection } from "./sales-controller-panel/ExportDataSection";
 import { EnquiryNumberingSection } from "./sales-controller-panel/EnquiryNumberingSection";
 import { QuotationTemplateSection } from "./sales-controller-panel/QuotationTemplateSection";
-import { QuotationNumberingSection } from "./sales-controller-panel/QuotationNumberingSection";
 
 // Pieces split into ./sales-controller-panel/ (importable on their own); re-exported for compat.
 export { hasSalesManagerAccess } from "./sales-controller-panel/helpers";
@@ -121,7 +120,6 @@ export default function SalesControllerPanel() {
       <EnquiryNumberingSection />
       {organizations.data && <BusinessUnitsSection data={organizations.data} onChanged={() => organizations.refresh()} />}
       <QuotationTemplateSection organizations={organizations.data?.organizations ?? []} />
-      <QuotationNumberingSection />
       <AutoDialerSection />
       <RehomeEstimateSection
         busy={busy}
