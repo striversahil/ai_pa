@@ -1002,13 +1002,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         </div>
                       </>
                     )}
-                    {!isItemLocked && (
-                      <ItemRateForm
-                        submitLabel="Add rate & finalize"
-                        onAdd={(rate) => void addInternalRate(i, rate)}
-                      />
-                    )}
-                    <p className="text-[10px] text-[var(--text-tertiary)]">Adds a vendor rate as your final source — use the sales-note field below (shown after adding) for the original sales note forwarded to the client.</p>
+                    {/* No procurement rates: management prices the line
+                        directly with the final-price input above. The old
+                        "add a vendor rate & finalize" form is gone (2026-12-18)
+                        — management no longer has to source a vendor rate. */}
                   </div>
                 ) : (
                   <div className="space-y-1">

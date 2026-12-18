@@ -101,7 +101,13 @@ describe("lead engine UI wiring", () => {
     assert.doesNotMatch(facts, /it\.markup\}%/);
   });
 
-  it("the misleading vendor-rate sentence is gone", () => {
-    assert.doesNotMatch(read("components/ManagementRatesPanel.tsx"), /Or add a vendor rate here to finalize against a quote instead/);
+  it("management prices a no-rate line directly (no vendor-rate block)", () => {
+    const panel = read("components/ManagementRatesPanel.tsx");
+    assert.doesNotMatch(panel, /Or add a vendor rate here to finalize against a quote instead/);
+    // The "no procurement rates" branch no longer offers to add/finalize a
+    // vendor rate; management uses the direct final-price input. The separate
+    // internal-rate path ("Add internal rate") stays.
+    assert.doesNotMatch(panel, /submitLabel="Add rate & finalize"/);
+    assert.doesNotMatch(panel, /Adds a vendor rate as your final source/);
   });
 });
