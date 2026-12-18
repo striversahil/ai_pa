@@ -25,6 +25,7 @@ export function toQuote(r: any): QuoteRow {
     region: s(r.region), createdBy: s(r.createdBy), createdAt: s(r.createdAt), updatedAt: s(r.updatedAt),
     zohoEstimateId: s(r.zohoEstimateId), zohoStatus: s(r.zohoStatus),
     soLifecycle: s(r.soLifecycle), soValue: n(r.soValue),
+    sourceEstimateNumber: s(r.sourceEstimateNumber), sourceEnquiryNumber: s(r.sourceEnquiryNumber),
   };
 }
 
@@ -51,29 +52,124 @@ const SO_FROM = `core_quote cq LEFT JOIN "CrmSalesOrder" so ON so.id = cq.soId`;
 export interface ListFilters {
   status: string[];
   region: string;
+  /** Business-unit code; 'unmapped' = rows with no unit. */
+  org?: string;
   /** Inclusive IST day window on the quote's created day ('' = open ended). */
   from?: string;
   to?: string;
 }
 
-export async function listQuotes(d1: any, req: PageRequest, f: ListFilters): Promise<Paged<QuoteRow & { lastNoteAt: string }>> {
+export interface QuoteFacets {
+  /** Counts per status under the active q/region/org (tab badges). */
+  statusCounts: Record<string, number>;
+  /** Counts per region under the active q/status/org (region chips). */
+  regionCounts: Record<string, number>;
+  /** Counts per org under the active q/status/region (business-unit chips). */
+  orgCounts: Record<string, number>;
+  openCount: number;
+  openValue: number;
+  stale: number;
+}
+
+const QUOTE_FROM = `core_quote cq LEFT JOIN Enquiry en ON en.id = cq.enquiryId LEFT JOIN "CrmSalesOrder" so ON so.id = cq.soId`;
+const QUOTE_SEARCH_COLUMNS = [
+  'cq.quoteNo', 'cq.clientName', 'cq.contactName', 'cq.contactPhone', 'cq.createdBy', 'cq.soNumber',
+  'en.estNumber', 'en.enquiryNumber',
+] as const;
+
+function quoteWhere(f: ListFilters, q: string, omit?: 'status' | 'region' | 'org'): { where: string[]; binds: unknown[] } {
   const where: string[] = [];
   const binds: unknown[] = [];
-  if (f.status.length) { where.push(`cq.status IN (${f.status.map(() => '?').join(',')})`); binds.push(...f.status); }
-  if (f.region) { where.push(`cq.region = ?`); binds.push(f.region === 'unmapped' ? '' : f.region); }
+  if (omit !== 'status' && f.status.length) {
+    where.push(`cq.status IN (${f.status.map(() => '?').join(',')})`);
+    binds.push(...f.status);
+  }
+  if (omit !== 'region' && f.region) {
+    where.push(`cq.region = ?`);
+    binds.push(f.region === 'unmapped' ? '' : f.region);
+  }
+  if (omit !== 'org' && f.org) {
+    if (f.org === 'unmapped') where.push(`COALESCE(cq.org, '') = ''`);
+    else { where.push(`cq.org = ?`); binds.push(f.org); }
+  }
   // Mirror of the FE's istDayOf: the stored instant's IST calendar day.
   if (f.from) { where.push(`date(cq.createdAt, '+330 minutes') >= ?`); binds.push(f.from); }
   if (f.to) { where.push(`date(cq.createdAt, '+330 minutes') <= ?`); binds.push(f.to); }
-  const search = searchClause(['cq.quoteNo', 'cq.clientName', 'cq.contactName', 'cq.contactPhone', 'cq.createdBy', 'cq.soNumber'], req.q);
+  const search = searchClause([...QUOTE_SEARCH_COLUMNS], q);
   if (search.sql) { where.push(search.sql); binds.push(...search.binds); }
+  return { where, binds };
+}
+
+export async function listQuotes(
+  d1: any, req: PageRequest, f: ListFilters,
+): Promise<Paged<QuoteRow & { lastNoteAt: string; sourceEstimateNumber: string; sourceEnquiryNumber: string }> & { facets: QuoteFacets }> {
+  const { where, binds } = quoteWhere(f, req.q);
   const page = await pagedQuery<any>(d1, {
-    select: `cq.*, ${SO_SQL}, ${LISTED_SQL}`, from: SO_FROM, where, binds, orderBy: 'cq.createdAt DESC, cq.id DESC',
+    select: `cq.*, ${SO_SQL}, ${LISTED_SQL}, en.estNumber AS sourceEstimateNumber, en.enquiryNumber AS sourceEnquiryNumber`,
+    from: QUOTE_FROM, where, binds, orderBy: 'cq.createdAt DESC, cq.id DESC',
   }, req);
-  return { ...page, rows: page.rows.map((r) => ({ ...toQuote(r), lastNoteAt: s(r.lastNoteAt) })) };
+
+  // Facets: three tiny grouped reads so tab/region/org counts stay exact over
+  // the whole table (never over the loaded page). Same search + filters.
+  const cutoff = new Date(Date.now() - 3 * 86400000).toISOString();
+  const statusConds = quoteWhere(f, req.q, 'status');
+  const statusWhere = statusConds.where.length ? ` WHERE ${statusConds.where.join(' AND ')}` : '';
+  const regionConds = quoteWhere(f, req.q, 'region');
+  const regionWhere = regionConds.where.length ? ` WHERE ${regionConds.where.join(' AND ')}` : '';
+  const orgConds = quoteWhere(f, req.q, 'org');
+  const orgWhere = orgConds.where.length ? ` WHERE ${orgConds.where.join(' AND ')}` : '';
+  const staleExpr = `COALESCE((SELECT MAX(c2.at) FROM core_quote_comment c2 WHERE c2.quoteId = cq.id AND c2.kind = 'note'), cq.updatedAt, cq.createdAt) <= ?`;
+  const [statusRes, regionRes, orgRes] = await d1.batch([
+    d1.prepare(
+      `SELECT cq.status AS k, COUNT(*) AS n, SUM(cq.total) AS val,
+         SUM(CASE WHEN cq.status IN ('draft','issued','sent') AND ${staleExpr} THEN 1 ELSE 0 END) AS stale
+       FROM ${QUOTE_FROM}${statusWhere} GROUP BY cq.status`,
+    ).bind(cutoff, ...statusConds.binds),
+    d1.prepare(`SELECT cq.region AS k, COUNT(*) AS n FROM ${QUOTE_FROM}${regionWhere} GROUP BY cq.region`).bind(...regionConds.binds),
+    d1.prepare(`SELECT COALESCE(cq.org, '') AS k, COUNT(*) AS n FROM ${QUOTE_FROM}${orgWhere} GROUP BY COALESCE(cq.org, '')`).bind(...orgConds.binds),
+  ]);
+  const statusCounts: Record<string, number> = {};
+  let openCount = 0;
+  let openValue = 0;
+  let stale = 0;
+  for (const r of ((statusRes as any)?.results ?? []) as any[]) {
+    const k = s(r.k);
+    const n = Number(r.n) || 0;
+    statusCounts[k] = n;
+    if (k === 'draft' || k === 'issued' || k === 'sent') {
+      openCount += n;
+      openValue += Number(r.val) || 0;
+    }
+    stale += Number(r.stale) || 0;
+  }
+  const regionCounts: Record<string, number> = { '': 0 };
+  for (const r of ((regionRes as any)?.results ?? []) as any[]) {
+    const k = s(r.k) || 'unmapped';
+    const n = Number(r.n) || 0;
+    regionCounts[k] = (regionCounts[k] ?? 0) + n;
+    regionCounts[''] += n;
+  }
+  const orgCounts: Record<string, number> = { '': 0 };
+  for (const r of ((orgRes as any)?.results ?? []) as any[]) {
+    const k = s(r.k) || 'unmapped';
+    const n = Number(r.n) || 0;
+    orgCounts[k] = (orgCounts[k] ?? 0) + n;
+    orgCounts[''] += n;
+  }
+  return {
+    ...page,
+    rows: page.rows.map((r) => ({
+      ...toQuote(r), lastNoteAt: s(r.lastNoteAt),
+      sourceEstimateNumber: s(r.sourceEstimateNumber), sourceEnquiryNumber: s(r.sourceEnquiryNumber),
+    })),
+    facets: { statusCounts, regionCounts, orgCounts, openCount, openValue, stale },
+  };
 }
 
 export async function getQuote(d1: any, id: string): Promise<QuoteRow | null> {
-  const r = await d1.prepare(`SELECT cq.*, ${SO_SQL}, ${LISTED_SQL} FROM ${SO_FROM} WHERE cq.id = ?`).bind(id).first();
+  const r = await d1.prepare(
+    `SELECT cq.*, ${SO_SQL}, ${LISTED_SQL}, en.estNumber AS sourceEstimateNumber, en.enquiryNumber AS sourceEnquiryNumber FROM ${QUOTE_FROM} WHERE cq.id = ?`,
+  ).bind(id).first();
   return r ? toQuote(r) : null;
 }
 
@@ -107,7 +203,7 @@ export async function quotedEnquiryIds(): Promise<Set<string>> {
   return new Set((rows as any[]).map((r) => s(r.enquiryId)).filter(Boolean));
 }
 
-export interface EnquiryQuoteState { status: QuoteStatus; quoteNo: string }
+export interface EnquiryQuoteState { id: string; status: QuoteStatus; quoteNo: string }
 
 /** Local quotation state per enquiry, for the enquiry STATUS chip (2026-12-16).
  *  Unlike `liveQuoteForEnquiry`, this INCLUDES backfilled history — the whole
@@ -120,7 +216,10 @@ export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, En
   if (!uniq.length) return out;
   const rows: any[] = [];
   for (let i = 0; i < uniq.length; i += 80) {
-    const part = await db().coreQuote.findMany({ where: { enquiryId: { in: uniq.slice(i, i + 80) } } }).catch(() => []);
+    const part = await db().coreQuote.findMany({
+      where: { enquiryId: { in: uniq.slice(i, i + 80) } },
+      select: { id: true, enquiryId: true, status: true, quoteNo: true, zohoEstimateId: true, updatedAt: true },
+    }).catch(() => []);
     for (const r of ((part as any[]) ?? [])) rows.push(r);
   }
   const rank: Record<string, number> = { accepted: 5, declined: 4, sent: 3, issued: 2, draft: 1 };
@@ -138,7 +237,7 @@ export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, En
     pool.sort((a, b) => (rank[s(b.status)] ?? 0) - (rank[s(a.status)] ?? 0)
       || (Date.parse(s(b.updatedAt)) || 0) - (Date.parse(s(a.updatedAt)) || 0));
     const best = pool[0];
-    out.set(id, { status: (s(best.status) || 'draft') as QuoteStatus, quoteNo: s(best.quoteNo) });
+    out.set(id, { id: s(best.id), status: (s(best.status) || 'draft') as QuoteStatus, quoteNo: s(best.quoteNo) });
   }
   return out;
 }

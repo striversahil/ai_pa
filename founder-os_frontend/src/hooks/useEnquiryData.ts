@@ -456,14 +456,20 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
   // every 60s as a cheap safety net (live events stay primary) but
   // tighter for sales.
   useEffect(() => {
-    const id = setInterval(() => void fetchEnquiriesRef.current(), 60000);
+    const id = setInterval(() => void fetchEnquiriesRef.current(), salesQueue ? 120000 : 60000);
     return () => clearInterval(id);
   }, []);
 
   useLiveEvent((e) => {
     const t = (e as any)?.type;
     if (!e || (t !== 'enquiries' && t !== 'estimates' && t !== 'data-changed')) return;
-    if (t === 'estimates') { void fetchEnquiriesRef.current(); return; }
+    // Sales Lead Engine already receives a row-level `enquiries` event for
+    // quote writes; refetching the complete queue on every estimate broadcast
+    // would re-haul the whole list each time. Keep it for the redacted view.
+    if (t === 'estimates') {
+      if (redactedView) void fetchEnquiriesRef.current();
+      return;
+    }
     if (t === 'data-changed') {
       const p = String((e as any)?.path ?? '');
       // Generic fallback from auto-live (context.ts) — only refetch when it

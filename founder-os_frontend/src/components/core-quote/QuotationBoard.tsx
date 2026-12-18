@@ -1,21 +1,26 @@
 "use client";
 
-// QuotationBoard — Sales → Quotes landing (2026-12-09 v2; local-only 2026-12-16).
+// QuotationBoard — Sales → Quotes landing (local-only since 2026-12-16).
 //
 // Laid out like the CRM dispatch floor: KPI tiles, status tabs + search, region
 // chips with counts, then ONE block list of quote cards (50 a page). Every row
 // is a local quote — new ones are created `sent` from a rates-ready enquiry in
 // Lead Engine. A card opens the quote in a wide drawer (document + notes).
-// List model: core-quote/queue.ts#buildQuoteList.
+//
+// Paging + search run on the SERVER (usePagedQuery): search covers the whole
+// quote table including the linked Enquiry's EST number, so a backfilled
+// quote like EST-024119 (quote no EST-26110129) is always findable.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Clock, FileText, RefreshCw, Search, Send, Wallet, type LucideIcon } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
-import { ErrorState, FilterChips, Pager } from "@/components/ui";
+import { usePagedQuery } from "@/hooks/usePagedQuery";
+import { ChangesBanner, ErrorState, FilterChips, Pager } from "@/components/ui";
 import { inrShort } from "@/lib/format";
-import { fetchQuotes, QUOTE_EVENTS } from "@/core-quote/api";
-import { buildQuoteList, OPEN_QUOTE_STATUSES, UNMAPPED, UNMAPPED_ORG, type QuoteListTab } from "@/core-quote/queue";
-import { REGIONS } from "@/telecalling/regions";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
+import { OPEN_QUOTE_STATUSES, UNMAPPED, UNMAPPED_ORG, quoteRow, type QuoteListTab } from "@/core-quote/queue";
+import type { CoreQuote } from "@/core-quote/types";
+import type { QuotePage } from "@/core-quote/api";
+import { REGIONS } from "@/telecalling/regions";
 import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
 import { MemoQuotationCard } from "./QuotationCard";
 import QuotationDrawer from "./QuotationDrawer";
@@ -30,31 +35,35 @@ const TABS: Array<{ key: QuoteListTab; label: string }> = [
 const regionName = (id: string) => REGIONS.find((r) => r.id === id)?.name ?? "";
 
 export default function QuotationBoard() {
-  const [q, setQ] = useState("");
   const [tab, setTab] = useState<QuoteListTab>("open");
   const [region, setRegion] = useState("");
   const [org, setOrg] = useState("");
-  const [page, setPage] = useState(1);
   const [openQuote, setOpenQuote] = useState<string | null>(null);
 
-  const open = useLiveQuery(useCallback(() => fetchQuotes({ status: [...OPEN_QUOTE_STATUSES], limit: 100 }), []), { events: QUOTE_EVENTS });
-  const closed = useLiveQuery(useCallback(() => fetchQuotes({ status: ["accepted", "declined"], limit: 100 }), []), { events: QUOTE_EVENTS });
+  const statusParam = tab === "open" ? OPEN_QUOTE_STATUSES.join(",") : tab;
+  const list = usePagedQuery<CoreQuote, QuotePage>("/core-quotes", {
+    events: ["core-quotes"],
+    filters: { status: statusParam, region, org },
+    limit: PAGE,
+  });
   const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
   const organizations = orgs.data?.organizations ?? [];
+  const facets = list.data?.facets;
+  const statusCounts = facets?.statusCounts ?? {};
+  const tabCounts: Record<QuoteListTab, number> = {
+    open: (statusCounts.draft ?? 0) + (statusCounts.issued ?? 0) + (statusCounts.sent ?? 0),
+    sent: statusCounts.sent ?? 0,
+    accepted: statusCounts.accepted ?? 0,
+    declined: statusCounts.declined ?? 0,
+  };
+  const rows = useMemo(() => list.rows.map((q) => quoteRow(q)), [list.rows]);
 
-  const quotes = useMemo(() => [...(open.data?.rows ?? []), ...(closed.data?.rows ?? [])], [open.data, closed.data]);
-  const list = useMemo(() => buildQuoteList(quotes, { tab, region, org, query: q }), [quotes, tab, region, org, q]);
-  const all = useMemo(() => buildQuoteList(quotes, { tab: "open", region: "", query: "" }), [quotes]);
-  useEffect(() => setPage(1), [tab, region, org, q]);
-  const pages = Math.max(1, Math.ceil(list.rows.length / PAGE));
-  // A live write can shorten the list under the reader (e.g. accepting the last
-  // row on page 3); keep the pager on a page that still exists.
-  useEffect(() => { if (page > pages) setPage(pages); }, [page, pages]);
-  const shown = list.rows.slice((page - 1) * PAGE, page * PAGE);
-  const capped = (open.data?.total ?? 0) > (open.data?.rows.length ?? 0) || (closed.data?.total ?? 0) > (closed.data?.rows.length ?? 0);
+  useEffect(() => {
+    if (list.page > list.totalPages) list.setPage(list.totalPages);
+  }, [list.page, list.totalPages, list.setPage]);
 
-  const loading = open.loading && !open.data;
-  if (!loading && open.error && !open.data) return <ErrorState message="Could not load quotes." onRetry={open.refresh} />;
+  const loading = list.loading && !list.hasData;
+  if (!loading && list.error && !list.hasData) return <ErrorState message="Could not load quotes." onRetry={list.refresh} />;
 
   const chips = [
     { key: "", label: "All regions" },
@@ -73,32 +82,31 @@ export default function QuotationBoard() {
         <div>
           <h2 className="font-heading text-xl font-bold tracking-tight">Quotes</h2>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Every quote in one list — created from a rates-ready enquiry in Lead Engine and sent in one step. Accept one to raise its Sales Order.
-            {capped ? " Showing the newest 100 per status group." : ""}
+            Every quote in one list — created from a rates-ready enquiry in Lead Engine and sent in one step. Accept one to raise its Sales Order. Search covers every quote, including original EST numbers.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => { open.refresh(); closed.refresh(); }}
+          onClick={list.refresh}
           className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-600 shadow-sm hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${open.refreshing || closed.refreshing ? "animate-spin" : ""}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${list.refreshing ? "animate-spin" : ""}`} />
           Refresh
         </button>
       </header>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Kpi label="Open" value={all.tabCounts.open} icon={FileText} accent="text-indigo-600 dark:text-indigo-400" />
-        <Kpi label="Follow-up due" value={all.stale} hint="no note in 3+ days" icon={Clock} accent="text-amber-600 dark:text-amber-400" />
-        <Kpi label="Sent" value={all.tabCounts.sent} icon={Send} accent="text-sky-600 dark:text-sky-400" />
-        <Kpi label="Accepted" value={all.tabCounts.accepted} icon={CheckCircle2} accent="text-emerald-600 dark:text-emerald-400" />
-        <Kpi label="Open value" value={inrShort(all.total)} icon={Wallet} accent="text-zinc-700 dark:text-zinc-200" />
+        <Kpi label="Open" value={tabCounts.open} icon={FileText} accent="text-indigo-600 dark:text-indigo-400" />
+        <Kpi label="Follow-up due" value={facets?.stale ?? 0} hint="no note in 3+ days" icon={Clock} accent="text-amber-600 dark:text-amber-400" />
+        <Kpi label="Sent" value={tabCounts.sent} icon={Send} accent="text-sky-600 dark:text-sky-400" />
+        <Kpi label="Accepted" value={tabCounts.accepted} icon={CheckCircle2} accent="text-emerald-600 dark:text-emerald-400" />
+        <Kpi label="Open value" value={inrShort(facets?.openValue ?? 0)} icon={Wallet} accent="text-zinc-700 dark:text-zinc-200" />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
           {TABS.map(({ key, label }) => {
-            const count = list.tabCounts[key];
+            const count = tabCounts[key];
             return (
               <button
                 key={key}
@@ -121,10 +129,10 @@ export default function QuotationBoard() {
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-400" />
           <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Quote no., client, contact, agent…"
-            className="w-72 rounded-lg border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/60"
+            value={list.q}
+            onChange={(e) => list.setQ(e.target.value)}
+            placeholder="Quote no., EST no., client, contact, agent…"
+            className="w-80 rounded-lg border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/60"
           />
         </div>
       </div>
@@ -132,46 +140,44 @@ export default function QuotationBoard() {
       <div className="flex flex-wrap items-center gap-1.5">
         <FilterChips
           ariaLabel="Region"
-          chips={chips.map((c) => ({ ...c, count: list.regionCounts[c.key] ?? 0 }))}
+          chips={chips.map((c) => ({ ...c, count: facets?.regionCounts?.[c.key] ?? 0 }))}
           active={region}
           onPick={setRegion}
           titleOf={(k) => (k && k !== UNMAPPED ? regionName(k) : undefined)}
         />
-        {list.rows.length > 0 ? (
+        {list.total > 0 ? (
           <span className="ml-auto text-[11px] text-zinc-500">
-            {list.rows.length} quote{list.rows.length === 1 ? "" : "s"} · {inrShort(list.total)}
-            {list.stale ? <> · <span className="font-semibold text-amber-600 dark:text-amber-400">{list.stale} due</span></> : null}
+            {list.total} quote{list.total === 1 ? "" : "s"} · {inrShort(facets?.openValue ?? 0)} open
+            {facets?.stale ? <> · <span className="font-semibold text-amber-600 dark:text-amber-400">{facets.stale} due</span></> : null}
           </span>
         ) : null}
       </div>
 
-      {/* Business-unit chips (2026-12-16): independent of region — pick the
-          organization, then narrow by region if wanted. */}
       {organizations.length > 0 ? (
         <FilterChips
           ariaLabel="Business unit"
-          chips={orgChips.map((c) => ({ ...c, count: list.orgCounts[c.key] ?? 0 }))}
+          chips={orgChips.map((c) => ({ ...c, count: facets?.orgCounts?.[c.key] ?? 0 }))}
           active={org}
           onPick={setOrg}
         />
       ) : null}
 
+      <ChangesBanner count={list.changes} onRefresh={list.refresh} />
+
       {loading ? (
         <DispatchSkeleton />
-      ) : shown.length === 0 ? (
+      ) : rows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          {q ? "No quote matches this search." : tab === "open" ? "No open quotes — open a rates-ready enquiry in Lead Engine to create one." : "No quotes in this view."}
+          {list.q.trim() ? "No quote matches this search." : tab === "open" ? "No open quotes — open a rates-ready enquiry in Lead Engine to create one." : "No quotes in this view."}
         </div>
       ) : (
         <>
           <div className="space-y-2.5">
-            {shown.map((row) => (
+            {rows.map((row) => (
               <MemoQuotationCard key={row.key} row={row} onOpen={() => setOpenQuote(row.quote.id)} />
             ))}
           </div>
-          {list.rows.length > PAGE ? (
-            <Pager page={page} limit={PAGE} total={list.rows.length} totalPages={pages} onPage={setPage} noun="quotes" />
-          ) : null}
+          <Pager page={list.page} limit={PAGE} total={list.total} totalPages={list.totalPages} onPage={list.setPage} noun="quotes" />
         </>
       )}
 

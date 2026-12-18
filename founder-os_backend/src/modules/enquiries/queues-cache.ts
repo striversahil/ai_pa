@@ -18,7 +18,6 @@
 // History whole (`GET /api/enquiries/queues?queue=history&all=1`).
 // Queue semantics live in `queues.ts` — this file only caches + partitions.
 import { cached, cacheSet } from '../../shared/cache';
-import { estimateStatusByNumbers } from './estimate-link';
 import {
   isManagementPendingEnquiry,
   isManagementHistoryEnquiry,
@@ -83,51 +82,9 @@ interface CachedQueues {
   rev: number | null;
 }
 
-/** Attach live Zoho status onto rows (org-preferring rule, same as
- *  `enquiryList`): Estimate.status from the 5-min sync rides each linked row,
- *  and any non-draft status derives `rateStatus: 'sent'` for the response so
- *  terminal rows never sit in an open queue. Skipped while a sent-revision is
- *  open — the row loops again and must NOT read as sent mid-revision. */
-async function attachQueueZoho(rows: any[]): Promise<void> {
-  const nums = rows.map((e) => String((e as any)?.estNumber ?? '').trim()).filter(Boolean);
-  if (!nums.length) {
-    for (const e of rows) {
-      if ((e as any).zohoStatus === undefined) (e as any).zohoStatus = null;
-      if ((e as any).zohoCustomerName === undefined) (e as any).zohoCustomerName = null;
-    }
-    return;
-  }
-  const orgByNum = new Map<string, string>();
-  for (const e of rows) {
-    const n = String((e as any)?.estNumber ?? '').trim();
-    const o = String((e as any)?.organizationId ?? '').trim();
-    if (n && o && !orgByNum.has(n)) orgByNum.set(n, o);
-  }
-  let byNum: Map<string, { status: string; customerName: string }>;
-  try {
-    byNum = await estimateStatusByNumbers(nums, orgByNum);
-  } catch {
-    for (const e of rows) if ((e as any).zohoStatus === undefined) (e as any).zohoStatus = null;
-    return;
-  }
-  for (const e of rows) {
-    const n = String((e as any)?.estNumber ?? '').trim();
-    const o = String((e as any)?.organizationId ?? '').trim();
-    const hit = (o && byNum.get(`${o}||${n}`)) || byNum.get(n);
-    (e as any).zohoStatus = hit ? hit.status : null;
-    (e as any).zohoCustomerName = hit ? hit.customerName || null : null;
-    const reopened = isSentReopened(e as any);
-    const zs = String(hit?.status ?? '').toLowerCase();
-    if (!reopened && zs && zs !== 'draft' && String((e as any)?.rateStatus ?? '') !== 'sent') {
-      (e as any).rateStatus = 'sent';
-    }
-  }
-}
-
 async function computeManagementQueues(store: EnquiryStore, rev: number | null): Promise<CachedQueues> {
   // Newest-first (store contract) — every queue below inherits the order.
   const all = await store.listEnquiries();
-  await attachQueueZoho(all as any[]);
   // Same partition as the frontend (`ManagementReview.tsx`): pending ⊂ open,
   // history disjoint, unprocessed = every non-history row carrying items,
   // empty = item-less rows that are NOT concluded (terminal rows live in

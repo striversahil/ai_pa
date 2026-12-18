@@ -145,6 +145,7 @@ export function toEnquiry(raw: any): Enquiry {
     zohoCustomerName: (raw as any).zohoCustomerName ? String((raw as any).zohoCustomerName) : null,
     quoteStatus: (raw as any).quoteStatus ? String((raw as any).quoteStatus) : null,
     quoteNo: (raw as any).quoteNo ? String((raw as any).quoteNo) : null,
+    quoteId: (raw as any).quoteId ? String((raw as any).quoteId) : null,
   } as any;
 }
 

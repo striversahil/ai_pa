@@ -144,7 +144,7 @@ describe('every Sales view segments by BU', () => {
 
   it('the quotes board + analyzer render BU chips from the catalog', () => {
     assert.match(board, /fetchOrganizations/);
-    assert.match(board, /list\.orgCounts\[/);
+    assert.match(board, /facets\?\.orgCounts/);
     assert.match(analyzer, /fetchOrganizations/);
     assert.match(analyzer, /orgOf\(q\) === org/);
   });

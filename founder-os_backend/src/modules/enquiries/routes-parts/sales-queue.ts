@@ -15,14 +15,20 @@ import type { EnquiryResult } from "./types";
 import { json } from "./pure";
 
 export async function salesQueueList(store: EnquiryStore, me: MeResponse): Promise<EnquiryResult> {
-  const { getManagementQueues } = await import("../queues-cache");
-  const all = await getManagementQueues(store);
-  // Fresh objects: the cached rows are shared across requests.
-  const rows = [...(all.salesPending as any[]), ...(all.salesQuoted as any[])].map((e) => ({ ...e }));
+  // Dedicated narrow queries (not the whole-table management scan): pending
+  // rows are complete, plus the newest 100 quoted rows for the "Quotation
+  // created" stage. Search finds every older/quoted row server-side.
+  const { pending, quoted } = await store.listSalesQueue(100);
+  const rows = [...(pending as any[]), ...(quoted as any[])].map((e) => ({ ...e }));
   await attachLocalQuoteState(rows);
   const comments = await store.listCommentsFor(rows.map((e: any) => String(e.id)));
   const out = canManageRates(me)
     ? rows
     : rows.map((e) => stripMarginFields(e, { hideRequests: !canSeeProcurementRequests(me) }));
-  return json(200, { enquiries: stripQueueMediaUrls(out), comments, total: out.length, computedAt: all.computedAt });
+  return json(200, {
+    enquiries: stripQueueMediaUrls(out),
+    comments,
+    total: out.length,
+    computedAt: new Date().toISOString(),
+  });
 }

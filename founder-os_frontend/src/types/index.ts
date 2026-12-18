@@ -248,6 +248,8 @@ export interface Enquiry {
   quoteStatus?: string | null;
   /** Quote number of that quotation (display only). */
   quoteNo?: string | null;
+  /** Local quote id — opens the quote drawer from Lead Engine. */
+  quoteId?: string | null;
   /** Live Zoho customer name for the linked estimate — used for mismatch chip
    *  against `clientCompany` (loosely normalized). */
   zohoCustomerName?: string | null;

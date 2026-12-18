@@ -73,6 +73,9 @@ export interface QuoteRow {
   at: number;
   stale: boolean;
   value: number;
+  /** Linked Enquiry's estimate number / enquiry number (backfilled lookups). */
+  sourceEstimateNumber?: string;
+  sourceEnquiryNumber?: string;
 }
 
 export interface QuoteList {
@@ -96,6 +99,20 @@ const KNOWN = new Set(REGIONS.map((r) => r.id as string));
 const regionKey = (r: string) => (KNOWN.has(r) ? r : UNMAPPED);
 
 const TAB_KEYS: readonly QuoteListTab[] = ["open", "sent", "accepted", "declined"];
+
+/** One API quote row → board row (stale/value/region derivation). Shared by
+ *  the server-paged Quotes board and the client list model. */
+export function quoteRow(quote: CoreQuote, now = Date.now()): QuoteRow {
+  const at = Date.parse(quote.lastNoteAt || quote.updatedAt || quote.createdAt) || 0;
+  return {
+    key: `q:${quote.id}`, quote, region: regionKey(String(quote.region ?? "")),
+    org: String(quote.org ?? ""), at,
+    stale: isOpenQuote(quote.status) && isStaleQuote(quote.lastNoteAt, quote.createdAt, now),
+    value: Number(quote.total) || 0,
+    sourceEstimateNumber: quote.sourceEstimateNumber || undefined,
+    sourceEnquiryNumber: quote.sourceEnquiryNumber || undefined,
+  };
+}
 function inTab(row: QuoteRow, tab: QuoteListTab): boolean {
   if (tab === "open") return isOpenQuote(row.quote.status);
   return row.quote.status === tab;
@@ -112,12 +129,7 @@ export function buildQuoteList(
   const all: QuoteRow[] = [];
   for (const quote of quotes) {
     if (q && !hay([quote.quoteNo, quote.clientName, quote.contactName, quote.createdBy, quote.soNumber]).includes(q)) continue;
-    const at = Date.parse(quote.lastNoteAt || quote.updatedAt || quote.createdAt) || 0;
-    all.push({
-      key: `q:${quote.id}`, quote, region: regionKey(quote.region), org: String(quote.org ?? ""), at,
-      stale: isOpenQuote(quote.status) && isStaleQuote(quote.lastNoteAt, quote.createdAt, now),
-      value: Number(quote.total) || 0,
-    });
+    all.push(quoteRow(quote, now));
   }
   const regionCounts: Record<string, number> = { "": 0, [UNMAPPED]: 0 };
   for (const r of REGIONS) regionCounts[r.id] = 0;

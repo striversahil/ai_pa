@@ -88,6 +88,7 @@ export default function QuotationCard({ row, onOpen }: { row: QuoteRow; onOpen: 
         <Fact label="Contact" value={q.contactName || "—"} />
         <Fact label="Prepared by" value={q.createdBy || "—"} />
         <Fact label="Region" value={regionLabel(row.region)} />
+        {row.sourceEstimateNumber ? <Fact label="Estimate" value={row.sourceEstimateNumber} /> : null}
       </div>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[10px]">

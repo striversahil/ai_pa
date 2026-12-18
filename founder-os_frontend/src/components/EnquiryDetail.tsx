@@ -95,6 +95,7 @@ export default function EnquiryDetail({
         onBack={onBack}
         onAddItems={() => setItemsOpen(true)}
         onCreateQuote={() => setQuoteOpen(true)}
+        onOpenQuote={selectedEnquiry.quoteId ? () => setOpenQuoteId(selectedEnquiry.quoteId!) : undefined}
         onEdit={() => onOpenEdit(selectedEnquiry)}
         onConcludeRevision={!redacted && onConcludeRevision ? () => { setConcludeError(null); setConfirmConclude(true); } : undefined}
         onToggleCopilot={() => toggleCopilot(!copilotOpen)}
@@ -104,17 +105,6 @@ export default function EnquiryDetail({
       {state.revising && !redacted && (
         <Banner tone="warning" title="Under revision — add items to re-quote">
           <p>A query raised on this quoted enquiry put it under revision. Once Management answers, mark the query resolved and it goes back to Quotation created. New items loop procurement → management first; <span className="font-semibold text-[var(--text-primary)]">Conclude revision</span> also puts it back out once they are decided.</p>
-        </Banner>
-      )}
-
-      {state.zohoNameMismatch && (
-        <Banner tone="warning" title="Client name mismatch — Zoho vs Enquiry">
-          <p>
-            Enquiry: <span className="font-semibold text-[var(--text-primary)]">&quot;{selectedEnquiry.clientCompany}&quot;</span>
-            <span className="mx-1.5 text-[var(--text-tertiary)]">vs</span>
-            Zoho: <span className="font-semibold text-[var(--text-primary)]">&quot;{state.zohoNameMismatch}&quot;</span>
-          </p>
-          <p className="text-[var(--text-tertiary)]">Loosely normalized (case/punctuation/Pvt Ltd stripped). Fix the Zoho customer or enquiry client name to clear.</p>
         </Banner>
       )}
 

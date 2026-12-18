@@ -285,7 +285,17 @@ export async function getTelecallingDashboardData(ctx?: AutomationContext): Prom
   const cacheKey = `telecalling:dashboard:${revs}:${periodToken}:${requestedDay}:${agent}:${selfAgentId}:${wantDaily ? 'daily' : ''}`;
   // Cache flag for the perf chip: a `cached()` call hides whether it computed.
   const hit = await cacheGet<any>(cacheKey, DASH_TTL_MS);
-  const base = hit ?? await cached<any>(cacheKey, DASH_TTL_MS, () => computeTelecallingDashboardData(ctx));
+  const basePromise = hit ? Promise.resolve(hit) : cached<any>(cacheKey, DASH_TTL_MS, () => computeTelecallingDashboardData(ctx));
+  // Managers' follow-ups do not depend on the base payload — start them in
+  // parallel so a cold board pays one combined wait, not two stacked ones.
+  const allFollowUpsPromise = wantFollowUps && !selfAgentId
+    ? cached<Record<string, any>>(
+        `telecalling:followups:${revs}:${requestedDay}:all`,
+        DRILL_TTL_MS,
+        () => buildAllRegionFollowUps({ allowedRegions: null, day: requestedDay }),
+      ).catch(() => null)
+    : null;
+  const base = await basePromise;
   const payload: any = {
     ...base,
     meta: { ...((base as any)?.meta ?? {}), cacheHit: hit !== null, computeMs: hit ? 0 : (base as any)?.meta?.computeMs ?? null },
@@ -295,7 +305,10 @@ export async function getTelecallingDashboardData(ctx?: AutomationContext): Prom
   // The dashboard used to fan out one `?region=` request per region tab, in
   // parallel, on every load AND every live event. All regions' open estimates
   // come from ONE query here, cached per viewer scope.
-  if (wantFollowUps) {
+  if (allFollowUpsPromise) {
+    const got = await allFollowUpsPromise;
+    if (got) payload.regionFollowUps = got;
+  } else if (wantFollowUps) {
     const staffRow = selfAgentId
       ? ((payload?.meta?.staff ?? []) as any[]).find((s) => String(s.id) === selfAgentId) ?? null
       : null;
@@ -1310,13 +1323,13 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
   // core_credit now, single table, nothing to compare.)
   try {
     const { shadowCompareSales } = await import('../../../modules/core/sales');
-    // Log-only shadow compare: it writes SystemJob rows, so running it on every
-    // cold compute (7× per page load) was pure write amplification. Once per
-    // 30 minutes is plenty for a drift report nobody reads live.
-    await cached('telecalling:sales_shadow', 30 * 60 * 1000, async () => {
+    // Log-only shadow compare (writes SystemJob rows, nobody reads it live):
+    // never block the leaderboard response on it. Once per 30 minutes is
+    // plenty; a cold isolate should paint first, compare after.
+    void cached('telecalling:sales_shadow', 30 * 60 * 1000, async () => {
       await shadowCompareSales();
       return true;
-    });
+    }).catch(() => undefined);
   } catch { /* never block the leaderboard */ }
   return {
     meta: {

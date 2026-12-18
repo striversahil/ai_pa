@@ -211,10 +211,13 @@ export async function loadFollowUps(opts: {
     cur.value += Number(e?.total ?? 0) || 0;
     openByRegion.set(r, cur);
   }
-  let riskItems: RiskItem[] = [];
-  try { riskItems = await getRiskItems(); } catch { /* risk is informational */ }
+  // Risk cache + latest real note are independent reads — run together so a
+  // cold leaderboard request pays one round-trip phase instead of two.
+  const [riskItems, latestCommentByEst] = await Promise.all([
+    getRiskItems().catch(() => [] as RiskItem[]),
+    loadLatestComments(estimates.map((e) => String(e.estimateId))),
+  ]);
   const riskByEstimate = new Map<string, RiskItem>(riskItems.map((r) => [String(r.estimateId), r]));
-  const latestCommentByEst = await loadLatestComments(estimates.map((e) => String(e.estimateId)));
   const ctx: FollowUpContext = { day, nowMs: Date.now(), riskByEstimate, latestCommentByEst, nameByTelecallerId: opts.nameByTelecallerId };
   const rows = estimates.map((e) => mapFollowUpRow(e, ctx));
   // Call-tag / next-step overlays ride OUTSIDE the payload caches: a tag tap is
@@ -222,8 +225,7 @@ export async function loadFollowUps(opts: {
   // the very next read without forcing a full recompute.
   try {
     if (rows.length > 0) {
-      await overlayCallTags(rows);
-      await overlayNextSteps(rows);
+      await Promise.all([overlayCallTags(rows), overlayNextSteps(rows)]);
     }
   } catch { /* overlay best-effort; rows render as stored */ }
   return { rows, openByRegion };

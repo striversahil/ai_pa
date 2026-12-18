@@ -1,7 +1,7 @@
 import React from "react";
 import { Enquiry, enquiryLabel } from "../../types";
 import { Badge, Button } from "../ui";
-import { enquiryHeading, enquiryRateState, zohoTone } from "@/enquiry/rate-state";
+import { enquiryHeading, enquiryRateState } from "@/enquiry/rate-state";
 import { revisionUndecidedItems } from "@/enquiry/revise";
 
 const Icon = ({ d }: { d: string }) => (
@@ -16,7 +16,7 @@ const TRASH = "M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5
 // EnquiryDetail owns every handler and confirm dialog.
 export default function DetailHeader({
   enquiry, redacted, partial, copilotOpen, quoteReady = false,
-  onBack, onAddItems, onCreateQuote, onEdit, onConcludeRevision, onToggleCopilot, onDelete,
+  onBack, onAddItems, onCreateQuote, onOpenQuote, onEdit, onConcludeRevision, onToggleCopilot, onDelete,
 }: {
   enquiry: Enquiry;
   redacted: boolean;
@@ -28,6 +28,8 @@ export default function DetailHeader({
   onBack: () => void;
   onAddItems: () => void;
   onCreateQuote?: () => void;
+  /** Open the existing local quotation (backfilled or app-created). */
+  onOpenQuote?: () => void;
   onEdit: () => void;
   /** Present only when a sent enquiry may be reopened. */
   /** Present only while a revision is open: closes it back to Sent. */
@@ -37,7 +39,6 @@ export default function DetailHeader({
 }) {
   const s = enquiryRateState(enquiry);
   const head = enquiryHeading(enquiry, enquiryLabel(enquiry));
-  const rawZoho = String((enquiry as any).zohoStatus ?? "");
   const finalizedUnsent = !s.sent && (enquiry.rateStatus ?? "") === "finalized";
   // Revision still quoting new lines: the conclusion waits, and the
   // button says how many lines it is waiting on instead of failing later.
@@ -69,16 +70,13 @@ export default function DetailHeader({
                   {s.revising ? "Under revision"
                     : s.quoteStatus === "accepted" ? "Accepted"
                     : s.quoteStatus === "declined" ? "Declined"
-                    : s.sent ? (s.quoteStatus ? `Sent${enquiry.quoteNo ? ` · ${enquiry.quoteNo}` : ""}` : (s.isZohoSent ? `Sent · Zoho ${s.zohoStatus}` : "Sent"))
+                    : s.sent ? (s.quoteStatus && enquiry.quoteNo ? `Sent · ${enquiry.quoteNo}` : "Sent")
                     : finalizedUnsent ? "Finalized · awaiting quotation" : s.label}
                 </Badge>
               </span>
             )}
             {partial && <Badge tone="warning">Partial rates · {partial.decided} of {partial.total}</Badge>}
             {s.overdue && <Badge tone="danger">{s.overdue.label}</Badge>}
-            {enquiry.estNumber && rawZoho && (
-              <span title="Live Zoho status (5-min sync)"><Badge tone={zohoTone(rawZoho)}>Zoho · {rawZoho}</Badge></span>
-            )}
           </div>
         </div>
       </div>
@@ -87,6 +85,9 @@ export default function DetailHeader({
         <Button variant="primary" icon={<Icon d={PLUS} />} onClick={onAddItems}>Add items</Button>
         {quoteReady && onCreateQuote && (
           <Button variant="primary" onClick={onCreateQuote} title="Every line is priced — turn this enquiry into a quotation">Create quotation</Button>
+        )}
+        {!redacted && enquiry.quoteId && onOpenQuote && (
+          <Button variant="secondary" onClick={onOpenQuote} title="Open the existing quotation for this enquiry">Open quotation</Button>
         )}
         {!redacted && (<>
           <Button icon={<Icon d={EDIT} />} onClick={onEdit}>Edit details</Button>

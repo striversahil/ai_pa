@@ -1,7 +1,7 @@
 import React from "react";
 import { Agent, Enquiry, enquiryLabel } from "../types";
 import { Badge, StatusBadge, PriorityBadge } from "./ui";
-import { enquiryHeading, enquiryRateState, zohoTone } from "@/enquiry/rate-state";
+import { enquiryHeading, enquiryRateState } from "@/enquiry/rate-state";
 import type { EnquiryQueryStatus } from "@/enquiry-threads/query-status";
 
 interface EnquiryRowItemProps {
@@ -19,7 +19,6 @@ interface EnquiryRowItemProps {
 export default function EnquiryRowItem({ enq, agent, hideIdentity = false, queries, onViewDetail }: EnquiryRowItemProps) {
   const s = enquiryRateState(enq);
   const isField = !hideIdentity && (enq.source === "Field Staff" || agent?.type === "field_staff");
-  const rawZoho = String((enq as any).zohoStatus ?? "");
   // Compact row: enquiry number only — the item title shows in the detail view.
   const { heading } = enquiryHeading(enq, enquiryLabel(enq));
   return (
@@ -59,12 +58,6 @@ export default function EnquiryRowItem({ enq, agent, hideIdentity = false, queri
           )}
           {s.noItems && (
             <span title="No line items yet — open the enquiry and add items before quoting"><Badge tone="violet">⚠ No items</Badge></span>
-          )}
-          {enq.estNumber && rawZoho && (
-            <span title="Live Zoho status (5-min sync)"><Badge tone={zohoTone(rawZoho)}>Zoho · {rawZoho}</Badge></span>
-          )}
-          {!hideIdentity && s.zohoNameMismatch && (
-            <span title={`Client mismatch — Enquiry: "${enq.clientCompany}" vs Zoho: "${s.zohoNameMismatch}" (loosely normalized)`}><Badge tone="warning">⚠ Name mismatch</Badge></span>
           )}
         </div>
       </div>

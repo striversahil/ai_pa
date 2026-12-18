@@ -141,11 +141,12 @@ describe('no automatic procurement conclusion', () => {
   const routes = read('src', 'worker', 'routes', 'enquiries.ts');
   const pure = read('src', 'modules', 'enquiries', 'update-parts', 'pure.ts');
 
-  it('maybePromoteEnquiriesSent stamps only dead rows', () => {
-    assert.match(routes, /if \(e\?\.id && isZohoClosedStatus\(s\)/,
-      'auto-conclude must be gated on a closed Zoho status');
-    assert.doesNotMatch(routes, /isZohoClosedStatus\(s\) \? 'terminal' : 'sent'/,
-      'a live sent estimate must not auto-conclude procurement');
+  it('Zoho status no longer promotes or auto-concludes enquiries', () => {
+    // Zoho is retired: reads must not derive `sent` or stamp procurement from
+    // Estimate.status. Local quotations own that lifecycle now.
+    assert.doesNotMatch(routes, /maybePromoteEnquiriesSent/);
+    assert.doesNotMatch(routes, /isZohoClosedStatus/);
+    assert.doesNotMatch(routes, /attachZohoStatus/);
   });
 
   it('applyRateLifecycles never stamps procurementSubmittedAt on `sent`', () => {

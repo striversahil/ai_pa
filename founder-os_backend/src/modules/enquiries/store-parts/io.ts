@@ -42,6 +42,20 @@ export class MemoryEnquiryStore implements EnquiryStore {
   async listEnquiries() {
     return [...this.enquiries].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
+  async listSalesQueue(quotedLimit = 100) {
+    const alive = this.enquiries.filter((e) => {
+      const st = String((e as any).status ?? '').toLowerCase();
+      return st !== 'won' && st !== 'lost';
+    });
+    const isPending = (e: Enquiry) => !!String((e as any).sentRevisionAt ?? '').trim()
+      || String((e as any).rateStatus ?? '') !== 'sent';
+    const pending = alive.filter(isPending).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const quoted = alive
+      .filter((e) => !isPending(e))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, quotedLimit);
+    return { pending, quoted };
+  }
   async listEnquiriesPaged(offset: number, limit: number) {
     const all = [...this.enquiries].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return { rows: all.slice(offset, offset + limit), total: all.length };
@@ -131,6 +145,26 @@ export class D1EnquiryStore implements EnquiryStore {
   async listEnquiries() {
     const { results } = await this.db.prepare("SELECT * FROM Enquiry ORDER BY createdAt DESC").all();
     return ((results || []) as any[]).map(mapEnquiry).filter(Boolean) as Enquiry[];
+  }
+  async listSalesQueue(quotedLimit = 100) {
+    const lim = Math.min(200, Math.max(1, Math.floor(quotedLimit)));
+    const base = `FROM Enquiry WHERE LOWER(COALESCE(status, '')) NOT IN ('won', 'lost')`;
+    // Same predicate as isSalesPendingEnquiry after Zoho retirement: a
+    // reopened (revision) row always loops back, otherwise every rate stage
+    // except sent is pending. Only these rows (typically tens) leave D1; the
+    // 1,000+ quoted rows are never scanned into the response.
+    const [pendingRes, quotedRes] = await Promise.all([
+      this.db.prepare(
+        `SELECT * ${base} AND (TRIM(COALESCE(sentRevisionAt, '')) <> '' OR COALESCE(rateStatus, '') <> 'sent') ORDER BY createdAt DESC, id DESC`,
+      ).all(),
+      this.db.prepare(
+        `SELECT * ${base} AND TRIM(COALESCE(sentRevisionAt, '')) = '' AND COALESCE(rateStatus, '') = 'sent' ORDER BY updatedAt DESC, id DESC LIMIT ?`,
+      ).bind(lim).all(),
+    ]);
+    return {
+      pending: (((pendingRes as any)?.results || []) as any[]).map(mapEnquiry).filter(Boolean) as Enquiry[],
+      quoted: (((quotedRes as any)?.results || []) as any[]).map(mapEnquiry).filter(Boolean) as Enquiry[],
+    };
   }
   async dataRevision() {
     try {

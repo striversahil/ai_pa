@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // routes/core-quotes.ts — Sales → Quotation (mig 0222, Qutation_Plan.md §5).
 // Audience: root/admin or the `telecalling` scope (modules/core-quote/scopes).
-//   GET   /api/core-quotes                 paged list (?status=a,b&region=&q=&from=&to=&page=&limit=)
+//   GET   /api/core-quotes                 paged list (?status=a,b&region=&org=&q=&from=&to=&page=&limit=)
 //   POST  /api/core-quotes                 create from a Quick Capture enquiry {enquiryId, items?}
 //   GET   /api/core-quotes/:id             quotation + items + notes + template
 //   PATCH /api/core-quotes/:id             header + individual items (until the client answers)
@@ -70,6 +70,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const page = await listQuotes(c.env.DB, parsePageQuery((k) => c.req.query(k)), {
         status,
         region: String(c.req.query('region') ?? ''),
+        org: String(c.req.query('org') ?? ''),
         from: day(c.req.query('from')),
         to: day(c.req.query('to')),
       });

@@ -85,6 +85,9 @@ export interface QuoteRow extends CoreQuote {
   soLifecycle: string;
   /** The order's gross value (0 when the quote has no order). */
   soValue: number;
+  /** Linked enquiry's original estimate / enquiry number (search + display). */
+  sourceEstimateNumber?: string;
+  sourceEnquiryNumber?: string;
 }
 
 export interface QuoteComment {

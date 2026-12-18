@@ -3,7 +3,6 @@
 import { decodeEnquiryCursor, encodeEnquiryCursor, normalizeEnquirySource, nextDailyNo, enquiryLabelText } from "../types";
 import type { EnquiryStore } from "../types";
 import type { MeResponse } from "../../auth/types";
-import { attachZohoStatuses } from "../estimate-link";
 import { canManageRates, canSeeProcurementRequests, stripMarginFields, validateRatesInput, summarizeEnquiry, isRestrictedViewer, canConcludeProcurement } from "../scopes";
 import { redactEnquiryRows, stripQueueMediaUrls, redactCommentList } from "../redaction";
 import { isFieldStaffSource, resolveFieldStaff } from "../attribution";
@@ -26,9 +25,13 @@ export async function attachLocalQuoteState(rows: any[]): Promise<void> {
       const q = map.get(String(r?.id ?? ""));
       r.quoteStatus = q?.status ?? null;
       r.quoteNo = q?.quoteNo ?? null;
+      r.quoteId = q?.id ?? null;
     }
   } catch {
-    for (const r of rows ?? []) if (r.quoteStatus === undefined) r.quoteStatus = null;
+    for (const r of rows ?? []) {
+      if (r.quoteStatus === undefined) r.quoteStatus = null;
+      if (r.quoteId === undefined) r.quoteId = null;
+    }
   }
 }
 
@@ -87,10 +90,6 @@ export async function enquiryList(store: EnquiryStore, me: MeResponse, opts?: Re
     enquiries = await store.listEnquiries();
     comments = await store.listCommentsFor(enquiries.map((e: any) => String(e.id)));
   }
-  // Live Zoho status (Estimate.status from the 5-min sync) rides the row in
-  // BOTH views — see estimate-link.ts attachZohoStatuses (attached here
-  // pre-redaction so the procurement payload keeps `zohoStatus`).
-  await attachZohoStatuses(enquiries as any[]);
   // The platform's own quotation state rides each row (source of truth for the
   // Sent/Accepted/Declined chip) — attached pre-redaction so both views read it.
   await attachLocalQuoteState(enquiries as any[]);

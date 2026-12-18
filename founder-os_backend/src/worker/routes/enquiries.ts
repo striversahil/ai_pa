@@ -8,7 +8,6 @@ import { cacheDel } from '../../shared/cache';
 import { gatewayForRequest } from './ai-shared';
 import { runEnquiryExtraction } from '../../modules/enquiries/enrichment';
 import { runVisionIntake } from '../../modules/enquiries/vision-intake';
-import { isZohoClosedStatus } from '../../modules/enquiries/queues';
 import { getManagementQueues, invalidateManagementQueues } from '../../modules/enquiries/queues-cache';
 import { canManageRates, canSeeProcurementRequests } from '../../modules/enquiries/scopes';
 import { lookupKnownRates } from '../../modules/enquiries/product-rates';
@@ -104,229 +103,6 @@ async function aiConfigured(c: any): Promise<boolean> {
   }
 }
 
-  // Live Zoho status chip: enrich enquiries with Estimate.status (from the
-  // 5-min zoho-sent sync's 400 last-modified window). Single D1 IN query,
-  // no extra Zoho reads, no AI — status goes live via the same 5-min tick.
-  // When Zoho is no longer `draft` (sent/accepted/declined…), the internal
-  // `rateStatus` is auto-promoted to `sent` (Zoho = source of truth — the
-  // manual "Mark as sent" button is being eliminated). The read stays fast:
-  // the promotion runs as a fire-and-forget `waitUntil` and the chip already
-  // reads as sent via `zohoStatus` on this same response.
-  async function attachZohoStatus(enquiries: any[]): Promise<void> {
-    const nums = [...new Set((enquiries as any[]).map((e) => String((e as any)?.estNumber ?? '').trim()).filter(Boolean))];
-    if (!nums.length) return;
-    try {
-      const { prisma } = deps();
-      // D1 caps bound SQL variables per statement (100) — chunk the IN query
-      // (122+ linked enquiries silently killed this lookup for the WHOLE list).
-      const rows: any[] = [];
-      for (let i = 0; i < nums.length; i += 80) {
-        const chunk = nums.slice(i, i + 80);
-        const part = await (prisma as any).estimate.findMany({
-          where: { estimateNumber: { in: chunk } },
-          select: { estimateNumber: true, status: true, customerName: true, organizationId: true, date: true, lastSyncTime: true },
-        });
-        for (const r of (part as any[]) ?? []) rows.push(r);
-      }
-      // Group by number: BUI + DPG share the EST series, so one number can
-      // have two rows with different statuses. Pick per-enquiry by org;
-      // untagged/conflict fallback = most-recent creation date wins.
-      const rowsByNum = new Map<string, any[]>();
-      for (const r of (rows as any[]) ?? []) {
-        const k = String((r as any)?.estimateNumber ?? '');
-        if (!rowsByNum.has(k)) rowsByNum.set(k, []);
-        rowsByNum.get(k)!.push(r);
-      }
-      const latestOf = (matches: any[]): any => {
-        let best = matches[0];
-        let bestT = Date.parse(String(best?.date ?? ''));
-        if (!Number.isFinite(bestT)) bestT = -Infinity;
-        let bestS = Date.parse(String(best?.lastSyncTime ?? ''));
-        if (!Number.isFinite(bestS)) bestS = -Infinity;
-        for (let i = 1; i < matches.length; i++) {
-          const r = matches[i];
-          let t = Date.parse(String(r?.date ?? ''));
-          if (!Number.isFinite(t)) t = -Infinity;
-          let s = Date.parse(String(r?.lastSyncTime ?? ''));
-          if (!Number.isFinite(s)) s = -Infinity;
-          if (t > bestT || (t === bestT && s > bestS)) { best = r; bestT = t; bestS = s; }
-        }
-        return best;
-      };
-      const pickFor = (num: string, org: string): any | undefined => {
-        const matches = rowsByNum.get(num) ?? [];
-        if (!matches.length) return undefined;
-        const want = String(org ?? '').trim();
-        if (want) {
-          const hit = matches.find((r) => String((r as any)?.organizationId ?? '') === want);
-          if (hit) return hit;
-        }
-        return latestOf(matches);
-      };
-      for (const e of enquiries as any[]) {
-        const key = String((e as any)?.estNumber ?? '').trim();
-        // Redacted (procurement) rows carry no estNumber but may already
-        // carry a pre-attached zohoStatus from `enquiryList` — keep it.
-        if (!key) {
-          if ((e as any).zohoStatus === undefined) {
-            (e as any).zohoStatus = null;
-            (e as any).zohoCustomerName = null;
-          }
-          (e as any)._origRateStatus = String((e as any)?.rateStatus ?? '');
-          continue;
-        }
-        const hit = pickFor(key, String((e as any)?.organizationId ?? ''));
-        const s = hit ? String((hit as any)?.status ?? '') : undefined;
-        if (s !== undefined) {
-          (e as any).zohoStatus = s;
-          (e as any).zohoCustomerName = String((hit as any)?.customerName ?? '') || null;
-        } else if ((e as any).zohoStatus === undefined) {
-          (e as any).zohoStatus = null;
-          (e as any).zohoCustomerName = null;
-        }
-        // Stash original so the background promotion can tell whether DB was
-        // already `sent` before we derived it for this response.
-        (e as any)._origRateStatus = String((e as any)?.rateStatus ?? '');
-        // Derive `rateStatus` for this response so the UI reads as sent even
-        // before the background DB promotion lands. Skipped while a
-        // sent-revision is open — the row loops again (procurement →
-        // management → sent) and must NOT read as sent mid-revision.
-        const reopened = !!String((e as any)?.sentRevisionAt ?? '').trim();
-        const zs = String(s ?? '').toLowerCase();
-        if (!reopened && zs && zs !== 'draft' && String((e as any)?.rateStatus ?? '') !== 'sent') {
-          (e as any).rateStatus = 'sent';
-        }
-      }
-    } catch {}
-  }
-
-  // Zoho-cancelled requirement (client side): declined / void / cancelled /
-  // rejected. Mirrors the DailyMovementTracker bucketing in ZohoEstimates.tsx.
-  function isZohoCancelled(s: unknown): boolean {
-    const v = String(s ?? '').toLowerCase().trim();
-    if (!v) return false;
-    return v.includes('declin') || v.includes('cancel') || v === 'void' || v.includes('reject');
-  }
-
-  // Fire-and-forget DB promotion: Zoho non-draft → Enquiry `sent`.
-  // Auto-conclude (`procurementSubmittedAt`) is now reserved for DEAD rows
-  // only — cancelled/declined/void/rejected (and client-accepted = order
-  // placed) — which nobody can quote any more and which close their open
-  // loops with an audit answer.
-  //
-  // FOUNDER DECISION 2026-11-21 (supersedes 2026-09-23/09-25 "Zoho not draft
-  // → procurement done"): sending the estimate does NOT end procurement's
-  // work. They conclude the enquiry themselves ("Enquiry Concluded"); until
-  // then the row stays in their Active queue and accepts further vendor
-  // quotes, including late ones after management finalized (a late quote
-  // reopens the decision). Never clears an existing stamp. Never blocks the
-  // request.
-  function maybePromoteEnquiriesSent(c: any, enquiries: any[]): void {
-    try {
-      const ids: string[] = [];
-      // id → 'terminal': only dead rows auto-conclude.
-      const conclude = new Map<string, 'terminal'>();
-      for (const e of enquiries as any[]) {
-        const s = String((e as any)?.zohoStatus ?? '').toLowerCase();
-        if (!s || s === 'draft') continue;
-        // Open sent-revision: the row loops again — never auto-promote or
-        // auto-conclude mid-revision (management owns it until re-sent).
-        if (String((e as any)?.sentRevisionAt ?? '').trim()) continue;
-        // Promote from the PRE-DERIVED status: attachZohoStatus already
-        // flipped the in-memory copy to sent, so testing the copy (the old
-        // code) made this branch unreachable and left the DB at finalized
-        // while every screen showed sent. _origRateStatus is the DB value
-        // stashed by the attach pass (and by the no-estNumber branch).
-        const origRateStatus = String((e as any)?._origRateStatus ?? (e as any)?.rateStatus ?? '');
-        if (origRateStatus !== 'sent' && e?.id) ids.push(String(e.id));
-        // Auto-conclude ONLY dead rows (cancelled/accepted). A live sent
-        // estimate leaves procurement working (founder 2026-11-21).
-        if (e?.id && isZohoClosedStatus(s) && !String((e as any)?.procurementSubmittedAt ?? '').trim()) {
-          conclude.set(String(e.id), 'terminal');
-        }
-      }
-      if (!ids.length && !conclude.size) return;
-      const task = (async () => {
-        try {
-          const { prisma } = deps();
-          // One bulk update per tick is enough; do them individually to avoid
-          // D1 `IN` chunking quirks inside updateMany.
-          for (const id of ids) {
-            try {
-              await (prisma as any).enquiry.updateMany({
-                where: { id, rateStatus: { not: 'sent' } as any },
-                data: { rateStatus: 'sent' },
-              });
-            } catch {}
-          }
-          // Auto-conclude (guarded: only stamp when still empty so a manual
-          // conclude timestamp is never overwritten). Non-draft stamps
-          // outright — flags and unquoted items never block it.
-          const concluded: string[] = [];
-          for (const [id, kind] of conclude) {
-            try {
-              let current: any = null;
-              try {
-                current = await (prisma as any).enquiry.findUnique?.({ where: { id } });
-              } catch {
-                current = null;
-              }
-              const already = String((current as any)?.procurementSubmittedAt ?? '').trim();
-              if (already) continue;
-              // Zoho not draft → procurement done even if no rates (per founder 2026-09-23)
-              const stamped = new Date().toISOString();
-              try {
-                await (prisma as any).enquiry.updateMany({
-                  where: { id } as any,
-                  data: { procurementSubmittedAt: stamped } as any,
-                });
-              } catch {
-                await (prisma as any).enquiry.update({
-                  where: { id } as any,
-                  data: { procurementSubmittedAt: stamped } as any,
-                });
-              }
-              concluded.push(id);
-              // Dead requirement (declined/cancelled/accepted) auto-answers
-              // open loops: no desk can act on a concluded row, so every open
-              // ask closes with an audit answer instead of lingering.
-              if (kind === 'terminal') {
-                try {
-                  let cur: any = null;
-                  try { cur = await (prisma as any).enquiry.findUnique?.({ where: { id } }); } catch { cur = null; }
-                  const items = Array.isArray((cur as any)?.items) ? (cur as any).items : [];
-                  let changed = false;
-                  const nowIso = new Date().toISOString();
-                  const { answerAllOpen } = await import('../../modules/enquiries/loops');
-                  const next = items.map((it: any) => {
-                    const loops = Array.isArray(it?.loops) ? it.loops : [];
-                    if (!loops.some((l: any) => l && l.status === 'open')) return it;
-                    changed = true;
-                    return { ...it, loops: answerAllOpen(loops, 'management', 'Closed on Zoho terminal', nowIso) };
-                  });
-                  if (changed) {
-                    try { await (prisma as any).enquiry.updateMany({ where: { id } as any, data: { items: JSON.stringify(next) } as any }); } catch { await (prisma as any).enquiry.update({ where: { id } as any, data: { items: next } as any }); }
-                  }
-                } catch {}
-              }
-            } catch {}
-          }
-          // Wake open tabs: the concluded rows moved Active → History.
-          if (concluded.length) {
-            try {
-              const { LiveEvent, broadcastLive } = await import('../../live');
-              broadcastLive(c, LiveEvent.Enquiries, { action: 'auto-concluded', ids: concluded, reason: 'zoho-cancelled' });
-            } catch {}
-            // Concluded rows change queue membership — bust the cached queues.
-            try { await invalidateManagementQueues(); } catch {}
-          }
-        } catch {}
-      })();
-      if (c.executionCtx && typeof c.executionCtx.waitUntil === 'function') c.executionCtx.waitUntil(task);
-      else void task;
-    } catch {}
-  }
-
 export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/enquiries', async (c) => {
     const me = await enquiryMe(c);
@@ -357,14 +133,6 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
           }
         : undefined;
     const r = await EnquiryRoutes.enquiryList(createEnquiryStore(c.env), me, opts);
-    // Enrich with live Zoho status (from Estimate table, already synced every 5min)
-    try {
-      const list = (r.body as any)?.enquiries;
-      if (Array.isArray(list)) {
-        await attachZohoStatus(list);
-        maybePromoteEnquiriesSent(c, list);
-      }
-    } catch {}
     // List payloads ship WITHOUT item media bytes (same strip as the queue
     // endpoints — one inline-photo row is megabytes, and the sales dashboard
     // refetches this list on every poll/event). Full media returns on
@@ -746,13 +514,6 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
       }
     }
     const r = await EnquiryRoutes.enquiryGet(createEnquiryStore(c.env), me, c.req.param('id') ?? '');
-    try {
-      const enq = (r.body as any)?.enquiry;
-      if (enq) {
-        await attachZohoStatus([enq]);
-        maybePromoteEnquiriesSent(c, [enq]);
-      }
-    } catch {}
     return c.json(r.body, r.status as any);
   });
   app.get('/api/enquiries/:id/comments', async (c) => {    const me = await enquiryMe(c);

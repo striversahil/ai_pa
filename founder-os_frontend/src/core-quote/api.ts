@@ -13,16 +13,30 @@ async function req<T = any>(path: string, init?: RequestInit): Promise<T> {
 }
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
 
-export interface QuotePage { rows: CoreQuote[]; total: number; page: number; limit: number; totalPages: number }
+export interface QuoteFacets {
+  statusCounts: Record<string, number>;
+  regionCounts: Record<string, number>;
+  orgCounts: Record<string, number>;
+  openCount: number;
+  openValue: number;
+  stale: number;
+}
+export interface QuotePage {
+  rows: CoreQuote[]; total: number; page: number; limit: number; totalPages: number;
+  facets: QuoteFacets;
+}
 
 export function fetchQuotes(opts: {
   status?: string[]; q?: string; page?: number; limit?: number;
+  region?: string; org?: string;
   /** Inclusive IST day window on the quote's created day. */
   from?: string; to?: string;
 } = {}): Promise<QuotePage> {
   const p = new URLSearchParams();
   if (opts.status?.length) p.set("status", opts.status.join(","));
   if (opts.q) p.set("q", opts.q);
+  if (opts.region) p.set("region", opts.region);
+  if (opts.org) p.set("org", opts.org);
   if (opts.from) p.set("from", opts.from);
   if (opts.to) p.set("to", opts.to);
   p.set("page", String(opts.page ?? 1));

@@ -63,6 +63,10 @@ export interface CoreQuote {
   soLifecycle?: string;
   /** The linked order's gross value (0 when the quote has no order). */
   soValue?: number;
+  /** Original estimate number from the linked Enquiry (backfilled quotes) —
+   *  searchable and shown so EST-xxxx lookups reach the local quote. */
+  sourceEstimateNumber?: string;
+  sourceEnquiryNumber?: string;
 }
 
 export interface QuoteComment {

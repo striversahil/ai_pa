@@ -76,8 +76,8 @@ describe('the status derivation prefers the platform quote', () => {
     assert.equal(s.label, 'Declined');
   });
 
-  it('Zoho is only a legacy fallback when no local quote exists', () => {
-    assert.equal(rateState.enquiryRateState(base({ zohoStatus: 'sent' })).sent, true);
+  it('Zoho status is never read (retired with the Zoho integration)', () => {
+    assert.equal(rateState.enquiryRateState(base({ zohoStatus: 'sent' })).sent, false);
     assert.equal(rateState.enquiryRateState(base({})).label, 'Rates Ready');
   });
 

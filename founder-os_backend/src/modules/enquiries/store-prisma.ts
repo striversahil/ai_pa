@@ -60,6 +60,22 @@ export class PrismaEnquiryStore implements EnquiryStore {
     const rows = await this.prisma.enquiry.findMany({ orderBy: { createdAt: "desc" } });
     return rows.map(mapEnquiry).filter(Boolean) as Enquiry[];
   }
+  async listSalesQueue(quotedLimit = 100) {
+    const rows = await this.prisma.enquiry.findMany({ orderBy: { createdAt: "desc" } });
+    const mapped = rows.map(mapEnquiry).filter(Boolean) as Enquiry[];
+    const alive = mapped.filter((e) => {
+      const st = String((e as any).status ?? "").toLowerCase();
+      return st !== "won" && st !== "lost";
+    });
+    const isPending = (e: Enquiry) => !!String((e as any).sentRevisionAt ?? "").trim()
+      || String((e as any).rateStatus ?? "") !== "sent";
+    return {
+      pending: alive.filter(isPending),
+      quoted: alive.filter((e) => !isPending(e))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, quotedLimit),
+    };
+  }
   async listEnquiriesPaged(offset: number, limit: number) {
     const off = Math.max(0, Math.floor(offset));
     const lim = Math.min(100, Math.max(1, Math.floor(limit)));
