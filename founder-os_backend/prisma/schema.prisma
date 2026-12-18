@@ -2056,16 +2056,18 @@ model HumanResourcesPositionAsset {
   @@index([assetTypeId])
 }
 
-// ── Sales regions (HR Controller) ───────────────────────────────────────────
-// Region CODES stay R1–R4 (Estimate.region + ClientClass.masterRegion store
-// them); HR owns the label, team-lead tier and states list. Allotment rows say
-// which regions a chart seat may hold — none = every active region.
-model HumanResourcesRegion {
+// ── Sales regions (Sales Controller, mig 0257) ──────────────────────────────
+// Region CODES stay R1–R4 (Estimate.region / core_quote.region /
+// CrmSalesOrder.region store them); the Sales Head owns the label, team-lead
+// tier and states list via /api/sales/regions. The states list drives the
+// customer-derived region resolver (modules/org/region-policy.ts).
+model SalesRegion {
   id        String   @id @default(uuid())
   code      String   @unique
   name      String
   tlLevel   String   @default("TL1")
   states    String   @default("[]")
+  districts String   @default("[]")
   order     Int      @default(0)
   active    Boolean  @default(true)
   createdBy String?
@@ -2893,6 +2895,7 @@ model core_quote {
   id             String @id
   quoteNo        String @unique
   enquiryId      String @default("")
+  customerId     String @default("")
   org            String @default("")
   clientName     String @default("")
   contactName    String @default("")

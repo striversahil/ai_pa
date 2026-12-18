@@ -22,9 +22,6 @@ export interface ExportCustomer extends MasterCustomer {
   extra?: Record<string, unknown>;
   businessHistory?: BusinessHistory;
   outstanding?: ExportOutstanding | null;
-  /** The two stored city columns behind the display `city` fallback. */
-  cityZohoRaw?: string;
-  cityVerifiedRaw?: string;
 }
 
 export type ExportFieldValue = string | number | null | BusinessHistory | Record<string, unknown> | unknown[];
@@ -145,13 +142,11 @@ export const EXPORT_FIELD_GROUPS: ExportFieldGroup[] = [
   {
     key: 'locationDetail',
     label: 'Location detail',
-    hint: 'Region, sub-area, district and both city values',
+    hint: 'Region, sub-area and the route-synced district',
     fields: [
       { key: 'region', label: 'Region', defaults: false, value: (c) => c.region },
       { key: 'subArea', label: 'Sub-area', defaults: false, value: (c) => c.subArea },
       { key: 'district', label: 'District', defaults: false, value: (c) => c.district },
-      { key: 'cityZoho', label: 'City (Zoho)', defaults: false, value: (c) => c.cityZohoRaw ?? c.city },
-      { key: 'cityVerified', label: 'City (Verified)', defaults: false, value: (c) => c.cityVerifiedRaw ?? '' },
     ],
   },
   {

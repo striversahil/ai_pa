@@ -3,24 +3,16 @@
 // selection uses, so preview and payload can never disagree.
 import { pushDb } from './db';
 import { LIVE_CUSTOMER_WHERE, CUSTOMER_COLUMNS } from './pure';
-import { zoneForRegion } from '../pure';
 
 /**
- * A push picks an agent region (R1–R4); the transformed book carries the
- * Zoho zone (North / Central / East / West & South). Scope every book read by
- * the zone that region owns, falling back to the legacy `region` column for
- * rows that predate the extract (or were hand-edited). This is what makes the
- * Controller's client-type and state pickers list the live book again.
+ * A push picks an agent region (R1–R4); the book's `region` is the
+ * customer-derived region (state → region catalog). Every read scopes by it.
  */
-// The transformed extract's `location.district` is the City field; the legacy
-// `district` column is empty on every imported row, so every district read
-// (options + selection) resolves City exactly like the Customer Master filter.
-const CITY = `COALESCE(NULLIF(TRIM(cityVerified), ''), TRIM(cityZoho))`;
+// Route-synced district column is the ONLY district (no Zoho city reads).
+const DISTRICT = `TRIM(COALESCE(district, ''))`;
 
 function regionScope(region: string): { cond: string; binds: string[] } {
-  const zone = zoneForRegion(region);
-  if (!zone) return { cond: 'region = ?', binds: [region] };
-  return { cond: "(zone = ? OR ((zone IS NULL OR zone = '') AND region = ?))", binds: [zone, region] };
+  return { cond: 'region = ?', binds: [region] };
 }
 
 /** Every customer row for one region + state (+ optional district + type). */
@@ -32,7 +24,7 @@ export async function listCustomersByState(region: string, state: string, client
   const scope = regionScope(region);
   const conds = [scope.cond, 'state = ?', LIVE_CUSTOMER_WHERE];
   const binds: string[] = [...scope.binds, state];
-  if (dist) { conds.push(`${CITY} = ?`); binds.push(dist); }
+  if (dist) { conds.push(`${DISTRICT} = ?`); binds.push(dist); }
   if (type) { conds.push('customerTypeBase = ?'); binds.push(type); }
   const res = await db
     .prepare(`SELECT ${CUSTOMER_COLUMNS} FROM core_customer WHERE ${conds.join(' AND ')} ORDER BY id`)
@@ -74,16 +66,16 @@ export async function listDistrictCounts(region: string, state: string, clientTy
   if (!db) return [];
   const type = String(clientType ?? '').trim();
   const scope = regionScope(region);
-  const conds = [scope.cond, 'state = ?', `${CITY} <> ''`, LIVE_CUSTOMER_WHERE];
+  const conds = [scope.cond, 'state = ?', `${DISTRICT} <> ''`, LIVE_CUSTOMER_WHERE];
   const binds: string[] = [...scope.binds, state];
   if (type) { conds.push('customerTypeBase = ?'); binds.push(type); }
   const res = await db.prepare(
-    `SELECT ${CITY} AS district,
+    `SELECT ${DISTRICT} AS district,
             COUNT(*) AS total,
             SUM(CASE WHEN phonesJson NOT IN ('[]', '') AND phonesJson IS NOT NULL THEN 1 ELSE 0 END) AS withPhone
        FROM core_customer
       WHERE ${conds.join(' AND ')}
-      GROUP BY ${CITY}
+      GROUP BY ${DISTRICT}
       ORDER BY total DESC, district ASC`,
   ).bind(...binds).all().catch(() => null);
   return ((res?.results ?? []) as any[]).map((r) => ({
@@ -103,7 +95,7 @@ export async function listTypeCounts(region: string, state = '', district = ''):
   const conds = [scope.cond, LIVE_CUSTOMER_WHERE];
   const binds: string[] = [...scope.binds];
   if (st) { conds.push('state = ?'); binds.push(st); }
-  if (dist) { conds.push(`${CITY} = ?`); binds.push(dist); }
+  if (dist) { conds.push(`${DISTRICT} = ?`); binds.push(dist); }
   const res = await db.prepare(
     `SELECT customerTypeBase AS base,
             COUNT(*) AS total,

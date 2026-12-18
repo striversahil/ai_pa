@@ -172,6 +172,27 @@ export async function updateCustomerRow(
     .run();
 }
 
+/** Customer Master region mirror (raw write lives here — reviewed core mirror).
+ *  Region is derived from the client's state via the sales region catalog. */
+export async function updateCustomerRegionRow(id: string, region: string): Promise<void> {
+  const db = masterDb();
+  if (!db || !id) return;
+  const iso = new Date().toISOString();
+  await db.prepare('UPDATE core_customer SET region = ?, updatedAt = ? WHERE id = ?')
+    .bind(region || '', iso, id).run();
+}
+
+/** Batch region update for catalog changes / import propagation (50 a batch). */
+export async function updateCustomerRegionsBatch(updates: Array<{ id: string; region: string }>): Promise<void> {
+  const db = masterDb();
+  if (!db?.batch || updates.length === 0) return;
+  const iso = new Date().toISOString();
+  const stmts = updates.filter((u) => u.id).map((u) =>
+    db.prepare('UPDATE core_customer SET region = ?, updatedAt = ? WHERE id = ?')
+      .bind(u.region || '', iso, u.id));
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+}
+
 export async function markDuplicateGroupRow(group: string, review: DuplicateReview, actor: string): Promise<number> {
   const db = masterDb();
   if (!db) throw new Error('database not ready');
@@ -240,6 +261,9 @@ const MASTER_EVENT: Record<string, string> = {
   'history-append': 'customer.business_history.updated',
   'change-requested': 'customer.change_requested',
   'client-type-changed': 'customer.client_type_changed',
+  'region-derived': 'customer.region_updated',
+  'type-category-changed': 'customer.type_category_changed',
+  'segment-changed': 'customer.segment_changed',
 };
 
 /** Customer Master audit → the shared core_log (mig 0218; MasterDataAudit is

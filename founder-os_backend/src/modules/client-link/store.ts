@@ -5,6 +5,7 @@ type Db = D1Database;
 
 const NAME = `COALESCE(NULLIF(TRIM(c.displayName),''), TRIM(c.companyName))`;
 const LIVE = `(c.status IS NULL OR c.status <> 'DELETED')`;
+const ACTIVE = `(c.status IS NULL OR TRIM(c.status) = '' OR LOWER(TRIM(c.status)) = 'active')`;
 
 function json<T>(raw: unknown, fallback: T): T {
   try { return JSON.parse(String(raw ?? '')) as T; } catch { return fallback; }
@@ -62,18 +63,19 @@ export async function searchCustomers(db: Db, q: string, zone = ''): Promise<Cli
   if (byPhone) args.push(`%${digits.slice(-10)}%`);
   if (zone) args.push(zone);
   const res: any = await db.prepare(
-    `SELECT c.id, ${NAME} AS name, COALESCE(NULLIF(TRIM(c.cityVerified),''), TRIM(c.cityZoho)) AS city, c.state, c.zone,
+    `SELECT c.id, ${NAME} AS name, TRIM(c.district) AS district, c.state, c.country, c.zone,
             c.customerTypeBase AS type, c.phonesJson
        FROM core_customer c
-      WHERE ${LIVE} AND (LOWER(c.displayName) LIKE ? OR LOWER(c.companyName) LIKE ? ${byPhone}) ${zoneSql}
+      WHERE ${LIVE} AND ${ACTIVE} AND (LOWER(c.displayName) LIKE ? OR LOWER(c.companyName) LIKE ? ${byPhone}) ${zoneSql}
       ORDER BY (LOWER(${NAME}) = ?) DESC, LENGTH(${NAME}) ASC LIMIT 20`,
   ).bind(...args, term).all().catch(() => ({ results: [] }));
   return ((res?.results ?? []) as any[]).map((r) => {
     const phone = json<string[]>(r.phonesJson, [])[0] ?? '';
     const d = String(phone).replace(/\D/g, '');
     return {
-      id: String(r.id), name: String(r.name ?? ''), city: String(r.city ?? ''), state: String(r.state ?? ''),
-      zone: String(r.zone ?? ''), type: String(r.type ?? ''), phoneTail: d ? d.slice(-4) : '',
+      id: String(r.id), name: String(r.name ?? ''), district: String(r.district ?? ''), state: String(r.state ?? ''),
+      country: String(r.country ?? ''), zone: String(r.zone ?? ''), type: String(r.type ?? ''), region: '',
+      phoneTail: d ? d.slice(-4) : '',
     };
   });
 }
@@ -84,7 +86,7 @@ function toRequest(r: any): AccountRequest {
   return {
     id: String(r.id), enquiryId: String(r.enquiryId ?? ''), enquiryLabel: String(r.enquiryLabel ?? ''),
     region: String(r.region ?? ''), name: String(r.name ?? ''), contactName: String(r.contactName ?? ''),
-    phone: String(r.phone ?? ''), email: String(r.email ?? ''), city: String(r.city ?? ''), state: String(r.state ?? ''),
+    phone: String(r.phone ?? ''), email: String(r.email ?? ''), district: String(r.district ?? r.city ?? ''), state: String(r.state ?? ''),
     customerType: String(r.customerType ?? ''), status: String(r.status ?? 'pending') as RequestStatus,
     customerId: String(r.customerId ?? ''), requestedByName: String(r.requestedByName ?? ''),
     decidedByName: String(r.decidedByName ?? ''), decisionNote: String(r.decisionNote ?? ''),
@@ -96,10 +98,10 @@ export async function insertRequest(db: Db, input: Required<NewAccountInput> & {
   const id = crypto.randomUUID();
   const at = new Date().toISOString();
   await db.prepare(
-    `INSERT INTO ClientAccountRequest(id, enquiryId, region, name, contactName, phone, email, city, state, customerType,
-       status, requestedBy, requestedByName, createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)`,
-  ).bind(id, input.enquiryId, input.region, input.name, input.contactName, input.phone, input.email, input.city,
-    input.state, input.customerType, input.by, input.byName, at).run();
+    `INSERT INTO ClientAccountRequest(id, enquiryId, region, name, contactName, phone, email, city, state, district, customerType,
+       status, requestedBy, requestedByName, createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)`,
+  ).bind(id, input.enquiryId, input.region, input.name, input.contactName, input.phone, input.email, '',
+    input.state, input.district, input.customerType, input.by, input.byName, at).run();
   return (await getRequest(db, id))!;
 }
 

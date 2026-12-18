@@ -26,6 +26,7 @@ export interface CoreQuote {
   id: string;
   quoteNo: string;
   enquiryId: string;
+  customerId?: string;
   org: string;
   clientName: string;
   contactName: string;

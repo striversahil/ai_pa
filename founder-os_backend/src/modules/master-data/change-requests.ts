@@ -9,7 +9,6 @@
 // stay sales-head-only even on approval (the long-standing manager-only rule).
 import type { CampaignAccess } from '../campaigns/types';
 import { canManageRegion } from '../campaigns/access';
-import { regionForZone } from '../customer-push/pure';
 import { getCustomerRow, insertAudit, masterDb, patchToColumns, PATCH_COLUMNS, MANAGER_ONLY_FIELDS } from './store';
 import { MasterDataError, sanitizePatch, updateCustomer, type Actor } from './service';
 import type { CustomerPatch } from './types';
@@ -53,10 +52,10 @@ function toRequest(r: any): ChangeRequest {
   };
 }
 
-/** The client's R1–R4: its own region, else the one its Zoho zone maps to. */
+/** The client's R1–R4: its stored customer-derived region ('' = unmapped). */
 export function customerRegion(row: any): string {
   const own = String(row?.region ?? '').trim().toUpperCase();
-  return /^R[1-4]$/.test(own) ? own : regionForZone(row?.zone);
+  return /^R[1-4]$/.test(own) ? own : '';
 }
 
 export async function proposeChange(customerId: string, patch: CustomerPatch, note: string, by: Actor): Promise<ChangeRequest> {

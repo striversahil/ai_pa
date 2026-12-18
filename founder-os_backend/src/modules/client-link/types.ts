@@ -32,7 +32,7 @@ export interface AccountRequest {
   contactName: string;
   phone: string;
   email: string;
-  city: string;
+  district: string;
   state: string;
   customerType: string;
   status: RequestStatus;
@@ -50,7 +50,7 @@ export interface NewAccountInput {
   contactName?: string;
   phone?: string;
   email?: string;
-  city?: string;
+  district?: string;
   state?: string;
   customerType?: string;
 }
@@ -58,10 +58,12 @@ export interface NewAccountInput {
 export interface ClientSearchHit {
   id: string;
   name: string;
-  city: string;
+  district: string;
   state: string;
+  country: string;
   zone: string;
   type: string;
+  region: string;
   phoneTail: string;
 }
 

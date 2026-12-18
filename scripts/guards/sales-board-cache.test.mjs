@@ -163,7 +163,7 @@ describe('client-segment master read', () => {
   it('loadMasterEntries is one lean query, shared per isolate, never the paged list', () => {
     const src = read(SEG_IO);
     assert.doesNotMatch(src, /listAllCustomers\(|import \{[^}]*listAllCustomers/);
-    assert.match(src, /SELECT id, displayName, companyName, customerTypeBase, region, state FROM core_customer/);
+    assert.match(src, /SELECT id, displayName, companyName, customerTypeBase, customerTypesJson, region, state FROM core_customer/);
     assert.match(src, /MASTER_MEMO_MS/);
   });
 });

@@ -26,6 +26,8 @@ import {
   setTypeRule,
 } from '../../automations/telecalling/client-segments';
 import { loadSegmentOverrides, setEstimateSegment } from '../../modules/estimates/segment-override';
+import { linkEstimateToCustomer, EstimateRegionError } from '../../modules/estimates/client-region';
+import { syncEstimateLinkRegion } from '../../modules/sales-regions/region-sync';
 import { getEstimateSegments } from '../../modules/estimates/segments';
 import { requireViewer } from '../viewer';
 import { listActiveTelecallers } from '../../modules/telecalling/self-roster';
@@ -143,10 +145,14 @@ export function registerTelecallingRoutes(app: Hono<{ Bindings: Bindings }>): vo
       params.push(`%${q}%`, `%${q}%`);
     }
     params.push(limit);
-    const sql = `SELECT estimateId, estimateNumber, customerName, total, status, region, createdBy, organizationId, date, lastSyncTime
-      FROM Estimate
-      WHERE ${where.join(' AND ')}
-      ORDER BY lastSyncTime DESC, estimateNumber DESC
+    const sql = `SELECT e.estimateId, e.estimateNumber, e.customerName, e.total, e.status, e.region, e.createdBy,
+        e.organizationId, e.date, e.lastSyncTime,
+        (SELECT l.customerId FROM ClientLink l WHERE l.kind = 'estimate' AND l.refId = e.estimateId AND l.customerId <> '' LIMIT 1) AS customerId,
+        (SELECT COALESCE(NULLIF(TRIM(c.displayName), ''), TRIM(c.companyName), '') FROM ClientLink l JOIN core_customer c ON c.id = l.customerId
+          WHERE l.kind = 'estimate' AND l.refId = e.estimateId AND l.customerId <> '' LIMIT 1) AS linkedCustomerName
+      FROM "Estimate" e
+      WHERE ${where.map((w) => w.replace(/\b(estimateNumber|customerName|status)\b/g, 'e.$1')).join(' AND ')}
+      ORDER BY e.lastSyncTime DESC, e.estimateNumber DESC
       LIMIT ?`;
     try {
       const { results } = await c.env.DB.prepare(sql).bind(...params).all();
@@ -166,42 +172,40 @@ export function registerTelecallingRoutes(app: Hono<{ Bindings: Bindings }>): vo
     }
   });
 
-  // ── Region set (sales-head): link an unmapped/mis-aimed estimate ─────
-  // Estimates are stamped by the mapping enquiry; rows that synced before their
-  // staff had a region (or any other gap) land in the Unmapped bucket and are
-  // linked here. Also fixes typos/moves between regions.
+  // ── Region mapping (sales-head): link an estimate to an ACTIVE client ─────
+  // Region always derives from the Customer Master client's district/state;
+  // region-only assignment is refused (it gives no client input).
   app.put('/api/estimates/:id/region', async (c) => {
     if (!(await requireSalesManager(c))) {
       return c.json({ error: 'sales-head or root can set estimate regions' }, 403);
     }
-    const { prisma } = deps();
+    const me: any = await requireViewer(c).catch(() => null);
+    const actor = { id: String(me?.user?.id ?? ''), name: String(me?.user?.name ?? me?.user?.email ?? '') };
     const body = await readBody(c);
-    if (!isValidRegion(body.region)) return c.json({ error: 'region must be R1–R4' }, 400);
     const estimateId = c.req.param('id');
-    const current = await prisma.estimate.findUnique({
-      where: { estimateId },
-      select: { region: true },
-    });
-    if (!current) return c.json({ error: 'estimate not found' }, 404);
-    const region = String(body.region);
-    const linked = !String(current.region ?? '');
-    const est = await prisma.estimate.update({
-      where: { estimateId },
-      data: { region },
-    });
-    try { await invalidateRiskCache(); } catch { /* non-fatal */ }
-    // Phase 3c dual-write: region is carried attribution — project it.
+    if (!String(body?.customerId ?? '').trim()) {
+      return c.json({ error: 'Map an active Customer Master client first — region alone is not accepted' }, 400);
+    }
     try {
-      const { mirrorSales } = await import('../../modules/core/sales');
-      await mirrorSales([estimateId]);
-    } catch { /* non-fatal */ }
-    // Phase 7b dual-write: re-home moves the lead region too.
-    try {
-      const { mirrorLeadsForEstimates } = await import('../../modules/core/leads');
-      await mirrorLeadsForEstimates([estimateId]);
-    } catch { /* non-fatal */ }
-    notifyLive(c, { type: LiveEvent.Telecalling });
-    return c.json({ ok: true, estimateId, region, wasUnmapped: linked, estimate: est as any });
+      const result = await linkEstimateToCustomer(c.env.DB, estimateId, body.customerId, actor);
+      await syncEstimateLinkRegion(c.env.DB, estimateId, result.customerId).catch(() => null);
+      try { await invalidateRiskCache(); } catch { /* non-fatal */ }
+      try {
+        const { mirrorSales } = await import('../../modules/core/sales');
+        await mirrorSales([estimateId]);
+      } catch { /* non-fatal */ }
+      try {
+        const { mirrorLeadsForEstimates } = await import('../../modules/core/leads');
+        await mirrorLeadsForEstimates([estimateId]);
+      } catch { /* non-fatal */ }
+      notifyLive(c, { type: LiveEvent.Telecalling });
+      notifyLive(c, { type: LiveEvent.MasterData, action: 'estimate-linked', id: result.customerId });
+      notifyLive(c, { type: LiveEvent.Estimates });
+      return c.json({ ...result, estimateId, region: result.region, wasUnmapped: result.wasUnmapped });
+    } catch (e) {
+      if (e instanceof EstimateRegionError) return c.json({ error: e.message }, e.status as any);
+      return c.json({ error: (e as any)?.message || 'estimate region mapping failed' }, 500);
+    }
   });
 
   // ── History reset (root only, founder-approved): purge close credits ──

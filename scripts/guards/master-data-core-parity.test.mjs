@@ -130,7 +130,8 @@ describe('import reads the export spelling of every contact column', async () =>
     assert.equal(out.skipped, 0, 'a complete record must never be skipped');
     assert.deepEqual(row.phones, ['+919839098565', '+918604381882'], 'phones (merged with the extra contact, de-duped)');
     assert.deepEqual(row.emails, ['bahadur@mill.in'], 'emails from the additional contact');
-    assert.equal(row.cityZoho, 'Fatehpur', 'the plain City column filled City (Zoho)');
+    assert.equal(row.district, 'Fatehpur', 'the plain City column resolves to the route-synced district');
+    assert.equal(row.cityZoho, '', 'legacy Zoho city is not populated');
     assert.equal(row.contactPerson, 'Mr. Suresh Gupta');
     assert.equal(row.designation, 'Owner');
     assert.equal(row.gstin, '09AADCM5201F1ZU');
@@ -147,7 +148,7 @@ describe('import reads the export spelling of every contact column', async () =>
     const row = out.customers[0];
     assert.deepEqual(row.phones, ['9839098565']);
     assert.deepEqual(row.emails, ['ops@old.in']);
-    assert.equal(row.cityZoho, 'Ajmer');
+    assert.equal(row.district, 'Ajmer');
     assert.equal(row.contactPerson, 'Asha', 'the "Contact" spelling is accepted too');
     assert.equal(row.gstin, '09AADCM5201F1ZU');
   });
@@ -195,7 +196,7 @@ describe('the transformed extract lands every field', async () => {
  assert.equal(row.factoryAddress, 'Factory line');
  assert.equal(row.latitude, '30.73');
  assert.equal(row.longitude, '76.78');
- assert.equal(row.cityZoho, 'Chandigarh', 'location.district is the City field');
+ assert.equal(row.district, 'Chandigarh', 'location.district resolves to the route-synced district');
  assert.equal(row.state, 'Chandigarh');
  assert.ok(row.phones.includes('918894363602'), 'numeric primary phone survives');
  assert.deepEqual(row.emails, ['madan.lalvardhanfoods@gmail.com']);

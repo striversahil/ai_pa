@@ -27,11 +27,15 @@ export default function FieldStaffPanel() {
   const postings = useLiveQuery(fetchFieldPostings, { events: ["human-resources", "telecalling"], pollMs: 60000 });
   const devices = useLiveQuery(fetchFieldDevices, { events: ["human-resources", "telecalling"], pollMs: 60000 });
   const [route, setRoute] = useState<{ zone: string; districts: string[] } | null>(null);
+  const sequenceKey = useMemo(
+    () => (regions.data?.regions.find((r) => r.code === current)?.districts ?? []).join("|"),
+    [regions.data, current],
+  );
   useEffect(() => {
     if (!current) return;
     setRoute(null);
     fetchFieldRoute(current).then(setRoute).catch(() => setRoute(null));
-  }, [current]);
+  }, [current, sequenceKey]);
 
   const postingByMember = useMemo(() => {
     const map = new Map<string, string>();

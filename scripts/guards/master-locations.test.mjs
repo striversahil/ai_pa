@@ -1,10 +1,9 @@
 // master-locations.test.mjs — Guard the 2026-12-11 location pickers.
 //
-// Founder rule: state and city are SELECTION fields in account creation, the
-// enquiry new-account request and the Customer Master record; pincode and
-// coordinates are grey read-only. The vocabulary is the live book (one cached
-// endpoint), never a hardcoded list, and both form sides must agree on the
-// same merge/disabled semantics.
+// Founder rule: state and district are SELECTION fields in account creation,
+// the enquiry new-account request and the Customer Master record; pincode and
+// coordinates are grey read-only. The vocabulary is the live book's
+// route-synced district column (one cached endpoint).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -25,13 +24,13 @@ const DRAWER = fe('components', 'master-data', 'customer-drawer', 'ProfileSectio
 const PICKER = fe('components', 'enquiry-modal', 'ClientAccountPicker.tsx');
 
 describe('location vocabulary — one cached read over the live book', () => {
-  it('states come from a country, cities from a state, and only live rows count', () => {
+  it('states come from a country, districts from a state, and only live rows count', () => {
     assert.match(LOCATIONS, /LIVE_WHERE/);
     assert.match(LOCATIONS, /TRIM\("state"\) <> ''/);
     assert.match(LOCATIONS, /TRIM\("country"\) = \?/);
     assert.match(LOCATIONS, /TRIM\("state"\) = \?/);
-    assert.match(LOCATIONS, /cityVerified/, 'the city expression mirrors the list SQL');
-    assert.match(LOCATIONS, /cityZoho/);
+    assert.match(LOCATIONS, /DISTRICT_SQL = `TRIM\("district"\)`/, 'district expression reads the route-synced district');
+    assert.ok(!/cityZoho|cityVerified/.test(LOCATIONS), 'no Zoho city reads in the vocabulary');
     assert.match(LOCATIONS, /cached\(/, 'one cached read per country/state pair');
     assert.match(LOCATIONS, /LOCATIONS_PREFIX/);
   });
@@ -49,12 +48,12 @@ describe('location vocabulary — one cached read over the live book', () => {
   });
 });
 
-describe('the three forms select state/city and lock pincode/coordinates', () => {
+describe('the three forms select state/district and lock pincode/coordinates', () => {
   it('shares the hook + merge helpers, never a local fetch', () => {
     assert.match(HOOK, /getLocationOptions/);
     assert.match(API, /export async function getLocationOptions/);
     assert.match(FE_LOCATIONS, /mergeStateOptions/);
-    assert.match(FE_LOCATIONS, /mergeCityOptions/);
+    assert.match(FE_LOCATIONS, /mergeDistrictOptions/);
     assert.match(FE_LOCATIONS, /stateOptionsForCountry/);
     for (const [name, src] of [['modal', MODAL], ['drawer', DRAWER], ['picker', PICKER]]) {
       assert.match(src, /useLocationOptions/, `${name} reads the shared vocabulary`);
@@ -63,9 +62,9 @@ describe('the three forms select state/city and lock pincode/coordinates', () =>
     }
   });
 
-  it('New client: state/city selects and grey read-only fields', () => {
+  it('New client: state/district selects and grey read-only fields', () => {
     assert.match(MODAL, /<select[^>]*value=\{form\.state\}/);
-    assert.match(MODAL, /<select[^>]*value=\{form\.cityZoho\}/);
+    assert.match(MODAL, /<select[^>]*value=\{form\.district\}/);
     assert.match(MODAL, /disabled=\{!form\.country\}/);
     assert.match(MODAL, /disabled=\{!form\.state\}/);
     assert.match(MODAL, /FIELD_LOCKED[^\n]*value=\{form\.pincode\}[^\n]*disabled readOnly/);
@@ -74,19 +73,19 @@ describe('the three forms select state/city and lock pincode/coordinates', () =>
     for (const label of ["Pincode", "Latitude", "Longitude"]) assert.ok(lockedLines.some((line) => line.includes(label)), `${label} is read-only`);
   });
 
-  it('record drawer: state/city selects, pincode + coordinates read-only', () => {
+  it('record drawer: state/district selects, pincode + coordinates read-only', () => {
     assert.match(DRAWER, /const LOCKED =/);
     assert.match(DRAWER, /<select[^>]*value=\{draft\.state\}/);
-    assert.match(DRAWER, /<select[^>]*value=\{draft\.cityZoho\}/);
+    assert.match(DRAWER, /<select[^>]*value=\{draft\.district\}/);
     assert.match(DRAWER, /value=\{draft\.pincode\} disabled readOnly/);
     assert.match(DRAWER, /value=\{draft\.latitude\} disabled readOnly/);
     assert.match(DRAWER, /value=\{draft\.longitude\} disabled readOnly/);
   });
 
-  it('new-account request: country → state → city, city waits for its state', () => {
+  it('new-account request: country → state → district, district waits for its state', () => {
     assert.match(PICKER, /COUNTRY_CHOICES/);
     assert.match(PICKER, /<select[^>]*value=\{account\.state\}/);
-    assert.match(PICKER, /<select[^>]*value=\{account\.city\}[^>]*disabled=\{!account\.state\}/);
+    assert.match(PICKER, /<select[^>]*value=\{account\.district\}[^>]*disabled=\{!account\.state\}/);
     assert.match(PICKER, /changeCountry/);
     assert.match(PICKER, /changeState/);
   });

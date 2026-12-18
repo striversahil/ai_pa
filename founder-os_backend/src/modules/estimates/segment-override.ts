@@ -15,6 +15,7 @@
 // estimate back to its client.
 import { getD1Database } from '../../shared/prisma-d1';
 import { logger } from '../../shared/logger';
+import { logInBatch } from '../../shared/core-log';
 import { cacheDelPrefix } from '../../shared/cache';
 import { invalidateDerivedEstimateCaches } from '../../shared/estimates-cache';
 import type { ClientSegmentKind } from '../../automations/telecalling/client-segments-parts/types';
@@ -69,17 +70,34 @@ export async function setEstimateSegment(
   if (!db) throw new Error('database not ready');
   const key = overrideKey(id);
   const iso = new Date().toISOString();
+  let previous = '';
+  try { const old: any = await db.prepare('SELECT segment FROM ClientSegment WHERE clientKey = ? LIMIT 1').bind(key).first(); previous = String(old?.segment ?? ''); } catch { previous = ''; }
+  let segmentStmt: any;
   if (!segment) {
-    await db.prepare('DELETE FROM ClientSegment WHERE clientKey = ?').bind(key).run();
+    segmentStmt = db.prepare('DELETE FROM ClientSegment WHERE clientKey = ?').bind(key);
   } else {
     const displayName = (await estimateName(id)) || id;
-    await db.prepare(
+    segmentStmt = db.prepare(
       `INSERT INTO ClientSegment (clientKey, displayName, segment, masterCustomerId, masterName, matchKind, decidedBy, decidedByName, createdAt, updatedAt)
        VALUES (?,?,?,'','','estimate',?,?,?,?)
        ON CONFLICT(clientKey) DO UPDATE SET displayName = excluded.displayName, segment = excluded.segment,
          matchKind = 'estimate', decidedBy = excluded.decidedBy, decidedByName = excluded.decidedByName, updatedAt = excluded.updatedAt`,
-    ).bind(key, displayName, segment, String(opts.decidedBy ?? ''), String(opts.decidedByName ?? ''), iso, iso).run();
+    ).bind(key, displayName, segment, String(opts.decidedBy ?? ''), String(opts.decidedByName ?? ''), iso, iso);
   }
+  let clientId = '';
+  let estimateNumber = '';
+  try {
+    const link: any = await db.prepare(`SELECT customerId FROM ClientLink WHERE kind = 'estimate' AND refId = ? AND customerId <> '' LIMIT 1`).bind(id).first();
+    clientId = String(link?.customerId ?? '');
+    const est: any = await db.prepare(`SELECT estimateNumber, customerName FROM "Estimate" WHERE estimateId = ? LIMIT 1`).bind(id).first();
+    estimateNumber = String(est?.estimateNumber ?? id);
+  } catch { /* fail-open audit context */ }
+  await db.batch(logInBatch(db, [segmentStmt], {
+    domain: 'master-data', entityType: 'estimate', entityId: id, refId: clientId || null, refLabel: estimateNumber || id,
+    action: 'segment-changed', eventType: 'customer.segment_changed',
+    actorId: String(opts.decidedBy ?? ''), actorName: String(opts.decidedByName ?? ''), source: 'UI',
+    changes: { fields: ['segment'], before: { segment: previous || 'unset' }, after: { segment: String(segment || 'unset') }, estimateId: id, estimateNumber, customerId: clientId },
+  }));
   // Same two families the client-wide write busts: the leaderboard aggregation
   // reads classifyClients(), the Analyzer reads the zoho:segments map.
   await cacheDelPrefix('telecalling:dashboard:');

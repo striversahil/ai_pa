@@ -3,7 +3,6 @@
 // (Quick Capture enquiry → quotation → PDF → notes → Accept/Decline).
 // Routes stay thin: parse → scope → one call here → broadcast.
 // ─────────────────────────────────────────────────────────────────────────────
-import { prisma } from '../../shared/prisma';
 import { acceptQuote, type AcceptResult } from './accept';
 import { allocateQuoteNo, getTemplate } from './admin';
 import { defaultOrgCode } from '../sales-organizations/admin';
@@ -14,6 +13,7 @@ import { mirrorQuoteToEstimate } from './estimate-mirror';
 import {
   getQuote, insertComment, insertQuote, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds, replaceItems, updateQuote,
 } from './store';
+import { resolveRegionForEnquiry } from '../sales-regions/region-sync';
 import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteTemplate } from './types';
 
 const s = (v: unknown, max = 300) => String(v ?? '').trim().slice(0, max);
@@ -82,12 +82,6 @@ export async function readyEnquiries(list: any[]) {
   return list.filter((e) => isReadyToQuote(e) && !quoted.has(s(e?.id))).map(enquirySummary);
 }
 
-async function regionOf(agentId: string): Promise<string> {
-  if (!agentId) return '';
-  const row: any = await (prisma as any).telecaller.findUnique({ where: { id: agentId }, select: { region: true } }).catch(() => null);
-  return s(row?.region, 8);
-}
-
 const statusNote = (quoteId: string, author: string, text: string, at: string): QuoteComment => ({ id: crypto.randomUUID(), quoteId, author, text, kind: 'status', at });
 
 export async function createFromEnquiry(d1: any, e: any, body: any, actor: string): Promise<CoreQuote> {
@@ -101,15 +95,17 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
   const tpl = await getTemplate(org);
   const items = Array.isArray(body?.items) ? normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode) : await prefillLines(e, tpl);
   if (!items.length) throw httpError('No quotable item on this enquiry', 400);
+  // Region comes from the linked Customer Master row's state (never the agent).
+  const { customerId, region } = await resolveRegionForEnquiry(d1, s(e.id));
   const now = new Date().toISOString();
   const header = {
-    id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: s(e.id), org,
+    id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: s(e.id), customerId, org,
     clientName: s(body?.clientName) || s(e.clientCompany) || s(e.contactName), contactName: s(body?.contactName) || s(e.contactName),
     contactEmail: s(body?.contactEmail) || s(e.contactEmail), contactPhone: s(body?.contactPhone) || s(e.contactPhone),
     shipAddress: s(body?.shipAddress, 600) || s(e.location, 600), currency: 'INR', status: 'sent' as const, source: 'app' as const,
     itemsJson: JSON.stringify(items), gstPctDefault: tpl.defaultGstPct, ...computeTotals(items),
     issuedAt: now, issuedBy: actor, sentAt: now,
-    acceptedAt: '', declinedAt: '', soId: '', soNumber: '', region: await regionOf(s(e.assignedAgentId)),
+    acceptedAt: '', declinedAt: '', soId: '', soNumber: '', region,
     createdBy: actor, createdAt: now, updatedAt: now, zohoEstimateId: '', zohoStatus: '',
   };
   await insertQuote(header, items);

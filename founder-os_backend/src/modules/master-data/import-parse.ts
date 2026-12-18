@@ -6,7 +6,7 @@
 import type { ImportCustomer, MasterRegion } from './types';
 import { normalizeCustomerTypes } from './customer-schema';
 import { canonicalCountry, resolveCustomerCountry } from './countries';
-import { regionForZone } from '../customer-push/pure';
+import { resolveRouteDistrict } from '../campaigns/route';
 import {
   cleanBlock, cleanText, normalizeCustomerType, normalizeDate, normalizeEmail,
   normalizeGstin, normalizePhone, normalizeStatus, toCount, uniqueList,
@@ -199,11 +199,9 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
   const factory = addressOf('factory', FACTORY_KEYS);
   const zohoId = cleanText(pickFirst(raw, ID_KEYS), 40);
   const zone = cleanText(raw?.Zone ?? raw?.zone, 40);
-  // Flat files (incl. our own JSON export) carry the Zoho zone but an empty
-  // Region cell. Derive R1–R4 from the zone so the row does not import
-  // unmapped; an explicit Region still wins, International stays unmapped.
-  const explicitRegion = cleanText(raw?.Region ?? raw?.region, 8);
-  const region = explicitRegion || regionForZone(zone) || cleanText(fallbackRegion, 8);
+  // Region is derived from the client's state against the live sales region
+  // catalog (Customer Master service / region-sync) — never from the Zoho zone.
+  const region = cleanText(fallbackRegion, 8);
   const contacts = importContacts(raw);
   const state = cleanText(pickFirst(raw, STATE_KEYS) ?? location?.state ?? location?.State, 80);
   const phones = uniqueList([
@@ -248,17 +246,12 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
   mark('gstin', has(raw, GSTIN_KEYS));
   mark('country', has(raw, COUNTRY_KEYS));
   mark('state', has(raw, STATE_KEYS) || has(location, ['state', 'State']));
-  mark('district', has(raw, DISTRICT_KEYS));
-  mark('cityZoho', has(raw, CITY_ZOHO_KEYS) || has(location, ['city', 'district']));
-  mark('cityVerified', has(raw, CITY_VERIFIED_KEYS));
-  mark('citySource', has(raw, ['City Source', 'citySource']));
-  mark('locationBasis', has(raw, ['Location Basis', 'locationBasis']));
+  mark('district', has(raw, DISTRICT_KEYS) || !!cleanText(pickFirst(raw, CITY_ZOHO_KEYS) ?? location?.city ?? location?.district, 80));
   mark('pincode', has(raw, PINCODE_KEYS) || has(location, ['pincode', 'Pincode']));
   mark('zone', has(raw, ['Zone', 'zone']));
-  // A carried zone implies its region: the transformed book (and our own
-  // export) stores the zone, never an R-code, so a flat re-import must not
-  // leave the row unmapped (or wipe a stored region with an empty cell).
-  mark('region', has(raw, ['Region', 'region']) || (!!region && has(raw, ['Zone', 'zone'])));
+  // Region is always derived from state by the service; the import path marks
+  // it carried so the stored value is overwritten with the derived region.
+  mark('region', true);
   mark('subArea', has(raw, SUB_AREA_KEYS));
   mark('owner', has(raw, ['Owner', 'owner']));
   mark('pipelineStage', has(raw, ['Pipeline Stage', 'pipelineStage']));
@@ -310,14 +303,20 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     lastEstimateDate: normalizeDate(raw?.['Last Estimate Date'] ?? raw?.lastEstimateDate),
     salesOrderCount: toCount(raw?.['# Sales Orders'] ?? raw?.salesOrderCount),
     lastSalesOrderDate: normalizeDate(raw?.['Last Sales Order Date'] ?? raw?.lastSalesOrderDate),
-    // The transformed extract has no city column: its `location.district` is
-    // the city-level name (New Delhi, Chandigarh). `District` is its own
-    // manager column and is written only when the file carries that key.
-    district: cleanText(pickFirst(raw, DISTRICT_KEYS), 80),
-    cityZoho: cleanText(pickFirst(raw, CITY_ZOHO_KEYS) ?? location?.city ?? location?.district, 80),
-    cityVerified: cleanText(pickFirst(raw, CITY_VERIFIED_KEYS), 80),
-    citySource: cleanText(raw?.['City Source'] ?? raw?.citySource, 120),
-    locationBasis: cleanText(raw?.['Location Basis'] ?? raw?.locationBasis, 40),
+    // Route-synced district is the ONLY district: an explicit District wins; the
+    // transformed `location.district` / City spelling resolves through the zone
+    // route map to its canonical route district. Legacy Zoho city columns are
+    // no longer populated from imports.
+    district: (() => {
+      const explicit = cleanText(pickFirst(raw, DISTRICT_KEYS), 80);
+      const rawCity = cleanText(pickFirst(raw, CITY_ZOHO_KEYS) ?? location?.city ?? location?.district, 80);
+      if (explicit) return explicit;
+      return rawCity ? resolveRouteDistrict(zone, rawCity).district : '';
+    })(),
+    cityZoho: '',
+    cityVerified: '',
+    citySource: '',
+    locationBasis: '',
     duplicateGroup: cleanText(raw?.['Duplicate Group'] ?? raw?.duplicateGroup, 20),
     duplicateConfidence: cleanText(raw?.['Duplicate Confidence'] ?? raw?.duplicateConfidence, 20),
     suggestedAction: cleanText(raw?.['Suggested Action'] ?? raw?.suggestedAction, 60),

@@ -43,11 +43,9 @@ import { exportFieldOptions, exportNeeds, resolveExportFields } from '../../modu
 import { parsePageQuery } from '../../shared/paging';
 import { requireViewer } from '../viewer';
 import { readBody, writeError } from '../http';
-
 function actorOf(me: any): Actor {
   return { id: String(me?.user?.id ?? ''), name: String(me?.user?.name ?? me?.user?.email ?? '') };
 }
-
 function fail(c: any, e: unknown) {
   return writeError(c, e, 'request failed', { rethrowUnknown: true });
 }
@@ -80,9 +78,12 @@ async function requireRoot(c: any) {
   return me;
 }
 
-const requireOutstandingView = requireRecordView;
+/** Customer Location edit / import: linked quotes, estimates and orders moved region. */
+function notifyRegionDerived(c: any, id: string) {
+  for (const type of ['core-quotes', 'estimates', 'crm']) notifyLive(c, { type, action: 'region', id });
+  notifyLive(c, { type: LiveEvent.Telecalling });
+}const requireOutstandingView = requireRecordView;
 const requireOutstandingEdit = requireRecordEdit;
-
 export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // ── Paged list (founder paging standard 2026-11-21) ──────────────────────
   // ?page&limit&q + region/status/pipeline/typeBase/state/district/subArea/
@@ -284,6 +285,7 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
         isMasterManager(me),
       );
       notifyLive(c, { type: LiveEvent.MasterData, id: customer.id });
+      if (body && ('state' in body || 'district' in body || 'zone' in body)) notifyRegionDerived(c, customer.id);
       return c.json({ customer });
     } catch (e) {
       return fail(c, e);
@@ -346,6 +348,7 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
       }
       const result = await importMasterData(json, actorOf(me));
       notifyLive(c, { type: LiveEvent.MasterData, import: true });
+      notifyRegionDerived(c, 'import');
       return c.json(result);
     } catch (e) {
       return fail(c, e);

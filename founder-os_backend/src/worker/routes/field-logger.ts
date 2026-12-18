@@ -25,7 +25,7 @@ import { submitVisit } from "../../modules/field-logger/visits";
 import {
   listExpenses, readReceipt, reviewExpense, submitExpense, uploadReceipt,
 } from "../../modules/field-logger/expenses";
-import { loadSalesRegions } from "../../modules/org/regions";
+import { loadSalesRegions } from "../../modules/sales-regions/regions";
 import { zoneForRegion } from "../../modules/customer-push/pure";
 import { routeFor } from "../../modules/campaigns/route";
 
@@ -76,11 +76,11 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     }
     try {
       const regions = await loadSalesRegions(deps().prisma as any).catch(() => []);
-      if (!(regions as any[]).some((r) => String(r.code ?? "").toUpperCase() === region && r.active !== false)) {
-        return c.json({ error: "unknown region" }, 404);
-      }
+      const hit = (regions as any[]).find((r) => String(r.code ?? "").toUpperCase() === region && r.active !== false);
+      if (!hit) return c.json({ error: "unknown region" }, 404);
       const zone = zoneForRegion(region);
-      return c.json({ region, zone, districts: routeFor(zone) });
+      const districts = Array.isArray(hit.districts) && hit.districts.length ? hit.districts : routeFor(zone);
+      return c.json({ region, zone, districts });
     } catch (e) { return fieldError(c, e); }
   });
 

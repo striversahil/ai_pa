@@ -13,11 +13,14 @@ import { getViewerMe } from "../viewer";
 import { readBody } from "../http";
 import { actorLabel, errorResponse } from "./hr-route-shared";
 import { requireSalesManager } from "./sales-access";
-import { loadSalesRegions, regionRowJson } from "../../modules/org/regions";
+import { loadSalesRegions, regionRowJson } from "../../modules/sales-regions/regions";
 import { parseRegionList } from "../../modules/org/types";
 import { HrError } from "../../automations/human-resources/errors";
 import { bumpRev } from "../../shared/cache";
 import { employeeDisplayName } from "../../shared/employee-name";
+import { recomputeAllRegions } from "../../modules/sales-regions/region-all";
+import { allRouteDistricts, districtLookupKey } from "../../modules/campaigns/route";
+import { saveDistrictSequence, DistrictSequenceError, REGION_CODES } from "../../modules/sales-regions/district-sequence";
 
 const CODES = ["R1", "R2", "R3", "R4"];
 const TIERS = ["TL1", "TL2"];
@@ -63,14 +66,44 @@ export function registerSalesRegionRoutes(app: Hono<{ Bindings: Bindings }>): vo
     if (!(await requireSalesManager(c))) return c.json({ error: "sales-head or root only" }, 403);
     const prisma = deps().prisma;
     try {
-      const [regions, usage] = await Promise.all([
+      const [regions, usage, masterDistricts] = await Promise.all([
         loadSalesRegions(prisma),
         usageCounts(prisma),
+        c.env.DB.prepare(
+          `SELECT DISTINCT TRIM(district) AS d FROM core_customer
+            WHERE ("status" IS NULL OR "status" <> 'DELETED') AND TRIM(COALESCE(district, '')) <> ''`,
+        ).all().then((r: any) => ((r?.results ?? []) as any[]).map((x) => String(x.d ?? ''))).catch(() => [] as string[]),
       ]);
+      const poolByKey = new Map<string, string>();
+      for (const d of [...allRouteDistricts(), ...masterDistricts, ...regions.flatMap((r) => r.districts)]) {
+        const key = districtLookupKey(d);
+        if (key && !poolByKey.has(key)) poolByKey.set(key, d);
+      }
       return c.json({
         regions: regions.map((r) => ({ ...r, seats: usage.counts[r.code] ?? 0, staff: usage.staff[r.code] ?? { teamLeads: [], members: [] } })),
+        districtPool: [...poolByKey.values()].sort((a, b) => a.localeCompare(b)),
       });
     } catch (e) { return errorResponse(c, e); }
+  });
+
+  // ── District sequence save (Sales Head) — double-confirmed in the UI ─────
+  app.put("/api/sales/regions/districts", async (c) => {
+    if (!(await requireSalesManager(c))) return c.json({ error: "sales-head or root only" }, 403);
+    const me = await getViewerMe(c).catch(() => null);
+    const actor = { id: String((me as any)?.user?.id ?? ""), name: String(actorLabel(me) ?? "") };
+    try {
+      const result = await saveDistrictSequence(c.env.DB, deps().prisma, await readBody(c), actor);
+      notifyLive(c, { type: LiveEvent.HumanResources });
+      notifyLive(c, { type: LiveEvent.Telecalling });
+      notifyLive(c, { type: LiveEvent.MasterData, action: "region-districts" });
+      notifyLive(c, { type: "estimates", action: "region-districts" });
+      notifyLive(c, { type: "crm", action: "region-districts" });
+      notifyLive(c, { type: "core-quotes", action: "region-districts" });
+      return c.json(result);
+    } catch (e) {
+      if (e instanceof DistrictSequenceError) return c.json({ error: e.message }, e.status as any);
+      return errorResponse(c, e);
+    }
   });
 
   app.patch("/api/sales/regions/:code", async (c) => {
@@ -96,14 +129,20 @@ export function registerSalesRegionRoutes(app: Hono<{ Bindings: Bindings }>): vo
       if (body.active !== undefined) patch.active = !!body.active;
       if (Object.keys(patch).length <= 1) throw new HrError("nothing to update");
       const prisma = deps().prisma;
-      const current = await prisma.humanResourcesRegion.findUnique({ where: { code } });
+      const current = await prisma.salesRegion.findUnique({ where: { code } });
       if (!current) throw new HrError("region not found", 404);
-      const row = await prisma.humanResourcesRegion.update({ where: { code }, data: patch });
+      const row = await prisma.salesRegion.update({ where: { code }, data: patch });
       // The board payload embeds region names/tiers and is KV-cached on the
       // est/neo revs — a rename must reach the next compute, not a TTL.
       await bumpRev("est").catch(() => { /* cache is best-effort */ });
+      // Region catalog states define every client's region: propagate the new
+      // split to linked estimates, quotes and dispatch orders.
+      await recomputeAllRegions(c.env.DB).catch(() => null);
       notifyLive(c, { type: LiveEvent.HumanResources });
       notifyLive(c, { type: LiveEvent.Telecalling });
+      notifyLive(c, { type: 'estimates', action: 'region-catalog' });
+      notifyLive(c, { type: 'crm', action: 'region-catalog' });
+      notifyLive(c, { type: 'core-quotes', action: 'region-catalog' });
       return c.json(regionRowJson(row));
     } catch (e) { return errorResponse(c, e); }
   });

@@ -26,7 +26,7 @@ export function assertDispatchContext(note: unknown, refNo: unknown): { note: st
 /** The CRM rows one accepted quotation becomes. */
 export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string; dispatchNote?: string; dispatchRefNo?: string }) {
   const order = {
-    id: so.id, org: so.org, soNumber: so.soNumber, zohoId: '', customerName: q.clientName, customerId: '',
+    id: so.id, org: so.org, soNumber: so.soNumber, zohoId: '', customerName: q.clientName, customerId: q.customerId || '',
     value: round2(q.total), currency: q.currency || 'INR', orderStatus: 'local', invoicedStatus: 'local',
     shippedStatus: 'local', paidStatus: 'local', status: 'open', salesperson: so.actor,
     referenceNumber: q.quoteNo, region: q.region, shippingAddress: q.shipAddress, createdDate: so.day,

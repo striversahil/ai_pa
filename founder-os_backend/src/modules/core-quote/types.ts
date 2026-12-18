@@ -47,6 +47,8 @@ export interface CoreQuote extends QuoteTotals {
   id: string;
   quoteNo: string;
   enquiryId: string;
+  /** ClientLink customer id (Customer Master) — region derives from it. */
+  customerId: string;
   org: string;
   clientName: string;
   contactName: string;

@@ -65,7 +65,7 @@ const BOOL_FIELDS: Record<string, string[]> = {
   HumanResourcesAssetType: ['active'],
   HumanResourcesAsset: ['deleted'],
   HumanResourcesPositionAsset: ['required'],
-  HumanResourcesRegion: ['active'],
+  SalesRegion: ['active'],
   SalesOrganization: ['active', 'isDefault'],
   OrgChartPosition: ['isTop', 'isHead', 'active'],
   HumanResourcesTask: ['deleted'],
@@ -175,7 +175,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   HumanResourcesAssetType: ['createdAt', 'updatedAt'],
   HumanResourcesAsset: ['createdAt', 'updatedAt'],
   HumanResourcesPositionAsset: ['createdAt', 'updatedAt'],
-  HumanResourcesRegion: ['createdAt', 'updatedAt'],
+  SalesRegion: ['createdAt', 'updatedAt'],
   SalesOrganization: ['createdAt', 'updatedAt'],
   OrgChartPosition: ['createdAt', 'updatedAt'],
   HumanResourcesTask: ['createdAt', 'updatedAt'],
@@ -385,7 +385,7 @@ const ID_FIELDS: Record<string, string> = {
   HumanResourcesAssetType: 'id',
   HumanResourcesAsset: 'id',
   HumanResourcesPositionAsset: 'id',
-  HumanResourcesRegion: 'id',
+  SalesRegion: 'id',
   SalesOrganization: 'id',
   OrgChartPosition: 'id',
   HumanResourcesTaskLog: 'id',
@@ -507,7 +507,7 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
   HumanResourcesInventoryCategory: ['nameKey'],
   HumanResourcesAssetType: ['nameKey'],
   HumanResourcesPositionAsset: ['orgPositionId', 'assetTypeId'],
-  HumanResourcesRegion: ['code'],
+  SalesRegion: ['code'],
   SalesOrganization: ['code'],
   OrgChartPosition: ['titleKey'],
   ProductItem: ['name'],
@@ -1415,7 +1415,8 @@ export class D1PrismaClient {
   get humanResourcesAssetType() { return this.model('HumanResourcesAssetType'); }
   get humanResourcesAsset() { return this.model('HumanResourcesAsset'); }
   get humanResourcesPositionAsset() { return this.model('HumanResourcesPositionAsset'); }
-  get humanResourcesRegion() { return this.model('HumanResourcesRegion'); }
+  /** Sales region catalog (mig 0257 renamed the legacy HR-named table). */
+  get salesRegion() { return this.model('SalesRegion'); }
   /** Sales business units (migration 0244). */
   get salesOrganization() { return this.model('SalesOrganization'); }
   get orgChartPosition() { return this.model('OrgChartPosition'); }

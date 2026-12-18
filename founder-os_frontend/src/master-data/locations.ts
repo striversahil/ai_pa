@@ -1,13 +1,12 @@
 // locations.ts — Customer Master location vocabulary for the form pickers.
 //
 // mirror: founder-os_backend/src/modules/master-data/locations.ts (same
-// states/cities contract). The HTTP read lives in api.ts like every domain
-// call; this file owns the option-merge rules components share.
+// states/districts contract — route-synced district is the only district).
 import { stateOptionsForCountry } from "./countries";
 
 export interface LocationOptions {
   states: string[];
-  cities: string[];
+  districts: string[];
 }
 
 /** State choices: the curated country vocabulary first (clean casing), then
@@ -24,9 +23,10 @@ export function mergeStateOptions(country: string, live: string[], current = "")
   return [...byKey.values()].sort((a, b) => a.localeCompare(b));
 }
 
-/** City choices: the live book's values plus the record's current city when
- *  the book no longer carries it (a rename/import must not blank the row). */
-export function mergeCityOptions(live: string[], current = ""): string[] {
+/** District choices: the live book's route-synced districts plus the record's
+ *  current district when the book no longer carries it (a rename/import must
+ *  not blank the row). */
+export function mergeDistrictOptions(live: string[], current = ""): string[] {
   const byKey = new Map<string, string>();
   for (const raw of [...live, current]) {
     const value = String(raw ?? "").replace(/\s+/g, " ").trim();
@@ -37,4 +37,4 @@ export function mergeCityOptions(live: string[], current = ""): string[] {
   return [...byKey.values()].sort((a, b) => a.localeCompare(b));
 }
 
-export const EMPTY_LOCATION_OPTIONS: LocationOptions = { states: [], cities: [] };
+export const EMPTY_LOCATION_OPTIONS: LocationOptions = { states: [], districts: [] };

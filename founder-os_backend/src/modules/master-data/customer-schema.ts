@@ -48,7 +48,7 @@ export const MAX_SECTION_FIELDS = 40;
 export const MAX_ROW_FIELDS = 25;
 export const MAX_FIELD_OPTIONS = 40;
 export const MAX_ROW_ENTRIES = 50;
-export const MAX_CUSTOMER_TYPES = 8;
+export const MAX_CUSTOMER_TYPES = 10;
 
 const KEY_RE = /^[a-z][a-z0-9_]{0,39}$/;
 const CONTROL_TYPES: CustomerFieldType[] = [

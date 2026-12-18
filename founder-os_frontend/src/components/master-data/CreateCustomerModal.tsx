@@ -9,7 +9,7 @@ import { AlertCircle, Building2, Check, Loader2, Plus } from "lucide-react";
 import { Modal } from "./ui";
 import { createMasterCustomer, getTypeBases } from "@/master-data/api";
 import { COUNTRY_CHOICES } from "@/master-data/countries";
-import { mergeCityOptions, mergeStateOptions } from "@/master-data/locations";
+import { mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
 import { useLocationOptions } from "@/master-data/useLocationOptions";
 import type { CreateCustomerInput, MasterCustomerDetail } from "@/master-data/types";
 
@@ -35,7 +35,7 @@ export function CreateCustomerModal({
 }) {
   const [form, setForm] = useState({
     companyName: "", contactPerson: "", designation: "", phone: "", email: "",
-    zone: "", country: "", state: "", cityZoho: "", pincode: "", gstin: "",
+    zone: "", country: "", state: "", district: "", pincode: "", gstin: "",
     shippingAddress: "", billingAddress: "", officeAddress: "", factoryAddress: "", notes: "",
   });
   const [types, setTypes] = useState<string[]>([]);
@@ -66,7 +66,7 @@ export function CreateCustomerModal({
     if (!open) return;
     setForm({
       companyName: "", contactPerson: "", designation: "", phone: "", email: "",
-      zone: "", country: "", state: "", cityZoho: "", pincode: "", gstin: "",
+      zone: "", country: "", state: "", district: "", pincode: "", gstin: "",
       shippingAddress: "", billingAddress: "", officeAddress: "", factoryAddress: "", notes: "",
     });
     setSelected([]);
@@ -91,18 +91,18 @@ export function CreateCustomerModal({
   // cached read per country/state), never a free-text spelling.
   const locations = useLocationOptions(form.country, form.state);
   const stateOptions = mergeStateOptions(form.country, locations.states, form.state);
-  const cityOptions = mergeCityOptions(locations.cities, form.cityZoho);
+  const districtOptions = mergeDistrictOptions(locations.districts, form.district);
   const changeCountry = (country: string) => setForm((current) => ({
     ...current,
     country,
     state: country === current.country ? current.state : "",
-    cityZoho: country === current.country ? current.cityZoho : "",
+    district: country === current.country ? current.district : "",
     pincode: country === current.country ? current.pincode : "",
   }));
   const changeState = (state: string) => setForm((current) => ({
     ...current,
     state,
-    cityZoho: state === current.state ? current.cityZoho : "",
+    district: state === current.state ? current.district : "",
     pincode: state === current.state ? current.pincode : "",
   }));
   const toggleType = (type: string) => {
@@ -115,6 +115,7 @@ export function CreateCustomerModal({
     if (busy) return;
     if (!form.companyName.trim()) { setError("Company name is required."); return; }
     if (selected.length === 0) { setError("Choose at least one client type."); return; }
+    if (!form.district.trim()) { setError("District is required."); return; }
     setBusy(true);
     setError("");
     try {
@@ -130,7 +131,7 @@ export function CreateCustomerModal({
         zone: form.zone,
         country: form.country,
         state: form.state,
-        cityZoho: form.cityZoho,
+        district: form.district,
         pincode: form.pincode,
         shippingAddress: form.shippingAddress,
         billingAddress: form.billingAddress,
@@ -219,10 +220,10 @@ export function CreateCustomerModal({
               </select>
             </label>
             <label>
-              <span className={LABEL}>City</span>
-              <select className={FIELD} value={form.cityZoho} disabled={!form.state} onChange={(e) => set("cityZoho")(e.target.value)}>
-                <option value="">{form.state ? (locations.loading ? "Loading cities…" : "Select city") : "Pick a state first"}</option>
-                {cityOptions.map((city) => <option key={city} value={city}>{city}</option>)}
+              <span className={LABEL}>District <span className="text-rose-500">*</span></span>
+              <select className={FIELD} value={form.district} disabled={!form.state} onChange={(e) => set("district")(e.target.value)}>
+                <option value="">{form.state ? (locations.loading ? "Loading districts…" : "Select district") : "Pick a state first"}</option>
+                {districtOptions.map((district) => <option key={district} value={district}>{district}</option>)}
               </select>
             </label>
             <label><span className={LABEL}>Pincode</span><input className={FIELD_LOCKED} value={form.pincode} disabled readOnly placeholder="—" /></label>

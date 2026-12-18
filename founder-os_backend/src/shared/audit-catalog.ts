@@ -69,6 +69,21 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'customer.client_type_changed', domain: 'master-data', status: 'covered', atomic: true,
     summary: 'A client type was created or deleted (delete retypes carriers)',
     file: 'src/modules/master-data/customer-types.ts' },
+  { key: 'customer.region_updated', domain: 'master-data', status: 'covered', atomic: true,
+    summary: 'A client region was re-derived from its district / state or district sequence',
+    file: 'src/modules/sales-regions/district-sequence.ts' },
+  { key: 'customer.type_category_changed', domain: 'master-data', status: 'covered', atomic: true,
+    summary: 'A client type was mapped to end consumer or reseller',
+    file: 'src/automations/telecalling/client-segments-parts/io.ts' },
+  { key: 'customer.segment_changed', domain: 'master-data', status: 'covered', atomic: true,
+    summary: 'A client or estimate consumer/reseller classification was overridden',
+    file: 'src/automations/telecalling/client-segments-parts/io.ts' },
+  { key: 'estimate.client_linked', domain: 'estimate', status: 'covered', atomic: false,
+    summary: 'An estimate was linked to a Customer Master client and its region derived',
+    file: 'src/modules/estimates/client-region.ts' },
+  { key: 'sales.region_district_sequence_updated', domain: 'sales', status: 'covered', atomic: true,
+    summary: 'The Sales Head saved a region district sequence (order and/or region moves)',
+    file: 'src/modules/sales-regions/district-sequence.ts' },
 
 // ── Enquiries ───────────────────────────────────────────────────────────────
 // Chain: created → sent for rates → rates received → concluded. 'concluded' is

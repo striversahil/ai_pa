@@ -20,14 +20,11 @@ export async function searchCustomerChoices(q: string, city = ""): Promise<Custo
   const term = text(q);
   if (!db || term.length < 2) return [];
   const like = "%" + term.replace(/[%_]/g, "") + "%";
-  // A posted phone only ever sees its city: verified City wins, Zoho City is
-  // the fallback (the same CITY rule the book lists by).
-  const scope = text(city)
-    ? 'AND ("cityVerified" = ? OR ("cityVerified" = \'\' AND "cityZoho" = ?)) '
-    : "";
-  const binds = text(city) ? [like, like, like, text(city), text(city)] : [like, like, like];
+  // A posted phone only ever sees its route-synced district.
+  const scope = text(city) ? 'AND "district" = ? ' : "";
+  const binds = text(city) ? [like, like, like, text(city)] : [like, like, like];
   const res = await db.prepare(
-    'SELECT "id","companyName","cityZoho","cityVerified","region","customerTypeBase" ' +
+    'SELECT "id","companyName","district","region","customerTypeBase" ' +
     'FROM core_customer WHERE "status" <> \'DELETED\' AND ' +
     '("companyName" LIKE ? OR "contactPerson" LIKE ? OR "phonesJson" LIKE ?) ' +
     scope +
@@ -35,7 +32,7 @@ export async function searchCustomerChoices(q: string, city = ""): Promise<Custo
   ).bind(...binds).all();
   return ((res?.results ?? []) as any[]).map((row) => ({
     id: text(row.id), name: text(row.companyName), company: text(row.companyName),
-    city: text(row.cityVerified) || text(row.cityZoho), region: text(row.region),
+    city: text(row.district), region: text(row.region),
     typeBase: text(row.customerTypeBase),
   }));
 }
@@ -46,13 +43,13 @@ export async function customerFieldReports(customerId: string): Promise<{
   const db = masterDb();
   if (!db) return { customer: null, drafts: [] };
   const row: any = await db.prepare(
-    'SELECT "id","companyName","cityZoho","cityVerified","region","customerTypeBase" ' +
+    'SELECT "id","companyName","district","region","customerTypeBase" ' +
     'FROM core_customer WHERE "id" = ? LIMIT 1',
   ).bind(customerId).first();
   return {
     customer: row ? {
       id: text(row.id), name: text(row.companyName), company: text(row.companyName),
-      city: text(row.cityVerified) || text(row.cityZoho), region: text(row.region),
+      city: text(row.district), region: text(row.region),
       typeBase: text(row.customerTypeBase),
     } : null,
     drafts: await confirmedForCustomer(db, customerId, 20),

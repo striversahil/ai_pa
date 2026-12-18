@@ -4,6 +4,7 @@
 // requires a non-empty, unique zohoCustomerId, and the row lands through the
 // same prepareUpsert + updateCustomer validation as an import/edit.
 import { zoneForRegion } from "../customer-push/pure";
+import { regionForCustomer } from "../sales-regions/region-sync";
 import { customerTypeLabel, normalizeExtraValues, sectionsForTypes } from "./customer-schema";
 import { prepareUpsert, insertAudit, masterDb } from "./store";
 import { getAllowedTypeBases, listTypeSchemas } from "./type-bases";
@@ -66,7 +67,7 @@ export async function assertNewCustomerAllowed(
 }
 
 function importCustomer(
-  draft: FieldReportDraft, clientType: string, patch: CustomerPatch,
+  draft: FieldReportDraft, clientType: string, patch: CustomerPatch, region: string, district: string,
 ): ImportCustomer {
   const id = "FIELD-" + draft.id;
   // The selected preview patch is the ONLY source of optional facts. Without
@@ -74,12 +75,12 @@ function importCustomer(
   // into a new customer. The company name is identity and always falls back
   // to the report itself.
   const company = text(patch.companyName) || text(draft.mapped.millName);
-  const city = text(patch.cityZoho);
   const phones = Array.isArray(patch.phones) ? patch.phones : [];
   const emails = Array.isArray(patch.emails) ? patch.emails : [];
+  const country = text((patch as any).country) || "India";
   return {
-    id, zohoCustomerId: id, region: text(draft.region), zone: zoneForRegion(draft.region),
-    subArea: "", state: text(patch.state), pincode: text(patch.pincode),
+    id, zohoCustomerId: id, region, zone: zoneForRegion(draft.region),
+    subArea: "", country, state: text(patch.state), district, pincode: text(patch.pincode),
     displayName: company, companyName: company,
     customerType: customerTypeLabel([clientType], ""),
     customerTypes: [clientType], typeBase: clientType, typeTag: "",
@@ -91,8 +92,8 @@ function importCustomer(
     latitude: "", longitude: "", gstin: text(patch.gstin),
     owner: "", pipelineStage: "", estimateCount: 0, lastEstimateDate: "",
     salesOrderCount: 0, lastSalesOrderDate: "",
-    cityZoho: city, cityVerified: city, citySource: city ? "field-report" : "",
-    locationBasis: city ? "field-report" : "", duplicateGroup: "", duplicateConfidence: "",
+    cityZoho: "", cityVerified: "", citySource: "",
+    locationBasis: "", duplicateGroup: "", duplicateConfidence: "",
     suggestedAction: "", notes: text(patch.notes),
   };
 }
@@ -103,7 +104,14 @@ export async function createCustomerFromDraft(
 ): Promise<string> {
   const db = masterDb();
   if (!db) throw new MasterDataError("database not ready", 503);
-  const customer = importCustomer(draft, clientType, patch);
+  const district = text(patch.district) || text(draft.mapped.city) || "";
+  if (!district) throw new MasterDataError("District is required to create a customer", 400);
+  const region = await regionForCustomer(db, {
+    country: text((patch as any).country) || "India",
+    state: text(patch.state),
+    district,
+  });
+  const customer = importCustomer(draft, clientType, patch, region || text(draft.region), district);
   const extras = (patch.extra ?? {}) as Record<string, unknown>;
   // Validate the authored additional answers BEFORE the insert: a bad number
   // or option must not leave a half-created FIELD- row behind.

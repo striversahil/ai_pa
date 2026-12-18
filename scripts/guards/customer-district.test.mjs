@@ -23,6 +23,7 @@ const store = read(join(SRC, 'modules', 'master-data', 'store.ts'));
 const parse = read(join(SRC, 'modules', 'master-data', 'parse.ts'));
 const beTypes = read(join(SRC, 'modules', 'master-data', 'types.ts'));
 const beService = read(join(SRC, 'modules', 'master-data', 'service.ts'));
+const beSanitize = read(join(SRC, 'modules', 'master-data', 'sanitize.ts'));
 const beListQuery = read(join(SRC, 'modules', 'master-data', 'list-query.ts'));
 
 const feTypes = read(join(FE, 'master-data', 'types.ts'));
@@ -61,7 +62,7 @@ describe('backend book serves district', () => {
   it('parse + types carry district, service sanitizes it', () => {
     assert.ok(parse.includes('district: cleanText(row?.district'), 'toCustomer missing district');
     assert.ok(beTypes.includes('district: string') && beTypes.includes('district?: string'), 'backend types missing district');
-    assert.ok(beService.includes("if ('district' in patch)"), 'sanitizePatch missing district');
+    assert.ok(beSanitize.includes("if ('district' in patch)"), 'sanitizePatch missing district');
   });
 });
 
@@ -71,20 +72,20 @@ describe('frontend mirrors district', () => {
     assert.ok(feFilters.includes('district: "",'), 'EMPTY_FILTERS missing district');
     // Filtering moved server-side 2026-11-21 (founder paging standard): the
     // district predicate lives in list-query.ts, the FE only sends the param.
-    assert.ok(beListQuery.includes("eq(CITY, f.district)"), 'server list filter must read the transformed City');
+    assert.ok(beListQuery.includes('eq(DISTRICT, f.district)'), 'server list filter must read the route-synced district');
     // 2026-12-06 keeps the option list inside the selected country too, so the
     // `state ? distinct(CITY, …)` query now sits on the following line.
-    assert.ok(/state\s+\?\s+distinct\(CITY,/.test(beListQuery), 'summary district options must read the transformed City');
+    assert.ok(/state\s+\?\s+distinct\(DISTRICT,/.test(beListQuery), 'summary district options must read the route-synced district');
     assert.ok(feFilters.includes('district: f.district'), 'filterParams must send district');
     assert.ok(feTypes.includes('districts: string[]'), 'FilterOptions missing districts');
-    assert.ok(feView.includes('label="District / city"'), 'MasterDataView missing District filter');
+    assert.ok(feView.includes('label="District"'), 'MasterDataView missing District filter');
     assert.ok(feView.indexOf('label="Country"') < feView.indexOf('label="State / province"'), 'Country must precede State');
     assert.match(feView, /disabled=\{!filters\.country\}/);
     // The 2026-12-03 transformed extract has no region/sub-area and its
     // `location.district` IS the city, so the drawer edits City (cityZoho) and
     // the server-side export carries the city as its own column.
-    assert.ok(beListQuery.includes('CITY'), 'district must read the transformed City');
-    assert.ok(feDrawerHelpers.includes('"cityZoho"'), 'drawer DRAFT keys missing cityZoho');
-    assert.ok(feDraftTypes.includes('cityZoho: string'), 'Draft type missing cityZoho');
+    assert.ok(beListQuery.includes('DISTRICT'), 'district must read the route-synced district');
+    assert.ok(feDrawerHelpers.includes('"district"'), 'drawer DRAFT keys missing district');
+    assert.ok(feDraftTypes.includes('district: string'), 'Draft type missing district');
   });
 });

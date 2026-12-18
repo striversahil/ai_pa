@@ -15,7 +15,7 @@ const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x :
 
 export function toQuote(r: any): QuoteRow {
   return {
-    id: s(r.id), quoteNo: s(r.quoteNo), enquiryId: s(r.enquiryId), org: s(r.org),
+    id: s(r.id), quoteNo: s(r.quoteNo), enquiryId: s(r.enquiryId), customerId: s(r.customerId), org: s(r.org),
     clientName: s(r.clientName), contactName: s(r.contactName), contactEmail: s(r.contactEmail),
     contactPhone: s(r.contactPhone), shipAddress: s(r.shipAddress), currency: s(r.currency) || 'INR',
     status: (s(r.status) || 'draft') as QuoteStatus, source: 'app',
@@ -172,6 +172,37 @@ export async function replaceItems(quoteId: string, items: CoreQuoteItem[], now:
 
 export async function updateQuote(id: string, data: Record<string, unknown>): Promise<void> {
   await db().coreQuote.update({ where: { id }, data });
+}
+
+/** Customer-derived region propagation (core_quote writes stay model calls). */
+export async function setQuotesRegion(ids: string[], region: string): Promise<number> {
+  const uniq = [...new Set((ids ?? []).filter(Boolean))];
+  if (!uniq.length) return 0;
+  let changed = 0;
+  for (let i = 0; i < uniq.length; i += 50) {
+    const res: any = await db().coreQuote.updateMany({
+      where: { id: { in: uniq.slice(i, i + 50) }, region: { not: region ?? '' } },
+      data: { region: region ?? '' },
+    }).catch(() => ({ count: 0 }));
+    changed += Number(res?.count ?? 0) || 0;
+  }
+  return changed;
+}
+
+/** Fill a blank quote customerId once the ClientLink resolves it. */
+export async function setQuotesCustomer(ids: string[], customerId: string): Promise<number> {
+  if (!customerId) return 0;
+  const uniq = [...new Set((ids ?? []).filter(Boolean))];
+  if (!uniq.length) return 0;
+  let changed = 0;
+  for (let i = 0; i < uniq.length; i += 50) {
+    const res: any = await db().coreQuote.updateMany({
+      where: { id: { in: uniq.slice(i, i + 50) }, customerId: '' },
+      data: { customerId },
+    }).catch(() => ({ count: 0 }));
+    changed += Number(res?.count ?? 0) || 0;
+  }
+  return changed;
 }
 
 export async function insertComment(c: QuoteComment): Promise<void> {

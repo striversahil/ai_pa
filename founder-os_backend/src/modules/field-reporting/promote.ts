@@ -86,7 +86,7 @@ function standardChange(
   explicit: boolean, isManager: boolean,
 ): PromotionChange | null {
   if (sameValue(before, after)) return null;
-  const managerOnly = target === "state";
+  const managerOnly = target === "state" || target === "district";
   const isList = target === "phones" || target === "emails";
   const isNotes = target === "notes";
   const conflicting = !createNew && !isList && !isNotes && !sameValue(before, "") && !sameValue(before, after);

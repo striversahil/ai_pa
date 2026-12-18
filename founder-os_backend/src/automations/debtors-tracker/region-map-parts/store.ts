@@ -34,7 +34,7 @@ export async function loadMasterRegionIndex(): Promise<RegionIndex> {
     region: String(r?.region ?? ''),
     zone: String(r?.zone ?? ''),
     state: String(r?.state ?? ''),
-    city: String(r?.cityZoho ?? ''),
+    city: String(r?.district ?? ''),
     phones: arr(r?.phonesJson),
     emails: arr(r?.emailsJson),
   })).filter((r) => r.id && (r.displayName || r.companyName));

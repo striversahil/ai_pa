@@ -45,7 +45,8 @@ const T = (col: string) => `TRIM(COALESCE(${col}, ''))`;
  *  transformed `company-name` and falls back to `companyName` when blank. */
 const NAME = `COALESCE(NULLIF(${T('displayName')}, ''), ${T('companyName')})`;
 const TYPE_BASE = `COALESCE(NULLIF(${T('customerTypeBase')}, ''), 'Unspecified')`;
-const CITY = `COALESCE(NULLIF(${T('cityVerified')}, ''), ${T('cityZoho')})`;
+// The route-synced district is the ONLY district; Zoho city values are not read.
+const DISTRICT = T('district');
 const INACTIVE = `(LOWER(${T('status')}) LIKE 'inactive%')`;
 const HAS_PHONE = `(${T('phonesJson')} NOT IN ('', '[]'))`;
 const HAS_EMAIL = `(${T('emailsJson')} NOT IN ('', '[]'))`;
@@ -55,7 +56,7 @@ const NEVER_TOUCHED = `(COALESCE(estimateCount, 0) <= 0 AND COALESCE(salesOrderC
 
 /** Search haystack — same fields as the retired client `haystack()`. */
 const SEARCH_COLUMNS = [
-  'displayName', 'companyName', 'contactPerson', 'designation', CITY, 'country', 'state', 'district',
+  'displayName', 'companyName', 'contactPerson', 'designation', 'country', 'state', 'district',
   'subArea', 'pincode', 'gstin', 'owner', 'customerType', TYPE_BASE, 'customerTypeTag',
   'duplicateGroup', 'suggestedAction', 'emailsJson', 'phonesJson', 'zohoCustomerId',
   'secondaryContactsJson', 'shippingAddress', 'billingAddress', 'officeAddress', 'factoryAddress',
@@ -64,7 +65,7 @@ const SEARCH_COLUMNS = [
 const SORT_SQL: Record<CustomerSortKey, string> = {
   name: `${NAME} COLLATE NOCASE`,
   region: `${T('region')} COLLATE NOCASE`,
-  city: `${CITY} COLLATE NOCASE`,
+  city: `${DISTRICT} COLLATE NOCASE`,
   type: `${TYPE_BASE} COLLATE NOCASE`,
   est: 'COALESCE(estimateCount, 0)',
   so: 'COALESCE(salesOrderCount, 0)',
@@ -105,9 +106,8 @@ export function customerWhere(f: Partial<CustomerFilters>, q: string): { where: 
   }
   eq(T('country'), f.country);
   eq(T('state'), f.state);
-  // The transformed extract has no district column of its own: `location.district`
-  // is the city-level name, so the District picker filters the City expression.
-  eq(CITY, f.district);
+  // Route-synced district column is the canonical district.
+  eq(DISTRICT, f.district);
   eq(T('subArea'), f.subArea);
   eq(T('owner'), f.owner);
   if (f.hasEmail) where.push(HAS_EMAIL);
@@ -165,8 +165,6 @@ export async function exportCustomers(
   return ((res?.results ?? []) as any[]).map((row) => {
     const customer = toCustomer(row) as ExportCustomer;
     customer.notes = cleanBlock(row?.notes, 2000);
-    customer.cityZohoRaw = cleanBlock(row?.cityZoho, 80);
-    customer.cityVerifiedRaw = cleanBlock(row?.cityVerified, 80);
     if (needs.extra) {
       try {
         const extra = JSON.parse(String(row?.extraJson ?? '') || '{}');
@@ -228,13 +226,11 @@ export async function getMasterSummary(region: string, state: string, country = 
       distinct(T('country')),
       // No country picked → no state list: geography opens country first.
       country ? distinct(T('state'), ` AND ${T('country')} = ?`, [country]) : distinct(T('state'), ' AND 0'),
-      // No state picked → no district list (cities belong to a state), and a
-      // selected country scopes it too (Georgia the US state vs Georgia the
-      // country must not share cities). The transformed `location.district` is
-      // City, so options read CITY.
+      // No state picked → no district list; the route-synced district is the
+      // only district vocabulary (country scopes it too).
       state
-        ? distinct(CITY, ` AND ${T('state')} = ?` + (country ? ` AND ${T('country')} = ?` : ''), country ? [state, country] : [state])
-        : distinct(CITY, ' AND 0'),
+        ? distinct(DISTRICT, ` AND ${T('state')} = ?` + (country ? ` AND ${T('country')} = ?` : ''), country ? [state, country] : [state])
+        : distinct(DISTRICT, ' AND 0'),
       distinct(T('subArea')),
       distinct(T('owner')),
       distinct(T('pipelineStage')),

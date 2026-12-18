@@ -19,23 +19,22 @@ export interface Candidate {
   valuePaise: number;
 }
 
-const CITY = `COALESCE(NULLIF(TRIM(cityVerified),''),TRIM(cityZoho))`;
 const VALUE_SQL = `(SELECT COALESCE(SUM(CAST(t.value AS INTEGER)),0) FROM json_tree(c.business_history) t
   WHERE t.key = 'valuePaise' AND t.fullkey LIKE '%.accepted.%')`;
 
 /** Lead Generation candidates not yet covered in this cycle, in calling order. */
 export async function leadGenCandidates(db: Db, c: Campaign): Promise<Candidate[]> {
-  const zone = zoneForRegion(c.region);
+  const zone = zoneForRegion(c.region); // route ordering key only, never region
   const types = c.clientTypes;
   const typeSql = types.length ? `AND c.customerTypeBase IN (${types.map(() => '?').join(',')})` : '';
   const res: any = await db.prepare(
-    `SELECT c.id, c.companyName, c.displayName, c.phonesJson, c.district, ${CITY} AS city,
+    `SELECT c.id, c.companyName, c.displayName, c.phonesJson, c.district, c.district AS city,
             ${VALUE_SQL} AS valuePaise
        FROM core_customer c
-      WHERE ${LIVE_CUSTOMER_WHERE.replace(/status/g, 'c.status')} AND c.zone = ? ${typeSql}
+      WHERE ${LIVE_CUSTOMER_WHERE.replace(/status/g, 'c.status')} AND c.region = ? ${typeSql}
         AND NOT EXISTS (SELECT 1 FROM DialerQueue q WHERE q.customerId = c.id
               AND q.batchId LIKE ? AND q.status <> 'recalled')`,
-  ).bind(zone, ...types, `camp:${c.id}:${c.cycle}:%`).all().catch(() => ({ results: [] }));
+  ).bind(c.region, ...types, `camp:${c.id}:${c.cycle}:%`).all().catch(() => ({ results: [] }));
   const seen = new Set<string>();
   const out: Candidate[] = [];
   for (const r of (res?.results ?? []) as any[]) {

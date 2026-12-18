@@ -6,6 +6,19 @@
 // region-ownership, not an individual assignment. Assigns ONLY `sent`
 // estimates; never steals a converted estimate.
 import { prisma } from '../../shared/prisma';
+import { getD1Database } from '../../shared/prisma-d1';
+import { customerIdForEstimate, customerRegionInfo } from '../../modules/sales-regions/region-sync';
+
+/** Customer-derived region for one estimate row (null = no customer link). */
+async function customerRegionForEstimate(est: any): Promise<{ region: string; linked: boolean }> {
+  try {
+    const db = getD1Database();
+    const cid = await customerIdForEstimate(db, est);
+    if (!cid) return { region: '', linked: false };
+    const info = await customerRegionInfo(db, cid);
+    return { region: String(info?.region ?? ''), linked: true };
+  } catch { return { region: '', linked: false }; }
+}
 import { logger } from '../../shared/logger';
 import { invalidateRiskCache } from './risk';
 import { isValidRegion } from './regions';
@@ -56,14 +69,15 @@ export async function linkEnquiryEstimate(opts: {
     if (est.status !== 'sent') return { linked: false, reason: `status-${est.status}` };
     const hasCreator = !!(est as any).createdBy;
     const estRegion = String((est as any).region ?? '');
-    const staffRegion = String((tc as any).region ?? '');
     const updates: Record<string, unknown> = {};
     if (!hasCreator) updates.createdBy = agentId;
-    if (staffRegion && !estRegion) updates.region = staffRegion;
-    if (!updates.region && !estRegion) {
-      // Region-less creator (sales-head/manager rows carry no roster region):
-      // resolve the home region through the Customer Master (exact-or-manual,
-      // single-region — never guessed; fuzzy stays ledger-only).
+    // Region ALWAYS follows the linked Customer Master row (customer wins).
+    const cr = await customerRegionForEstimate(est);
+    if (cr.linked) {
+      if (String(estRegion) !== cr.region) updates.region = cr.region;
+    } else if (!estRegion) {
+      // Unlinked rows: resolve the home region through the Customer Master
+      // (exact-or-manual, single-region — never guessed; fuzzy stays ledger-only).
       try {
         const home = (await masterHomeRegions([String((est as any)?.customerName ?? '')])).get(
           normalizeClientKey((est as any)?.customerName),
@@ -74,7 +88,7 @@ export async function linkEnquiryEstimate(opts: {
     if (Object.keys(updates).length === 0) return { linked: false, reason: 'already-linked' };
     await prisma.estimate.update({ where: { estimateId: est.estimateId }, data: updates });
     try { await invalidateRiskCache(); } catch { /* non-fatal */ }
-    logger.info({ estimateNumber: est.estimateNumber, agentId, region: staffRegion }, 'enquiry-estimate link applied');
+    logger.info({ estimateNumber: est.estimateNumber, agentId, region: cr.region }, 'enquiry-estimate link applied');
     return { linked: true, reason: 'linked' };
   } catch (e: any) {
     logger.warn({ err: e?.message, estNo }, 'linkEnquiryEstimate failed');
@@ -136,10 +150,7 @@ export async function healConvertedAttribution(): Promise<{ scanned: number; cre
     scanned = needing.length;
     if (needing.length === 0) return { scanned, creators, regions };
 
-    const [enquiries, telecallers] = await Promise.all([
-      prisma.enquiry.findMany({ select: { estNumber: true, assignedAgentId: true, organizationId: true } }),
-      prisma.telecaller.findMany({ select: { id: true, region: true } }),
-    ]);
+    const enquiries = await prisma.enquiry.findMany({ select: { estNumber: true, assignedAgentId: true, organizationId: true } });
     // Region-less creators (sales-head rows) resolve through the Customer
     // Master — batched once for the whole sweep, never guessed.
     const masterMap = await masterHomeRegions(
@@ -153,10 +164,6 @@ export async function healConvertedAttribution(): Promise<{ scanned: number; cre
       arr.push(q);
       byNum.set(num, arr);
     }
-    const regionById = new Map<string, string>();
-    for (const t of (telecallers as any[]) ?? []) {
-      regionById.set(String(t.id), String(t.region ?? ''));
-    }
 
     for (const e of needing) {
       const num = normEst(e?.estimateNumber);
@@ -164,13 +171,14 @@ export async function healConvertedAttribution(): Promise<{ scanned: number; cre
       const org = String((e as any)?.organizationId ?? '');
       const pick = (org && matches.find((m) => String((m as any)?.organizationId ?? '') === org)) || matches[0] || null;
       let creator = String((e as any)?.createdBy ?? '').trim();
-      let region = String((e as any)?.region ?? '').trim();
       if (!creator && pick) creator = String((pick as any)?.assignedAgentId ?? '').trim();
-      if (!region && creator) region = String(regionById.get(creator) ?? '');
-      if (!region) region = masterMap.get(normalizeClientKey((e as any)?.customerName)) ?? '';
+      let region = String((e as any)?.region ?? '').trim();
+      const cr = await customerRegionForEstimate(e);
+      if (cr.linked) region = cr.region;
+      else if (!region) region = masterMap.get(normalizeClientKey((e as any)?.customerName)) ?? '';
       const data: Record<string, unknown> = {};
       if (creator && creator !== String((e as any)?.createdBy ?? '')) { data.createdBy = creator; creators += 1; }
-      if (region && region !== String((e as any)?.region ?? '')) { data.region = region; regions += 1; }
+      if ((cr.linked ? region !== String((e as any)?.region ?? '') : !!region && region !== String((e as any)?.region ?? ''))) { data.region = region; regions += 1; }
       if (Object.keys(data).length > 0) {
         await prisma.estimate.update({ where: { estimateId: String((e as any).estimateId) }, data });
       }
@@ -202,10 +210,7 @@ export async function healUnmappedEstimateRegions(): Promise<{ scanned: number; 
     scanned = needing.length;
     if (needing.length === 0) return { scanned, mapped };
 
-    const [enquiries, telecallers] = await Promise.all([
-      prisma.enquiry.findMany({ select: { estNumber: true, assignedAgentId: true, organizationId: true } }),
-      prisma.telecaller.findMany({ select: { id: true, region: true } }),
-    ]);
+    const enquiries = await prisma.enquiry.findMany({ select: { estNumber: true, assignedAgentId: true, organizationId: true } });
     const byNum = new Map<string, any[]>();
     for (const q of (enquiries as any[]) ?? []) {
       const num = normEst(q?.estNumber);
@@ -214,38 +219,15 @@ export async function healUnmappedEstimateRegions(): Promise<{ scanned: number; 
       arr.push(q);
       byNum.set(num, arr);
     }
-    const regionById = new Map<string, string>();
-    for (const t of (telecallers as any[]) ?? []) {
-      const region = String(t?.region ?? '').trim();
-      if (region) regionById.set(String(t.id), region);
-    }
     // Region-less creators (sales-head rows) resolve through the Customer
     // Master — batched once for the whole sweep, never guessed.
     const masterMap = await masterHomeRegions(needing.map((e) => String((e as any)?.customerName ?? '')));
 
     for (const e of needing) {
       const data: Record<string, unknown> = {};
-      let creator = String((e as any)?.createdBy ?? '').trim();
-      let region = regionById.get(creator) ?? '';
-      if (!creator) {
-        // The mapping enquiry's agent is the B2B creator of this estimate.
-        const matches = byNum.get(normEst(e.estimateNumber)) ?? [];
-        const org = String((e as any)?.organizationId ?? '');
-        const pick = (org && matches.find((m) => String((m as any)?.organizationId ?? '') === org)) || matches[0] || null;
-        const agent = String((pick as any)?.assignedAgentId ?? '').trim();
-        const agentRegion = agent ? regionById.get(agent) ?? '' : '';
-        if (agentRegion) {
-          creator = agent;
-          region = agentRegion;
-          data.createdBy = agent;
-        }
-      }
-      if (!region) {
-        // Legacy individual assignment is a region-only fallback.
-        const holder = String((e as any)?.assignedTelecallerId ?? '').trim();
-        if (holder) region = regionById.get(holder) ?? '';
-      }
-      if (!region) region = masterMap.get(normalizeClientKey((e as any)?.customerName)) ?? '';
+      const cr = await customerRegionForEstimate(e);
+      let region = cr.linked ? cr.region : '';
+      if (!cr.linked) region = masterMap.get(normalizeClientKey((e as any)?.customerName)) ?? '';
       if (region) data.region = region;
       if (Object.keys(data).length === 0) continue;
       await prisma.estimate.update({

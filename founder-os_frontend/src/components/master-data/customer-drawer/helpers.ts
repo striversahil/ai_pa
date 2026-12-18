@@ -9,13 +9,12 @@ import { secondaryFromCustomer } from "./types";
 export const DRAFT_KEYS: Array<keyof Draft> = [
   "companyName", "customerTypes", "extra", "contactPerson", "designation",
   "phones", "emails", "secondaryContacts", "gstin", "zone", "country", "state",
-  "cityZoho", "pincode", "latitude", "longitude", "shippingAddress",
+  "district", "pincode", "latitude", "longitude", "shippingAddress",
   "billingAddress", "officeAddress", "factoryAddress", "status", "notes",
 ];
 
-/** Geography the server keeps sales-head-only (state is the transformed
- * location field; region/subArea/district are not rendered at all). */
-export const MANAGER_KEYS = new Set<keyof Draft>(["country", "state"]);
+/** Geography the server keeps sales-head-only (country/state/district). */
+export const MANAGER_KEYS = new Set<keyof Draft>(["country", "state", "district"]);
 
 export const REGIONS = ["R1", "R2", "R3", "R4"];
 
@@ -35,7 +34,7 @@ export function toDraft(c: MasterCustomerDetail): Draft {
     zone: c.zone,
     country: c.country,
     state: c.state,
-    cityZoho: c.cityZoho || c.city,
+    district: c.district || c.city,
     pincode: c.pincode,
     latitude: c.latitude,
     longitude: c.longitude,

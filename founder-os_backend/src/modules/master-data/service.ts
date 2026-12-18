@@ -25,6 +25,9 @@ import {
   normalizeExtraValues, sectionsForTypes,
 } from './customer-schema';
 import { getAllowedTypeBases, listTypeSchemas } from './type-bases';
+import { regionForCustomer, recomputeCustomerRegion, loadRegionCatalog } from '../sales-regions/region-sync';
+import { recomputeAllRegions } from '../sales-regions/region-all';
+import { regionForCustomer as resolveCustomerRegion } from '../sales-regions/region-policy';
 
 export { getAllowedTypeBases } from './type-bases';
 
@@ -70,73 +73,8 @@ export async function getCustomerDetail(id: string): Promise<MasterCustomerDetai
 
 // ── Writes ──────────────────────────────────────────────────────────────────
 
-export function sanitizePatch(patch: CustomerPatch): { clean: Record<string, unknown>; changed: string[] } {
-  const clean: Record<string, unknown> = {};
-  const changed: string[] = [];
-  const put = (key: string, value: unknown) => {
-    clean[key] = value;
-    changed.push(key);
-  };
-  if ('displayName' in patch) put('displayName', cleanText(patch.displayName, 200));
-  if ('companyName' in patch) put('companyName', cleanText(patch.companyName, 200));
-  if ('contactPerson' in patch) put('contactPerson', cleanText(patch.contactPerson, 120));
-  if ('designation' in patch) put('designation', cleanText(patch.designation, 80));
-  if ('phones' in patch) {
-    const list = Array.isArray(patch.phones) ? patch.phones : [];
-    put('phones', list.map(normalizePhone).filter(Boolean).slice(0, 20));
-  }
-  if ('emails' in patch) {
-    const list = Array.isArray(patch.emails) ? patch.emails : [];
-    put('emails', list.map(normalizeEmail).filter(Boolean).slice(0, 20));
-  }
-  if ('gstin' in patch) put('gstin', normalizeGstin(patch.gstin));
-  if ('pincode' in patch) put('pincode', cleanText(patch.pincode, 12));
-  if ('zone' in patch) put('zone', cleanText(patch.zone, 40));
-  if ('cityZoho' in patch) put('cityZoho', cleanText(patch.cityZoho, 80));
-  if ('cityVerified' in patch) put('cityVerified', cleanText(patch.cityVerified, 80));
-  if ('shippingAddress' in patch) put('shippingAddress', cleanBlock(patch.shippingAddress, 600));
-  if ('billingAddress' in patch) put('billingAddress', cleanBlock(patch.billingAddress, 600));
-  if ('officeAddress' in patch) put('officeAddress', cleanBlock(patch.officeAddress, 600));
-  if ('factoryAddress' in patch) put('factoryAddress', cleanBlock(patch.factoryAddress, 600));
-  if ('latitude' in patch) put('latitude', cleanText(patch.latitude, 20));
-  if ('longitude' in patch) put('longitude', cleanText(patch.longitude, 20));
-  if ('secondaryContacts' in patch) {
-    const list = Array.isArray(patch.secondaryContacts) ? patch.secondaryContacts : [];
-    put('secondaryContacts', list
-      .map((contact) => ({
-        name: cleanText(contact?.name, 120),
-        designation: cleanText(contact?.designation, 80),
-        phones: (Array.isArray(contact?.phones) ? contact.phones : []).map(normalizePhone).filter(Boolean).slice(0, 20),
-      }))
-      .filter((contact) => contact.name || contact.phones.length > 0)
-      .slice(0, 10));
-  }
-  if ('notes' in patch) put('notes', cleanBlock(patch.notes, 2000));
-  if ('status' in patch) {
-    const s = cleanText(patch.status, 20).toLowerCase();
-    put('status', s.startsWith('inactive') ? 'Inactive' : 'Active');
-  }
-  if ('region' in patch) put('region', cleanText(patch.region, 8).toUpperCase());
-  if ('subArea' in patch) put('subArea', cleanText(patch.subArea, 80));
-  if ('state' in patch) put('state', cleanText(patch.state, 80));
-  if ('country' in patch) put('country', canonicalCountry(patch.country));
-  if ('district' in patch) put('district', cleanText(patch.district, 80));
-  // Client type: base is constrained to the sales-head's allowed list
-  // (validated in updateCustomer against getAllowedTypeBases); the tag is a
-  // free qualifier. Both resolve into the customerType/base/tag triple there.
-  if ('customerType' in patch) put('customerType', cleanText(patch.customerType, 80));
-  if ('customerTypes' in patch) put('customerTypes', normalizeCustomerTypes(patch.customerTypes));
-  if ('extra' in patch) {
-    const raw = patch.extra;
-    put('extra', raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
-  }
-  if ('typeTag' in patch) put('customerTypeTag', cleanText(patch.typeTag, 12).toUpperCase());
-  // Never let an unknown key through.
-  for (const key of Object.keys(clean)) {
-    if (!(key in PATCH_COLUMNS)) delete clean[key];
-  }
-  return { clean, changed: changed.filter((k) => k in PATCH_COLUMNS) };
-}
+import { sanitizePatch } from './sanitize';
+export { sanitizePatch };
 
 export interface Actor {
   id: string;
@@ -157,6 +95,21 @@ export async function updateCustomer(
   const existing = await getCustomerRow(key);
   if (!existing) throw new MasterDataError('customer not found', 404);
   const { clean, changed } = sanitizePatch(patch ?? {});
+  // Region always follows the client's district (domestic) / state (non-domestic)
+  // via the live Sales region catalog — editing location inside Customer Master
+  // re-derives it and (below) propagates to linked Estimate / Quote / Order.
+  const locationTouched = 'country' in clean || 'state' in clean || 'district' in clean || 'zone' in clean;
+  const nextCountry = 'country' in clean ? String(clean.country ?? '') : String((existing as any).country ?? '');
+  const nextState = 'state' in clean ? String(clean.state ?? '') : String((existing as any).state ?? '');
+  const nextDistrict = 'district' in clean ? String(clean.district ?? '') : String((existing as any).district ?? '');
+  const derivedRegion = await regionForCustomer(masterDb(), { country: nextCountry, state: nextState, district: nextDistrict });
+  delete clean.region;
+  const ri = changed.indexOf('region');
+  if (ri >= 0) changed.splice(ri, 1);
+  if (String(existing.region ?? '') !== derivedRegion) {
+    clean.region = derivedRegion;
+    changed.push('region');
+  }
   // Resolve any type touch into the full customerType/base/tag triple AND the
   // multi-type list. Every base must be one of the sales-head's allowed bases;
   // the tag stays a free qualifier on the primary (first) type.
@@ -210,7 +163,7 @@ export async function updateCustomer(
     clean.extra = { ...stored, ...values };
   }
   if (changed.length === 0) throw new MasterDataError('nothing to update', 400);
-  const managerOnly = changed.filter((k) => MANAGER_ONLY_FIELDS.has(k));
+  const managerOnly = changed.filter((k) => k !== 'region' && MANAGER_ONLY_FIELDS.has(k));
   if (managerOnly.length > 0 && !isManager) {
     throw new MasterDataError(
       `only the sales-head can change ${managerOnly.join(', ')}`,
@@ -235,6 +188,9 @@ export async function updateCustomer(
     },
   });
   await invalidateMasterDataCache();
+  if (locationTouched || String(existing.region ?? '') !== derivedRegion) {
+    await recomputeCustomerRegion(masterDb(), key).catch(() => null);
+  }
   // A type change re-maps the leaderboard's consumer/reseller split, which is
   // cached separately — bust it so the Controller re-reads immediately.
   if (typeTouched) {
@@ -321,6 +277,12 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
   if (parsed.customers.length === 0) {
     throw new MasterDataError('no customers found — expected { summary, regions: { R1: [...] } }', 400);
   }
+  // Region is always derived from the client's district (domestic) / state.
+  const catalog = await loadRegionCatalog(masterDb());
+  for (const c of parsed.customers) {
+    c.region = resolveCustomerRegion({ country: (c as any).country, state: c.state, district: c.district }, catalog);
+    c.present = [...new Set([...(c.present ?? []), 'region'])];
+  }
   // Additional information is typechecked against the selected client types'
   // union schema, exactly like a drawer save (unknown keys dropped, violations
   // reported per row). Only rows that CARRY the column are validated.
@@ -354,7 +316,7 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
     if (c.phones.length) fields.phones++;
     if (c.emails.length) fields.emails++;
     if (c.gstin) fields.gstin++;
-    if (c.cityZoho || c.cityVerified) fields.city++;
+    if (c.district) fields.city++;
     if (c.secondaryContacts.length > 0) fields.secondaryContacts++;
     if (c.shippingAddress) fields.shippingAddress++;
     if (c.billingAddress) fields.billingAddress++;
@@ -365,6 +327,8 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
   }
   await upsertRegions(parsed.regions);
   await upsertCustomers(parsed.customers);
+  // Propagate state-derived regions to linked estimates/quotes/orders.
+  await recomputeAllRegions(masterDb()).catch(() => null);
   const errors = parsed.skipped
     ? [`${parsed.skipped} record(s) skipped — ${parsed.skippedNoId} without a Zoho customer id, ${parsed.skippedNoName} without a name`]
     : [];

@@ -1,7 +1,7 @@
 // modules/sales-organizations/store.ts — persistence only for the BU catalog.
 //
 // Writes go through the d1-prisma model (`prisma.salesOrganization`); reads are
-// plain findMany. Mirrors modules/org/regions.ts (the region catalog) so the two
+// plain findMany. Mirrors modules/sales-regions/regions.ts (the region catalog) so the two
 // Controller catalogs behave the same.
 import { prisma } from '../../shared/prisma';
 import { toOrganization, type SalesOrganization } from './types';

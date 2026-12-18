@@ -121,3 +121,34 @@ export function routeRank(zone: unknown, district: unknown, city: unknown): numb
   if (Number.isFinite(byDistrict.rank)) return byDistrict.rank;
   return resolveRouteDistrict(zone, city).rank;
 }
+
+/** Canonical route spelling for a district/city (aliases + known route names). */
+export function canonicalRouteDistrict(raw: unknown): string {
+  const value = String(raw ?? '').trim();
+  const key = routeKey(value);
+  if (!key) return '';
+  const alias = ALIASES[key];
+  if (alias) return alias;
+  const hit = ALL_ZONES.get(key);
+  return hit ? hit.name : value.replace(/\s+/g, ' ');
+}
+
+/** Normalised comparison key for a district (aliases canonicalised first). */
+export function districtLookupKey(raw: unknown): string {
+  return routeKey(canonicalRouteDistrict(raw));
+}
+
+/** Every district on the bundled zone routes, in first-seen order. */
+export function allRouteDistricts(): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const zone of ROUTE_ZONES) {
+    for (const d of ROUTE[zone] ?? []) {
+      const key = districtLookupKey(d);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(d);
+    }
+  }
+  return out;
+}

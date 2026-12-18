@@ -23,13 +23,13 @@ export const DRAFT_FIELD_LABELS: Record<DraftField, string> = {
 
 export const STANDARD_CUSTOMER_TARGETS = [
   "companyName", "contactPerson", "designation", "phones", "emails",
-  "cityZoho", "state", "pincode", "gstin", "addresses", "notes",
+  "district", "state", "pincode", "gstin", "addresses", "notes",
 ] as const;
 
 export const STANDARD_TARGET_LABELS: Record<string, string> = {
   companyName: "Company name", contactPerson: "Contact person",
   designation: "Designation", phones: "Phone numbers", emails: "E-mail addresses",
-  cityZoho: "City", state: "State", pincode: "Pincode", gstin: "GSTIN",
+  district: "District", state: "State", pincode: "Pincode", gstin: "GSTIN",
   addresses: "Address", notes: "Notes",
 };
 

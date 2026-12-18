@@ -73,20 +73,13 @@ describe('backend module is dialer-only', () => {
     assert.ok(/agentIndexFor/.test(selection), 'agent bucket missing');
   });
 
-  it('reads the transformed book by zone, with the legacy region fallback', () => {
-    // The transformed extract carries `zone`, never `region`; a push still
-    // picks R1–R4. Mapping the tab to its Zoho zone is what keeps the
-    // Controller's state/client-type pickers populated (2026-12-03).
-    assert.ok(/ZONE_BY_REGION/.test(pure), 'zone mapping missing');
-    for (const [code, zone] of [['R1', 'North'], ['R2', 'Central'], ['R3', 'East'], ['R4', 'West & South']]) {
-      assert.ok(new RegExp(`${code}: '${zone.replace('&', '&')}'`).test(pure), `${code} → ${zone} missing`);
-    }
-    assert.ok(/zoneForRegion\(/.test(book), 'book reads must resolve the zone');
-    assert.ok(/zone = \?/.test(book), 'book reads must scope by zone');
-    assert.ok(/region = \?/.test(book), 'legacy region fallback missing');
+  it('reads the book by customer-derived region and route-synced district', () => {
+    assert.ok(/ZONE_BY_REGION/.test(pure), 'zone taxonomy still exists for route metadata');
+    assert.ok(!/zoneForRegion\(/.test(book), 'book reads must not scope by the Zoho zone');
+    assert.ok(/region = \?/.test(book), 'book reads must scope by the customer-derived region');
     assert.ok(/\|\| region/.test(selection), 'queued leads need the tab region backfill');
-    assert.ok(/const CITY = `COALESCE\(NULLIF\(TRIM\(cityVerified\), ''\), TRIM\(cityZoho\)\)`/.test(book), 'push district reads the transformed City');
-    assert.ok(/\$\{CITY\}/.test(book), 'push district queries must scope by City');
+    assert.ok(/const DISTRICT = `TRIM\(COALESCE\(district, ''\)\)`/.test(book), 'push district reads the route-synced district column');
+    assert.ok(/\$\{DISTRICT\}/.test(book), 'push district queries must scope by district');
   });
 });
 

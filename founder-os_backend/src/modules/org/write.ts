@@ -7,7 +7,7 @@
 import type { AuthStore } from "../auth/store-parts/types";
 import { canManagePerson, rosterTypeFor, isChartTitle } from "./access";
 import { getChartTitleLookup, getChartRowByTitle } from "./chart/store";
-import { cleanRegions, validateSalesPosting } from "./regions";
+import { cleanRegions, validateSalesPosting } from "../sales-regions/regions";
 import { fail, parseRegionList } from "./types";
 import type { AssignInput } from "./types";
 

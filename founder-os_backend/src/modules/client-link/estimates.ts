@@ -16,6 +16,7 @@ import { resolveRegion } from '../../automations/debtors-tracker/region-map-part
 import { loadManuals } from '../../automations/telecalling/client-segments-parts/io';
 import { normalizeClientKey } from '../../automations/telecalling/client-segments-parts/pure';
 import { linkStatement, type LinkWrite } from './store';
+import { syncEstimateLinkRegion } from '../sales-regions/region-sync';
 import type { LinkMatchKind, MapReport } from './types';
 
 type Db = D1Database;
@@ -84,6 +85,10 @@ export async function mapOpenEstimates(db: Db, opts: { remap?: boolean } = {}): 
   const at = new Date().toISOString();
   const stmts = writes.map((w) => linkStatement(db, w, at));
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  // A newly linked estimate follows its customer's derived region.
+  for (const w of writes) {
+    if (w.customerId) await syncEstimateLinkRegion(db, w.refId, w.customerId).catch(() => null);
+  }
   return report;
 }
 

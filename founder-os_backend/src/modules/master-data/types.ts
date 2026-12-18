@@ -140,7 +140,7 @@ export interface MasterFilterOptions {
   countries: string[];
   /** States/provinces for the selected country (empty until one is picked). */
   states: string[];
-  /** City values for the selected state (the transformed `location.district`). */
+  /** Route-synced districts for the selected state. */
   districts: string[];
   subAreas: string[];
   owners: string[];
@@ -178,7 +178,7 @@ export interface CustomerPatch {
   gstin?: string;
   pincode?: string;
   zone?: string;
-  /** The transformed location.district — shown as City (City (Zoho)). */
+  /** Legacy Zoho city columns (not a district source). */
   cityZoho?: string;
   cityVerified?: string;
   shippingAddress?: string;
@@ -223,7 +223,8 @@ export interface CreateCustomerInput {
   zone?: string;
   country?: string;
   state?: string;
-  cityZoho?: string;
+  /** Route-synced district — required for a manual new client. */
+  district?: string;
   pincode?: string;
   shippingAddress?: string;
   billingAddress?: string;

@@ -1416,6 +1416,22 @@ export async function reopenOrderLocal(args: {
   return { order: await getOrder(str(orderRow.id)), lifecycle };
 }
 
+/** Customer Master region for a batch of customer ids (chunked for D1 binds). */
+async function loadCustomerRegions(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const uniq = [...new Set(ids.map((r) => str(r).trim()).filter(Boolean))];
+  for (let i = 0; i < uniq.length; i += 80) {
+    try {
+      const rows: any[] = await (prisma as any).coreCustomer.findMany({
+        where: { id: { in: uniq.slice(i, i + 80) } },
+        select: { id: true, region: true },
+      });
+      for (const r of rows) out.set(str(r.id), str(r.region).trim());
+    } catch { /* fallback to estimate index */ }
+  }
+  return out;
+}
+
 export async function loadEstimateRegionIndex(refs: string[]): Promise<EstimateRegionIndex> {
   const unique = [...new Set(refs.map((r) => str(r).trim()).filter(Boolean))];
   if (!unique.length) return new Map();
@@ -1466,6 +1482,17 @@ export async function syncOrders(args: {
   const byKey = new Map<string, any>();
   for (const r of existingRows) byKey.set(soKey(str(r.org), str(r.soNumber)), r);
   const regionIndex = await loadEstimateRegionIndex(orders.map((o) => str(o.ref)));
+  // Customer Master region always wins for a linked order; the estimate index
+  // is only the legacy fallback when no customer link resolves.
+  const customerRegions = await loadCustomerRegions([
+    ...orders.map((o) => str(o.customerId)),
+    ...existingRows.map((r) => str(r.customerId)),
+  ]);
+  const orderRegionFor = (customerId: unknown, ref: unknown, org: unknown): string => {
+    const cid = str(customerId).trim();
+    if (cid && customerRegions.has(cid)) return customerRegions.get(cid) ?? '';
+    return resolveOrderRegion(regionIndex, ref, org);
+  };
 
   const result: SyncResult = {
     created: 0,
@@ -1550,7 +1577,7 @@ export async function syncOrders(args: {
         status: str(o.status).toLowerCase() || 'open',
         salesperson: str(o.salesperson),
         referenceNumber: str(o.ref).slice(0, 120),
-        region: resolveOrderRegion(regionIndex, o.ref, org),
+        region: orderRegionFor(o.customerId, o.ref, org),
         billingAddress: str(o.billingAddress).slice(0, 600),
         shippingAddress: str(o.shippingAddress).slice(0, 600),
         paymentTerms: str(o.paymentTerms).slice(0, 120),
@@ -1608,7 +1635,7 @@ export async function syncOrders(args: {
     // Region is DERIVED: re-resolve every tick so a Controller re-home (which
     // rewrites Estimate.region) lands here without any extra wiring.
     const nextRef = str(o.ref).slice(0, 120) || str(existing.referenceNumber);
-    const nextRegion = resolveOrderRegion(regionIndex, nextRef, org);
+    const nextRegion = orderRegionFor(str(o.customerId) || str(existing.customerId), nextRef, org);
     const regionChanged = str(existing.region) !== nextRegion;
     if (str(existing.fingerprint) === fp && !healedNow && !addrChanged && !payChanged && !regionChanged) {
       result.unchanged++;

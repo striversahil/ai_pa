@@ -5,6 +5,7 @@
 // master-data/create.ts) or links to an existing account instead.
 import { createCustomer } from '../master-data/create';
 import { zoneForRegion } from '../customer-push/pure';
+import { syncEnquiryLinkRegion } from '../sales-regions/region-sync';
 import { canManageRegion } from '../campaigns/access';
 import type { CampaignAccess } from '../campaigns/types';
 import { resolveSelfTelecallerId } from '../telecalling/self-roster';
@@ -36,10 +37,11 @@ export async function planClientLink(db: Db, raw: any): Promise<LinkPlan> {
   }
   const account: Required<NewAccountInput> = {
     name: clean(n.name, 200), contactName: clean(n.contactName, 120), phone: clean(n.phone, 40),
-    email: clean(n.email, 160).toLowerCase(), city: clean(n.city, 80), state: clean(n.state, 80), customerType: clean(n.customerType, 80),
+    email: clean(n.email, 160).toLowerCase(), district: clean(n.district, 80), state: clean(n.state, 80), customerType: clean(n.customerType, 80),
   };
   if (account.name.length < 2) throw new ClientLinkError('New account: enter the company name', 400);
   if (account.phone.replace(/\D/g, '').length < 10) throw new ClientLinkError('New account: enter a 10-digit phone number', 400);
+  if (!account.district) throw new ClientLinkError('New account: choose the district', 400);
   const dup: any = await db.prepare(
     `SELECT id, COALESCE(NULLIF(TRIM(displayName),''), companyName) AS name FROM core_customer
       WHERE (LOWER(TRIM(companyName)) = LOWER(?) OR LOWER(TRIM(displayName)) = LOWER(?)) AND (status IS NULL OR status <> 'DELETED') LIMIT 1`,
@@ -61,6 +63,7 @@ export async function applyClientLink(db: Db, enquiryId: string, plan: LinkPlan,
   const actor: Actor = { id: String(me?.user?.id ?? ''), name: String(me?.user?.name ?? me?.user?.email ?? '') };
   if (plan.mode === 'existing') {
     await linkStatement(db, { kind: 'enquiry', refId: enquiryId, customerId: plan.customerId, matchKind: 'picked', score: 1, by: actor.id, byName: actor.name }).run();
+    await syncEnquiryLinkRegion(db, enquiryId).catch(() => null);
     return { link: await getLink(db, 'enquiry', enquiryId), request: null };
   }
   const open = await requestForEnquiry(db, enquiryId);
@@ -109,7 +112,7 @@ export async function approveRequest(db: Db, id: string, body: any, access: Camp
       emails: req.email ? [req.email] : [],
       zone: zoneForRegion(req.region) || '',
       state: req.state,
-      cityZoho: req.city,
+      district: req.district,
       notes: `Created from enquiry account request (approved by ${actor.name})`,
     }, actor);
     customerId = String((created as any)?.id ?? (created as any)?.customer?.id ?? '');
@@ -119,6 +122,7 @@ export async function approveRequest(db: Db, id: string, body: any, access: Camp
   const stmts = [decideStatement(db, id, status, customerId, actor.id, actor.name, clean(body?.note, 500))];
   if (req.enquiryId) stmts.push(linkStatement(db, { kind: 'enquiry', refId: req.enquiryId, customerId, matchKind: 'approved', score: 1, by: actor.id, byName: actor.name }));
   await db.batch(stmts);
+  if (req.enquiryId) await syncEnquiryLinkRegion(db, req.enquiryId).catch(() => null);
   return (await getRequest(db, id))!;
 }
 

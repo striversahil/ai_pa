@@ -6,7 +6,7 @@ import { useAuth } from "@/auth/AuthContext";
 import AutoDialerSection from "@/components/telecalling/auto-dialer/AutoDialerSection";
 import RehomeEstimateSection from "@/components/telecalling/RehomeEstimateSection";
 import SalesHolidaysSection from "@/components/telecalling/SalesHolidaysSection";
-import ClientSegmentSection from "@/components/telecalling/ClientSegmentSection";
+import ClientCategoryMapperSection from "./sales-controller-panel/ClientCategoryMapperSection";
 import CustomerSchemaSection from "@/components/telecalling/CustomerSchemaSection";
 import PairingConsole from "@/components/field-logger/PairingConsole";
 import ExpenseReview from "@/components/field-logger/ExpenseReview";
@@ -86,9 +86,10 @@ export default function SalesControllerPanel() {
         <h3 className="mb-1 text-lg font-bold">🎛️ Controller</h3>
         <p className="mb-0 text-xs text-zinc-500 dark:text-zinc-400">
           Root/sales-head control — seat people on the Sales chart and assign
-          their regions, link unmapped estimates, reset history.
+          their regions, map client type categories, link unmapped estimates, reset history.
         </p>
       </section>
+      <ClientCategoryMapperSection refreshAll={refreshAll} />
       {!!tele.error && !tele.loading && (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-600 dark:text-rose-300">
           Controller failed to load — {String((tele.error as any)?.message ?? tele.error)}{" "}
@@ -128,7 +129,6 @@ export default function SalesControllerPanel() {
         setError={setRosterError}
         refreshAll={refreshAll}
       />
-      <ClientSegmentSection refreshAll={refreshAll} />
       <CustomerSchemaSection />
       <SalesHolidaysSection refreshAll={refreshAll} />
       <HistoryResetSection

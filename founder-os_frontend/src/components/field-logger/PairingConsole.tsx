@@ -37,13 +37,19 @@ export default function PairingConsole({ regions }: { regions: SalesRegionsData 
     return map;
   }, [postings.data]);
 
+  const sequenceKey = useMemo(
+    () => (regions.regions.find((r) => r.code === current)?.districts ?? []).join("|"),
+    [regions, current],
+  );
   useEffect(() => {
-    if (!current || districts[current]) return;
+    if (!current) return;
+    let alive = true;
     fetchFieldRoute(current).then(
-      (out) => setDistricts((prev) => ({ ...prev, [current]: out.districts ?? [] })),
-      () => setDistricts((prev) => ({ ...prev, [current]: [] })),
+      (out) => alive && setDistricts((prev) => ({ ...prev, [current]: out.districts ?? [] })),
+      () => alive && setDistricts((prev) => ({ ...prev, [current]: [] })),
     );
-  }, [current, districts]);
+    return () => { alive = false; };
+  }, [current, sequenceKey]);
 
   const staff = useMemo(() => {
     const region = regions.regions.find((r) => r.code === current);

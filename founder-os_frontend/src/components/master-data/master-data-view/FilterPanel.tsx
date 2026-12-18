@@ -21,7 +21,7 @@ export function FilterPanel({ filters, set, setState, setCountry, options }: {
         <FilterSelect label="Client type" value={filters.typeBase} onChange={(v) => set("typeBase", v)} options={options.types} allLabel="Any type" />
         <FilterSelect label="Country" value={filters.country} onChange={setCountry} options={options.countries} allLabel="Any country" />
         <FilterSelect label="State / province" value={filters.state} onChange={setState} options={options.states} allLabel={filters.country ? "Any state" : "Pick a country first"} disabled={!filters.country} />
-        <FilterSelect label="District / city" value={filters.district} onChange={(v) => set("district", v)} options={options.districts} allLabel={filters.state ? "Any district" : "Pick a state first"} disabled={!filters.state} />
+        <FilterSelect label="District" value={filters.district} onChange={(v) => set("district", v)} options={options.districts} allLabel={filters.state ? "Any district" : "Pick a state first"} disabled={!filters.state} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-zinc-200/70 pt-3 dark:border-zinc-800">
         <span className="mr-1 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">Only include</span>

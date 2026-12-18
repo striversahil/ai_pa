@@ -37,7 +37,7 @@ export const MAX_SCHEMA_SECTIONS = 12;
 export const MAX_SECTION_FIELDS = 40;
 export const MAX_ROW_FIELDS = 25;
 export const MAX_FIELD_OPTIONS = 40;
-export const MAX_CUSTOMER_TYPES = 8;
+export const MAX_CUSTOMER_TYPES = 10;
 export const MAX_ROW_ENTRIES = 50;
 
 function text(v: unknown, max = 200): string {

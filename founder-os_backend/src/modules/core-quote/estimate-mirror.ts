@@ -90,8 +90,8 @@ export async function mirrorQuoteToEstimate(q: CoreQuote | null | undefined): Pr
       wrote = true;
     } else if (!fromZoho) {
       // App quotes keep their header in step (items edited → total moves).
-      const data: Record<string, unknown> = { ...headerOf(q), lastSyncTime: new Date() };
-      if (!prev.region && q.region) data.region = String(q.region);
+      // Region follows the quote (itself customer-derived) — customer always wins.
+      const data: Record<string, unknown> = { ...headerOf(q), lastSyncTime: new Date(), region: String(q.region ?? '') };
       if (!prev.createdBy) { const by = await ownerOf(String(q.enquiryId ?? '')); if (by) data.createdBy = by; }
       await model.update({ where: { estimateId }, data });
       wrote = true;

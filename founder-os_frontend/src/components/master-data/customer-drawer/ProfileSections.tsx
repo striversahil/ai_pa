@@ -9,7 +9,7 @@ import { Compass, MapPin, ReceiptText } from "lucide-react";
 import type { MasterCustomer, MasterCustomerDetail } from "@/master-data/types";
 import { Field, ReadOnlyValue, inputClass } from "../ui";
 import { COUNTRY_CHOICES } from "@/master-data/countries";
-import { mergeCityOptions, mergeStateOptions } from "@/master-data/locations";
+import { mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
 import { useLocationOptions } from "@/master-data/useLocationOptions";
 import SectionCard from "./SectionCard";
 import type { Draft } from "./types";
@@ -150,21 +150,21 @@ export function LocationTaxSection({ shown, draft, editing, set, canManage }: Pr
   // exactly as the extract recorded them (read-only grey).
   const locations = useLocationOptions(draft?.country ?? "", draft?.state ?? "");
   const stateOptions = mergeStateOptions(draft?.country ?? "", locations.states, draft?.state ?? "");
-  const cityOptions = mergeCityOptions(locations.cities, draft?.cityZoho ?? "");
+  const districtOptions = mergeDistrictOptions(locations.districts, draft?.district ?? "");
   const changeCountry = (country: string) => {
     if (!draft || country === draft.country) return;
     set("country", country);
     // A state/city belongs to one country — never keep the old pair.
     set("state", "");
-    set("cityZoho", "");
+    set("district", "");
   };
   const changeState = (state: string) => {
     if (!draft || state === draft.state) return;
     set("state", state);
-    set("cityZoho", "");
+    set("district", "");
   };
   return (
-    <SectionCard icon={Compass} title="Location & tax" hint="Country and state are manager-only; pincode and coordinates are read-only">
+    <SectionCard icon={Compass} title="Location & tax" hint="Country, state and district are manager-only; pincode and coordinates are read-only">
       {editing && draft ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Zone"><input className={inputClass} value={draft.zone} onChange={(e) => set("zone", e.target.value)} /></Field>
@@ -181,10 +181,10 @@ export function LocationTaxSection({ shown, draft, editing, set, canManage }: Pr
               {stateOptions.map((state) => <option key={state} value={state}>{state}</option>)}
             </select>
           </Field>
-          <Field label="City" hint={!draft.state ? "Pick a state first" : undefined}>
-            <select className={inputClass} value={draft.cityZoho} disabled={!draft.state} onChange={(e) => set("cityZoho", e.target.value)}>
-              <option value="">{draft.state ? (locations.loading ? "Loading cities…" : "Select city") : "Pick a state first"}</option>
-              {cityOptions.map((city) => <option key={city} value={city}>{city}</option>)}
+          <Field label="District" hint={!draft.state ? "Pick a state first" : canManage ? undefined : "Sales-head / root only"}>
+            <select className={inputClass} value={draft.district} disabled={!draft.state || !canManage} onChange={(e) => set("district", e.target.value)}>
+              <option value="">{draft.state ? (locations.loading ? "Loading districts…" : "Select district") : "Pick a state first"}</option>
+              {districtOptions.map((district) => <option key={district} value={district}>{district}</option>)}
             </select>
           </Field>
           <Field label="Pincode" hint="Read-only — from the extract"><input className={LOCKED} value={draft.pincode} disabled readOnly /></Field>
@@ -196,7 +196,7 @@ export function LocationTaxSection({ shown, draft, editing, set, canManage }: Pr
         <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
           <RO label="Zone">{[shown.zone].filter(Boolean).join(" · ")}</RO>
           <RO label="Country / state">{[shown.country, shown.state].filter(Boolean).join(" · ")}</RO>
-          <RO label="City / pincode">{[shown.city, shown.pincode].filter(Boolean).join(" · ")}</RO>
+          <RO label="District / pincode">{[shown.district, shown.pincode].filter(Boolean).join(" · ")}</RO>
           <RO label="Latitude / longitude">{[shown.latitude, shown.longitude].filter(Boolean).join(" , ")}</RO>
           <div>
             <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">

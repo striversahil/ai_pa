@@ -170,7 +170,7 @@ describe('the default download is byte-compatible with the old export', () => {
 });
 
 describe('opt-in depth renders readable cells', () => {
-  const keys = ['customerId', 'notes', 'businessHistory', 'outstandingTotal', 'advanceReceived', 'extra', 'cityZoho', 'cityVerified'];
+  const keys = ['customerId', 'notes', 'businessHistory', 'outstandingTotal', 'advanceReceived', 'extra', 'district'];
 
   it('JSON keeps structured values (history, outstanding in rupees, extra)', () => {
     const json = JSON.parse(exporter.buildCustomerExport([row], 'json', keys).body)[0];
@@ -179,8 +179,7 @@ describe('opt-in depth renders readable cells', () => {
     assert.equal(json['Outstanding Receivable'], 1234.5, 'paise are converted to rupees');
     assert.equal(json['Advance Received'], 10);
     assert.equal(json['Additional Information'].belt_width, 1000);
-    assert.equal(json['City (Zoho)'], 'Pune Zoho', 'the raw stored column, never the display fallback');
-    assert.equal(json['City (Verified)'], 'Pune Verified');
+    assert.equal(json['District'], 'Pune District');
   });
 
   it('CSV/TSV render human text for history, money and extra', () => {
@@ -203,7 +202,7 @@ describe('import reads a Customer Master JSON export back', () => {
     assert.equal(parsed.companyName, 'Acme Mills');
     assert.deepEqual(parsed.customerTypes, ['Flour Mill', 'Reseller']);
     assert.equal(parsed.contactPerson, 'Asha');
-    assert.equal(parsed.cityZoho, 'Pune');
+    assert.equal(parsed.cityZoho, '', 'legacy Zoho city is no longer populated');
     assert.equal(parsed.district, 'Pune District');
     assert.equal(parsed.notes, 'SECRET INTERNAL NOTE');
     assert.deepEqual(parsed.secondaryContacts, [{ name: 'Ravi', designation: 'Buyer', phones: ['+919000000000'] }]);
@@ -211,7 +210,7 @@ describe('import reads a Customer Master JSON export back', () => {
 
   it('presence is key-based: carried keys (even empty) overwrite, absent keys keep', () => {
     const full = new Set(parser.parseImportPayload([exported]).customers[0].present);
-    for (const key of ['company', 'customerTypes', 'status', 'phones', 'emails', 'notes', 'district', 'cityZoho', 'extra']) {
+    for (const key of ['company', 'customerTypes', 'status', 'phones', 'emails', 'notes', 'district', 'extra']) {
       assert.ok(full.has(key), `${key} must be marked carried by the export`);
     }
     const partial = parser.parseImportPayload([{
@@ -219,8 +218,7 @@ describe('import reads a Customer Master JSON export back', () => {
     }]).customers[0];
     const present = new Set(partial.present);
     assert.ok(present.has('company'));
-    assert.ok(present.has('cityZoho'), 'an empty City is still carried');
-    assert.equal(partial.cityZoho, '', 'empty-but-present clears the stored value');
+    assert.ok(!present.has('district'), 'an empty City carries no route district');
     assert.ok(present.has('extra'));
     assert.deepEqual(partial.extra, {}, 'empty additional information clears the answers');
     assert.ok(!present.has('notes'), 'an absent Notes key keeps the stored note');
@@ -228,19 +226,16 @@ describe('import reads a Customer Master JSON export back', () => {
     assert.ok(!present.has('phones'), 'an absent phone column keeps the stored numbers');
   });
 
-  it('an empty Region cell derives R1–R4 from the zone instead of wiping it', () => {
+  it('region comes from Customer Master state (service), never the Zoho zone', () => {
     const parsed = parser.parseImportPayload([{
       'Customer ID': '1584229000000574075',
       Company: '( Closed) AR TAVARGIRI & RK Roller Flour Mill (KA) Hubli',
       Zone: 'West & South', Region: '', 'State / Province': 'Karnataka', City: 'Dharwad',
     }]).customers[0];
-    assert.equal(parsed.region, 'R4');
+    assert.equal(parsed.region, '', 'parser leaves region to the state-derived service');
     assert.equal(parsed.zone, 'West & South');
     assert.ok(new Set(parsed.present).has('region'), 'derived region must overwrite the stored value');
-    const intl = parser.parseImportPayload([{
-      'Customer ID': 'X1', Company: 'Intl Co', Zone: 'International', Region: '',
-    }]).customers[0];
-    assert.equal(intl.region, '', 'International stays unmapped — never invent a region');
+    assert.equal(parsed.district, 'Dharwad', 'city resolves to its route-synced district');
   });
 
   it('Additional Contacts readable text round-trips', () => {
@@ -254,15 +249,15 @@ describe('import reads a Customer Master JSON export back', () => {
     assert.deepEqual(parsed.phones, ['+919000000000', '+919111111111']);
   });
 
-  it('the transformed extract still maps location.district to City, never District', () => {
+  it('the transformed extract maps location.district to the route-synced District, never City', () => {
     const parsed = parser.parseImportPayload([{
       'Customer ID (Zoho)': 'Z4', 'company-name': 'Extract Co',
       location: { state: 'Chandigarh', district: 'Chandigarh' },
     }]).customers[0];
-    assert.equal(parsed.cityZoho, 'Chandigarh');
-    assert.equal(parsed.district, '');
-    assert.ok(new Set(parsed.present).has('cityZoho'));
-    assert.ok(!new Set(parsed.present).has('district'), 'an absent District key can never wipe the manager column');
+    assert.equal(parsed.cityZoho, '', 'legacy Zoho city is no longer populated');
+    assert.equal(parsed.district, 'Chandigarh');
+    assert.ok(new Set(parsed.present).has('district'));
+    assert.ok(!new Set(parsed.present).has('cityZoho'));
   });
 });
 

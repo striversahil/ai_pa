@@ -5,7 +5,7 @@ import React, { useState } from "react";
 import { useClientSearch, useClientTypes } from "@/client-link/hooks";
 import { EMPTY_ACCOUNT, type ClientLinkInput, type ClientSearchHit, type NewAccountInput } from "@/client-link/api";
 import { COUNTRY_CHOICES } from "@/master-data/countries";
-import { mergeCityOptions, mergeStateOptions } from "@/master-data/locations";
+import { mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
 import { useLocationOptions } from "@/master-data/useLocationOptions";
 
 const INPUT = "w-full px-3 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-sm text-[var(--text-primary)]";
@@ -28,7 +28,7 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
   const account = value && "newAccount" in value ? value.newAccount : null;
   const locations = useLocationOptions(account ? country : "", account?.state ?? "");
   const stateOptions = mergeStateOptions(country, locations.states, account?.state ?? "");
-  const cityOptions = mergeCityOptions(locations.cities, account?.city ?? "");
+  const districtOptions = mergeDistrictOptions(locations.districts, account?.district ?? "");
 
   const pick = (hit: ClientSearchHit) => { setPicked(hit); onChange({ customerId: hit.id }); };
   const clear = () => { setPicked(null); onChange(null); };
@@ -37,12 +37,12 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
   // A state/city belongs to one country — never keep a mismatched pair.
   const changeCountry = (next: string) => {
     setCountry(next);
-    if (account && (account.state || account.city)) {
-      onChange({ newAccount: { ...account, state: "", city: "" } });
+    if (account && (account.state || account.district)) {
+      onChange({ newAccount: { ...account, state: "", district: "" } });
     }
   };
   const changeState = (next: string) => {
-    if (account) onChange({ newAccount: { ...account, state: next, city: "" } });
+    if (account) onChange({ newAccount: { ...account, state: next, district: "" } });
   };
 
   return (
@@ -53,7 +53,7 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
         <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2">
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{picked.name}</p>
-            <p className="truncate text-[11px] text-[var(--text-tertiary)]">{[picked.city, picked.state, picked.zone, picked.type].filter(Boolean).join(" · ")}</p>
+            <p className="truncate text-[11px] text-[var(--text-tertiary)]">{[picked.district, picked.state, picked.zone, picked.type].filter(Boolean).join(" · ")}</p>
           </div>
           <button type="button" onClick={clear} className="shrink-0 text-xs font-bold text-brand-indigo bg-transparent border-0 cursor-pointer">Change</button>
         </div>
@@ -79,10 +79,10 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
               <option value="">State / province…</option>
               {stateOptions.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
-            <select className={INPUT} value={account.city} disabled={!account.state}
-              onChange={(e) => setField("city", e.target.value)}>
-              <option value="">{account.state ? (locations.loading ? "Loading cities…" : "City…") : "Pick a state first"}</option>
-              {cityOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+            <select className={INPUT} value={account.district} disabled={!account.state}
+              onChange={(e) => setField("district", e.target.value)}>
+              <option value="">{account.state ? (locations.loading ? "Loading districts…" : "District…") : "Pick a state first"}</option>
+              {districtOptions.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
         </div>
@@ -98,7 +98,7 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
                   className="block w-full text-left px-3 py-2 hover:bg-[var(--bg-input)] bg-transparent border-0 cursor-pointer">
                   <span className="block text-sm font-semibold text-[var(--text-primary)] truncate">{h.name}</span>
                   <span className="block text-[11px] text-[var(--text-tertiary)] truncate">
-                    {[h.city, h.state, h.zone, h.type, h.phoneTail ? `…${h.phoneTail}` : ""].filter(Boolean).join(" · ")}
+                    {[h.district, h.state, h.zone, h.type, h.phoneTail ? `…${h.phoneTail}` : ""].filter(Boolean).join(" · ")}
                   </span>
                 </button>
               ))}

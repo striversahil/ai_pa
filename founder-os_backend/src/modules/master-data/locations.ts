@@ -1,25 +1,24 @@
 // locations.ts — the Customer Master's location vocabulary for forms.
 //
-// State and city become selection fields (founder decision 2026-12-11) in the
-// manual New client form, the enquiry new-account request and the record
-// drawer. The book itself is the vocabulary: states are the distinct `state`
-// values of a country, cities are the distinct city expression of a state —
-// never a hardcoded list that would drift from the extract. One cached read
-// serves every picker; master-data writes bust the prefix with the summaries.
+// State and district are selection fields. The book itself is the vocabulary:
+// states are the distinct `state` values of a country, districts are the
+// distinct route-synced `district` values of a state — never a hardcoded list
+// and never the legacy Zoho city columns. One cached read serves every picker;
+// master-data writes bust the prefix with the summaries.
 import { cached } from '../../shared/cache';
 import { LIVE_WHERE, masterDb } from './store';
 
 export const LOCATIONS_PREFIX = 'master:locations:v1:';
 const LOCATIONS_TTL_MS = 5 * 60 * 1000;
 
-/** Same city expression as the list SQL (`cityVerified` wins, then `cityZoho`). */
-const CITY_SQL = `COALESCE(NULLIF(TRIM("cityVerified"), ''), TRIM("cityZoho"))`;
+/** Route-synced district column (the only canonical district). */
+const DISTRICT_SQL = `TRIM("district")`;
 
 export interface LocationOptions {
   /** Distinct states/provinces of the chosen country (all countries when ''). */
   states: string[];
-  /** Distinct cities of the chosen state (empty until a state is chosen). */
-  cities: string[];
+  /** Distinct route-synced districts of the chosen state (empty until one is chosen). */
+  districts: string[];
 }
 
 /** Case-insensitive dedupe, keeping the most frequent spelling (the book can
@@ -44,7 +43,7 @@ export async function getLocationOptions(country: string, state: string): Promis
   const stateKey = state.trim();
   return cached(`${LOCATIONS_PREFIX}${countryKey}|${stateKey}`, LOCATIONS_TTL_MS, async () => {
     const db = masterDb();
-    if (!db) return { states: [], cities: [] };
+    if (!db) return { states: [], districts: [] };
     const statesStmt = countryKey
       ? db.prepare(
           `SELECT TRIM("state") AS v, COUNT(*) AS n FROM core_customer
@@ -60,11 +59,11 @@ export async function getLocationOptions(country: string, state: string): Promis
     // disabled until the parent is chosen, exactly like the filter panel).
     const citiesStmt = stateKey
       ? db.prepare(
-          `SELECT ${CITY_SQL} AS v, COUNT(*) AS n FROM core_customer
+          `SELECT ${DISTRICT_SQL} AS v, COUNT(*) AS n FROM core_customer
             WHERE ${LIVE_WHERE} AND TRIM("state") = ?${
               countryKey ? ' AND TRIM("country") = ?' : ''
-            } AND ${CITY_SQL} <> ''
-            GROUP BY ${CITY_SQL}`,
+            } AND ${DISTRICT_SQL} <> ''
+            GROUP BY ${DISTRICT_SQL}`,
         ).bind(...(countryKey ? [stateKey, countryKey] : [stateKey]))
       : null;
     const [statesRes, citiesRes] = await Promise.all([
@@ -73,7 +72,7 @@ export async function getLocationOptions(country: string, state: string): Promis
     ]);
     return {
       states: distinctPlaces((statesRes?.results ?? []) as any[]),
-      cities: distinctPlaces((citiesRes?.results ?? []) as any[]),
+      districts: distinctPlaces((citiesRes?.results ?? []) as any[]),
     };
   });
 }

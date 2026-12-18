@@ -26,7 +26,7 @@ export async function getMasterSummary(region: string | undefined, state: string
   return jsonOrThrow<MasterSummary>(res);
 }
 
-/** State / city picker vocabulary (the live book, cached server-side). Read
+/** State / district picker vocabulary (the live book, cached server-side). Read
  *  by every signed-in viewer because the enquiry form has no master grant. */
 export async function getLocationOptions(country: string, state: string): Promise<LocationOptions> {
   const res = await fetch(pagedUrl("/api/master-data/locations", { country, state }), { cache: "no-store" });

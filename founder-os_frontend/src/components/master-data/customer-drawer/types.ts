@@ -28,7 +28,7 @@ export interface Draft {
   zone: string;
   country: string;
   state: string;
-  cityZoho: string;
+  district: string;
   pincode: string;
   latitude: string;
   longitude: string;

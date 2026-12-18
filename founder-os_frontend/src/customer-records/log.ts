@@ -39,16 +39,20 @@ export const ACTION_LABELS: Record<string, string> = {
   "change-approved": "Change approved",
   "change-rejected": "Change rejected",
   "history-append": "Business history updated",
+  "region-derived": "Region updated",
+  "client-type-changed": "Client type changed",
 };
 
 export const FIELD_LABELS: Record<string, string> = {
   displayName: "Display name", companyName: "Company name", contactPerson: "Contact person",
   designation: "Designation", phones: "Phones", emails: "E-mails", gstin: "GSTIN", pincode: "Pincode",
-  zone: "Zone", cityZoho: "City", cityVerified: "City (verified)", shippingAddress: "Shipping address",
+  zone: "Zone", shippingAddress: "Shipping address",
   billingAddress: "Billing address", officeAddress: "Office address", factoryAddress: "Factory address",
   latitude: "Latitude", longitude: "Longitude", secondaryContacts: "Additional contacts", notes: "Notes",
   status: "Client status", region: "Region", subArea: "Sub-area", state: "State", country: "Country",
   district: "District", customerType: "Client type", customerTypes: "Client types",
+  segment: "Category", typeBase: "Client type", oldRegion: "Region (before)", newRegion: "Region (after)",
+  estimateNumber: "Estimate", customerName: "Client", oldClient: "Client (before)", newClient: "Client (after)",
   customerTypeBase: "Primary type", customerTypeTag: "Type tag", extra: "Additional information",
 };
 
@@ -66,6 +70,12 @@ export const EVENT_LABELS: Record<string, string> = {
   "customer.deleted": "Client deleted",
   "customer.change_requested": "Change requested",
   "customer.business_history.updated": "Business history updated",
+  "customer.client_type_changed": "Client type changed",
+  "customer.region_updated": "Region updated",
+  "customer.type_category_changed": "Client category mapped",
+  "customer.segment_changed": "Consumer / reseller updated",
+  "estimate.client_linked": "Estimate linked to client",
+  "sales.region_district_sequence_updated": "District sequence saved",
   "call.logged": "Call logged",
   "call.dispositioned": "Call dispositioned",
   "fieldvisit.received": "Field visit received",

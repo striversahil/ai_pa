@@ -12,9 +12,9 @@
 import { randomToken, hashToken, randomDigitCode } from '../device-calls/tokens';
 import { prisma } from '../../shared/prisma';
 import { memberLite, nowIso } from '../../automations/human-resources/attendance-shared';
-import { loadSalesRegions } from '../org/regions';
+import { loadSalesRegions, type SalesRegionRow } from '../sales-regions/regions';
 import { zoneForRegion } from '../customer-push/pure';
-import { routeFor } from '../campaigns/route';
+import { districtLookupKey, routeFor } from '../campaigns/route';
 
 export class FieldError extends Error {
   status: number;
@@ -48,22 +48,23 @@ async function requireFieldMember(memberId: string): Promise<any> {
   return member;
 }
 
-async function requireActiveRegion(code: string): Promise<string> {
+async function requireActiveRegion(code: string): Promise<SalesRegionRow> {
   const want = String(code ?? '').trim().toUpperCase();
   const regions = await loadSalesRegions(prisma as any).catch(() => []);
-  const hit = (regions as any[]).find((r) => String(r.code ?? '').toUpperCase() === want);
+  const hit = (regions as SalesRegionRow[]).find((r) => String(r.code ?? '').toUpperCase() === want);
   if (!hit) throw new FieldError(`Unknown region ${want || '(blank)'}`);
   if (hit.active === false) throw new FieldError(`Region ${want} is not active`);
-  return want;
+  return hit;
 }
 
-/** The city must sit on the region's route — the route JSON is the only list. */
-function canonicalDistrict(region: string, city: string): string {
+/** The city must sit on the region's saved district sequence (legacy route fallback). */
+function canonicalDistrict(region: SalesRegionRow, city: string): string {
   const want = String(city ?? '').trim();
   if (!want) throw new FieldError('Pick the staffer city from the regional route');
-  const districts = routeFor(zoneForRegion(region));
-  const hit = districts.find((d) => d.toLowerCase() === want.toLowerCase());
-  if (!hit) throw new FieldError(`${want} is not on the ${region} route`);
+  const districts = region.districts?.length ? region.districts : routeFor(zoneForRegion(region.code));
+  const key = districtLookupKey(want);
+  const hit = districts.find((d) => districtLookupKey(d) === key);
+  if (!hit) throw new FieldError(`${want} is not in the ${region.code} district sequence`);
   return hit;
 }
 
@@ -159,8 +160,9 @@ export async function revokeFieldDevice(id: string) {
 
 export async function setFieldPosting(memberId: string, region: string, city: string, actor: string | null) {
   const member = await requireFieldMember(memberId);
-  const code = await requireActiveRegion(region);
-  const district = canonicalDistrict(code, city);
+  const active = await requireActiveRegion(region);
+  const code = active.code;
+  const district = canonicalDistrict(active, city);
   const now = new Date();
   const existing: any = await prisma.fieldStaffPosting.findFirst({
     where: { memberId: String(member.id) },

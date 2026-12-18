@@ -30,7 +30,7 @@ function RequestRow({ r, types }: { r: AccountRequest; types: string[] }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-[var(--text-primary)]">{r.name}
           <span className="ml-2 text-[11px] font-normal text-[var(--text-tertiary)]">
-            {[r.region || "no region", r.phone, r.city, r.state, r.contactName].filter(Boolean).join(" · ")}
+            {[r.region || "no region", r.phone, r.district, r.state, r.contactName].filter(Boolean).join(" · ")}
           </span>
         </p>
         <span className="text-[11px] text-[var(--text-tertiary)]">by {r.requestedByName || "—"}{r.enquiryLabel ? ` · ${r.enquiryLabel}` : ""}</span>
@@ -54,7 +54,7 @@ function RequestRow({ r, types }: { r: AccountRequest; types: string[] }) {
           {hits.map((h) => (
             <button key={h.id} type="button" disabled={busy} onClick={() => run(() => approveAccountRequest(r.id, { linkTo: h.id }))}
               className="block w-full rounded-lg px-2 py-1 text-left text-xs hover:bg-[var(--bg-input)]">
-              <b>{h.name}</b> <span className="text-[var(--text-tertiary)]">{[h.city, h.state, h.zone, h.type].filter(Boolean).join(" · ")}</span>
+              <b>{h.name}</b> <span className="text-[var(--text-tertiary)]">{[h.district, h.state, h.zone, h.type].filter(Boolean).join(" · ")}</span>
             </button>
           ))}
           <button type="button" onClick={() => setMode("")} className="text-xs font-bold text-[var(--text-secondary)]">Back</button>

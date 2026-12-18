@@ -15,6 +15,8 @@ import { readBody, writeError } from '../http';
 import { campaignAccess } from '../../modules/campaigns/access';
 import { zoneForRegion } from '../../modules/customer-push/pure';
 import { searchCustomers } from '../../modules/client-link/store';
+import { loadRegionCatalog } from '../../modules/sales-regions/region-sync';
+import { regionForCustomer } from '../../modules/sales-regions/region-policy';
 import { mapOpenEstimates } from '../../modules/client-link/estimates';
 import * as svc from '../../modules/client-link/service';
 
@@ -34,7 +36,14 @@ const changed = (c: any, action: string) => notifyLive(c, { type: LiveEvent.Mast
 export function registerClientLinkRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/client-link/search', async (c) => {
     if (!(await viewer(c))) return c.json({ error: 'Authentication required' }, 401);
-    return c.json({ hits: await searchCustomers(c.env.DB, String(c.req.query('q') ?? ''), zoneForRegion(c.req.query('region'))) });
+    const hits = await searchCustomers(c.env.DB, String(c.req.query('q') ?? ''), zoneForRegion(c.req.query('region')));
+    const catalog = await loadRegionCatalog(c.env.DB).catch(() => []);
+    return c.json({
+      hits: hits.map((h) => ({
+        ...h,
+        region: regionForCustomer({ country: h.country, state: h.state, district: h.district }, catalog),
+      })),
+    });
   });
 
   app.get('/api/client-link/enquiries/:id', async (c) => {

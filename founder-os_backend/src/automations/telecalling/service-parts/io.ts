@@ -19,7 +19,7 @@ import { DATE_RE, istDate } from "../util";
 import { cached, cacheGet, cacheRevs } from "../../../shared/cache";
 import { resolveDrillScope, buildRegionDrill, buildAllRegionFollowUps, loadRoster } from "./drill";
 import { isValidRegion, REGIONS, tlRegions, DAILY_TL_RESELLER_TARGET, TL_LEVELS } from "../regions";
-import { loadSalesRegions } from "../../../modules/org/regions";
+import { loadSalesRegions } from "../../../modules/sales-regions/regions";
 import type { TlLevel, RegionId } from "../regions";
 import { loadDeclinedSnapshot } from "../declined";
 import type { DeclinedEstimate, DeclinedAgg } from "../declined";

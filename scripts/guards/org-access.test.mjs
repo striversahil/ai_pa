@@ -72,7 +72,7 @@ describe('org person contract (one save, server-decided)', () => {
 
   it('save reuses existing services (validation, employee master, cache) — never rewritten; access NOT via HR', () => {
     assert.ok(io.includes('validateSalesPosting') && io.includes('cleanRegions'), 'region catalog validation reused');
-    assert.ok(!read(join('modules', 'org', 'regions.ts')).includes('loadPositionAllotment'), 'position-wise allotment retired (mig 0179)');
+    assert.ok(!read(join('modules', 'sales-regions', 'regions.ts')).includes('loadPositionAllotment'), 'position-wise allotment retired (mig 0179)');
     assert.ok(io.includes('updateEmployee'), 'employee master write reused (office phone included)');
     assert.ok(!io.includes('mirrorRosterRow') && !io.includes('prisma.telecaller'), 'no shadow roster row: the employee row is the sales row');
     assert.ok(io.includes('invalidateRiskCache'), 'leaderboard cache busted on save');
@@ -80,7 +80,7 @@ describe('org person contract (one save, server-decided)', () => {
   });
 
   it('region rules: any number 0..N per person, every code active, no seat whitelist, no TL1/TL2 on a person', () => {
-    const regions = read(join('modules', 'org', 'regions.ts'));
+    const regions = read(join('modules', 'sales-regions', 'regions.ts'));
     assert.ok(regions.includes('cleanRegions') && regions.includes('validateSalesPosting'), 'pure clean + validate helpers exist');
     assert.ok(!regions.includes('impliedTlLevel') && !regions.includes('two different regions'), 'no tier inference / pair rule');
     assert.ok(!io.includes('positionId'), 'no chart-seat allotment on the save (any active region is legal)');

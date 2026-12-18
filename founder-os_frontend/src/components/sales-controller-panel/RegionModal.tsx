@@ -36,7 +36,7 @@ export default function RegionModal({ region, onClose, onSaved }: {
   };
 
   return (
-    <Modal title={`Region ${region.code}`} subtitle="Sales owns the label, the target tier and the states served by this region." onClose={onClose}>
+    <Modal title={`Region ${region.code}`} subtitle="Sales owns the label, target tier and state fallback. Districts are ordered in the district sequence editor." onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <div>
           <label className={label}>Name</label>
@@ -58,7 +58,7 @@ export default function RegionModal({ region, onClose, onSaved }: {
           </div>
         </div>
         <div>
-          <label className={label}>States served (comma separated)</label>
+          <label className={label}>States fallback — non-domestic clients (comma separated)</label>
           <textarea value={states} onChange={(e) => setStates(e.target.value)} rows={3} className={field} />
         </div>
         <label className="flex items-center gap-2 text-sm font-semibold">

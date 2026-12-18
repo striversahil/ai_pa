@@ -18,6 +18,7 @@ import { BACKEND_DIR, FRONTEND_SRC } from './_bundle.mjs';
 
 const read = (p) => readFileSync(p, 'utf8');
 const service = read(join(BACKEND_DIR, 'src/modules/master-data/service.ts'));
+const sanitize = read(join(BACKEND_DIR, 'src/modules/master-data/sanitize.ts'));
 const store = read(join(BACKEND_DIR, 'src/modules/master-data/store.ts'));
 const route = read(join(BACKEND_DIR, 'src/worker/routes/master-data.ts'));
 const sections = read(join(FRONTEND_SRC, 'components/master-data/customer-drawer/Sections.tsx'));
@@ -39,14 +40,13 @@ describe('Customer Master status is editable in the drawer', () => {
 
   it('the server allow-lists status and normalizes it to Active / Inactive', () => {
     assert.ok(store.includes("status: 'status'"), 'PATCH_COLUMNS missing status');
-    assert.ok(service.includes("if ('status' in patch)"), 'sanitizePatch missing status');
-    assert.ok(service.includes("s.startsWith('inactive') ? 'Inactive' : 'Active'"), 'status normalization drifted');
+    assert.ok(sanitize.includes("if ('status' in patch)"), 'sanitizePatch missing status');
+    assert.ok(sanitize.includes("s.startsWith('inactive') ? 'Inactive' : 'Active'"), 'status normalization drifted');
     assert.ok(!/MANAGER_ONLY_FIELDS = new Set\(\[[^\]]*status/.test(store), 'status must stay editable by appointed editors');
   });
 
   it('the save path is edit-gated and status edits never tombstone', () => {
     assert.match(route, /app\.patch\('\/api\/master-data\/customers\/:id'[\s\S]*?await requireEdit\(c\)/, 'PATCH must gate on requireEdit');
-    const patch = service.slice(service.indexOf('function sanitizePatch'), service.indexOf('export interface Actor'));
-    assert.ok(!patch.includes("'DELETED'"), 'sanitizePatch must never write the tombstone');
+    assert.ok(!sanitize.includes("'DELETED'"), 'sanitizePatch must never write the tombstone');
   });
 });

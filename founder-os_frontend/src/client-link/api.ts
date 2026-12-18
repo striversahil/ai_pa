@@ -2,10 +2,10 @@
 // mirror: founder-os_backend/src/modules/client-link/types.ts (wire shapes).
 import { api } from "@/api/client";
 
-export interface ClientSearchHit { id: string; name: string; city: string; state: string; zone: string; type: string; phoneTail: string }
+export interface ClientSearchHit { id: string; name: string; district: string; state: string; country: string; zone: string; type: string; region: string; phoneTail: string }
 
 export interface NewAccountInput {
-  name: string; contactName: string; phone: string; email: string; city: string; state: string; customerType: string;
+  name: string; contactName: string; phone: string; email: string; district: string; state: string; customerType: string;
 }
 
 /** What the enquiry form sends: an existing account or a new-account request. */
@@ -20,14 +20,14 @@ export type RequestStatus = "pending" | "approved" | "linked" | "rejected";
 
 export interface AccountRequest {
   id: string; enquiryId: string; enquiryLabel: string; region: string; name: string; contactName: string;
-  phone: string; email: string; city: string; state: string; customerType: string; status: RequestStatus;
+  phone: string; email: string; district: string; state: string; customerType: string; status: RequestStatus;
   customerId: string; requestedByName: string; decidedByName: string; decisionNote: string;
   createdAt: string; decidedAt: string | null;
 }
 
 export interface LinkState { link: ClientLinkRow | null; request: AccountRequest | null }
 
-export const EMPTY_ACCOUNT: NewAccountInput = { name: "", contactName: "", phone: "", email: "", city: "", state: "", customerType: "" };
+export const EMPTY_ACCOUNT: NewAccountInput = { name: "", contactName: "", phone: "", email: "", district: "", state: "", customerType: "" };
 
 export const searchClients = (q: string) =>
   api.get<{ hits: ClientSearchHit[] }>(`/client-link/search?q=${encodeURIComponent(q)}`);
@@ -47,5 +47,6 @@ export function clientLinkError(v: ClientLinkInput | null): string | null {
   if ("customerId" in v) return v.customerId ? null : "Pick the client's account.";
   if (v.newAccount.name.trim().length < 2) return "New account: enter the company name.";
   if (v.newAccount.phone.replace(/\D/g, "").length < 10) return "New account: enter a 10-digit phone number.";
+  if (!v.newAccount.district.trim()) return "New account: select the district.";
   return null;
 }

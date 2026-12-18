@@ -6,6 +6,19 @@
 // First-Zoho-comment creator inference was REMOVED (founder rule): no
 // fallback anywhere; unmapped estimates simply show no By.
 import { prisma } from '../../shared/prisma';
+import { getD1Database } from '../../shared/prisma-d1';
+import { customerIdForEstimate, customerRegionInfo } from '../sales-regions/region-sync';
+
+/** Customer-derived region for one estimate row (null = no customer link). */
+async function resolveEstimateRegion(est: any): Promise<{ region: string; linked: boolean }> {
+  try {
+    const db = getD1Database();
+    const cid = await customerIdForEstimate(db, est);
+    if (!cid) return { region: '', linked: false };
+    const info = await customerRegionInfo(db, cid);
+    return { region: String(info?.region ?? ''), linked: true };
+  } catch { return { region: '', linked: false }; }
+}
 
 export function normalizeEstNumber(s: unknown): string {
   return String(s ?? '').trim();
@@ -87,7 +100,7 @@ async function telecallerName(id: string | null | undefined): Promise<string | n
 }
 
 /** Overwrite Estimate.createdBy from the enquiry's agent — always wins.
- *  Region follows the creator's roster region (region-ownership model).
+ *  Region follows the linked Customer Master row's state (customer always wins).
  *  organizationId pins the row on cross-org number clashes. */
 export async function syncEstimateCreatorFromEnquiry(
   estNumber: unknown,
@@ -100,28 +113,12 @@ export async function syncEstimateCreatorFromEnquiry(
   try {
     const est = await findEstimateByNumber(num, String(organizationId ?? ''));
     if (!est) return { updated: false };
-    let staffRegion = '';
-    try {
-      const tc: any = await (prisma as any).telecaller.findUnique({ where: { id: agent }, select: { region: true } });
-      staffRegion = String(tc?.region ?? '');
-    } catch { /* best-effort */ }
-    if (String((est as any).createdBy ?? '') === agent) {
-      // Same creator: still repair a blank region from their roster region.
-      if (staffRegion && !String((est as any).region ?? '')) {
-        await (prisma as any).estimate.update({
-          where: { estimateId: String(est.estimateId) },
-          data: { region: staffRegion },
-        });
-        return { updated: true, estimateId: String(est.estimateId) };
-      }
-      return { updated: false, estimateId: String(est.estimateId) };
-    }
-    const data: Record<string, unknown> = { createdBy: agent };
-    if (staffRegion) data.region = staffRegion;
-    await (prisma as any).estimate.update({
-      where: { estimateId: String(est.estimateId) },
-      data,
-    });
+    const cr = await resolveEstimateRegion(est);
+    const data: Record<string, unknown> = {};
+    if (String((est as any).createdBy ?? '') !== agent) data.createdBy = agent;
+    if (cr.linked && String((est as any).region ?? '') !== cr.region) data.region = cr.region;
+    if (Object.keys(data).length === 0) return { updated: false, estimateId: String(est.estimateId) };
+    await (prisma as any).estimate.update({ where: { estimateId: String(est.estimateId) }, data });
     return { updated: true, estimateId: String(est.estimateId) };
   } catch {
     return { updated: false };
@@ -150,15 +147,11 @@ export async function reconcileEstimateCreator(estNumber: unknown, organizationI
       }
     } catch { /* treat as unmapped below */ }
     const current = String((est as any).createdBy ?? '');
-    if ((owner ?? '') === current) return { updated: false };
-    const data: Record<string, unknown> = { createdBy: owner };
-    if (owner) {
-      try {
-        const tc: any = await (prisma as any).telecaller.findUnique({ where: { id: owner }, select: { region: true } });
-        const staffRegion = String(tc?.region ?? '');
-        if (staffRegion) data.region = staffRegion;
-      } catch { /* best-effort */ }
-    }
+    const cr = await resolveEstimateRegion(est);
+    const data: Record<string, unknown> = {};
+    if ((owner ?? '') !== current) data.createdBy = owner;
+    if (cr.linked && String((est as any).region ?? '') !== cr.region) data.region = cr.region;
+    if (Object.keys(data).length === 0) return { updated: false };
     await (prisma as any).estimate.update({
       where: { estimateId: String(est.estimateId) },
       data,
@@ -358,30 +351,24 @@ export async function claimEstimateForAgent(
     return { ok: false, alreadyAssigned: true, estimateId: resolvedEstimateId, organizationId, holderId: generator, holderName: await telecallerName(generator) };
   }
   if (generator === agent) {
-    // Already the enquiry author's — still ensure the region reflects the
-    // author's roster region (no-op when already set).
+    // Already the enquiry author's — still ensure the region follows the
+    // linked Customer Master row (customer always wins).
     try {
-      const self: any = await (prisma as any).telecaller.findUnique({ where: { id: agent }, select: { region: true } });
-      const staffRegion = String(self?.region ?? '');
-      if (staffRegion && !String((est as any).region ?? '')) {
+      const cr = await resolveEstimateRegion(est);
+      if (cr.linked && String((est as any).region ?? '') !== cr.region) {
         await (prisma as any).estimate.update({
           where: { estimateId: resolvedEstimateId },
-          data: { region: staffRegion },
+          data: { region: cr.region },
         });
       }
     } catch { /* best-effort */ }
     return { ok: true, alreadyMine: true, estimateId: resolvedEstimateId, organizationId, holderId: generator, holderName: await telecallerName(generator) };
   }
-  // Unclaimed → stamp creator (enquiry always wins) + aim at the author's
-  // region. No individual assignment, no ledger row.
+  // Unclaimed → stamp creator (enquiry always wins). Region = customer state.
   try {
-    let staffRegion = '';
-    try {
-      const self: any = await (prisma as any).telecaller.findUnique({ where: { id: agent }, select: { region: true } });
-      staffRegion = String(self?.region ?? '');
-    } catch { /* best-effort */ }
+    const cr = await resolveEstimateRegion(est);
     const data: Record<string, unknown> = { createdBy: agent };
-    if (staffRegion && !String((est as any).region ?? '')) data.region = staffRegion;
+    if (cr.linked && String((est as any).region ?? '') !== cr.region) data.region = cr.region;
     await (prisma as any).estimate.update({
       where: { estimateId: resolvedEstimateId },
       data,
@@ -406,7 +393,7 @@ export async function claimEstimateForAgent(
  *  Never throws. */
 export async function resolveEnquiryOrg(estNumber: unknown): Promise<string> {
   try {
-    const rows = await findEstimatesByNumber(estNumber);
+    const rows = await findEstimatesByNumber(String(estNumber ?? ''));
     const orgs = [...new Set(rows.map((r) => String((r as any)?.organizationId ?? '')))];
     if (orgs.length === 1) return orgs[0];
     if (rows.length > 1) {

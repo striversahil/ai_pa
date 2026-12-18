@@ -33,7 +33,7 @@ export interface VisitInput {
 
 /** Draft vocabulary → Customer Master target, same as a mapped form. */
 const VISIT_TARGETS: Record<string, string> = {
-  day: '', region: '', city: 'cityZoho', millName: 'companyName',
+  day: '', region: '', city: 'district', millName: 'companyName',
   keyContact: 'contactPerson', designation: 'designation', phone: 'phones',
   rollerPlantNos: '', attaChakkiNos: '', chakkiSize: '', runningTime: '',
   products: '', millAgeYrs: '', machineBrand: '', requirement: '', remarks: 'notes',

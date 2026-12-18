@@ -47,6 +47,25 @@ export function defaultSegmentFor(typeBase: string): ClientSegmentKind {
   return '';
 }
 
+/** Segment for a multi-type client — classification is by client type only.
+ *  If any selected type maps to Reseller, Reseller wins (conservative for the
+ *  end-consumer target); otherwise any End-consumer mapping wins. */
+export function segmentForTypes(
+  types: string[],
+  rules: Map<string, ClientSegmentKind>,
+): ClientSegmentKind {
+  const found = new Set<ClientSegmentKind>();
+  for (const raw of types) {
+    const type = String(raw ?? '').trim();
+    if (!type) continue;
+    const seg = rules.has(type) ? rules.get(type) : defaultSegmentFor(type);
+    if (seg) found.add(seg);
+  }
+  if (found.has('reseller')) return 'reseller';
+  if (found.has('consumer')) return 'consumer';
+  return '';
+}
+
 export function isValidSegment(v: unknown): v is ClientSegmentKind {
   return v === 'consumer' || v === 'reseller' || v === '';
 }

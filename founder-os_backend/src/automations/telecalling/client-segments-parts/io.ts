@@ -2,9 +2,12 @@
 // client-segments.ts re-exports everything public here, so existing imports keep working.
 import { getD1Database } from "../../../shared/prisma-d1";
 import { logger } from "../../../shared/logger";
+import { getAllowedTypeBases } from "../../../modules/master-data/type-bases";
 import { cacheDelPrefix } from "../../../shared/cache";
 import type { ClientSegmentKind, MasterEntry, ClientClass, ClientQueueRow } from "./types";
-import { isValidSegment, normalizeClientKey, buildMasterIndex, defaultSegmentFor, toCandidate, tokensOf } from "./pure";
+import { isValidSegment, normalizeClientKey, buildMasterIndex, defaultSegmentFor, segmentForTypes, toCandidate, tokensOf } from "./pure";
+import { logInBatch } from "../../../shared/core-log";
+import { typeRuleEntry, manualSegmentEntry } from "./audit";
 
 // ── Reads (fail-open: no DB → empty maps, dashboard still renders) ──────────
 
@@ -55,17 +58,24 @@ async function readMasterEntries(): Promise<MasterEntry[]> {
   const db = getD1Database() as any;
   if (!db) return [];
   const res = await db.prepare(
-    `SELECT id, displayName, companyName, customerTypeBase, region, state FROM core_customer
+    `SELECT id, displayName, companyName, customerTypeBase, customerTypesJson, region, state FROM core_customer
      WHERE ("status" IS NULL OR "status" <> 'DELETED')`,
   ).all();
-  return ((res?.results ?? []) as any[]).map((r) => ({
-    id: String(r?.id ?? ''),
-    displayName: String(r?.displayName ?? ''),
-    companyName: String(r?.companyName ?? ''),
-    typeBase: String(r?.customerTypeBase ?? ''),
-    region: String(r?.region ?? ''),
-    state: String(r?.state ?? ''),
-  })).filter((r) => r.id && (r.displayName || r.companyName));
+  return ((res?.results ?? []) as any[]).map((r) => {
+    const typeBase = String(r?.customerTypeBase ?? '').trim();
+    let parsed: string[] = [];
+    try { const v = JSON.parse(String(r?.customerTypesJson ?? '[]')); parsed = Array.isArray(v) ? v.map(String).filter(Boolean) : []; } catch { parsed = []; }
+    const types = [...new Set([...(typeBase ? [typeBase] : []), ...parsed])];
+    return {
+      id: String(r?.id ?? ''),
+      displayName: String(r?.displayName ?? ''),
+      companyName: String(r?.companyName ?? ''),
+      typeBase,
+      types,
+      region: String(r?.region ?? ''),
+      state: String(r?.state ?? ''),
+    };
+  }).filter((r) => r.id && (r.displayName || r.companyName));
 }
 
 export async function loadMasterEntries(): Promise<MasterEntry[]> {
@@ -86,7 +96,7 @@ export async function classifyClients(names: string[]): Promise<Map<string, Clie
   const out = new Map<string, ClientClass>();
   const keys = [...new Set(names.map((n) => ({ raw: n, key: normalizeClientKey(n) })).filter((x) => x.key).map((x) => x.key))];
   if (keys.length === 0) return out;
-  const [rules, manuals, master] = await Promise.all([loadTypeRules(), loadManuals(), loadMasterEntries()]);
+  const [rules, master] = await Promise.all([loadTypeRules(), loadMasterEntries()]);
   const idx = buildMasterIndex(master);
   const rawByKey = new Map<string, string>();
   for (const n of names) {
@@ -96,26 +106,13 @@ export async function classifyClients(names: string[]): Promise<Map<string, Clie
 
   for (const key of keys) {
     const displayName = rawByKey.get(key) ?? key;
-    const manual = manuals.get(key);
-    if (manual && isValidSegment(manual.segment) && manual.segment) {
-      const manualMasterId = String(manual.masterCustomerId ?? '');
-      const manualMaster = master.find((m) => m.id === manualMasterId) ?? null;
-      out.set(key, {
-        key, displayName,
-        segment: manual.segment as ClientSegmentKind,
-        source: 'manual',
-        masterCustomerId: manualMasterId,
-        masterName: String(manual.masterName ?? manualMaster?.displayName ?? manualMaster?.companyName ?? ''),
-        masterRegion: manualMaster ? String(manualMaster.region ?? '') : '',
-        matchKind: 'manual',
-        candidates: [],
-      });
-      continue;
-    }
+    // Classification is by CLIENT TYPE only (Sales Controller category
+    // mapper). Legacy per-client marks are not consulted; per-estimate pins
+    // still override at the estimate layer.
     const exactHit = idx.exact.get(key) ?? [];
     if (exactHit.length > 0) {
       const m = master[exactHit[0]];
-      const seg = rules.has(m.typeBase) ? (rules.get(m.typeBase) as ClientSegmentKind) : defaultSegmentFor(m.typeBase);
+      const seg = segmentForTypes(m.types.length ? m.types : [m.typeBase], rules);
       out.set(key, {
         key, displayName,
         segment: seg, source: seg ? 'auto' : 'none',
@@ -155,7 +152,7 @@ export async function classifyClients(names: string[]): Promise<Map<string, Clie
     const best = scored.filter((s) => s.score === top);
     if (best.length === 1) {
       const m = master[best[0].i];
-      const seg = rules.has(m.typeBase) ? (rules.get(m.typeBase) as ClientSegmentKind) : defaultSegmentFor(m.typeBase);
+      const seg = segmentForTypes(m.types.length ? m.types : [m.typeBase], rules);
       out.set(key, {
         key, displayName,
         segment: seg, source: seg ? 'auto' : 'none',
@@ -206,14 +203,25 @@ export async function loadClientQueue(from: string, to: string): Promise<{ clien
   // The locked shadowCompareCustomers stays defined until a human re-signs
   // the core lock, but nothing calls it anymore.)
   const [rules, pins] = await Promise.all([loadTypeRules(), loadEstimatePins()]);
-  // Unique master type bases for the rule editor (with master row counts).
-  let master: MasterEntry[] = [];
-  try { master = await loadMasterEntries(); } catch { /* already warned */ }
-  const baseCount = new Map<string, number>();
-  for (const m of master) baseCount.set(m.typeBase || 'Unspecified', (baseCount.get(m.typeBase || 'Unspecified') ?? 0) + 1);
-  const typeBases = [...baseCount.entries()]
-    .map(([base, count]) => ({ base, count, segment: rules.get(base) ?? defaultSegmentFor(base) ?? '' }))
-    .sort((a, b) => b.count - a.count);
+  // Every configured client type (including zero-client registry types) for
+  // the category mapper; fall back to the master book if the registry is down.
+  let typeBases: Array<{ base: string; count: number; segment: string }> = [];
+  try {
+    const allowed = await getAllowedTypeBases();
+    typeBases = allowed.map((a) => ({
+      base: a.base, count: a.count,
+      segment: rules.has(a.base) ? String(rules.get(a.base) ?? '') : defaultSegmentFor(a.base),
+    }));
+  } catch { /* fall through */ }
+  if (!typeBases.length) {
+    let master: MasterEntry[] = [];
+    try { master = await loadMasterEntries(); } catch { /* already warned */ }
+    const baseCount = new Map<string, number>();
+    for (const m of master) baseCount.set(m.typeBase || 'Unspecified', (baseCount.get(m.typeBase || 'Unspecified') ?? 0) + 1);
+    typeBases = [...baseCount.entries()]
+      .map(([base, count]) => ({ base, count, segment: rules.get(base) ?? defaultSegmentFor(base) ?? '' }))
+      .sort((a, b) => b.count - a.count);
+  }
 
   const groups = new Map<string, ClientQueueRow>();
   for (const r of rows) {
@@ -297,16 +305,21 @@ export async function setTypeRule(
   if (!isValidSegment(segment)) throw new Error("segment must be 'consumer', 'reseller' or '' (unset)");
   const db = getD1Database() as any;
   if (!db) throw new Error('database not ready');
+  let previous = '';
+  try {
+    const old: any = await db.prepare('SELECT segment FROM ClientTypeRule WHERE typeBase = ? COLLATE NOCASE LIMIT 1').bind(base).first();
+    previous = String(old?.segment ?? '');
+  } catch { /* table may be fresh */ }
   const iso = new Date().toISOString();
-  await db
+  const stmt = db
     .prepare(
       `INSERT INTO ClientTypeRule (typeBase, segment, updatedBy, updatedByName, updatedAt)
        VALUES (?,?,?,?,?)
        ON CONFLICT(typeBase) DO UPDATE SET segment = excluded.segment, updatedBy = excluded.updatedBy,
          updatedByName = excluded.updatedByName, updatedAt = excluded.updatedAt`,
     )
-    .bind(base, segment, String(by ?? ''), String(byName ?? ''), iso)
-    .run();
+    .bind(base, segment, String(by ?? ''), String(byName ?? ''), iso);
+  await db.batch(logInBatch(db, [stmt], typeRuleEntry(base, previous, String(segment || ''), String(by ?? ''), String(byName ?? ''))));
   await cacheDelPrefix('telecalling:dashboard:');
   await cacheDelPrefix('zoho:segments');
   return { base, segment: segment as ClientSegmentKind };
@@ -321,10 +334,16 @@ export async function setManualSegment(
   if (!isValidSegment(segment)) throw new Error("segment must be 'consumer', 'reseller' or '' (clear)");
   const db = getD1Database() as any;
   if (!db) throw new Error('database not ready');
+  let previous: any = null;
+  try { previous = await db.prepare('SELECT segment, masterCustomerId FROM ClientSegment WHERE clientKey = ? LIMIT 1').bind(key).first(); } catch { previous = null; }
   if (!segment) {
-    await db.prepare('DELETE FROM ClientSegment WHERE clientKey = ?').bind(key).run();
+    const stmt = db.prepare('DELETE FROM ClientSegment WHERE clientKey = ?').bind(key);
+    await db.batch(logInBatch(db, [stmt], manualSegmentEntry({
+      key, displayName: key, segment: '', masterId: String(previous?.masterCustomerId ?? ''),
+      previous, by: String(opts.decidedBy ?? ''), byName: String(opts.decidedByName ?? ''),
+    })));
     await cacheDelPrefix('telecalling:dashboard:');
-  await cacheDelPrefix('zoho:segments');
+    await cacheDelPrefix('zoho:segments');
     return { key, segment: '', cleared: true };
   }
   // Display/master names are looked up server-side — the client only sends the
@@ -348,7 +367,7 @@ export async function setManualSegment(
       // Master table not applied yet — store the link without validation.
     }
   }
-  await db
+  const stmt = db
     .prepare(
       `INSERT INTO ClientSegment (clientKey, displayName, segment, masterCustomerId, masterName, matchKind, decidedBy, decidedByName, createdAt, updatedAt)
        VALUES (?,?,?,?,?,'manual',?,?,?,?)
@@ -356,8 +375,11 @@ export async function setManualSegment(
          masterCustomerId = excluded.masterCustomerId, masterName = excluded.masterName, matchKind = 'manual',
          decidedBy = excluded.decidedBy, decidedByName = excluded.decidedByName, updatedAt = excluded.updatedAt`,
     )
-    .bind(key, displayName, segment, masterId, masterName, String(opts.decidedBy ?? ''), String(opts.decidedByName ?? ''), iso, iso)
-    .run();
+    .bind(key, displayName, segment, masterId, masterName, String(opts.decidedBy ?? ''), String(opts.decidedByName ?? ''), iso, iso);
+  await db.batch(logInBatch(db, [stmt], manualSegmentEntry({
+    key, displayName: displayName || key, segment: segment as ClientSegmentKind, masterId,
+    previous, by: String(opts.decidedBy ?? ''), byName: String(opts.decidedByName ?? ''),
+  })));
   await cacheDelPrefix('telecalling:dashboard:');
   await cacheDelPrefix('zoho:segments');
   return { key, segment: segment as ClientSegmentKind, cleared: false };

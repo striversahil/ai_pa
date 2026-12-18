@@ -61,6 +61,8 @@ export interface MasterEntry {
   displayName: string;
   companyName: string;
   typeBase: string;
+  /** Every client type on the master row (up to 10); typeBase is the primary. */
+  types: string[];
   region: string;
   state: string;
 }
