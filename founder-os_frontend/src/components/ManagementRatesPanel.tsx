@@ -909,6 +909,11 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
               );
             }
             const rates = it.rates ?? [];
+            // "No vendor rate" means no POSITIVE rate: a ₹0 price-list row
+            // still has nothing to mark up, so it must take the direct
+            // final-price path (a % markup over ₹0 is meaningless).
+            const vendorRates = rates.filter((r: any) => Number(r?.rate) > 0);
+            const hasVendorRate = vendorRates.length > 0;
             const ri = selRateIdx(i, it);
             const rate = ri === undefined ? undefined : rates[ri]?.rate;
             const mode: MarkupMode = modes[i] ?? "percent";
@@ -969,10 +974,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     </button>
                   </div>
                 )}
-                {!isItemLocked && rates.length > 0 && (
-                  <StepLabel n={1} text={rates.length === 1 ? "Vendor quote" : `Pick the vendor quote (${rates.length})`} />
+                {!isItemLocked && hasVendorRate && (
+                  <StepLabel n={1} text={vendorRates.length === 1 ? "Vendor quote" : `Pick the vendor quote (${vendorRates.length})`} />
                 )}
-                {rates.length === 0 ? (
+                {!hasVendorRate ? (
                   <div className="space-y-2">
                     {isItemLocked ? null : (
                       <>

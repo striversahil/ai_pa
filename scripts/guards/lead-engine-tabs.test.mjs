@@ -109,5 +109,9 @@ describe("lead engine UI wiring", () => {
     // internal-rate path ("Add internal rate") stays.
     assert.doesNotMatch(panel, /submitLabel="Add rate & finalize"/);
     assert.doesNotMatch(panel, /Adds a vendor rate as your final source/);
+    // Markup/discount editor only when a POSITIVE vendor rate exists (a ₹0
+    // row has nothing to mark up → direct final price instead).
+    assert.match(panel, /const hasVendorRate = vendorRates\.length > 0/);
+    assert.match(panel, /\{!hasVendorRate \? \(/);
   });
 });
