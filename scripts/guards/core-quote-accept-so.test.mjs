@@ -81,6 +81,14 @@ describe('idempotency + ordering (source)', () => {
     const claim = body.indexOf('claimSoLink(');
     assert.ok(ctx > 0 && ctx < claim, 'context validated before claiming the link');
   });
+  it('maps the validated context onto the order hand-off fields', () => {
+    // The 2026-12-18 bug: accept spread `{ note, refNo }` into buildOrderRows,
+    // which reads `dispatchNote` / `dispatchRefNo` — every accepted order got
+    // empty hand-off fields. Pin the explicit mapping.
+    assert.match(body, /dispatchNote:\s*context\.note/);
+    assert.match(body, /dispatchRefNo:\s*context\.refNo/);
+    assert.doesNotMatch(body, /\.\.\.context\b/);
+  });
   it('raw INSERTs only target non-core CRM tables', () => {
     for (const m of src.matchAll(/insertSql\('(\w+)'/g)) assert.doesNotMatch(m[1], /^core_/);
   });

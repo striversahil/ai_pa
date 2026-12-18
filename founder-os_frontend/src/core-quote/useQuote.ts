@@ -8,8 +8,8 @@
 // rows, quantities and GST), so the two documents can never disagree.
 import { useCallback } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
-import { addQuoteNote, fetchQuote, fetchQuoteOrder, quoteAction, saveQuote } from "./api";
-import type { DispatchContext } from "./api";
+import { addQuoteNote, fetchQuote, fetchQuoteAudit, fetchQuoteOrder, quoteAction, saveQuote } from "./api";
+import type { DispatchContext, QuoteAuditRow } from "./api";
 import type { CrmOrder } from "@/crm/types";
 import type { CoreQuoteItem, QuoteDetail } from "./types";
 
@@ -22,10 +22,16 @@ export function useQuote(id: string) {
     useCallback(() => (soId ? fetchQuoteOrder(soId) : Promise.resolve(null)), [soId]),
     { events: ["crm", "core-quotes"], deps: [soId] },
   );
+  const audit = useLiveQuery<{ rows: QuoteAuditRow[] }>(
+    useCallback(() => fetchQuoteAudit(id), [id]),
+    { events: ["core-quotes"], deps: [id] },
+  );
   return {
     ...query,
     /** The linked sales order (null while loading or when the quote has none). */
     order: so.data?.order ?? null,
+    /** The quote's own core_log audit trail, newest first. */
+    audit: audit.data?.rows ?? [],
     saveItems: (items: CoreQuoteItem[]) => after(saveQuote(id, { items })),
     saveHeader: (patch: Parameters<typeof saveQuote>[1]) => after(saveQuote(id, patch)),
     addNote: (text: string) => after(addQuoteNote(id, text)),

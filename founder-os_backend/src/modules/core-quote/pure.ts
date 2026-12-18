@@ -122,6 +122,55 @@ export function normalizeItems(raw: unknown, defaultGst: number, mode: GstMode):
   return list.map((r, i) => normalizeItem(r, i, defaultGst, mode));
 }
 
+// ── Change summaries (quote.updated audit note) ─────────────────────────────
+const QUOTE_HEADER_LABELS: Record<string, string> = {
+  clientName: 'client name', contactName: 'contact name', contactEmail: 'contact email',
+  contactPhone: 'contact phone', shipAddress: 'ship address',
+};
+
+/** Human-readable header fields that differ between the stored quote and the
+ *  PATCH body (same trim bounds the service writes with). */
+export function changedHeaderLabels(before: Record<string, any>, patch: Record<string, any>): string[] {
+  const out: string[] = [];
+  for (const [k, label] of Object.entries(QUOTE_HEADER_LABELS)) {
+    if (patch?.[k] === undefined) continue;
+    const max = k === 'shipAddress' ? 600 : 300;
+    const next = String(patch[k] ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
+    if (next !== String(before?.[k] ?? '')) out.push(label);
+  }
+  return out;
+}
+
+/** Which lines moved (name / qty / rate / discount / GST), in plain words. */
+export function describeItemChanges(prev: CoreQuoteItem[], next: CoreQuoteItem[]): string {
+  if (!prev.length) return `items added (${next.length} line${next.length === 1 ? '' : 's'})`;
+  if (!next.length) return 'items removed';
+  const changed: string[] = [];
+  const max = Math.max(prev.length, next.length);
+  for (let i = 0; i < max; i++) {
+    const a = prev[i];
+    const b = next[i];
+    if (!a && b) changed.push(`${b.name} added`);
+    else if (a && !b) changed.push(`${a.name} removed`);
+    else if (a && b && (a.name !== b.name || a.qty !== b.qty || a.rate !== b.rate
+      || a.discountPct !== b.discountPct || a.gstPct !== b.gstPct)) {
+      changed.push(`${b.name || a.name} changed`);
+    }
+  }
+  if (!changed.length) return 'items saved';
+  const head = changed.slice(0, 3).join(', ');
+  return `items: ${head}${changed.length > 3 ? ` +${changed.length - 3} more` : ''}`;
+}
+
+/** One audit note + structured change payload for quote.updated. */
+export function quoteChangeSummary(headerLabels: string[], itemNote = ''): { note: string; changes: Record<string, unknown> } {
+  const parts: string[] = [];
+  const changes: Record<string, unknown> = {};
+  if (itemNote) { parts.push(itemNote); changes.items = itemNote; }
+  if (headerLabels.length) { parts.push(headerLabels.join(', ')); changes.header = headerLabels; }
+  return { note: parts.length ? `Updated: ${parts.join(' · ')}` : '', changes };
+}
+
 // ── Status rules ───────────────────────────────────────────────────────────
 /** Items and header stay editable until the client answers. A quote is created
  *  `sent` (it is the agent's working copy) and Accept/Decline closes it. */

@@ -4,6 +4,8 @@ import { prisma } from './prisma';
 import {
   buildDisplayNameIndex,
   buildEmployeeNameIndex,
+  displayNameForAuthUser,
+  displayNameForLabel,
   employeeDisplayName,
   type AuthNameFields,
   type DisplayNameIndex,
@@ -76,4 +78,28 @@ export async function loadDisplayNameIndex(): Promise<DisplayNameIndex> {
     loadAuthNameRows(),
   ]);
   return buildDisplayNameIndex(employees, users);
+}
+
+/** Active platform name for one signed-in user: HR display name (legal /
+ *  character / designation per the employee record) → auth displayName →
+ *  auth name → email. Never the roster/Google fallback when an HR row exists. */
+export async function resolvePlatformActorName(user: AuthNameFields | null | undefined): Promise<string> {
+  if (!user) return 'Sales';
+  try {
+    const index = await loadDisplayNameIndex();
+    const name = displayNameForAuthUser(index, user);
+    if (name) return name;
+  } catch { /* auth/HR read unavailable — fall back below */ }
+  return String((user as any)?.displayName || user?.name || user?.email || 'Sales');
+}
+
+/** Resolve a stored free-text name (e.g. legacy `createdBy` / `salesperson`)
+ *  to the person's active platform display name; unknown labels stay as-is. */
+export async function loadLabelResolver(): Promise<(label: unknown) => string> {
+  let index: DisplayNameIndex | null = null;
+  try { index = await loadDisplayNameIndex(); } catch { /* keep stored label */ }
+  return (label) => {
+    const raw = String(label ?? '');
+    return index ? displayNameForLabel(index, raw, raw) : raw;
+  };
 }

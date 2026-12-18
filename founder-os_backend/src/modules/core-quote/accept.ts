@@ -56,7 +56,10 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
     if (won) return { ...won, replay: true };
     throw httpError('Accept is already in progress — try again', 409);
   }
-  const rows = buildOrderRows(q, items, { id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor, ...context });
+  const rows = buildOrderRows(q, items, {
+    id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor,
+    dispatchNote: context.note, dispatchRefNo: context.refNo,
+  });
   try {
     const stmts = [insertSql('CrmSalesOrder', rows.order), ...rows.lines.map((l) => insertSql('CrmSoItem', l)), insertSql('CrmOrderAction', rows.action)];
     // The SO creation and its audit rows commit together (D1 batch = one
@@ -81,7 +84,7 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
   await updateQuote(q.id, { status: 'accepted', acceptedAt: now, soId, soNumber, updatedAt: now });
   await insertComment({
     id: crypto.randomUUID(), quoteId: q.id, author: actor,
-    text: `Accepted — Sales Order ${soNumber} created (unscheduled) · Dispatch ref ${context.refNo}: ${context.note}`,
+    text: `Accepted — Sales Order ${soNumber} created (unscheduled)`,
     kind: 'status', at: now,
   });
   try {

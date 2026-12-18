@@ -112,11 +112,6 @@ export function SalesOrderCard({
         <span className={`${PILL} border-[var(--border-card)] bg-[var(--surface-sunken)] text-[var(--text-secondary)]`}>
           {committed ? `promised ${dayLabel(committed)}` : "no date yet"}
         </span>
-        {order.soDelayReason && (
-          <span className="truncate text-amber-600 dark:text-amber-400" title={order.soDelayReason}>
-            {order.soDelayReason}
-          </span>
-        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">

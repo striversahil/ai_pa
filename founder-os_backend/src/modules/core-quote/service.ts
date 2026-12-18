@@ -7,7 +7,7 @@ import { prisma } from '../../shared/prisma';
 import { acceptQuote, type AcceptResult } from './accept';
 import { allocateQuoteNo, getTemplate } from './admin';
 import { defaultOrgCode } from '../sales-organizations/admin';
-import { canEditQuote, canTransition, cleanNote, computeTotals, httpError, normalizeItems, type QuoteAction } from './pure';
+import { canEditQuote, canTransition, changedHeaderLabels, cleanNote, computeTotals, describeItemChanges, httpError, normalizeItems, quoteChangeSummary, type QuoteAction } from './pure';
 import { isQuotableItem, isReadyToQuote, prefillItems } from './queues';
 import { logQuote } from './audit';
 import { mirrorQuoteToEstimate } from './estimate-mirror';
@@ -141,17 +141,25 @@ export async function patchQuote(d1: any, id: string, body: any, actor: string) 
   if (!canEditQuote(q.status)) throw httpError(`A ${q.status} quotation can no longer be edited`, 409);
   const now = new Date().toISOString();
   const data: Record<string, unknown> = { updatedAt: now };
+  const changedHeader = changedHeaderLabels(q as any, body ?? {});
   for (const k of HEADER_KEYS) if (body?.[k] !== undefined) data[k] = s(body[k], k === 'shipAddress' ? 600 : 300);
+  let itemNote = '';
   if (Array.isArray(body?.items)) {
+    const beforeItems = await listItems(id);
     const tpl = await getTemplate(q.org);
     const items = normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode);
     if (!items.length) throw httpError('A quotation needs at least one item', 400);
+    itemNote = describeItemChanges(beforeItems, items);
     await replaceItems(id, items, now);
     Object.assign(data, computeTotals(items));
     data.itemsJson = JSON.stringify(items);
   }
   await updateQuote(id, data);
-  await logQuote({ quoteId: id, quoteNo: q.quoteNo, eventType: 'quote.updated', actorName: actor, source: 'UI' }).catch(() => {});
+  const { note, changes } = quoteChangeSummary(changedHeader, itemNote);
+  await logQuote({
+    quoteId: id, quoteNo: q.quoteNo, eventType: 'quote.updated', actorName: actor, source: 'UI',
+    note: note || undefined, changes,
+  }).catch(() => {});
   const detail = await quoteDetail(d1, id);
   await mirrorQuoteToEstimate(detail.quote);
   return detail;

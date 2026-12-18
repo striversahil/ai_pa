@@ -51,6 +51,7 @@ export default function OrderPanel({
   initialMode,
   canWrite,
   promiseOnly = false,
+  salesView = false,
   invoiceGate = "enforce",
   onClose,
   onChanged,
@@ -65,6 +66,9 @@ export default function OrderPanel({
       address edits stay with the dispatch floor (`canWrite` alone is not
       enough for those). */
   promiseOnly?: boolean;
+  /** Sales → Dispatch surface: the server redacts CRM-internal notes/reasons
+      and this hides their sections; the CRM floor keeps the full trail. */
+  salesView?: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -78,10 +82,10 @@ export default function OrderPanel({
   const [detail, setDetail] = useState<CrmOrder | null>(null);
   const loadDetail = React.useCallback(() => {
     crmApi
-      .order(order.id)
+      .order(order.id, salesView ? "sales" : undefined)
       .then((r) => setDetail(r?.order ?? null))
       .catch(() => {});
-  }, [order.id]);
+  }, [order.id, salesView]);
   useEffect(() => {
     setDetail(null);
     loadDetail();
@@ -558,18 +562,6 @@ export default function OrderPanel({
               call (list pages omit them, so they fill in as the detail budget
               reaches this SO). Addresses are floor-editable; an edited one
               shows its marker and is never overwritten afterwards. */}
-          {/* Sales → dispatch hand-off (2026-12-17): the note + reference the
-              agent wrote at Accept. Shown in every mode so the floor never has
-              to chase sales for context. */}
-          {full.dispatchNote || full.dispatchRefNo ? (
-            <div className="mb-4 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">From sales</span>
-                {full.dispatchRefNo ? <span className="font-mono font-semibold text-zinc-700 dark:text-zinc-200">Ref {full.dispatchRefNo}</span> : null}
-              </div>
-              {full.dispatchNote ? <p className="mt-1 whitespace-pre-wrap text-zinc-700 dark:text-zinc-200">{full.dispatchNote}</p> : null}
-            </div>
-          ) : null}
           {addrError && (
             <div className="mb-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300">
               Address save failed: {addrError}
@@ -598,6 +590,18 @@ export default function OrderPanel({
               <AddressCard label="Shipping address" value={addrOverride?.shipping ?? order.shippingAddress} editedBy={addrOverride?.shippingBy ?? order.shippingAddressEditedBy} canEdit={floorWrite} saving={addrSaving} onSave={(t) => saveAddress("shipping", t)} />
             </section>
           </div>
+          {/* Sales → dispatch hand-off the agent wrote at Accept. A named
+              section here so the floor can read the full note; the ref also
+              rides on the card's SO number. Hidden on the sales surface. */}
+          {!salesView && (full.dispatchNote || full.dispatchRefNo) ? (
+            <section className="mb-4 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 text-xs">
+              <div className="mb-1 flex flex-wrap items-center gap-2">
+                <h3 className="text-[10px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">Dispatch note</h3>
+                {full.dispatchRefNo ? <span className="font-mono font-semibold text-zinc-700 dark:text-zinc-200">Ref {full.dispatchRefNo}</span> : null}
+              </div>
+              {full.dispatchNote ? <p className="whitespace-pre-wrap text-zinc-700 dark:text-zinc-200">{full.dispatchNote}</p> : null}
+            </section>
+          ) : null}
           {order.sourceState === "deleted_source" && (
             <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
               <div className="flex items-start gap-2">
@@ -713,7 +717,7 @@ export default function OrderPanel({
                       </td>
                       <td className="px-2 py-2 text-zinc-600 dark:text-zinc-300">
                         {dateLabel(it.tentativeDispatchDate)}
-                        {it.delayReason && (
+                        {!salesView && it.delayReason && (
                           <div className="mt-0.5 max-w-[180px] text-[10px] text-amber-600 dark:text-amber-400">{it.delayReason}</div>
                         )}
                       </td>
@@ -762,8 +766,8 @@ export default function OrderPanel({
               floor action stays locked until root reopens it. */}
           {locallyCancelled && (
             <div className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
-              <p className="font-bold">Cancelled on the floor{(full as any).localCancelledBy ? ` by ${(full as any).localCancelledBy}` : ""}{(full as any).localCancelledAt ? ` · ${dateLabel(String((full as any).localCancelledAt).slice(0, 10))}` : ""}</p>
-              {(full as any).localCancelReason && <p className="mt-1">{(full as any).localCancelReason}</p>}
+              <p className="font-bold">Cancelled on the floor{!salesView && (full as any).localCancelledBy ? ` by ${(full as any).localCancelledBy}` : ""}{(full as any).localCancelledAt ? ` · ${dateLabel(String((full as any).localCancelledAt).slice(0, 10))}` : ""}</p>
+              {!salesView && (full as any).localCancelReason && <p className="mt-1">{(full as any).localCancelReason}</p>}
               {floorWrite && (
                 <button
                   onClick={() => { void saveReopen(); }}
@@ -1116,7 +1120,7 @@ export default function OrderPanel({
             </div>
           )}
 
-          {events.length > 0 && mode === "view" && (
+          {events.length > 0 && mode === "view" && !salesView && (
             <div className="mt-5">
               <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Audit trail</h3>
               <ul className="space-y-1.5">

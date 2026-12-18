@@ -113,5 +113,9 @@ describe("lead engine UI wiring", () => {
     // row has nothing to mark up → direct final price instead).
     assert.match(panel, /const hasVendorRate = vendorRates\.length > 0/);
     assert.match(panel, /\{!hasVendorRate \? \(/);
+    // The bottom markup/discount editor is also gated on a positive vendor
+    // rate (or a locked/committed item) — no markup controls on a no-rate line.
+    assert.match(panel, /\(hasVendorRate \|\| isItemLocked\) &&/);
+    assert.match(panel, /!isItemLocked && hasVendorRate && <StepLabel n=\{2\}/);
   });
 });

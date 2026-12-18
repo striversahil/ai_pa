@@ -50,6 +50,8 @@ import { listActiveTelecallers } from '../../modules/telecalling/self-roster';
 import { getViewerMe } from '../viewer';
 import { readBody } from '../http';
 import { getAppSetting } from '../../shared/app-settings';
+import { redactOrderForSales, isSalesSurface } from '../../modules/crm/sales-redact';
+import { loadLabelResolver, resolvePlatformActorName } from '../../shared/employee-name-store';
 
 interface Viewer {
   id: string;
@@ -99,6 +101,10 @@ async function viewer(c: any): Promise<Viewer | null> {
       }
     }
 
+    // Active platform name (HR display name → auth displayName → message name).
+    let name = String(me.user?.name || me.user?.email || '');
+    try { name = await resolvePlatformActorName(me.user); } catch { /* keep fallback */ }
+
     // Runtime switch (Setting `crm:invoice_gate`, default `enforce`): one tiny
     // keyed read per CRM request keeps a flip instant — no cache to invalidate.
     const invoiceGate = (await getAppSetting('crm:invoice_gate')) === 'off' ? 'off' : 'enforce';
@@ -107,7 +113,7 @@ async function viewer(c: any): Promise<Viewer | null> {
       scopes,
       roles,
       isAdmin,
-      name: String(me.user?.name || me.user?.email || ''),
+      name,
       staffId,
       region,
       isManager,
@@ -205,6 +211,28 @@ function viewerMeta(v: Viewer) {
   };
 }
 
+/** Sales → Dispatch projection: redact CRM-internal notes/reasons/audit for the
+ *  sales surface (explicit `surface=sales` or any non-manager) and resolve the
+ *  stored salesperson label to the person's active platform name. One name
+ *  index load per response. */
+async function sanitizeOrders(c: any, v: Viewer, orders: any[]): Promise<any[]> {
+  const redacted = isSalesSurface(v, c.req.query('surface'));
+  let fix: ((label: unknown) => string) | null = null;
+  if (orders.some((o) => o?.salesperson)) {
+    try { fix = await loadLabelResolver(); } catch { fix = null; }
+  }
+  return orders.map((o) => {
+    const safe: any = redacted ? redactOrderForSales(o) : o;
+    return fix && safe?.salesperson ? { ...safe, salesperson: fix(safe.salesperson) } : safe;
+  });
+}
+
+async function sanitizeOrder(c: any, v: Viewer, order: any): Promise<any> {
+  if (!order) return order;
+  const [safe] = await sanitizeOrders(c, v, [order]);
+  return safe;
+}
+
 function fail(c: any, e: unknown) {
   if (e instanceof CrmError) return c.json({ error: e.message, code: e.code }, e.status as any);
   throw e;
@@ -234,7 +262,8 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const org = scopedOrg(c);
     try {
       const paged = await listOrdersPaged({ view, region, org }, parsePageQuery((k) => c.req.query(k)));
-      return c.json({ ...paged, view, region, org, viewer: viewerMeta(v) });
+      const rows = await sanitizeOrders(c, v, paged.rows);
+      return c.json({ ...paged, rows, view, region, org, viewer: viewerMeta(v) });
     } catch (e) {
       return fail(c, e);
     }
@@ -268,7 +297,8 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         to: c.req.query('to'),
         region: scopedRegion(c),
       });
-      return c.json(window);
+      const orders = await sanitizeOrders(c, v, window.orders);
+      return c.json({ ...window, orders });
     } catch (e) {
       return fail(c, e);
     }
@@ -282,7 +312,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const order = await getOrder(c.req.param('id'));
       if (!order) return c.json({ error: 'Sales order not found.' }, 404);
       // Any reader may open any region's order (2026-12-08); writes stay own-region.
-      return c.json({ order, viewer: viewerMeta(v) });
+      return c.json({ order: await sanitizeOrder(c, v, order), viewer: viewerMeta(v) });
     } catch (e) {
       return fail(c, e);
     }
@@ -306,7 +336,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'scheduled', so: res.order?.soNumber });
-      return c.json({ ok: true, lifecycle: res.lifecycle, order: res.order });
+      return c.json({ ok: true, lifecycle: res.lifecycle, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }
@@ -333,7 +363,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'promised', so: res.order?.soNumber, region: v.region });
-      return c.json({ ok: true, lifecycle: res.lifecycle, order: res.order });
+      return c.json({ ok: true, lifecycle: res.lifecycle, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }
@@ -356,7 +386,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'rescheduled', so: res.order?.soNumber });
-      return c.json({ ok: true, lifecycle: res.lifecycle, order: res.order });
+      return c.json({ ok: true, lifecycle: res.lifecycle, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }
@@ -398,7 +428,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'dispatched', so: res.order?.soNumber });
-      return c.json({ ok: true, lifecycle: res.lifecycle, credited: res.credited, order: res.order });
+      return c.json({ ok: true, lifecycle: res.lifecycle, credited: res.credited, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }
@@ -426,7 +456,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'proof-docs', so: res.order?.soNumber });
-      return c.json({ ok: true, order: res.order });
+      return c.json({ ok: true, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }
@@ -469,7 +499,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'amended', so: res.order?.soNumber });
-      return c.json({ ok: true, lifecycle: res.lifecycle, order: res.order });
+      return c.json({ ok: true, lifecycle: res.lifecycle, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }
@@ -492,7 +522,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'cancelled_local', so: res.order?.soNumber });
-      return c.json({ ok: true, lifecycle: res.lifecycle, order: res.order });
+      return c.json({ ok: true, lifecycle: res.lifecycle, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }
@@ -529,7 +559,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'items_cancelled', so: res.order?.soNumber });
-      return c.json({ ok: true, lifecycle: res.lifecycle, order: res.order });
+      return c.json({ ok: true, lifecycle: res.lifecycle, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }
@@ -542,7 +572,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     try {
       const res = await reopenOrderLocal({ idOrSo: c.req.param('id'), actor: v.name });
       notifyLive(c, { type: 'crm', action: 'reopened_local', so: res.order?.soNumber });
-      return c.json({ ok: true, lifecycle: res.lifecycle, order: res.order });
+      return c.json({ ok: true, lifecycle: res.lifecycle, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }
@@ -576,7 +606,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'addresses_updated', so: res.order?.soNumber });
-      return c.json({ ok: true, order: res.order });
+      return c.json({ ok: true, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);
     }

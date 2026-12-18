@@ -19,6 +19,7 @@ import { quoteStatusLabel } from "@/core-quote/queue";
 import { useQuote } from "@/core-quote/useQuote";
 import type { CoreQuoteItem } from "@/core-quote/types";
 import { LIFECYCLE_META } from "@/crm/types";
+import QuoteAuditTrail from "./QuoteAuditTrail";
 import QuoteDocumentView from "./QuoteDocumentView";
 import QuoteItemEditor from "./QuoteItemEditor";
 import QuoteNotes from "./QuoteNotes";
@@ -169,6 +170,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
               <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Follow-up notes</h4>
               <QuoteNotes comments={detail.comments} onAdd={q.addNote} />
             </div>
+            <QuoteAuditTrail rows={q.audit} />
           </aside>
         </div>
       </div>

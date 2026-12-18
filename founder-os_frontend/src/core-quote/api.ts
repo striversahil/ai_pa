@@ -35,7 +35,21 @@ export function fetchQuotes(opts: {
 export const fetchQuoteOrder = (soId: string) =>
   req<{ order: CrmOrder }>(`/api/crm/orders/${encodeURIComponent(soId)}`);
 
+export interface QuoteAuditRow {
+  id: string;
+  eventType: string;
+  action: string;
+  actorName: string;
+  note: string | null;
+  fromValue: string | null;
+  toValue: string | null;
+  createdAt: string;
+  day: string;
+}
+
 export const fetchQuote = (id: string) => req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`);
+export const fetchQuoteAudit = (id: string) =>
+  req<{ rows: QuoteAuditRow[] }>(`/api/core-quotes/${encodeURIComponent(id)}/audit`);
 export const fetchReady = () => req<{ enquiries: ReadyEnquiry[] }>("/api/core-quotes/ready");
 export const fetchPrefill = (enquiryId: string) =>
   req<{ enquiry: ReadyEnquiry; ready: boolean; live: { id: string; quoteNo: string; status: string } | null; items: CoreQuoteItem[]; template: QuoteTemplate }>(

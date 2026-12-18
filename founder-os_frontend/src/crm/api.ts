@@ -72,7 +72,8 @@ export const crmApi = {
   importCash: (text: string, day: string) =>
     api.post<CashImportResult>("/crm/cash/import", { text, day }),
 
-  order: (id: string) => api.get<{ order: CrmOrder; viewer?: CrmViewerMeta }>(`/crm/orders/${encodeURIComponent(id)}`),
+  order: (id: string, surface?: "sales") =>
+    api.get<{ order: CrmOrder; viewer?: CrmViewerMeta }>(`/crm/orders/${encodeURIComponent(id)}${qs({ surface })}`),
 
   /** The quote template, so the floor prints the same sheet the quote used —
    *  the ORDER's business-unit template (falls back to the shared default). */

@@ -50,7 +50,9 @@ export default function SalesDispatchPanel() {
   const [panel, setPanel] = useState<{ order: CrmOrder; mode: PanelMode } | null>(null);
 
   // 50 per page; search runs on the server over every order in scope.
-  const list = useCrmOrders(bucket, region, org);
+  // `surface=sales` asks the server for the sales-safe projection (no CRM
+  // internal notes/reasons/audit) — enforced server-side for non-managers too.
+  const list = useCrmOrders(bucket, region, org, "sales");
   const summary = useCrmSummary(region, org);
   const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
   const organizations = orgs.data?.organizations ?? [];
@@ -230,6 +232,7 @@ export default function SalesDispatchPanel() {
           initialMode={panel.mode}
           canWrite={canActOn(panel.order)}
           promiseOnly={!viewer?.canWrite}
+          salesView
           onClose={() => setPanel(null)}
           onChanged={() => {
             list.refresh();

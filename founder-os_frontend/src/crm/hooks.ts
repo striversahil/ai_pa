@@ -14,8 +14,8 @@ import type { CrmOrder, ScheduleWindow, View } from "./types";
 /** One tab of orders, 50 per page with a server total + search over every
  *  order; live writes show the "N new changes" banner (never reload under
  *  the user). Counters stay live via useCrmSummary. */
-export function useCrmOrders(view: View, region = "", org = "") {
-  return usePagedQuery<CrmOrder, ListResponse>(ORDERS_URL, { events: ["crm"], filters: { view, region, org } });
+export function useCrmOrders(view: View, region = "", org = "", surface?: "sales") {
+  return usePagedQuery<CrmOrder, ListResponse>(ORDERS_URL, { events: ["crm"], filters: { view, region, org, surface } });
 }
 
 export function useCrmSummary(region = "", org = "") {

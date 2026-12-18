@@ -1108,8 +1108,9 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     ))}
                   </div>
                 )}
-                <div className={isItemLocked || rates.length === 0 ? "space-y-1.5" : "space-y-2 rounded-xl border border-indigo-500/25 bg-indigo-500/[0.04] p-3"}>
-                  {!isItemLocked && rates.length > 0 && <StepLabel n={2} text="Set the price for sales" />}
+                {(hasVendorRate || isItemLocked) && (
+                <div className={isItemLocked || !hasVendorRate ? "space-y-1.5" : "space-y-2 rounded-xl border border-indigo-500/25 bg-indigo-500/[0.04] p-3"}>
+                  {!isItemLocked && hasVendorRate && <StepLabel n={2} text="Set the price for sales" />}
                   {isItemLocked ? (
                     <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 space-y-1.5">
                       <p className="text-[11px] font-extrabold text-emerald-400">
@@ -1271,6 +1272,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   </>
                   )}
                 </div>
+                )}
                 {(!locked || revise[i]) && (
                 <div className="space-y-2 border-t border-[var(--border-card)] pt-2">
                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">Other actions</p>

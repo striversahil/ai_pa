@@ -15,19 +15,44 @@ import { createEnquiryStore, notifyLive, LiveEvent, type Bindings } from '../con
 import { getViewer } from '../viewer';
 import { readBody, writeError } from '../http';
 import { parsePageQuery } from '../../shared/paging';
-import { rosterAuthorName } from '../../modules/telecalling/self-roster';
+import { loadLabelResolver, resolvePlatformActorName } from '../../shared/employee-name-store';
 import { listQuotes } from '../../modules/core-quote/store';
+import { listQuoteAudit } from '../../modules/core-quote/audit';
 import { addNote, createFromEnquiry, patchQuote, quoteDetail, transitionQuote } from '../../modules/core-quote/service';
 import { canUseQuotes, QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
 import { QUOTE_STATUSES } from '../../modules/core-quote/types';
 import type { QuoteAction } from '../../modules/core-quote/pure';
 
-/** Signed-in quote user → author label (roster name for sales staff). */
+/** Signed-in quote user → their active platform name (HR display name →
+ *  auth displayName → auth name), never the raw roster/Google fallback. */
 async function actorOr403(c: any): Promise<string> {
   const viewer = await getViewer(c);
   if (!viewer.me) throw Object.assign(new Error('Authentication required'), { status: 401 });
   if (!canUseQuotes(viewer)) throw Object.assign(new Error('sales access required'), { status: 403 });
-  return rosterAuthorName(viewer.me);
+  return resolvePlatformActorName(viewer.me.user);
+}
+
+/** Map stored legacy names to the active platform display name on read. */
+async function nameFixer(): Promise<(label: unknown) => string> {
+  try { return await loadLabelResolver(); } catch { return (label) => String(label ?? ''); }
+}
+
+function presentQuote<T extends { createdBy?: string; issuedBy?: string }>(q: T, fix: (label: unknown) => string): T {
+  return {
+    ...q,
+    ...(q.createdBy !== undefined ? { createdBy: fix(q.createdBy) } : {}),
+    ...(q.issuedBy !== undefined ? { issuedBy: fix(q.issuedBy) } : {}),
+  } as T;
+}
+
+function presentDetail(detail: any, fix: (label: unknown) => string) {
+  return {
+    ...detail,
+    quote: detail?.quote ? presentQuote(detail.quote, fix) : detail?.quote,
+    comments: Array.isArray(detail?.comments)
+      ? detail.comments.map((cm: any) => ({ ...cm, author: fix(cm.author) }))
+      : detail?.comments,
+  };
 }
 
 const ACTIONS: QuoteAction[] = ['issue', 'send', 'accept', 'decline'];
@@ -48,7 +73,8 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
         from: day(c.req.query('from')),
         to: day(c.req.query('to')),
       });
-      return c.json(page);
+      const fix = await nameFixer();
+      return c.json({ ...page, rows: page.rows.map((r) => presentQuote(r, fix)) });
     } catch (e) { return writeError(c, e, 'quotations failed'); }
   });
 
@@ -69,14 +95,27 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'created', id: quote.id });
       notifyLive(c, { type: 'estimates', action: 'quote-created', id: quote.id });
       if (enquiryId) notifyLive(c, { type: LiveEvent.Enquiries, action: 'quoted', id: enquiryId });
-      return c.json({ ok: true, quote });
+      return c.json({ ok: true, quote: presentQuote(quote, await nameFixer()) });
     } catch (e: any) {
-      return e?.quoteId ? c.json({ error: e.message, quoteId: e.quoteId }, 409) : writeError(c, e, 'create failed');
+      if (e?.quoteId) return c.json({ error: e.message, quoteId: e.quoteId }, 409);
+      return writeError(c, e, 'create failed');
     }
   });
 
   app.get('/api/core-quotes/:id', async (c) => {
-    try { await actorOr403(c); return c.json(await quoteDetail(c.env.DB, c.req.param('id'))); } catch (e) { return writeError(c, e, 'quotation failed'); }
+    try {
+      await actorOr403(c);
+      return c.json(presentDetail(await quoteDetail(c.env.DB, c.req.param('id')), await nameFixer()));
+    } catch (e) { return writeError(c, e, 'quotation failed'); }
+  });
+
+  app.get('/api/core-quotes/:id/audit', async (c) => {
+    try {
+      await actorOr403(c);
+      const rows = await listQuoteAudit(c.req.param('id'));
+      const fix = await nameFixer();
+      return c.json({ rows: rows.map((r) => ({ ...r, actorName: r.actorName ? fix(r.actorName) : r.actorName })) });
+    } catch (e) { return writeError(c, e, 'quotation audit failed'); }
   });
 
   app.patch('/api/core-quotes/:id', async (c) => {
@@ -85,7 +124,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const detail = await patchQuote(c.env.DB, c.req.param('id'), await readBody(c), actor);
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'edited', id: detail.quote.id });
       notifyLive(c, { type: 'estimates', action: 'quote-edited', id: detail.quote.id });
-      return c.json({ ok: true, ...detail });
+      return c.json({ ok: true, ...presentDetail(detail, await nameFixer()) });
     } catch (e) { return writeError(c, e, 'save failed'); }
   });
 
@@ -114,7 +153,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       // (Sent → Accepted / Declined) — refresh the enquiry list too.
       if (r.quote?.enquiryId) notifyLive(c, { type: LiveEvent.Enquiries, action: 'quoted', id: String(r.quote.enquiryId) });
       if (r.so && !r.so.replay) notifyLive(c, { type: 'crm', action: 'created-from-quotation', soNumber: r.so.soNumber });
-      return c.json({ ok: true, ...r });
+      return c.json({ ok: true, ...r, quote: presentQuote(r.quote, await nameFixer()) });
     } catch (e) { return writeError(c, e, `${action} failed`); }
   });
 }
