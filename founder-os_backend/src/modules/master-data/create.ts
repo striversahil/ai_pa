@@ -6,8 +6,7 @@
 // validation as an import, and is audited as 'customer-create'. Creation is
 // sales-head/root only, exactly like the JSON import and field-report create.
 import { cacheDelPrefix } from '../../shared/cache';
-import { regionForCustomer, loadRegionCatalog } from '../sales-regions/region-sync';
-import { allRouteDistricts, districtLookupKey, routeFor } from '../campaigns/route';
+import { resolveClientLocation } from './location-resolve';
 import { customerTypeLabel, normalizeCustomerTypes } from './customer-schema';
 import { canonicalCountry, resolveCustomerCountry } from './countries';
 import { cleanBlock, cleanText, normalizeEmail, normalizeGstin, normalizePhone } from './parse';
@@ -42,11 +41,13 @@ async function cleanTypes(raw: unknown): Promise<string[]> {
   return out;
 }
 
-function toImportCustomer(input: CreateCustomerInput, types: string[], id: string, region: string, district: string, country: string): ImportCustomer {
+function toImportCustomer(
+  input: CreateCustomerInput, types: string[], id: string, region: string,
+  district: string, country: string, state: string, pincode: string, latitude: string, longitude: string,
+): ImportCustomer {
   const company = cleanText(input.companyName, 200);
   const phones = (Array.isArray(input.phones) ? input.phones : []).map(normalizePhone).filter(Boolean).slice(0, 20);
   const emails = (Array.isArray(input.emails) ? input.emails : []).map(normalizeEmail).filter(Boolean).slice(0, 20);
-  const state = cleanText(input.state, 80);
   return {
     id,
     zohoCustomerId: id,
@@ -56,7 +57,7 @@ function toImportCustomer(input: CreateCustomerInput, types: string[], id: strin
     state,
     country,
     district,
-    pincode: cleanText(input.pincode, 12),
+    pincode: cleanText(pincode, 12),
     displayName: company,
     companyName: company,
     customerType: customerTypeLabel(types, ''),
@@ -73,8 +74,8 @@ function toImportCustomer(input: CreateCustomerInput, types: string[], id: strin
     billingAddress: cleanBlock(input.billingAddress, 600),
     officeAddress: cleanBlock(input.officeAddress, 600),
     factoryAddress: cleanBlock(input.factoryAddress, 600),
-    latitude: '',
-    longitude: '',
+    latitude: cleanText(latitude, 20),
+    longitude: cleanText(longitude, 20),
     gstin: normalizeGstin(input.gstin),
     owner: '',
     pipelineStage: '',
@@ -98,27 +99,24 @@ export async function createCustomer(input: CreateCustomerInput, actor: Actor): 
   if (!db) throw new MasterDataError('database not ready', 503);
   const company = cleanText(input.companyName, 200);
   if (!company) throw new MasterDataError('Company name is required', 400);
-  const districtRaw = cleanText(input.district, 80);
-  if (!districtRaw) throw new MasterDataError('District is required', 400);
   const zone = cleanText(input.zone, 40);
-  const state = cleanText(input.state, 80);
-  const catalog = await loadRegionCatalog(db);
-  const districtKey = districtLookupKey(districtRaw);
-  const catalogDistrict = catalog.flatMap((r) => r.districts ?? []).find((d) => districtLookupKey(d) === districtKey);
-  const routeDistricts = zone ? routeFor(zone) : allRouteDistricts();
-  const routeHit = routeDistricts.find((d) => districtLookupKey(d) === districtKey);
-  const district = catalogDistrict || routeHit || '';
-  if (!district) throw new MasterDataError('Choose a district from the Sales region district map', 400);
   const phones = (Array.isArray(input.phones) ? input.phones : []).map(normalizePhone).filter(Boolean).slice(0, 20);
   const emails = (Array.isArray(input.emails) ? input.emails : []).map(normalizeEmail).filter(Boolean).slice(0, 20);
   const addresses = [input.billingAddress, input.shippingAddress, input.officeAddress, input.factoryAddress].map((a) => cleanBlock(a, 600));
   const country = canonicalCountry(input.country) || resolveCustomerCountry({
-    zone, state, typeTag: '', addresses, phones, emails,
+    zone, state: cleanText(input.state, 80), typeTag: '', addresses, phones, emails,
   }).country;
-  const region = await regionForCustomer(db, { country, state, district });
-  if (!region && (String(country).trim().toLowerCase() === '' || String(country).trim().toLowerCase() === 'india')) {
-    throw new MasterDataError('That district is not assigned to a sales region — add it in the Sales Controller first', 400);
+  const location = await resolveClientLocation(db, {
+    country, state: input.state ?? '', district: input.district ?? '', pincode: input.pincode ?? '',
+    zone, latitude: input.latitude ?? '', longitude: input.longitude ?? '',
+  });
+  if (!location.ok) {
+    let message = location.message;
+    if (location.code === 'district_required') message = 'District is required';
+    if (location.code === 'district_unknown') message = 'Choose a district from the Sales region district map';
+    throw new MasterDataError(message, 400);
   }
+  const { state, district, pincode, latitude, longitude, region } = location;
   const types = await cleanTypes(input.customerTypes);
   const duplicate: any = await db.prepare(
     'SELECT "id", "companyName" FROM core_customer WHERE LOWER(TRIM("companyName")) = LOWER(TRIM(?)) ' +
@@ -131,7 +129,7 @@ export async function createCustomer(input: CreateCustomerInput, actor: Actor): 
     );
   }
   const id = manualId();
-  const row = toImportCustomer(input, types, id, region, district, country);
+  const row = toImportCustomer(input, types, id, region, district, country, state, pincode, latitude, longitude);
   await db.batch([prepareUpsert(db, row)]);
   await insertAudit({
     actorId: actor.id,

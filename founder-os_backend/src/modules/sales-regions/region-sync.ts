@@ -16,6 +16,7 @@ import { setQuotesCustomer, setQuotesRegion } from '../core-quote/store';
 import { regionForCustomer as resolveCustomerRegion, type RegionCatalogRow } from './region-policy';
 import { REGIONS as DEFAULT_REGIONS } from '../../automations/telecalling/regions';
 import { fallbackDistrictsForRegion } from './regions';
+import { loadGeoIndex } from './geography-store';
 
 type Db = any;
 const dbOf = (db?: Db): Db => db || getD1Database();
@@ -54,13 +55,17 @@ export async function loadRegionCatalog(db?: Db): Promise<RegionCatalogRow[]> {
   }));
 }
 
-/** Region for one customer location (district-first for India, state fallback). */
+/** Region for one customer location (district-first for India, geography map
+ *  when the district sequence has no match, state fallback for non-domestic). */
 export async function regionForCustomer(
   db: Db | undefined,
-  customer: { country?: unknown; state?: unknown; district?: unknown },
+  customer: { country?: unknown; state?: unknown; district?: unknown; pincode?: unknown },
 ): Promise<string> {
-  const catalog = await loadRegionCatalog(db);
-  return resolveCustomerRegion(customer, catalog);
+  const [catalog, geo] = await Promise.all([
+    loadRegionCatalog(db),
+    loadGeoIndex(db).catch(() => null),
+  ]);
+  return resolveCustomerRegion(customer, catalog, geo ?? undefined);
 }
 
 /** The client's canonical state fields. */
@@ -69,11 +74,16 @@ export interface CustomerRegionInfo { customerId: string; region: string; state:
 export async function customerRegionInfo(db: Db | undefined, customerId: string): Promise<CustomerRegionInfo | null> {
   if (!customerId) return null;
   const d = dbOf(db);
-  const row = await one<any>(d, `SELECT id, country, state, district, region FROM core_customer WHERE id = ? LIMIT 1`, [customerId]);
+  const row = await one<any>(d, `SELECT id, country, state, district, pincode, region FROM core_customer WHERE id = ? LIMIT 1`, [customerId]);
   if (!row) return null;
+  const [catalog, geo] = await Promise.all([
+    loadRegionCatalog(d),
+    loadGeoIndex(d).catch(() => null),
+  ]);
   const region = resolveCustomerRegion(
-    { country: row.country, state: row.state, district: row.district },
-    await loadRegionCatalog(d),
+    { country: row.country, state: row.state, district: row.district, pincode: row.pincode },
+    catalog,
+    geo ?? undefined,
   );
   return {
     customerId: str(row.id), region, state: str(row.state),

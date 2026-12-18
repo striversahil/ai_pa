@@ -21,6 +21,8 @@ import { employeeDisplayName } from "../../shared/employee-name";
 import { recomputeAllRegions } from "../../modules/sales-regions/region-all";
 import { allRouteDistricts, districtLookupKey } from "../../modules/campaigns/route";
 import { saveDistrictSequence, DistrictSequenceError, REGION_CODES } from "../../modules/sales-regions/district-sequence";
+import { saveGeography, GeographyError, loadGeoSummary } from "../../modules/sales-regions/geography-store";
+import { invalidateMasterDataCache } from "../../modules/master-data/service";
 
 const CODES = ["R1", "R2", "R3", "R4"];
 const TIERS = ["TL1", "TL2"];
@@ -102,6 +104,35 @@ export function registerSalesRegionRoutes(app: Hono<{ Bindings: Bindings }>): vo
       return c.json(result);
     } catch (e) {
       if (e instanceof DistrictSequenceError) return c.json({ error: e.message }, e.status as any);
+      return errorResponse(c, e);
+    }
+  });
+
+  // ── India state/city/pincode geography map (Sales Head) ─────────────────
+  app.get("/api/sales/regions/geography", async (c) => {
+    if (!(await requireSalesManager(c))) return c.json({ error: "sales-head or root only" }, 403);
+    try { return c.json(await loadGeoSummary(c.env.DB)); }
+    catch (e) { return errorResponse(c, e); }
+  });
+
+  app.put("/api/sales/regions/geography", async (c) => {
+    if (!(await requireSalesManager(c))) return c.json({ error: "sales-head or root only" }, 403);
+    const me = await getViewerMe(c).catch(() => null);
+    const actor = { id: String((me as any)?.user?.id ?? ""), name: String(actorLabel(me) ?? "") };
+    try {
+      const saved = await saveGeography(c.env.DB, await readBody(c), actor);
+      await invalidateMasterDataCache().catch(() => null);
+      await bumpRev("est").catch(() => null);
+      const rec = await recomputeAllRegions(c.env.DB).catch(() => null);
+      notifyLive(c, { type: LiveEvent.HumanResources });
+      notifyLive(c, { type: LiveEvent.Telecalling });
+      notifyLive(c, { type: LiveEvent.MasterData, action: "region-geography" });
+      notifyLive(c, { type: "estimates", action: "region-geography" });
+      notifyLive(c, { type: "crm", action: "region-geography" });
+      notifyLive(c, { type: "core-quotes", action: "region-geography" });
+      return c.json({ ...saved, recomputed: rec ? { customers: rec.customers, estimates: rec.estimates, quotes: rec.quotes, orders: rec.orders } : null });
+    } catch (e) {
+      if (e instanceof GeographyError) return c.json({ error: e.message }, e.status as any);
       return errorResponse(c, e);
     }
   });

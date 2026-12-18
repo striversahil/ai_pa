@@ -1,12 +1,12 @@
 // enquiry-modal/ClientAccountPicker.tsx — every new enquiry names its Customer
 // Master account (founder decision 2026-12-08): pick an existing account, or
 // request a new one that a team lead of the region / the sales head approves.
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useClientSearch, useClientTypes } from "@/client-link/hooks";
 import { EMPTY_ACCOUNT, type ClientLinkInput, type ClientSearchHit, type NewAccountInput } from "@/client-link/api";
 import { COUNTRY_CHOICES } from "@/master-data/countries";
-import { mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
-import { useLocationOptions } from "@/master-data/useLocationOptions";
+import { findCityLocation, mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
+import { useLocationOptions, usePincodeLookup } from "@/master-data/useLocationOptions";
 
 const INPUT = "w-full px-3 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-sm text-[var(--text-primary)]";
 const LABEL = "block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider";
@@ -29,6 +29,18 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
   const locations = useLocationOptions(account ? country : "", account?.state ?? "");
   const stateOptions = mergeStateOptions(country, locations.states, account?.state ?? "");
   const districtOptions = mergeDistrictOptions(locations.districts, account?.district ?? "");
+  const pincodeLookup = usePincodeLookup(account?.pincode ?? "");
+  useEffect(() => {
+    const hit = pincodeLookup.hit;
+    if (!hit || !account) return;
+    if ((account.pincode ?? "").replace(/\D/g, "") !== hit.pincode) return;
+    setCountry("India");
+    onChange({ newAccount: {
+      ...account, state: hit.state, district: hit.city, pincode: hit.pincode,
+      latitude: String(hit.latitude), longitude: String(hit.longitude),
+    } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pincodeLookup.hit]);
 
   const pick = (hit: ClientSearchHit) => { setPicked(hit); onChange({ customerId: hit.id }); };
   const clear = () => { setPicked(null); onChange(null); };
@@ -37,12 +49,24 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
   // A state/city belongs to one country — never keep a mismatched pair.
   const changeCountry = (next: string) => {
     setCountry(next);
-    if (account && (account.state || account.district)) {
-      onChange({ newAccount: { ...account, state: "", district: "" } });
+    if (account && (account.state || account.district || account.pincode)) {
+      onChange({ newAccount: { ...account, state: "", district: "", pincode: "", latitude: "", longitude: "" } });
     }
   };
   const changeState = (next: string) => {
-    if (account) onChange({ newAccount: { ...account, state: next, district: "" } });
+    if (account) onChange({ newAccount: { ...account, state: next, district: "", pincode: "", latitude: "", longitude: "" } });
+  };
+  const changeDistrict = (next: string) => {
+    if (!account) return;
+    const city = findCityLocation(locations.cities, next);
+    const keepPin = city
+      ? (city.pincodes.includes(account.pincode) ? account.pincode : (city.pincodes.length === 1 ? city.pincodes[0] : ""))
+      : account.pincode;
+    onChange({ newAccount: {
+      ...account, district: next, pincode: keepPin,
+      latitude: city ? String(city.latitude) : account.latitude,
+      longitude: city ? String(city.longitude) : account.longitude,
+    } });
   };
 
   return (
@@ -80,11 +104,16 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
               {stateOptions.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
             <select className={INPUT} value={account.district} disabled={!account.state}
-              onChange={(e) => setField("district", e.target.value)}>
+              onChange={(e) => changeDistrict(e.target.value)}>
               <option value="">{account.state ? (locations.loading ? "Loading districts…" : "District…") : "Pick a state first"}</option>
               {districtOptions.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
+            <input className={INPUT} inputMode="numeric" maxLength={6} placeholder="Pincode (confirms city)" value={account.pincode}
+              onChange={(e) => setField("pincode", e.target.value.replace(/\D/g, "").slice(0, 6))} />
           </div>
+          {account.pincode.length === 6 && (pincodeLookup.loading || pincodeLookup.error) && (
+            <p className="text-[10px] text-[var(--text-tertiary)]">{pincodeLookup.loading ? "Checking pincode…" : pincodeLookup.error}</p>
+          )}
         </div>
       ) : (
         <div className="space-y-1">

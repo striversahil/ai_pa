@@ -87,6 +87,7 @@ function toRequest(r: any): AccountRequest {
     id: String(r.id), enquiryId: String(r.enquiryId ?? ''), enquiryLabel: String(r.enquiryLabel ?? ''),
     region: String(r.region ?? ''), name: String(r.name ?? ''), contactName: String(r.contactName ?? ''),
     phone: String(r.phone ?? ''), email: String(r.email ?? ''), district: String(r.district ?? r.city ?? ''), state: String(r.state ?? ''),
+    pincode: String(r.pincode ?? ''), latitude: String(r.latitude ?? ''), longitude: String(r.longitude ?? ''),
     customerType: String(r.customerType ?? ''), status: String(r.status ?? 'pending') as RequestStatus,
     customerId: String(r.customerId ?? ''), requestedByName: String(r.requestedByName ?? ''),
     decidedByName: String(r.decidedByName ?? ''), decisionNote: String(r.decisionNote ?? ''),
@@ -98,10 +99,12 @@ export async function insertRequest(db: Db, input: Required<NewAccountInput> & {
   const id = crypto.randomUUID();
   const at = new Date().toISOString();
   await db.prepare(
-    `INSERT INTO ClientAccountRequest(id, enquiryId, region, name, contactName, phone, email, city, state, district, customerType,
-       status, requestedBy, requestedByName, createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)`,
+    `INSERT INTO ClientAccountRequest(id, enquiryId, region, name, contactName, phone, email, city, state, district,
+       pincode, latitude, longitude, customerType, status, requestedBy, requestedByName, createdAt)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)`,
   ).bind(id, input.enquiryId, input.region, input.name, input.contactName, input.phone, input.email, '',
-    input.state, input.district, input.customerType, input.by, input.byName, at).run();
+    input.state, input.district, input.pincode ?? '', input.latitude ?? '', input.longitude ?? '',
+    input.customerType, input.by, input.byName, at).run();
   return (await getRequest(db, id))!;
 }
 

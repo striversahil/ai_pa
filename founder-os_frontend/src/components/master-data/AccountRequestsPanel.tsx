@@ -30,7 +30,7 @@ function RequestRow({ r, types }: { r: AccountRequest; types: string[] }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-[var(--text-primary)]">{r.name}
           <span className="ml-2 text-[11px] font-normal text-[var(--text-tertiary)]">
-            {[r.region || "no region", r.phone, r.district, r.state, r.contactName].filter(Boolean).join(" · ")}
+            {[r.region || "no region", r.phone, r.pincode, r.district, r.state, r.contactName].filter(Boolean).join(" · ")}
           </span>
         </p>
         <span className="text-[11px] text-[var(--text-tertiary)]">by {r.requestedByName || "—"}{r.enquiryLabel ? ` · ${r.enquiryLabel}` : ""}</span>

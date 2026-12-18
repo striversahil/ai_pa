@@ -1,24 +1,40 @@
 // locations.ts — the Customer Master's location vocabulary for forms.
 //
-// State and district are selection fields. The book itself is the vocabulary:
-// states are the distinct `state` values of a country, districts are the
-// distinct route-synced `district` values of a state — never a hardcoded list
-// and never the legacy Zoho city columns. One cached read serves every picker;
+// State and district are selection fields. States merge the India geography
+// catalog (Sales Controller textarea, mig 0260) with the distinct `state`
+// values of the live book; districts merge the catalog's city hubs with the
+// distinct route-synced `district` values — never a hardcoded list and never
+// the legacy Zoho city columns. One cached read serves every picker;
 // master-data writes bust the prefix with the summaries.
 import { cached } from '../../shared/cache';
 import { LIVE_WHERE, masterDb } from './store';
+import { isDomesticCountry } from '../sales-regions/region-policy';
+import type { GeoCityInfo, GeoPincodeHit } from '../sales-regions/geography-parse';
+import { geoCitiesForState, geoPincodeHit } from '../sales-regions/geography-index';
+import { loadGeoIndex } from '../sales-regions/geography-store';
 
-export const LOCATIONS_PREFIX = 'master:locations:v1:';
+export const LOCATIONS_PREFIX = 'master:locations:v2:';
 const LOCATIONS_TTL_MS = 5 * 60 * 1000;
 
 /** Route-synced district column (the only canonical district). */
 const DISTRICT_SQL = `TRIM("district")`;
 
+export interface LocationCity {
+  name: string;
+  regionCode: string;
+  zone: string;
+  latitude: number;
+  longitude: number;
+  pincodes: string[];
+}
+
 export interface LocationOptions {
   /** Distinct states/provinces of the chosen country (all countries when ''). */
   states: string[];
-  /** Distinct route-synced districts of the chosen state (empty until one is chosen). */
+  /** Distinct route-synced districts + catalog city hubs of the chosen state. */
   districts: string[];
+  /** Catalog city metadata for the chosen state (coordinates + pincodes). */
+  cities: LocationCity[];
 }
 
 /** Case-insensitive dedupe, keeping the most frequent spelling (the book can
@@ -38,12 +54,50 @@ function distinctPlaces(rows: any[]): string[] {
     .sort((a, b) => a.localeCompare(b));
 }
 
+function dedupeStrings(lists: string[][]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const list of lists) {
+    for (const raw of list) {
+      const value = String(raw ?? '').replace(/\s+/g, ' ').trim();
+      if (!value) continue;
+      const key = value.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(value);
+    }
+  }
+  return out.sort((a, b) => a.localeCompare(b));
+}
+
+function toLocationCity(info: GeoCityInfo): LocationCity {
+  return {
+    name: info.name,
+    regionCode: info.regionCode,
+    zone: info.zone,
+    latitude: info.latitude,
+    longitude: info.longitude,
+    pincodes: info.pincodes,
+  };
+}
+
 export async function getLocationOptions(country: string, state: string): Promise<LocationOptions> {
   const countryKey = country.trim();
   const stateKey = state.trim();
   return cached(`${LOCATIONS_PREFIX}${countryKey}|${stateKey}`, LOCATIONS_TTL_MS, async () => {
     const db = masterDb();
-    if (!db) return { states: [], districts: [] };
+    const india = countryKey.length > 0 && isDomesticCountry(countryKey);
+    const geoIndex = await loadGeoIndex(db).catch(() => null);
+    const geoStates = india && geoIndex ? geoIndex.states.map((s) => s.state) : [];
+    const geoCities = india && stateKey && geoIndex ? geoCitiesForState(geoIndex, stateKey) : [];
+    if (!db) {
+      const cities = geoCities.map(toLocationCity).sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        states: dedupeStrings([geoStates]),
+        districts: cities.map((c) => c.name),
+        cities,
+      };
+    }
     const statesStmt = countryKey
       ? db.prepare(
           `SELECT TRIM("state") AS v, COUNT(*) AS n FROM core_customer
@@ -70,9 +124,22 @@ export async function getLocationOptions(country: string, state: string): Promis
       statesStmt.all(),
       citiesStmt ? citiesStmt.all() : Promise.resolve({ results: [] }),
     ]);
+    const cities = geoCities.map(toLocationCity).sort((a, b) => a.name.localeCompare(b.name));
     return {
-      states: distinctPlaces((statesRes?.results ?? []) as any[]),
-      districts: distinctPlaces((citiesRes?.results ?? []) as any[]),
+      states: dedupeStrings([geoStates, distinctPlaces((statesRes?.results ?? []) as any[])]),
+      districts: dedupeStrings([cities.map((c) => c.name), distinctPlaces((citiesRes?.results ?? []) as any[])]),
+      cities,
     };
   });
+}
+
+export interface PincodeLocation extends GeoPincodeHit {}
+
+/** Resolve one 6-digit pincode to its state/city/region + default coordinates. */
+export async function lookupPincodeLocation(pincode: string): Promise<GeoPincodeHit | null> {
+  const pin = String(pincode ?? '').replace(/\s+/g, '').trim();
+  if (!/^\d{6}$/.test(pin)) return null;
+  const index = await loadGeoIndex(masterDb()).catch(() => null);
+  if (!index || index.states.length === 0) return null;
+  return geoPincodeHit(index, pin);
 }

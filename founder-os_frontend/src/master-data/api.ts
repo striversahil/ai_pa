@@ -26,11 +26,27 @@ export async function getMasterSummary(region: string | undefined, state: string
   return jsonOrThrow<MasterSummary>(res);
 }
 
-/** State / district picker vocabulary (the live book, cached server-side). Read
- *  by every signed-in viewer because the enquiry form has no master grant. */
+/** State / district / city picker vocabulary (India geography catalog + live
+ *  book, cached server-side). Any signed-in viewer may read it. */
 export async function getLocationOptions(country: string, state: string): Promise<LocationOptions> {
   const res = await fetch(pagedUrl("/api/master-data/locations", { country, state }), { cache: "no-store" });
   return jsonOrThrow<LocationOptions>(res);
+}
+
+export interface PincodeLocation {
+  pincode: string;
+  state: string;
+  city: string;
+  regionCode: string;
+  zone: string;
+  latitude: number;
+  longitude: number;
+}
+
+/** 6-digit pincode → default state/city/region/coordinates from the geography map. */
+export async function lookupPincode(pincode: string): Promise<PincodeLocation> {
+  const res = await fetch(pagedUrl("/api/master-data/locations/pincode", { pin: pincode }), { cache: "no-store" });
+  return jsonOrThrow<PincodeLocation>(res);
 }
 
 /** Duplicate-review rows for one region (the review tab groups them). */

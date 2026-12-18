@@ -84,6 +84,9 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'sales.region_district_sequence_updated', domain: 'sales', status: 'covered', atomic: true,
     summary: 'The Sales Head saved a region district sequence (order and/or region moves)',
     file: 'src/modules/sales-regions/district-sequence.ts' },
+  { key: 'sales.region_geography_updated', domain: 'sales', status: 'covered', atomic: true,
+    summary: 'The Sales Head replaced the India state/city/pincode geography map',
+    file: 'src/modules/sales-regions/geography-store.ts' },
 
 // ── Enquiries ───────────────────────────────────────────────────────────────
 // Chain: created → sent for rates → rates received → concluded. 'concluded' is

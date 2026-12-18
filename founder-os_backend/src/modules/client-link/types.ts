@@ -34,6 +34,9 @@ export interface AccountRequest {
   email: string;
   district: string;
   state: string;
+  pincode: string;
+  latitude: string;
+  longitude: string;
   customerType: string;
   status: RequestStatus;
   customerId: string;
@@ -52,6 +55,9 @@ export interface NewAccountInput {
   email?: string;
   district?: string;
   state?: string;
+  pincode?: string;
+  latitude?: string;
+  longitude?: string;
   customerType?: string;
 }
 

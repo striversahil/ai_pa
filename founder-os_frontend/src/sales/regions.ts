@@ -52,3 +52,48 @@ export interface DistrictSequenceSaveResult {
 export function saveDistrictSequence(regions: Record<string, string[]>, confirmed: boolean): Promise<DistrictSequenceSaveResult> {
   return api.put<DistrictSequenceSaveResult>("/api/sales/regions/districts", { regions, confirmed });
 }
+
+
+export interface GeographySharedState {
+  state: string;
+  regions: string[];
+  zones: string[];
+}
+
+export interface GeographyReport {
+  stateCount: number;
+  cityCount: number;
+  pincodeCount: number;
+  uniqueStates: number;
+  sharedStates: GeographySharedState[];
+  flagMismatches: Array<{ state: string; provided: boolean; computed: boolean }>;
+}
+
+export interface GeographyStateSummary {
+  stateKey: string;
+  state: string;
+  isUniqueAmongRegion: boolean;
+  regions: string[];
+  cityCount: number;
+  pincodeCount: number;
+}
+
+export interface SalesGeographyData {
+  states: GeographyStateSummary[];
+  report: GeographyReport;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface GeographySaveResult extends SalesGeographyData {
+  ok: true;
+  recomputed?: { customers: number; estimates: number; quotes: number; orders: number } | null;
+}
+
+export function fetchSalesGeography(): Promise<SalesGeographyData> {
+  return api.get<SalesGeographyData>("/api/sales/regions/geography");
+}
+
+export function saveSalesGeography(json: string, confirmed: boolean): Promise<GeographySaveResult> {
+  return api.put<GeographySaveResult>("/api/sales/regions/geography", { json, confirmed });
+}

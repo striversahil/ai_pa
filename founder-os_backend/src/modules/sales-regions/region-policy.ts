@@ -3,15 +3,23 @@
 //
 // Founder decision (2026-12-17): a quotation/estimate/sales-order region is
 // the region of its linked Customer Master row, resolved from the client's
-// state against the live sales region catalog (`SalesRegion.states`,
-// editable by the Sales Controller). The route-synced district
-// (`core_customer.district`) is the only canonical district; Zoho city values
-// are not a region source. Blank / unrecognised state → '' (Unmapped) — never
-// guessed.
+// state/district against the live sales region catalog (`SalesRegion.states` /
+// `districts`, editable by the Sales Controller).
+//
+// Founder decision 2026-12-18: the pasted India geography catalog (mig 0260)
+// resolves domestic clients when the district sequence has no match. A state
+// that belongs to ONE region falls back to that region even with no district;
+// a shared state (Maharashtra, Uttar Pradesh) still needs its city hub or
+// pincode. Unmatched / blank / inactive → '' (Unmapped), never guessed.
 //
 // Pure + sync: the Worker, the backfill script and guards import this file.
 // ─────────────────────────────────────────────────────────────────────────────
 import { districtLookupKey } from '../campaigns/route';
+import { canonicalStateKey, isNortheastState, normalizeRegionState, NORTHEAST_STATES } from './state-key';
+import { geoIndexFor, resolveGeoRegion } from './geography-index';
+import type { GeoIndex, GeoStateRecord } from './geography-parse';
+
+export { normalizeRegionState, NORTHEAST_STATES };
 
 export interface RegionCatalogRow {
   code: string;
@@ -19,43 +27,6 @@ export interface RegionCatalogRow {
   districts?: string[];
   active?: boolean;
 }
-
-/** States the catalog lumps under its single "Northeast States" entry. */
-export const NORTHEAST_STATES: readonly string[] = [
-  'Arunachal Pradesh', 'Assam', 'Manipur', 'Meghalaya', 'Mizoram',
-  'Nagaland', 'Sikkim', 'Tripura',
-];
-
-/** Common alternate spellings in the customer book (normalised keys). */
-const STATE_ALIASES: Record<string, string> = {
-  orissa: 'odisha',
-  pondicherry: 'puducherry',
-  uttaranchal: 'uttarakhand',
-  'jammu kashmir': 'jammu and kashmir',
-  'j and k': 'jammu and kashmir',
-  'j k': 'jammu and kashmir',
-  'north east': 'northeast states',
-  'northeast': 'northeast states',
-  'north eastern': 'northeast states',
-};
-
-/** Lower-case, `&` → `and`, punctuation → spaces, collapse whitespace. */
-export function normalizeRegionState(raw: unknown): string {
-  return String(raw ?? '')
-    .toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/[^a-z]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function canonicalStateKey(raw: unknown): string {
-  const key = normalizeRegionState(raw);
-  if (!key) return '';
-  return STATE_ALIASES[key] ?? key;
-}
-
-const NE_KEYS = new Set(NORTHEAST_STATES.map((s) => canonicalStateKey(s)));
 
 /** Region code (R1–R4) of one client state, matched against active catalog rows. */
 export function regionForCustomerState(state: unknown, catalog: readonly RegionCatalogRow[]): string {
@@ -71,12 +42,11 @@ export function regionForCustomerState(state: unknown, catalog: readonly RegionC
       if (!entryKey) continue;
       if (entryKey === key) return code;
       // The catalog's single "Northeast States" entry covers its members.
-      if (entryKey === 'northeast states' && NE_KEYS.has(key)) return code;
+      if (entryKey === 'northeast states' && isNortheastState(key)) return code;
     }
   }
   return '';
 }
-
 
 /** ISO country values that mean the domestic Indian book. */
 export function isDomesticCountry(country: unknown): boolean {
@@ -98,11 +68,31 @@ export function regionForCustomerDistrict(district: unknown, catalog: readonly R
   return '';
 }
 
-/** ONE customer region rule: domestic → district; non-domestic → state. */
+function activeRegion(code: string, catalog: readonly RegionCatalogRow[]): string {
+  const normalized = String(code ?? '').trim().toUpperCase();
+  if (!/^R[1-4]$/.test(normalized)) return '';
+  for (const row of catalog ?? []) {
+    if (String(row?.code ?? '').trim().toUpperCase() !== normalized) continue;
+    return row?.active === false ? '' : normalized;
+  }
+  return '';
+}
+
+/** ONE customer region rule: domestic → district / geography map; non-domestic → state. */
 export function regionForCustomer(
-  customer: { country?: unknown; state?: unknown; district?: unknown },
+  customer: { country?: unknown; state?: unknown; district?: unknown; pincode?: unknown },
   catalog: readonly RegionCatalogRow[],
+  geography?: GeoIndex | readonly GeoStateRecord[],
 ): string {
-  if (isDomesticCountry(customer?.country)) return regionForCustomerDistrict(customer?.district, catalog);
+  if (isDomesticCountry(customer?.country)) {
+    const byDistrict = regionForCustomerDistrict(customer?.district, catalog);
+    if (byDistrict) return byDistrict;
+    if (geography) {
+      const index = Array.isArray(geography) ? geoIndexFor(geography as readonly GeoStateRecord[]) : geography as GeoIndex;
+      const hit = resolveGeoRegion(index, customer);
+      if (hit.region) return activeRegion(hit.region, catalog);
+    }
+    return '';
+  }
   return regionForCustomerState(customer?.state, catalog);
 }

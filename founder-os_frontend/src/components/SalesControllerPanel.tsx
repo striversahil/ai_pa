@@ -12,6 +12,7 @@ import PairingConsole from "@/components/field-logger/PairingConsole";
 import ExpenseReview from "@/components/field-logger/ExpenseReview";
 import OrganizationTab from "@/components/human-resources/OrganizationTab";
 import SalesRegionsSection from "./sales-controller-panel/SalesRegionsSection";
+import IndiaGeoSection from "./sales-controller-panel/IndiaGeoSection";
 import BusinessUnitsSection from "./sales-controller-panel/BusinessUnitsSection";
 import { fetchSalesRegions } from "@/sales/regions";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
@@ -143,6 +144,7 @@ export default function SalesControllerPanel() {
         </p>
       )}
       {regions.data && <SalesRegionsSection data={regions.data} onChanged={() => regions.refresh()} />}
+      <IndiaGeoSection />
       {regions.data && <PairingConsole regions={regions.data} />}
       {regions.data && <ExpenseReview regions={regions.data} />}
     </div>

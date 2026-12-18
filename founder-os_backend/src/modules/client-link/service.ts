@@ -4,6 +4,7 @@
 // lead of that region or the sales head approves (creates the account through
 // master-data/create.ts) or links to an existing account instead.
 import { createCustomer } from '../master-data/create';
+import { resolveClientLocation } from '../master-data/location-resolve';
 import { zoneForRegion } from '../customer-push/pure';
 import { syncEnquiryLinkRegion } from '../sales-regions/region-sync';
 import { canManageRegion } from '../campaigns/access';
@@ -37,11 +38,22 @@ export async function planClientLink(db: Db, raw: any): Promise<LinkPlan> {
   }
   const account: Required<NewAccountInput> = {
     name: clean(n.name, 200), contactName: clean(n.contactName, 120), phone: clean(n.phone, 40),
-    email: clean(n.email, 160).toLowerCase(), district: clean(n.district, 80), state: clean(n.state, 80), customerType: clean(n.customerType, 80),
+    email: clean(n.email, 160).toLowerCase(), district: clean(n.district, 80), state: clean(n.state, 80),
+    pincode: clean(n.pincode, 12).replace(/\s+/g, ''), latitude: clean(n.latitude, 20), longitude: clean(n.longitude, 20),
+    customerType: clean(n.customerType, 80),
   };
   if (account.name.length < 2) throw new ClientLinkError('New account: enter the company name', 400);
   if (account.phone.replace(/\D/g, '').length < 10) throw new ClientLinkError('New account: enter a 10-digit phone number', 400);
-  if (!account.district) throw new ClientLinkError('New account: choose the district', 400);
+  const location = await resolveClientLocation(db, { country: 'India', ...account });
+  if (!location.ok) {
+    if (location.code === 'district_required') throw new ClientLinkError('New account: choose the district', 400);
+    throw new ClientLinkError(`New account: ${location.message}`, 400);
+  }
+  account.state = location.state;
+  account.district = location.district;
+  account.pincode = location.pincode;
+  account.latitude = location.latitude;
+  account.longitude = location.longitude;
   const dup: any = await db.prepare(
     `SELECT id, COALESCE(NULLIF(TRIM(displayName),''), companyName) AS name FROM core_customer
       WHERE (LOWER(TRIM(companyName)) = LOWER(?) OR LOWER(TRIM(displayName)) = LOWER(?)) AND (status IS NULL OR status <> 'DELETED') LIMIT 1`,
@@ -113,6 +125,9 @@ export async function approveRequest(db: Db, id: string, body: any, access: Camp
       zone: zoneForRegion(req.region) || '',
       state: req.state,
       district: req.district,
+      pincode: req.pincode,
+      latitude: req.latitude,
+      longitude: req.longitude,
       notes: `Created from enquiry account request (approved by ${actor.name})`,
     }, actor);
     customerId = String((created as any)?.id ?? (created as any)?.customer?.id ?? '');

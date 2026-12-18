@@ -1,12 +1,22 @@
 // locations.ts — Customer Master location vocabulary for the form pickers.
 //
 // mirror: founder-os_backend/src/modules/master-data/locations.ts (same
-// states/districts contract — route-synced district is the only district).
+// states/districts/cities contract — catalog city hubs + live book districts).
 import { stateOptionsForCountry } from "./countries";
+
+export interface LocationCity {
+  name: string;
+  regionCode: string;
+  zone: string;
+  latitude: number;
+  longitude: number;
+  pincodes: string[];
+}
 
 export interface LocationOptions {
   states: string[];
   districts: string[];
+  cities: LocationCity[];
 }
 
 /** State choices: the curated country vocabulary first (clean casing), then
@@ -23,9 +33,8 @@ export function mergeStateOptions(country: string, live: string[], current = "")
   return [...byKey.values()].sort((a, b) => a.localeCompare(b));
 }
 
-/** District choices: the live book's route-synced districts plus the record's
- *  current district when the book no longer carries it (a rename/import must
- *  not blank the row). */
+/** District choices: the catalog/live districts plus the record's current
+ *  district when it is no longer offered (a rename/import must not blank the row). */
 export function mergeDistrictOptions(live: string[], current = ""): string[] {
   const byKey = new Map<string, string>();
   for (const raw of [...live, current]) {
@@ -37,4 +46,11 @@ export function mergeDistrictOptions(live: string[], current = ""): string[] {
   return [...byKey.values()].sort((a, b) => a.localeCompare(b));
 }
 
-export const EMPTY_LOCATION_OPTIONS: LocationOptions = { states: [], districts: [] };
+/** Find the catalog city hub matching a selected district/city. */
+export function findCityLocation(cities: LocationCity[] | undefined, district: string): LocationCity | undefined {
+  const key = String(district ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!key) return undefined;
+  return (cities ?? []).find((city) => city.name.toLowerCase() === key);
+}
+
+export const EMPTY_LOCATION_OPTIONS: LocationOptions = { states: [], districts: [], cities: [] };

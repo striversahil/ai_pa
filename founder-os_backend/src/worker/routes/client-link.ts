@@ -16,6 +16,7 @@ import { campaignAccess } from '../../modules/campaigns/access';
 import { zoneForRegion } from '../../modules/customer-push/pure';
 import { searchCustomers } from '../../modules/client-link/store';
 import { loadRegionCatalog } from '../../modules/sales-regions/region-sync';
+import { loadGeoIndex } from '../../modules/sales-regions/geography-store';
 import { regionForCustomer } from '../../modules/sales-regions/region-policy';
 import { mapOpenEstimates } from '../../modules/client-link/estimates';
 import * as svc from '../../modules/client-link/service';
@@ -37,11 +38,14 @@ export function registerClientLinkRoutes(app: Hono<{ Bindings: Bindings }>): voi
   app.get('/api/client-link/search', async (c) => {
     if (!(await viewer(c))) return c.json({ error: 'Authentication required' }, 401);
     const hits = await searchCustomers(c.env.DB, String(c.req.query('q') ?? ''), zoneForRegion(c.req.query('region')));
-    const catalog = await loadRegionCatalog(c.env.DB).catch(() => []);
+    const [catalog, geo] = await Promise.all([
+      loadRegionCatalog(c.env.DB).catch(() => []),
+      loadGeoIndex(c.env.DB).catch(() => null),
+    ]);
     return c.json({
       hits: hits.map((h) => ({
         ...h,
-        region: regionForCustomer({ country: h.country, state: h.state, district: h.district }, catalog),
+        region: regionForCustomer({ country: h.country, state: h.state, district: h.district }, catalog, geo ?? undefined),
       })),
     });
   });

@@ -26,6 +26,7 @@ import {
 } from './customer-schema';
 import { getAllowedTypeBases, listTypeSchemas } from './type-bases';
 import { regionForCustomer, recomputeCustomerRegion, loadRegionCatalog } from '../sales-regions/region-sync';
+import { loadGeoIndex } from '../sales-regions/geography-store';
 import { recomputeAllRegions } from '../sales-regions/region-all';
 import { regionForCustomer as resolveCustomerRegion } from '../sales-regions/region-policy';
 
@@ -98,11 +99,12 @@ export async function updateCustomer(
   // Region always follows the client's district (domestic) / state (non-domestic)
   // via the live Sales region catalog — editing location inside Customer Master
   // re-derives it and (below) propagates to linked Estimate / Quote / Order.
-  const locationTouched = 'country' in clean || 'state' in clean || 'district' in clean || 'zone' in clean;
+  const locationTouched = 'country' in clean || 'state' in clean || 'district' in clean || 'pincode' in clean || 'zone' in clean;
   const nextCountry = 'country' in clean ? String(clean.country ?? '') : String((existing as any).country ?? '');
   const nextState = 'state' in clean ? String(clean.state ?? '') : String((existing as any).state ?? '');
   const nextDistrict = 'district' in clean ? String(clean.district ?? '') : String((existing as any).district ?? '');
-  const derivedRegion = await regionForCustomer(masterDb(), { country: nextCountry, state: nextState, district: nextDistrict });
+  const nextPincode = 'pincode' in clean ? String(clean.pincode ?? '') : String((existing as any).pincode ?? '');
+  const derivedRegion = await regionForCustomer(masterDb(), { country: nextCountry, state: nextState, district: nextDistrict, pincode: nextPincode });
   delete clean.region;
   const ri = changed.indexOf('region');
   if (ri >= 0) changed.splice(ri, 1);
@@ -277,10 +279,11 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
   if (parsed.customers.length === 0) {
     throw new MasterDataError('no customers found — expected { summary, regions: { R1: [...] } }', 400);
   }
-  // Region is always derived from the client's district (domestic) / state.
+  // Region is always derived from the client's district / geography map (domestic) / state.
   const catalog = await loadRegionCatalog(masterDb());
+  const geo = await loadGeoIndex(masterDb()).catch(() => null);
   for (const c of parsed.customers) {
-    c.region = resolveCustomerRegion({ country: (c as any).country, state: c.state, district: c.district }, catalog);
+    c.region = resolveCustomerRegion({ country: (c as any).country, state: c.state, district: c.district, pincode: c.pincode }, catalog, geo ?? undefined);
     c.present = [...new Set([...(c.present ?? []), 'region'])];
   }
   // Additional information is typechecked against the selected client types'

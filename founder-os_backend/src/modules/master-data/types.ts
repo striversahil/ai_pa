@@ -223,9 +223,11 @@ export interface CreateCustomerInput {
   zone?: string;
   country?: string;
   state?: string;
-  /** Route-synced district — required for a manual new client. */
+  /** Route-synced district / geography city hub — required unless the state is unique. */
   district?: string;
   pincode?: string;
+  latitude?: string;
+  longitude?: string;
   shippingAddress?: string;
   billingAddress?: string;
   officeAddress?: string;

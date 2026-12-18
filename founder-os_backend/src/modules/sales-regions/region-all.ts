@@ -4,6 +4,7 @@ import { updateCustomerRegionsBatch } from '../master-data/store';
 import { setQuotesCustomer, setQuotesRegion } from '../core-quote/store';
 import { regionForCustomer as resolveCustomerRegion } from './region-policy';
 import { loadRegionCatalog, bustRegionCaches } from './region-sync';
+import { loadGeoIndex } from './geography-store';
 
 type Db = any;
 const dbOf = (db?: Db): Db => db || getD1Database();
@@ -18,15 +19,16 @@ export interface ChangedCustomer { id: string; label: string; before: string; af
 export async function recomputeAllRegions(db?: Db): Promise<{ customers: number; estimates: number; quotes: number; orders: number; changed: ChangedCustomer[] }> {
   const d = dbOf(db);
   const catalog = await loadRegionCatalog(d);
+  const geo = await loadGeoIndex(d).catch(() => null);
   const customerRegion = new Map<string, string>();
   const toUpdate: ChangedCustomer[] = [];
   let cursor = '';
   for (let page = 0; page < 40; page++) {
-    const rows = await all<any>(d, `SELECT id, country, state, district, region, COALESCE(NULLIF(TRIM(displayName), ''), companyName, '') AS label FROM core_customer WHERE id > ? AND ("status" IS NULL OR "status" <> 'DELETED') ORDER BY id LIMIT 500`, [cursor]);
+    const rows = await all<any>(d, `SELECT id, country, state, district, pincode, region, COALESCE(NULLIF(TRIM(displayName), ''), companyName, '') AS label FROM core_customer WHERE id > ? AND ("status" IS NULL OR "status" <> 'DELETED') ORDER BY id LIMIT 500`, [cursor]);
     if (!rows.length) break;
     for (const r of rows) {
       const id = str(r.id);
-      const region = resolveCustomerRegion({ country: r.country, state: r.state, district: r.district }, catalog);
+      const region = resolveCustomerRegion({ country: r.country, state: r.state, district: r.district, pincode: r.pincode }, catalog, geo ?? undefined);
       customerRegion.set(id, region);
       if (str(r.region) !== region) toUpdate.push({ id, label: str(r.label), before: str(r.region), after: region });
       cursor = id;

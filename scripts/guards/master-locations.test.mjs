@@ -1,9 +1,10 @@
-// master-locations.test.mjs — Guard the 2026-12-11 location pickers.
+// master-locations.test.mjs — Guard the location pickers.
 //
-// Founder rule: state and district are SELECTION fields in account creation,
-// the enquiry new-account request and the Customer Master record; pincode and
-// coordinates are grey read-only. The vocabulary is the live book's
-// route-synced district column (one cached endpoint).
+// Founder rule (updated 2026-12-18): state and district are SELECTION fields
+// backed by the India geography catalog + live book; at account creation the
+// 6-digit pincode is editable and confirms/defaults the city, region and
+// coordinates. Existing Customer Master records keep pincode/coordinates
+// read-only from the extract.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,7 +16,7 @@ const fe = (...parts) => readFileSync(join(FRONTEND_SRC, ...parts), 'utf8');
 
 const LOCATIONS = be('src', 'modules', 'master-data', 'locations.ts');
 const LIST = be('src', 'modules', 'master-data', 'list-query.ts');
-const ROUTE = be('src', 'worker', 'routes', 'master-data.ts');
+const ROUTE = be('src', 'worker', 'routes', 'master-data-locations.ts');
 const FE_LOCATIONS = fe('master-data', 'locations.ts');
 const HOOK = fe('master-data', 'useLocationOptions.ts');
 const API = fe('master-data', 'api.ts');
@@ -33,6 +34,13 @@ describe('location vocabulary — one cached read over the live book', () => {
     assert.ok(!/cityZoho|cityVerified/.test(LOCATIONS), 'no Zoho city reads in the vocabulary');
     assert.match(LOCATIONS, /cached\(/, 'one cached read per country/state pair');
     assert.match(LOCATIONS, /LOCATIONS_PREFIX/);
+    assert.match(LOCATIONS, /loadGeoIndex/, 'India catalog drives the picker vocabulary');
+    assert.match(LOCATIONS, /geoCitiesForState/, 'city hubs come from the geography map');
+    assert.match(LOCATIONS, /cities: LocationCity\[\]/);
+    assert.match(ROUTE, /app\.get\('\/api\/master-data\/locations\/pincode'/);
+    const pinRoute = ROUTE.slice(ROUTE.indexOf("app.get('/api/master-data/locations/pincode'"));
+    assert.match(pinRoute.slice(0, 600), /requireViewer/);
+    assert.match(pinRoute.slice(0, 600), /lookupPincodeLocation/);
   });
 
   it('a master-data write busts the picker vocabulary with the summaries', () => {
@@ -48,10 +56,12 @@ describe('location vocabulary — one cached read over the live book', () => {
   });
 });
 
-describe('the three forms select state/district and lock pincode/coordinates', () => {
+describe('the three forms select state/district; creation pincode confirms city + defaults', () => {
   it('shares the hook + merge helpers, never a local fetch', () => {
     assert.match(HOOK, /getLocationOptions/);
+    assert.match(HOOK, /usePincodeLookup/);
     assert.match(API, /export async function getLocationOptions/);
+    assert.match(API, /export async function lookupPincode/);
     assert.match(FE_LOCATIONS, /mergeStateOptions/);
     assert.match(FE_LOCATIONS, /mergeDistrictOptions/);
     assert.match(FE_LOCATIONS, /stateOptionsForCountry/);
@@ -62,15 +72,17 @@ describe('the three forms select state/district and lock pincode/coordinates', (
     }
   });
 
-  it('New client: state/district selects and grey read-only fields', () => {
+  it('New client: state/district selects, editable pincode, locked default coordinates', () => {
     assert.match(MODAL, /<select[^>]*value=\{form\.state\}/);
     assert.match(MODAL, /<select[^>]*value=\{form\.district\}/);
     assert.match(MODAL, /disabled=\{!form\.country\}/);
     assert.match(MODAL, /disabled=\{!form\.state\}/);
-    assert.match(MODAL, /FIELD_LOCKED[^\n]*value=\{form\.pincode\}[^\n]*disabled readOnly/);
+    assert.match(MODAL, /usePincodeLookup\(form\.pincode\)/);
+    assert.match(MODAL, /value=\{form\.pincode\}/);
+    assert.ok(!/FIELD_LOCKED[^\n]*value=\{form\.pincode\}/.test(MODAL), 'pincode is editable at creation');
     const lockedLines = MODAL.split("\n").filter((line) => line.includes("FIELD_LOCKED") && line.includes("disabled readOnly"));
-    assert.ok(lockedLines.length >= 3, "pincode, latitude and longitude are locked");
-    for (const label of ["Pincode", "Latitude", "Longitude"]) assert.ok(lockedLines.some((line) => line.includes(label)), `${label} is read-only`);
+    assert.ok(lockedLines.length >= 2, "latitude and longitude keep their auto-filled defaults");
+    for (const label of ["Latitude", "Longitude"]) assert.ok(lockedLines.some((line) => line.includes(label)), `${label} is read-only`);
   });
 
   it('record drawer: state/district selects, pincode + coordinates read-only', () => {
@@ -82,11 +94,14 @@ describe('the three forms select state/district and lock pincode/coordinates', (
     assert.match(DRAWER, /value=\{draft\.longitude\} disabled readOnly/);
   });
 
-  it('new-account request: country → state → district, district waits for its state', () => {
+  it('new-account request: country → state → district + pincode confirmation', () => {
     assert.match(PICKER, /COUNTRY_CHOICES/);
     assert.match(PICKER, /<select[^>]*value=\{account\.state\}/);
     assert.match(PICKER, /<select[^>]*value=\{account\.district\}[^>]*disabled=\{!account\.state\}/);
+    assert.match(PICKER, /usePincodeLookup\(account\?\.pincode \?\? ""\)/);
+    assert.match(PICKER, /value=\{account\.pincode\}/);
     assert.match(PICKER, /changeCountry/);
     assert.match(PICKER, /changeState/);
+    assert.match(PICKER, /changeDistrict/);
   });
 });
