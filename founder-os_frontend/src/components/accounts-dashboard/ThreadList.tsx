@@ -16,14 +16,13 @@ import { FREQS } from "./helpers";
 const slotKey = (templateId: string, slot: string) => `${templateId}::${slot}`;
 
 export function ThreadList({
-  rows, items, roster, identity, showLane, isAdmin, todayLabel,
+  rows, items, roster, identity, isAdmin, todayLabel,
   onSave, onAttach, onDetach, onRefresh, unscheduled,
 }: {
   rows: ThreadRow[];
   items: TaskItem[];
   roster: RosterRow[];
   identity: { id: string; name: string | null; as: string };
-  showLane: boolean;
   isAdmin: boolean;
   todayLabel: string;
   onSave: (logId: string, body: Record<string, unknown>, patch: Partial<TaskItem>) => Promise<unknown>;
@@ -133,7 +132,6 @@ export function ThreadList({
             todayLabel={todayLabel}
             identity={identity}
             roster={roster}
-            showLane={showLane}
             onSave={onSave}
             onAttach={onAttach}
             onDetach={onDetach}

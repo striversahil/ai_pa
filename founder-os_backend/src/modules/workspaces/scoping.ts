@@ -16,6 +16,7 @@
 //    endpoint is publicData, so the query string is untrusted.
 //  • telecalling/accounts/digital-marketing/human-resources swallow lookup
 //    errors (unscoped), as before.
+//  • accounts denies signed-in viewers without the workspace grant (403).
 //  • debtors-tracker rethrows non-auth errors (→ 404 upstream), as before.
 //  • master-data / reporting-sheet map any non-auth error to 403, as before.
 //  • Admin semantics differ per workspace (sales-head / human-resources).
@@ -81,18 +82,23 @@ const telecalling: Scoper = async (query, r) => {
   return allow(query);
 };
 
-/** Accounts taskbar: non-admins see their OWN lane. Identity = explicit `?as=`
- *  ("Acting as" picker, authoritative for shared logins), session fallback. */
+/** Accounts taskbar: anyone with the Accounts workspace grant (`accounts` or
+ *  `dispatch`) gets the full view — no lane filtering. Identity is still
+ *  resolved for `meta.self` and attribution; anonymous (auth off in local/dev
+ *  and smoke) stays unscoped so the auth gate remains the only prod gate. */
 const accounts: Scoper = async (query, r) => {
   try {
     const me = await r.loadMe();
-    const isAdmin = !!me?.isAdmin;
-    if (me && !isAdmin) {
-      const self = await r.resolveSelfAccountant(query.as ?? null, me);
-      query.scope = { scope: self, isAdmin: false };
-    } else if (me) {
+    if (!me) return allow(query);
+    if (me.isAdmin) {
       query.scope = { scope: null, isAdmin: true };
+      return allow(query);
     }
+    const held = new Set(scopesOf(me).map((s) => String(s).toLowerCase()));
+    const allowed = r.accessScopesFor('accounts', 'accounts').some((s) => held.has(String(s).toLowerCase()));
+    if (!allowed) return deny(403, "Requires 'accounts' or 'dispatch' permission");
+    const self = await r.resolveSelfAccountant(query.as ?? null, me);
+    query.scope = { scope: self, isAdmin: false };
   } catch { /* no session → unscoped (auth gate normally blocks first) */ }
   return allow(query);
 };

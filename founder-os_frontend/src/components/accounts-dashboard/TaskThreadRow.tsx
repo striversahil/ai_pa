@@ -19,7 +19,7 @@ import { fetchThread, resolveLateWork } from "./api";
 import { fmtShort } from "./helpers";
 
 export function TaskThreadRow({
-  row, slotRow, slot, today, todayLabel, identity, roster, showLane,
+  row, slotRow, slot, today, todayLabel, identity, roster,
   onSave, onAttach, onDetach, onLogged,
 }: {
   row: ThreadRow;
@@ -29,7 +29,6 @@ export function TaskThreadRow({
   todayLabel: string;
   identity: { id: string; name: string | null; as: string };
   roster: RosterRow[];
-  showLane: boolean;
   onSave: (logId: string, body: Record<string, unknown>, patch: Partial<TaskItem>) => Promise<unknown>;
   onAttach: (logId: string, file: File) => Promise<unknown>;
   onDetach: (logId: string, fileId: string) => Promise<unknown>;
@@ -85,11 +84,9 @@ export function TaskThreadRow({
             {open ? "▾" : "▸"}
           </button>
           <span className="min-w-0 flex-1 truncate text-sm font-bold text-zinc-900 dark:text-white" title={row.title}>{title}</span>
-          {showLane && (
-            <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${slot === "junior" ? "border-zinc-300 text-zinc-500 dark:border-zinc-700" : "border-indigo-500/40 bg-indigo-500/10 text-indigo-500"}`}>
-              {row.isShared ? `${slot} copy` : slot}
-            </span>
-          )}
+          <span className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${slot === "junior" ? "border-zinc-300 text-zinc-500 dark:border-zinc-700" : "border-indigo-500/40 bg-indigo-500/10 text-indigo-500"}`}>
+            {row.isShared ? `${slot} copy` : slot}
+          </span>
           <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">{schedule}</span>
           <span className="shrink-0 rounded-full border border-zinc-200 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600 dark:border-zinc-800 dark:text-zinc-300" title="Completed in this financial year">
             {slotRow.completionPct}%

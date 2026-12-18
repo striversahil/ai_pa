@@ -209,8 +209,9 @@ export function registerAccountsRoutes(app: Hono<{ Bindings: Bindings }>): void 
     } catch (e: any) { return writeError(c, e, 'log failed'); }
   });
 
-  /** Dashboard read: root/admin or the accounts/dispatch scopes. Lane scoping
-   *  happens inside the payload; this only answers "may you open Accounts".
+  /** Dashboard read: root/admin or the accounts/dispatch scopes. Every
+   *  Accounts-access viewer gets the full taskbar — no lane scoping in the
+   *  payload or threads. This gate answers "may you open Accounts".
    *  (The dispatch-cash routes that used to live here moved to the CRM floor —
    *  routes/crm-cash.ts — so this gate is now task-thread read only.) */
   async function accountsReadGate(c: any) {
@@ -222,12 +223,11 @@ export function registerAccountsRoutes(app: Hono<{ Bindings: Bindings }>): void 
   }
 
   // ── Task threads (migration 0166): one task = a thread of entries ────────
-  // Read: dashboard access (accounts or dispatch), lane-scoped. With no
+  // Read: dashboard access (accounts, dispatch or admin), full lanes. With no
   // `from`/`to` the thread covers the current financial year up to today; the
   // page is capped in thread-io (THREAD_PAGE_MAX).
   app.get('/api/accounts/tasks/:templateId/thread', async (c) => {
-    let me: any;
-    try { me = await accountsReadGate(c); } catch (e: any) {
+    try { await accountsReadGate(c); } catch (e: any) {
       const msg = String((e as any)?.message ?? '');
       return c.json({ error: msg }, msg.includes('Authentication') ? 401 : 403);
     }
@@ -238,14 +238,6 @@ export function registerAccountsRoutes(app: Hono<{ Bindings: Bindings }>): void 
     const from = ISO_DAY.test(qFrom) ? qFrom : win.from;
     const to = ISO_DAY.test(qTo) ? qTo : today;
     const slot = String(c.req.query('slot') || SLOT_MAIN);
-    // Lane enforcement mirrors the dashboard payload: a non-admin may only open
-    // their own lane's copy of a shared task.
-    if (!(me as any).isAdmin && (slot === 'senior' || slot === 'junior')) {
-      const self = await resolveSelfAccountant(null, me as any).catch(() => null);
-      if (!self || String((self as any).selfRole) !== slot) {
-        return c.json({ error: 'That lane is not yours' }, 403);
-      }
-    }
     const thread = await getThread(c.req.param('templateId'), slot, from, to, today);
     if (!thread) return c.json({ error: 'task not found' }, 404);
     return c.json(thread);

@@ -252,19 +252,11 @@ export async function computeDashboard(
   mark('mainReads');
   const bySlot = new Map((logs as any[]).map((l) => [slotKey(l.templateId, l.slot), l]));
   const active = (templates as any[]).filter((t) => !UNSCHEDULED_RULES.has(String(parseRule(t)?.type ?? t.ruleType ?? '')));
-  // Lane enforcement: non-root viewers only receive their own lane (their role
-  // plus shared). Shared templates are visible in BOTH lanes regardless of
-  // ownerRole — each lane gets its own slot copy (see slotsFor). Admins, and
-  // logged-out callers where the auth gate is off (local/dev), receive
-  // everything. Logged-in non-roster viewers receive nothing but the team board.
-  const laneRole = scope && !scope.isAdmin ? (scope.scope?.selfRole ?? null) : null;
-  const laneEnforced = !!scope && !scope.isAdmin;
-  const inLane = (t: any) => !laneEnforced || (laneRole !== null && (t.ownerRole === 'either' || t.ownerRole === laneRole || !!t.isShared));
-  // A shared template in the wrong lane renders nothing: lane viewers only
-  // ever see their own slot copy (a senior must never see/touch the junior
-  // copy, and vice versa — that was the shared-Done bug).
-  const inSlot = (t: any, slot: string) => !laneEnforced || !(t as any).isShared || slot === laneRole;
-  const dueTemplates = active.filter((t) => inLane(t) && isDueOn(t, dateStr));
+  // Accounts access grants the complete taskbar: every viewer with the
+  // workspace grant (`accounts` or `dispatch`) sees all lanes — no per-viewer
+  // lane filtering here (gate lives in modules/workspaces/scoping.ts). Scope is
+  // still carried for meta identity only.
+  const dueTemplates = active.filter((t) => isDueOn(t, dateStr));
   const carried = await timed('carried', () => getCarriedOverdue(dueTemplates.map((t) => String(t.id)), dateStr));
   // Range grace: while a window is still open, earlier unresolved days inside
   // the same window are grace (plain pending, no red) — strip them from the
@@ -338,7 +330,6 @@ export async function computeDashboard(
       // copy — a Done in one lane can never flip the other lane's card.
       const slots = (t as any).isShared ? [...LANE_SLOTS] : [SLOT_MAIN];
       return slots
-        .filter((slot) => inSlot(t, slot))
         .map((slot) => toItem(t, bySlot.get(slotKey((t as any).id, slot)), slot));
     });
   const OPEN = new Set(['pending', 'inprogress', 'overdue', 'not_done']);
@@ -366,7 +357,7 @@ export async function computeDashboard(
   // Reference tasks with no fixed date (variable_per_item / to_be_decided):
   // always visible, never auto-instantiated, never overdue.
   const unscheduled = (templates as any[])
-    .filter((t) => inLane(t) && UNSCHEDULED_RULES.has(String(parseRule(t)?.type ?? t.ruleType ?? '')))
+    .filter((t) => UNSCHEDULED_RULES.has(String(parseRule(t)?.type ?? t.ruleType ?? '')))
     .map((t) => ({
       templateId: t.id,
       title: t.title,
@@ -414,7 +405,7 @@ export async function computeDashboard(
     overdueFilesByLog.get(k)!.push(f);
   }
   const overdueLogsScoped = (overdueLogs as any[])
-    .filter((log: any) => log?.template && (log.template as any).active !== false && inLane(log.template))
+    .filter((log: any) => log?.template && (log.template as any).active !== false)
     // Payment dues never enter the task Incomplete tray — they live in the
     // Payment dues tab (getPaymentDues), which has its own overdue bucket.
     .filter((log: any) => String((log.template as any)?.kind || 'task') !== 'payment')
@@ -423,13 +414,6 @@ export async function computeDashboard(
     .filter((log: any) => {
       const g = graceByTemplate.get(String((log as any).templateId));
       return !g || String((log as any).dueDate) < g;
-    })
-    // Lane viewers see only their own slot copy of shared rows (same rule as
-    // today's cards — prevents cross-lane Done leakage in the tray too).
-    .filter((log: any) => {
-      const t: any = log.template;
-      if (!laneEnforced || !t?.isShared) return true;
-      return String((log as any).slot ?? SLOT_MAIN) === laneRole;
     });
   // Unresolved-day sets per (template :: slot) — the input for
   // consecutive-miss streaks on both today's cards and tray rows. A miss in
@@ -518,15 +502,10 @@ export async function computeDashboard(
     historyFilesByLog.get(k)!.push(toAttachmentJson(f));
   }
   const history = (historyLogsRaw as any[])
-    .filter((log: any) => log?.template && (log.template as any).active !== false && inLane(log.template))
+    .filter((log: any) => log?.template && (log.template as any).active !== false)
     // Payment dues never enter the task History tab — paid cycles live in the
     // Payment dues tab's Paid bucket.
     .filter((log: any) => String((log.template as any)?.kind || 'task') !== 'payment')
-    .filter((log: any) => {
-      const t: any = log.template;
-      if (!laneEnforced || !t?.isShared) return true;
-      return String((log as any).slot ?? SLOT_MAIN) === laneRole;
-    })
     .map((log: any) => {
       const t: any = log.template;
       return {
@@ -567,16 +546,7 @@ export async function computeDashboard(
     timed('payHistory', () => getPaymentHistory(dateStr)),
     // Task threads (migration 0166): one row per task × lane with the window's
     // per-day counts. Expand a row → GET /api/accounts/tasks/:id/thread.
-    // Same lane scoping as the per-day cards: a lane viewer receives only their
-    // own copy of a shared task and never another lane's private task.
-    timed('threads', async () => {
-      const rows = await getThreadsForDashboard(dateStr).catch(() => [] as any[]);
-      if (!laneEnforced) return rows;
-      return rows
-        .filter((r: any) => inLane(r))
-        .map((r: any) => ({ ...r, slots: r.slots.filter((s: any) => inSlot(r, s.slot)) }))
-        .filter((r: any) => r.slots.length > 0);
-    }),
+    timed('threads', () => getThreadsForDashboard(dateStr).catch(() => [] as any[])),
   ]);
   return {
     meta: {
@@ -584,7 +554,7 @@ export async function computeDashboard(
       today: istDateStr(),
       // Calc version tag (shown tiny in the UI header): proves which backend
       // logic produced these numbers. Bump when the dashboard math changes.
-      computeV: 'thread-1',
+      computeV: 'thread-2',
       total: items.length,
       open: openCount,
       inProgress: inProgressCount,
@@ -605,8 +575,8 @@ export async function computeDashboard(
       // the Who-picker, lane labels, and the team board.
       id: r.id, name: r.name, role: r.role, order: r.order,
     })),
-    senior: laneEnforced && laneRole !== 'senior' ? [] : split('senior'),
-    junior: laneEnforced && laneRole !== 'junior' ? [] : split('junior'),
+    senior: split('senior'),
+    junior: split('junior'),
     items,
     overdueList,
     history,
@@ -626,8 +596,9 @@ export async function computeDashboard(
 
 export async function getAccountsDashboardData(query: Record<string, any> = {}) {
   const date = String(query.date || '').slice(0, 10) || istDateStr();
-  // Scope is part of the cache key: a junior must never be served a payload
-  // computed for root (or vice versa).
+  // Scope no longer filters task data (every Accounts viewer sees the full
+  // taskbar), but meta.self/isAdmin is per-viewer — keep it in the cache key so
+  // one viewer's meta is never served to another.
   const scope = (query.scope ?? null) as { scope: LaneScope | null; isAdmin: boolean } | null;
   const scopeKey = !scope || scope.isAdmin ? 'all' : scope.scope ? `self:${scope.scope.selfId}` : 'unassigned';
   return cached(`${DATA_CACHE_PREFIX}${date}:${scopeKey}`, DATA_TTL_MS, () => computeDashboard(date, scope));

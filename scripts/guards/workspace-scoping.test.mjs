@@ -22,7 +22,11 @@ function resolvers(viewer, over = {}) {
     resolveSelfAccountant: async (as) => `acct:${as ?? 'session'}`,
     resolveSelfDigitalMarketingManager: async (as) => `dm:${as ?? 'session'}`,
     resolveSelfHumanResourcesMember: async () => 'hr-self',
-    accessScopesFor: (slug) => (slug === 'debtors-tracker' ? ['debtors-tracker', 'payment-tracker', 'accounts'] : [slug]),
+    accessScopesFor: (slug) => (
+      slug === 'debtors-tracker' ? ['debtors-tracker', 'payment-tracker', 'accounts']
+        : slug === 'accounts' ? ['accounts', 'dispatch']
+          : [slug]
+    ),
     canViewMaster: (m) => !!m && (m.isAdmin || m.scopes.includes('master-data')),
     viewableDepartments: (m) => (m && m.scopes.includes('reporting-sheet') ? ['sales'] : []),
     ...over,
@@ -57,16 +61,24 @@ describe('telecalling', () => {
 });
 
 describe('accounts / digital-marketing lanes', () => {
-  it('non-admin gets own lane via ?as=', async () => {
+  it('accounts viewers resolve their roster identity via ?as= (attribution/meta only)', async () => {
     assert.deepEqual((await run('accounts', me(['accounts']), { as: 'ravi' })).query.scope, { scope: 'acct:ravi', isAdmin: false });
+    assert.deepEqual((await run('accounts', me(['dispatch']), { as: 'ravi' })).query.scope, { scope: 'acct:ravi', isAdmin: false });
     assert.deepEqual((await run('digital-marketing', me(['digital-marketing']))).query.scope, { scope: 'dm:session', isAdmin: false });
   });
-  it('admin gets the full view; unknown scopes buy nothing', async () => {
+  it('accounts access requires accounts or dispatch; other signed-in viewers get 403', async () => {
+    assert.deepEqual(await run('accounts', me(['stock'])), { ok: false, status: 403, error: "Requires 'accounts' or 'dispatch' permission" });
+    assert.deepEqual(await run('accounts', me(['ghost'])), { ok: false, status: 403, error: "Requires 'accounts' or 'dispatch' permission" });
+  });
+  it('admin gets the full view; unknown digital-marketing scope buys nothing', async () => {
     assert.deepEqual((await run('accounts', ADMIN)).query.scope, { scope: null, isAdmin: true });
     assert.deepEqual((await run('digital-marketing', me(['ghost']))).query.scope, { scope: 'dm:session', isAdmin: false });
   });
-  it('anonymous stays unscoped', async () => {
+  it('anonymous stays unscoped (auth-off dev/smoke)', async () => {
     assert.deepEqual(await run('accounts', null, { as: 'x' }), { ok: true, query: { as: 'x' } });
+  });
+  it('accounts swallows lookup errors (unscoped, as before)', async () => {
+    assert.deepEqual(await run('accounts', me(['accounts']), {}, { loadMe: async () => { throw new Error('d1 down'); } }), { ok: true, query: {} });
   });
 });
 

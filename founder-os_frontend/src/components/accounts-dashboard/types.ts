@@ -196,7 +196,7 @@ export interface ThreadDetail {
   entries: ThreadEntry[];
 }
 
-export type AccountsView = "dashboard" | "tasks" | "senior" | "junior" | "my" | "dues" | "controller";
+export type AccountsView = "dashboard" | "tasks" | "senior" | "junior" | "dues" | "controller";
 
 export interface LaneStat {
   done: number;

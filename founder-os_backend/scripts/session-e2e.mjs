@@ -23,6 +23,7 @@ async function seed(id, scopes, { isRoot = 0 } = {}) {
 await seed('root', [], { isRoot: 1 });
 await seed('stockkeeper', ['stock']);
 await seed('accountant', ['accounts']);
+await seed('dispatcher', ['dispatch']);
 await seed('nobody', []);
 
 const call = async (path, who) => {
@@ -62,7 +63,7 @@ for (const who of ['stockkeeper', 'accountant', 'nobody']) {
 }
 
 // Data endpoint: same result on both paths for signed-in viewers.
-for (const [who, slug] of [['accountant', 'debtors-tracker'], ['stockkeeper', 'debtors-tracker'], ['accountant', 'accounts'], ['root', 'stock'], ['nobody', 'master-data']]) {
+for (const [who, slug] of [['accountant', 'debtors-tracker'], ['stockkeeper', 'debtors-tracker'], ['accountant', 'accounts'], ['dispatcher', 'accounts'], ['root', 'stock'], ['nobody', 'master-data']]) {
   const a = await call(`/api/automations/${slug}/data`, who);
   const b = await call(`/api/session/workspaces/${slug}/data`, who);
   const norm = (x) => JSON.stringify(x.body).replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, '').replace(/\d{1,2}:\d{2}:\d{2}\s?(am|pm)/gi, '');
@@ -70,6 +71,16 @@ for (const [who, slug] of [['accountant', 'debtors-tracker'], ['stockkeeper', 'd
 }
 r = await call('/api/session/workspaces/debtors-tracker/data', 'stockkeeper');
 check('debtors-tracker refused without scope (403)', r.status === 403);
+r = await call('/api/session/workspaces/accounts/data', 'nobody');
+check('accounts workspace refused without grant (403)', r.status === 403, String(r.status));
+r = await call('/api/session/workspaces/accounts/data', 'dispatcher');
+check('dispatch grant sees the full accounts dashboard', r.status === 200 && Array.isArray(r.body?.items) && Array.isArray(r.body?.threads), String(r.status));
+r = await call('/api/accounts/tasks/nonexistent/thread', 'nobody');
+check('accounts thread refused without grant (403)', r.status === 403, String(r.status));
+for (const who of ['accountant', 'dispatcher']) {
+  r = await call('/api/accounts/tasks/nonexistent/thread?slot=junior', who);
+  check(`${who} may open any lane thread (gate passes → 404)`, r.status === 404, String(r.status));
+}
 r = await call('/api/session/workspaces/master-data/data', 'nobody');
 check('master-data refused without grant (403)', r.status === 403);
 r = await call('/api/session/workspaces/stock/data');

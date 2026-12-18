@@ -40,6 +40,18 @@ Buckets (`service-parts/thread.ts#bucketOf`): `done` · `not_done` · `late`
 · `pending` (due today or later). `unresolved = missed + not_done` drives the
 red "unexplained days" counter.
 
+## Access
+
+- Anyone given the Accounts workspace (`accounts` or `dispatch` scope, or admin)
+  sees the complete taskbar — Dashboard, All Tasks, Senior, Junior and Payment
+  dues — plus every task thread, even without an Accounts role or roster match.
+  `modules/workspaces/scoping.ts` enforces the workspace grant (403 otherwise)
+  and resolves the roster identity only for `meta.self`/attribution;
+  `computeDashboard` returns every lane with no per-viewer lane filtering.
+- Controller, roster/templates/export and thread sync stay root/admin-only.
+  Payment writes (`/api/accounts/payments*`) stay accounts/admin-only.
+- Guard: `scripts/guards/accounts-access.test.mjs`.
+
 ## Files
 
 - `index.ts` — `handler()` = `runThreadMaintenance()`; `data` serves the

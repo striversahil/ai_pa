@@ -2,10 +2,10 @@
 // service.ts re-exports everything public here, so existing imports keep working.
 
 
-// ── Identity scoping (lane enforcement) ─────────────────────────────────────
-// Non-root viewers only ever receive their own lane (role + shared). Mirrors
-// the telecalling selfAgentId pattern: the frontend ALSO hides other tabs,
-// but the payload itself is scoped so tab-switching can't leak lanes.
+// ── Identity (attribution + meta) ───────────────────────────────────────────
+// The signed-in viewer's roster identity (or an explicit "Acting as" pick) is
+// resolved for attribution (`doneBy`/`accountantId`) and payload `meta.self`.
+// It no longer filters dashboard lanes — every Accounts viewer sees them all.
 export interface LaneScope {
   selfId: string;
   selfRole: string;

@@ -29,8 +29,8 @@ export default function AccountsDashboard() {
   // every accounts write broadcasts (plus a 60s poll), never on every
   // `data-changed` from WhatsApp/CRM/chat.
   const dash = useLiveQuery<DashData>(async () => {
-    // Identity rides along so the backend scopes the payload to the viewer's
-    // own lane (root skips scoping server-side).
+    // Identity rides along so the backend resolves `meta.self` (attribution);
+    // any Accounts-access viewer receives the full taskbar.
     const res = await fetch(`${workspaceDataUrl("accounts")}${actorPick ? `?as=${encodeURIComponent(actorPick)}` : ""}`, { cache: "no-store" });
     if (!res.ok) throw new Error(`Load failed (HTTP ${res.status})`);
     return res.json();
@@ -113,32 +113,19 @@ export default function AccountsDashboard() {
     if (actorPick && data && !data.roster.some((r) => r.id === actorPick)) pickActor("");
   }, [actorPick, data]);
 
-  // Identity-aware nav: root sees every lane; everyone else sees Dashboard
-  // + exactly their own lane ("My Tasks"). The backend already scopes the
-  // payload, so this is display-layer enforcement to match.
-  const selfRole = data?.meta?.self && !data?.meta?.isAdmin ? data.meta.self.role : null;
-  const showAllLanes = !data || data.meta.isAdmin === true;
+  // Every Accounts-access viewer gets the complete tab set; only Controller
+  // stays root/admin-only (filtered below).
   const visibleTabs: { key: AccountsView; label: string; icon: string }[] = !data
     ? [{ key: "dashboard", label: "Dashboard", icon: "📊" }]
-    : showAllLanes
-      ? [
+    : [
         { key: "dashboard", label: "Dashboard", icon: "📊" },
         { key: "tasks", label: "All Tasks", icon: "📋" },
         { key: "senior", label: "Senior", icon: "👔" },
         { key: "junior", label: "Junior", icon: "🧾" },
         { key: "dues", label: "Payment dues", icon: "💳" },
         { key: "controller", label: "Controller", icon: "🎛️" },
-      ]
-      : selfRole
-        ? [
-          { key: "dashboard", label: "Dashboard", icon: "📊" },
-          { key: "my", label: "My Tasks", icon: selfRole === "senior" ? "👔" : "🧾" },
-          { key: "dues", label: "Payment dues", icon: "💳" },
-        ]
-        : [
-          { key: "dashboard", label: "Dashboard", icon: "📊" },
-        ];
-  const isTaskView = view === "tasks" || view === "senior" || view === "junior" || view === "my";
+      ];
+  const isTaskView = view === "tasks" || view === "senior" || view === "junior";
 
   // Payment-dues badges on the TAB BAR (not just inside the tab): the red
   // overdue ₹ and the amber this-week ₹ stay visible from every Accounts view,
@@ -177,22 +164,22 @@ export default function AccountsDashboard() {
       (paySum.weekCount > 0 ? ` · ${paySum.weekCount} due in 7 days (${inr(paySum.weekTotal)})` : "")
     : undefined;
 
-  // Thread rows for the open lane: root sees the task once per lane copy,
-  // a lane viewer sees only their own copy of a shared task.
+  // Thread rows for the open task view: All Tasks sees every lane; Senior /
+  // Junior narrow to that lane (shared tasks keep that lane's slot copy).
   const threadRows = useMemo<ThreadRow[]>(() => {
     const all = data?.threads ?? [];
-    const role = view === "senior" || view === "junior" ? view : view === "my" ? selfRole : null;
+    const role = view === "senior" || view === "junior" ? view : null;
     return all
       .filter((r) => !role || r.isShared || r.ownerRole === "either" || r.ownerRole === role)
       .map((r) => ({ ...r, slots: r.slots.filter((s) => !role || s.slot === "main" || s.slot === role) }))
       .filter((r) => r.slots.length > 0);
-  }, [data, view, selfRole]);
+  }, [data, view]);
   // Reference items with no fixed date follow the same lane visibility.
   const unscheduled = useMemo<UnscheduledItem[]>(() => {
     const all = data?.unscheduled ?? [];
-    const role = view === "senior" || view === "junior" ? view : view === "my" ? selfRole : null;
+    const role = view === "senior" || view === "junior" ? view : null;
     return all.filter((u) => !role || u.ownerRole === "either" || u.ownerRole === role);
-  }, [data, view, selfRole]);
+  }, [data, view]);
   // Completed vs not completed per lane (today) + the year's unexplained days —
   // feeds the dashboard hero so the one number that matters is unmissable.
   const laneStats = useMemo(() => {
@@ -208,8 +195,8 @@ export default function AccountsDashboard() {
     () => (data?.threads ?? []).reduce((n, r) => n + r.slots.reduce((m, s) => m + s.counts.unresolved, 0), 0),
     [data],
   );
-  // If the visible tabs narrow (e.g. identity picked/cleared), drop a
-  // now-unreachable view back to the dashboard.
+  // If the active tab is no longer visible (e.g. Controller for a non-root
+  // viewer), drop back to the dashboard.
   React.useEffect(() => {
     if (data && !visibleTabs.some((t) => t.key === view)) setView("dashboard");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -242,8 +229,8 @@ export default function AccountsDashboard() {
       </div>
 
       <div className="flex flex-col gap-6">
-        {/* Tabs (full-width horizontal row, like Telecalling). Non-root viewers
-            only get Dashboard + their own lane — other lanes never render. */}
+        {/* Tabs (full-width horizontal row, like Telecalling). Every viewer
+            with Accounts access sees all lanes; Controller stays root-only. */}
         <aside className="w-full shrink-0">
           <TabBar
             items={visibleTabs
@@ -272,8 +259,7 @@ export default function AccountsDashboard() {
               items={data.items}
               roster={data.roster}
               identity={identity}
-              showLane={showAllLanes}
-              isAdmin={showAllLanes}
+              isAdmin={canRoot}
               todayLabel={data.meta.date}
               onSave={saveLog}
               onAttach={attachFile}
