@@ -24,8 +24,11 @@ import {
   decideLeaveRequest, listLeaveRequests,
 } from '../../automations/human-resources/leave-requests';
 import { createHoliday, deleteHoliday, listHolidays, updateHoliday } from '../../automations/human-resources/holidays';
-import { policyPayload, savePolicy } from '../../automations/human-resources/policy';
-import { generatePayroll, listPayroll, setSlipStatus, updateSlipLines } from '../../automations/human-resources/payroll';
+import {
+  getPolicyPdfRow, policyPayload, removePolicyPdf, savePolicy, savePolicyPdf,
+} from '../../automations/human-resources/policy';
+import { generatePayroll, listPayroll, PAYROLL_ACTIVE, setSlipStatus, updateSlipLines } from '../../automations/human-resources/payroll';
+import { isPdfUpload, MAX_HIRING_DOC_BYTES } from '../../automations/human-resources/hiring-positions-parse';
 import {
   createInventoryItem, deleteInventoryItem, deleteInventoryTransaction,
   getInventorySnapshot, listInventoryItems, listInventoryTransactions,
@@ -37,6 +40,10 @@ import {
 } from '../../automations/human-resources/hiring-positions';
 import { readBody } from '../http';
 import { access, actorLabel, errorResponse } from './hr-route-shared';
+
+function payrollInactive(c: any) {
+  return c.json({ error: 'Payroll is inactive', code: 'PAYROLL_INACTIVE' }, 409);
+}
 
 export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // ── Employee master (HR/root full access) ────────────────────────────────
@@ -91,6 +98,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.put('/api/human-resources/members/:id/salary-components', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     const body = await readBody(c);
     try {
       const row = await saveSalaryComponents(c.req.param('id') ?? '', body?.salaryComponents);
@@ -102,6 +110,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.put('/api/human-resources/members/:id/salary-plan', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     const body = await readBody(c);
     try {
       const row = await applySalaryPlan(c.req.param('id') ?? '', body || {});
@@ -113,6 +122,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.post('/api/human-resources/members/:id/salary-plan/reapply', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     try {
       const row = await reapplySalaryPlan(c.req.param('id') ?? '');
       notifyLive(c, { type: LiveEvent.HumanResources });
@@ -124,6 +134,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.get('/api/human-resources/salary-templates', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     try { return c.json({ templates: await listTemplates() }); }
     catch (e) { return errorResponse(c, e); }
   });
@@ -131,6 +142,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.get('/api/human-resources/salary-templates/:id', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     try { return c.json(await getTemplate(c.req.param('id') ?? '')); }
     catch (e) { return errorResponse(c, e); }
   });
@@ -138,6 +150,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.post('/api/human-resources/salary-templates', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     const body = await readBody(c);
     try {
       const row = await createTemplate(body || {}, actorLabel(a.me));
@@ -149,6 +162,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.post('/api/human-resources/salary-templates/preview', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     const body = await readBody(c);
     try { return c.json(await previewSalary(body || {})); }
     catch (e) { return errorResponse(c, e); }
@@ -157,6 +171,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.patch('/api/human-resources/salary-templates/:id', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     const body = await readBody(c);
     try {
       const row = await updateTemplate(c.req.param('id') ?? '', body || {}, actorLabel(a.me));
@@ -168,6 +183,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.post('/api/human-resources/salary-templates/:id/default', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     try {
       const row = await setDefaultTemplate(c.req.param('id') ?? '', actorLabel(a.me));
       notifyLive(c, { type: LiveEvent.HumanResources });
@@ -178,6 +194,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.delete('/api/human-resources/salary-templates/:id', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     try {
       await deleteTemplate(c.req.param('id') ?? '', actorLabel(a.me));
       notifyLive(c, { type: LiveEvent.HumanResources });
@@ -397,10 +414,88 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     } catch (e) { return errorResponse(c, e); }
   });
 
+  // Policy PDF copy (mig 0265): one PDF in CHAT_FILES KV, HR-only writes,
+  // session-gated inline viewing.
+  app.post('/api/human-resources/policy/pdf', async (c) => {
+    const a = await access(c);
+    if (a.error) return a.error;
+    if (!a.canManage) return c.json({ error: 'only HR can change the policy' }, 403);
+    if (!c.env.CHAT_FILES) return c.json({ error: 'File storage is not configured' }, 501);
+    let form: FormData;
+    try {
+      form = await c.req.formData();
+    } catch {
+      return c.json({ error: 'Expected multipart/form-data' }, 400);
+    }
+    const file = form.get('file');
+    if (!(file instanceof File)) return c.json({ error: 'file field required' }, 400);
+    if (!isPdfUpload(file.name, file.type)) return c.json({ error: 'Only PDF files are accepted' }, 400);
+    if (file.size > MAX_HIRING_DOC_BYTES) return c.json({ error: 'File too large (max 20MB)' }, 413);
+    if (file.size <= 0) return c.json({ error: 'Empty file' }, 400);
+    const key = `hrdocs/policy/${crypto.randomUUID()}.pdf`;
+    try {
+      await c.env.CHAT_FILES.put(key, await file.arrayBuffer(), {
+        metadata: { name: file.name, type: 'application/pdf' },
+      });
+    } catch {
+      return c.json({ error: 'Could not store the PDF — please retry' }, 502);
+    }
+    try {
+      const out = await savePolicyPdf({
+        fileName: file.name.slice(0, 200),
+        size: file.size,
+        kvKey: key,
+        uploadedBy: actorLabel(a.me),
+      });
+      if (out.oldKvKey && out.oldKvKey !== key) {
+        try { await c.env.CHAT_FILES.delete(out.oldKvKey); } catch { /* stale bytes best-effort */ }
+      }
+      notifyLive(c, { type: LiveEvent.HumanResources });
+      return c.json({ ok: true, pdf: out.pdf });
+    } catch (e) {
+      try { await c.env.CHAT_FILES.delete(key); } catch { /* orphan bytes best-effort */ }
+      return errorResponse(c, e);
+    }
+  });
+
+  app.delete('/api/human-resources/policy/pdf', async (c) => {
+    const a = await access(c);
+    if (a.error) return a.error;
+    if (!a.canManage) return c.json({ error: 'only HR can change the policy' }, 403);
+    try {
+      const { oldKvKey } = await removePolicyPdf();
+      if (oldKvKey && c.env.CHAT_FILES) {
+        try { await c.env.CHAT_FILES.delete(oldKvKey); } catch { /* best-effort */ }
+      }
+      notifyLive(c, { type: LiveEvent.HumanResources });
+      return c.json({ ok: true });
+    } catch (e) { return errorResponse(c, e); }
+  });
+
+  app.get('/api/human-resources/policy/pdf/file', async (c) => {
+    const a = await access(c);
+    if (a.error) return a.error;
+    if (!c.env.CHAT_FILES) return c.json({ error: 'File storage is not configured' }, 501);
+    const row = await getPolicyPdfRow().catch(() => null);
+    if (!row?.kvKey) return c.json({ error: 'Policy PDF not found' }, 404);
+    const obj = await c.env.CHAT_FILES.getWithMetadata(String(row.kvKey), 'arrayBuffer');
+    if (obj.value === null) return c.json({ error: 'Policy PDF file is missing' }, 404);
+    const headers = new Headers();
+    headers.set('Content-Type', 'application/pdf');
+    const safeName = String(row.fileName || 'policy.pdf')
+      .replace(/[^\x20-\x7E]/g, '_')
+      .replace(/["\\]/g, '') || 'policy.pdf';
+    headers.set('Content-Disposition', `inline; filename="${safeName}"`);
+    headers.set('Cache-Control', 'private, max-age=300');
+    headers.set('X-Content-Type-Options', 'nosniff');
+    return new Response(obj.value, { headers });
+  });
+
   // ── Payroll ─────────────────────────────────────────────────────────────
   app.get('/api/human-resources/payroll', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     try {
       return c.json(await listPayroll(c.req.query('month')));
     } catch (e) { return errorResponse(c, e); }
@@ -409,6 +504,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.post('/api/human-resources/payroll/generate', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     const body = await readBody(c);
     try {
       const out = await generatePayroll(body?.month, actorLabel(a.me));
@@ -420,6 +516,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
   app.patch('/api/human-resources/payroll/slips/:id', async (c) => {
     const a = await access(c);
     if (a.error) return a.error;
+    if (!PAYROLL_ACTIVE) return payrollInactive(c);
     const body = await readBody(c);
     try {
       const id = c.req.param('id') ?? '';

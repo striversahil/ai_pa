@@ -127,12 +127,15 @@ describe("hr shifts: assignment + storage", () => {
     assert.match(shifts, /409/);
   });
 
-  it("saves the derived late status and validates the window against the shift", () => {
-    assert.match(attendance, /deriveAttendanceStatus\(row\.status, lateMinutes\(row\.inTime, shift\)\)/);
-    assert.match(attendance, /outTime must be after inTime for this shift/);
-    // A punch fills blanks first, so the create ships the merged row.
-    assert.match(attendance, /const merged = \{ \.\.\.row, status, \.\.\.fill \}/);
-    assert.match(attendance, /humanResourcesAttendance\.create\(\{\s*data: \{ \.\.\.merged, status: mergedStatus/);
+  it("derives status from the punch + shift and requires a remark for HR adjustments", () => {
+    assert.match(attendance, /autoStatusFromPunch\(/);
+    assert.match(attendance, /resolveDayStatus\(/);
+    assert.match(attendance, /A remark is required to adjust attendance status/);
+    // Times are frozen from HR edits: saveAttendance ignores any time sent.
+    const save = attendance.slice(attendance.indexOf('export async function saveAttendance'));
+    assert.doesNotMatch(attendance, /punchFill/);
+    assert.doesNotMatch(save, /row\.inTime/);
+    assert.doesNotMatch(save, /row\.outTime/);
   });
 });
 
@@ -163,6 +166,9 @@ describe("hr shifts: surface", () => {
     assert.match(feTab, /Company holiday ·/);
     assert.match(feTab, /holidayDay/);
     assert.doesNotMatch(feTab, /holiday: "Holiday"/);
+    // Times are read-only in the UI (no time inputs) and status is adjusted by modal.
+    assert.doesNotMatch(feTab, /type="time"/);
+    assert.match(feTab, /AttendanceAdjustModal/);
   });
 
   it("HR defines shifts in the Controller and assigns one on the employee form", () => {

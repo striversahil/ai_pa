@@ -2,13 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Modal from "../Modal";
-import SalaryComponentsEditor from "./SalaryComponentsEditor";
-import SalaryPlanEditor from "./SalaryPlanEditor";
 import OrgPositionPicker from "./OrgPositionPicker";
-import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, type DisplayNameMode, type EmploymentType, type HrEmployee, type HrSalaryComponent, type HrSalaryTemplate, type HrShift } from "@/hr/types";
-import { applySalaryPlan, jsonRequest, listSalaryTemplates, listShifts, readError, reapplySalaryPlan } from "@/hr/api";
+import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, type DisplayNameMode, type EmploymentType, type HrEmployee, type HrShift } from "@/hr/types";
+import { jsonRequest, listShifts, readError } from "@/hr/api";
 import { fileToDataUrl, uploadMediaFile } from "@/lib/imageFiles";
-import { resolveSalary } from "@/hr/salary";
 import { initials, todayIST } from "@/hr/format";
 import { employeeDisplayName } from "@/hr/display";
 
@@ -61,39 +58,13 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
     esiNumber: employee?.esiNumber ?? "",
     notes: employee?.notes ?? "",
   });
-  const [components, setComponents] = useState<HrSalaryComponent[]>(
-    employee?.salaryComponents?.length
-      ? employee.salaryComponents.map((c) => ({ ...c }))
-      : [{ name: "Basic", componentType: "earning", calcType: "fixed", value: 0, isBasic: true, order: 0 }],
-  );
-  const initialTemplateId = employee?.salaryTemplateId ?? "";
-  const initialPlanAmount = employee?.salaryInputAmount ? String(employee.salaryInputAmount) : "";
-  const [templates, setTemplates] = useState<HrSalaryTemplate[]>([]);
   const [shifts, setShifts] = useState<HrShift[]>([]);
-  const [templateId, setTemplateId] = useState(initialTemplateId);
-  const [planAmount, setPlanAmount] = useState(initialPlanAmount);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((prev) => ({ ...prev, [key]: value }));
-  const planDirty = templateId !== initialTemplateId || planAmount !== initialPlanAmount;
   const previewName = employeeDisplayName(form);
-
-  useEffect(() => {
-    let alive = true;
-    listSalaryTemplates()
-      .then((rows) => {
-        if (!alive) return;
-        setTemplates(rows);
-        if (!editing && !initialTemplateId) {
-          const fallback = rows.find((row) => row.isDefault) ?? rows[0];
-          if (fallback) setTemplateId(fallback.id);
-        }
-      })
-      .catch(() => { /* templates stay unavailable; legacy structure remains editable */ });
-    return () => { alive = false; };
-  }, [editing, initialTemplateId]);
 
   useEffect(() => {
     let alive = true;
@@ -102,19 +73,6 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
       .catch(() => { /* shifts stay unavailable; the type default still applies */ });
     return () => { alive = false; };
   }, []);
-
-  const reapply = async () => {
-    if (!employee) return;
-    setBusy(true); setErr(null);
-    try {
-      const updated = await reapplySalaryPlan(employee.id) as Partial<HrEmployee>;
-      setTemplateId(updated?.salaryTemplateId ?? initialTemplateId);
-      setPlanAmount(updated?.salaryInputAmount ? String(updated.salaryInputAmount) : initialPlanAmount);
-      onSaved();
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Reapply failed");
-    } finally { setBusy(false); }
-  };
 
   const uploadPhoto = async (file: File | null) => {
     if (!file) return;
@@ -140,19 +98,6 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
     if (form.displayNameMode === "designation" && !form.designation.trim()) {
       setErr("Enter the designation, or pick a different display name");
       return;
-    }
-    // Founder decision 2026-11-19: designation is free text again (the
-    // 2026-11-13 chart-only rule is retired for the HR employee form). Picking
-    // a chart position below is the optional shortcut that also seats them on
-    // the org chart; typed text simply doesn't count as a seat.
-    if (templateId && (!editing || planDirty)) {
-      const amount = Number(planAmount);
-      if (!(amount > 0)) { setErr("Enter the monthly salary amount for the selected template"); return; }
-      const selected = templates.find((row) => row.id === templateId);
-      if (selected) {
-        try { resolveSalary(selected.components, { inputMode: selected.inputMode, inputAmount: amount }); }
-        catch (e2) { setErr(e2 instanceof Error ? e2.message : "Salary formula error"); return; }
-      }
     }
     setBusy(true); setErr(null);
     try {
@@ -188,19 +133,6 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
         ? await jsonRequest(`/api/human-resources/members/${employee!.id}`, "PATCH", body)
         : await jsonRequest("/api/human-resources/members", "POST", body);
       if (!res.ok) throw new Error(await readError(res));
-      const saved = await res.json();
-      if (templateId) {
-        if (!editing || planDirty) {
-          const amount = Number(planAmount);
-          if (!(amount > 0)) throw new Error("Enter the monthly salary amount for the selected template");
-          await applySalaryPlan(saved.id, { templateId, inputAmount: amount });
-        }
-      } else if (!editing || !employee?.salaryTemplateId) {
-        const compRes = await jsonRequest(`/api/human-resources/members/${saved.id}/salary-components`, "PUT", {
-          salaryComponents: components.map((c, index) => ({ ...c, order: index })),
-        });
-        if (!compRes.ok) throw new Error(await readError(compRes));
-      }
       onSaved();
       onClose();
     } catch (e2) {
@@ -211,7 +143,7 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
   return (
     <Modal
       title={editing ? `Edit employee · ${employee?.name}` : "Add employee"}
-      subtitle="Employee master record, statutory details and salary structure"
+      subtitle="Employee master record, employment details and statutory details"
       onClose={onClose}
       wide
     >
@@ -356,27 +288,6 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
             <div><label className={label}>IFSC</label><input value={form.bankIfsc} onChange={(e) => set("bankIfsc", e.target.value)} className={field} /></div>
           </div>
         </Section>
-
-        {templates.length > 0 && (
-          <SalaryPlanEditor
-            employee={employee}
-            templates={templates}
-            templateId={templateId}
-            amount={planAmount}
-            onTemplateId={(id) => {
-              setTemplateId(id);
-              if (id && !planAmount) {
-                const t = templates.find((row) => row.id === id);
-                if (t?.isDefault) setPlanAmount(employee?.salaryInputAmount ? String(employee.salaryInputAmount) : "");
-              }
-            }}
-            onAmount={setPlanAmount}
-            onReapply={employee?.salaryTemplateId ? reapply : undefined}
-          />
-        )}
-        {!templateId && (
-          <SalaryComponentsEditor components={components} onChange={setComponents} />
-        )}
 
         <Section title="Notes">
           <textarea value={form.notes} onChange={(e) => set("notes", e.target.value)} rows={2} className={field} placeholder="Optional HR notes" />

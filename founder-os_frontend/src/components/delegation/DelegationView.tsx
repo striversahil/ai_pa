@@ -17,6 +17,7 @@ import { dayCounts } from "@/hr/delegation";
 import { dateLabel, shiftDate, todayIST } from "@/hr/format";
 import type { HrDelegationTask } from "@/hr/types";
 import TaskFormModal from "@/components/human-resources/TaskFormModal";
+import EmployeePerformanceModal from "@/components/human-resources/EmployeePerformanceModal";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import TaskBoard from "./TaskBoard";
 import MyDayPanel from "./MyDayPanel";
@@ -40,6 +41,7 @@ export default function DelegationView() {
   const [deleting, setDeleting] = useState<HrDelegationTask | null>(null);
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<HrDelegationTask | null>(null);
+  const [perf, setPerf] = useState<{ id: string; name: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const board = useLiveDashboard(() => fetchDelegationBoard(date), { events: ["human-resources"], deps: [date], pollMs: 60000 });
@@ -161,7 +163,12 @@ export default function DelegationView() {
                   <button onClick={() => setMemberFilter(null)} className="text-[11px] font-bold text-indigo-500">Clear filter</button>
                 )}
               </div>
-              <TeamPanel team={data.team ?? []} selectedId={memberFilter} onSelect={setMemberFilter} />
+              <TeamPanel
+                team={data.team ?? []}
+                selectedId={memberFilter}
+                onSelect={setMemberFilter}
+                onOpenPerformance={(row) => setPerf({ id: row.memberId, name: row.displayName || row.name })}
+              />
             </section>
 
             <section className="space-y-2">
@@ -232,6 +239,14 @@ export default function DelegationView() {
           title={history.title}
           today={today}
           onClose={() => setHistory(null)}
+        />
+      )}
+
+      {perf && (
+        <EmployeePerformanceModal
+          employeeId={perf.id}
+          initialName={perf.name}
+          onClose={() => setPerf(null)}
         />
       )}
 

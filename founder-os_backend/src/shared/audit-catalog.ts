@@ -227,12 +227,8 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
     file: 'src/modules/crm/store-parts/io.ts' },
 
 // ── Human resources ─────────────────────────────────────────────────────────
-  { key: 'hr.leave_requested', domain: 'hr', status: 'covered', atomic: false,
-    summary: 'An employee applied for leave',
-    file: 'src/automations/human-resources/audit.ts' },
-  { key: 'hr.leave_decided', domain: 'hr', status: 'covered', atomic: false,
-    summary: 'HR approved or rejected a leave request',
-    file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.leave_requested', domain: 'hr', status: 'covered', atomic: false, summary: 'An employee applied for leave', file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.leave_decided', domain: 'hr', status: 'covered', atomic: false, summary: 'HR approved or rejected a leave request', file: 'src/automations/human-resources/audit.ts' },
   { key: 'hr.attendance_marked', domain: 'hr', status: 'covered', atomic: false,
     summary: 'Attendance was marked for an employee',
     file: 'src/automations/human-resources/audit.ts' },
@@ -245,6 +241,12 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'hr.member_saved', domain: 'hr', status: 'covered', atomic: false,
     summary: 'An employee record was created or edited',
     file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.attendance_adjusted', domain: 'hr', status: 'covered', atomic: false, summary: 'HR overrode an attendance status with a remark', file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.utility_contact_saved', domain: 'hr', status: 'covered', atomic: false, summary: 'A utility contact was added or edited', file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.utility_contact_removed', domain: 'hr', status: 'covered', atomic: false, summary: 'A utility contact was removed', file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.cleaning_task_saved', domain: 'hr', status: 'covered', atomic: false, summary: 'A daily cleaning task was added or edited', file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.cleaning_task_removed', domain: 'hr', status: 'covered', atomic: false, summary: 'A daily cleaning task was removed', file: 'src/automations/human-resources/audit.ts' },
+  { key: 'hr.cleaning_marked', domain: 'hr', status: 'covered', atomic: false, summary: 'A daily cleaning task was ticked or unticked', file: 'src/automations/human-resources/audit.ts' },
 
 // ── Debtors tracker ─────────────────────────────────────────────────────────
   { key: 'debtor.imported', domain: 'debtor', status: 'covered', atomic: false,

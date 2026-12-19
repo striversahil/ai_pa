@@ -1588,19 +1588,24 @@ model HumanResourcesSalaryTemplateComponent {
 }
 
 model HumanResourcesAttendance {
-  id        String               @id @default(uuid())
-  memberId  String
-  member    HumanResourcesMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  date      String // YYYY-MM-DD IST
-  inTime    String? // HH:mm IST
-  outTime   String? // HH:mm IST
-  status    String               @default("present") // present | late | half_day | short_leave | absent
-  notes     String?
-  createdBy String?
-  updatedBy String?
-  deleted   Boolean              @default(false)
-  createdAt DateTime             @default(now())
-  updatedAt DateTime             @updatedAt
+  id             String               @id @default(uuid())
+  memberId       String
+  member         HumanResourcesMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  date           String // YYYY-MM-DD IST
+  inTime         String? // HH:mm IST — device punch only (HR cannot edit)
+  outTime        String? // HH:mm IST — device punch only (HR cannot edit)
+  status         String               @default("present") // present | late | half_day | short_leave | absent (last derived/effective value)
+  notes          String?
+  // HR manual adjustment (mig 0265): only set together with a mandatory
+  // remark; NULL = status is derived from punch + shift + policy + leave.
+  overrideStatus String? // present | late | half_day | short_leave | absent
+  adjustRemark   String?
+  adjustedBy     String?
+  createdBy      String?
+  updatedBy      String?
+  deleted        Boolean              @default(false)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
 
   @@unique([memberId, date])
   @@index([date, deleted])
@@ -1667,11 +1672,66 @@ model HumanResourcesHoliday {
 /// The company leave/late policy (migration 0188). One singleton row; the
 /// config JSON is validated by policy-parse.ts on every read and write.
 model HumanResourcesPolicy {
-  id        String   @id
-  config    String
+  id            String   @id
+  config        String
+  // Policy PDF copy in CHAT_FILES KV (mig 0265, hrdocs/policy/<uuid>.pdf).
+  pdfFileName   String?
+  pdfSize       Int?
+  pdfKvKey      String?
+  pdfUploadedBy String?
+  pdfUploadedAt String?
+  updatedBy     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+/// HR Utility → Contact details. Name, purpose and a contact phone number.
+model HumanResourcesUtilityContact {
+  id        String   @id @default(uuid())
+  name      String
+  purpose   String   @default("")
+  phone     String   @default("")
+  order     Int      @default(0)
+  deleted   Boolean  @default(false)
+  createdBy String?
   updatedBy String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([deleted, order])
+}
+
+/// HR Utility → Cleaning checklist: one recurring daily task.
+model HumanResourcesCleaningTask {
+  id          String   @id @default(uuid())
+  title       String
+  description String   @default("")
+  order       Int      @default(0)
+  active      Boolean  @default(true)
+  deleted     Boolean  @default(false)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  checks      HumanResourcesCleaningCheck[]
+
+  @@index([deleted, order])
+}
+
+/// One tick per task per day — the checklist repeats fresh every date.
+model HumanResourcesCleaningCheck {
+  id        String   @id @default(uuid())
+  taskId    String
+  task      HumanResourcesCleaningTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  date      String // YYYY-MM-DD IST
+  done      Boolean  @default(false)
+  markedBy  String?
+  markedAt  DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([taskId, date])
+  @@index([date])
 }
 
 // National holidays excluded from the sales deficit (Sales Leaderboard).

@@ -103,12 +103,14 @@ describe('a punch is evidence and never clears an HR record', () => {
     for (const line of writes) assert.ok(line.includes('!String(row.'), `unguarded time write: ${line.trim()}`);
   });
 
-  it('the HR save path merges the punch instead of overwriting it', () => {
+  it('the HR save path cannot edit check-in times (punches are the only source)', () => {
     const attendance = be('automations/human-resources/attendance.ts');
-    assert.ok(attendance.includes('punchFill('), 'the save path no longer reads punch evidence');
-    assert.ok(attendance.includes('mergedStatus'), 'the merged status is not derived');
-    const save = attendance.slice(attendance.indexOf('const fill = await punchFill'));
-    assert.ok(save.slice(0, 600).includes('...fill'), 'the punch fill is not applied to the saved row');
+    const save = attendance.slice(attendance.indexOf('export async function saveAttendance'));
+    assert.ok(save.includes('A remark is required to adjust attendance status'), 'adjusted statuses must carry a remark');
+    assert.ok(!save.includes('row.inTime') && !save.includes('row.outTime'), 'HR adjustment must not write punch times');
+    assert.ok(!attendance.includes('punchFill('), 'HR no longer fills punch evidence into saved rows');
+    const service = be('automations/human-resources/attendance-punch-service.ts');
+    assert.ok(service.includes('autoStatusFromPunch('), 'device punches must derive the status through the auto helper');
   });
 
   it('a punch needs BOTH proofs: an active office QR and a fresh accurate fix', () => {

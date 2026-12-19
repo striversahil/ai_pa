@@ -65,6 +65,9 @@ const BOOL_FIELDS: Record<string, string[]> = {
   HumanResourcesAssetType: ['active'],
   HumanResourcesAsset: ['deleted'],
   HumanResourcesPositionAsset: ['required'],
+  HumanResourcesUtilityContact: ['deleted'],
+  HumanResourcesCleaningTask: ['active', 'deleted'],
+  HumanResourcesCleaningCheck: ['done'],
   SalesRegion: ['active'],
   SalesOrganization: ['active', 'isDefault'],
   OrgChartPosition: ['isTop', 'isHead', 'active'],
@@ -175,6 +178,9 @@ const DATE_FIELDS: Record<string, string[]> = {
   HumanResourcesAssetType: ['createdAt', 'updatedAt'],
   HumanResourcesAsset: ['createdAt', 'updatedAt'],
   HumanResourcesPositionAsset: ['createdAt', 'updatedAt'],
+  HumanResourcesUtilityContact: ['createdAt', 'updatedAt'],
+  HumanResourcesCleaningTask: ['createdAt', 'updatedAt'],
+  HumanResourcesCleaningCheck: ['markedAt', 'createdAt', 'updatedAt'],
   SalesRegion: ['createdAt', 'updatedAt'],
   SalesOrganization: ['createdAt', 'updatedAt'],
   OrgChartPosition: ['createdAt', 'updatedAt'],
@@ -199,7 +205,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   AttendanceQueueEvent: ['receivedAt'],
   HumanResourcesLeave: ['createdAt', 'updatedAt', 'decidedAt'],
   HumanResourcesHoliday: ['createdAt', 'updatedAt'],
-  HumanResourcesPolicy: ['createdAt', 'updatedAt'],
+  HumanResourcesPolicy: ['createdAt', 'updatedAt', 'pdfUploadedAt'],
   SalesHoliday: ['createdAt'],
   HumanResourcesSalarySlip: ['finalizedAt', 'paidAt', 'createdAt', 'updatedAt'],
   HumanResourcesInventoryItem: ['createdAt', 'updatedAt'],
@@ -385,6 +391,9 @@ const ID_FIELDS: Record<string, string> = {
   HumanResourcesAssetType: 'id',
   HumanResourcesAsset: 'id',
   HumanResourcesPositionAsset: 'id',
+  HumanResourcesUtilityContact: 'id',
+  HumanResourcesCleaningTask: 'id',
+  HumanResourcesCleaningCheck: 'id',
   SalesRegion: 'id',
   SalesOrganization: 'id',
   OrgChartPosition: 'id',
@@ -507,6 +516,7 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
   HumanResourcesInventoryCategory: ['nameKey'],
   HumanResourcesAssetType: ['nameKey'],
   HumanResourcesPositionAsset: ['orgPositionId', 'assetTypeId'],
+  HumanResourcesCleaningCheck: ['taskId', 'date'],
   SalesRegion: ['code'],
   SalesOrganization: ['code'],
   OrgChartPosition: ['titleKey'],
@@ -698,6 +708,12 @@ const RELATIONS: Record<string, Record<string, { model: string; fk: string; one?
   HumanResourcesPositionAsset: {
     orgPosition: { model: 'OrgChartPosition', fk: 'orgPositionId', one: true },
     assetType: { model: 'HumanResourcesAssetType', fk: 'assetTypeId', one: true },
+  },
+  HumanResourcesCleaningTask: {
+    checks: { model: 'HumanResourcesCleaningCheck', fk: 'taskId' },
+  },
+  HumanResourcesCleaningCheck: {
+    task: { model: 'HumanResourcesCleaningTask', fk: 'taskId', one: true },
   },
   OrgChartPosition: {
     reportsTo: { model: 'OrgChartPosition', fk: 'reportsToId', one: true },
@@ -1415,6 +1431,9 @@ export class D1PrismaClient {
   get humanResourcesAssetType() { return this.model('HumanResourcesAssetType'); }
   get humanResourcesAsset() { return this.model('HumanResourcesAsset'); }
   get humanResourcesPositionAsset() { return this.model('HumanResourcesPositionAsset'); }
+  get humanResourcesUtilityContact() { return this.model('HumanResourcesUtilityContact'); }
+  get humanResourcesCleaningTask() { return this.model('HumanResourcesCleaningTask'); }
+  get humanResourcesCleaningCheck() { return this.model('HumanResourcesCleaningCheck'); }
   /** Sales region catalog (mig 0257 renamed the legacy HR-named table). */
   get salesRegion() { return this.model('SalesRegion'); }
   /** Sales business units (migration 0244). */

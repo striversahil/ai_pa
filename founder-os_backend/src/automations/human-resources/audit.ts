@@ -6,8 +6,10 @@ import { writeLog, type EventSource, type LogEntry } from '../../shared/core-log
 import { getD1Database } from '../../shared/prisma-d1';
 
 export type HrEventType =
-  | 'hr.leave_requested' | 'hr.leave_decided' | 'hr.attendance_marked'
-  | 'hr.task_completed' | 'hr.expense_posted' | 'hr.member_saved';
+  | 'hr.leave_requested' | 'hr.leave_decided' | 'hr.attendance_marked' | 'hr.attendance_adjusted'
+  | 'hr.task_completed' | 'hr.expense_posted' | 'hr.member_saved'
+  | 'hr.utility_contact_saved' | 'hr.utility_contact_removed'
+  | 'hr.cleaning_task_saved' | 'hr.cleaning_task_removed' | 'hr.cleaning_marked';
 
 export interface HrLogInput {
   entityType: string;

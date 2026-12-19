@@ -1,10 +1,11 @@
-// Company leave + attendance policy (migration 0188). ONE policy row holds
-// three sections, all validated here on every read and write:
-//   lateRule        — late check-ins allowed per month, then a half/full day
-//                     deduction (or just a warning).
-//   leaveAllowances — per leave type: paid days per month, optional total cap,
-//                     and what happens to the excess.
-//   shortLeave      — short leaves allowed per month, then a half day unpaid
+// Company leave + attendance policy (migration 0188; extended 0265). ONE policy
+// row holds three sections, all validated here on every read and write:
+//   lateRule        — late check-ins allowed per period (month/year), how long
+//                     a late arrival may last before it converts to a half day,
+//                     and what happens after the allowance.
+//   leaveAllowances — per leave type: paid/unpaid, period (month/year), paid
+//                     days, total cap, and what happens to the excess.
+//   shortLeave      — short leaves allowed per period, then a half day unpaid
 //                     (or just a warning).
 // Defaults reproduce the pre-0188 behaviour exactly: no deductions at all.
 import { HrError } from './errors';
@@ -14,14 +15,25 @@ export const POLICY_LATE_ACTIONS = ['half_day', 'full_day', 'warn'] as const;
 export const POLICY_APPLY_TO = ['once', 'each'] as const;
 export const POLICY_LEAVE_EXCESS = ['unpaid', 'block'] as const;
 export const POLICY_SHORT_EXCESS = ['unpaid_half_day', 'warn'] as const;
+export const POLICY_PERIODS = ['month', 'year'] as const;
+export const POLICY_LATE_DURATION_ACTIONS = ['late', 'half_day'] as const;
 
 export type PolicyLateAction = (typeof POLICY_LATE_ACTIONS)[number];
 export type PolicyApplyTo = (typeof POLICY_APPLY_TO)[number];
 export type PolicyLeaveExcess = (typeof POLICY_LEAVE_EXCESS)[number];
 export type PolicyShortExcess = (typeof POLICY_SHORT_EXCESS)[number];
+export type PolicyPeriod = (typeof POLICY_PERIODS)[number];
+export type PolicyLateDurationAction = (typeof POLICY_LATE_DURATION_ACTIONS)[number];
 
 export interface PolicyLateRule {
   allowedLates: number;
+  /** Allowance window — 'month' (default) or 'year'. */
+  period: PolicyPeriod;
+  /** How many minutes late may last before the arrival counts as more than a
+   *  late (0 = no duration cap). */
+  maxLateMinutes: number;
+  /** What a late longer than `maxLateMinutes` becomes. */
+  beyondDurationAction: PolicyLateDurationAction;
   action: PolicyLateAction;
   applyTo: PolicyApplyTo;
   employmentType: string | null;
@@ -29,14 +41,19 @@ export interface PolicyLateRule {
 
 export interface PolicyLeaveAllowance {
   leaveType: LeaveType;
-  paidDaysPerMonth: number;
-  maxDaysPerMonth: number; // 0 = no total cap
+  /** Paid or unpaid leave type. Unpaid rows always allocate 0 paid days. */
+  paid: boolean;
+  /** Allowance window — 'month' (default) or 'year'. */
+  period: PolicyPeriod;
+  paidDaysPerPeriod: number;
+  maxDaysPerPeriod: number; // 0 = no total cap
   excess: PolicyLeaveExcess;
   employmentType: string | null;
 }
 
 export interface PolicyShortLeave {
-  maxPerMonth: number;
+  maxPerPeriod: number;
+  period: PolicyPeriod;
   excess: PolicyShortExcess;
   employmentType: string | null;
 }
@@ -48,9 +65,12 @@ export interface HrPolicy {
 }
 
 export const DEFAULT_HR_POLICY: HrPolicy = {
-  lateRule: { allowedLates: 0, action: 'warn', applyTo: 'once', employmentType: null },
+  lateRule: {
+    allowedLates: 0, period: 'month', maxLateMinutes: 0, beyondDurationAction: 'late',
+    action: 'warn', applyTo: 'once', employmentType: null,
+  },
   leaveAllowances: [],
-  shortLeave: { maxPerMonth: 0, excess: 'warn', employmentType: null },
+  shortLeave: { maxPerPeriod: 0, period: 'month', excess: 'warn', employmentType: null },
 };
 
 function wholeNumber(value: unknown, field: string, min: number, max: number, fallback: number): number {
@@ -81,7 +101,10 @@ function scope(value: unknown, field: string): string | null {
 function cleanLateRule(raw: any): PolicyLateRule {
   const source = raw && typeof raw === 'object' ? raw : {};
   return {
-    allowedLates: wholeNumber(source.allowedLates, 'lateRule.allowedLates', 0, 31, DEFAULT_HR_POLICY.lateRule.allowedLates),
+    allowedLates: wholeNumber(source.allowedLates, 'lateRule.allowedLates', 0, 366, DEFAULT_HR_POLICY.lateRule.allowedLates),
+    period: oneOf(source.period, POLICY_PERIODS, 'lateRule.period', DEFAULT_HR_POLICY.lateRule.period),
+    maxLateMinutes: wholeNumber(source.maxLateMinutes, 'lateRule.maxLateMinutes', 0, 1440, DEFAULT_HR_POLICY.lateRule.maxLateMinutes),
+    beyondDurationAction: oneOf(source.beyondDurationAction, POLICY_LATE_DURATION_ACTIONS, 'lateRule.beyondDurationAction', DEFAULT_HR_POLICY.lateRule.beyondDurationAction),
     action: oneOf(source.action, POLICY_LATE_ACTIONS, 'lateRule.action', DEFAULT_HR_POLICY.lateRule.action),
     applyTo: oneOf(source.applyTo, POLICY_APPLY_TO, 'lateRule.applyTo', DEFAULT_HR_POLICY.lateRule.applyTo),
     employmentType: scope(source.employmentType, 'lateRule.employmentType'),
@@ -91,15 +114,24 @@ function cleanLateRule(raw: any): PolicyLateRule {
 function cleanAllowance(raw: any, index: number): PolicyLeaveAllowance {
   const source = raw && typeof raw === 'object' ? raw : {};
   const leaveType = oneOf(source.leaveType, LEAVE_TYPES, 'leaveAllowances[' + index + '].leaveType', 'other');
-  const paidDaysPerMonth = wholeNumber(source.paidDaysPerMonth, 'leaveAllowances[' + index + '].paidDaysPerMonth', 0, 31, 0);
-  const maxDaysPerMonth = wholeNumber(source.maxDaysPerMonth, 'leaveAllowances[' + index + '].maxDaysPerMonth', 0, 62, 0);
-  if (maxDaysPerMonth > 0 && paidDaysPerMonth > maxDaysPerMonth) {
+  const paid = source.paid === undefined ? true : Boolean(source.paid);
+  const period = oneOf(source.period, POLICY_PERIODS, 'leaveAllowances[' + index + '].period', 'month');
+  // Legacy rows (pre-0265) stored paidDaysPerMonth / maxDaysPerMonth.
+  const paidRaw = source.paidDaysPerPeriod !== undefined ? source.paidDaysPerPeriod : source.paidDaysPerMonth;
+  const maxRaw = source.maxDaysPerPeriod !== undefined ? source.maxDaysPerPeriod : source.maxDaysPerMonth;
+  const paidDaysPerPeriod = paid
+    ? wholeNumber(paidRaw, 'leaveAllowances[' + index + '].paidDaysPerPeriod', 0, 366, 0)
+    : 0;
+  const maxDaysPerPeriod = wholeNumber(maxRaw, 'leaveAllowances[' + index + '].maxDaysPerPeriod', 0, 366, 0);
+  if (maxDaysPerPeriod > 0 && paidDaysPerPeriod > maxDaysPerPeriod) {
     throw new HrError('paid days cannot exceed the total cap for ' + leaveType);
   }
   return {
     leaveType,
-    paidDaysPerMonth,
-    maxDaysPerMonth,
+    paid,
+    period,
+    paidDaysPerPeriod,
+    maxDaysPerPeriod,
     excess: oneOf(source.excess, POLICY_LEAVE_EXCESS, 'leaveAllowances[' + index + '].excess', 'unpaid'),
     employmentType: scope(source.employmentType, 'leaveAllowances[' + index + '].employmentType'),
   };
@@ -107,8 +139,11 @@ function cleanAllowance(raw: any, index: number): PolicyLeaveAllowance {
 
 function cleanShortLeave(raw: any): PolicyShortLeave {
   const source = raw && typeof raw === 'object' ? raw : {};
+  // Legacy rows stored maxPerMonth (no period).
+  const maxRaw = source.maxPerPeriod !== undefined ? source.maxPerPeriod : source.maxPerMonth;
   return {
-    maxPerMonth: wholeNumber(source.maxPerMonth, 'shortLeave.maxPerMonth', 0, 31, DEFAULT_HR_POLICY.shortLeave.maxPerMonth),
+    maxPerPeriod: wholeNumber(maxRaw, 'shortLeave.maxPerPeriod', 0, 366, DEFAULT_HR_POLICY.shortLeave.maxPerPeriod),
+    period: oneOf(source.period, POLICY_PERIODS, 'shortLeave.period', DEFAULT_HR_POLICY.shortLeave.period),
     excess: oneOf(source.excess, POLICY_SHORT_EXCESS, 'shortLeave.excess', DEFAULT_HR_POLICY.shortLeave.excess),
     employmentType: scope(source.employmentType, 'shortLeave.employmentType'),
   };
@@ -154,6 +189,25 @@ export function latePenaltyDays(rule: PolicyLateRule, lateCount: number): number
 
 export function excessShortLeaves(rule: PolicyShortLeave, shortLeaveCount: number): number {
   if (!Number.isFinite(shortLeaveCount) || shortLeaveCount <= 0) return 0;
-  const excess = Math.max(0, shortLeaveCount - Math.max(0, rule.maxPerMonth || 0));
+  const excess = Math.max(0, shortLeaveCount - Math.max(0, rule.maxPerPeriod || 0));
   return rule.excess === 'unpaid_half_day' ? excess : 0;
+}
+
+/** Status of one day from lateness alone: present (on time), late, or half
+ *  day when the policy caps how long a late arrival may last. */
+export function lateStatusFor(rule: PolicyLateRule, lateMins: number): 'present' | 'late' | 'half_day' {
+  if (!Number.isFinite(lateMins) || lateMins <= 0) return 'present';
+  const cap = Math.max(0, Number(rule.maxLateMinutes) || 0);
+  if (cap > 0 && lateMins > cap && rule.beyondDurationAction === 'half_day') return 'half_day';
+  return 'late';
+}
+
+/** Inclusive YYYY-MM-DD window for a policy period containing `date`. */
+export function periodRange(period: PolicyPeriod, date: string): { start: string; end: string } {
+  const year = Number(String(date).slice(0, 4));
+  const month = Number(String(date).slice(5, 7));
+  if (period === 'year') return { start: `${year}-01-01`, end: `${year}-12-31` };
+  const last = new Date(Date.UTC(year, month, 0, 12)).getUTCDate();
+  const mm = String(month).padStart(2, '0');
+  return { start: `${year}-${mm}-01`, end: `${year}-${mm}-${String(last).padStart(2, '0')}` };
 }

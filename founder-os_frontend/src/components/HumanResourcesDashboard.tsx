@@ -15,13 +15,14 @@ import ExpensesTab from "./human-resources/ExpensesTab";
 import InventoryTab from "./human-resources/InventoryTab";
 import AssetsTab from "./human-resources/AssetsTab";
 import ControllerTab from "./human-resources/ControllerTab";
+import UtilityTab from "./human-resources/UtilityTab";
 import type { HrDashboardData } from "@/hr/types";
 import { currentMonthIST, monthLabel, shiftMonth } from "@/hr/format";
 import { workspaceDataUrl } from "@/workspaces/api";
 
-type HrView = "organization" | "employees" | "hiring-kit" | "delegation" | "attendance" | "leaves" | "payroll" | "controller" | "expenses" | "inventory" | "assets";
+type HrView = "organization" | "employees" | "hiring-kit" | "delegation" | "attendance" | "leaves" | "payroll" | "utility" | "controller" | "expenses" | "inventory" | "assets";
 
-type HrTab = { key: HrView; label: string; icon: string };
+type HrTab = { key: HrView; label: string; icon: string; badge?: string };
 
 const GROUPS: { label: string; tabs: HrTab[] }[] = [
   {
@@ -34,8 +35,9 @@ const GROUPS: { label: string; tabs: HrTab[] }[] = [
       { key: "hiring-kit", label: "Hiring kit", icon: "▣" },
       { key: "attendance", label: "Attendance", icon: "◷" },
       { key: "leaves", label: "Leaves & Policy", icon: "◒" },
-      { key: "payroll", label: "Payroll", icon: "₹" },
+      { key: "payroll", label: "Payroll", icon: "₹", badge: "Inactive" },
       { key: "delegation", label: "Delegation", icon: "☑" },
+      { key: "utility", label: "Utility", icon: "☰" },
       { key: "controller", label: "Controller", icon: "⚙" },
     ],
   },
@@ -70,6 +72,7 @@ export default function HumanResourcesDashboard({ onNavigate }: { onNavigate?: (
     attendance: null,
     leaves: data ? (data.leaves?.pendingCount ?? 0) : null,
     payroll: null,
+    utility: null,
     controller: null,
     expenses: data ? data.expenses.summary.fixedCount + data.expenses.summary.variableCount + data.expenses.summary.fieldStaffCount : null,
     inventory: data ? data.inventory.summary.itemCount : null,
@@ -119,6 +122,9 @@ export default function HumanResourcesDashboard({ onNavigate }: { onNavigate?: (
                       >
                         <span className="text-base leading-none">{t.icon}</span>
                         {t.label}
+                        {t.badge && (
+                          <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${active ? "bg-white/20 text-white" : "bg-zinc-500/15 text-zinc-500 dark:text-zinc-400"}`}>{t.badge}</span>
+                        )}
                         {count !== null && count > 0 && (
                           <span className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-extrabold ${active ? "bg-white/25 text-white" : "bg-indigo-500/15 text-indigo-500 dark:text-indigo-400"}`}>
                             {count}
@@ -161,6 +167,7 @@ export default function HumanResourcesDashboard({ onNavigate }: { onNavigate?: (
           {view === "attendance" && <AttendanceTab />}
           {view === "leaves" && <LeavesTab />}
           {view === "payroll" && <PayrollTab />}
+          {view === "utility" && <UtilityTab canManage={!!data?.meta.canManage} />}
           {data && view === "expenses" && (
             <ExpensesTab data={data} month={month} canManage={data.meta.canManage} me={me} onRefresh={() => dash.refresh()} />
           )}

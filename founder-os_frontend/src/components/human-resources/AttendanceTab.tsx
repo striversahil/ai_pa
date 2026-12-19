@@ -1,31 +1,17 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveData";
-import { ATTENDANCE_STATUSES, ATTENDANCE_STATUS_LABEL, LEAVE_TYPE_LABEL, type AttendanceStatus, type HrAttendanceDay, type HrAttendanceSummaryRow } from "@/hr/types";
-import { jsonRequest, readError } from "@/hr/api";
+import {
+  ATTENDANCE_STATUS_LABEL, LEAVE_DURATION_LABEL, LEAVE_TYPE_LABEL,
+  type AttendanceStatus, type HrAttendanceDay, type HrAttendanceRow, type HrAttendanceSummaryRow,
+} from "@/hr/types";
 import { dateLabel, hoursLabel, initials, isSunday, shiftDate, todayIST } from "@/hr/format";
 import { OfficeQr } from "@/components/attendance/OfficeQr";
 import { Devices as AttendanceDevices } from "@/components/attendance/Devices";
+import AttendanceAdjustModal from "./AttendanceAdjustModal";
 
-interface Draft { status: AttendanceStatus | ""; inTime: string; outTime: string; notes: string }
-
-const field = "w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2 py-1 text-[11px] outline-none focus:border-indigo-500";
-
-function buildDrafts(day: HrAttendanceDay): Record<string, Draft> {
-  const next: Record<string, Draft> = {};
-  for (const row of day.rows) {
-    next[row.member.id] = {
-      status: (row.attendance?.status ?? "") as AttendanceStatus | "",
-      inTime: row.attendance?.inTime ?? "",
-      outTime: row.attendance?.outTime ?? "",
-      notes: row.attendance?.notes ?? "",
-    };
-  }
-  return next;
-}
-
-function statusTone(status: AttendanceStatus | "") {
+function statusTone(status: AttendanceStatus | "" | null | undefined) {
   if (status === "present") return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
   if (status === "late") return "bg-orange-500/10 text-orange-600 dark:text-orange-400";
   if (status === "short_leave") return "bg-sky-500/10 text-sky-600 dark:text-sky-400";
@@ -43,10 +29,7 @@ function minutesLabel(minutes: number): string {
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-/** Attendance the phone verified at the office (QR + GPS). Evidence only: HR may
- *  still type or correct a time, and a punch never erases what HR typed.
- *  The punch time is the filled time itself — no separate location chip is
- *  rendered below it (it duplicated the time already shown in the input). */
+const GRADE_LABEL: Record<string, string> = { present: "PRESENT", late: "LATE", half_day: "HALF DAY", short_leave: "SHORT LEAVE", absent: "ABSENT" };
 
 export default function AttendanceTab() {
   const [tab, setTab] = useState<TabKey>("records");
@@ -115,78 +98,19 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
     return { day, summary: summaryBody.rows ?? [] };
   }, { events: ["human-resources"], deps: [date], pollMs: 60000 });
 
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [showSummary, setShowSummary] = useState(false);
-
-  useEffect(() => {
-    if (dash.data?.day?.date) setDrafts(buildDrafts(dash.data.day));
-  }, [dash.data?.day?.date]);
+  const [adjusting, setAdjusting] = useState<HrAttendanceRow | null>(null);
 
   const dayData = dash.data?.day;
   const rows = dayData?.rows ?? [];
-  const changedCount = rows.filter((r) => {
-    const d = drafts[r.member.id];
-    if (!d) return false;
-    const a = r.attendance;
-    return d.status !== (a?.status ?? "") || d.inTime !== (a?.inTime ?? "") || d.outTime !== (a?.outTime ?? "") || d.notes !== (a?.notes ?? "");
-  }).length;
+  const holidayDay = !!dayData?.holiday;
 
   const changeDate = (next: string) => {
     setDate(next);
-    setDrafts({});
     setOk(null);
     setErr(null);
-  };
-  const update = (memberId: string, patch: Partial<Draft>) => {
-    setDrafts((prev) => ({ ...prev, [memberId]: { ...prev[memberId], ...patch } }));
-    setOk(null);
-  };
-  const holidayDay = !!dayData?.holiday;
-  const markAllPresent = () => {
-    if (holidayDay) return;
-    setDrafts((prev) => {
-      const next = { ...prev };
-      for (const row of rows) {
-        if (row.leave) continue;
-        next[row.member.id] = { ...next[row.member.id], status: "present" };
-      }
-      return next;
-    });
-    setOk(null);
-  };
-
-  const save = async () => {
-    if (!dayData) return;
-    if (dayData.holiday) { setErr("A company holiday is paid automatically — attendance is not marked today."); return; }
-    const payload = rows
-      .map((row) => {
-        const d = drafts[row.member.id];
-        if (!d || d.status === "" || row.leave) return null;
-        return {
-          memberId: row.member.id,
-          date,
-          inTime: d.inTime || null,
-          outTime: d.outTime || null,
-          status: d.status,
-          notes: d.notes.trim() || null,
-        };
-      })
-      .filter(Boolean);
-    if (!payload.length) { setErr("Mark at least one employee before saving."); return; }
-    setBusy(true); setErr(null); setOk(null);
-    try {
-      const res = await jsonRequest("/api/human-resources/attendance", "PUT", { rows: payload });
-      if (!res.ok) throw new Error(await readError(res));
-      const out = await res.json();
-      const okCount = out.saved ?? payload.length;
-      const notes = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings[0]}` : "";
-      setOk(`Saved ${okCount} attendance record${okCount === 1 ? "" : "s"}.${notes}`);
-      dash.refresh();
-    } catch (e) { setErr(e instanceof Error ? e.message : "Save failed"); }
-    finally { setBusy(false); }
   };
 
   const summary = dash.data?.summary ?? [];
@@ -204,10 +128,7 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
           <button onClick={() => changeDate(todayIST())} className="rounded-lg bg-zinc-100 px-2.5 py-1.5 text-xs font-bold text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700">Today</button>
           <span className="ml-1 text-xs font-semibold text-zinc-500">{dateLabel(date)}{isSunday(date) ? " · Sunday off" : ""}</span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <button onClick={markAllPresent} disabled={holidayDay} title={holidayDay ? "Holiday — attendance is not marked" : undefined} className="rounded-lg bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-600 hover:bg-emerald-500/20 disabled:opacity-40 dark:text-emerald-400">All present</button>
-          <button onClick={save} disabled={busy || !changedCount || holidayDay} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-40">{busy ? "Saving…" : changedCount ? `Save ${changedCount} change${changedCount === 1 ? "" : "s"}` : "Saved"}</button>
-        </div>
+        <p className="text-[11px] text-zinc-500">In/out times come from phone punches (read-only). Status is auto-derived; adjust it only with a remark.</p>
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
@@ -219,7 +140,7 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
         <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-800 dark:bg-zinc-950"><div className="text-[10px] font-extrabold uppercase text-zinc-500">On leave</div><div className="text-lg font-extrabold text-amber-600 dark:text-amber-400">{dayData?.summary.leave ?? 0}</div></div>
       </div>
 
-      {dayData?.holiday && <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 px-3 py-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400">Company holiday · {dayData.holiday.name} · attendance is not marked on a holiday (payroll pays it automatically).</div>}
+      {dayData?.holiday && <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 px-3 py-2 text-xs font-semibold text-indigo-600 dark:text-indigo-400">Company holiday · {dayData.holiday.name} · attendance is not marked on a holiday (paid automatically).</div>}
       {err && <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs text-rose-500">{err}</div>}
       {ok && <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-600 dark:text-emerald-400">{ok}</div>}
 
@@ -230,13 +151,15 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
         <div className="rounded-xl border border-dashed border-zinc-300 px-3 py-10 text-center text-xs text-zinc-500 dark:border-zinc-800">No active employees. Add employees to mark attendance.</div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
-          <table className="w-full min-w-[760px] border-collapse text-xs">
+          <table className="w-full min-w-[820px] border-collapse text-xs">
             <thead className="bg-zinc-50 text-left text-[10px] uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
-              <tr><th className="px-3 py-2">Employee</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Expected</th><th className="px-3 py-2">In time</th><th className="px-3 py-2">Out time</th><th className="px-3 py-2">Note</th></tr>
+              <tr><th className="px-3 py-2">Employee</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Expected</th><th className="px-3 py-2">In time</th><th className="px-3 py-2">Out time</th><th className="px-3 py-2">Remark / adjust</th></tr>
             </thead>
             <tbody>
               {rows.map((row) => {
-                const d = drafts[row.member.id] ?? { status: "", inTime: "", outTime: "", notes: "" };
+                const a = row.attendance;
+                const eff = row.effectiveStatus ?? a?.effectiveStatus ?? null;
+                const busy = holidayDay;
                 return (
                   <tr key={row.member.id} className="border-t border-zinc-100 dark:border-zinc-800/80">
                     <td className="px-3 py-2">
@@ -249,15 +172,20 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
                       </div>
                     </td>
                     <td className="px-3 py-2">
-                      {row.leave ? (
-                        <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-600 dark:text-amber-400">Leave · {LEAVE_TYPE_LABEL[row.leave.leaveType]}{row.leave.paid ? "" : " (unpaid)"}</span>
-                      ) : holidayDay ? (
+                      {holidayDay ? (
                         <span className="rounded-full bg-indigo-500/10 px-2 py-1 text-[10px] font-bold text-indigo-500">Holiday</span>
                       ) : (
-                        <select value={d.status} onChange={(e) => update(row.member.id, { status: e.target.value as AttendanceStatus | "" })} className={`${field} font-semibold ${statusTone(d.status)}`}>
-                          <option value="">Not marked</option>
-                          {ATTENDANCE_STATUSES.map((s) => <option key={s} value={s}>{ATTENDANCE_STATUS_LABEL[s]}</option>)}
-                        </select>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${statusTone(eff)}`}>
+                            {eff ? GRADE_LABEL[eff] ?? ATTENDANCE_STATUS_LABEL[eff] : "Not marked"}
+                          </span>
+                          {row.leave && (
+                            <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                              Leave · {LEAVE_TYPE_LABEL[row.leave.leaveType]}{row.leave.paid ? "" : " (unpaid)"}{row.leave.durationType ? " · " + LEAVE_DURATION_LABEL[row.leave.durationType] : ""}
+                            </span>
+                          )}
+                          {a?.overrideStatus && <span className="rounded-full bg-indigo-500/10 px-2 py-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">Adjusted</span>}
+                        </div>
                       )}
                     </td>
                     <td className="px-3 py-2">
@@ -269,7 +197,7 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
                       ) : <span className="text-[10px] text-zinc-400">No shift set</span>}
                     </td>
                     <td className="px-3 py-2">
-                      <input type="time" value={d.inTime} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { inTime: e.target.value, status: d.status || "present" })} className={field} />
+                      <span className="font-semibold tabular-nums text-zinc-700 dark:text-zinc-200">{a?.inTime || "—"}</span>
                       {!!row.attendance?.lateMinutes && (
                         <div className="mt-1 inline-flex rounded-full bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-bold text-orange-600 dark:text-orange-400">Late by {minutesLabel(row.attendance.lateMinutes)}</div>
                       )}
@@ -278,9 +206,24 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      <input type="time" value={d.outTime} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { outTime: e.target.value, status: d.status || "present" })} className={field} />
+                      <span className="font-semibold tabular-nums text-zinc-700 dark:text-zinc-200">{a?.outTime || "—"}</span>
                     </td>
-                    <td className="px-3 py-2"><input value={d.notes} disabled={!!row.leave || holidayDay} onChange={(e) => update(row.member.id, { notes: e.target.value })} placeholder="Optional" className={field} /></td>
+                    <td className="px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {a?.adjustRemark && (
+                          <span className="max-w-[180px] truncate text-[10px] text-zinc-500" title={a.adjustRemark}>{a.adjustRemark}{a.adjustedBy ? " · " + a.adjustedBy : ""}</span>
+                        )}
+                        {!busy && !row.leave && (
+                          <button
+                            type="button"
+                            onClick={() => { setErr(null); setOk(null); setAdjusting(row); }}
+                            className="rounded-lg bg-zinc-100 px-2.5 py-1 text-[10px] font-bold text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                          >
+                            {a?.overrideStatus ? "Edit adjust" : "Adjust"}
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
@@ -319,6 +262,15 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
           </div>
         )}
       </div>
+
+      {adjusting && (
+        <AttendanceAdjustModal
+          row={adjusting}
+          date={date}
+          onClose={() => setAdjusting(null)}
+          onSaved={() => { setOk("Attendance adjustment saved."); dash.refresh(); }}
+        />
+      )}
     </div>
   );
 }

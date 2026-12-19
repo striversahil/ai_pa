@@ -2,16 +2,19 @@
 
 // Employee master — a dense table (the standard for HR lists) with the
 // active/inactive filter row and the same edit / activate / documents actions.
+// Salary is hidden while payroll is inactive; clicking a person opens their
+// performance + delegation view.
 import React, { useMemo, useState } from "react";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { DataTable } from "../ui/DataTable";
 import type { DataColumn } from "../ui/DataTable";
 import EmployeeFormModal from "./EmployeeFormModal";
 import EmployeeDocumentsModal from "./EmployeeDocumentsModal";
+import EmployeePerformanceModal from "./EmployeePerformanceModal";
 import { useLiveDashboard } from "@/hooks/useLiveData";
 import type { HrEmployee } from "@/hr/types";
 import { jsonRequest, listMembers, readError } from "@/hr/api";
-import { initials, money, shortDate } from "@/hr/format";
+import { initials, shortDate } from "@/hr/format";
 
 function Avatar({ employee }: { employee: HrEmployee }) {
   if (employee.photoUrl) {
@@ -32,6 +35,7 @@ export default function EmployeesTab() {
   const [view, setView] = useState<"active" | "inactive" | "all">("active");
   const [form, setForm] = useState<{ open: boolean; employee: HrEmployee | null }>({ open: false, employee: null });
   const [docsFor, setDocsFor] = useState<HrEmployee | null>(null);
+  const [perfFor, setPerfFor] = useState<HrEmployee | null>(null);
   const [deleting, setDeleting] = useState<HrEmployee | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -76,13 +80,13 @@ export default function EmployeesTab() {
     {
       key: "name", label: "Employee", sortValue: (r) => r.displayName || r.name,
       render: (r) => (
-        <div className="flex items-center gap-2">
+        <button type="button" onClick={() => setPerfFor(r)} className="flex items-center gap-2 text-left" title="Open performance and delegation view">
           <Avatar employee={r} />
           <div className="min-w-0">
-            <div className="truncate font-semibold text-[var(--text-primary)]">{r.displayName || r.name}</div>
+            <div className="truncate font-semibold text-[var(--text-primary)] hover:underline">{r.displayName || r.name}</div>
             <div className="text-[10px] text-zinc-500">{r.employeeCode || "No code"}</div>
           </div>
-        </div>
+        </button>
       ),
     },
     {
@@ -97,17 +101,6 @@ export default function EmployeesTab() {
     { key: "phone", label: "Phone", sortValue: (r) => r.phone ?? "", render: (r) => <span className="text-zinc-500">{r.phone || "—"}</span> },
     { key: "email", label: "Email", sortValue: (r) => r.email ?? "", render: (r) => <span className="max-w-[200px] truncate text-zinc-500">{r.email || "—"}</span> },
     { key: "joined", label: "Joined", sortValue: (r) => r.joiningDate ?? "", render: (r) => <span className="text-zinc-500">{r.joiningDate ? shortDate(r.joiningDate) : "—"}</span> },
-    { key: "salary", label: "Gross / month", align: "right", sortValue: (r) => r.grossSalary, render: (r) => <span className="font-bold">{money(r.grossSalary)}</span> },
-    {
-      key: "template", label: "Structure", sortValue: (r) => r.salaryTemplate?.name ?? "",
-      render: (r) => (
-        <div className="flex flex-wrap gap-1">
-          {r.salaryTemplate && <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-500">{r.salaryTemplate.name}</span>}
-          {r.salaryTemplateOutdated && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">Updated</span>}
-          {r.salaryComponents.length === 0 && <span className="text-[10px] text-rose-500">Missing</span>}
-        </div>
-      ),
-    },
     {
       key: "status", label: "Status", sortValue: (r) => (r.active ? 0 : 1),
       render: (r) => <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${r.active ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-zinc-500/10 text-zinc-500"}`}>{r.active ? "Active" : "Inactive"}</span>,
@@ -116,6 +109,7 @@ export default function EmployeesTab() {
       key: "actions", label: "", align: "right",
       render: (r) => (
         <div className="flex justify-end gap-1">
+          <button onClick={() => setPerfFor(r)} className="rounded-md px-2 py-1 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400">Performance</button>
           <button onClick={() => setDocsFor(r)} className="rounded-md px-2 py-1 text-[10px] font-semibold text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400">Docs</button>
           <button onClick={() => setForm({ open: true, employee: r })} className="rounded-md px-2 py-1 text-[10px] font-semibold text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">Edit</button>
           <button onClick={() => toggle(r)} className={`rounded-md px-2 py-1 text-[10px] font-semibold ${r.active ? "text-amber-600 hover:bg-amber-500/10 dark:text-amber-400" : "text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"}`}>{r.active ? "Deactivate" : "Activate"}</button>
@@ -127,10 +121,9 @@ export default function EmployeesTab() {
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-950"><div className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500">Active</div><div className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">{activeCount}</div></div>
         <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-950"><div className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500">Inactive</div><div className="text-lg font-extrabold text-zinc-500">{inactiveCount}</div></div>
-        <div className="rounded-xl border border-zinc-200 bg-white px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-950"><div className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-500">Monthly gross</div><div className="text-lg font-extrabold">{money(employees.filter((e) => e.active).reduce((s, e) => s + e.grossSalary, 0))}</div></div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -144,7 +137,7 @@ export default function EmployeesTab() {
       </div>
 
       <p className="text-[11px] text-zinc-500">
-        Login → sales-roster mapping lives in the <b>Organization</b> tab: open a position to see its logins.
+        Click a person to see their performance and who delegated what to whom. Login → sales-roster mapping lives in the <b>Organization</b> tab.
       </p>
 
       {err && <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs text-rose-500">{err}</div>}
@@ -156,18 +149,19 @@ export default function EmployeesTab() {
         columns={columns}
         rowKey={(r) => r.id}
         storeKey="hr.employees.columns"
-        minWidth={1050}
+        minWidth={950}
         pageSize={50}
         empty={employees.length === 0 ? "No employees yet. Add the first active employee." : "No employees match this filter."}
       />
 
       {form.open && <EmployeeFormModal employee={form.employee} onClose={() => setForm({ open: false, employee: null })} onSaved={() => dash.refresh()} />}
       {docsFor && <EmployeeDocumentsModal employee={docsFor} onClose={() => setDocsFor(null)} />}
+      {perfFor && <EmployeePerformanceModal employeeId={perfFor.id} initialName={perfFor.displayName || perfFor.name} onClose={() => setPerfFor(null)} />}
 
       <ConfirmDialog
         open={!!deleting}
         title="Remove employee?"
-        message={<>Remove <b>{deleting?.displayName || deleting?.name}</b> permanently? Tasks, attendance and salary history stay in the database but the employee disappears from the master.</>}
+        message={<>Remove <b>{deleting?.displayName || deleting?.name}</b> permanently? Tasks and attendance history stay in the database but the employee disappears from the master.</>}
         confirmLabel="Remove"
         busy={busy}
         onConfirm={remove}

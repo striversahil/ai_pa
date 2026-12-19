@@ -3,7 +3,7 @@ import { cached } from '../../shared/cache';
 import { HrError } from './errors';
 import { cleanEmployeeCreate, cleanEmployeePatch, cleanSalaryComponents } from './employees-parse';
 import { cleanSalaryPlan } from './templates-parse';
-import { resolveSalary, round2 } from './salary';
+import { resolveSalary } from './salary';
 import { templateComponentsForCopy } from './templates';
 import { createWithEmployeeCode } from './employee-codes';
 import { assertShift } from './shifts';
@@ -12,42 +12,10 @@ import { DATA_CACHE_PREFIX, DATA_TTL_MS, invalidateEmployeeNameCaches, invalidat
 import { employeeDisplayName } from '../../shared/employee-name';
 import type { SalaryComponentInput } from './types';
 
-function salaryOptions(row: any) {
-  return {
-    inputMode: row?.salaryInputMode ?? null,
-    inputAmount: row?.salaryInputAmount === null || row?.salaryInputAmount === undefined
-      ? null
-      : Number(row.salaryInputAmount),
-  };
-}
-
-function templateLite(row: any) {
-  if (!row) return null;
-  return {
-    id: String(row.id),
-    name: row.name ?? '',
-    inputMode: row.inputMode === 'basic' ? 'basic' : 'gross',
-    updatedAt: row.updatedAt ?? null,
-  };
-}
-
-function isTemplateOutdated(row: any, template: any): boolean {
-  if (!row?.salaryTemplateId || !row?.salaryTemplateAppliedAt || !template?.updatedAt) return false;
-  return new Date(template.updatedAt).getTime() > new Date(row.salaryTemplateAppliedAt).getTime();
-}
-
-export function employeeJson(row: any, components: any[] = [], template: any = null) {
-  let gross = 0;
-  let basic = 0;
-  let earnings: any[] = [];
-  let deductions: any[] = [];
-  try {
-    const resolved = resolveSalary(components, salaryOptions(row));
-    gross = resolved.gross;
-    basic = resolved.basic;
-    earnings = resolved.earnings.map((line) => ({ name: line.name, amount: line.amount }));
-    deductions = resolved.deductions.map((line) => ({ name: line.name, amount: line.amount }));
-  } catch { /* incomplete salary structure is still editable */ }
+// Salary fields are intentionally NOT exposed on the employee payload while
+// payroll is inactive (founder decision 2026-12-19): no gross/basic/components/
+// template ever leaves the employee master API. Salary tables stay untouched.
+export function employeeJson(row: any, _components: any[] = [], _template: any = null) {
   return {
     id: String(row.id),
     name: row.name ?? '',
@@ -80,22 +48,9 @@ export function employeeJson(row: any, components: any[] = [], template: any = n
     pfNumber: row.pfNumber ?? null,
     esiNumber: row.esiNumber ?? null,
     notes: row.notes ?? null,
-    salaryTemplateId: row.salaryTemplateId ? String(row.salaryTemplateId) : null,
-    salaryInputMode: row.salaryInputMode === 'basic' ? 'basic' : row.salaryInputMode === 'gross' ? 'gross' : null,
-    salaryInputAmount: row.salaryInputAmount === null || row.salaryInputAmount === undefined
-      ? null
-      : round2(Number(row.salaryInputAmount)),
-    salaryTemplateAppliedAt: row.salaryTemplateAppliedAt ?? null,
-    salaryTemplate: templateLite(template),
-    salaryTemplateOutdated: isTemplateOutdated(row, template),
     order: Number(row.order) || 0,
     deleted: !!row.deleted,
     createdAt: row.createdAt ?? null,
-    grossSalary: round2(gross),
-    basicSalary: round2(basic),
-    salaryComponents: (components || []).map(componentJson),
-    earnings,
-    deductions,
   };
 }
 

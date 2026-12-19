@@ -1,5 +1,10 @@
 import { prisma } from '../../shared/prisma';
 import { HrError } from './errors';
+
+/** Founder decision 2026-12-19: payroll is INACTIVE and salary is hidden from
+ *  the employee master. The routes below answer 409 while this is false; the
+ *  salary tables and payroll maths stay intact for a later reactivation. */
+export const PAYROLL_ACTIVE = false;
 import { employeeDisplayName } from '../../shared/employee-name';
 import { clampRange, monthRange, workingDatesInRange } from './calendar';
 import { cleanPayrollLinesPatch } from './payroll-parse';

@@ -79,30 +79,30 @@ describe("hr policy: late threshold", () => {
 
 describe("hr policy: leave + short-leave allowances", () => {
   it("excess short leaves become half days only when configured", () => {
-    assert.equal(policy.excessShortLeaves(shortRule({ maxPerMonth: 2, excess: "warn" }), 6), 0);
-    assert.equal(policy.excessShortLeaves(shortRule({ maxPerMonth: 2, excess: "unpaid_half_day" }), 6), 4);
-    assert.equal(policy.excessShortLeaves(shortRule({ maxPerMonth: 2, excess: "unpaid_half_day" }), 1), 0);
+    assert.equal(policy.excessShortLeaves(shortRule({ maxPerPeriod: 2, excess: "warn" }), 6), 0);
+    assert.equal(policy.excessShortLeaves(shortRule({ maxPerPeriod: 2, excess: "unpaid_half_day" }), 6), 4);
+    assert.equal(policy.excessShortLeaves(shortRule({ maxPerPeriod: 2, excess: "unpaid_half_day" }), 1), 0);
   });
 
   it("picks the employment-type allowance first, else the company row", () => {
     const parsed = policy.cleanPolicy({
       leaveAllowances: [
-        { leaveType: "casual", paidDaysPerMonth: 2, excess: "unpaid" },
-        { leaveType: "casual", paidDaysPerMonth: 1, employmentType: "intern" },
+        { leaveType: "casual", paidDaysPerPeriod: 2, excess: "unpaid" },
+        { leaveType: "casual", paidDaysPerPeriod: 1, employmentType: "intern" },
       ],
     });
-    assert.equal(evalModule.allowanceFor(parsed, "casual", "intern").paidDaysPerMonth, 1);
-    assert.equal(evalModule.allowanceFor(parsed, "casual", "full_time").paidDaysPerMonth, 2);
+    assert.equal(evalModule.allowanceFor(parsed, "casual", "intern").paidDaysPerPeriod, 1);
+    assert.equal(evalModule.allowanceFor(parsed, "casual", "full_time").paidDaysPerPeriod, 2);
     assert.equal(evalModule.allowanceFor(parsed, "sick", "intern"), null);
   });
 
   it("rejects duplicate allowances and impossible caps", () => {
     assert.throws(() => policy.cleanPolicy({ leaveAllowances: [
-      { leaveType: "casual", paidDaysPerMonth: 1 },
-      { leaveType: "casual", paidDaysPerMonth: 2 },
+      { leaveType: "casual", paidDaysPerPeriod: 1 },
+      { leaveType: "casual", paidDaysPerPeriod: 2 },
     ] }), /defined twice/);
     assert.throws(() => policy.cleanPolicy({ leaveAllowances: [
-      { leaveType: "casual", paidDaysPerMonth: 5, maxDaysPerMonth: 2 },
+      { leaveType: "casual", paidDaysPerPeriod: 5, maxDaysPerPeriod: 2 },
     ] }), /cannot exceed/);
     assert.throws(() => policy.cleanPolicy({ lateRule: { action: "disappear" } }), /must be one of/);
   });
@@ -181,8 +181,8 @@ describe("hr policy: the frontend mirror is the same maths", () => {
       assert.equal(fePolicy.latePenaltyDays(rule, count), policy.latePenaltyDays(rule, count));
     }
     for (const rule of [
-      shortRule({ maxPerMonth: 0, excess: "warn" }),
-      shortRule({ maxPerMonth: 2, excess: "unpaid_half_day" }),
+      shortRule({ maxPerPeriod: 0, excess: "warn" }),
+      shortRule({ maxPerPeriod: 2, excess: "unpaid_half_day" }),
     ]) {
       for (const count of [0, 2, 7]) {
         assert.equal(fePolicy.excessShortLeaves(rule, count), policy.excessShortLeaves(rule, count));

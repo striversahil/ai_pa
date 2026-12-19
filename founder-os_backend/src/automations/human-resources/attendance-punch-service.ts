@@ -13,7 +13,9 @@ import {
   attendanceDateFor, isFreshCapture, lateFromPunch, parseQrPayload, punchDecision, punchFillEmpty,
   punchMessage, punchMerge, validateFix, type PunchKind,
 } from './attendance-punch';
-import { deriveAttendanceStatus } from './shifts-parse';
+import { autoStatusFromPunch } from './attendance-auto';
+import { getPolicy } from './policy';
+import { policyApplies, type PolicyLateRule } from './policy-parse';
 import { effectiveShift } from './shifts';
 
 export interface AttendanceDeviceAuth { device: any; member: any }
@@ -160,7 +162,7 @@ export async function attendanceDeviceToday(auth: AttendanceDeviceAuth) {
       inTime: record?.inTime ?? null,
       outTime: record?.outTime ?? null,
       status: record?.status ?? null,
-      lateMinutes: deriveAttendanceStatus('present', late) === 'late' ? late : null,
+      lateMinutes: late && late > 0 ? late : null,
       punchedIn: String(record?.inTime ?? '').trim() !== '',
       punchedOut: String(record?.outTime ?? '').trim() !== '',
       punches: { in: punchBy.get('in') ?? null, out: punchBy.get('out') ?? null },
@@ -235,6 +237,8 @@ export async function recordPunch(auth: AttendanceDeviceAuth, input: PunchInput,
     throw err;
   }
   const shift = effectiveShift(auth.member, await shifts());
+  const policy = await getPolicy();
+  const lateRule = policyApplies(policy.lateRule, auth.member?.employmentType ?? null) ? policy.lateRule : null;
   const ist = istParts();
   const date = attendanceDateFor(ist, shift);
   const punched = await prisma.attendancePunch.findMany({ where: { memberId, date } }) as any[];
@@ -267,7 +271,7 @@ export async function recordPunch(auth: AttendanceDeviceAuth, input: PunchInput,
     day = await prisma.humanResourcesAttendance.create({
       data: {
         memberId, date, inTime: fill.inTime ?? null, outTime: fill.outTime ?? null,
-        status: deriveAttendanceStatus('present', lateFromPunch(fill.inTime ?? null, shift)),
+        status: autoStatusFromPunch(fill.inTime ?? null, shift, lateRule) ?? 'present',
         createdBy: actor, updatedBy: actor,
       },
     });
@@ -275,7 +279,7 @@ export async function recordPunch(auth: AttendanceDeviceAuth, input: PunchInput,
     const merged = { ...existing, ...fill };
     day = await prisma.humanResourcesAttendance.update({
       where: { id: existing.id },
-      data: { ...fill, status: deriveAttendanceStatus(String(merged.status ?? 'present') as any, lateFromPunch(merged.inTime, shift)), deleted: false, updatedBy: actor },
+      data: { ...fill, status: autoStatusFromPunch(merged.inTime, shift, lateRule) ?? (String(merged.status ?? 'present') as any), deleted: false, updatedBy: actor },
     });
   }
   await invalidateHumanResourcesCache();

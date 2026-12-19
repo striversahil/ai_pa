@@ -1,14 +1,19 @@
 import { prisma } from '../../shared/prisma';
 import { HrError } from './errors';
-import { cleanAttendanceRows } from './attendance-parse';
+import { isValidDate, text } from './parse';
 import { monthRange } from './calendar';
 import { invalidateHumanResourcesCache } from './cache';
 import { employeeDisplayName } from '../../shared/employee-name';
-import { deriveAttendanceStatus, earlyMinutes, lateMinutes, shiftWindow } from './shifts-parse';
+import { earlyMinutes, lateMinutes } from './shifts-parse';
 import { effectiveShift, shiftJson } from './shifts';
 import { holidayRuleFor, holidaySet } from './holidays';
-import { punchMerge } from './attendance-punch';
 import { punchesForDate } from './attendance-punch-service';
+import { getPolicy } from './policy';
+import { periodRange, policyApplies, type HrPolicy, type PolicyLateRule } from './policy-parse';
+import {
+  applyLatePenalty, autoStatusFromPunch, isAttendanceStatus, resolveDayStatus,
+  type AutoDay,
+} from './attendance-auto';
 import { logHr } from './audit';
 import type { AttendanceStatus } from './types';
 
@@ -30,6 +35,9 @@ function attendanceJson(row: any) {
     outTime: row.outTime ?? null,
     status: row.status ?? 'present',
     notes: row.notes ?? null,
+    overrideStatus: row.overrideStatus ?? null,
+    adjustRemark: row.adjustRemark ?? null,
+    adjustedBy: row.adjustedBy ?? null,
     updatedAt: row.updatedAt ?? null,
   };
 }
@@ -44,49 +52,106 @@ export function hoursBetween(inTime: string | null, outTime: string | null): num
 
 const PRESENT_STATUSES = ['present', 'late', 'short_leave'];
 
+function lateRuleFor(policy: HrPolicy, employmentType: string | null): PolicyLateRule | null {
+  return policyApplies(policy.lateRule, employmentType) ? policy.lateRule : null;
+}
+
+/** Approved leave covering a date (first match wins). */
+function leaveOn(leaves: any[], memberId: string, date: string): any | null {
+  for (const leave of leaves) {
+    if (String(leave.memberId) !== memberId) continue;
+    if (String(leave.startDate) <= date && String(leave.endDate) >= date) return leave;
+  }
+  return null;
+}
+
+/** Late-penalty map for one employee over the policy window. Only auto `late`
+ *  days count (manual overrides and leave-covered dates never convert). */
+function penaltyFor(
+  member: any,
+  policy: HrPolicy,
+  windowRecords: any[],
+  windowLeaves: any[],
+  shifts: any[],
+): Map<string, AttendanceStatus> {
+  const rule = lateRuleFor(policy, member?.employmentType ?? null);
+  if (!rule) return new Map();
+  const id = String(member.id);
+  const shift = effectiveShift(member, shifts);
+  const days: AutoDay[] = [];
+  for (const rec of windowRecords) {
+    if (String(rec.memberId) !== id) continue;
+    const d = String(rec.date);
+    if (isAttendanceStatus(rec.overrideStatus)) continue;
+    if (windowLeaves.some((l) => String(l.memberId) === id && String(l.startDate) <= d && String(l.endDate) >= d)) continue;
+    const base = autoStatusFromPunch(rec.inTime, shift, rule);
+    if (base === 'late') days.push({ date: d, status: 'late' });
+  }
+  return applyLatePenalty(days, rule);
+}
+
 export async function listAttendance(date: string) {
-  const [employees, records, leaves, holiday, shifts] = await Promise.all([
+  const [employees, records, leaves, holiday, shifts, policy] = await Promise.all([
     prisma.humanResourcesMember.findMany({
       where: { deleted: false, active: true }, orderBy: { order: 'asc' },
     }) as Promise<any[]>,
     prisma.humanResourcesAttendance.findMany({ where: { date, deleted: false } }) as Promise<any[]>,
-    // Only APPROVED leave auto-marks the day — a pending application must never
-    // look like leave (migration 0153).
+    // Only APPROVED leave auto-populates attendance — a pending application
+    // must never look like leave (migration 0153).
     prisma.humanResourcesLeave.findMany({ where: { deleted: false, status: 'approved' } }) as Promise<any[]>,
     holidayRuleFor(date),
     prisma.humanResourcesShift.findMany({ orderBy: { order: 'asc' } }) as Promise<any[]>,
+    getPolicy(),
   ]);
-  // Device evidence for the day: a punch beside the times HR can still edit.
+  const win = periodRange(policy.lateRule.period, date);
+  const [windowRecords, windowLeaves] = await Promise.all([
+    prisma.humanResourcesAttendance.findMany({
+      where: { date: { gte: win.start, lte: win.end }, deleted: false },
+    }) as Promise<any[]>,
+    prisma.humanResourcesLeave.findMany({
+      where: { deleted: false, status: 'approved', startDate: { lte: win.end }, endDate: { gte: win.start } },
+    }) as Promise<any[]>,
+  ]);
+  // Device evidence for the day: punches sit beside the frozen times.
   const evidence = await punchesForDate(date);
   const recordBy = new Map(records.map((r) => [String(r.memberId), r]));
-  const leaveBy = new Map<string, any>();
-  for (const leave of leaves) {
-    if (String(leave.startDate) <= date && String(leave.endDate) >= date) {
-      leaveBy.set(String(leave.memberId), leave);
-    }
-  }
+
   const rows = employees.map((emp) => {
-    const record = recordBy.get(String(emp.id));
-    const leave = leaveBy.get(String(emp.id));
+    const id = String(emp.id);
+    const record = recordBy.get(id);
+    const leave = leaveOn(leaves, id, date);
     const shift = effectiveShift(emp, shifts);
+    const rule = lateRuleFor(policy, emp.employmentType ?? null);
     const late = record ? lateMinutes(record.inTime, shift) : null;
     const early = record ? earlyMinutes(record.outTime, shift) : null;
-    const status = record ? String(record.status ?? 'present') as AttendanceStatus : null;
+    const autoStatus = record ? autoStatusFromPunch(record.inTime, shift, rule) : null;
+    const penalty = penaltyFor(emp, policy, windowRecords, windowLeaves, shifts);
+    const effectiveStatus = resolveDayStatus({
+      date,
+      inTime: record?.inTime ?? null,
+      storedStatus: record?.status ?? null,
+      overrideStatus: record?.overrideStatus ?? null,
+      leave,
+      shift,
+      lateRule: rule,
+      penalty,
+    });
     return {
       member: memberLite(emp),
       // The window the employee is expected in (their own shift, else the
       // employment-type default, else the company default).
       shift: shift ? shiftJson(shift) : null,
+      effectiveStatus,
       attendance: record ? {
         ...attendanceJson(record),
         lateMinutes: late,
         earlyMinutes: early,
-        // 'present' past the grace window is shown (and stored) as 'late'.
-        effectiveStatus: status ? deriveAttendanceStatus(status, late) : null,
+        autoStatus,
+        // Status after shift + policy + leave (or the HR override when set).
+        effectiveStatus,
       } : null,
-      // Empty when nobody punched from a phone. Never a second source of truth:
-      // the times above stay HR's record.
-      punches: evidence.get(String(emp.id)) ?? null,
+      // Empty when nobody punched from a phone.
+      punches: evidence.get(id) ?? null,
       leave: leave ? {
         id: String(leave.id), leaveType: leave.leaveType, paid: leave.paid !== false,
         startDate: leave.startDate, endDate: leave.endDate, reason: leave.reason ?? null,
@@ -96,7 +161,7 @@ export async function listAttendance(date: string) {
       holiday: holiday ? { id: String(holiday.id), name: holiday.name } : null,
     };
   });
-  const statusOf = (row: any) => String(row.attendance?.effectiveStatus ?? row.attendance?.status ?? '');
+  const statusOf = (row: any) => String(row.effectiveStatus ?? row.attendance?.effectiveStatus ?? '');
   return {
     date,
     holiday: holiday ? { id: String(holiday.id), name: holiday.name } : null,
@@ -108,7 +173,7 @@ export async function listAttendance(date: string) {
       late: rows.filter((r) => statusOf(r) === 'late').length,
       halfDay: rows.filter((r) => statusOf(r) === 'half_day').length,
       shortLeave: rows.filter((r) => statusOf(r) === 'short_leave').length,
-      absent: rows.filter((r) => !r.leave && statusOf(r) === 'absent').length,
+      absent: rows.filter((r) => statusOf(r) === 'absent').length,
       leave: rows.filter((r) => !!r.leave).length,
       holiday: holiday ? 1 : 0,
     },
@@ -116,100 +181,142 @@ export async function listAttendance(date: string) {
 }
 
 /**
- * Fill whichever of inTime/outTime the HR row left blank from that day's verified
- * punches. An "All present" style save (status only) therefore keeps a punched
- * check-in instead of wiping it, and never overwrites what HR typed.
+ * HR attendance adjustment. Check-in / check-out times are device-punch only
+ * and are never written here (any inTime/outTime sent by an old screen is
+ * ignored). A status override REQUIRES a remark; sending status=null clears
+ * the override so the day falls back to the auto-derived status.
  */
-async function punchFill(row: any, existing: any | null): Promise<{ inTime?: string; outTime?: string }> {
-  const punches = await prisma.attendancePunch.findMany({
-    where: { memberId: row.memberId, date: row.date },
-  }) as any[];
-  if (!punches.length) return {};
-  const timeOf = (kind: string) => {
-    const hit = punches.find((p) => String(p.kind) === kind);
-    if (!hit?.capturedAt) return null;
-    // 05:30 at the captured instant = IST HH:mm, independent of server tz.
-    const shifted = new Date(Date.parse(String(hit.capturedAt)) + 5.5 * 60 * 60 * 1000);
-    return shifted.toISOString().slice(11, 16);
-  };
-  const fill: { inTime?: string; outTime?: string } = {};
-  for (const kind of ['in', 'out'] as const) {
-    const time = timeOf(kind);
-    if (!time) continue;
-    const merged = punchMerge({ ...(existing ?? {}), ...row }, { kind, time });
-    if (merged.inTime) fill.inTime = merged.inTime;
-    if (merged.outTime) fill.outTime = merged.outTime;
-  }
-  return fill;
-}
-
 export async function saveAttendance(input: unknown, actor: string | null) {
   const warnings: string[] = [];
-  // 'holiday' was retired as an attendance status (migration 0186). A stale
-  // screen that still posts it is skipped with a warning, never saved.
-  const raw = (Array.isArray(input) ? input : []).filter((row) => {
+  const rawList = (Array.isArray(input) ? input : []).filter((row) => {
     const status = String((row as any)?.status ?? '');
     if (status !== 'holiday') return true;
     warnings.push('Holiday is decided in the holiday calendar — the holiday attendance row was skipped');
     return false;
   });
-  const rows = cleanAttendanceRows(raw);
+  if (rawList.length > 500) throw new HrError('too many attendance rows');
+  const rows = rawList.map((raw: any) => {
+    const memberId = text(raw?.memberId, 100);
+    if (!memberId) throw new HrError('memberId is required');
+    const date = String(raw?.date ?? '').slice(0, 10);
+    if (!isValidDate(date)) throw new HrError('date must be YYYY-MM-DD');
+    const rawStatus = raw?.status === undefined || raw?.status === null || String(raw.status).trim() === ''
+      ? null : String(raw.status).trim();
+    if (rawStatus !== null && !isAttendanceStatus(rawStatus)) {
+      throw new HrError('status must be present|late|half_day|short_leave|absent');
+    }
+    const remark = text(raw?.remark ?? raw?.notes ?? raw?.adjustRemark, 1000);
+    if (rawStatus !== null && !remark) {
+      throw new HrError('A remark is required to adjust attendance status');
+    }
+    return { memberId, date, overrideStatus: rawStatus as AttendanceStatus | null, remark };
+  });
   if (!rows.length) return { saved: 0, warnings };
+
   const memberIds = [...new Set(rows.map((r) => r.memberId))];
-  const [members, shifts] = await Promise.all([
+  const [members, shifts, policy] = await Promise.all([
     prisma.humanResourcesMember.findMany({
       where: { id: { in: memberIds }, deleted: false },
     }) as Promise<any[]>,
     prisma.humanResourcesShift.findMany({ orderBy: { order: 'asc' } }) as Promise<any[]>,
+    getPolicy(),
   ]);
   if (members.length !== memberIds.length) throw new HrError('one or more employees were not found');
   const memberBy = new Map(members.map((row) => [String(row.id), row]));
+
+  let saved = 0;
   for (const row of rows) {
-    // Auto-mark late: a 'present' check-in after the shift start + grace is
-    // stored as 'late', so payroll and the monthly summary see the same fact.
     const member = memberBy.get(String(row.memberId));
     const shift = effectiveShift(member, shifts);
-    const window = shiftWindow(shift);
-    if (window && !window.overnight && row.inTime && row.outTime && row.outTime <= row.inTime) {
-      throw new HrError(`${member?.name ?? 'employee'}: outTime must be after inTime for this shift`);
-    }
-    const status = deriveAttendanceStatus(row.status, lateMinutes(row.inTime, shift));
+    const rule = lateRuleFor(policy, member?.employmentType ?? null);
     const existing: any = await prisma.humanResourcesAttendance.findFirst({
       where: { memberId: row.memberId, date: row.date },
     });
-    // Punch evidence is never erased by a save: a blank inTime/outTime is filled
-    // from the verified punch, an HR-typed time always wins (punchMerge).
-    const fill = await punchFill(row, existing);
-    const merged = { ...row, status, ...fill };
-    const mergedStatus = deriveAttendanceStatus(merged.status, lateMinutes(merged.inTime, shift));
-    if (existing) {
+    if (row.overrideStatus === null) {
+      // Reset to auto — nothing to clear when the day has no row yet.
+      if (!existing) continue;
+      const autoStatus = autoStatusFromPunch(existing.inTime, shift, rule);
       await prisma.humanResourcesAttendance.update({
         where: { id: existing.id },
-        data: { ...merged, status: mergedStatus, deleted: false, updatedBy: actor },
+        data: {
+          overrideStatus: null,
+          adjustRemark: row.remark || null,
+          adjustedBy: actor,
+          // Good auto status wins; a legacy no-punch row keeps its stored status.
+          status: autoStatus ?? existing.status ?? 'present',
+          deleted: false,
+          updatedBy: actor,
+        },
+      });
+    } else if (existing) {
+      await prisma.humanResourcesAttendance.update({
+        where: { id: existing.id },
+        data: {
+          overrideStatus: row.overrideStatus,
+          adjustRemark: row.remark,
+          adjustedBy: actor,
+          status: row.overrideStatus,
+          deleted: false,
+          updatedBy: actor,
+        },
       });
     } else {
       await prisma.humanResourcesAttendance.create({
-        data: { ...merged, status: mergedStatus, createdBy: actor, updatedBy: actor },
+        data: {
+          memberId: row.memberId,
+          date: row.date,
+          inTime: null,
+          outTime: null,
+          status: row.overrideStatus,
+          overrideStatus: row.overrideStatus,
+          adjustRemark: row.remark,
+          adjustedBy: actor,
+          notes: row.remark,
+          createdBy: actor,
+          updatedBy: actor,
+        },
       });
     }
-  }
-  await invalidateHumanResourcesCache();
-  // One audit row per marked employee (core_log, domain 'hr'). Best-effort.
-  for (const row of rows) {
-    const member = memberBy.get(String(row.memberId));
+    saved += 1;
     await logHr({
       entityType: 'attendance', entityId: `${String(row.memberId)}|${String(row.date)}`,
       refId: String(row.memberId), refLabel: String(member?.name ?? `${String(row.date)}`),
-      eventType: 'hr.attendance_marked', actorName: actor ?? undefined, source: 'UI',
-      to: String(row.status ?? ''),
+      eventType: 'hr.attendance_adjusted', actorName: actor ?? undefined, source: 'UI',
+      from: String(existing?.overrideStatus ?? existing?.status ?? 'auto'),
+      to: row.overrideStatus ?? 'auto',
+      note: row.remark || undefined,
     }).catch(() => {});
   }
-  return { saved: rows.length, warnings };
+  await invalidateHumanResourcesCache();
+  return { saved, warnings };
+}
+
+/** Approved leave per date for one employee inside a month (working days only:
+ *  Sundays and company holidays are never marked absent). */
+function leaveDatesInMonth(empId: string, leaves: any[], start: string, end: string, holidays: Set<string>) {
+  const map = new Map<string, any>();
+  for (const leave of leaves) {
+    if (String(leave.memberId) !== empId) continue;
+    const from = String(leave.startDate) < start ? start : String(leave.startDate);
+    const to = String(leave.endDate) > end ? end : String(leave.endDate);
+    for (let d = from; d <= to; d = nextDay(d)) {
+      const [y, m, day] = d.split('-').map(Number);
+      const weekday = new Date(Date.UTC(y, m - 1, day, 12)).getUTCDay();
+      if (weekday === 0 || holidays.has(d)) continue;
+      if (!map.has(d)) map.set(d, leave);
+    }
+  }
+  return map;
+}
+
+function nextDay(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1, 12)).toISOString().slice(0, 10);
 }
 
 export async function attendanceSummary(month: string) {
   const { start, end } = monthRange(month);
-  const [employees, records, leaves, holidays] = await Promise.all([
+  const [employees, records, leaves, holidays, shifts, policy] = await Promise.all([
     prisma.humanResourcesMember.findMany({
       where: { deleted: false, active: true }, orderBy: { order: 'asc' },
     }) as Promise<any[]>,
@@ -218,14 +325,52 @@ export async function attendanceSummary(month: string) {
     }) as Promise<any[]>,
     prisma.humanResourcesLeave.findMany({ where: { deleted: false, status: 'approved' } }) as Promise<any[]>,
     holidaySet(start, end),
+    prisma.humanResourcesShift.findMany({ orderBy: { order: 'asc' } }) as Promise<any[]>,
+    getPolicy(),
   ]);
+  const win = periodRange(policy.lateRule.period, start);
+  const needWindow = win.start < start || win.end > end;
+  const [windowRecords, windowLeaves] = needWindow
+    ? await Promise.all([
+      prisma.humanResourcesAttendance.findMany({
+        where: { date: { gte: win.start, lte: win.end }, deleted: false },
+      }) as Promise<any[]>,
+      prisma.humanResourcesLeave.findMany({
+        where: { deleted: false, status: 'approved', startDate: { lte: win.end }, endDate: { gte: win.start } },
+      }) as Promise<any[]>,
+    ])
+    : [records, leaves];
   const holidayDates = holidays;
   return employees.map((emp) => {
-    const mine = records.filter((r) => String(r.memberId) === String(emp.id));
-    const leaveDays = leaves.filter((l) => String(l.memberId) === String(emp.id)
+    const id = String(emp.id);
+    const mine = records.filter((r) => String(r.memberId) === id);
+    const recordBy = new Map(mine.map((r) => [String(r.date), r]));
+    const leaveBy = leaveDatesInMonth(id, leaves, start, end, holidayDates);
+    const penalty = penaltyFor(emp, policy, windowRecords, windowLeaves, shifts);
+    const shift = effectiveShift(emp, shifts);
+    const rule = lateRuleFor(policy, emp.employmentType ?? null);
+    const counts: Record<string, number> = {};
+    // Every date in the month that carries a record or an approved leave.
+    const dates = new Set<string>([...recordBy.keys(), ...leaveBy.keys()]);
+    for (const date of dates) {
+      const record = recordBy.get(date);
+      const leave = leaveBy.get(date) ?? null;
+      const effective = resolveDayStatus({
+        date,
+        inTime: record?.inTime ?? null,
+        storedStatus: record?.status ?? null,
+        overrideStatus: record?.overrideStatus ?? null,
+        leave,
+        shift,
+        lateRule: rule,
+        penalty,
+      });
+      if (effective) counts[effective] = (counts[effective] ?? 0) + 1;
+    }
+    const count = (statuses: string[]) => statuses.reduce((sum, s) => sum + (counts[s] ?? 0), 0);
+    const leaveDays = leaves.filter((l) => String(l.memberId) === id
       && String(l.endDate) >= start && String(l.startDate) <= end)
       .reduce((sum, l) => sum + Number(l.days || 0), 0);
-    const count = (statuses: string[]) => mine.filter((r) => statuses.includes(String(r.status))).length;
     return {
       member: memberLite(emp),
       present: count(PRESENT_STATUSES),

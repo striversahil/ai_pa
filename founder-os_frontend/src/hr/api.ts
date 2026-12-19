@@ -7,22 +7,9 @@ import type { HrControllerData, HrLookup, LookupKind } from "./lookups";
 import type { HrPolicy, HrPolicyPayload } from "./types";
 import type { MemberDocumentsPayload } from "./member-documents";
 
-export async function readError(res: Response): Promise<string> {
-  try {
-    const body = await res.json();
-    if (body && typeof body.error === "string") return body.error;
-  } catch { /* fall through */ }
-  return `Request failed (HTTP ${res.status})`;
-}
-
-export async function jsonRequest(url: string, method: string, body?: unknown): Promise<Response> {
-  return fetch(url, {
-    method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
-  });
-}
+export { readError, jsonRequest } from "./http";
+export * from "./utility-api";
+import { jsonRequest, readError } from "./http";
 
 export async function getHrPolicy(): Promise<HrPolicyPayload> {
   const res = await fetch("/api/human-resources/policy", { cache: "no-store" });
@@ -366,3 +353,4 @@ export async function decideLeaveRequest(
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
+

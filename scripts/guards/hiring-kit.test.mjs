@@ -106,7 +106,9 @@ describe("hiring kit: markdown documents + video walkthrough", () => {
     assert.match(route, /hiring-positions\/:id\/docs\/:kind/);
     assert.match(route, /saveHiringDoc/);
     assert.match(route, /PDF uploads are retired/);
-    assert.doesNotMatch(route, /c\.req\.formData/);
+    // The retired hiring upload route never reads a multipart body (the policy
+    // PDF upload is a different endpoint and may use formData).
+    assert.doesNotMatch(route, /hiring-positions\/:id\/docs[\s\S]{0,400}c\.req\.formData/);
   });
 
   it("editor renders through the escaping Markdown component with explicit save", () => {

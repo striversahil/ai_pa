@@ -199,17 +199,19 @@ export interface HrEmployee extends HrMember {
   notes: string | null;
   deleted: boolean;
   createdAt: string | null;
-  grossSalary: number;
-  salaryTemplateId: string | null;
-  salaryInputMode: SalaryInputMode | null;
-  salaryInputAmount: number | null;
-  salaryTemplateAppliedAt: string | null;
-  salaryTemplate: { id: string; name: string; inputMode: SalaryInputMode; updatedAt: string | null } | null;
-  salaryTemplateOutdated: boolean;
-  basicSalary: number;
-  salaryComponents: HrSalaryComponent[];
-  earnings: { name: string; amount: number }[];
-  deductions: { name: string; amount: number }[];
+  // Salary fields are no longer returned while payroll is inactive (the API
+  // omits them). Kept optional so the dormant salary editor components compile.
+  grossSalary?: number;
+  salaryTemplateId?: string | null;
+  salaryInputMode?: SalaryInputMode | null;
+  salaryInputAmount?: number | null;
+  salaryTemplateAppliedAt?: string | null;
+  salaryTemplate?: { id: string; name: string; inputMode: SalaryInputMode; updatedAt: string | null } | null;
+  salaryTemplateOutdated?: boolean;
+  basicSalary?: number;
+  salaryComponents?: HrSalaryComponent[];
+  earnings?: { name: string; amount: number }[];
+  deductions?: { name: string; amount: number }[];
 }
 
 /** A shift HR defined (GET /api/human-resources/shifts). */
@@ -231,16 +233,23 @@ export interface HrAttendanceRecord {
   id: string;
   memberId: string;
   date: string;
+  /** Device punch only — frozen from HR edits (mig 0265). */
   inTime: string | null;
   outTime: string | null;
   status: AttendanceStatus;
   notes: string | null;
+  /** HR override (only exists together with adjustRemark). */
+  overrideStatus?: AttendanceStatus | null;
+  adjustRemark?: string | null;
+  adjustedBy?: string | null;
   updatedAt: string | null;
   /** Minutes past shift start + grace (0 = on time, null = nothing to compare). */
   lateMinutes?: number | null;
   /** Minutes before shift end (0 = full shift). */
   earlyMinutes?: number | null;
-  /** status after the late rule (present past grace = late). */
+  /** Punch-derived base status before override/leave/penalty. */
+  autoStatus?: AttendanceStatus | null;
+  /** status after shift + policy + leave + override. */
   effectiveStatus?: AttendanceStatus | null;
 }
 
@@ -259,9 +268,14 @@ export interface HrAttendanceRow {
   /** The expected window for this employee (own shift, else the type default). */
   shift: HrShift | null;
   attendance: HrAttendanceRecord | null;
+  /** Effective day status (leave > override > punch/policy > legacy). */
+  effectiveStatus?: AttendanceStatus | null;
   /** Phone evidence for the day (QR + GPS punch); null entries when unused. */
   punches?: { in: PunchEvidence | null; out: PunchEvidence | null } | null;
-  leave: { id: string; leaveType: LeaveType; paid: boolean; startDate: string; endDate: string; reason: string | null } | null;
+  leave: {
+    id: string; leaveType: LeaveType; paid: boolean; startDate: string; endDate: string; reason: string | null;
+    durationType?: LeaveDuration; fromTime?: string | null; toTime?: string | null;
+  } | null;
   holiday: { id: string; name: string } | null;
 }
 
@@ -603,19 +617,28 @@ export interface HrHiringPosition {
   legacyPdfs: Record<HiringDocKind, HrPositionDoc[]>;
 }
 
-// ── Leave & attendance policy (migration 0188) ──────────────────────────────
+// ── Leave & attendance policy (migration 0188, extended 0265) ───────────────
 // Mirror: founder-os_backend/src/automations/human-resources/policy-parse.ts.
 export const POLICY_LATE_ACTIONS = ["half_day", "full_day", "warn"] as const;
 export const POLICY_APPLY_TO = ["once", "each"] as const;
 export const POLICY_LEAVE_EXCESS = ["unpaid", "block"] as const;
 export const POLICY_SHORT_EXCESS = ["unpaid_half_day", "warn"] as const;
+export const POLICY_PERIODS = ["month", "year"] as const;
+export const POLICY_LATE_DURATION_ACTIONS = ["late", "half_day"] as const;
 export type PolicyLateAction = (typeof POLICY_LATE_ACTIONS)[number];
 export type PolicyApplyTo = (typeof POLICY_APPLY_TO)[number];
 export type PolicyLeaveExcess = (typeof POLICY_LEAVE_EXCESS)[number];
 export type PolicyShortExcess = (typeof POLICY_SHORT_EXCESS)[number];
+export type PolicyPeriod = (typeof POLICY_PERIODS)[number];
+export type PolicyLateDurationAction = (typeof POLICY_LATE_DURATION_ACTIONS)[number];
 
 export interface HrPolicyLateRule {
   allowedLates: number;
+  /** Allowance window — month or year. */
+  period: PolicyPeriod;
+  /** How long a late arrival may last before it converts (0 = no cap). */
+  maxLateMinutes: number;
+  beyondDurationAction: PolicyLateDurationAction;
   action: PolicyLateAction;
   applyTo: PolicyApplyTo;
   employmentType: EmploymentType | null;
@@ -623,15 +646,18 @@ export interface HrPolicyLateRule {
 
 export interface HrPolicyLeaveAllowance {
   leaveType: LeaveType;
-  paidDaysPerMonth: number;
+  paid: boolean;
+  period: PolicyPeriod;
+  paidDaysPerPeriod: number;
   /** 0 = no total cap. */
-  maxDaysPerMonth: number;
+  maxDaysPerPeriod: number;
   excess: PolicyLeaveExcess;
   employmentType: EmploymentType | null;
 }
 
 export interface HrPolicyShortLeave {
-  maxPerMonth: number;
+  maxPerPeriod: number;
+  period: PolicyPeriod;
   excess: PolicyShortExcess;
   employmentType: EmploymentType | null;
 }
@@ -642,10 +668,97 @@ export interface HrPolicy {
   shortLeave: HrPolicyShortLeave;
 }
 
+export interface HrPolicyPdf {
+  fileName: string;
+  size: number;
+  uploadedBy: string;
+  uploadedAt: string | null;
+  url: string;
+}
+
 export interface HrPolicyPayload {
   policy: HrPolicy;
   updatedAt: string | null;
   updatedBy: string | null;
+  pdf?: HrPolicyPdf | null;
+}
+
+// ── Utility (contact details + daily cleaning checklist) ────────────────────
+
+export interface HrUtilityContact {
+  id: string;
+  name: string;
+  purpose: string;
+  phone: string;
+  order: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface HrCleaningTask {
+  id: string;
+  title: string;
+  description: string;
+  order: number;
+  active: boolean;
+  done: boolean;
+  markedBy: string | null;
+  markedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface HrCleaningBoard {
+  date: string;
+  tasks: HrCleaningTask[];
+  summary: { total: number; done: number };
+}
+
+// ── Employee performance + delegation view (employee card) ──────────────────
+
+export interface HrPerformanceDelegation {
+  id: string;
+  title: string;
+  description: string | null;
+  origin: TaskOrigin;
+  fromMemberId: string | null;
+  fromName: string;
+  toMemberId: string | null;
+  toName: string;
+  dueDate: string | null;
+  dueTime: string | null;
+  priority: TaskPriority;
+  status: TaskStatus;
+  overdue: boolean;
+  latestRemark: string | null;
+  latestAt: string | null;
+  latestAuthor: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface HrEmployeePerformance {
+  month: string;
+  member: {
+    id: string; name: string; displayName: string;
+    designation: string | null; department: string | null; employeeCode: string | null;
+    photoUrl: string | null; joiningDate: string | null; exitDate: string | null;
+    employmentType: string | null; shiftId: string | null; active: boolean;
+  };
+  attendance: {
+    present: number; late: number; halfDay: number; shortLeave: number; absent: number;
+    leaveDays: number; holiday: number; hours: number; marked: number;
+  };
+  leaves: Array<{
+    id: string; leaveType: LeaveType; paid: boolean; paidDays: number | null;
+    startDate: string; endDate: string; days: number; durationType: LeaveDuration;
+    status: LeaveStatus; reason: string | null;
+  }>;
+  tasks: {
+    total: number; open: number; done: number; overdue: number;
+    doneOnTime: number; doneLate: number; completionRate: number; updates: number;
+  };
+  delegations: HrPerformanceDelegation[];
 }
 
 export interface HrDashboardData {
