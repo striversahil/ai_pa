@@ -114,7 +114,9 @@ export async function fetchRoadRoute(
         const coords = chunk.map((p) => `${p.lon},${p.lat}`).join(';');
         const data = await getOsrm(
           provider,
-          `/route/v1/driving/${coords}?overview=full&geometries=geojson&steps=true&alternatives=false`,
+          // `simplified` keeps the road-following polyline but drops 99% of
+          // redundant shape points, so region maps render fast in the browser.
+          `/route/v1/driving/${coords}?overview=simplified&geometries=geojson&steps=true&alternatives=false`,
         );
         const route = data?.routes?.[0];
         if (!route) throw new RoadRouterError(`${provider.label} returned no route`, 502);

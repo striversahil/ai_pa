@@ -82,7 +82,7 @@ interface ChunkResponse {
 
 function cacheIdentity(baseUrlRaw?: string): string {
   const configured = String(baseUrlRaw ?? '').trim().replace(/\/+$/, '');
-  return configured ? `configured:${configured}` : 'fallback-chain';
+  return `${configured ? `configured:${configured}` : 'fallback-chain'}:simplified`;
 }
 
 export async function buildFieldRouteGeometry(
