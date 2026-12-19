@@ -12,7 +12,7 @@ import { promiseStatus, formatPromiseDate, promiseStatusLabel } from "@/debtors-
  * promise replaces it (or Paid / Closed clears it).
  */
 export function PromiseBadge({ row, today }: { row: CustomerAgeingRow; today: string }) {
-  const settled = row.netDue <= 0 || row.situation === "PAID_CLOSED";
+  const settled = row.totalReceivable <= 0 || row.situation === "PAID_CLOSED";
   if (settled) return null;
   if (!row.promisedDate) {
     if (row.situation !== "PROMISED_TO_PAY") return null;

@@ -38,16 +38,12 @@ export default function SummaryTab({
   );
   const rs = useMemo(() => {
     const acc = {
-      totalReceivable: 0, notDue: 0, grossDue: 0, advanceReceived: 0, netDue: 0,
+      totalReceivable: 0,
       bucket0to30: 0, bucket31to60: 0, bucket61to90: 0, bucket91to180: 0, bucketAbove180: 0,
       invoiceCount: 0, customerCount: regionCustomers.length,
     };
     for (const r of regionCustomers) {
       acc.totalReceivable += r.totalReceivable || 0;
-      acc.notDue += r.notDue || 0;
-      acc.grossDue += r.grossDue || 0;
-      acc.advanceReceived += r.advanceReceived || 0;
-      acc.netDue += r.netDue || 0;
       acc.bucket0to30 += r.bucket0to30 || 0;
       acc.bucket31to60 += r.bucket31to60 || 0;
       acc.bucket61to90 += r.bucket61to90 || 0;
@@ -57,7 +53,8 @@ export default function SummaryTab({
     }
     return { ...acc, above90Total: acc.bucket91to180 + acc.bucketAbove180 };
   }, [regionCustomers]);
-  const bucketTotal = BUCKETS.reduce((sum, b) => sum + Math.max(0, rs[b.key]), 0);
+  // Distribution percentages/donut use total debtors receivable as the whole.
+  const bucketTotal = Math.max(0, rs.totalReceivable);
   const avgReceivable = rs.customerCount > 0 ? rs.totalReceivable / rs.customerCount : 0;
 
   const monthPrefix = asOfIST.slice(0, 7);
@@ -149,19 +146,18 @@ export default function SummaryTab({
 
         <RegionStrip rows={regionRows} active={regionFilter} onPick={setRegionFilter} />
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3">
           <MetricCard label="Total debtors receivable" value={formatINR(rs.totalReceivable, false)} hint={`Open invoice value${regionFilter !== "ALL" ? ` · ${debtorRegionLabel(regionFilter, regions)}` : " across all customers"}`} accent="rose" emphasis />
-          <MetricCard label="Gross due / overdue" value={formatINR(rs.grossDue, false)} hint="Past due, before customer advances" accent="rose" />
         </div>
 
         <Card className="overflow-hidden">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800/70">
             <div>
               <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">Ageing distribution</h3>
-              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Past-due exposure across {rs.customerCount} customer{rs.customerCount === 1 ? "" : "s"}{regionFilter !== "ALL" ? ` · ${debtorRegionLabel(regionFilter, regions)}` : ""}</p>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Total receivable across {rs.customerCount} customer{rs.customerCount === 1 ? "" : "s"}{regionFilter !== "ALL" ? ` · ${debtorRegionLabel(regionFilter, regions)}` : ""}</p>
             </div>
             <div className="text-right">
-              <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">Past due</div>
+              <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">Total debtors receivable</div>
               <div className="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{formatINR(bucketTotal, false)}</div>
             </div>
           </div>
@@ -195,7 +191,7 @@ export default function SummaryTab({
                       {b.label}
                     </div>
                     <div className={`mt-1.5 text-sm font-semibold tabular-nums ${b.text}`}>{formatINR(value)}</div>
-                    <div className="mt-0.5 text-[10px] tabular-nums text-zinc-400 dark:text-zinc-500">{pct.toFixed(1)}% of past due</div>
+                    <div className="mt-0.5 text-[10px] tabular-nums text-zinc-400 dark:text-zinc-500">{pct.toFixed(1)}% of total receivable</div>
                   </div>
                 );
               })}

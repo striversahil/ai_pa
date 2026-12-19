@@ -2,13 +2,13 @@
  * Debtors Tracker — promised-to-pay money roll-up (pure, display-only).
  *
  * A promise is stored per customer, but the money it covers sits in ageing
- * buckets. Each promised customer's net due (gross due − advances) is split
- * across their overdue buckets in proportion to the gross balance in each
+ * buckets. Each promised customer's total receivable (open invoice value) is
+ * split across their overdue buckets in proportion to the balance in each
  * bucket, so the bucket slices always add up to the promise total.
  *
- * A promise stops counting once the customer is settled (net due ≤ 0) or the
- * situation is Paid / Closed — the same rules as the ageing badge. Overdue
- * promises still count: that money was promised, it just arrived late.
+ * A promise stops counting once the customer is settled (total receivable ≤ 0)
+ * or the situation is Paid / Closed — the same rules as the ageing badge.
+ * Overdue promises still count: that money was promised, it just arrived late.
  *
  * MIRROR: none — presentation-only roll-up of the backend payload.
  */
@@ -56,7 +56,7 @@ export interface PromiseClient {
   dueKey: PromiseDueKey;
   /** Negative = days overdue, 0 = today, positive = days remaining. */
   daysRemaining: number;
-  /** Net due attributed to each ageing bucket (key omitted when zero). */
+  /** Total receivable attributed to each ageing bucket (key omitted when zero). */
   buckets: Partial<Record<AgeingBucketKey, number>>;
 }
 
@@ -67,7 +67,7 @@ export interface PromiseClientEntry {
 }
 
 export interface PromiseSummary {
-  /** Money promised by clients who still owe us (net due figure). */
+  /** Money promised by clients who still owe us (total receivable figure). */
   total: number;
   clients: number;
   buckets: PromiseBucketSlice[];
@@ -79,10 +79,10 @@ export interface PromiseSummary {
   promisedClients: PromiseClient[];
   overdueAmount: number;
   overdueClients: number;
-  /** Past-due money with no live promise — the collection gap. */
+  /** Total receivable with no live promise — the collection gap. */
   unpromisedDue: number;
   unpromisedClients: number;
-  /** 0–100: promised share of all collectible overdue money. */
+  /** 0–100: promised share of all collectible receivable. */
   promisedShare: number;
 }
 
@@ -95,7 +95,7 @@ const DUE_LABELS: Record<PromiseDueKey, string> = {
 
 /** Outstanding and not Paid / Closed. */
 function isCollectible(row: CustomerAgeingRow): boolean {
-  return Number(row.netDue) > EPSILON && row.situation !== "PAID_CLOSED";
+  return Number(row.totalReceivable) > EPSILON && row.situation !== "PAID_CLOSED";
 }
 
 /** Outstanding, not Paid / Closed, and carrying a usable promise date. */
@@ -114,20 +114,20 @@ export function promiseDueKey(date: string, today: string): PromiseDueKey | null
 }
 
 /**
- * Split a customer's net due across their ageing buckets.
- * Returns null when the customer has no past-due balance to attribute.
+ * Split a customer's total receivable across their ageing buckets.
+ * Returns null when the customer has no balance to attribute.
  */
 function splitByBucket(row: CustomerAgeingRow): { key: AgeingBucketKey; amount: number }[] | null {
-  const net = Number(row.netDue) || 0;
+  const total = Number(row.totalReceivable) || 0;
   const weights = AGEING_BUCKETS.map((b) => Math.max(0, Number(row[b.key]) || 0));
   const weightSum = weights.reduce((sum, w) => sum + w, 0);
-  if (net <= EPSILON) return null;
+  if (total <= EPSILON) return null;
   if (weightSum <= EPSILON) {
     // Degenerate payload (no bucket carries money) — keep the totals intact
     // rather than dropping the promise from the chart.
-    return [{ key: "bucket0to30", amount: net }];
+    return [{ key: "bucket0to30", amount: total }];
   }
-  return AGEING_BUCKETS.map((b, i) => ({ key: b.key, amount: (net * weights[i]) / weightSum }));
+  return AGEING_BUCKETS.map((b, i) => ({ key: b.key, amount: (total * weights[i]) / weightSum }));
 }
 
 export function buildPromiseSummary(customers: CustomerAgeingRow[], today: string): PromiseSummary {
@@ -150,16 +150,16 @@ export function buildPromiseSummary(customers: CustomerAgeingRow[], today: strin
 
   for (const row of customers) {
     if (!isCollectible(row)) continue;
-    const net = Number(row.netDue) || 0;
+    const amount = Number(row.totalReceivable) || 0;
 
     if (!hasLivePromise(row, today)) {
-      unpromisedDue += net;
+      unpromisedDue += amount;
       unpromisedClients += 1;
       continue;
     }
 
     promisedClients += 1;
-    total += net;
+    total += amount;
 
     const bucketAmounts: Partial<Record<AgeingBucketKey, number>> = {};
     const slices = splitByBucket(row);
@@ -178,20 +178,20 @@ export function buildPromiseSummary(customers: CustomerAgeingRow[], today: strin
     const key = promiseDueKey(promiseDate, today);
     if (key) {
       const due = dueTotals.get(key)!;
-      due.amount += net;
+      due.amount += amount;
       due.clients += 1;
     }
 
     const situation = String(row.situation || "");
     const existing = situationTotals.get(situation);
     if (existing) {
-      existing.amount += net;
+      existing.amount += amount;
       existing.clients += 1;
     } else {
       situationTotals.set(situation, {
         situation,
         label: situationLabel(situation) || "Unset",
-        amount: net,
+        amount,
         clients: 1,
       });
     }
@@ -200,7 +200,7 @@ export function buildPromiseSummary(customers: CustomerAgeingRow[], today: strin
       promisedList.push({
         customerKey: String(row.customerKey || ""),
         customerName: String(row.customerName || ""),
-        amount: net,
+        amount,
         promisedDate: promiseDate,
         promisedDays: row.promisedDays ?? null,
         situation,
@@ -236,7 +236,7 @@ export function buildPromiseSummary(customers: CustomerAgeingRow[], today: strin
 
 /**
  * Clients with promised money sitting in one ageing bucket, oldest promise
- * first. `amount` is the slice of their net due attributed to that bucket.
+ * first. `amount` is the slice of their total receivable attributed to that bucket.
  */
 export function promiseClientsInBucket(
   summary: PromiseSummary,

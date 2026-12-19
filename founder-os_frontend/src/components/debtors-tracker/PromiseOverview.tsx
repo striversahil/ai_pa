@@ -19,7 +19,7 @@ import { Card, EmptyState, MiniStat } from "./ui";
  * current client situation.
  *
  * Every category is a default-collapsed dropdown: open one to see exactly
- * which clients promised, when, and how much of their net due sits in that
+ * which clients promised, when, and how much of their total receivable sits in that
  * category. A promise survives a situation change; a newer promise replaces
  * it and Paid / Closed clears it.
  */

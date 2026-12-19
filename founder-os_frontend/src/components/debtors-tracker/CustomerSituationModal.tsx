@@ -159,7 +159,7 @@ export default function CustomerSituationModal({
           <div>
             <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-100">{customer.customerName}</h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Net due {formatINR(customer.netDue, false)} · {customer.invoiceCount} invoice{customer.invoiceCount === 1 ? "" : "s"}
+              Total receivable {formatINR(customer.totalReceivable, false)} · {customer.invoiceCount} invoice{customer.invoiceCount === 1 ? "" : "s"}
             </p>
           </div>
           <button onClick={onClose} className="text-sm text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200">Close</button>
@@ -232,7 +232,7 @@ export default function CustomerSituationModal({
           </div>
         )}
 
-        {!showPromise && customer.promisedDate && customer.netDue > 0 && situation !== "PAID_CLOSED" && (
+        {!showPromise && customer.promisedDate && customer.totalReceivable > 0 && situation !== "PAID_CLOSED" && (
           <div className={`rounded-xl border px-3 py-2 text-xs ${
             lastPromiseState === "overdue"
               ? "border-rose-200 bg-rose-50/60 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/25 dark:text-rose-300"

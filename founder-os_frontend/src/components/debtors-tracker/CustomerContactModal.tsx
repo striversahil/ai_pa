@@ -56,7 +56,7 @@ export default function CustomerContactModal({
           <div>
             <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-100">{customer.customerName}</h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Net due {formatINR(customer.netDue, false)} · {customer.invoiceCount} invoice{customer.invoiceCount === 1 ? "" : "s"}
+              Total receivable {formatINR(customer.totalReceivable, false)} · {customer.invoiceCount} invoice{customer.invoiceCount === 1 ? "" : "s"}
               {customer.phone ? ` · ${customer.phone}` : ""}
             </p>
           </div>

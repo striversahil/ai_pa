@@ -37,11 +37,21 @@ describe('debtors region labels + master authority', () => {
     assert.doesNotMatch(pure, /regionForZone/, 'Zoho zone fallback must not be used');
   });
 
-  it('summary keeps only Total (red) + Gross due cards', () => {
+  it('summary keeps only the Total debtors receivable (red) card', () => {
     const summary = read('founder-os_frontend', 'src', 'components', 'debtors-tracker', 'tabs', 'SummaryTab.tsx');
     assert.match(summary, /label="Total debtors receivable"[^\n]*accent="rose"/, 'Total card must be red');
     assert.doesNotMatch(summary, /label="Not due"/, 'Not due card must stay removed');
+    assert.doesNotMatch(summary, /label="Gross due \/ overdue"/, 'Gross due card must stay removed');
     assert.doesNotMatch(summary, /label="Advance received"/, 'Advance received card must stay removed');
     assert.doesNotMatch(summary, /label="Net due"/, 'Net due card must stay removed');
+  });
+
+  it('every summary KPI uses total receivable (strip, distribution, promises)', () => {
+    const strip = read('founder-os_frontend', 'src', 'components', 'debtors-tracker', 'tabs', 'summary-tab', 'RegionStrip.tsx');
+    assert.match(strip, /r\.totalReceivable/, 'region strip must show total receivable');
+    assert.doesNotMatch(strip, /grossDue/, 'region strip must not use gross due');
+    const promises = read('founder-os_frontend', 'src', 'debtors-tracker', 'promise-summary.ts');
+    assert.match(promises, /row\.totalReceivable/, 'promise summary must use total receivable');
+    assert.doesNotMatch(promises, /netDue/, 'promise summary must not use net due');
   });
 });

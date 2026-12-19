@@ -13,10 +13,6 @@ import { Card, MiniStat } from "../../ui";
 
 const METRICS: Array<{ key: keyof SummaryRow; label: string; good: "up" | "down" | "none" }> = [
   { key: "totalReceivable", label: "Total receivable", good: "down" },
-  { key: "notDue", label: "Not due", good: "none" },
-  { key: "grossDue", label: "Gross due / overdue", good: "down" },
-  { key: "advanceReceived", label: "Advance received", good: "up" },
-  { key: "netDue", label: "Net due", good: "down" },
 ];
 
 function deltaTone(value: number, good: "up" | "down" | "none"): string {
@@ -132,7 +128,7 @@ export default function ComparisonSection({ compare }: { compare: DebtorsAsOfCom
           <MiniStat label="Collected in range" value={formatINR(movement.collectedInRange, false)} />
           <MiniStat label="Advances in range" value={formatINR(movement.advanceInRange, false)} />
           <MiniStat label="Sheet adjustments" value={formatINR(movement.sheetAdjustments, false)} />
-          <MiniStat label="Net due change" value={formatINR(movement.netDueChange, false)} />
+          <MiniStat label="Total receivable change" value={formatINR((Number(nowS.totalReceivable) || 0) - (Number(thenS.totalReceivable) || 0), false)} />
         </div>
 
         <div className="grid gap-4 border-t border-zinc-100 pt-4 sm:grid-cols-2 dark:border-zinc-800/60">

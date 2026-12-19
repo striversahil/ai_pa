@@ -31,10 +31,10 @@ export function RegionStrip({
       >
         <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400 dark:text-zinc-500">All regions</div>
         <div className="mt-1.5 text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
-          {formatINR(rows.reduce((a, r) => a + r.grossDue, 0), false)}
+          {formatINR(rows.reduce((a, r) => a + r.totalReceivable, 0), false)}
         </div>
         <div className="mt-0.5 text-[10px] tabular-nums text-zinc-400 dark:text-zinc-500">
-          gross · {rows.reduce((a, r) => a + r.customers, 0)} customers
+          total receivable · {rows.reduce((a, r) => a + r.customers, 0)} customers
         </div>
       </button>
       {rows.map((r) => {
@@ -44,7 +44,7 @@ export function RegionStrip({
           <button
             key={r.key}
             onClick={() => onPick(r.key)}
-            title={`${r.label} — gross ${formatINR(r.grossDue, false)} · ${r.customers} customer${r.customers === 1 ? "" : "s"} · top situation ${topSituationLabel(r)}`}
+            title={`${r.label} — total receivable ${formatINR(r.totalReceivable, false)} · ${r.customers} customer${r.customers === 1 ? "" : "s"} · top situation ${topSituationLabel(r)}`}
             className={`rounded-xl border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
               isActive
                 ? `border-transparent ring-1 ${tone}`
@@ -55,7 +55,7 @@ export function RegionStrip({
               {r.region || "Unmapped"}
             </div>
             <div className="mt-1.5 text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
-              {formatINR(r.grossDue, false)}
+              {formatINR(r.totalReceivable, false)}
             </div>
             <div className="mt-0.5 text-[10px] tabular-nums text-zinc-400 dark:text-zinc-500">
               {r.customers} customer{r.customers === 1 ? "" : "s"}
