@@ -420,7 +420,12 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
   // read Procurement instead of Management. One-way only — a non-privileged
   // writer can never claim a higher role than their scopes allow.
   const declaredSurface = String((body as any)?.surface ?? '').trim().toLowerCase();
-  const actingProcurement = restricted || (privileged && declaredSurface === 'procurement');
+  const hasProcurementScope = Array.isArray((me as any)?.scopes) && (me as any).scopes.includes('procurement');
+  // Procurement-scoped writers may omit `surface` on non-UI callers; treat
+  // them as procurement so identity stays server-pinned and loop replies
+  // stamp the right desk.
+  const writeSurface = declaredSurface || (!privileged && hasProcurementScope ? 'procurement' : '');
+  const actingProcurement = restricted || writeSurface === 'procurement';
   // Field Staff attribution: revalidate only when the SOURCE changes or a
   // different field staff is picked. Partial updates (status/rates/comments)
   // never touch attribution, so historical rows stay editable even after the
@@ -452,7 +457,7 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
     // Item lifecycles (rates/spec/thread per role) — see update.ts.
     const { normalizeItemWrites } = await import('../update');
     (updates as any).items = normalizeItemWrites((updates as any).items, {
-      storedItems, privileged, restricted, actingProcurement, surface: declaredSurface,
+      storedItems, privileged, restricted, actingProcurement, surface: writeSurface,
     } as any);
   }
   // Source change retitles auto-titles — see update.ts retitleOnSourceChange.
@@ -512,7 +517,7 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
   // finalize commitment.
   {
     const { applyImplicitSentRevision } = await import('../update');
-    applyImplicitSentRevision(updates, { stored: storedForItems, surface: declaredSurface });
+    applyImplicitSentRevision(updates, { stored: storedForItems, surface: writeSurface });
   }
   // Auto-advance the workflow: first vendor rate moves Rate Pending → Received.
   // Finalized is set explicitly by Management (guarded above) — except the

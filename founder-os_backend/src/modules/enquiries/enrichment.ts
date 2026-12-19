@@ -21,27 +21,16 @@ import {
 } from "./extract";
 import { cacheGet, cacheSet } from "../../shared/cache";
 
-// NOTE: hashItem lives in routes.ts (serve-time twin). Importing it here
-// would cycle routes → enrichment. store.ts re-exports nothing… so we keep a
-// local twin. It MUST match routes.ts hashItem (name|qty|spec + media urls).
-function hashSalesItem(item: { name: string; qty: string; spec: string; media?: Array<{ type: string; url: string }> }): string {
-  const media = Array.isArray(item?.media)
-    ? item.media.map((m) => `${m?.type === 'video' ? 'v' : 'i'}:${String(m?.url ?? '')}`)
-    : [];
-  return hashText(JSON.stringify([String(item?.name ?? ''), String(item?.qty ?? ''), String(item?.spec ?? ''), media]));
-}
-
 /** Fingerprint of everything the extraction reads: when it matches the last
  *  successful run AND the structured fields are already filled, there is
  *  nothing new for the LLM to learn — skip the call. This is what makes
  *  rapid item micro-saves (remark, delete, toggle) cheap: only the first
  *  save after a real content change pays for the AI pass. */
-function extractionFingerprint(enquiry: any, comments: any[], reqTexts: string[], salesItems: Array<{ name: string; qty: string; spec: string }>): string {
+function extractionFingerprint(enquiry: any, comments: any[], reqTexts: string[]): string {
   return hashText(JSON.stringify([
     String(enquiry?.description ?? ''),
     (comments || []).map((cm: any) => `${String((cm as any)?.id ?? '')}:${String((cm as any)?.content ?? '')}`),
     reqTexts,
-    salesItems,
   ]));
 }
 function extractionKey(id: string): string {
@@ -62,13 +51,6 @@ export async function runEnquiryExtraction(env: Record<string, unknown>, store: 
     const reqTexts = Array.isArray((enquiry as any).additionalRequirements)
       ? (enquiry as any).additionalRequirements.map((r: any) => (typeof r === 'string' ? r : String(r?.text ?? '')))
       : [];
-    // Sales line items are manual-only (AI auto-split permanently OFF).
-    const salesItemsSimple: Array<{ name: string; qty: string; spec: string }> =
-      (Array.isArray((enquiry as any).items) ? (enquiry as any).items : []).map((it: any) => ({
-        name: String(it?.name ?? ''),
-        qty: String(it?.qty ?? ''),
-        spec: String(it?.spec ?? ''),
-      }));
     // Skip-if-unchanged: every item micro-save (remark, delete, toggle,
     // resolve) used to pay a full LLM pass. Fingerprint covers all
     // extraction inputs; a match with filled structured fields means the
@@ -80,7 +62,7 @@ export async function runEnquiryExtraction(env: Record<string, unknown>, store: 
       && (enquiry as any)?.clientCompany
       && ((enquiry as any)?.contactName || (enquiry as any)?.contactPhone || (enquiry as any)?.contactEmail),
     );
-    const fp = extractionFingerprint(enquiry, comments, reqTexts, salesItemsSimple);
+    const fp = extractionFingerprint(enquiry, comments, reqTexts);
     try {
       const prevFp = await cacheGet<string>(extractionKey(id), EXTRACT_FP_TTL_MS).catch(() => null);
       if (prevFp === fp && fieldsFilled) return;
@@ -96,15 +78,11 @@ export async function runEnquiryExtraction(env: Record<string, unknown>, store: 
       title: enquiry.title,
       company: enquiry.clientCompany,
       description,
-      salesItems: salesItemsSimple,
     });
     if (!extracted) return;
     // Successful run: remember the fingerprint so identical follow-up saves
     // skip the LLM call. Failures store nothing → the next save retries.
     try { await cacheSet(extractionKey(id), fp, EXTRACT_FP_TTL_MS); } catch { /* best-effort */ }
-    // Sales line items are manual-only (AI auto-split permanently OFF).
-    const salesItems: Array<{ name: string; qty: string; spec: string }> =
-      Array.isArray((enquiry as any).items) ? (enquiry as any).items : [];
     // Procurement-view cache (v2): AI rewrites keyed by source hashes.
     if (extracted.redactedDescription) {
       try {
@@ -123,23 +101,11 @@ export async function runEnquiryExtraction(env: Record<string, unknown>, store: 
           if (src === undefined) continue;
           redactedRequirements[r.index] = { text: r.text, hash: hashText(src) };
         }
-        const redactedItems: RedactedViewCache['items'] = {};
-        for (const r of (extracted.redactedItems ?? []) as Array<{ index: number; name: string; qty: string; spec: string }>) {
-          const src = (salesItems as any[])[r.index];
-          if (src === undefined) continue;
-          redactedItems[r.index] = {
-            name: String(r.name ?? ''),
-            qty: String(r.qty ?? ''),
-            spec: String(r.spec ?? ''),
-            hash: hashSalesItem(src),
-          };
-        }
         const entry: RedactedViewCache = {
           description: extracted.redactedDescription,
           descHash: hashText(description),
           comments: redactedComments,
           requirements: redactedRequirements,
-          items: redactedItems,
           at: new Date().toISOString(),
         };
         await cacheSet(redactedCacheKey(id), entry, REDACTED_CACHE_TTL_MS);

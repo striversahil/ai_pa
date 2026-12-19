@@ -8,7 +8,7 @@ import { resolveAiChain } from "../../../shared/intake-chain";
 import { cacheSet } from "../../../shared/cache";
 import { matchGradeRule } from "../intake-grade-rules";
 import type { LiveCatalog, KypKey } from "./types";
-import { normTok, ROUTER_SYSTEM, isRateLimited, lookupDeterministic, lookupToken, LOOKUP_FALLBACK_SYSTEM, buildLookupList, SPEC_CHECK_SYSTEM } from "./pure";
+import { normTok, ROUTER_SYSTEM, isRateLimited, lookupDeterministic, lookupToken, LOOKUP_FALLBACK_SYSTEM, buildLookupList, SPEC_CHECK_SYSTEM, composeSplitItem } from "./pure";
 import { matchStoredToLines, normPhaseName } from "./match";
 
 // Intake runs on free-tier models that routinely take 60-90 s for a real
@@ -272,33 +272,12 @@ export async function runVisionIntake(
   // category/kyp* merge in phase 2. Same result path the runner used
   // (fill-empty-only fields, bulk-merge items, KV intake for UI).
   const tSplit = Date.now();
-  // The description is the ONLY source of truth for what the client wrote, so
-  // every stored row keeps it verbatim. Deriving it from the line name (old
-  // behaviour) threw the client's own wording away — and with it the sizes and
-  // quantities the invoice/quotation/brief print — while phase 2 then matched
-  // stored rows to lines by THAT name. When the description has nothing to add
-  // (already exactly the adapted line, or no description at all) the phase-1
-  // name is kept, so stored name === line name and phase 2 matches by index.
-  const descTokens = new Map<string, number>();
-  if (!aiBulkText) {
-    const raw = String(enquiry.description || '');
-    for (const t of raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ')) {
-      if (t) descTokens.set(t, (descTokens.get(t) ?? 0) + 1);
-    }
-  }
-  const splitItems = lines.map((l: any) => {
-    const verbatim = String(l.verbatim || l.name || '').slice(0, 500);
-    const name = String(l.name || l.verbatim || '').slice(0, 300);
-    const adapts = normTok(`${verbatim} ${l.dims} ${l.qty}`)
-      .split(' ')
-      .some((t) => (descTokens.get(t) ?? 0) === 0);
-    return {
-      name: descTokens.size === 0 || adapts ? name : verbatim,
-      qty: l.qty,
-      spec: [l.dims, l.spec].filter(Boolean).join(' | ').slice(0, 2000),
-      verbatim,
-    };
-  });
+  // Phase 1 stores the short product noun as `name`, the client's exact
+  // wording as `verbatim`, and dims + spec together in `spec` — size and
+  // dimensions belong in the specification detail, never in the item name
+  // (founder 2026-12-19). `composeSplitItem` also recovers details left only
+  // in verbatim when the model returned empty dims/spec.
+  const splitItems = lines.map((l: any) => composeSplitItem(l));
   // RETIRED: Pinecone price-memory removed — pricing comes exclusively from
   // live product-line VendorRates via the sales chat matcher. Suggestions and
   // candidates stay empty; the KV shape is unchanged for the sales UI.

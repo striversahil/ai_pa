@@ -24,7 +24,7 @@ import {
   resolveCreatorAgentId,
   type EnquiryLiveSummary,
 } from "./scopes";
-import { asRedactedViewCache, hashItem, redactCommentList, redactEnquiryRows, stripQueueMediaUrls } from "./redaction";
+import { asRedactedViewCache, redactCommentList, redactEnquiryRows, stripQueueMediaUrls } from "./redaction";
 
 // Pieces split into ./routes-parts/ (importable on their own); re-exported for compat.
 export type { EnquiryResult, RedactOpts, ProcQueueOpts } from "./routes-parts/types";
@@ -42,7 +42,6 @@ export {
   summarizeEnquiry,
   resolveCreatorAgentId,
   asRedactedViewCache,
-  hashItem,
 };
 
 export { getManagementQueues, invalidateManagementQueues } from "./queues-cache";

@@ -14,7 +14,6 @@ import {
   numOrUndefined,
   parseItemMedia,
   parseItemRates,
-  signedNumOrUndefined,
 } from "./parse";
 import { parseLoopRecords, migrateItemLoops } from "./loops";
 import { redactEnquiryPII } from "./scopes";
@@ -30,18 +29,7 @@ export function asRedactedViewCache(e: unknown): RedactedViewCache | null {
   if (typeof v.descHash !== 'string') return null;
   if (!v.comments || typeof v.comments !== 'object') return null;
   if (!v.requirements || typeof v.requirements !== 'object') return null;
-  const out = e as RedactedViewCache;
-  if (!out.items || typeof out.items !== 'object') out.items = {};
-  return out;
-}
-
-/** Stable hash of one sales line item — serve-time freshness check for the
- *  cached procurement rewrite. Must match the writer (runEnquiryExtraction). */
-export function hashItem(item: { name: string; qty: string; spec: string; media?: Array<{ type: string; url: string }> }): string {
-  const media = Array.isArray(item?.media)
-    ? item.media.map((m) => `${m?.type === 'video' ? 'v' : 'i'}:${String(m?.url ?? '')}`)
-    : [];
-  return hashText(JSON.stringify([String(item?.name ?? ''), String(item?.qty ?? ''), String(item?.spec ?? ''), media]));
+  return e as RedactedViewCache;
 }
 
 // ── Row redaction (moved verbatim from routes.ts — Phase-1 split) ──────────
@@ -109,49 +97,31 @@ const redacted = await Promise.all(enquiries.map(async (e: any) => {
       pending = true;
     }
   });
-  // Line items: manual entry is served as-is in BOTH views (specs, not
-  // PII) — EXCEPT markup decisions, which are Management-only: restricted
-  // viewers see vendor rates but never selectedVendor/markup/finalRate.
-  // A cached AI rewrite (legacy AI-split rows) still wins when its hash
-  // matches; otherwise the stored item is served with no pending flag.
-  const salesItems: Array<{ name: string; qty: string; spec: string; media: Array<{ type: string; url: string; name?: string }>; rates?: Array<{ vendor: string; rate: number }> }> =
-    Array.isArray((e as any).items) ? (e as any).items : [];
-  const servedItems: Array<{ name: string; qty: string; spec: string; media: Array<{ type: string; url: string; name?: string }>; rates?: Array<{ vendor: string; rate: number }> }> = [];
-  salesItems.forEach((it: any, i: number) => {
-    const sales = {
-      name: String(it?.name ?? ''),
-      qty: String(it?.qty ?? ''),
-      spec: String(it?.spec ?? ''),
-      media: parseItemMedia(it?.media),
-      rates: parseItemRates(it?.rates),
-      // Sales negotiation target — procurement negotiates vendors toward
-      // this (documented contract; the queue card renders it). Live
-      // workflow data, never AI-rewritten, never PII.
-      expectedRate: numOrUndefined((it as any)?.expectedRate),
-      expectedNote: (it as any)?.expectedNote ? String((it as any).expectedNote).slice(0, 500) : undefined,
-      selectedVendor: it?.selectedVendor ? String(it.selectedVendor) : undefined,
-      markup: signedNumOrUndefined(it?.markup),
-      finalRate: numOrUndefined(it?.finalRate),
-      finalizedAt: isoOrUndefined(it?.finalizedAt),
-      specIssue: it?.specIssue ? String(it.specIssue).slice(0, 2000) : undefined,
-      specFlaggedAt: isoOrUndefined(it?.specFlaggedAt),
-    };
-    const cached = entry?.items?.[i];
-    let served: any;
-    if (cached && cached.hash === hashItem(sales)
-      && typeof cached.name === 'string' && typeof cached.qty === 'string' && typeof cached.spec === 'string') {
-      // Cached AI rewrite wins for name/qty/spec — but rates are LIVE
-      // workflow data (adding a quote never changes the hash above), so
-      // they must always ride along. Dropping them here made newly added
-      // vendor rates "show for a second, then disappear" on refetch.
-      // Size + expected target ride the same live path (never AI-rewritten).
-      served = { name: cached.name, qty: cached.qty, spec: cached.spec, media: sales.media, rates: sales.rates, expectedRate: (sales as any).expectedRate, expectedNote: (sales as any).expectedNote };
-    } else {
-      // Markup decisions AND finalize timing stay Management-only.
-      const { selectedVendor, markup, finalRate, finalizedAt, ...rest } = sales;
-      served = rest;
-    }
-    // Rate-availability is live workflow metadata too.
+  // Line items are served AS-IS in both views: product names, quantities
+  // and specifications are technical data, not client PII, and must never be
+  // rewritten by AI (a redacted rewrite used to blank specs/qty and shorten
+  // item names, then a procurement save persisted the loss). Markup decisions
+  // stay Management-only: restricted viewers see vendor rates but never
+  // selectedVendor/markup/finalRate.
+  const rawItems: any[] = Array.isArray((e as any).items) ? (e as any).items : [];
+  const servedItems: any[] = [];
+  rawItems.forEach((it: any) => {
+    // Keep every stored identity/workflow field verbatim (name/qty/spec/
+    // verbatim/category/kyp*/internalRates/expected*/variation). Only the
+    // margin decisions are stripped for the procurement surface.
+    const { selectedVendor, markup, finalRate, finalizedAt, ...served } = (it && typeof it === 'object' ? it : {});
+    void selectedVendor; void markup; void finalRate; void finalizedAt;
+    served.name = String(it?.name ?? '');
+    served.qty = String(it?.qty ?? '');
+    served.spec = String(it?.spec ?? '');
+    served.media = parseItemMedia(it?.media);
+    served.rates = parseItemRates(it?.rates);
+    served.expectedRate = numOrUndefined((it as any)?.expectedRate);
+    served.expectedNote = (it as any)?.expectedNote ? String((it as any).expectedNote).slice(0, 500) : undefined;
+    served.specIssue = (it as any)?.specIssue ? String((it as any).specIssue).slice(0, 2000) : undefined;
+    served.specFlaggedAt = isoOrUndefined((it as any)?.specFlaggedAt);
+    // Rate-availability / not-available + expected target are live workflow
+    // metadata too (never AI-rewritten).
     served.rateAvailable = (it as any)?.rateAvailable === true;
     if ((it as any)?.rateAvailableNote) served.rateAvailableNote = String((it as any).rateAvailableNote).slice(0, 500);
     if ((it as any)?.rateAvailableAt) served.rateAvailableAt = String((it as any).rateAvailableAt);

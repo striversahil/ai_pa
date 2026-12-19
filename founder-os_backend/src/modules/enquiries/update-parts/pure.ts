@@ -22,6 +22,13 @@ import type { ItemWriteCtx, RateWriteCtx } from "./types";
  */
 export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
   const { storedItems, privileged, restricted, actingProcurement } = ctx;
+  // Procurement-surface writers (including the non-privileged procurement
+  // role, which is not `restricted` because isRestrictedViewer is off) own
+  // rates, flags and loop replies only. Item identity — name/qty/spec/
+  // verbatim — follows the stored row so a save from a queue payload can
+  // never blank or rename a line.
+  const surface = String((ctx as any).surface ?? '').toLowerCase();
+  const lockIdentity = restricted || surface === 'procurement';
   return (items as any[]).map((it: any, idx: number) => {
     const stored = storedItems[idx] ?? {};
     // Markup + discount decisions + finalize (+ its timestamp) are Management-only.
@@ -219,16 +226,17 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
         base.finalizedAt = stored.finalizedAt;
       }
     }
-    if (restricted) {
+    if (lockIdentity) {
       // Procurement owns rates + spec flags only: identity (name/qty/spec/
-      // media) always follows the stored row, so specs can't be edited or
-      // items appended from this surface. Rate availability is sales-owned
-      // too (procurement sees the state, never flips it). Markup fields
-      // stripped above.
+      // verbatim/media) always follows the stored row, so specs can't be
+      // edited or items appended from this surface. Markup fields stripped
+      // above. The stored verbatim is kept too — dropping it broke the
+      // client-wording audit/search trail.
       if (idx >= storedItems.length) return null;
       base.name = stored.name ?? "";
       base.qty = stored.qty ?? "";
       base.spec = stored.spec ?? "";
+      base.verbatim = stored.verbatim;
       // Procurement may APPEND vendor reference media (photos/drawings)
       // but never edit or remove stored media — identity still follows
       // the stored row. Vendor refs never resolve the spec flag (see the
@@ -295,7 +303,7 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
         (base as any).notAvailableReason = (stored as any).notAvailableReason ? String((stored as any).notAvailableReason).slice(0, 500) : undefined;
         (base as any).notAvailableAt = (stored as any).notAvailableAt;
       }
-    } else if (restricted) {
+    } else if (lockIdentity) {
       // Procurement can only request, never directly approve
       (base as any).notAvailable = (stored as any).notAvailable === true ? true : undefined;
       (base as any).notAvailableReason = (stored as any).notAvailableReason ? String((stored as any).notAvailableReason).slice(0, 500) : undefined;
@@ -313,7 +321,7 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     // recent reference), preserve stored; otherwise union stored + new.
     // Explicit removals (`removedMedia`) are applied on top of the merge, so
     // deleting the LAST image (incoming empty, stored non-empty) works too.
-    if (!restricted) {
+    if (!lockIdentity) {
       const storedList = parseItemMedia(stored.media ?? []);
       const incomingList = parseItemMedia(base.media ?? []);
       const storedSet = new Set(storedList.map((m: any) => `${m.type}:${m.url}`));
@@ -355,7 +363,6 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     // ── Loop pass (deterministic records replace the old thread) ──────────
     // Writer desk (surface-aware, same derivation the old trail role used):
     // a privileged writer using the sales UI stamps as sales.
-    const surface = String((ctx as any).surface ?? '').toLowerCase();
     const role: LoopParty = surface === 'procurement' ? 'procurement'
       : surface === 'sales' ? 'sales'
       : surface === 'management' ? 'management'
