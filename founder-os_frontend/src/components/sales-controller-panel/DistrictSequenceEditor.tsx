@@ -57,6 +57,17 @@ export default function DistrictSequenceEditor({
     setLists((prev) => ({ ...prev, [code]: (prev[code] ?? []).filter((d) => d !== district) }));
 
   const insert = (code: string, district: string, beforeIndex?: number) => {
+    const allowed = data.districtRegions?.[district];
+    if (allowed && !allowed.includes(code)) {
+      setError(
+        allowed.length
+          ? `"${district}" belongs to ${allowed.join(" / ")} in the geography map — moving it to ${code} is blocked.`
+          : `"${district}" is not in the geography district map — moving it is blocked.`,
+      );
+      setDragging(null);
+      return;
+    }
+    setError(null);
     setLists((prev) => {
       const next: Lists = {};
       for (const c of REGION_CODES) next[c] = (prev[c] ?? []).filter((d) => d.toLowerCase() !== district.toLowerCase());

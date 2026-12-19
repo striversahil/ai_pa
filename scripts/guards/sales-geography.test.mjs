@@ -20,6 +20,7 @@ const fe = (...p) => readFileSync(join(FRONTEND_SRC, ...p), 'utf8');
 const parseGeo = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'sales-regions', 'geography-parse.ts'))).href);
 const geoIndex = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'sales-regions', 'geography-index.ts'))).href);
 const policy = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'sales-regions', 'region-policy.ts'))).href);
+const districtGeo = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'sales-regions', 'district-geography.ts'))).href);
 
 const FIXTURE = [
   { state: 'Delhi', is_unique_among_region: false, payload: [
@@ -144,6 +145,102 @@ describe('Sales Controller geography UI + endpoints', () => {
     assert.match(section, /ConfirmDialog/);
     assert.match(fe('components', 'SalesControllerPanel.tsx'), /<IndiaGeoSection \/>/);
     assert.match(fe('sales', 'geography-preview.ts'), /mirror: founder-os_backend\/src\/modules\/sales-regions\/geography-parse\.ts/);
+  });
+});
+
+describe('district sequence reconciliation + geography blocking', () => {
+  const RECON_FIXTURE = [
+    { state: 'Delhi', payload: [
+      { city_hub: { name: 'Central Delhi', latitude: 28.64, longitude: 77.24 }, pincode_range: ['110001'], region: 'North' },
+    ] },
+    { state: 'Rajasthan', payload: [
+      { city_hub: { name: 'Sri Ganganagar', latitude: 29.9, longitude: 73.88 }, pincode_range: ['335001'], region: 'Central' },
+    ] },
+    { state: 'Maharashtra', payload: [
+      { city_hub: { name: 'Mumbai City', latitude: 19.07, longitude: 72.87 }, pincode_range: ['400001'], region: 'West & South' },
+      { city_hub: { name: 'Nagpur', latitude: 21.14, longitude: 79.08 }, pincode_range: ['440001'], region: 'Central' },
+      { city_hub: { name: 'Chhatrapati Sambhajinagar (Aurangabad)', latitude: 19.88, longitude: 75.34 }, pincode_range: ['431001'], region: 'West & South' },
+    ] },
+    { state: 'Bihar', payload: [
+      { city_hub: { name: 'Aurangabad', latitude: 24.75, longitude: 84.37 }, pincode_range: ['824101'], region: 'East' },
+    ] },
+    { state: 'Dadra and Nagar Haveli and Daman and Diu', payload: [
+      { city_hub: { name: 'Daman', latitude: 20.41, longitude: 72.83 }, pincode_range: ['396210'], region: 'West & South' },
+    ] },
+    { state: 'Himachal Pradesh', payload: [
+      { city_hub: { name: 'Bilaspur', latitude: 31.33, longitude: 76.76 }, pincode_range: ['174001'], region: 'North' },
+    ] },
+    { state: 'Chhattisgarh', payload: [
+      { city_hub: { name: 'Bilaspur', latitude: 22.08, longitude: 82.15 }, pincode_range: ['495001'], region: 'Central' },
+      { city_hub: { name: 'Bemetara', latitude: 21.7, longitude: 81.53 }, pincode_range: ['491335'], region: 'Central' },
+    ] },
+  ];
+  const states = parseGeo.parseGeography(RECON_FIXTURE).states;
+
+  it('geography map owns Daman → R4 and allows shared names only where mapped', () => {
+    assert.deepEqual(districtGeo.geographyRegionsForDistrict('Daman', states), ['R4']);
+    assert.deepEqual(districtGeo.geographyRegionsForDistrict('Bilaspur', states), ['R1', 'R2']);
+    assert.deepEqual(districtGeo.geographyRegionsForDistrict('Mumbai', states), ['R4']);
+  });
+
+  it('reconciles existing sequences (moves, aliases, duplicates, old spellings) and is idempotent', () => {
+    const input = [
+      { code: 'R1', districts: [], states: ['Delhi'] },
+      { code: 'R2', districts: ['Bametara', 'Daman'], states: ['Rajasthan'] },
+      { code: 'R3', districts: ['Chhatrapati Sambhajinagar (Aurangabad)', 'Aurangabad', 'Mumbai City'], states: ['Bihar', 'Maharashtra'] },
+      { code: 'R4', districts: ['Bemetara', 'Bilaspur', 'Mumbai'], states: ['Maharashtra'] },
+    ];
+    const out = districtGeo.reconcileDistrictCatalog(input, states);
+    assert.deepEqual(out.unmatched, []);
+    assert.ok(out.moved.some((m) => m.district === 'Daman' && m.from === 'R2' && m.to === 'R4'));
+    assert.ok(out.moved.some((m) => m.district === 'Bilaspur' && m.from === 'R4' && m.to === 'R1'));
+    assert.ok(out.moved.some((m) => m.district === 'Bilaspur' && m.from === 'R4' && m.to === 'R2'));
+    assert.ok(out.regions.R4.includes('Daman'));
+    assert.ok(!out.regions.R2.includes('Daman'));
+    assert.ok(out.regions.R1.includes('Bilaspur'));
+    assert.ok(out.regions.R2.includes('Bilaspur'));
+    assert.equal(out.regions.R2.filter((d) => d === 'Bemetara').length, 1, 'alias merges into one canonical district');
+    assert.ok(!out.regions.R2.includes('Bametara'));
+    assert.ok(out.regions.R4.includes('Mumbai City'));
+    assert.equal(out.regions.R4.filter((d) => d === 'Mumbai City').length, 1);
+    assert.ok(out.regions.R3.includes('Aurangabad'));
+    assert.ok(out.regions.R4.includes('Chhatrapati Sambhajinagar (Aurangabad)'));
+    assert.deepEqual(out.states.R3, ['Bihar'], 'stale state fallback is removed');
+    assert.ok(out.states.R2.includes('Chhattisgarh') && out.states.R2.includes('Maharashtra'));
+    const second = districtGeo.reconcileDistrictCatalog(
+      input.map((r) => ({ ...r, districts: out.regions[r.code], states: out.states[r.code] })), states,
+    );
+    assert.deepEqual(second.changedRegions, []);
+    assert.deepEqual(second.changedStateRegions, []);
+  });
+
+  it('shared district names resolve by the client state', () => {
+    const catalog = [
+      { code: 'R1', states: ['Himachal Pradesh'], districts: ['Bilaspur'], active: true },
+      { code: 'R2', states: ['Chhattisgarh'], districts: ['Bilaspur'], active: true },
+      { code: 'R3', states: ['Bihar'], districts: [], active: true },
+      { code: 'R4', states: ['Maharashtra'], districts: [], active: true },
+    ];
+    const index = geoIndex.buildGeoIndex(states);
+    assert.equal(policy.regionForCustomer({ country: 'India', state: 'Himachal Pradesh', district: 'Bilaspur' }, catalog, index), 'R1');
+    assert.equal(policy.regionForCustomer({ country: 'India', state: 'Chhattisgarh', district: 'Bilaspur' }, catalog, index), 'R2');
+    assert.equal(policy.regionForCustomer({ country: 'India', state: '', district: 'Bilaspur' }, catalog, index), '', 'ambiguous blank state stays unmapped');
+  });
+
+  it('save validation blocks geography contradictions and the editor exposes allowed regions', () => {
+    const seq = be('src', 'modules', 'sales-regions', 'district-sequence.ts');
+    assert.match(seq, /loadGeoCatalog/);
+    assert.match(seq, /geographyRegionsForDistrict/);
+    assert.match(seq, /is not in the geography district map/);
+    assert.match(seq, /geography map, not/);
+    const route = be('src', 'worker', 'routes', 'sales-regions.ts');
+    assert.match(route, /districtRegions/);
+    assert.match(route, /matchGeographyDistricts/);
+    const edit = fe('components', 'sales-controller-panel', 'DistrictSequenceEditor.tsx');
+    assert.match(edit, /data\.districtRegions/);
+    assert.match(edit, /moving it to \$\{code\} is blocked/);
+    assert.match(fe('sales', 'regions.ts'), /districtRegions\?: Record<string, string\[\]>/);
+    assert.ok(readFileSync(join(BACKEND_DIR, '..', 'scripts', 'reconcile-sales-region-districts.mjs'), 'utf8').includes('reconcileDistrictCatalog'));
   });
 });
 

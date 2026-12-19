@@ -9,14 +9,13 @@
 // retired: visits file from the phone into FieldReportDraft and review in the
 // shared DraftInbox; expenses review in the Controller's ExpenseReview.
 import { useEffect, useMemo, useState } from "react";
-import dynamic from "next/dynamic";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { fetchSalesRegions } from "@/sales/regions";
 import DraftInbox from "@/components/field-reporting/DraftInbox";
-import { fetchFieldDevices, fetchFieldPostings, fetchFieldRoute } from "@/field-logger/api";
+import { fetchFieldDevices, fetchFieldLocations, fetchFieldPostings, fetchFieldRoute, fetchFieldVisitSessions } from "@/field-logger/api";
 import StaffActivityCard from "@/components/field-logger/StaffActivityCard";
-
-const RouteMap = dynamic(() => import("@/components/field-logger/RouteMap"), { ssr: false });
+import VisitSessionsCard from "@/components/field-logger/VisitSessionsCard";
+import RouteMap from "@/components/field-logger/RouteMap";
 
 export default function FieldStaffPanel() {
   const regions = useLiveQuery(fetchSalesRegions, { events: ["telecalling"], pollMs: 60000 });
@@ -26,6 +25,8 @@ export default function FieldStaffPanel() {
 
   const postings = useLiveQuery(fetchFieldPostings, { events: ["human-resources", "telecalling"], pollMs: 60000 });
   const devices = useLiveQuery(fetchFieldDevices, { events: ["human-resources", "telecalling"], pollMs: 60000 });
+  const locations = useLiveQuery(fetchFieldLocations, { events: ["human-resources", "telecalling"], pollMs: 30000 });
+  const visitSessions = useLiveQuery(fetchFieldVisitSessions, { events: ["human-resources", "telecalling"], pollMs: 30000 });
   const [route, setRoute] = useState<{ zone: string; districts: string[] } | null>(null);
   const sequenceKey = useMemo(
     () => (regions.data?.regions.find((r) => r.code === current)?.districts ?? []).join("|"),
@@ -54,6 +55,12 @@ export default function FieldStaffPanel() {
     const region = regions.data?.regions.find((r) => r.code === current);
     return (region?.staff.members ?? []).filter((m) => m.type === "field_staff");
   }, [regions.data, current]);
+
+  const staffLocations = useMemo(() => {
+    const ids = new Set(staff.map((m) => m.id));
+    return (locations.data?.locations ?? []).filter((l) =>
+      l.region === current && ids.has(l.memberId) && typeof l.lat === "number" && typeof l.lon === "number");
+  }, [locations.data, staff, current]);
 
   if (regions.loading && !regions.data) {
     return <p className="py-8 text-center text-xs text-zinc-500">Loading field staff…</p>;
@@ -85,9 +92,11 @@ export default function FieldStaffPanel() {
           <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-zinc-500">
             {current} tour · {route.districts.length} stops
           </h2>
-          <RouteMap region={current} districts={route.districts} />
+          <RouteMap region={current} districts={route.districts} staffLocations={staffLocations} />
         </section>
       )}
+
+      <VisitSessionsCard sessions={visitSessions.data?.sessions ?? []} region={current} />
 
       {staff.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-zinc-300 py-8 text-center text-xs text-zinc-500 dark:border-zinc-700">

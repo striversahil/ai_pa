@@ -12,9 +12,11 @@
 // Run: `node --test "scripts/guards/*.test.mjs"`
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { BACKEND_DIR, FRONTEND_SRC, REPO_ROOT } from './_bundle.mjs';
+import { pathToFileURL } from 'node:url';
+import { BACKEND_DIR, FRONTEND_SRC, REPO_ROOT, bundleToFile } from './_bundle.mjs';
+const routeGeo = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'field-logger', 'route-geo.ts'))).href);
 
 const be = (p) => readFileSync(join(BACKEND_DIR, 'src', p), 'utf8');
 const fe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
@@ -211,6 +213,191 @@ describe('tour map (Leaflet + OpenStreetMap)', () => {
     for (const zone of Object.keys(route)) for (const d of route[zone]) names.add(JSON.stringify(d));
     const missing = [...names].filter((q) => !geo.includes(q));
     assert.deepEqual(missing, [], `stops off the geo index: ${missing.slice(0, 5).join(', ')}`);
+  });
+
+  it('duplicate district names resolve by active region (Bilaspur HP/CG, Pratapgarh RJ/UP)', () => {
+    const bilR1 = routeGeo.resolveStop('Bilaspur', 'R1');
+    const bilR2 = routeGeo.resolveStop('Bilaspur', 'R2');
+    assert.deepEqual([bilR1.lat, bilR1.lon], [31.34, 76.76]);
+    assert.deepEqual([bilR2.lat, bilR2.lon], [22.08, 82.15], 'R2 Bilaspur must map to Chhattisgarh, not Himachal/J&K');
+    const pratR2 = routeGeo.resolveStop('Pratapgarh', 'R2');
+    const pratR3 = routeGeo.resolveStop('Pratapgarh', 'R3');
+    assert.deepEqual([pratR2.lat, pratR2.lon], [24.03, 74.78]);
+    assert.deepEqual([pratR3.lat, pratR3.lon], [25.9, 81.99]);
+    assert.equal(routeGeo.resolveStop('Bilaspur', ''), null, 'ambiguous name without region must not guess');
+    assert.equal(routeGeo.resolveStop('Mumbai', 'R4').district, 'Mumbai City');
+    assert.equal(routeGeo.resolveStop('Aurangabad', 'R3').lat, 24.75, 'Bihar Aurangabad stays in R3');
+  });
+
+  it('map uses the road-following OSRM geometry + road legend, never a straight-line connector', () => {
+    const map = fe('components/field-logger/RouteMap.tsx');
+    assert.match(map, /fetchFieldRouteGeometry/);
+    assert.match(map, /resolveStop\(name, region\)/);
+    assert.match(map, /roadLegend/);
+    assert.match(map, /Road route unavailable/);
+    assert.ok(!/L\.polyline\(pts/.test(map), 'straight-line stop connector returned');
+    const geom = be('modules/field-logger/route-geometry.ts');
+    assert.match(geom, /fetchRoadRoute/);
+    const routing = be('modules/field-logger/routing.ts');
+    assert.match(routing, /geometries=geojson/);
+    assert.match(geom, /type: 'LineString'/);
+    assert.match(geom, /field-route-geom:/);
+    assert.match(geom, /matchGeographyDistricts/);
+    assert.match(be('worker/routes/field-logger.ts'), /app\.post\("\/api\/sales\/field\/route\/geometry"/);
+    // Leaflet is same-origin vendored + RouteMap is statically imported: no CDN
+    // or hashed lazy chunk can leave the map container blank.
+    assert.match(map, /\/vendor\/leaflet\/leaflet\.js/);
+    assert.ok(!map.includes('unpkg.com'), 'Leaflet still depends on the unpkg CDN');
+    assert.ok(existsSync(join(REPO_ROOT, 'founder-os_frontend/public/vendor/leaflet/leaflet.js')));
+    assert.ok(existsSync(join(REPO_ROOT, 'founder-os_frontend/public/vendor/leaflet/leaflet.css')));
+    const panel = fe('components/FieldStaffPanel.tsx');
+    assert.ok(!panel.includes('next/dynamic'), 'RouteMap is still a lazy chunk');
+    assert.match(panel, /import RouteMap from "@\/components\/field-logger\/RouteMap"/);
+  });
+});
+
+describe('live field location + next-best visit (mig 0261)', () => {
+  it('stores latest location per staffer and exposes phone/console routes', () => {
+    const sql = readFileSync(join(BACKEND_DIR, 'migrations/0261_field_staff_location.sql'), 'utf8');
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS "FieldStaffLocation"/);
+    assert.match(sql, /memberId\s+TEXT PRIMARY KEY/);
+    const loc = be('modules/field-logger/location.ts');
+    assert.match(loc, /ON CONFLICT\(memberId\) DO UPDATE/);
+    assert.match(loc, /cleanCoord/);
+    const route = be('worker/routes/field-logger.ts');
+    assert.match(route, /app\.post\("\/api\/field-logger\/location"/);
+    assert.match(route, /app\.post\("\/api\/field-logger\/next-visit"/);
+    assert.match(route, /app\.get\("\/api\/sales\/field\/locations"/);
+    assert.match(route, /saveFieldLocation/);
+    assert.match(route, /nextBestVisit/);
+    assert.match(fe('field-logger/api.ts'), /fetchFieldLocations/);
+  });
+
+  it('next-best visit uses live GPS + region district road matrix (optional optimizer container)', () => {
+    const mod = be('modules/field-logger/next-visit.ts');
+    assert.match(mod, /loadRegionCatalog/);
+    assert.match(mod, /loadGeoCatalog/);
+    assert.match(mod, /resolveRouteStops/);
+    assert.match(mod, /fetchRoadMatrix/);
+    assert.match(be('modules/field-logger/routing.ts'), /table\/v1\/driving/);
+    assert.match(be('modules/field-logger/routing.ts'), /annotations=duration,distance/);
+    assert.match(mod, /solveRouteOrder/);
+    assert.match(mod, /OPTIMIZER_URL|\/optimize/);
+    assert.match(mod, /exclude/);
+    const panel = fe('components/FieldStaffPanel.tsx');
+    assert.match(panel, /fetchFieldLocations/);
+    assert.match(panel, /staffLocations=/);
+    const map = fe('components/field-logger/RouteMap.tsx');
+    assert.match(map, /staffLocations/);
+    assert.match(map, /Live staff/);
+  });
+
+  it('phone shares foreground GPS and shows next-best visit + navigation', () => {
+    const tools = web('src/components/field/LiveVisitTools.tsx');
+    assert.match(tools, /watchPosition/);
+    assert.match(tools, /sendFieldLocation/);
+    assert.match(tools, /fetchNextVisit/);
+    assert.match(tools, /Next best visit/);
+    assert.match(tools, /google\.com\/maps\/dir/);
+    assert.match(web('src/components/field/FieldApp.tsx'), /<LiveVisitTools/);
+    assert.match(web('src/lib/api.ts'), /\/api\/field-logger\/location/);
+    assert.match(web('src/lib/api.ts'), /\/api\/field-logger\/next-visit/);
+  });
+
+  it('ships the optional zero-dependency optimizer container', () => {
+    assert.ok(existsSync(join(REPO_ROOT, 'deploy/optimizer/server.mjs')));
+    assert.ok(existsSync(join(REPO_ROOT, 'deploy/optimizer/Dockerfile')));
+    const srv = readFileSync(join(REPO_ROOT, 'deploy/optimizer/server.mjs'), 'utf8');
+    assert.match(srv, /\/optimize/);
+    assert.match(srv, /\/health/);
+    assert.match(readFileSync(join(REPO_ROOT, 'deploy/optimizer/README.md'), 'utf8'), /sleepAfter/);
+  });
+});
+
+describe('field visit sessions + offline phone + routing failover (mig 0262)', () => {
+  it('creates a check-in/check-out ledger with one active session per staffer', () => {
+    const sql = readFileSync(join(BACKEND_DIR, 'migrations/0262_field_visit_sessions.sql'), 'utf8');
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS "FieldVisitSession"/);
+    assert.match(sql, /UNIQUE INDEX IF NOT EXISTS "ux_FieldVisitSession_active_member"[\s\S]*WHERE "status" = 'active'/);
+    assert.match(sql, /"checkinLat" REAL NOT NULL/);
+    assert.match(sql, /"checkoutLat" REAL/);
+    assert.match(sql, /"visitId" TEXT NOT NULL DEFAULT ''/);
+  });
+
+  it('gates visit filing on check-in and stores GPS as visit data', () => {
+    const sessions = be('modules/field-logger/sessions.ts');
+    assert.match(sessions, /startVisitSession/);
+    assert.match(sessions, /finishVisitSession/);
+    assert.match(sessions, /File the visit before checking out/);
+    assert.match(sessions, /checkinVisitFields/);
+    assert.match(sessions, /appendCheckoutToDraft/);
+    const visits = be('modules/field-logger/visits.ts');
+    assert.match(visits, /Check in at the client before filing this visit/);
+    assert.match(visits, /checkinVisitFields\(session\)/);
+    assert.match(visits, /linkVisitToSession/);
+    const routes = be('worker/routes/field-logger.ts') + '\n' + be('worker/routes/field-logger-sessions.ts');
+    for (const path of [
+      '/api/field-logger/bootstrap', '/api/field-logger/active-visit',
+      '/api/field-logger/checkin', '/api/field-logger/checkout',
+      '/api/field-logger/visit-session/cancel', '/api/field-logger/visit-sessions',
+      '/api/sales/field/visit-sessions',
+    ]) assert.ok(routes.includes(path), `${path} missing`);
+    const bootstrap = be('modules/field-logger/bootstrap.ts');
+    assert.match(bootstrap, /listCustomerChoicesForCity/);
+    assert.match(bootstrap, /schemas/);
+    assert.match(readFileSync(join(BACKEND_DIR, 'src/shared/audit-catalog.ts'), 'utf8'), /fieldvisit\.checked_in/);
+  });
+
+  it('uses a provider chain with failover instead of the OSRM demo as production default', () => {
+    const routing = be('modules/field-logger/routing.ts');
+    assert.match(routing, /OSRM_BASE_URL|resolveRoadProviders/);
+    assert.match(routing, /routing\.openstreetmap\.de/);
+    assert.match(routing, /User-Agent/);
+    assert.match(routing, /COOLDOWN_AUTH_MS/);
+    assert.match(routing, /AbortSignal\.timeout/);
+    assert.match(routing, /fetchRoadRoute/);
+    assert.match(routing, /fetchRoadMatrix/);
+    const geo = be('modules/field-logger/route-geometry.ts');
+    assert.match(geo, /fetchRoadRoute/);
+    assert.ok(!geo.includes("OSRM_DEFAULT = 'https://router.project-osrm.org'"), 'production geometry still defaults to the demo');
+    const next = be('modules/field-logger/next-visit.ts');
+    assert.match(next, /fetchRoadMatrix/);
+    assert.ok(!next.includes("'https://router.project-osrm.org'"), 'next-visit still defaults to the demo');
+  });
+
+  it('makes the phone offline-first: shell cache, IDB queue, ordered sync, check-in gate', () => {
+    assert.ok(existsSync(join(REPO_ROOT, 'web/field-logger/frontend/scripts/build-sw.mjs')));
+    assert.match(web('package.json'), /build-sw\.mjs/);
+    assert.match(web('src/main.tsx'), /serviceWorker\.register\("\/sw\.js"\)/);
+    assert.match(web('public/_headers'), /\/sw\.js[\s\S]*no-cache/);
+    const offline = web('src/lib/offline.ts');
+    assert.match(offline, /indexedDB\.open/);
+    assert.match(offline, /type QueueKind = "checkin" \| "visit" \| "checkout" \| "cancel"/);
+    const store = web('src/hooks/useFieldStore.ts');
+    assert.match(store, /readQueue/);
+    assert.match(store, /if \(item\.error\)/);
+    assert.match(store, /navigator\.onLine/);
+    assert.match(store, /checkInVisit/);
+    assert.match(store, /checkOutVisit/);
+    assert.match(web('src/components/field/FieldApp.tsx'), /useFieldStore/);
+    const visitTab = web('src/components/field/VisitTab.tsx');
+    assert.match(visitTab, /!session && <CheckInCard/);
+    assert.match(visitTab, /status === "active" && !session\.visitId/);
+    assert.match(visitTab, /wakeLock/);
+    const geo = web('src/lib/geo.ts');
+    assert.match(geo, /enableHighAccuracy: true/);
+    assert.match(geo, /maximumAge: 0/);
+    assert.match(geo, /getBestEffortFix/);
+  });
+
+  it('shows check-in/check-out sessions on the region field dashboard', () => {
+    assert.match(fe('field-logger/api.ts'), /fetchFieldVisitSessions/);
+    assert.match(fe('components/FieldStaffPanel.tsx'), /VisitSessionsCard/);
+    const card = fe('components/field-logger/VisitSessionsCard.tsx');
+    assert.match(card, /Checked in/);
+    assert.match(card, /Checked out/);
+    assert.match(card, /Visit filed/);
+    assert.match(card, /google\.com\/maps\/search/);
   });
 });
 

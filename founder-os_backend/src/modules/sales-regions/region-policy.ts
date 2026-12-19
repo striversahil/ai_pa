@@ -54,18 +54,24 @@ export function isDomesticCountry(country: unknown): boolean {
   return key === '' || key === 'india' || key === 'in' || key === 'bharat';
 }
 
-/** Region code for one district against the live ordered district lists. */
-export function regionForCustomerDistrict(district: unknown, catalog: readonly RegionCatalogRow[]): string {
+/** Every active region whose district list contains this district. */
+export function regionCodesForCustomerDistrict(district: unknown, catalog: readonly RegionCatalogRow[]): string[] {
   const key = districtLookupKey(district);
-  if (!key) return '';
+  if (!key) return [];
+  const out: string[] = [];
   for (const row of catalog ?? []) {
     if (row?.active === false) continue;
     const code = String(row?.code ?? '').trim().toUpperCase();
     if (!/^R[1-4]$/.test(code)) continue;
     const districts = Array.isArray(row?.districts) ? row.districts : [];
-    if (districts.some((entry) => districtLookupKey(entry) === key)) return code;
+    if (districts.some((entry) => districtLookupKey(entry) === key) && !out.includes(code)) out.push(code);
   }
-  return '';
+  return out;
+}
+
+/** Region code for one district against the live ordered district lists. */
+export function regionForCustomerDistrict(district: unknown, catalog: readonly RegionCatalogRow[]): string {
+  return regionCodesForCustomerDistrict(district, catalog)[0] ?? '';
 }
 
 function activeRegion(code: string, catalog: readonly RegionCatalogRow[]): string {
@@ -85,11 +91,14 @@ export function regionForCustomer(
   geography?: GeoIndex | readonly GeoStateRecord[],
 ): string {
   if (isDomesticCountry(customer?.country)) {
-    const byDistrict = regionForCustomerDistrict(customer?.district, catalog);
-    if (byDistrict) return byDistrict;
+    const matches = regionCodesForCustomerDistrict(customer?.district, catalog);
+    if (matches.length === 1) return matches[0];
     if (geography) {
       const index = Array.isArray(geography) ? geoIndexFor(geography as readonly GeoStateRecord[]) : geography as GeoIndex;
       const hit = resolveGeoRegion(index, customer);
+      if (matches.length > 1) {
+        return hit.region && matches.includes(hit.region) ? activeRegion(hit.region, catalog) : '';
+      }
       if (hit.region) return activeRegion(hit.region, catalog);
     }
     return '';

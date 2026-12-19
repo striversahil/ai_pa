@@ -286,6 +286,12 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'fieldvisit.discarded', domain: 'fieldvisit', status: 'covered', atomic: false,
     summary: 'A field-visit report was discarded',
     file: 'src/modules/field-reporting/audit.ts' },
+  { key: 'fieldvisit.checked_in', domain: 'fieldvisit', status: 'covered', atomic: false,
+    summary: 'A field staffer checked in at a client with GPS',
+    file: 'src/modules/field-logger/sessions.ts' },
+  { key: 'fieldvisit.checked_out', domain: 'fieldvisit', status: 'covered', atomic: false,
+    summary: 'A field staffer checked out and closed the client visit',
+    file: 'src/modules/field-logger/sessions.ts' },
 
 // ── Messaging (WhatsApp) ────────────────────────────────────────────────────
 // Business messages and delivery failures are audit; transport retries are not

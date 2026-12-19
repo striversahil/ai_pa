@@ -37,6 +37,23 @@ export async function searchCustomerChoices(q: string, city = ""): Promise<Custo
   }));
 }
 
+/** Compact posted-city client index for the phone's offline check-in search. */
+export async function listCustomerChoicesForCity(city: string, limit = 1500): Promise<CustomerChoice[]> {
+  const db = masterDb();
+  const scope = text(city);
+  if (!db || !scope) return [];
+  const res = await db.prepare(
+    'SELECT "id","companyName","district","region","customerTypeBase" ' +
+    'FROM core_customer WHERE "status" <> \'DELETED\' AND "district" = ? ' +
+    'ORDER BY "companyName" ASC LIMIT ?',
+  ).bind(scope, Math.max(1, Math.min(3000, limit))).all().catch(() => ({ results: [] }));
+  return ((res?.results ?? []) as any[]).map((row) => ({
+    id: text(row.id), name: text(row.companyName), company: text(row.companyName),
+    city: text(row.district), region: text(row.region),
+    typeBase: text(row.customerTypeBase),
+  }));
+}
+
 export async function customerFieldReports(customerId: string): Promise<{
   customer: CustomerChoice | null; drafts: FieldReportDraft[];
 }> {

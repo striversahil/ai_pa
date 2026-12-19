@@ -30,7 +30,7 @@ const catalog = read("founder-os_backend/src/shared/audit-catalog.ts");
 const coreLog = read("founder-os_backend/src/shared/core-log.ts");
 const feApi = read("founder-os_frontend/src/master-data/api.ts");
 const fePanel = read("founder-os_frontend/src/components/telecalling/CustomerSchemaSection.tsx");
-const fieldLoggerMe = read("founder-os_backend/src/worker/routes/field-logger.ts");
+const fieldLoggerMe = read("founder-os_backend/src/modules/field-logger/bootstrap.ts");
 const visits = read("founder-os_backend/src/modules/field-logger/visits.ts");
 
 describe("registry migration", () => {

@@ -1,10 +1,10 @@
-// VisitHistoryCard — the field staffer's own filed visits, newest first.
+// VisitHistoryCard — the field staffer's own checked-in visits, newest first.
 import { ClipboardList } from "lucide-react";
-import { formatDateLabel, statusMeta } from "../../lib/format";
+import { formatDateLabel, formatDateTime, statusMeta } from "../../lib/format";
 import { Badge, Card, EmptyState } from "../UI";
 
 export default function VisitHistoryCard({ history }: {
-  history: Array<{ id: string; status: string; day: string }>;
+  history: Array<{ id: string; status: string; day: string; clientName?: string; checkinAt?: string; checkoutAt?: string }>;
 }) {
   return (
     <Card className="form-card">
@@ -14,7 +14,7 @@ export default function VisitHistoryCard({ history }: {
       </div>
       {history.length === 0 ? (
         <EmptyState icon={<ClipboardList size={20} />} title="No visits filed yet">
-          Your filed visits and their review status will appear here.
+          Your checked-in visits, times and review status will appear here.
         </EmptyState>
       ) : (
         <div className="record-list">
@@ -24,8 +24,12 @@ export default function VisitHistoryCard({ history }: {
               <div className="record-row" key={visit.id}>
                 <div className="record-main">
                   <div className="record-top">
-                    <strong>{formatDateLabel(visit.day)}</strong>
-                    <Badge tone={meta.tone}>{meta.label}</Badge>
+                    <strong>{visit.clientName || formatDateLabel(visit.day)}</strong>
+                    <Badge tone={meta.tone}>{visit.status === "completed" ? "Checked out" : meta.label}</Badge>
+                  </div>
+                  <div className="record-meta">
+                    {visit.clientName ? `${formatDateLabel(visit.day)} · ` : ""}
+                    In {formatDateTime(visit.checkinAt)} · Out {visit.checkoutAt ? formatDateTime(visit.checkoutAt) : "open"}
                   </div>
                 </div>
               </div>

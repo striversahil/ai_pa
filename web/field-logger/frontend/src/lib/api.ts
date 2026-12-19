@@ -3,14 +3,25 @@
 // Same-origin `/api/field-logger/*` (proxied to the Founder OS worker in dev
 // and prod). Every call carries the paired `fl_` token; there is no session.
 import type {
-  ClientChoice, ExpenseInput, ExpenseReceipt, FieldExpense, FieldMe, FieldPairResult,
-  SchemaSection, VisitPayload,
+  CheckInPayload, CheckOutPayload, ClientChoice, ExpenseInput, ExpenseReceipt, FieldBootstrap,
+  FieldExpense, FieldLocationInput, FieldMe, FieldPairResult, NextVisitResult, SchemaSection,
+  VisitPayload, VisitSession,
 } from "./types";
 
 export type {
-  ClientChoice, ExpenseInput, ExpenseReceipt, FieldExpense, FieldMe, FieldPairResult,
-  SchemaSection, VisitPayload,
+  CheckInPayload, CheckOutPayload, ClientChoice, ExpenseInput, ExpenseReceipt, FieldBootstrap,
+  FieldExpense, FieldLocationInput, FieldMe, FieldPairResult, NextVisitResult, SchemaSection,
+  VisitPayload, VisitSession,
 };
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
 
 function auth(token: string): Record<string, string> {
   return { Authorization: `Bearer ${token}` };
@@ -23,7 +34,7 @@ async function request<T>(token: string, path: string, init: RequestInit = {}): 
     cache: "no-store",
   });
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(typeof body?.error === "string" && body.error ? body.error : `Request failed (${res.status})`);
+  if (!res.ok) throw new ApiError(typeof body?.error === "string" && body.error ? body.error : `Request failed (${res.status})`, res.status);
   return body as T;
 }
 
@@ -36,6 +47,26 @@ export function pairDevice(code: string, label: string): Promise<FieldPairResult
 
 export function fetchMe(token: string): Promise<FieldMe> {
   return request<FieldMe>(token, "/api/field-logger/me");
+}
+
+export function fetchBootstrap(token: string): Promise<FieldBootstrap> {
+  return request<FieldBootstrap>(token, "/api/field-logger/bootstrap");
+}
+
+export function checkInVisit(token: string, body: CheckInPayload): Promise<{ session: VisitSession; created: boolean }> {
+  return request(token, "/api/field-logger/checkin", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function checkOutVisit(token: string, body: CheckOutPayload): Promise<{ session: VisitSession; created: boolean }> {
+  return request(token, "/api/field-logger/checkout", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function cancelVisitSession(token: string, sessionId: string): Promise<{ session: VisitSession; created: boolean }> {
+  return request(token, "/api/field-logger/visit-session/cancel", { method: "POST", body: JSON.stringify({ sessionId }) });
+}
+
+export function fetchVisitSessions(token: string): Promise<{ sessions: VisitSession[] }> {
+  return request(token, "/api/field-logger/visit-sessions");
 }
 
 export function unpairDevice(token: string): Promise<{ ok: true }> {
@@ -56,6 +87,14 @@ export function submitVisit(token: string, body: VisitPayload): Promise<{ draft:
 
 export function fetchMyVisits(token: string): Promise<{ visits: Array<{ id: string; status: string; day: string }> }> {
   return request(token, "/api/field-logger/visits");
+}
+
+export function sendFieldLocation(token: string, body: FieldLocationInput): Promise<{ ok: true }> {
+  return request(token, "/api/field-logger/location", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function fetchNextVisit(token: string, body: FieldLocationInput & { exclude?: string[] }): Promise<NextVisitResult> {
+  return request(token, "/api/field-logger/next-visit", { method: "POST", body: JSON.stringify(body) });
 }
 
 export function fetchMyExpenses(token: string): Promise<{ rows: FieldExpense[]; total: number }> {

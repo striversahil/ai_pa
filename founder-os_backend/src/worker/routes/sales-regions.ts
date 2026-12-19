@@ -21,7 +21,8 @@ import { employeeDisplayName } from "../../shared/employee-name";
 import { recomputeAllRegions } from "../../modules/sales-regions/region-all";
 import { allRouteDistricts, districtLookupKey } from "../../modules/campaigns/route";
 import { saveDistrictSequence, DistrictSequenceError, REGION_CODES } from "../../modules/sales-regions/district-sequence";
-import { saveGeography, GeographyError, loadGeoSummary } from "../../modules/sales-regions/geography-store";
+import { saveGeography, GeographyError, loadGeoSummary, loadGeoCatalog } from "../../modules/sales-regions/geography-store";
+import { matchGeographyDistricts, districtRegionMap } from "../../modules/sales-regions/district-geography";
 import { invalidateMasterDataCache } from "../../modules/master-data/service";
 
 const CODES = ["R1", "R2", "R3", "R4"];
@@ -68,22 +69,39 @@ export function registerSalesRegionRoutes(app: Hono<{ Bindings: Bindings }>): vo
     if (!(await requireSalesManager(c))) return c.json({ error: "sales-head or root only" }, 403);
     const prisma = deps().prisma;
     try {
-      const [regions, usage, masterDistricts] = await Promise.all([
+      const [regions, usage, masterDistricts, geoStates] = await Promise.all([
         loadSalesRegions(prisma),
         usageCounts(prisma),
         c.env.DB.prepare(
           `SELECT DISTINCT TRIM(district) AS d FROM core_customer
             WHERE ("status" IS NULL OR "status" <> 'DELETED') AND TRIM(COALESCE(district, '')) <> ''`,
         ).all().then((r: any) => ((r?.results ?? []) as any[]).map((x) => String(x.d ?? ''))).catch(() => [] as string[]),
+        loadGeoCatalog(c.env.DB).catch(() => []),
       ]);
       const poolByKey = new Map<string, string>();
-      for (const d of [...allRouteDistricts(), ...masterDistricts, ...regions.flatMap((r) => r.districts)]) {
-        const key = districtLookupKey(d);
-        if (key && !poolByKey.has(key)) poolByKey.set(key, d);
+      for (const raw of [...allRouteDistricts(), ...masterDistricts, ...regions.flatMap((r) => r.districts)]) {
+        const d = String(raw ?? '').trim();
+        if (!d) continue;
+        if (!geoStates.length) {
+          const key = districtLookupKey(d);
+          if (key && !poolByKey.has(key)) poolByKey.set(key, d);
+          continue;
+        }
+        const matches = matchGeographyDistricts(d, geoStates);
+        if (!matches.length) continue;
+        const pick = matches.find((m) => m.name === d) ?? matches[0];
+        const key = districtLookupKey(pick.name);
+        if (key && !poolByKey.has(key)) poolByKey.set(key, pick.name);
       }
+      const pool = [...poolByKey.values()].sort((a, b) => a.localeCompare(b));
+      const districtRegions = districtRegionMap(
+        [...new Set([...pool, ...regions.flatMap((r) => r.districts)])],
+        geoStates,
+      );
       return c.json({
         regions: regions.map((r) => ({ ...r, seats: usage.counts[r.code] ?? 0, staff: usage.staff[r.code] ?? { teamLeads: [], members: [] } })),
-        districtPool: [...poolByKey.values()].sort((a, b) => a.localeCompare(b)),
+        districtPool: pool,
+        districtRegions,
       });
     } catch (e) { return errorResponse(c, e); }
   });

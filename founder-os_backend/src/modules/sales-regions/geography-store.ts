@@ -168,6 +168,7 @@ export async function saveGeography(db: Db, body: any, actor: Actor): Promise<Ge
   };
   await db.batch(logInBatch(db, stmts, entry));
   await cacheDelPrefix('sales-geo:').catch(() => {});
+  await cacheDelPrefix('field-route-geom:').catch(() => {});
   return {
     ok: true,
     report: parsed.report,

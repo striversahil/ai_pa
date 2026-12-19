@@ -86,7 +86,7 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 - Never use `rows.length` as a total or a capped `take:` slice as a page.
 
 ## Regions and district
-- A domestic quote/estimate/sales-order region = its linked Customer Master row's `district` matched against `SalesRegion.districts` (Sales Head drag/drop sequence, double-confirmed save); non-domestic falls back to `SalesRegion.states` (`modules/sales-regions/region-policy.ts` / `region-sync.ts`); never agent roster region or Zoho zone. Unlinked / blank district/state = Unmapped.
+- A domestic quote/estimate/sales-order region = its linked Customer Master row's `district` matched against `SalesRegion.districts` (Sales Head drag/drop sequence, double-confirmed save; geography map blocks contradictions and unknown districts); non-domestic falls back to `SalesRegion.states` (`modules/sales-regions/region-policy.ts` / `region-sync.ts` / `district-geography.ts`); never agent roster region or Zoho zone. Unlinked / blank district/state = Unmapped.
 - `core_customer.district` (route-synced) is the ONLY district — Zoho city columns (`cityZoho`/`cityVerified`) are legacy. Client create paths require a mapped district; customer edit / import / district-sequence edit propagates via `modules/sales-regions/region-sync.ts` / `region-all.ts`; field staff travel order reads the saved district sequence.
 - Client Master allows up to 10 client types; Sales Controller maps every client type to end consumer/reseller (`ClientTypeRule`) — classification is by type only, Reseller wins for mixed multi-type clients; all category/link/sequence changes audit into `core_log`.
 

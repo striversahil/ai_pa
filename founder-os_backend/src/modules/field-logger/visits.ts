@@ -16,9 +16,11 @@ import type { FieldMapping, FieldReportSource, FieldSubmission } from '../field-
 import { getAllowedTypeBases, listTypeSchemas } from '../master-data/type-bases';
 import { sectionsForTypes } from '../master-data/customer-schema';
 import { FieldError } from './pairing';
+import { checkinVisitFields, getVisitSession, linkVisitToSession } from './sessions';
 
 export interface VisitInput {
   visitId: string;
+  sessionId?: string;
   day: string;
   millName: string;
   keyContact?: string;
@@ -90,9 +92,20 @@ export async function submitVisit(
   }
   const visitId = cleanVisitId(input?.visitId);
   const day = cleanDay(input?.day);
-  const millName = String(input?.millName ?? '').trim().slice(0, 200);
-  if (!millName) throw new FieldError('Name the business visited');
-  const mapping = await buildVisitMapping(String(input?.clientType ?? '').trim());
+  const sessionId = String(input?.sessionId ?? '').trim();
+  const session = sessionId ? await getVisitSession(db, sessionId) : null;
+  if (!session || session.memberId !== String(member.id)) {
+    throw new FieldError('Check in at the client before filing this visit', 409);
+  }
+  if (session.status !== 'active') {
+    throw new FieldError('This check-in is already closed — check in again to file another visit', 409);
+  }
+  if (session.visitId && session.visitId !== visitId) {
+    throw new FieldError('A visit is already filed for this check-in', 409);
+  }
+  const millName = session.clientName;
+  const clientType = String(input?.clientType || session.clientType || '').trim();
+  const mapping = await buildVisitMapping(clientType);
 
   const fields: FieldSubmission['fields'] = [
     { key: 'day', label: 'Visit date', type: 'date', value: day },
@@ -102,6 +115,8 @@ export async function submitVisit(
     { key: 'keyContact', label: 'Key contact', type: 'text', value: String(input?.keyContact ?? '').slice(0, 200) },
     { key: 'designation', label: 'Designation', type: 'text', value: String(input?.designation ?? '').slice(0, 120) },
     { key: 'phone', label: 'Phone', type: 'phone', value: String(input?.phone ?? '').slice(0, 40) },
+    ...(session.clientId ? [{ key: 'clientId', label: 'Client ID', type: 'text', value: session.clientId }] : []),
+    ...checkinVisitFields(session),
   ];
   for (const [key, value] of Object.entries(input?.fields ?? {})) {
     const text = String(value ?? '').slice(0, 20000);
@@ -122,11 +137,12 @@ export async function submitVisit(
   const source: FieldReportSource = {
     id: `field-logger:${member.id}`, label: 'Field Logger', provider: 'field-logger',
     instanceKey: String(member.id), formId: 'visit', formName: 'Field visit',
-    clientType: String(input.clientType), active: true, mapping,
+    clientType, active: true, mapping,
     regionOwners: {}, mappingVersion: 1, lastDeliveryAt: '',
     createdBy: '', createdByName: '', createdAt: '', updatedBy: '', updatedByName: '', updatedAt: '',
   };
   const { draft, created } = await createDraftFromSubmission(db, source, submission, new Date().toISOString());
+  await linkVisitToSession(db, String(member.id), session.id, visitId);
   // The collector is always the submitter: the legacy staff table does not
   // know HR-seated field staff, so stamp them directly and recompute.
   if (!draft.staffId) {

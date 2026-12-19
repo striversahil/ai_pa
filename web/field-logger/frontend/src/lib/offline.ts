@@ -1,0 +1,172 @@
+// offline.ts — IndexedDB state + ordered write queue for the field phone.
+//
+// The app shell is cached by the service worker; this file keeps the staffer's
+// data (posted-city clients, schemas, active visit session, form draft, queued
+// writes) on the device so check-in → visit → check-out works with no signal.
+import type { ClientChoice, FieldMe, SchemaSection, VisitSession } from "./types";
+
+const DB_NAME = "fos-field-logger";
+const DB_VERSION = 1;
+const STATE_KEY = "state";
+
+export type QueueKind = "checkin" | "visit" | "checkout" | "cancel";
+
+export interface QueueItem {
+  seq?: number;
+  id: string;
+  kind: QueueKind;
+  sessionId: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+  error?: string;
+}
+
+export interface LocalSession extends VisitSession {
+  syncState?: "pending" | "synced";
+  visitSync?: "pending" | "synced";
+  checkoutSync?: "pending" | "synced";
+}
+
+export interface VisitFormState {
+  day: string;
+  clientType: string;
+  keyContact: string;
+  designation: string;
+  phone: string;
+  extra: Record<string, string>;
+  remarks: string;
+}
+
+export interface OfflineState {
+  version: 1;
+  deviceId: string;
+  me?: FieldMe;
+  clients?: ClientChoice[];
+  schemas?: Record<string, SchemaSection[]>;
+  session?: LocalSession | null;
+  history?: VisitSession[];
+  form?: VisitFormState | null;
+  formSessionId?: string;
+  lastSyncAt?: string;
+  bootstrapAt?: string;
+}
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDb(): Promise<IDBDatabase> {
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv", { keyPath: "key" });
+        if (!db.objectStoreNames.contains("queue")) {
+          const queue = db.createObjectStore("queue", { keyPath: "seq", autoIncrement: true });
+          queue.createIndex("id", "id", { unique: true });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error ?? new Error("IndexedDB unavailable"));
+    });
+  }
+  return dbPromise;
+}
+
+function txDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB write failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB write aborted"));
+  });
+}
+
+function reqResult<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("IndexedDB request failed"));
+  });
+}
+
+export async function readState(deviceId: string): Promise<OfflineState | null> {
+  try {
+    const db = await openDb();
+    const row: any = await reqResult(db.transaction("kv", "readonly").objectStore("kv").get(STATE_KEY));
+    if (!row?.value || row.value.deviceId !== deviceId) return null;
+    return row.value as OfflineState;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeState(state: OfflineState): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction("kv", "readwrite");
+    tx.objectStore("kv").put({ key: STATE_KEY, value: state });
+    await txDone(tx);
+  } catch { /* storage full/private mode: in-memory UI still works */ }
+}
+
+export async function clearState(deviceId: string): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(["kv", "queue"], "readwrite");
+    tx.objectStore("kv").delete(STATE_KEY);
+    tx.objectStore("queue").clear();
+    await txDone(tx);
+  } catch { /* ignore */ }
+}
+
+export async function readQueue(): Promise<QueueItem[]> {
+  try {
+    const db = await openDb();
+    const rows = await reqResult(db.transaction("queue", "readonly").objectStore("queue").getAll());
+    return (rows as QueueItem[]).sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+  } catch {
+    return [];
+  }
+}
+
+export async function enqueue(item: Omit<QueueItem, "seq">): Promise<QueueItem> {
+  const db = await openDb();
+  const tx = db.transaction("queue", "readwrite");
+  const seq = await reqResult(tx.objectStore("queue").add(item));
+  await txDone(tx);
+  return { ...item, seq: Number(seq) };
+}
+
+export async function removeQueueItem(seq: number): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction("queue", "readwrite");
+  tx.objectStore("queue").delete(seq);
+  await txDone(tx);
+}
+
+export async function updateQueueItem(item: QueueItem): Promise<void> {
+  if (item.seq === undefined) return;
+  const db = await openDb();
+  const tx = db.transaction("queue", "readwrite");
+  tx.objectStore("queue").put(item);
+  await txDone(tx);
+}
+
+export async function removeSessionItems(sessionId: string, kinds: QueueKind[]): Promise<void> {
+  const db = await openDb();
+  const items = await readQueue();
+  const tx = db.transaction("queue", "readwrite");
+  for (const item of items) {
+    if (item.sessionId === sessionId && kinds.includes(item.kind) && item.seq !== undefined) {
+      tx.objectStore("queue").delete(item.seq);
+    }
+  }
+  await txDone(tx);
+}
+
+export function newId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (const b of bytes) out += b.toString(16).padStart(2, "0");
+  return out;
+}

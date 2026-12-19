@@ -42,6 +42,7 @@ import { registerHrAttendanceScannerRoutes } from './worker/routes/hr-attendance
 import { registerAttendanceDeviceRoutes } from './worker/routes/attendance-device';
 import { registerFieldLoggerRoutes } from './worker/routes/field-logger';
 import { registerFieldLoggerExpenseRoutes } from './worker/routes/field-logger-expenses';
+import { registerFieldLoggerSessionRoutes } from './worker/routes/field-logger-sessions';
 import { registerMarketingRoutes } from './worker/routes/whatsapp-marketing';
 import { registerSessionRoutes } from './worker/routes/session';
 import { registerAccountsRoutes } from './worker/routes/accounts';
@@ -188,6 +189,7 @@ registerAttendanceDeviceRoutes(app);
 // Field Logger: Sales Dashboard pairing console + the paired field phone.
 registerFieldLoggerRoutes(app);
 registerFieldLoggerExpenseRoutes(app);
+registerFieldLoggerSessionRoutes(app);
 
 export default {
   fetch: app.fetch,

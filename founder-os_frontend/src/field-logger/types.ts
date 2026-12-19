@@ -35,3 +35,44 @@ export interface FieldPairingCode {
 export interface FieldPairingIssued extends FieldPairingCode {
   code: string;
 }
+
+export interface FieldVisitSession {
+  id: string;
+  memberId: string;
+  memberName?: string;
+  region: string;
+  memberRegion?: string;
+  city: string;
+  memberCity?: string;
+  clientId: string;
+  clientName: string;
+  clientType: string;
+  status: "active" | "completed" | "cancelled";
+  checkinAt: string;
+  checkinReceivedAt: string;
+  checkinLat: number;
+  checkinLon: number;
+  checkinAccuracy: number;
+  checkoutAt: string;
+  checkoutReceivedAt: string;
+  checkoutLat: number | null;
+  checkoutLon: number | null;
+  checkoutAccuracy: number | null;
+  checkoutGps: "ok" | "unavailable" | "";
+  visitId: string;
+  visitFiledAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FieldStaffLocation {
+  memberId: string;
+  name: string;
+  region: string;
+  city: string;
+  lat?: number;
+  lon?: number;
+  accuracy?: number;
+  capturedAt?: string;
+  updatedAt?: string;
+}

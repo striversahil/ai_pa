@@ -1,0 +1,137 @@
+// VisitSessionCard — the active / just-completed client visit header.
+// Shows check-in and check-out points, sync state, and the check-out action.
+import { useState } from "react";
+import { CheckCircle2, Clock, FileText, LogOut, MapPin, RefreshCw, RotateCcw, XCircle } from "lucide-react";
+import type { FieldStore } from "../../hooks/useFieldStore";
+import type { LocalSession } from "../../lib/offline";
+import { coordLabel, getBestEffortFix } from "../../lib/geo";
+import { formatDateTime } from "../../lib/format";
+import { Badge, Button, Card, Notice } from "../UI";
+
+function mapsHref(lat: number | null | undefined, lon: number | null | undefined): string | null {
+  if (typeof lat !== "number" || typeof lon !== "number") return null;
+  return `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+}
+
+export default function VisitSessionCard({ store, session }: { store: FieldStore; session: LocalSession }) {
+  const [checkingOut, setCheckingOut] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const active = session.status === "active";
+  const completed = session.status === "completed";
+  const visitPending = session.visitSync === "pending";
+  const visitError = store.queue.find((q) => q.sessionId === session.id && q.kind === "visit" && q.error);
+  const checkoutError = store.queue.find((q) => q.sessionId === session.id && q.kind === "checkout" && q.error);
+
+  const checkout = async () => {
+    setCheckingOut(true);
+    setError(null);
+    try {
+      const fix = await getBestEffortFix(10000);
+      await store.checkOut(fix);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not check out");
+    } finally {
+      setCheckingOut(false);
+    }
+  };
+
+  const cancel = async () => {
+    setError(null);
+    try { await store.cancelSession(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not cancel check-in"); }
+  };
+
+  const inHref = mapsHref(session.checkinLat, session.checkinLon);
+  const outHref = mapsHref(session.checkoutLat, session.checkoutLon);
+
+  return (
+    <Card className="form-card">
+      <div className="form-card-head">
+        <div>
+          <p className="eyebrow">{completed ? "Visit closed" : "Checked in"}</p>
+          <h3>{session.clientName}</h3>
+        </div>
+        <Badge tone={completed ? "success" : "teal"}>
+          {completed ? <CheckCircle2 size={11} /> : <MapPin size={11} />}
+          {completed ? "Checked out" : "Active"}
+        </Badge>
+      </div>
+
+      <div className="session-meta">
+        <div>
+          <span><Clock size={13} /> Check-in</span>
+          <strong>{formatDateTime(session.checkinAt)}</strong>
+          <small>
+            {inHref ? <a className="text-link" href={inHref} target="_blank" rel="noreferrer">{coordLabel(session.checkinLat, session.checkinLon)}</a>
+              : coordLabel(session.checkinLat, session.checkinLon)}
+            {session.checkinAccuracy ? ` · ±${Math.round(session.checkinAccuracy)} m` : ""}
+          </small>
+        </div>
+        <div>
+          <span><Clock size={13} /> Check-out</span>
+          <strong>{session.checkoutAt ? formatDateTime(session.checkoutAt) : "Not yet"}</strong>
+          <small>
+            {completed ? (
+              outHref ? <a className="text-link" href={outHref} target="_blank" rel="noreferrer">{coordLabel(session.checkoutLat, session.checkoutLon)}</a>
+                : (session.checkoutGps === "unavailable" ? "GPS unavailable at check-out" : coordLabel(session.checkoutLat, session.checkoutLon))
+            ) : "Closes the client visit"}
+          </small>
+        </div>
+        <div>
+          <span><FileText size={13} /> Visit report</span>
+          <strong>{session.visitId ? (visitPending ? "Saved on phone" : "Filed") : "Not filed"}</strong>
+          <small>{session.visitId ? formatDateTime(session.visitFiledAt) : "Fill the form below"}</small>
+        </div>
+        <div>
+          <span><RefreshCw size={13} /> Sync</span>
+          <strong>{store.online ? (store.syncing ? "Syncing…" : "Phone → server") : "Offline"}</strong>
+          <small>{store.online ? "Queued writes replay in order" : "Will sync when network returns"}</small>
+        </div>
+      </div>
+
+      {visitError && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="error">Visit not accepted: {visitError.error}. Edit the visit and file again.</Notice>
+          <div style={{ marginTop: 8 }}>
+            <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={() => void store.revertVisit(session.id)}>Edit visit</Button>
+          </div>
+        </div>
+      )}
+      {checkoutError && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="error">Check-out not accepted: {checkoutError.error}</Notice>
+          <div style={{ marginTop: 8 }}>
+            <Button variant="secondary" icon={<RefreshCw size={15} />} onClick={() => void store.retrySync()}>Retry sync</Button>
+          </div>
+        </div>
+      )}
+
+      {error && <Notice tone="error">{error}</Notice>}
+
+      {active && session.visitId && (
+        <div style={{ marginTop: 16 }}>
+          <Button size="lg" className="btn-block" loading={checkingOut} icon={<LogOut size={18} />} onClick={() => void checkout()}>
+            Check out of {session.clientName}
+          </Button>
+          <p className="muted" style={{ marginTop: 8, fontSize: 11, textAlign: "center" }}>
+            Check-out records your time and location (GPS is best-effort). The visit stays saved either way.
+          </p>
+        </div>
+      )}
+
+      {active && !session.visitId && (
+        <div style={{ marginTop: 14 }}>
+          <Button variant="ghost" icon={<XCircle size={15} />} onClick={() => void cancel()}>Cancel check-in</Button>
+        </div>
+      )}
+
+      {completed && (
+        <div style={{ marginTop: 16 }}>
+          <Button size="lg" className="btn-block" icon={<MapPin size={18} />} onClick={() => store.startNextVisit()}>
+            Start next visit
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}

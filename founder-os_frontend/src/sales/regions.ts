@@ -25,6 +25,8 @@ export interface RegionStaff {
 export interface SalesRegionsData {
   regions: SalesRegion[];
   districtPool?: string[];
+  /** Region codes allowed for each district by the India geography map. */
+  districtRegions?: Record<string, string[]>;
 }
 
 export const REGION_CODES = ["R1", "R2", "R3", "R4"] as const;

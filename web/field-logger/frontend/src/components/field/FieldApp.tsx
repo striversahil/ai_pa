@@ -1,59 +1,42 @@
 // FieldApp — the field staffer's phone. Pair once, then log visits against
-// the posted city. The token lives in this browser only.
-import { useCallback, useEffect, useState } from "react";
+// the posted city. The token lives in this browser only; the offline store
+// keeps clients, schemas, the active visit and queued writes on the device.
+import { useState } from "react";
 import {
-  AlertCircle, Building2, Layers, LogOut, MapPin, RefreshCw, ShieldCheck,
+  AlertCircle, Building2, CloudOff, Layers, LogOut, MapPin, RefreshCw, ShieldCheck,
   Smartphone, TriangleAlert, Wallet,
 } from "lucide-react";
 import { clearDevice, readDevice, saveDevice, type FieldStoredDevice } from "../../lib/storage";
-import { fetchMe, unpairDevice, type FieldMe } from "../../lib/api";
+import { unpairDevice } from "../../lib/api";
+import { useFieldStore } from "../../hooks/useFieldStore";
 import { formatDateLabel, greeting, relativeTime } from "../../lib/format";
 import { Avatar, Badge, Button, Card, EmptyState, Logo, Modal, Notice, Spinner } from "../UI";
 import PairScreen from "./PairScreen";
 import VisitTab from "./VisitTab";
 import ExpenseTab from "./ExpenseTab";
+import LiveVisitTools from "./LiveVisitTools";
 
 export default function FieldApp() {
   const [device, setDevice] = useState<FieldStoredDevice | null>(() => readDevice());
-  const [me, setMe] = useState<FieldMe | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState<"visit" | "expenses">("visit");
   const [refreshing, setRefreshing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [unpairing, setUnpairing] = useState(false);
+  const store = useFieldStore(device);
+  const me = store.me;
 
-  const load = useCallback(async (token: string, initial = false) => {
-    if (initial) setMe(null);
+  const refresh = async () => {
     setRefreshing(true);
-    setError(null);
-    try {
-      setMe(await fetchMe(token));
-    } catch (e: any) {
-      const message = String(e?.message ?? "");
-      if (/Pair this phone again/i.test(message)) {
-        clearDevice();
-        setDevice(null);
-        setMe(null);
-        setNotice("This phone was unpaired or revoked. Ask the Sales Dashboard for a fresh code.");
-        return;
-      }
-      setError(message || "Could not reach the server");
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!device?.token) return;
-    void load(device.token, true);
-  }, [device?.token, load]);
+    try { await store.refreshBootstrap(); }
+    catch { /* offline keeps cached state */ }
+    finally { setRefreshing(false); }
+  };
 
   const forget = () => {
+    void store.clearLocal();
     clearDevice();
     setDevice(null);
-    setMe(null);
-    setError(null);
     setNotice("");
   };
 
@@ -66,11 +49,11 @@ export default function FieldApp() {
     );
   }
 
-  if (!me && !error) {
+  if (!store.ready || (!me && !store.authBlocked)) {
     return (
       <main className="center-screen">
         <Logo />
-        <div className="center-card"><Spinner label="Verifying this phone…" /><p>Checking your pairing and loading your posting.</p></div>
+        <div className="center-card"><Spinner label="Loading your field log…" /><p>Checking this phone and its offline data.</p></div>
       </main>
     );
   }
@@ -81,10 +64,12 @@ export default function FieldApp() {
         <Logo />
         <div className="center-card">
           <div className="center-icon"><AlertCircle size={24} /></div>
-          <h1>We could not load your field log</h1>
-          <p>{error || "The field logger server did not respond."}</p>
+          <h1>{store.authBlocked ? "This phone needs pairing again" : "We could not load your field log"}</h1>
+          <p>{store.authBlocked
+            ? "This phone was unpaired or revoked. Ask the Sales Controller for a fresh code. Queued offline items stay on this device."
+            : "No offline copy is saved yet. Connect once to load your posting and client list."}</p>
           <div className="row wrap" style={{ justifyContent: "center" }}>
-            <Button icon={<RefreshCw size={16} />} onClick={() => void load(device.token, true)}>Try again</Button>
+            <Button icon={<RefreshCw size={16} />} onClick={() => void refresh()}>Try again</Button>
             <Button variant="ghost" onClick={forget}>Use another phone</Button>
           </div>
           <small><ShieldCheck size={13} /> Your device token stays in this browser until you remove it.</small>
@@ -96,17 +81,16 @@ export default function FieldApp() {
   const firstName = me.member.name.split(" ")[0] || "there";
   const clientTypes = me.clientTypes ?? [];
   const token = device.token;
+  const pendingCount = store.queue.length;
+  const syncingFailed = !!store.syncError;
+  const bannerTone = !store.online ? "offline" : syncingFailed ? "error" : "";
 
   async function unpair() {
     setUnpairing(true);
-    try {
-      await unpairDevice(token);
-    } catch {
-      // The token is local; clearing it still removes this phone from the field.
-    }
+    try { await unpairDevice(token); } catch { /* local token is still removed */ }
+    await store.clearLocal();
     clearDevice();
     setDevice(null);
-    setMe(null);
     setSettingsOpen(false);
     setUnpairing(false);
     setNotice("This phone was unpaired. Ask the Sales Controller for a fresh code.");
@@ -124,7 +108,7 @@ export default function FieldApp() {
               <small>{me.posting ? `${me.posting.city} · ${me.posting.region}` : "No posting yet"}</small>
             </div>
           </div>
-          <button className="icon-btn" onClick={() => void load(token)} disabled={refreshing} aria-label="Refresh field log">
+          <button className="icon-btn" onClick={() => void refresh()} disabled={refreshing} aria-label="Refresh field log">
             <RefreshCw className={refreshing ? "spin" : ""} size={16} />
           </button>
           <button className="icon-btn" onClick={() => setSettingsOpen(true)} aria-label="Paired device settings">
@@ -138,7 +122,7 @@ export default function FieldApp() {
         <h1>Hello, <em>{firstName}.</em></h1>
         <p className="field-sub">
           {me.posting
-            ? "Your posted city decides the customer book. File the visit before you leave the mill."
+            ? "Check in at the mill, file the visit, then check out. Everything works offline and syncs when the network returns."
             : "Ask the Sales Controller to post this phone to a city. Visits and expenses unlock as soon as it is set."}
         </p>
       </section>
@@ -177,10 +161,31 @@ export default function FieldApp() {
         </div>
       </nav>
 
+      <div className={`sync-banner ${bannerTone}`.trim()} role="status">
+        <div>
+          <strong>
+            {!store.online ? <><CloudOff size={13} style={{ verticalAlign: "-2px" }} /> Offline — saving on this phone</>
+              : syncingFailed ? "Sync needs attention"
+                : store.syncing ? "Syncing…" : pendingCount ? `${pendingCount} item${pendingCount === 1 ? "" : "s"} waiting to sync` : "Synced"}
+          </strong>
+          <small>
+            {store.syncError ? store.syncError
+              : pendingCount ? "Check-in, visit and check-out replay in order."
+                : store.lastSyncAt ? `Last sync ${relativeTime(store.lastSyncAt)}` : "All saved visits are on the server."}
+          </small>
+        </div>
+        {(store.syncError || pendingCount > 0) && store.online && (
+          <Button size="sm" variant="secondary" loading={store.syncing} onClick={() => void store.retrySync()}>Retry</Button>
+        )}
+      </div>
+
       {me.posting ? (
-        tab === "visit"
-          ? <VisitTab token={token} me={me} onSubmitted={() => void load(token)} />
-          : <ExpenseTab token={token} today={me.today} />
+        <div className="stack gap-16">
+          {tab === "visit" && <LiveVisitTools token={token} />}
+          {tab === "visit"
+            ? <VisitTab store={store} />
+            : <ExpenseTab token={token} today={me.today} />}
+        </div>
       ) : (
         <Card className="form-card">
           <EmptyState
@@ -197,10 +202,10 @@ export default function FieldApp() {
         <button className="text-link" onClick={() => setSettingsOpen(true)}><Smartphone size={13} /> Device settings</button>
       </footer>
 
-      {error && (
+      {notice && (
         <div className="app-toast" role="status">
-          <span>{error}</span>
-          <button onClick={() => setError(null)}>Dismiss</button>
+          <span>{notice}</span>
+          <button onClick={() => setNotice("")}>Dismiss</button>
         </div>
       )}
 
@@ -223,7 +228,7 @@ export default function FieldApp() {
           <div className="device-actions">
             <Button variant="danger" loading={unpairing} icon={<LogOut size={16} />} onClick={() => void unpair()}>Unpair this phone</Button>
           </div>
-          <p className="device-fineprint">Unpairing clears the token from this phone immediately. You will need a fresh six-digit code from the Sales Controller to use it again.</p>
+          <p className="device-fineprint">Unpairing clears the token and offline data from this phone immediately. You will need a fresh six-digit code from the Sales Controller to use it again.</p>
         </div>
       </Modal>
     </main>

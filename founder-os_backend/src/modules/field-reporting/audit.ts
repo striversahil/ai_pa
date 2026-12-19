@@ -8,7 +8,8 @@ import { writeLog, type EventSource, type LogEntry } from '../../shared/core-log
 import { getD1Database } from '../../shared/prisma-d1';
 
 export type FieldVisitEventType =
-  | 'fieldvisit.received' | 'fieldvisit.reviewed' | 'fieldvisit.confirmed' | 'fieldvisit.discarded';
+  | 'fieldvisit.received' | 'fieldvisit.reviewed' | 'fieldvisit.confirmed' | 'fieldvisit.discarded'
+  | 'fieldvisit.checked_in' | 'fieldvisit.checked_out';
 
 export interface FieldVisitLogInput {
   draftId: string;

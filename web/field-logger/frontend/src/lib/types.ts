@@ -49,8 +49,92 @@ export interface ClientChoice {
   typeBase: string;
 }
 
+export interface FieldLocationInput {
+  lat: number;
+  lon: number;
+  accuracy?: number;
+  capturedAt?: string;
+}
+
+export interface NextVisitStop {
+  district: string;
+  lat: number;
+  lon: number;
+  distanceMeters: number;
+  durationSeconds: number;
+}
+
+export interface NextVisitResult {
+  ok: true;
+  provider: string;
+  current: { lat: number; lon: number; accuracy: number; capturedAt: string };
+  currentDistrict: string | null;
+  best: NextVisitStop;
+  next: NextVisitStop[];
+  ordered: NextVisitStop[];
+  excluded: string[];
+  route: { distanceMeters: number; durationSeconds: number };
+}
+
+export interface VisitSession {
+  id: string;
+  memberId: string;
+  deviceId: string;
+  region: string;
+  city: string;
+  clientId: string;
+  clientName: string;
+  clientType: string;
+  status: "active" | "completed" | "cancelled";
+  checkinAt: string;
+  checkinReceivedAt: string;
+  checkinLat: number;
+  checkinLon: number;
+  checkinAccuracy: number;
+  checkoutAt: string;
+  checkoutReceivedAt: string;
+  checkoutLat: number | null;
+  checkoutLon: number | null;
+  checkoutAccuracy: number | null;
+  checkoutGps: "ok" | "unavailable" | "";
+  visitId: string;
+  visitFiledAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FieldBootstrap {
+  me: FieldMe;
+  clients: ClientChoice[];
+  schemas: Record<string, SchemaSection[]>;
+  active: VisitSession | null;
+  sessions: VisitSession[];
+  generatedAt: string;
+}
+
+export interface CheckInPayload {
+  sessionId: string;
+  clientId?: string;
+  clientName: string;
+  clientType?: string;
+  lat: number;
+  lon: number;
+  accuracy?: number;
+  capturedAt: string;
+}
+
+export interface CheckOutPayload {
+  sessionId: string;
+  lat?: number;
+  lon?: number;
+  accuracy?: number;
+  capturedAt: string;
+  gps: "ok" | "unavailable";
+}
+
 export interface VisitPayload {
   visitId: string;
+  sessionId: string;
   day: string;
   millName: string;
   keyContact?: string;

@@ -51,6 +51,8 @@ export type Bindings = {
   LLM_API_KEY?: string;
   LLM_BASE_URL?: string;
   LLM_MODEL?: string;
+  OSRM_BASE_URL?: string;
+  OPTIMIZER_URL?: string;
   ZOHO_BOOKS_SENT_URL?: string;
   ZOHO_BOOKS_AUTH_TOKEN?: string;
   GOOGLE_SERVICE_ACCOUNT_JSON?: string;

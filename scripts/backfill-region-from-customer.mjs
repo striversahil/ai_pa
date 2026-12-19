@@ -76,11 +76,25 @@ async function main() {
   const policy = await loadResolver();
   process.stderr.write('Reading D1 (remote)…\n');
   const regions = readRows(`SELECT code, states, districts, active, "order" FROM "SalesRegion" ORDER BY "order"`);
+  const geoRows = readRows(`SELECT stateKey, state, rawState, isUniqueAmongRegion, regions, cityCount, pincodeCount, payload, updatedAt, updatedBy FROM "SalesGeoState" ORDER BY state`);
   const parseArr = (raw) => { try { const v = JSON.parse(String(raw ?? '[]')); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
+  const parseObjArr = (raw) => { try { const v = JSON.parse(String(raw ?? '[]')); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const geoStates = geoRows.map((row) => ({
+    stateKey: String(row.stateKey ?? ''),
+    state: String(row.state ?? ''),
+    rawState: String(row.rawState ?? row.state ?? ''),
+    isUniqueAmongRegion: row.isUniqueAmongRegion === 1 || row.isUniqueAmongRegion === true,
+    regions: parseArr(row.regions),
+    payload: parseObjArr(row.payload),
+    cityCount: Number(row.cityCount ?? 0) || 0,
+    pincodeCount: Number(row.pincodeCount ?? 0) || 0,
+    updatedAt: String(row.updatedAt ?? ''),
+    updatedBy: String(row.updatedBy ?? ''),
+  }));
   const catalog = regions.length
     ? regions.map((r) => ({ code: String(r.code), states: parseArr(r.states), districts: parseArr(r.districts), active: r.active !== 0 }))
     : [];
-  const customers = readRows(`SELECT id, zohoCustomerId, displayName, companyName, country, state, district, zone, region, phonesJson, emailsJson FROM core_customer WHERE ("status" IS NULL OR "status" <> 'DELETED')`);
+  const customers = readRows(`SELECT id, zohoCustomerId, displayName, companyName, country, state, district, pincode, zone, region, phonesJson, emailsJson FROM core_customer WHERE ("status" IS NULL OR "status" <> 'DELETED')`);
   const links = readRows(`SELECT kind, refId, customerId FROM ClientLink WHERE customerId <> ''`);
   const enquiries = readRows(`SELECT id, estNumber FROM Enquiry`);
   const estimates = readRows(`SELECT estimateId, estimateNumber, customerName, contactPhone, contactEmail, region, status FROM "Estimate"`);
@@ -97,7 +111,7 @@ async function main() {
   const addTo = (map, key, id) => { if (!key) return; const list = map.get(key) ?? []; if (!list.includes(id)) list.push(id); map.set(key, list); };
   for (const c of customers) {
     const id = String(c.id);
-    const region = policy.regionForCustomer({ country: c.country, state: c.state, district: c.district }, catalog);
+    const region = policy.regionForCustomer({ country: c.country, state: c.state, district: c.district, pincode: c.pincode }, catalog, geoStates);
     customerById.set(id, { ...c, region });
     if (c.zohoCustomerId) zohoToId.set(String(c.zohoCustomerId), id);
     addTo(byName, norm(c.displayName || c.companyName), id);

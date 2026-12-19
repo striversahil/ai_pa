@@ -14,8 +14,7 @@ import { campaignAccess, canManageRegion } from "../../modules/campaigns/access"
 import { parseRegionList } from "../../modules/org/types";
 import { searchCustomerChoices } from "../../modules/field-reporting/customers";
 import { listDrafts } from "../../modules/field-reporting/store";
-import { getAllowedTypeBases, listTypeSchemas } from "../../modules/master-data/type-bases";
-import { sectionsForTypes } from "../../modules/master-data/customer-schema";
+import { listTypeSchemas } from "../../modules/master-data/type-bases";
 import {
   FieldError, authenticateFieldDevice, cancelFieldPairingCode, createFieldPairingCode,
   getFieldPosting, listFieldDevices, listFieldPostings, listPendingFieldCodes,
@@ -28,6 +27,10 @@ import {
 import { loadSalesRegions } from "../../modules/sales-regions/regions";
 import { zoneForRegion } from "../../modules/customer-push/pure";
 import { routeFor } from "../../modules/campaigns/route";
+import { buildFieldRouteGeometry, RouteGeometryError } from "../../modules/field-logger/route-geometry";
+import { saveFieldLocation, getFieldLocation, listFieldLocations } from "../../modules/field-logger/location";
+import { nextBestVisit, NextVisitError } from "../../modules/field-logger/next-visit";
+import { buildFieldBootstrap, fieldMePayload, schemaSections } from "../../modules/field-logger/bootstrap";
 
 function fieldError(c: any, e: unknown) {
   if (e instanceof FieldError) return c.json({ error: e.message }, e.status as any);
@@ -84,6 +87,29 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e) { return fieldError(c, e); }
   });
 
+  // ── Console: road-following geometry for the saved regional route ────────
+  app.post("/api/sales/field/route/geometry", async (c) => {
+    const me = await getViewerMe(c).catch(() => null);
+    if (!me) return c.json({ error: "Authentication required" }, 401);
+    const body: any = (await readBody(c)) ?? {};
+    const region = String(body?.region ?? c.req.query("region") ?? "").toUpperCase();
+    const access = await campaignAccess(me).catch(() => null);
+    if (!access || (!access.manageAll && !canManageRegion(access, region))) {
+      return c.json({ error: "that region is outside your regions" }, 403);
+    }
+    try {
+      const regions = await loadSalesRegions(deps().prisma as any).catch(() => []);
+      const hit = (regions as any[]).find((r) => String(r.code ?? "").toUpperCase() === region && r.active !== false);
+      if (!hit) return c.json({ error: "unknown region" }, 404);
+      const districts = Array.isArray(hit.districts) && hit.districts.length ? hit.districts : routeFor(zoneForRegion(region));
+      const out = await buildFieldRouteGeometry(c.env.DB, region, districts, c.env.OSRM_BASE_URL);
+      return c.json(out);
+    } catch (e) {
+      if (e instanceof RouteGeometryError) return c.json({ ok: false, error: e.message }, e.status as any);
+      return fieldError(c, e);
+    }
+  });
+
   // ── Console: postings (region + city) ───────────────────────────────────
   app.get("/api/sales/field/postings", async (c) => {
     const me = await getViewerMe(c).catch(() => null);
@@ -94,6 +120,37 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     const all = await listFieldPostings().catch(() => []);
     const rows = access.manageAll ? all : all.filter((r: any) => canManageRegion(access, String(r.region ?? "").toUpperCase()));
     return c.json({ postings: rows });
+  });
+
+  // ── Console: latest live locations for visible region staff ──────────────
+  app.get("/api/sales/field/locations", async (c) => {
+    const me = await getViewerMe(c).catch(() => null);
+    if (!me) return c.json({ error: "Authentication required" }, 401);
+    const access = await campaignAccess(me).catch(() => null);
+    if (!access || (!access.manageAll && !access.canView)) return c.json({ error: "sales-head, team-lead or root only" }, 403);
+    try {
+      const postings = await listFieldPostings();
+      const visible = access.manageAll
+        ? postings
+        : postings.filter((row: any) => canManageRegion(access, String(row.region ?? "").toUpperCase()));
+      const locs = await listFieldLocations(c.env.DB, visible.map((row: any) => String(row.memberId)));
+      const byId = new Map(locs.map((loc) => [loc.memberId, loc]));
+      return c.json({
+        locations: visible.map((row: any) => {
+          const loc = byId.get(String(row.memberId));
+          return {
+            memberId: String(row.memberId),
+            name: String(row.member?.name ?? row.memberId),
+            region: String(row.region ?? ""),
+            city: String(row.city ?? ""),
+            ...(loc ? {
+              lat: loc.lat, lon: loc.lon, accuracy: loc.accuracy,
+              capturedAt: loc.capturedAt, updatedAt: loc.updatedAt,
+            } : {}),
+          };
+        }),
+      });
+    } catch (e) { return fieldError(c, e); }
   });
 
   app.put("/api/sales/field/postings", async (c) => {
@@ -202,14 +259,16 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
   app.get("/api/field-logger/me", async (c) => {
     try {
       const { device, member, posting } = await authenticateFieldDevice(bearer(c));
-      const bases = await getAllowedTypeBases().catch(() => []);
-      return c.json({
-        device: { id: String(device.id), label: device.label ?? null },
-        member: { id: String(member.id), name: member.name ?? "" },
-        posting,
-        clientTypes: (bases as Array<{ base: string }>).map((b) => String(b.base)),
-        today: new Date().toISOString().slice(0, 10),
-      });
+      return c.json(await fieldMePayload(member, device, posting));
+    } catch (e) { return fieldError(c, e); }
+  });
+
+  // Offline bootstrap: profile + posted-city client index + every form schema
+  // + active/recent visit sessions, so the app opens and logs with no network.
+  app.get("/api/field-logger/bootstrap", async (c) => {
+    try {
+      const { device, member, posting } = await authenticateFieldDevice(bearer(c));
+      return c.json(await buildFieldBootstrap(c.env.DB, member, device, posting));
     } catch (e) { return fieldError(c, e); }
   });
 
@@ -220,15 +279,7 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
       const clientType = String(c.req.query("clientType") ?? "").trim();
       if (!clientType) return c.json({ sections: [] });
       const schemas = await listTypeSchemas().catch(() => []);
-      const sections = sectionsForTypes(schemas, [clientType]).map((s) => ({
-        key: s.key, title: s.title,
-        fields: (s.fields ?? []).map((f) => ({
-          key: f.key, label: f.label || f.key, type: f.type,
-          options: Array.isArray((f as any).options) ? (f as any).options : [],
-          required: !!f.required,
-        })),
-      }));
-      return c.json({ sections });
+      return c.json({ sections: schemaSections(schemas as any[], clientType) });
     } catch (e) { return fieldError(c, e); }
   });
 
@@ -240,9 +291,45 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e) { return fieldError(c, e); }
   });
 
+  // ── Phone door: live location + on-demand next-best visit ────────────────
+  app.post("/api/field-logger/location", async (c) => {
+    try {
+      const { device, member } = await authenticateFieldDevice(bearer(c));
+      const body: any = (await readBody(c)) ?? {};
+      const location = await saveFieldLocation(c.env.DB, String(member.id), String(device.id), body);
+      notifyLive(c, { type: LiveEvent.HumanResources });
+      notifyLive(c, { type: LiveEvent.Telecalling });
+      return c.json({ ok: true, location });
+    } catch (e) { return fieldError(c, e); }
+  });
+
+  app.post("/api/field-logger/next-visit", async (c) => {
+    try {
+      const { device, member, posting } = await authenticateFieldDevice(bearer(c));
+      if (!posting) return c.json({ error: "You are not posted to a city yet — ask for a posting first" }, 403);
+      const body: any = (await readBody(c)) ?? {};
+      let location = await getFieldLocation(c.env.DB, String(member.id));
+      if (body?.lat !== undefined && body?.lon !== undefined) {
+        location = await saveFieldLocation(c.env.DB, String(member.id), String(device.id), {
+          lat: body.lat, lon: body.lon, accuracy: body.accuracy, capturedAt: body.capturedAt,
+        });
+      }
+      if (!location) return c.json({ error: "Share your location first to get the next best visit" }, 400);
+      const out = await nextBestVisit(
+        c.env.DB, posting as any, body, location,
+        c.env.OSRM_BASE_URL, c.env.OPTIMIZER_URL,
+      );
+      return c.json(out);
+    } catch (e) {
+      if (e instanceof NextVisitError) return c.json({ error: e.message }, e.status as any);
+      return fieldError(c, e);
+    }
+  });
+
   // ── Phone door: visit intake (same FieldReportDraft pipeline as forms) ──
   // Region/city always come from the posting, never the phone. The visit
-  // carries its own UUID so a retried submit cannot double-record.
+  // carries its own UUID and a check-in session so it cannot double-record
+  // or bypass the check-in gate.
   app.get("/api/field-logger/customers/search", async (c) => {
     try {
       const { posting } = await authenticateFieldDevice(bearer(c));
@@ -269,7 +356,7 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
       const { member, posting } = await authenticateFieldDevice(bearer(c));
       if (!posting) return c.json({ error: "You are not posted to a city yet" }, 403);
       const out = await submitVisit(c.env.DB, member, posting, body ?? {});
-      notifyLive(c, { type: LiveEvent.HumanResources });
+      touched(c);
       return c.json({ draft: out.draft, created: out.created }, out.created ? 201 : 200);
     } catch (e) { return fieldError(c, e); }
   });
