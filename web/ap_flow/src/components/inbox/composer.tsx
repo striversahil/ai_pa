@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { Clock3, Hand, LockKeyhole, Send, Sparkles, Undo2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CalendarClock, Clock3, Hand, LockKeyhole, Send, Sparkles, Undo2 } from "lucide-react";
 import { COMMAND_HINTS } from "@/lib/inbox-commands";
 import { isWindowOpen } from "@/lib/inbox-utils";
 import type { ConversationRecord } from "@/lib/types";
 import { cn } from "../ui";
+import { ScheduleDialog } from "../scheduler/schedule-dialog";
 
 function remainingLabel(expiresAt: string | null, now: number): string {
   if (!expiresAt) return "Customer service window closed";
@@ -45,6 +46,8 @@ export function Composer({
   focusToken: number;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleNotice, setScheduleNotice] = useState("");
   const open = isWindowOpen(conversation.service_window_expires_at, now);
   const optedOut = Boolean(conversation.opted_out);
 
@@ -69,6 +72,14 @@ export function Composer({
       {notice ? (
         <div className="mb-2.5 flex items-start justify-between gap-3 rounded-xl bg-[var(--brand-soft)] px-3 py-2 text-[11.5px] leading-relaxed text-[#4b5d12]">
           <span>{notice}</span>
+        </div>
+      ) : null}
+      {scheduleNotice ? (
+        <div className="mb-2.5 flex items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11.5px] leading-relaxed text-emerald-800">
+          <span className="flex-1">{scheduleNotice}</span>
+          <button type="button" onClick={() => setScheduleNotice("")} aria-label="Dismiss schedule notice">
+            ×
+          </button>
         </div>
       ) : null}
       {error ? (
@@ -176,6 +187,15 @@ export function Composer({
               </button>
               <button
                 type="button"
+                onClick={() => setScheduleOpen(true)}
+                disabled={busy || !text.trim()}
+                className="btn btn-ghost h-8 px-2.5 text-[11px] disabled:cursor-not-allowed disabled:opacity-40"
+                title="Schedule this message"
+              >
+                <CalendarClock size={12} /> Schedule
+              </button>
+              <button
+                type="button"
                 onClick={onSend}
                 disabled={busy || !text.trim()}
                 className="btn btn-primary h-8 px-3 text-[11px] disabled:cursor-not-allowed disabled:opacity-40"
@@ -190,6 +210,22 @@ export function Composer({
       <p className="mt-2 px-1 text-[9.5px] leading-relaxed text-slate-400">
         Enter sends · Shift + Enter adds a line · <span className="font-medium text-slate-500">/help</span> shows commands
       </p>
+
+      {scheduleOpen ? (
+        <ScheduleDialog
+          open={scheduleOpen}
+          onClose={() => setScheduleOpen(false)}
+          title="Schedule WhatsApp message"
+          kind="whatsapp.message"
+          payload={{ to: conversation.phone, type: "text", text }}
+          defaultName={"Message to " + (conversation.name || conversation.phone)}
+          allowRecurrence
+          onCreated={() => {
+            setScheduleNotice("Message scheduled. Manage it in Schedules.");
+            onTextChange("");
+          }}
+        />
+      ) : null}
     </div>
   );
 }

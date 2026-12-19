@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { getD1, q, one } from "./db";
 import { enqueueCampaign } from "./jobs";
 import { estimateCost } from "./rates";
+import { emitWebhookEvent } from "./webhook-events";
+import { normalizePhone } from "./phone";
+import { getSendingSettings } from "./settings";
+import { extractVariables } from "./template-payload";
 import type { CampaignRecord, CampaignRecipient, TemplateRecord } from "./types";
 
 export async function listCampaigns(): Promise<CampaignRecord[]> {
@@ -64,6 +68,90 @@ export async function createCampaign(args: {
   return campaign;
 }
 
+export async function createCampaignFromRecipients(args: {
+  name?: string;
+  templateId: string;
+  rate?: number;
+  recipients: unknown;
+}): Promise<CampaignRecord> {
+  const template = await one<TemplateRecord>("SELECT * FROM templates WHERE id = $1", [args.templateId]);
+  if (!template) throw new Error("Template not found.");
+  if (template.status !== "APPROVED") throw new Error("Only approved templates can be used in a campaign.");
+  if (!Array.isArray(args.recipients) || args.recipients.length === 0) {
+    throw new Error("Provide at least one recipient.");
+  }
+  if (args.recipients.length > 50000) throw new Error("At most 50,000 recipients per campaign.");
+  const sending = await getSendingSettings();
+  const variables = extractVariables(template.body_text);
+  const hasMedia = ["IMAGE", "VIDEO", "DOCUMENT"].includes(template.header_type);
+  const suppressedRows = await q<{ phone: string }>("SELECT phone FROM suppressions");
+  const suppressed = new Set(suppressedRows.rows.map((row) => row.phone));
+  const seen = new Set<string>();
+  const rows: Array<{
+    row_number: number;
+    phone: string;
+    params: Record<string, string>;
+    media_url: string | null;
+    status: string;
+  }> = [];
+  args.recipients.forEach((raw, index) => {
+    const row = raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : {};
+    const phone = normalizePhone(String(row.phone || row.to || "").trim(), sending.defaultCountry);
+    if (!phone) throw new Error("Recipient " + (index + 1) + " has an invalid phone number.");
+    if (seen.has(phone)) return;
+    seen.add(phone);
+    const params: Record<string, string> = {};
+    const sourceParams = row.params && typeof row.params === "object" ? (row.params as Record<string, unknown>) : row;
+    for (const variable of variables) {
+      const value = String(sourceParams[variable] ?? "").trim();
+      if (!value) throw new Error("Recipient " + (index + 1) + " is missing {{" + variable + "}}.");
+      params[variable] = value;
+    }
+    const media = String(row.media_url || row.mediaUrl || "").trim() || template.header_media_url || null;
+    if (hasMedia && (!media || !/^https:\/\//i.test(media))) {
+      throw new Error("Recipient " + (index + 1) + " needs an HTTPS media URL.");
+    }
+    rows.push({
+      row_number: index + 2,
+      phone,
+      params,
+      media_url: media,
+      status: suppressed.has(phone) ? "SKIPPED" : "PENDING",
+    });
+  });
+  if (rows.length === 0) throw new Error("No valid recipients to send to.");
+  const campaignId = randomUUID();
+  const rate = Math.max(1, Math.min(80, Number(args.rate) || 10));
+  const estimated = estimateCost(template.category, rows.filter((row) => row.status === "PENDING").length);
+  await q(
+    `INSERT INTO campaigns (id, name, template_id, status, rate, total_count, estimated_cost, created_at, updated_at)
+     VALUES ($1,$2,$3,'DRAFT',$4,$5,$6,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+    [campaignId, String(args.name || "").trim().slice(0, 160) || template.name + " campaign", args.templateId, rate, rows.length, estimated]
+  );
+  const db = getD1();
+  let batch = [];
+  for (const row of rows) {
+    batch.push(
+      db
+        .prepare(
+          "INSERT OR IGNORE INTO campaign_recipients (id, campaign_id, row_number, phone, params, media_url, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
+        )
+        .bind(randomUUID(), campaignId, row.row_number, row.phone, JSON.stringify(row.params), row.media_url, row.status)
+    );
+    if (batch.length >= 50) {
+      await db.batch(batch);
+      batch = [];
+    }
+  }
+  if (batch.length > 0) await db.batch(batch);
+  await recountCampaign(campaignId);
+  const campaign = await getCampaign(campaignId);
+  if (!campaign) throw new Error("Campaign could not be created.");
+  return campaign;
+}
+
 export async function startCampaign(id: string): Promise<CampaignRecord> {
   const campaign = await getCampaign(id);
   if (!campaign) throw new Error("Campaign not found.");
@@ -79,13 +167,26 @@ export async function startCampaign(id: string): Promise<CampaignRecord> {
   }
   const updated = await getCampaign(id);
   if (!updated) throw new Error("Campaign not found after start.");
+  await emitCampaignStatus(updated);
   return updated;
+}
+
+async function emitCampaignStatus(campaign: CampaignRecord): Promise<void> {
+  await emitWebhookEvent("campaign.status_changed", {
+    campaign_id: campaign.id,
+    name: campaign.name,
+    status: campaign.status,
+    sent_count: campaign.sent_count,
+    failed_count: campaign.failed_count,
+    total_count: campaign.total_count,
+  });
 }
 
 export async function pauseCampaign(id: string): Promise<CampaignRecord> {
   await q("UPDATE campaigns SET status = 'PAUSED', updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND status IN ('RUNNING','QUEUED')", [id]);
   const campaign = await getCampaign(id);
   if (!campaign) throw new Error("Campaign not found.");
+  await emitCampaignStatus(campaign);
   return campaign;
 }
 
@@ -99,6 +200,7 @@ export async function cancelCampaign(id: string): Promise<CampaignRecord> {
   await recountCampaign(id);
   const campaign = await getCampaign(id);
   if (!campaign) throw new Error("Campaign not found.");
+  await emitCampaignStatus(campaign);
   return campaign;
 }
 
@@ -177,6 +279,15 @@ export async function applyWebhookStatus(
     );
   }
   await recountCampaign(recipient.campaign_id);
+  await emitWebhookEvent("message.status_updated", {
+    wamid,
+    campaign_id: recipient.campaign_id,
+    recipient_id: recipient.id,
+    phone: recipient.phone,
+    status,
+    error_code: errorCode,
+    error_message: errorMessage,
+  });
 }
 
 export async function campaignStats(id: string): Promise<Record<string, number>> {

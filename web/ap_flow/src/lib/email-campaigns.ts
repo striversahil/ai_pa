@@ -3,6 +3,7 @@ import { execute, getD1, initDb, one, q } from "./db";
 import { getEmailConfig, isEmailSenderConfigured } from "./email-settings";
 import { listEmailAudience } from "./email-audience";
 import { isValidEmail, lintEmail, normalizeEmail } from "./email-utils";
+import { emitWebhookEvent } from "./webhook-events";
 import type {
   EmailCampaignRecord,
   EmailEventRecord,
@@ -81,6 +82,25 @@ export async function recordEmailEvent(input: {
       input.payload || {},
     ]
   );
+  await emitWebhookEvent("email.event", {
+    campaign_id: input.campaignId || null,
+    recipient_id: input.recipientId || null,
+    email: input.email || null,
+    type: input.type,
+    detail: input.detail || null,
+    payload: input.payload || {},
+  });
+}
+
+async function emitEmailCampaignStatus(campaign: EmailCampaignRecord): Promise<void> {
+  await emitWebhookEvent("email.campaign_status_changed", {
+    campaign_id: campaign.id,
+    name: campaign.name,
+    status: campaign.status,
+    total_count: campaign.total_count,
+    sent_count: campaign.sent_count,
+    failed_count: campaign.failed_count,
+  });
 }
 
 export async function createEmailCampaign(input: CreateEmailCampaignInput): Promise<EmailCampaignRecord> {
@@ -161,7 +181,9 @@ export async function startEmailCampaign(id: string): Promise<EmailCampaignRecor
     detail: audience.contacts.length + " contacts queued, " + (audience.contacts.length - eligible) + " suppressed",
     payload: { total: audience.contacts.length, eligible, skipped: audience.contacts.length - eligible },
   });
-  return (await refreshEmailCampaignCounts(campaign.id)) as EmailCampaignRecord;
+  const started = (await refreshEmailCampaignCounts(campaign.id)) as EmailCampaignRecord;
+  await emitEmailCampaignStatus(started);
+  return started;
 }
 
 export async function refreshEmailCampaignCounts(campaignId: string): Promise<EmailCampaignRecord | null> {
@@ -210,7 +232,9 @@ export async function cancelEmailCampaign(id: string): Promise<EmailCampaignReco
     [id, nowIso()]
   );
   await recordEmailEvent({ campaignId: id, type: "CAMPAIGN_CANCELLED", detail: "Campaign cancelled" });
-  return (await refreshEmailCampaignCounts(id)) as EmailCampaignRecord;
+  const cancelled = (await refreshEmailCampaignCounts(id)) as EmailCampaignRecord;
+  await emitEmailCampaignStatus(cancelled);
+  return cancelled;
 }
 
 export async function applyEmailCampaignAction(
@@ -228,7 +252,9 @@ export async function applyEmailCampaignAction(
       [id]
     );
     await recordEmailEvent({ campaignId: id, type: "CAMPAIGN_PAUSED", detail: "Campaign paused" });
-    return (await getEmailCampaign(id)) as EmailCampaignRecord;
+    const paused = (await getEmailCampaign(id)) as EmailCampaignRecord;
+    await emitEmailCampaignStatus(paused);
+    return paused;
   }
   if (action === "resume") {
     if (campaign.status !== "PAUSED") throw new Error("Only paused campaigns can be resumed.");
@@ -237,9 +263,43 @@ export async function applyEmailCampaignAction(
       [id]
     );
     await recordEmailEvent({ campaignId: id, type: "CAMPAIGN_RESUMED", detail: "Campaign resumed" });
-    return (await getEmailCampaign(id)) as EmailCampaignRecord;
+    const resumed = (await getEmailCampaign(id)) as EmailCampaignRecord;
+    await emitEmailCampaignStatus(resumed);
+    return resumed;
   }
   throw new Error("Unknown campaign action.");
+}
+
+export async function cloneEmailCampaignDraft(id: string, label?: string): Promise<EmailCampaignRecord> {
+  const source = await getEmailCampaign(id);
+  if (!source) throw new Error("Email campaign not found.");
+  if (source.status !== "DRAFT") {
+    throw new Error("Only draft email campaigns can be cloned for recurring starts.");
+  }
+  const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+  const suffix = label ? " · " + label : " · " + stamp;
+  const name = (source.name + suffix).slice(0, 120);
+  const newId = randomUUID();
+  await execute(
+    `INSERT INTO email_campaigns
+       (id, name, subject, preheader, from_name, from_email, reply_to, html_body, text_body, status, linter)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'DRAFT',$10)`,
+    [
+      newId,
+      name,
+      source.subject,
+      source.preheader,
+      source.from_name,
+      source.from_email,
+      source.reply_to,
+      source.html_body,
+      source.text_body,
+      JSON.stringify(source.linter || []),
+    ]
+  );
+  const clone = await getEmailCampaign(newId);
+  if (!clone) throw new Error("Could not clone email campaign.");
+  return clone;
 }
 
 export async function deleteEmailCampaign(id: string): Promise<boolean> {

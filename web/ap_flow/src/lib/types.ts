@@ -330,6 +330,7 @@ export interface InboxQuery {
   source?: string | "all";
   assignee?: string | "all" | "unassigned";
   limit?: number;
+  offset?: number;
 }
 
 export interface InboxCounts {

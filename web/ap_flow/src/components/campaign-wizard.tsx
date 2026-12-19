@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -34,6 +35,21 @@ const STEPS = [
   { number: 2, label: "Audience", note: "Upload and validate" },
   { number: 3, label: "Review", note: "Set pace and launch" },
 ];
+
+function localDateTimeValue(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return (
+    date.getFullYear() +
+    "-" +
+    pad(date.getMonth() + 1) +
+    "-" +
+    pad(date.getDate()) +
+    "T" +
+    pad(date.getHours()) +
+    ":" +
+    pad(date.getMinutes())
+  );
+}
 
 function StepHeader({ step, title, description, children }: {
   step: string;
@@ -106,6 +122,8 @@ export function CampaignWizard({
   const [name, setName] = useState("");
   const [rate, setRate] = useState(defaultRate || 10);
   const [startNow, setStartNow] = useState(true);
+  const [scheduleMode, setScheduleMode] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState(() => localDateTimeValue(new Date(Date.now() + 60 * 60 * 1000)));
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
 
@@ -186,6 +204,13 @@ export function CampaignWizard({
     if (!template || !summary) return;
     if (!name.trim()) return setError("Name the campaign.");
     if (validRows === 0) return setError("There are no valid recipients to send to.");
+    let scheduledIso = "";
+    if (scheduleMode) {
+      const target = new Date(scheduledAt);
+      if (!scheduledAt || Number.isNaN(target.getTime())) return setError("Choose a valid schedule date and time.");
+      if (target.getTime() <= Date.now()) return setError("Schedule time must be in the future.");
+      scheduledIso = target.toISOString();
+    }
     setCreating(true);
     setError("");
     try {
@@ -197,13 +222,33 @@ export function CampaignWizard({
           templateId: template.id,
           importId: summary.import.id,
           rate,
-          start: startNow,
+          start: startNow && !scheduleMode,
         }),
       });
       const data = (await response.json()) as { campaign?: { id: string }; error?: string };
       if (!response.ok || !data.campaign) {
         setError(data.error || "Could not create the campaign.");
         return;
+      }
+      if (scheduleMode) {
+        const scheduleResponse = await fetch("/api/schedules", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: "Launch " + name.trim(),
+            kind: "whatsapp.campaign.action",
+            targetId: data.campaign.id,
+            payload: { action: "start" },
+            runAt: scheduledIso,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+            scheduleType: "once",
+          }),
+        });
+        const scheduleData = (await scheduleResponse.json()) as { error?: string };
+        if (!scheduleResponse.ok) {
+          setError(scheduleData.error || "Campaign created, but the schedule could not be saved. Schedule it from the campaign page.");
+          return;
+        }
       }
       router.push("/campaigns/" + data.campaign.id);
       router.refresh();
@@ -499,16 +544,32 @@ export function CampaignWizard({
                 </div>
                 <div>
                   <span className="label">When to send</span>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <button type="button" onClick={() => setStartNow(true)} className={cn("rounded-xl border px-3.5 py-3 text-left", startNow ? "border-emerald-400 bg-emerald-50/60" : "border-slate-200 bg-white")}>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <button type="button" onClick={() => { setStartNow(true); setScheduleMode(false); }} className={cn("rounded-xl border px-3.5 py-3 text-left", startNow && !scheduleMode ? "border-emerald-400 bg-emerald-50/60" : "border-slate-200 bg-white")}>
                       <div className="flex items-center gap-2 text-[11.5px] font-semibold text-slate-800"><Play size={13} className="text-emerald-600" /> Start immediately</div>
                       <p className="mt-1 text-[10px] text-slate-400">Queue the campaign and begin sending now.</p>
                     </button>
-                    <button type="button" onClick={() => setStartNow(false)} className={cn("rounded-xl border px-3.5 py-3 text-left", !startNow ? "border-emerald-400 bg-emerald-50/60" : "border-slate-200 bg-white")}>
+                    <button type="button" onClick={() => { setStartNow(false); setScheduleMode(false); }} className={cn("rounded-xl border px-3.5 py-3 text-left", !startNow && !scheduleMode ? "border-emerald-400 bg-emerald-50/60" : "border-slate-200 bg-white")}>
                       <div className="flex items-center gap-2 text-[11.5px] font-semibold text-slate-800"><FileSpreadsheet size={13} className="text-slate-500" /> Save as draft</div>
                       <p className="mt-1 text-[10px] text-slate-400">Create it now and launch from the campaign page.</p>
                     </button>
+                    <button type="button" onClick={() => { setStartNow(false); setScheduleMode(true); }} className={cn("rounded-xl border px-3.5 py-3 text-left", scheduleMode ? "border-emerald-400 bg-emerald-50/60" : "border-slate-200 bg-white")}>
+                      <div className="flex items-center gap-2 text-[11.5px] font-semibold text-slate-800"><CalendarClock size={13} className="text-sky-600" /> Schedule launch</div>
+                      <p className="mt-1 text-[10px] text-slate-400">Create as draft and start automatically at a chosen time.</p>
+                    </button>
                   </div>
+                  {scheduleMode ? (
+                    <div className="mt-3 max-w-xs">
+                      <label className="label" htmlFor="campaign-schedule-at">Launch date and time (your timezone)</label>
+                      <input
+                        id="campaign-schedule-at"
+                        type="datetime-local"
+                        className="input"
+                        value={scheduledAt}
+                        onChange={(event) => setScheduledAt(event.target.value)}
+                      />
+                    </div>
+                  ) : null}
                 </div>
               </StepHeader>
 
@@ -552,7 +613,7 @@ export function CampaignWizard({
             ) : (
               <button type="button" onClick={create} disabled={creating || validRows === 0} className="btn btn-primary">
                 {creating ? <Loader2 size={14} className="animate-spin" /> : <Rocket size={14} />}
-                {creating ? "Creating..." : startNow ? "Create & start sending" : "Create draft"}
+                {creating ? "Creating..." : scheduleMode ? "Create & schedule launch" : startNow ? "Create & start sending" : "Create draft"}
               </button>
             )}
           </div>

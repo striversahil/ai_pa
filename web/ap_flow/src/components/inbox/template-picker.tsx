@@ -1,20 +1,25 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Send, Sparkles, X } from "lucide-react";
+import { CalendarClock, Send, Sparkles, X } from "lucide-react";
 import type { TemplateRecord } from "@/lib/types";
 import { extractVariables, previewBody } from "@/lib/template-payload";
+import { ScheduleDialog } from "../scheduler/schedule-dialog";
 
 export function TemplatePicker({
   templates,
+  phone,
   onClose,
   onSend,
+  onScheduled,
   busy,
   error,
 }: {
   templates: TemplateRecord[];
+  phone: string;
   onClose: () => void;
   onSend: (templateId: string, params: Record<string, string>) => void;
+  onScheduled?: (name: string) => void;
   busy: boolean;
   error: string | null;
 }) {
@@ -22,6 +27,7 @@ export function TemplatePicker({
   const selected = templates.find((template) => template.id === selectedId) || templates[0];
   const variables = selected ? extractVariables(selected.body_text) : [];
   const [params, setParams] = useState<Record<string, string>>({});
+  const [scheduleOpen, setScheduleOpen] = useState(false);
 
   useEffect(() => {
     if (!selected) return;
@@ -148,6 +154,15 @@ export function TemplatePicker({
           <button
             type="button"
             disabled={!complete || busy}
+            onClick={() => selected && setScheduleOpen(true)}
+            className="btn btn-ghost"
+            title="Schedule this template"
+          >
+            <CalendarClock size={14} /> Schedule
+          </button>
+          <button
+            type="button"
+            disabled={!complete || busy}
             onClick={() => selected && onSend(selected.id, params)}
             className="btn btn-primary"
           >
@@ -155,6 +170,23 @@ export function TemplatePicker({
           </button>
         </div>
       </div>
+
+      {scheduleOpen && selected ? (
+        <ScheduleDialog
+          open={scheduleOpen}
+          onClose={() => setScheduleOpen(false)}
+          title="Schedule WhatsApp template"
+          kind="whatsapp.message"
+          payload={{ to: phone, type: "template", templateId: selected.id, params }}
+          defaultName={selected.name + " · " + phone}
+          allowRecurrence
+          onCreated={(schedule) => {
+            setScheduleOpen(false);
+            onScheduled?.(String(schedule.name || selected.name));
+            onClose();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   ExternalLink,
   FileText,
@@ -74,6 +75,22 @@ export function AdsSetupForm({
   const [trackingLinkId, setTrackingLinkId] = useState("");
   const [whatsappPhone, setWhatsappPhone] = useState("");
   const [activateNow, setActivateNow] = useState(false);
+  const [scheduleActivate, setScheduleActivate] = useState(false);
+  const [activateAt, setActivateAt] = useState(() => {
+    const date = new Date(Date.now() + 60 * 60 * 1000);
+    const pad = (value: number) => String(value).padStart(2, "0");
+    return (
+      date.getFullYear() +
+      "-" +
+      pad(date.getMonth() + 1) +
+      "-" +
+      pad(date.getDate()) +
+      "T" +
+      pad(date.getHours()) +
+      ":" +
+      pad(date.getMinutes())
+    );
+  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -85,6 +102,21 @@ export function AdsSetupForm({
     setError("");
     setNotice("");
     setResult(null);
+    let activateIso = "";
+    if (scheduleActivate) {
+      const target = new Date(activateAt);
+      if (!activateAt || Number.isNaN(target.getTime())) {
+        setError("Choose a valid activation date and time.");
+        setSubmitting(false);
+        return;
+      }
+      if (target.getTime() <= Date.now()) {
+        setError("Activation time must be in the future.");
+        setSubmitting(false);
+        return;
+      }
+      activateIso = target.toISOString();
+    }
     try {
       const response = await fetch("/api/ads/campaigns", {
         method: "POST",
@@ -107,18 +139,27 @@ export function AdsSetupForm({
           destinationUrl,
           trackingLinkId,
           whatsappPhone,
-          status: activateNow ? "ACTIVE" : "PAUSED",
+          status: scheduleActivate ? "PAUSED" : activateNow ? "ACTIVE" : "PAUSED",
+          ...(scheduleActivate ? { activateAt: activateIso } : {}),
         }),
       });
-      const data = (await response.json()) as { result?: AdSetupResult; error?: string };
+      const data = (await response.json()) as {
+        result?: AdSetupResult;
+        schedule?: { next_run_at?: string };
+        error?: string;
+      };
       if (!response.ok || !data.result) {
         setError(data.error || "Could not create the Meta Ads campaign.");
         return;
       }
       setResult(data.result);
       setNotice(
-        "Created in Meta as " +
-          (activateNow ? "ACTIVE" : "PAUSED") +
+        "Created in Meta as PAUSED" +
+          (scheduleActivate && data.schedule?.next_run_at
+            ? " and scheduled to activate at " + new Date(data.schedule.next_run_at).toLocaleString()
+            : activateNow
+              ? " and active"
+              : "") +
           ". Campaign " +
           data.result.campaignId +
           " · Ad " +
@@ -275,8 +316,11 @@ export function AdsSetupForm({
             <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[var(--line)] bg-[#fafaf7] px-3 py-2.5">
               <input
                 type="checkbox"
-                checked={activateNow}
-                onChange={(event) => setActivateNow(event.target.checked)}
+                checked={activateNow && !scheduleActivate}
+                onChange={(event) => {
+                  setActivateNow(event.target.checked);
+                  if (event.target.checked) setScheduleActivate(false);
+                }}
                 className="mt-0.5 h-3.5 w-3.5 accent-[#141412]"
               />
               <span>
@@ -286,6 +330,36 @@ export function AdsSetupForm({
                 </span>
               </span>
             </label>
+            <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-[var(--line)] bg-[#fafaf7] px-3 py-2.5">
+              <input
+                type="checkbox"
+                checked={scheduleActivate}
+                onChange={(event) => {
+                  setScheduleActivate(event.target.checked);
+                  if (event.target.checked) setActivateNow(false);
+                }}
+                className="mt-0.5 h-3.5 w-3.5 accent-[#141412]"
+              />
+              <span>
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                  <CalendarClock size={12} /> Schedule activation
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-relaxed text-slate-400">
+                  Create paused now and activate the campaign, ad set and ad automatically at the chosen time.
+                </span>
+              </span>
+            </label>
+            {scheduleActivate ? (
+              <label className="block">
+                <span className="label">Activation date and time (your timezone)</span>
+                <input
+                  type="datetime-local"
+                  className="input"
+                  value={activateAt}
+                  onChange={(event) => setActivateAt(event.target.value)}
+                />
+              </label>
+            ) : null}
 
             {error ? (
               <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-[10.5px] text-rose-700">
@@ -314,7 +388,7 @@ export function AdsSetupForm({
 
             <button type="submit" disabled={submitting || !configured} className="btn btn-primary w-full justify-center">
               {submitting ? <Loader2 size={14} className="animate-spin" /> : <Megaphone size={14} />}
-              {submitting ? "Creating in Meta..." : activateNow ? "Create & activate campaign" : "Create paused campaign"}
+              {submitting ? "Creating in Meta..." : scheduleActivate ? "Create & schedule activation" : activateNow ? "Create & activate campaign" : "Create paused campaign"}
             </button>
             <p className="text-[10px] leading-relaxed text-slate-400">
               Meta creates the hierarchy with the chosen destination: Lead Ads optimization for forms, Conversations for

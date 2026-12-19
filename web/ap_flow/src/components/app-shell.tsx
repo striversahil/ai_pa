@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
+  CalendarClock,
   CornerDownLeft,
   Inbox,
   LayoutDashboard,
@@ -67,12 +68,15 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/templates", label: "WhatsApp Templates", icon: LayoutTemplate, description: "Approved WhatsApp message library", keywords: "whatsapp messages content templates meta" },
       { href: "/email", label: "Email Marketing", icon: Mail, description: "Email campaigns, audience and deliverability", keywords: "email mail newsletter campaigns deliverability dkim spf" },
       { href: "/ads", label: "Meta Ads", icon: Megaphone, description: "Meta lead ads, CTWA and landing tracking", keywords: "ads meta facebook instagram campaigns ctwa lead forms tracking" },
+      { href: "/schedules", label: "Schedules", icon: CalendarClock, description: "Scheduled WhatsApp, email and Meta Ads activities", keywords: "schedule calendar recurring automation queue" },
     ],
   },
   {
     label: "Configuration",
     items: [
       { href: "/settings/integrations", label: "Integrations", icon: Plug, description: "WhatsApp, Meta Ads, Email and Marketplaces", keywords: "integrations connections whatsapp meta email marketplaces credentials" },
+      { href: "/settings/api", label: "API & Webhooks", icon: Webhook, description: "API keys, outbound webhooks and deliveries", keywords: "api keys webhooks developers tokens endpoints" },
+      { href: "/api-docs", label: "API Docs", icon: Webhook, description: "Complete API reference and OpenAPI spec", keywords: "api documentation openapi reference endpoints developers" },
       { href: "/settings", label: "Settings", icon: Settings, description: "Workspace defaults and admin", keywords: "configuration defaults workspace admin", exact: true },
     ],
   },
@@ -99,11 +103,14 @@ const PAGE_META: Array<{ prefix: string; label: string; section: string }> = [
   { prefix: "/campaigns", label: "WhatsApp Campaigns", section: "WhatsApp" },
   { prefix: "/email", label: "Email Marketing", section: "Email" },
   { prefix: "/ads", label: "Meta Ads", section: "Meta Ads" },
+  { prefix: "/schedules", label: "Schedules", section: "Marketing" },
   { prefix: "/settings/integrations/whatsapp", label: "WhatsApp Cloud API", section: "Configuration" },
   { prefix: "/settings/integrations/meta-ads", label: "Meta Ads connection", section: "Configuration" },
   { prefix: "/settings/integrations/email", label: "Email sending", section: "Configuration" },
   { prefix: "/settings/integrations/marketplaces", label: "Marketplaces", section: "Configuration" },
   { prefix: "/settings/integrations", label: "Integrations", section: "Configuration" },
+  { prefix: "/settings/api", label: "API & Webhooks", section: "Configuration" },
+  { prefix: "/api-docs", label: "API Documentation", section: "Developers" },
   { prefix: "/settings", label: "Settings", section: "Configuration" },
 ];
 

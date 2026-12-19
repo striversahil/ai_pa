@@ -129,8 +129,10 @@ export function InboxWorkspace(props: InboxWorkspaceProps) {
       {s.pickerOpen && selected ? (
         <TemplatePicker
           templates={s.templates}
+          phone={selected.phone}
           onClose={() => s.setPickerOpen(false)}
           onSend={(templateId, params) => void s.sendTemplate(templateId, params)}
+          onScheduled={(name) => s.setNotice("Scheduled: " + name + ". Manage it in Schedules.")}
           busy={s.busy}
           error={s.pickerError}
         />

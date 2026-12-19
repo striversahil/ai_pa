@@ -431,3 +431,195 @@ export async function fetchMetaTemplates(
   );
   return response.data || [];
 }
+
+function messageWamid(response: { messages?: Array<{ id: string }> }): string {
+  const wamid = response.messages?.[0]?.id;
+  if (!wamid) {
+    throw new MetaError("Meta accepted the request but returned no message id", {
+      title: "Unexpected response",
+      retryable: false,
+      httpStatus: 502,
+    });
+  }
+  return wamid;
+}
+
+async function postMessage(
+  config: MetaConfig,
+  payload: Record<string, unknown>
+): Promise<{ wamid: string; status: "SENT" | "DELIVERED" | "READ" }> {
+  const response = await graphRequest<{ messages?: Array<{ id: string }> }>(
+    config,
+    encodeURIComponent(config.phoneNumberId) + "/messages",
+    { method: "POST", body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...payload }) }
+  );
+  return { wamid: messageWamid(response), status: "SENT" };
+}
+
+export type WhatsAppMediaKind = "image" | "video" | "document" | "audio" | "sticker";
+
+export async function sendMediaMessage(
+  config: MetaConfig,
+  args: {
+    to: string;
+    type: WhatsAppMediaKind;
+    link?: string | null;
+    mediaId?: string | null;
+    caption?: string | null;
+    filename?: string | null;
+  }
+): Promise<{ wamid: string; status: "SENT" | "DELIVERED" | "READ" }> {
+  const media: Record<string, unknown> = {};
+  if (args.link) media.link = args.link;
+  else if (args.mediaId) media.id = args.mediaId;
+  else {
+    throw new MetaError("Provide a public HTTPS media link or a Meta media id.", {
+      title: "Media missing",
+      httpStatus: 400,
+    });
+  }
+  if (args.caption && args.type !== "audio" && args.type !== "sticker") media.caption = args.caption;
+  if (args.filename && args.type === "document") media.filename = args.filename;
+  return postMessage(config, { to: args.to, type: args.type, [args.type]: media });
+}
+
+export async function sendInteractiveMessage(
+  config: MetaConfig,
+  args: {
+    to: string;
+    interactive: Record<string, unknown>;
+  }
+): Promise<{ wamid: string; status: "SENT" | "DELIVERED" | "READ" }> {
+  return postMessage(config, { to: args.to, type: "interactive", interactive: args.interactive });
+}
+
+export async function sendLocationMessage(
+  config: MetaConfig,
+  args: {
+    to: string;
+    latitude: number;
+    longitude: number;
+    name?: string | null;
+    address?: string | null;
+  }
+): Promise<{ wamid: string; status: "SENT" | "DELIVERED" | "READ" }> {
+  const location: Record<string, unknown> = {
+    latitude: args.latitude,
+    longitude: args.longitude,
+  };
+  if (args.name) location.name = args.name;
+  if (args.address) location.address = args.address;
+  return postMessage(config, { to: args.to, type: "location", location });
+}
+
+export async function sendContactsMessage(
+  config: MetaConfig,
+  args: { to: string; contacts: unknown[] }
+): Promise<{ wamid: string; status: "SENT" | "DELIVERED" | "READ" }> {
+  return postMessage(config, { to: args.to, type: "contacts", contacts: args.contacts });
+}
+
+export async function sendReactionMessage(
+  config: MetaConfig,
+  args: { to: string; messageId: string; emoji: string }
+): Promise<{ wamid: string; status: "SENT" | "DELIVERED" | "READ" }> {
+  return postMessage(config, {
+    to: args.to,
+    type: "reaction",
+    reaction: { message_id: args.messageId, emoji: args.emoji },
+  });
+}
+
+export async function markMessageRead(
+  config: MetaConfig,
+  args: { messageId: string; typingIndicator?: boolean }
+): Promise<{ success: true }> {
+  const payload: Record<string, unknown> = {
+    messaging_product: "whatsapp",
+    status: "read",
+    message_id: args.messageId,
+  };
+  if (args.typingIndicator) payload.typing_indicator = { type: "text" };
+  await graphRequest<{ success?: boolean }>(
+    config,
+    encodeURIComponent(config.phoneNumberId) + "/messages",
+    { method: "POST", body: JSON.stringify(payload) }
+  );
+  return { success: true };
+}
+
+export async function uploadMedia(
+  config: MetaConfig,
+  args: { bytes: Uint8Array; mime: string; filename: string }
+): Promise<{ id: string }> {
+  if (!config.accessToken) {
+    throw new MetaError("No Meta access token is configured. Add one in Settings.", {
+      code: 190,
+      title: "Access token missing",
+      httpStatus: 400,
+    });
+  }
+  if (!config.phoneNumberId) {
+    throw new MetaError("Add your WhatsApp phone number ID first.", { httpStatus: 400 });
+  }
+  const form = new FormData();
+  form.set("messaging_product", "whatsapp");
+  form.set("type", args.mime);
+  form.set(
+    "file",
+    new Blob([args.bytes as unknown as BlobPart], { type: args.mime }),
+    args.filename || "upload"
+  );
+  let url = "https://graph.facebook.com/" + config.graphVersion + "/" + encodeURIComponent(config.phoneNumberId) + "/media";
+  if (config.appSecret) {
+    const proof = createHmac("sha256", config.appSecret).update(config.accessToken).digest("hex");
+    url += "?appsecret_proof=" + proof;
+  }
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + config.accessToken },
+    body: form,
+    signal: AbortSignal.timeout(60000),
+  });
+  const text = await response.text();
+  let body: { id?: string; error?: { message?: string; code?: number; error_user_title?: string } } = {};
+  try {
+    body = text ? JSON.parse(text) : {};
+  } catch {
+    body = {};
+  }
+  if (!response.ok || !body.id) {
+    throw new MetaError(body.error?.message || "Media upload failed", {
+      code: body.error?.code ?? null,
+      title: body.error?.error_user_title || "Media upload failed",
+      httpStatus: response.status,
+    });
+  }
+  return { id: body.id };
+}
+
+export async function getMediaInfo(
+  config: MetaConfig,
+  mediaId: string
+): Promise<{ id?: string; url?: string; mime_type?: string; file_size?: number }> {
+  return graphRequest<{ id?: string; url?: string; mime_type?: string; file_size?: number }>(
+    config,
+    encodeURIComponent(mediaId) + "?fields=id,mime_type,sha256,file_size,url"
+  );
+}
+
+export async function getPhoneNumberInfo(config: MetaConfig): Promise<Record<string, unknown>> {
+  return graphRequest<Record<string, unknown>>(
+    config,
+    encodeURIComponent(config.phoneNumberId) +
+      "?fields=id,display_phone_number,verified_name,quality_rating,status,code_verification_status"
+  );
+}
+
+export async function deleteMetaTemplate(config: MetaConfig, name: string): Promise<{ success?: boolean }> {
+  return graphRequest<{ success?: boolean }>(
+    config,
+    encodeURIComponent(config.wabaId) + "/message_templates?name=" + encodeURIComponent(name),
+    { method: "DELETE" }
+  );
+}

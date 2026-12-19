@@ -3,6 +3,7 @@ import { execute, one, q } from "./db";
 import { getContact, listContactIdentities } from "./contacts";
 import { isLeadPriority, isLeadStatus, leadEventSummary, mergeTimeline } from "./lead-utils";
 import { getLeadSource, resolveLeadSource } from "./lead-sources";
+import { emitWebhookEvent } from "./webhook-events";
 import type {
   Channel,
   LeadDetail,
@@ -30,16 +31,17 @@ export async function getLead(id: string): Promise<LeadRecord | null> {
   return one<LeadRecord>(LEAD_SELECT + " WHERE l.id = $1", [id]);
 }
 
-export async function listLeads(
-  options: {
-    status?: LeadStatus | "all";
-    channel?: Channel | "all";
-    assignee?: string | "all" | "unassigned";
-    source?: string | "all";
-    search?: string;
-    limit?: number;
-  } = {}
-): Promise<LeadRecord[]> {
+export interface LeadListOptions {
+  status?: LeadStatus | "all";
+  channel?: Channel | "all";
+  assignee?: string | "all" | "unassigned";
+  source?: string | "all";
+  search?: string;
+  limit?: number;
+  offset?: number;
+}
+
+function leadFilters(options: LeadListOptions): { clauses: string[]; params: unknown[] } {
   const params: unknown[] = [];
   const clauses: string[] = [];
   if (options.status && options.status !== "all") {
@@ -70,14 +72,34 @@ export async function listLeads(
         OR LOWER(COALESCE(ct.phone,'')) LIKE $${n} OR LOWER(COALESCE(ls.name,'')) LIKE $${n})`
     );
   }
+  return { clauses, params };
+}
+
+export async function listLeads(options: LeadListOptions = {}): Promise<LeadRecord[]> {
+  const { clauses, params } = leadFilters(options);
   const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
   const limit = Math.max(1, Math.min(200, options.limit || 100));
   params.push(limit);
+  const limitIndex = params.length;
+  params.push(Math.max(0, Math.round(options.offset || 0)));
   const result = await q<LeadRecord>(
-    LEAD_SELECT + where + " ORDER BY COALESCE(l.last_activity_at, l.created_at) DESC LIMIT $" + params.length,
+    LEAD_SELECT + where + " ORDER BY COALESCE(l.last_activity_at, l.created_at) DESC LIMIT $" + limitIndex + " OFFSET $" + params.length,
     params
   );
   return result.rows;
+}
+
+export async function countLeads(options: LeadListOptions = {}): Promise<number> {
+  const { clauses, params } = leadFilters(options);
+  const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
+  const row = await one<{ count: number }>(
+    `SELECT COUNT(*) AS count
+       FROM leads l
+       LEFT JOIN contacts ct ON ct.id = l.contact_id
+       LEFT JOIN lead_sources ls ON ls.id = l.source_id` + where,
+    params
+  );
+  return Number(row?.count || 0);
 }
 
 export async function createLeadEvent(args: {
@@ -226,7 +248,9 @@ export async function createLead(input: NewLeadInput): Promise<LeadRecord> {
     payload: { external_id: input.externalId || null },
     createdAt: input.lastActivityAt || null,
   });
-  return (await getLead(id)) as LeadRecord;
+  const created = (await getLead(id)) as LeadRecord;
+  await emitWebhookEvent("lead.created", { lead: created }, { channels: [input.channel] });
+  return created;
 }
 
 export async function ensureLeadForConversation(args: {
@@ -376,5 +400,11 @@ export async function updateLead(
   const idIndex = params.length;
   const setSql = [...sets, "updated_at = CURRENT_TIMESTAMP", "last_activity_at = CURRENT_TIMESTAMP"].join(", ");
   await execute(`UPDATE leads SET ${setSql} WHERE id = $${idIndex}`, params);
-  return (await getLead(id)) as LeadRecord;
+  const updated = (await getLead(id)) as LeadRecord;
+  await emitWebhookEvent(
+    "lead.updated",
+    { lead: updated, changes: patch },
+    { channels: updated.channel ? [updated.channel] : [] }
+  );
+  return updated;
 }

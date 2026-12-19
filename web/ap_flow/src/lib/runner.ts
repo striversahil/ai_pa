@@ -3,6 +3,7 @@ import { getMetaSettings } from "./settings";
 import { MetaError, sendTemplateMessage, sleep } from "./meta";
 import { buildSendComponents } from "./template-payload";
 import { getCampaign, recountCampaign } from "./campaigns";
+import { emitWebhookEvent } from "./webhook-events";
 import type { CampaignRecord, CampaignRecipient, TemplateRecord } from "./types";
 
 const FATAL_CODES = new Set([190, 368, 131051, 132001, 132015, 132016]);
@@ -15,6 +16,18 @@ const RETRY_WINDOW_MINUTES = 60;
 
 async function failCampaign(id: string, message: string): Promise<void> {
   await q("UPDATE campaigns SET status = 'FAILED', error = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1", [id, message]);
+  await emitWebhookEvent("campaign.status_changed", { campaign_id: id, status: "FAILED", error: message });
+}
+
+async function emitStatus(campaign: CampaignRecord): Promise<void> {
+  await emitWebhookEvent("campaign.status_changed", {
+    campaign_id: campaign.id,
+    name: campaign.name,
+    status: campaign.status,
+    sent_count: campaign.sent_count,
+    failed_count: campaign.failed_count,
+    total_count: campaign.total_count,
+  });
 }
 
 /**
@@ -196,6 +209,7 @@ export async function runCampaignSlice(
   if (campaign && campaign.status === "RUNNING" && pending === 0) {
     await q("UPDATE campaigns SET status = 'COMPLETED', completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1", [campaignId]);
     campaign = (await getCampaign(campaignId)) as CampaignRecord;
+    await emitStatus(campaign);
   }
 
   return {

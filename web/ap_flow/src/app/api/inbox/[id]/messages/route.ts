@@ -7,6 +7,7 @@ import { MetaError, sendTemplateMessage, sendTextMessage } from "@/lib/meta";
 import { getMetaSettings } from "@/lib/settings";
 import { getTemplate } from "@/lib/templates";
 import { buildSendComponents, extractVariables, previewBody } from "@/lib/template-payload";
+import { scheduleFromInline } from "@/lib/scheduler/service";
 
 function metaFailure(error: unknown): NextResponse {
   if (error instanceof MetaError) {
@@ -50,12 +51,36 @@ export async function POST(
     templateId?: string;
     params?: Record<string, string>;
     mediaUrl?: string;
+    scheduledAt?: string;
+    timezone?: string;
+    scheduleType?: string;
+    recurrence?: unknown;
+    schedule?: unknown;
+    scheduleName?: string;
   };
   try {
     body = (await request.json()) as typeof body;
   } catch {
     return bad("Enter a message or choose a template.");
   }
+
+  const schedulePayload =
+    body.kind === "template" || body.templateId
+      ? {
+          to: conversation.phone,
+          type: "template",
+          templateId: body.templateId,
+          params: body.params,
+          mediaUrl: body.mediaUrl,
+        }
+      : { to: conversation.phone, type: "text", text: body.text };
+  const schedule = await scheduleFromInline(body, {
+    kind: "whatsapp.message",
+    payload: schedulePayload,
+    name: body.scheduleName,
+    createdBy: user.id,
+  });
+  if (schedule) return ok({ schedule }, 201);
 
   const config = await getMetaSettings();
 

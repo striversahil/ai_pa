@@ -6,6 +6,8 @@ One inbox for every lead and conversation. ap_flow runs WhatsApp campaigns and a
 
 **Live app:** https://ap-flow.connect-bui2.workers.dev
 
+**API docs:** See [`API.md`](./API.md) for the complete API reference, or open `/api-docs` in the app. The OpenAPI 3.1 spec is served at `/api/openapi.json`. Use **Settings → API & Webhooks** (`/settings/api`) to create `apf_live_...` API keys for `/api/v1/*`, manage outbound webhook subscriptions and inspect deliveries. Dedicated inbound webhook receivers live under `/api/webhooks/*` (WhatsApp, Meta Leads, marketplaces, lead sources, email, tracking).
+
 ## What it does
 
 - **Template workflow** — write a template, attach an image, video or PDF sample directly from your device, preview it in a WhatsApp-style phone, submit it to Meta and track PENDING / APPROVED / REJECTED / PAUSED / DISABLED status.
@@ -21,13 +23,15 @@ One inbox for every lead and conversation. ap_flow runs WhatsApp campaigns and a
 - **Landing tracking** — first-party `/t/<slug>` redirect links forward UTM/fbclid parameters, append a session id, and offer a drop-in script or pixel snippet. Landing form submissions create leads in the Global Inbox under Meta Ads.
 - **Inbox commands** — type /intervene, /release or /help directly in the composer. Plain text sends normally when the window is open.
 - **Email Marketing** — write HTML + plain-text email campaigns, snapshot the unified email audience, and send with per-minute throttling and a gradual daily warmup ramp at `/email`. Every email carries a visible unsubscribe link plus `List-Unsubscribe` and one-click `List-Unsubscribe-Post` headers. Bounces, complaints and unsubscribes suppress the address automatically through a secret webhook. A pluggable SPF/DKIM/DMARC deliverability panel runs live DNS-over-HTTPS checks, and a content linter gives advisory notes that never block a save or send.
+- **Scheduler** — schedule every marketing activity from `/schedules` or inline: WhatsApp direct messages and template sends (one-time or recurring in any IANA timezone), WhatsApp campaign start/pause/resume/cancel, email campaign actions (recurring starts clone the draft), Meta Ads setup activation and entity pause/activate. The every-minute cron runs due schedules under a job lock, records every run and fails clearly with no send when the WhatsApp window is closed or the contact opted out.
 - **Opt-out manager** — maintain a suppression list and apply it to every import and send.
-- **Configuration** — integrations are separated from the daily workspaces. WhatsApp Cloud API, Meta Ads, Email sending and Marketplaces each have their own page under `/settings/integrations`, with a status hub and a General settings page for workspace defaults.
+- **Public API + webhooks** — versioned `/api/v1` REST API with scoped Bearer API keys covering every channel, direct WhatsApp Cloud API messaging (text, template, media, interactive, location, contacts, reactions, read/typing), templates, campaigns/imports, leads/contacts/inbox, lead sources, marketplaces, Meta Ads/tracking, email and unified scheduling (`/api/v1/schedules*` + inline `scheduledAt`); dedicated inbound webhook receivers per platform; outbound signed event webhooks with cron retries; OpenAPI 3.1 spec and in-app `/api-docs`.
+- **Configuration** — integrations are separated from the daily workspaces. WhatsApp Cloud API, Meta Ads, Email sending and Marketplaces each have their own page under `/settings/integrations`, with a status hub and a General settings page for workspace defaults. API keys and outbound webhooks live at `/settings/api`.
 
 ## Navigation
 
 - **Leads** — Global Inbox, Lead Sources, Audience.
-- **Marketing** — WhatsApp Campaigns, WhatsApp Templates, Email Marketing, Meta Ads.
+- **Marketing** — WhatsApp Campaigns, WhatsApp Templates, Email Marketing, Meta Ads, Schedules.
 - **Configuration** — Integrations (WhatsApp, Meta Ads, Email, Marketplaces) and General Settings.
 
 `/connectors` redirects to `/settings/integrations/marketplaces` so old links keep working.
@@ -132,7 +136,7 @@ Open **Lead Sources** (`/lead-sources`) to give every website form its own captu
 
 - **Create** — pick a preset (Contact Form 7, Elementor, Webflow or Zapier/generic), or leave the mapping blank to auto-detect common names such as `name`, `email`, `phone`, `company`, `message`, `subject` and `submission_id`. Mapping values support dot paths for nested payloads.
 - **Preview** — paste a sample JSON payload and see the contact, title, submission id and any warnings before saving.
-- **Webhook** — `POST /api/webhooks/lead-sources/<sourceId>/<secret>` accepts JSON, arrays, wrapper objects (`data`, `lead`, `fields`, `payload`, `submission`), or form-encoded bodies. Send `x-apflow-secret` or a Bearer token instead of the path secret when the form tool cannot customise the URL.
+- **Webhook** — `POST /api/webhooks/lead-sources/<sourceId>/<secret>` (or the `/api/v1` equivalent with API key docs in `API.md`) accepts JSON, arrays, wrapper objects (`data`, `lead`, `fields`, `payload`, `submission`), or form-encoded bodies. The secret is part of the URL path.
 - **Duplicate protection** — submissions with a mapped submission id are deduped by source + id; otherwise retries are absorbed by a source + contact + payload fingerprint inside the configurable duplicate window (default 10 minutes).
 - **Controls** — copy or rotate the URL, restrict source IPs, optionally allow browser CORS (off by default; the URL secret becomes visible), disable/enable the source, and delete it. Sources with leads are archived instead of deleted so attribution is preserved.
 - **Inbox routing** — every source appears in the inbox source filter, and each source card links to `/inbox?source=<id>`.
@@ -191,6 +195,7 @@ src/app/(app)/connectors               Legacy redirect to /settings/integrations
 src/app/(app)/ads                      Meta Ads workspace (setup, hierarchy, responses, tracking links)
 src/app/(app)/email                    Email Marketing workspace (campaigns, deliverability, activity)
 src/app/(app)/lead-sources             Lead source registry and custom form webhook management
+src/app/(app)/schedules                Unified schedule list, editor and run history
 src/app/(app)/settings                 General settings plus the integration status hub
 src/app/(app)/settings/integrations    WhatsApp, Meta Ads, Email and Marketplaces configuration
 src/app/api/inbox                      list/search counts and new WhatsApp chat
@@ -211,13 +216,16 @@ src/app/api/email/webhook              secret provider events (bounce/complaint/
 src/app/api/email/unsubscribe          public one-click unsubscribe (RFC 8058) and confirmation page
 src/app/api/lead-sources               custom source CRUD, secret rotation and payload preview
 src/app/api/webhooks/lead-sources      public per-form webhook (secret path, IP allowlist, duplicate window)
-src/app/api/jobs/tick                  cron-protected campaign tick, marketplace polling and email sending
+src/app/api/schedules                  authenticated schedule list/create, edit and actions for the UI
+src/app/api/v1                         public REST API including `/schedules*` and inline schedule fields
+src/app/api/jobs/tick                  cron-protected schedule dispatch, campaign tick, marketplace polling, email and webhooks
 src/components/inbox                   workspace, list, thread, filters, lead/contact panels, composer
 src/components/connectors              connector hub cards, webhook copy/rotate, pull forms
 src/components/ads                     campaign setup, hierarchy, responses, tracking links, daily chart
 src/components/email                   email workspace, composer, campaigns, audience, deliverability
 src/components/lead-sources            source registry cards and the create/edit form with mapping preview
-src/components/settings                integration hub, WhatsApp Cloud API and workspace defaults
+src/components/scheduler               schedule editor dialog, timezone/recurrence builder and workspace
+src/components/settings                integration hub, WhatsApp Cloud API, API/webhooks and workspace defaults
 src/components/audience                unified WhatsApp/email audience workspace
 src/lib/db.ts                          D1 adapter, schema exec and migrations
 src/lib/schema.ts                      SQLite schema for D1
@@ -254,6 +262,7 @@ src/lib/email-audience.ts              email audience and suppression list
 src/lib/email-sender.ts                bounded sending slice, binding client and test send
 src/lib/email-events.ts                provider webhook processing and one-click unsubscribe
 src/lib/email-dns.ts                   live SPF/DKIM/DMARC checks over DNS-over-HTTPS
+src/lib/scheduler                      unified schedule timezone/recurrence math, store, service, executors and cron dispatcher
 src/lib/lead-source-types.ts           custom source configuration, mapping and public types
 src/lib/lead-source-utils.ts           pure payload unwrapping, field mapping, presets and preview
 src/lib/lead-source-dedupe.ts          source + contact + payload duplicate fingerprint

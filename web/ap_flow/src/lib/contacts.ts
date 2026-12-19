@@ -160,6 +160,32 @@ export async function renameContact(contactId: string, name: string): Promise<vo
   await execute("UPDATE contact_identities SET display_name = $2 WHERE contact_id = $1", [contactId, clean]);
 }
 
+export async function listContacts(options: {
+  search?: string;
+  limit?: number;
+  offset?: number;
+} = {}): Promise<{ contacts: ContactRecord[]; total: number }> {
+  const params: unknown[] = [];
+  const term = options.search?.trim().toLowerCase();
+  let where = "";
+  if (term) {
+    params.push("%" + term + "%");
+    const n = params.length;
+    where = ` WHERE (LOWER(name) LIKE $${n} OR LOWER(COALESCE(phone,'')) LIKE $${n}
+      OR LOWER(COALESCE(email,'')) LIKE $${n} OR LOWER(COALESCE(company,'')) LIKE $${n})`;
+  }
+  const total = await one<{ count: number }>("SELECT COUNT(*) AS count FROM contacts" + where, params);
+  const limit = Math.max(1, Math.min(200, options.limit || 100));
+  params.push(limit);
+  const limitIndex = params.length;
+  params.push(Math.max(0, Math.round(options.offset || 0)));
+  const rows = await q<ContactRecord>(
+    "SELECT * FROM contacts" + where + " ORDER BY updated_at DESC LIMIT $" + limitIndex + " OFFSET $" + params.length,
+    params
+  );
+  return { contacts: rows.rows, total: Number(total?.count || 0) };
+}
+
 export async function updateContactFields(
   contactId: string,
   patch: Partial<Pick<ContactRecord, "name" | "company" | "email" | "phone" | "notes">>

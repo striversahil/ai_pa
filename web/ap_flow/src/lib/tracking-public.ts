@@ -4,6 +4,7 @@ import { ingestLead } from "./lead-ingest";
 import { recordMetaResponse } from "./ads-store";
 import { normalizePhone } from "./phone";
 import { getSendingSettings } from "./settings";
+import { emitWebhookEvent } from "./webhook-events";
 import { extractTrackingParams, normalizeTrackingEvent, type TrackingParams } from "./ads-utils";
 import type { TrackingLinkRecord } from "./ads-types";
 import {
@@ -105,6 +106,11 @@ async function ingestLandingLead(
       await execute(
         "UPDATE tracking_links SET leads = leads + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
         [link.id]
+      );
+      await emitWebhookEvent(
+        "tracking.lead_created",
+        { lead: result.lead, slug: link.slug, link_id: link.id, session_id: sessionId, utm },
+        { channels: ["META_ADS"] }
       );
     }
     return {

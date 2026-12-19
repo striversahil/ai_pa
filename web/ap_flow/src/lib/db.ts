@@ -29,6 +29,11 @@ const JSON_COLUMNS = new Set([
   "special_ad_categories",
   "metadata",
   "linter",
+  "scopes",
+  "events",
+  "channels",
+  "recurrence",
+  "result",
 ]);
 
 const BOOLEAN_COLUMNS = new Set(["window_open", "opted_out", "opted_in", "has_token", "enabled"]);

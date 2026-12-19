@@ -3,6 +3,7 @@ import { one, q } from "./db";
 import { findOrCreateContact, linkIdentity } from "./contacts";
 import { normalizePhone } from "./phone";
 import { createLead, getLead } from "./leads";
+import { emitWebhookEvent } from "./webhook-events";
 import { resolveLeadSource } from "./lead-sources";
 import { isChannel, isLeadPriority, isLeadStatus, leadTitleFallback, normalizeIdentity } from "./lead-utils";
 import type { Channel, LeadPriority, LeadRecord, LeadStatus } from "./types";
@@ -136,6 +137,7 @@ export async function ingestLead(input: LeadIngestInput): Promise<LeadIngestResu
         (input.title || input.description || "New lead").trim().slice(0, 200),
       ]
     );
+    await emitWebhookEvent("conversation.created", { conversation_id: conversationId, channel, source_id: source.id });
   } else {
     await q(
       `UPDATE conversations
@@ -171,5 +173,12 @@ export async function ingestLead(input: LeadIngestInput): Promise<LeadIngestResu
     lastActivityAt: occurredAt,
     actor: input.actor || null,
   });
+  if (["INDIAMART", "TRADEINDIA", "ALIBABA", "JUSTDIAL", "OTHER"].includes(source.channel)) {
+    await emitWebhookEvent(
+      "marketplace.lead_ingested",
+      { lead, source_id: source.id, source_name: source.name, channel: source.channel },
+      { channels: [source.channel] }
+    );
+  }
   return { lead, created: true, conversationId };
 }

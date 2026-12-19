@@ -395,6 +395,85 @@ CREATE TABLE IF NOT EXISTS job_locks (
  lease_expires_at TEXT NOT NULL,
  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS api_keys (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ key_prefix TEXT NOT NULL,
+ key_hash TEXT UNIQUE NOT NULL,
+ scopes TEXT NOT NULL DEFAULT '["read"]',
+ enabled INTEGER NOT NULL DEFAULT 1,
+ last_used_at TEXT,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ revoked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS webhook_subscriptions (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ url TEXT NOT NULL,
+ secret_enc TEXT NOT NULL,
+ events TEXT NOT NULL DEFAULT '[]',
+ channels TEXT NOT NULL DEFAULT '[]',
+ enabled INTEGER NOT NULL DEFAULT 1,
+ last_success_at TEXT,
+ last_failure_at TEXT,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+ id TEXT PRIMARY KEY,
+ subscription_id TEXT NOT NULL REFERENCES webhook_subscriptions(id) ON DELETE CASCADE,
+ event_id TEXT NOT NULL,
+ event_type TEXT NOT NULL,
+ payload TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'PENDING',
+ attempts INTEGER NOT NULL DEFAULT 0,
+ response_status INTEGER,
+ response_body TEXT,
+ next_attempt_at TEXT,
+ delivered_at TEXT,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS api_idempotency (
+ id TEXT PRIMARY KEY,
+ key TEXT NOT NULL,
+ method TEXT NOT NULL,
+ path TEXT NOT NULL,
+ response_status INTEGER NOT NULL,
+ response_body TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE (key, method, path)
+);
+CREATE TABLE IF NOT EXISTS schedules (
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ kind TEXT NOT NULL,
+ target_id TEXT,
+ payload TEXT NOT NULL DEFAULT '{}',
+ schedule_type TEXT NOT NULL DEFAULT 'once',
+ next_run_at TEXT,
+ timezone TEXT NOT NULL DEFAULT 'UTC',
+ recurrence TEXT,
+ status TEXT NOT NULL DEFAULT 'SCHEDULED',
+ attempts INTEGER NOT NULL DEFAULT 0,
+ last_error TEXT,
+ last_run_at TEXT,
+ completed_at TEXT,
+ created_by TEXT,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS schedule_runs (
+ id TEXT PRIMARY KEY,
+ schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+ run_at TEXT NOT NULL,
+ started_at TEXT,
+ finished_at TEXT,
+ status TEXT NOT NULL DEFAULT 'RUNNING',
+ result TEXT NOT NULL DEFAULT '{}',
+ error TEXT,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE INDEX IF NOT EXISTS idx_templates_status ON templates(status);
 CREATE INDEX IF NOT EXISTS idx_template_events_template ON template_events(template_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_import_rows_import ON import_rows(import_id);
@@ -429,6 +508,13 @@ CREATE INDEX IF NOT EXISTS idx_email_recipients_email ON email_recipients(email)
 CREATE INDEX IF NOT EXISTS idx_email_suppressions_created ON email_suppressions(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_email_events_campaign ON email_events(campaign_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_email_events_created ON email_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_due ON webhook_deliveries(status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_sub ON webhook_deliveries(subscription_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_event ON webhook_deliveries(event_type, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(status, next_run_at);
+CREATE INDEX IF NOT EXISTS idx_schedules_kind ON schedules(kind, status);
+CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule ON schedule_runs(schedule_id, created_at DESC);
 `;
 
 /**

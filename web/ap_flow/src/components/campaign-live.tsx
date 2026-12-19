@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  CalendarClock,
   CheckCircle2,
   Clock3,
   Download,
@@ -22,6 +23,7 @@ import { formatCurrency, formatDate, formatNumber, percent, relativeTime } from 
 import { PageHeader, ProgressBar, cn } from "./ui";
 import { StatusBadge } from "./status";
 import { TemplatePreview } from "./template-preview";
+import { ScheduleDialog } from "./scheduler/schedule-dialog";
 
 type CampaignDetail = CampaignRecord & { template_name: string; category: string };
 
@@ -55,6 +57,15 @@ export function CampaignLive({
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleNotice, setScheduleNotice] = useState("");
+  const [scheduleAction, setScheduleAction] = useState<"start" | "pause" | "resume" | "cancel">(
+    campaign.status === "RUNNING" || campaign.status === "QUEUED"
+      ? "pause"
+      : campaign.status === "PAUSED"
+        ? "resume"
+        : "start"
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -146,6 +157,24 @@ export function CampaignLive({
             {campaign.total_count > 0 ? (
               <a href={"/api/campaigns/" + campaign.id + "/export"} className="btn btn-ghost"><Download size={14} /> Export report</a>
             ) : null}
+            {["DRAFT", "RUNNING", "QUEUED", "PAUSED"].includes(campaign.status) ? (
+              <>
+                <select
+                  className="select h-10 w-[104px] text-[11px]"
+                  value={scheduleAction}
+                  onChange={(event) => setScheduleAction(event.target.value as "start" | "pause" | "resume" | "cancel")}
+                  aria-label="Scheduled campaign action"
+                >
+                  <option value="start">Start</option>
+                  <option value="pause">Pause</option>
+                  <option value="resume">Resume</option>
+                  <option value="cancel">Cancel</option>
+                </select>
+                <button type="button" onClick={() => setScheduleOpen(true)} className="btn btn-ghost">
+                  <CalendarClock size={14} /> Schedule
+                </button>
+              </>
+            ) : null}
             {campaign.status === "DRAFT" ? (
               <button type="button" onClick={() => act("start")} disabled={Boolean(busy)} className="btn btn-primary">
                 {busy === "start" ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />} Start campaign
@@ -197,6 +226,25 @@ export function CampaignLive({
 
       {error ? (
         <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[11.5px] text-rose-700">{error}</div>
+      ) : null}
+      {scheduleNotice ? (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[11.5px] text-emerald-800">
+          <span className="flex-1">{scheduleNotice}</span>
+          <button type="button" onClick={() => setScheduleNotice("")} aria-label="Dismiss notice">×</button>
+        </div>
+      ) : null}
+      {scheduleOpen ? (
+        <ScheduleDialog
+          open={scheduleOpen}
+          onClose={() => setScheduleOpen(false)}
+          title="Schedule campaign action"
+          kind="whatsapp.campaign.action"
+          targetId={campaign.id}
+          payload={{ action: scheduleAction }}
+          defaultName={scheduleAction + " · " + campaign.name}
+          allowRecurrence={false}
+          onCreated={() => setScheduleNotice("Campaign action scheduled. Manage it in Schedules.")}
+        />
       ) : null}
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">

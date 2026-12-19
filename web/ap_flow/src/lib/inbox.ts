@@ -4,6 +4,7 @@ import { previewText } from "./inbox-utils";
 import { leadEventSummary } from "./lead-utils";
 import { ensureWhatsAppContact, renameContact, updateContactFields } from "./contacts";
 import { createLeadEvent, ensureLeadForConversation } from "./leads";
+import { emitWebhookEvent } from "./webhook-events";
 import type {
   ConversationMode,
   ConversationRecord,
@@ -91,11 +92,18 @@ export async function listConversations(query: InboxQuery = {}): Promise<Convers
   }
   const where = clauses.length > 0 ? " WHERE " + clauses.join(" AND ") : "";
   const limit = Math.max(1, Math.min(100, query.limit || 100));
+  params.push(limit);
+  const limitIndex = params.length;
+  const offset = Math.max(0, Math.round(query.offset || 0));
+  params.push(offset);
+  const offsetIndex = params.length;
   const result = await q<ConversationRecord>(
     CONVERSATION_SELECT +
       where +
       " ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.created_at DESC LIMIT $" +
-      (params.push(limit), params.length),
+      limitIndex +
+      " OFFSET $" +
+      offsetIndex,
     params
   );
   return result.rows;
@@ -287,6 +295,7 @@ export async function recordInboundMessage(args: {
   );
 
   const updated = (await getConversation(conversation.id)) as ConversationRecord;
+  await emitWebhookEvent("message.inbound", { conversation: updated, message });
   return { conversation: updated, message };
 }
 
@@ -351,7 +360,9 @@ export async function recordOutboundMessage(args: {
       });
     }
   }
-  return inserted.rows[0];
+  const message = inserted.rows[0];
+  await emitWebhookEvent("message.outbound", { message, conversation_id: args.conversationId }, { channels: [channel] });
+  return message;
 }
 
 export async function markConversationRead(id: string): Promise<ConversationRecord | null> {
@@ -385,6 +396,14 @@ export async function applyMessageStatus(
       "UPDATE messages SET status = 'FAILED', error_code = $2, error_message = $3, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
       [message.id, errorCode || null, errorMessage || null]
     );
+    await emitWebhookEvent("message.status_updated", {
+      message_id: message.id,
+      conversation_id: message.conversation_id,
+      wamid,
+      status,
+      error_code: errorCode || null,
+      error_message: errorMessage || null,
+    });
     return;
   }
 
@@ -393,4 +412,12 @@ export async function applyMessageStatus(
   if (nextRank === undefined || nextRank <= currentRank) return;
 
   await q("UPDATE messages SET status = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1", [message.id, status]);
+  await emitWebhookEvent("message.status_updated", {
+    message_id: message.id,
+    conversation_id: message.conversation_id,
+    wamid,
+    status,
+    error_code: errorCode || null,
+    error_message: errorMessage || null,
+  });
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  CalendarClock,
   ChevronDown,
   ChevronUp,
   Loader2,
@@ -22,6 +23,7 @@ import { formatDate, formatNumber, percent, relativeTime } from "@/lib/format";
 import { StatusBadge } from "../status";
 import { cn } from "../ui";
 import { EmailComposer } from "./email-composer";
+import { ScheduleDialog } from "../scheduler/schedule-dialog";
 
 export function EmailCampaigns({
   campaigns,
@@ -43,6 +45,13 @@ export function EmailCampaigns({
   const [detailLoading, setDetailLoading] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [scheduleTarget, setScheduleTarget] = useState<{
+    id: string;
+    name: string;
+    action: "start" | "pause" | "resume" | "cancel";
+    status: string;
+  } | null>(null);
 
   const loadDetail = useCallback(async (id: string) => {
     setDetailLoading(true);
@@ -114,6 +123,12 @@ export function EmailCampaigns({
         <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[11.5px] text-rose-700">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" />
           <span className="flex-1">{error}</span>
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[11.5px] text-emerald-800">
+          <span className="flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice("")} aria-label="Dismiss notice">×</button>
         </div>
       ) : null}
 
@@ -232,6 +247,28 @@ export function EmailCampaigns({
                     <Trash2 size={12} />
                   </button>
                 ) : null}
+                {["DRAFT", "QUEUED", "RUNNING", "PAUSED"].includes(campaign.status) ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setScheduleTarget({
+                        id: campaign.id,
+                        name: campaign.name,
+                        action:
+                          campaign.status === "DRAFT"
+                            ? "start"
+                            : ["QUEUED", "RUNNING"].includes(campaign.status)
+                              ? "pause"
+                              : "resume",
+                        status: campaign.status,
+                      })
+                    }
+                    className="btn btn-ghost btn-sm"
+                    title="Schedule an email campaign action"
+                  >
+                    <CalendarClock size={12} /> Schedule
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => setExpandedId(expanded ? null : campaign.id)}
@@ -341,6 +378,19 @@ export function EmailCampaigns({
         );
       })}
 
+      {scheduleTarget ? (
+        <ScheduleDialog
+          open={Boolean(scheduleTarget)}
+          onClose={() => setScheduleTarget(null)}
+          title="Schedule email campaign action"
+          kind="email.campaign.action"
+          targetId={scheduleTarget.id}
+          payload={{ action: scheduleTarget.action }}
+          defaultName={scheduleTarget.action + " · " + scheduleTarget.name}
+          allowRecurrence={scheduleTarget.action === "start" && scheduleTarget.status === "DRAFT"}
+          onCreated={() => setNotice("Email campaign action scheduled. Manage it in Schedules.")}
+        />
+      ) : null}
     </div>
   );
 }

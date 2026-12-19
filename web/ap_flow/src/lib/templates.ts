@@ -15,6 +15,7 @@ import {
   type TemplateInput,
 } from "./template-payload";
 import type { TemplateEvent, TemplateRecord } from "./types";
+import { emitWebhookEvent } from "./webhook-events";
 
 export async function listTemplates(status?: string): Promise<TemplateRecord[]> {
   const result = status && status !== "ALL"
@@ -25,6 +26,19 @@ export async function listTemplates(status?: string): Promise<TemplateRecord[]> 
 
 export async function getTemplate(id: string): Promise<TemplateRecord | null> {
   return one<TemplateRecord>("SELECT * FROM templates WHERE id = $1", [id]);
+}
+
+export async function getTemplateByName(name: string, language?: string | null): Promise<TemplateRecord | null> {
+  if (language) {
+    return one<TemplateRecord>(
+      "SELECT * FROM templates WHERE name = $1 AND language = $2 ORDER BY updated_at DESC LIMIT 1",
+      [name, language]
+    );
+  }
+  return one<TemplateRecord>(
+    "SELECT * FROM templates WHERE name = $1 ORDER BY updated_at DESC LIMIT 1",
+    [name]
+  );
 }
 
 export async function getTemplateEvents(id: string): Promise<TemplateEvent[]> {
@@ -175,6 +189,13 @@ export async function submitTemplate(id: string): Promise<TemplateRecord> {
   );
   const updated = await getTemplate(id);
   if (!updated) throw new Error("Template could not be submitted.");
+  await emitWebhookEvent("template.status_changed", {
+    template_id: updated.id,
+    meta_id: updated.meta_id,
+    name: updated.name,
+    language: updated.language,
+    status: updated.status,
+  });
   return updated;
 }
 
@@ -245,5 +266,11 @@ export async function applyTemplateWebhook(
       "INSERT INTO template_events (id, template_id, status, note) VALUES ($1,$2,$3,$4)",
       [randomUUID(), row.id, status, reason ? "Rejected: " + reason : "Status updated by Meta webhook"]
     );
+    await emitWebhookEvent("template.status_changed", {
+      template_id: row.id,
+      meta_id: metaId,
+      status,
+      reason: reason || null,
+    });
   }
 }

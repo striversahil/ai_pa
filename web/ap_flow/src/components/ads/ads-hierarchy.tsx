@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, ChevronDown, Loader2, Megaphone, Pause, Play, RefreshCw } from "lucide-react";
+import { AlertTriangle, CalendarClock, ChevronDown, Loader2, Megaphone, Pause, Play, RefreshCw } from "lucide-react";
 import type { AdsOverview, AdEntityLevel, AdStatus, StoredAd, StoredAdCampaign, StoredAdSet } from "@/lib/ads-types";
 import { minorToMajor } from "@/lib/ads-utils";
 import { formatDate, formatNumber, relativeTime } from "@/lib/format";
 import { cn, EmptyState } from "../ui";
+import { ScheduleDialog } from "../scheduler/schedule-dialog";
 
 function statusTone(status: string | null | undefined): string {
   const value = String(status || "").toUpperCase();
@@ -33,6 +34,13 @@ export function AdsHierarchy({
   const [busy, setBusy] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [scheduleTarget, setScheduleTarget] = useState<{
+    level: AdEntityLevel;
+    id: string;
+    name: string;
+    status: AdStatus;
+  } | null>(null);
 
   const campaigns = overview.campaigns;
   const adsetsByCampaign = new Map<string, StoredAdSet[]>();
@@ -102,6 +110,12 @@ export function AdsHierarchy({
           <button type="button" onClick={() => setError("")} aria-label="Dismiss error">×</button>
         </div>
       ) : null}
+      {notice ? (
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[11px] text-emerald-800">
+          <span className="flex-1">{notice}</span>
+          <button type="button" onClick={() => setNotice("")} aria-label="Dismiss notice">×</button>
+        </div>
+      ) : null}
 
       {campaigns.map((campaign: StoredAdCampaign) => {
         const adsets = adsetsByCampaign.get(campaign.meta_id) || [];
@@ -135,21 +149,38 @@ export function AdsHierarchy({
                   <span>Synced {relativeTime(campaign.synced_at)}</span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => toggle("campaign", campaign.meta_id, campaign.effective_status || campaign.status)}
-                disabled={campaignBusy}
-                className="btn btn-ghost btn-sm shrink-0"
-              >
-                {campaignBusy ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : isActive(campaign.effective_status || campaign.status) ? (
-                  <Pause size={12} />
-                ) : (
-                  <Play size={12} />
-                )}
-                {isActive(campaign.effective_status || campaign.status) ? "Pause" : "Activate"}
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => toggle("campaign", campaign.meta_id, campaign.effective_status || campaign.status)}
+                  disabled={campaignBusy}
+                  className="btn btn-ghost btn-sm shrink-0"
+                >
+                  {campaignBusy ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : isActive(campaign.effective_status || campaign.status) ? (
+                    <Pause size={12} />
+                  ) : (
+                    <Play size={12} />
+                  )}
+                  {isActive(campaign.effective_status || campaign.status) ? "Pause" : "Activate"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setScheduleTarget({
+                      level: "campaign",
+                      id: campaign.meta_id,
+                      name: campaign.name,
+                      status: isActive(campaign.effective_status || campaign.status) ? "PAUSED" : "ACTIVE",
+                    })
+                  }
+                  className="btn btn-ghost btn-sm px-2"
+                  title="Schedule campaign status change"
+                >
+                  <CalendarClock size={12} />
+                </button>
+              </div>
             </div>
 
             {expanded ? (
@@ -181,15 +212,32 @@ export function AdsHierarchy({
                             {targeting.age_min ? <span>Age {String(targeting.age_min)}–{String(targeting.age_max)}</span> : null}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => toggle("adset", adset.meta_id, adset.effective_status || adset.status)}
-                          disabled={adsetBusy}
-                          className="btn btn-ghost btn-sm shrink-0"
-                        >
-                          {adsetBusy ? <Loader2 size={11} className="animate-spin" /> : isActive(adset.effective_status || adset.status) ? <Pause size={11} /> : <Play size={11} />}
-                          {isActive(adset.effective_status || adset.status) ? "Pause" : "Activate"}
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => toggle("adset", adset.meta_id, adset.effective_status || adset.status)}
+                            disabled={adsetBusy}
+                            className="btn btn-ghost btn-sm shrink-0"
+                          >
+                            {adsetBusy ? <Loader2 size={11} className="animate-spin" /> : isActive(adset.effective_status || adset.status) ? <Pause size={11} /> : <Play size={11} />}
+                            {isActive(adset.effective_status || adset.status) ? "Pause" : "Activate"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setScheduleTarget({
+                                level: "adset",
+                                id: adset.meta_id,
+                                name: adset.name,
+                                status: isActive(adset.effective_status || adset.status) ? "PAUSED" : "ACTIVE",
+                              })
+                            }
+                            className="btn btn-ghost btn-sm px-2"
+                            title="Schedule ad set status change"
+                          >
+                            <CalendarClock size={11} />
+                          </button>
+                        </div>
                       </div>
 
                       {ads.length > 0 ? (
@@ -212,6 +260,21 @@ export function AdsHierarchy({
                                 >
                                   {adBusy ? <Loader2 size={11} className="animate-spin" /> : isActive(ad.effective_status || ad.status) ? <Pause size={11} /> : <Play size={11} />}
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setScheduleTarget({
+                                      level: "ad",
+                                      id: ad.meta_id,
+                                      name: ad.name,
+                                      status: isActive(ad.effective_status || ad.status) ? "PAUSED" : "ACTIVE",
+                                    })
+                                  }
+                                  className="btn btn-ghost btn-sm px-2 py-1"
+                                  title="Schedule ad status change"
+                                >
+                                  <CalendarClock size={11} />
+                                </button>
                               </div>
                             );
                           })}
@@ -227,6 +290,19 @@ export function AdsHierarchy({
           </section>
         );
       })}
+
+      {scheduleTarget ? (
+        <ScheduleDialog
+          open={Boolean(scheduleTarget)}
+          onClose={() => setScheduleTarget(null)}
+          title="Schedule Meta Ads status"
+          kind="ads.status"
+          payload={{ level: scheduleTarget.level, id: scheduleTarget.id, status: scheduleTarget.status }}
+          defaultName={scheduleTarget.status.toLowerCase() + " · " + scheduleTarget.name}
+          allowRecurrence={false}
+          onCreated={() => setNotice("Meta Ads status change scheduled. Manage it in Schedules.")}
+        />
+      ) : null}
     </div>
   );
 }
