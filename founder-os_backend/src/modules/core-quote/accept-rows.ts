@@ -43,7 +43,7 @@ export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: s
     const netRate = Number(it.qty) > 0 ? round2(itemTotal / Number(it.qty)) : round2(it.rate);
     return {
       id: crypto.randomUUID(), soId: so.id, lineKey: `local:${it.no}`, name: it.name, sku: '',
-      description: it.description, qty: it.qty, unit: it.unit, rate: netRate,
+      description: it.description, mediaJson: JSON.stringify(it.media ?? []), qty: it.qty, unit: it.unit, rate: netRate,
       itemTotal, gstPct: it.gstPct, dispatchState: 'unscheduled', dispatchedQty: 0,
       isLocalAdded: 0, createdAt: so.now, updatedAt: so.now,
     };

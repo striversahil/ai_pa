@@ -15,6 +15,8 @@ import type {
 } from "./types";
 import { migrateItemLoops } from "./loops";
 import { normalizeEnquirySource } from "./types";
+import { parseItemMedia, MAX_ITEM_MEDIA_URL_CHARS, MAX_ITEM_MEDIA_COUNT } from '../../shared/item-media';
+export { parseItemMedia, MAX_ITEM_MEDIA_URL_CHARS, MAX_ITEM_MEDIA_COUNT } from '../../shared/item-media';
 
 const THREAD_BY = new Set(['sales', 'procurement', 'management']);
 const THREAD_KIND = new Set(['flag', 'remark', 'fix', 'request', 'quoted']);
@@ -55,21 +57,6 @@ export const rateIdxOrUndefined = (v: unknown): number | undefined => {
 export function normalizeQty(v: unknown): string {
   const s = String(v ?? '').trim().slice(0, 120);
   return /\d/.test(s) ? s : '';
-}
-
-export const MAX_ITEM_MEDIA_URL_CHARS = 15_000_000;
-export const MAX_ITEM_MEDIA_COUNT = 10;
-
-export function parseItemMedia(raw: unknown): EnquiryMedia[] {
-  if (!Array.isArray(raw)) return [];
-  const shaped: EnquiryMedia[] = raw.map((m: any) => ({
-    type: (m?.type === 'video' ? 'video' : m?.type === 'pdf' ? 'pdf' : 'image') as EnquiryMedia['type'],
-    url: String(m?.url ?? ''),
-    name: m?.name ? String(m.name).slice(0, 200) : undefined,
-  }));
-  return shaped
-    .filter((m) => m.url.length > 0 && m.url.length <= MAX_ITEM_MEDIA_URL_CHARS)
-    .slice(0, MAX_ITEM_MEDIA_COUNT);
 }
 
 export function parseDiscountPercent(v: unknown): number | undefined {

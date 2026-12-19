@@ -30,6 +30,7 @@ import {
 import { istToday, useCrmAction } from "./hooks";
 import { crmApi } from "./api";
 import Lightbox from "@/components/Lightbox";
+import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import PdfViewer from "@/components/PdfViewer";
 import type { PanelMode } from "./order-panel/types";
 import { isPhotoFile, uploadProofFile, regionName, fullDateLabel, ageLabel, inr, dateLabel, proofFileFromId } from "./order-panel/helpers";
@@ -694,6 +695,11 @@ export default function OrderPanel({
                           )}
                         </div>
                         {it.sku && <div className="font-mono text-[10px] text-zinc-500">{it.sku}</div>}
+                        {(it.media ?? []).length > 0 && (
+                          <div className="mt-1.5">
+                            <ItemMediaStrip media={it.media} />
+                          </div>
+                        )}
                         {removed && (
                           <div className="mt-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
                             Removed{(it as any).removedBy ? ` by ${(it as any).removedBy}` : ""} — client-confirmed

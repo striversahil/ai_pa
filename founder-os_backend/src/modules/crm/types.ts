@@ -11,6 +11,7 @@
 // `scripts/guards/crm-lifecycle.test.mjs` asserts they agree on shared fixtures.
 //
 // Zoho stays READ-ONLY. Nothing in this module writes back to Zoho Books.
+import type { ItemMedia } from '../../shared/item-media';
 
 /** Local order lifecycle. Derived — never set by hand except for `cancelled`. */
 export const LIFECYCLES = [
@@ -141,6 +142,8 @@ export interface CrmItemRow {
   name: string;
   sku: string;
   description: string;
+  /** Client attachments copied from the accepted quotation line. */
+  media: ItemMedia[];
   qty: number;
   unit: string;
   rate: number;

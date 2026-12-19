@@ -2,6 +2,7 @@
 //
 // Shape mirrors the backend API (src/modules/crm/types.ts → CrmOrderRow /
 // CrmItemRow). Read-only client model: the server owns every transition.
+import type { EnquiryMedia } from "@/types";
 export const LIFECYCLES = [
   "unscheduled",
   "partially_scheduled",
@@ -41,6 +42,8 @@ export interface CrmItem {
   name: string;
   sku: string;
   description: string;
+  /** Client attachments copied from the accepted quotation line. */
+  media: EnquiryMedia[];
   qty: number;
   unit: string;
   rate: number;

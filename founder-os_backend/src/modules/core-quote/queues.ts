@@ -10,10 +10,12 @@
 // output — a sales viewer gets a list/discount/net, not a margin.
 // ─────────────────────────────────────────────────────────────────────────────
 import { clampDiscount, listRateFromNet, parseQty, round2 } from './pure';
+import { parseItemMedia, type ItemMedia } from '../../shared/item-media';
 import type { CoreQuoteItem, QuoteStatus, RateSource } from './types';
 
 interface ItemShape {
   name?: string;
+  media?: ItemMedia[];
   qty?: string;
   spec?: string;
   finalRate?: number;
@@ -66,6 +68,7 @@ export function prefillItems(items: ItemShape[] | null | undefined, gstPct: numb
       itemIndex,
       name: String(it.name ?? '').trim().slice(0, 300),
       description: String(it.spec ?? '').trim().slice(0, 1000),
+      media: parseItemMedia(it.media),
       qty: qty > 0 ? qty : 1,
       unit: String(it.rateUnit ?? '').trim().slice(0, 24) || unit,
       rate: priced ? listRateFromNet(net, discountPct) : 0,

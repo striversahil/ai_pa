@@ -1,5 +1,6 @@
 // core-quote/types.ts — Sales → Quotation shapes.
 // mirror: founder-os_backend/src/modules/core-quote/types.ts
+import type { EnquiryMedia } from "@/types";
 export type QuoteStatus = "draft" | "issued" | "sent" | "accepted" | "declined";
 export type RateSource = "management" | "rate-available" | "manual";
 export type GstMode = "exclusive" | "inclusive";
@@ -9,6 +10,8 @@ export interface CoreQuoteItem {
   itemIndex: number;
   name: string;
   description: string;
+  /** Client attachments carried from the Lead Engine item. */
+  media: EnquiryMedia[];
   qty: number;
   unit: string;
   /** List/gross unit rate — BEFORE `discountPct`. */

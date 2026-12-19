@@ -2,6 +2,8 @@
 // store.ts re-exports everything public here, so existing imports keep working.
 import type { CrmItemRow, ItemState, CrmOrderRow, Lifecycle } from "../types";
 import type { ProofFile, ProofDocSlot, ScoreStage, SyncedOrder } from "./types";
+import { safeJsonParse } from '../../../shared/json';
+import { parseItemMedia } from '../../../shared/item-media';
 
 // ── Mapping ────────────────────────────────────────────────────────────────
 
@@ -27,6 +29,7 @@ export function toItemView(row: any): CrmItemRow {
     name: str(row?.name),
     sku: str(row?.sku),
     description: str(row?.description),
+    media: parseItemMedia(safeJsonParse(row?.mediaJson, [])),
     qty: num(row?.qty),
     unit: str(row?.unit),
     rate: num(row?.rate),

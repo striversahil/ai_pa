@@ -16,7 +16,7 @@ const order = {
   id: 'so1', soNumber: 'SO-1', customerName: 'Acme', salesperson: 'Sales4 Bui', lifecycle: 'scheduled',
   soDelayReason: 'CRM delay', dispatchNote: 'sales hand-off note', dispatchRefNo: 'PO-1',
   localCancelReason: 'client called off', localCancelledBy: 'CRM user',
-  items: [{ id: 'i1', name: 'Roller', qty: 2, delayReason: 'material awaited' }],
+  items: [{ id: 'i1', name: 'Roller', qty: 2, delayReason: 'material awaited', media: [{ type: 'image', url: '/api/enquiries/files/enq/a.jpg' }] }],
   events: [{ id: 'e1', kind: 'reschedule', reason: 'date slipped' }],
 };
 
@@ -33,6 +33,7 @@ describe('sales dispatch redaction', () => {
     assert.equal(out.soNumber, 'SO-1');
     assert.equal(out.customerName, 'Acme');
     assert.equal(out.items[0].qty, 2);
+    assert.deepEqual(out.items[0].media, [{ type: 'image', url: '/api/enquiries/files/enq/a.jpg' }]);
     assert.equal(order.soDelayReason, 'CRM delay', 'original row is not mutated');
   });
 

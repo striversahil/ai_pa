@@ -11,9 +11,12 @@ import { Plus, Trash2 } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
 import { computeLine, computeTotals, money, reorderItem } from "@/core-quote/document";
 import type { CoreQuoteItem, GstMode, QuoteColumnLabels } from "@/core-quote/types";
+import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
+import { filesToUploadedMedia } from "@/lib/imageFiles";
 
 const INPUT = "w-full rounded-md border border-[var(--border-card)] bg-[var(--bg-input)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-brand-indigo";
 const SOURCE_LABEL: Record<string, string> = { management: "Mgmt price", "rate-available": "Your price", manual: "Typed" };
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 export function priceLines(items: CoreQuoteItem[], mode: GstMode): CoreQuoteItem[] {
   return items.map((it, i) => ({ ...it, no: i + 1, ...computeLine(it, mode) }));
@@ -32,9 +35,23 @@ export default function QuoteItemEditor({
 }) {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<{ index: number; pos: "before" | "after" } | null>(null);
+  const [mediaError, setMediaError] = useState("");
   const set = (i: number, patch: Partial<CoreQuoteItem>) => onChange(priceLines(items.map((it, j) => (j === i ? { ...it, ...patch } : it)), gstMode));
   const remove = (i: number) => onChange(priceLines(items.filter((_, j) => j !== i), gstMode));
-  const add = () => onChange(priceLines([...items, { no: 0, itemIndex: -1, name: "", description: "", qty: 1, unit: "", rate: 0, discountPct: 0, gstPct: defaultGst, gstAmount: 0, amount: 0, rateSource: "manual" }], gstMode));
+  const add = () => onChange(priceLines([...items, { no: 0, itemIndex: -1, name: "", description: "", media: [], qty: 1, unit: "", rate: 0, discountPct: 0, gstPct: defaultGst, gstAmount: 0, amount: 0, rateSource: "manual" }], gstMode));
+  const removeMedia = (i: number, mediaIdx: number) =>
+    set(i, { media: (items[i]?.media ?? []).filter((_, j) => j !== mediaIdx) });
+  const addMedia = async (i: number, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setMediaError("");
+    const list = Array.from(files);
+    const tooBig = list.find((f) => f.size > MAX_ATTACHMENT_BYTES);
+    if (tooBig) setMediaError(`"${tooBig.name}" exceeds 10MB and was skipped.`);
+    const { media, skipped } = await filesToUploadedMedia(list.filter((f) => f.size <= MAX_ATTACHMENT_BYTES));
+    if (skipped.length > 0) setMediaError((prev) => [prev, `Skipped: ${skipped.join(", ")}`].filter(Boolean).join(" "));
+    if (media.length === 0) return;
+    set(i, { media: [...(items[i]?.media ?? []), ...media] });
+  };
   const totals = computeTotals(items);
   const n = (v: string) => (v === "" ? 0 : Number(v));
   const resetDrag = () => { setDragIndex(null); setDropTarget(null); };
@@ -115,6 +132,17 @@ export default function QuoteItemEditor({
                   <td className="space-y-1 px-2 py-1.5">
                     <input className={INPUT} value={it.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Item name" />
                     <textarea className={INPUT} rows={1} value={it.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="Spec / description" />
+                    <ItemMediaStrip media={it.media} onRemove={(mi) => removeMedia(i, mi)} />
+                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-brand-indigo hover:opacity-80">
+                      + Add attachment
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*,video/*,.pdf,application/pdf"
+                        className="hidden"
+                        onChange={(e) => { void addMedia(i, e.target.files); e.target.value = ""; }}
+                      />
+                    </label>
                     <Badge tone={it.rateSource === "management" ? "success" : it.rateSource === "rate-available" ? "warning" : "neutral"}>{SOURCE_LABEL[it.rateSource]}</Badge>
                   </td>
                   <td className="px-2 py-1.5"><input type="number" min={0} step="0.01" className={`${INPUT} ${it.rate <= 0 ? "border-[var(--color-warning)]" : ""}`} value={it.rate || ""} onChange={(e) => set(i, { rate: n(e.target.value) })} placeholder={it.rateSource === "rate-available" ? "Your rate" : undefined} /></td>
@@ -135,6 +163,7 @@ export default function QuoteItemEditor({
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={add}>Add item</Button>
         <span className="text-[11px] text-[var(--text-tertiary)]">Drag ⋮⋮ (or ↑/↓) to reorder items.</span>
+        {mediaError ? <span className="text-[11px] font-semibold text-[var(--color-danger)]">{mediaError}</span> : null}
         {showSummary ? (
           <p className="ml-auto text-xs text-[var(--text-secondary)]">
             Sub total <span className="font-semibold tabular-nums">{money(totals.subTotal)}</span> · GST <span className="font-semibold tabular-nums">{money(totals.gstTotal)}</span> · Total <span className="font-bold tabular-nums text-[var(--text-primary)]">{money(totals.total)}</span>

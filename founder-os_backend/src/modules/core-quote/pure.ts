@@ -5,6 +5,7 @@
 // MONEY MIRROR: founder-os_frontend/src/core-quote/document.ts#computeLine /
 // computeTotals — same names, same rounding (guard core-quote-document-parity).
 // ─────────────────────────────────────────────────────────────────────────────
+import { parseItemMedia } from '../../shared/item-media';
 import type { CoreQuoteItem, GstMode, QuoteStatus, QuoteTotals, RateSource } from './types';
 
 export const MAX_ITEMS = 200;
@@ -106,6 +107,7 @@ export function normalizeItem(raw: any, index: number, defaultGst: number, mode:
     itemIndex: Number.isInteger(raw?.itemIndex) ? Number(raw.itemIndex) : -1,
     name,
     description: txt(raw?.description, 1000),
+    media: parseItemMedia(raw?.media),
     qty,
     unit: txt(raw?.unit, 24),
     rate: listRate,
@@ -141,7 +143,10 @@ export function changedHeaderLabels(before: Record<string, any>, patch: Record<s
   return out;
 }
 
-/** Which lines moved (name / qty / rate / discount / GST), in plain words. */
+/** Signature of a line's attachments (order-insensitive URLs) for change notes. */
+const mediaSig = (media: CoreQuoteItem['media'] | undefined) => (media ?? []).map((m) => `${m.type}:${m.url}`).sort().join('|');
+
+/** Which lines moved (name / qty / rate / discount / GST / attachments), in plain words. */
 export function describeItemChanges(prev: CoreQuoteItem[], next: CoreQuoteItem[]): string {
   if (!prev.length) return `items added (${next.length} line${next.length === 1 ? '' : 's'})`;
   if (!next.length) return 'items removed';
@@ -152,9 +157,13 @@ export function describeItemChanges(prev: CoreQuoteItem[], next: CoreQuoteItem[]
     const b = next[i];
     if (!a && b) changed.push(`${b.name} added`);
     else if (a && !b) changed.push(`${a.name} removed`);
-    else if (a && b && (a.name !== b.name || a.qty !== b.qty || a.rate !== b.rate
-      || a.discountPct !== b.discountPct || a.gstPct !== b.gstPct)) {
-      changed.push(`${b.name || a.name} changed`);
+    else if (a && b) {
+      const fieldsChanged = a.name !== b.name || a.qty !== b.qty || a.rate !== b.rate
+        || a.discountPct !== b.discountPct || a.gstPct !== b.gstPct;
+      const attachmentsChanged = mediaSig(a.media) !== mediaSig(b.media);
+      if (fieldsChanged || attachmentsChanged) {
+        changed.push(`${b.name || a.name} ${attachmentsChanged && !fieldsChanged ? 'attachments changed' : 'changed'}`);
+      }
     }
   }
   if (!changed.length) return 'items saved';

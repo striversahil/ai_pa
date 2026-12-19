@@ -20,6 +20,7 @@ import { useQuote } from "@/core-quote/useQuote";
 import type { CoreQuoteItem } from "@/core-quote/types";
 import { LIFECYCLE_META } from "@/crm/types";
 import QuoteAuditTrail from "./QuoteAuditTrail";
+import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import QuoteDocumentView from "./QuoteDocumentView";
 import QuoteItemEditor from "./QuoteItemEditor";
 import QuoteNotes from "./QuoteNotes";
@@ -76,6 +77,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
     );
   }
   const quote = detail.quote;
+  const itemsWithMedia = (detail.items ?? []).filter((it) => (it.media ?? []).length > 0);
 
   return (
     <Drawer
@@ -141,7 +143,22 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
                 </div>
               </div>
             ) : (
-              <QuoteDocumentView doc={doc} template={detail.template} />
+              <>
+                <QuoteDocumentView doc={doc} template={detail.template} />
+                {itemsWithMedia.length > 0 ? (
+                  <div className="rounded-xl border border-[var(--border-card)] p-3">
+                    <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Item attachments</h4>
+                    <div className="space-y-2">
+                      {itemsWithMedia.map((it) => (
+                        <div key={`${it.no}-${it.name}`} className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="min-w-0 max-w-[220px] truncate font-medium text-[var(--text-primary)]" title={it.name}>{it.no}. {it.name}</span>
+                          <ItemMediaStrip media={it.media} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
 

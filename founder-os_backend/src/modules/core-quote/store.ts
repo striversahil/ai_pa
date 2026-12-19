@@ -7,6 +7,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { prisma } from '../../shared/prisma';
 import { pagedQuery, searchClause, type PageRequest, type Paged } from '../../shared/paging';
+import { safeJsonParse } from '../../shared/json';
+import { parseItemMedia } from '../../shared/item-media';
 import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteRow, QuoteStatus } from './types';
 
 const db = () => prisma as any;
@@ -30,7 +32,8 @@ export function toQuote(r: any): QuoteRow {
 }
 
 const toItem = (r: any): CoreQuoteItem => ({
-  no: n(r.no), itemIndex: n(r.itemIndex), name: s(r.name), description: s(r.description), qty: n(r.qty),
+  no: n(r.no), itemIndex: n(r.itemIndex), name: s(r.name), description: s(r.description),
+  media: parseItemMedia(safeJsonParse(r.mediaJson, [])), qty: n(r.qty),
   unit: s(r.unit), rate: n(r.rate), discountPct: n(r.discountPct), gstPct: n(r.gstPct),
   gstAmount: n(r.gstAmount), amount: n(r.amount),
   rateSource: (s(r.rateSource) || 'manual') as CoreQuoteItem['rateSource'],
@@ -244,13 +247,14 @@ export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, En
 
 const itemRow = (quoteId: string, it: CoreQuoteItem, now: string) => ({
   id: crypto.randomUUID(), quoteId, no: it.no, itemIndex: it.itemIndex, name: it.name, description: it.description,
+  mediaJson: JSON.stringify(it.media ?? []),
   qty: it.qty, unit: it.unit, rate: it.rate, discountPct: it.discountPct, gstPct: it.gstPct,
   gstAmount: it.gstAmount, amount: it.amount,
   rateSource: it.rateSource, createdAt: now, updatedAt: now,
 });
 
-/** D1 binds ≤100 params per statement: 15 columns → 6 rows per INSERT. */
-const ITEM_ROWS_PER_INSERT = 6;
+/** D1 binds ≤100 params per statement: 17 columns → 5 rows per INSERT. */
+const ITEM_ROWS_PER_INSERT = 5;
 async function insertItems(quoteId: string, items: CoreQuoteItem[], now: string): Promise<void> {
   const rows = items.map((it) => itemRow(quoteId, it, now));
   for (let i = 0; i < rows.length; i += ITEM_ROWS_PER_INSERT) {

@@ -54,7 +54,7 @@ function soLine(it: CrmItem, i: number, impliedPct: number): QuoteCoreLine {
   const base = round2(Number(it.itemTotal) || 0);
   const gstAmount = round2((base * gstPct) / 100);
   return {
-    no: i + 1, itemIndex: -1, name: it.amendedName || it.name, description: it.description,
+    no: i + 1, itemIndex: -1, name: it.amendedName || it.name, description: it.description, media: it.media ?? [],
     qty: lineQty(it), unit: it.unit, rate: printedRate(it), discountPct: 0, gstPct, gstAmount,
     amount: round2(base + gstAmount), rateSource: "manual",
   };

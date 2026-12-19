@@ -10,6 +10,8 @@
 // `Marketing` is picker-only in EnquiryModal and never stored — the saved
 // source is the channel itself (`Email` / `WhatsApp` / `Meta`) so the label
 // reads `Enquiry No 3 - 19 NOV Meta`. Correct spelling: `WhatsApp`.
+import type { ItemMedia } from '../../shared/item-media';
+
 export const ENQUIRY_SOURCES = ["TL", "Incoming", "B2B", "Field Staff", "Email", "WhatsApp", "Meta"] as const;
 
 export function normalizeEnquirySource(v: unknown): string {
@@ -70,11 +72,7 @@ export interface EnquiryRequirement {
 }
 
 /** One purchasable line item AI-split from the unstructured description. */
-export interface EnquiryMedia {
-  type: 'image' | 'video' | 'pdf';
-  url: string;
-  name?: string;
-}
+export type EnquiryMedia = ItemMedia;
 
 export interface EnquiryItemRate {
   vendor: string;

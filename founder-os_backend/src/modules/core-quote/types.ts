@@ -4,6 +4,7 @@
 // One quotation = `core_quote` header + `core_quote_item` rows + notes in
 // `core_quote_comment`. FE mirror: founder-os_frontend/src/core-quote/types.ts.
 // ─────────────────────────────────────────────────────────────────────────────
+import type { ItemMedia } from '../../shared/item-media';
 
 export type QuoteStatus = 'draft' | 'issued' | 'sent' | 'accepted' | 'declined';
 export const QUOTE_STATUSES: readonly QuoteStatus[] = ['draft', 'issued', 'sent', 'accepted', 'declined'];
@@ -22,6 +23,8 @@ export interface CoreQuoteItem {
   itemIndex: number;
   name: string;
   description: string;
+  /** Client attachments carried from the Lead Engine item (photos / PDFs). */
+  media: ItemMedia[];
   qty: number;
   unit: string;
   /** List/gross unit rate — the price BEFORE `discountPct` (founder ask
