@@ -5,9 +5,9 @@
  * overlap, mirror: automations/telecalling/client-segments-parts/pure.ts) but
  * adds the two things the debtors master needs:
  *
- *  1. the Sales book's `zone` IS the region source — `region` is empty for
- *     every live row of the 2026-12-03 transformed extract, so the region is
- *     derived through regionForZone(zone) (inverse of zoneForRegion).
+ *  1. the Customer Master's stored `region` (district/state → SalesRegion
+ *     catalog) IS the region source; a blank region stays Unmapped (legacy
+ *     Zoho `zone` is never used as a fallback).
  *  2. parenthesised unit/branch qualifiers ("(DL) New Delhi",
  *     "-CHHATTISGARH") are KEPT as tokens instead of stripped, so a company
  *     with rows in several regions is disambiguated by its location hint
@@ -18,7 +18,6 @@
  * suggestion/ambiguous row a human confirms.
  */
 import { normalizeClientKey, tokensOf } from '../../telecalling/client-segments-parts/pure';
-import { regionForZone } from '../../../modules/customer-push/pure';
 import type {
   MasterRegionRow, RegionCandidate, RegionClientInput, RegionIndex, RegionMatch, RegionMatchKind,
 } from './types';
@@ -120,7 +119,10 @@ export function buildRegionIndex(rows: MasterRegionRow[]): RegionIndex {
     const company = normalizeMatchName(row.companyName);
     const display = normalizeMatchName(row.displayName);
     const region = String(row.region ?? '').trim().toUpperCase();
-    idx.regionOf.push(/^(R1|R2|R3|R4)$/.test(region) ? region : regionForZone(row.zone));
+    // Customer Master's stored region is the sole authority (district/state →
+    // SalesRegion catalog, founder decision 2026-12-17). Never fall back to the
+    // legacy Zoho zone: blank means Unmapped.
+    idx.regionOf.push(/^(R1|R2|R3|R4)$/.test(region) ? region : '');
 
     push(idx.fullKey, display, i);
     push(idx.fullKey, company, i);

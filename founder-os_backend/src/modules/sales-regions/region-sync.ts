@@ -17,6 +17,7 @@ import { regionForCustomer as resolveCustomerRegion, type RegionCatalogRow } fro
 import { REGIONS as DEFAULT_REGIONS } from '../../automations/telecalling/regions';
 import { fallbackDistrictsForRegion } from './regions';
 import { loadGeoIndex } from './geography-store';
+import { invalidateDebtorsCache } from '../../automations/debtors-tracker/cache';
 
 type Db = any;
 const dbOf = (db?: Db): Db => db || getD1Database();
@@ -265,7 +266,10 @@ export async function recomputeCustomerRegion(db: Db | undefined, customerId: st
   const changedCustomer = str(row?.region) !== info.region;
   if (changedCustomer) await updateCustomerRegionRow(customerId, info.region);
   const linked = await syncLinkedRowsForCustomer(d, customerId, info.region);
-  if (changedCustomer) await bustRegionCaches();
+  if (changedCustomer) {
+    await bustRegionCaches();
+    await invalidateDebtorsCache();
+  }
   return { customerId, region: info.region, changed: { customer: changedCustomer, ...linked } };
 }
 

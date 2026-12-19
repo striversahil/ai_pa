@@ -5,6 +5,7 @@ import { setQuotesCustomer, setQuotesRegion } from '../core-quote/store';
 import { regionForCustomer as resolveCustomerRegion } from './region-policy';
 import { loadRegionCatalog, bustRegionCaches } from './region-sync';
 import { loadGeoIndex } from './geography-store';
+import { invalidateDebtorsCache } from '../../automations/debtors-tracker/cache';
 
 type Db = any;
 const dbOf = (db?: Db): Db => db || getD1Database();
@@ -36,6 +37,9 @@ export async function recomputeAllRegions(db?: Db): Promise<{ customers: number;
     if (rows.length < 500) break;
   }
   await updateCustomerRegionsBatch(toUpdate.map((u) => ({ id: u.id, region: u.after })));
+  // Debtors Tracker follows the live Customer Master region — its cached
+  // payload must refresh whenever the catalog or a customer's region changes.
+  await invalidateDebtorsCache();
 
   // Link maps.
   const enquiryLink = new Map<string, string>();

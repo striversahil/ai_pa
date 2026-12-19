@@ -6,6 +6,7 @@
  * rows and never touches a `regionSource='manual'` row unless asked.
  */
 import { prisma } from '../../../shared/prisma';
+import { getD1Database } from '../../../shared/prisma-d1';
 import { listAllCustomers } from '../../../modules/master-data/store';
 import { runStatements } from '../batch-write';
 import type { SqlStatement } from '../batch-write';
@@ -53,6 +54,36 @@ export interface DebtorRegionRow {
   masterCustomerId: string;
   masterName: string;
   regionCandidatesJson: string;
+}
+
+/**
+ * Live Customer Master region for debtor rows whose region is master-sourced
+ * (`regionSource='master'` and a linked master id). The dashboard reads this
+ * map instead of the stored snapshot so a Customer Master region change
+ * (district/catalog edit) flows through without a debtors remap. Manual and
+ * sheet rows are never overridden here.
+ */
+export async function loadLiveMasterRegions(): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const db = getD1Database();
+  if (!db) return out;
+  try {
+    const res = await db.prepare(
+      `SELECT p.customerKey AS customerKey, c.region AS region
+         FROM "PaymentCustomer" p
+         JOIN "core_customer" c ON c.id = p.masterCustomerId
+        WHERE p.regionSource = 'master'
+          AND TRIM(COALESCE(p.masterCustomerId, '')) <> ''
+          AND COALESCE(c.status, '') <> 'DELETED'`,
+    ).all();
+    for (const r of ((res?.results ?? []) as any[])) {
+      const key = String(r?.customerKey ?? '');
+      if (!key) continue;
+      const region = String(r?.region ?? '').trim().toUpperCase();
+      out.set(key, /^(R1|R2|R3|R4)$/.test(region) ? region : '');
+    }
+  } catch { /* fall back to stored snapshot */ }
+  return out;
 }
 
 export async function loadDebtorRegionRows(): Promise<DebtorRegionRow[]> {

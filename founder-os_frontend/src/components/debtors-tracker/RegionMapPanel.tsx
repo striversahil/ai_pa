@@ -1,7 +1,7 @@
 "use client";
 
 // RegionMapPanel.tsx — the Accounts desk view of the region map: the Sales
-// Customer Master is the authority (its Zoho zone → R1–R4), every debtors
+// Customer Master is the authority (its district/state → R1–R4), every debtors
 // client is matched to it and the confident hits are mirrored onto every
 // invoice line. Suggested / ambiguous / unmatched rows stay editable here.
 
@@ -11,7 +11,7 @@ import { Badge, Button, Card, ChangesBanner, ConfirmDialog, Pager } from "@/comp
 import { usePagedQuery } from "@/hooks/usePagedQuery";
 import { saveCustomerContact, remapDebtorRegions } from "@/debtors-tracker/api";
 import type { RegionMapCounts, RegionMapPage, RegionReviewRow, RemapReport } from "@/debtors-tracker/api";
-import { salesRegionName } from "@/debtors-tracker/regions";
+import { salesRegionName, type DebtorRegionOption } from "@/debtors-tracker/regions";
 
 const STATUS_TABS: Array<{ key: string; label: string }> = [
   { key: "needs_review", label: "Needs review" },
@@ -44,12 +44,12 @@ function kindLabel(kind: string): string {
   return kind;
 }
 
-function regionLabel(region: string): string {
+function regionLabel(region: string, regions?: readonly DebtorRegionOption[]): string {
   const r = String(region || "").trim().toUpperCase();
-  return r ? `${r} · ${salesRegionName(r)}` : "Unmapped";
+  return r ? `${r} · ${salesRegionName(r, regions)}` : "Unmapped";
 }
 
-export default function RegionMapPanel({ onChanged }: { onChanged?: () => void }) {
+export default function RegionMapPanel({ regions, onChanged }: { regions?: DebtorRegionOption[]; onChanged?: () => void }) {
   const [status, setStatus] = useState("needs_review");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -106,7 +106,7 @@ export default function RegionMapPanel({ onChanged }: { onChanged?: () => void }
             <MapPin size={15} className="text-[var(--color-brand-indigo)]" /> Region map
           </h3>
           <p className="mt-0.5 max-w-2xl text-[11px] text-[var(--text-tertiary)]">
-            The Sales Customer Master is the authority — its Zoho zone (North / Central / East / West &amp; South / International) becomes R1–R4 here and is mirrored onto every invoice line. Suggested rows are never applied automatically.
+            The Sales Customer Master is the authority — each client&apos;s district/state resolves to R1–R4 through the Sales region catalog and is mirrored onto every invoice line. Suggested rows are never applied automatically.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -217,7 +217,7 @@ export default function RegionMapPanel({ onChanged }: { onChanged?: () => void }
                       </p>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">
-                      <span className={row.region ? "text-[var(--text-primary)]" : "text-[var(--text-tertiary)]"}>{regionLabel(row.region)}</span>
+                      <span className={row.region ? "text-[var(--text-primary)]" : "text-[var(--text-tertiary)]"}>{regionLabel(row.region, regions)}</span>
                       <p className="text-[9px] text-[var(--text-tertiary)]">
                         {row.regionSource === "manual" ? "manual" : row.regionSource === "master" ? "from master" : row.regionSource === "sheet" ? "sheet" : "—"}
                       </p>

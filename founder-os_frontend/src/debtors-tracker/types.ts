@@ -302,6 +302,11 @@ export interface DebtorsTrackerPayload {
    * — keep identical. Drop with migration 0140.
    */
   topN: number;
+  /**
+   * Live Sales region catalog names (Sales Controller is the authority for
+   * the R1–R4 labels). MIRROR: backend types-parts/types.ts.
+   */
+  regions: { code: string; name: string }[];
   meta: {
     asOfIST: string;
     totalInvoices: number;

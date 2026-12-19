@@ -115,6 +115,7 @@ export interface DebtorsTrackerPayload {
    * `debtors:top_n`). Mirror: frontend types.ts — keep identical.
    */
   topN: number;
+  /** Live Sales region catalog names — mirror: frontend types.ts. */ regions: { code: string; name: string }[];
   /** Week/month receipts split by the invoice ageing bucket on receipt date. */
   receiptAgeing: ReceiptAgeingSplit;
   /** Latest reminder attempts (dry-run now, live later). */

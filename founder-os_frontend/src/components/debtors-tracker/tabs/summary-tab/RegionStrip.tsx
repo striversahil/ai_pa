@@ -44,7 +44,7 @@ export function RegionStrip({
           <button
             key={r.key}
             onClick={() => onPick(r.key)}
-            title={`${r.label} — gross ${formatINR(r.grossDue, false)} · net ${formatINR(r.netDue, false)} · top situation ${topSituationLabel(r)}`}
+            title={`${r.label} — gross ${formatINR(r.grossDue, false)} · ${r.customers} customer${r.customers === 1 ? "" : "s"} · top situation ${topSituationLabel(r)}`}
             className={`rounded-xl border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
               isActive
                 ? `border-transparent ring-1 ${tone}`
@@ -58,7 +58,7 @@ export function RegionStrip({
               {formatINR(r.grossDue, false)}
             </div>
             <div className="mt-0.5 text-[10px] tabular-nums text-zinc-400 dark:text-zinc-500">
-              net {formatINR(r.netDue, false)} · {r.customers} customer{r.customers === 1 ? "" : "s"}
+              {r.customers} customer{r.customers === 1 ? "" : "s"}
             </div>
           </button>
         );

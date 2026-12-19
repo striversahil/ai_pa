@@ -1,0 +1,47 @@
+// debtors-region-labels.test.mjs — Guard: Debtors Tracker region labels + master authority.
+//
+// The Sales Controller's `SalesRegion` catalog owns the R1–R4 display names
+// (live payload `regions`). Debtors Tracker must never import the stale
+// hardcoded taxonomy, and region mapping must follow Customer Master's
+// district-derived `region` only (never the legacy Zoho zone fallback).
+// Summary receivables cards: Total debtors receivable (red) + Gross due; the
+// old Not due / Advance received / Net due cards stay removed (no credit period).
+//
+// Run: `node --test "scripts/guards/*.test.mjs"`
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const read = (...p) => readFileSync(join(root, ...p), 'utf8');
+
+describe('debtors region labels + master authority', () => {
+  it('payload carries live region catalog names on both sides', () => {
+    const be = read('founder-os_backend', 'src', 'automations', 'debtors-tracker', 'types-parts', 'types.ts');
+    const fe = read('founder-os_frontend', 'src', 'debtors-tracker', 'types.ts');
+    assert.match(be, /regions:\s*\{\s*code:\s*string;\s*name:\s*string\s*\}\[\]/, 'backend payload missing regions');
+    assert.match(fe, /regions:\s*\{\s*code:\s*string;\s*name:\s*string\s*\}\[\]/, 'frontend payload missing regions');
+    assert.match(read('founder-os_backend', 'src', 'automations', 'debtors-tracker', 'payload.ts'), /loadSalesRegions|loadLiveMasterRegions/);
+  });
+
+  it('debtors labels no longer use the stale hardcoded taxonomy', () => {
+    const regions = read('founder-os_frontend', 'src', 'debtors-tracker', 'regions.ts');
+    assert.doesNotMatch(regions, /@\/telecalling\/regions/, 'debtors regions.ts must not import stale taxonomy');
+    assert.match(regions, /regions\?: readonly DebtorRegionOption\[\]/, 'label helpers must accept live catalog names');
+  });
+
+  it('region matching trusts Customer Master region only (no Zoho zone fallback)', () => {
+    const pure = read('founder-os_backend', 'src', 'automations', 'debtors-tracker', 'region-map-parts', 'pure.ts');
+    assert.doesNotMatch(pure, /regionForZone/, 'Zoho zone fallback must not be used');
+  });
+
+  it('summary keeps only Total (red) + Gross due cards', () => {
+    const summary = read('founder-os_frontend', 'src', 'components', 'debtors-tracker', 'tabs', 'SummaryTab.tsx');
+    assert.match(summary, /label="Total debtors receivable"[^\n]*accent="rose"/, 'Total card must be red');
+    assert.doesNotMatch(summary, /label="Not due"/, 'Not due card must stay removed');
+    assert.doesNotMatch(summary, /label="Advance received"/, 'Advance received card must stay removed');
+    assert.doesNotMatch(summary, /label="Net due"/, 'Net due card must stay removed');
+  });
+});

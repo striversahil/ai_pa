@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { LiveInvoice } from "@/debtors-tracker/types";
 import { formatINR } from "@/debtors-tracker/types";
 import { deleteInvoiceAttachment, patchInvoice, deleteInvoice, uploadInvoicePdf, FOLLOW_UP_FIELDS, type InvoiceEditableField } from "@/debtors-tracker/api";
-import { REGIONS } from "@/telecalling/regions";
+import { regionOptions, type DebtorRegionOption } from "@/debtors-tracker/regions";
 import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 interface Props {
@@ -13,6 +13,7 @@ interface Props {
   onSaved: (msg: string) => void;
   /** Accounts users edit everything; sales edit follow-up fields only. */
   canAccounts: boolean;
+  regions?: DebtorRegionOption[];
 }
 
 interface FieldSpec {
@@ -45,7 +46,7 @@ const FIELDS: FieldSpec[] = [
  * Row editor for the fields the paste does NOT carry (contact, call/payment
  * status, owner, state/region, remarks…). Money columns stay import-owned.
  */
-export default function InvoiceEditModal({ invoice, onClose, onSaved, canAccounts }: Props) {
+export default function InvoiceEditModal({ invoice, onClose, onSaved, canAccounts, regions }: Props) {
   const [values, setValues] = useState<Record<string, string>>(() => {
     const out: Record<string, string> = {};
     for (const f of FIELDS) out[f.key] = String((invoice as any)?.[f.key] ?? "");
@@ -158,7 +159,7 @@ export default function InvoiceEditModal({ invoice, onClose, onSaved, canAccount
                   className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-1.5 text-sm text-zinc-800 dark:text-zinc-200 outline-none focus:border-sky-500"
                 >
                   <option value="">Unassigned</option>
-                  {REGIONS.map((r) => <option key={r.id} value={r.id}>{r.id} — {r.name}</option>)}
+                  {regionOptions(regions).map((r) => <option key={r.code} value={r.code}>{r.code} — {r.name}</option>)}
                 </select>
               ) : (
                 <input

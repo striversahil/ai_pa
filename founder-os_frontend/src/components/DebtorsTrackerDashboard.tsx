@@ -292,7 +292,7 @@ export default function DebtorsTrackerDashboard() {
           collectionCount={data.summary.collectionCount}
           customerCount={data.summary.customerCount}
           lastImportAt={lastImportAt}
-          lastCollectionDate={lastCollectionDate}
+          lastCollectionDate={lastCollectionDate} regions={data.regions ?? []}
           onImport={setImportKind}
           onReset={reset}
           resetting={resetting}
@@ -306,6 +306,7 @@ export default function DebtorsTrackerDashboard() {
           receiptAgeing={data.receiptAgeing}
           asOfIST={data.meta.asOfIST}
           compare={data.compare ?? null}
+          regions={data.regions ?? []}
         />
       )}
       {data && activeView === "ageing" && (
@@ -313,6 +314,7 @@ export default function DebtorsTrackerDashboard() {
           customers={data.customers}
           topPicks={data.topPicks ?? []}
           topN={data.topN ?? 20}
+          regions={data.regions ?? []}
           canAccounts={canEdit}
           onGoToAccounts={() => setView("accounts")}
           onEditContact={openContact}
@@ -361,6 +363,7 @@ export default function DebtorsTrackerDashboard() {
         situation={situation}
         ledgerCustomer={ledgerCustomer}
         canAccounts={canAccounts}
+        regions={data?.regions ?? []}
         asOf={data?.meta.isHistorical ? data.meta.asOfIST : null}
         onCloseImport={() => setImportKind(null)}
         onCloseEditing={() => setEditing(null)}

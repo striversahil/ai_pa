@@ -545,13 +545,23 @@ export async function updateInvoiceFields(
   await prisma.debtorInvoice.update({ where: { id }, data });
   if (region !== undefined) {
     // Region is customer-level: keep every invoice + the contact master aligned.
+    // A real change is an accounts manual override so the next import/remap
+    // never silently overwrites it (same rule as updateCustomerContact).
     await prisma.debtorInvoice.updateMany({
       where: { customerName: existing.customerName },
       data: { region, updatedAt: new Date() },
     });
+    const key = custKeyOf(existing.customerName);
+    const contact: any = await prisma.paymentCustomer.findFirst({ where: { customerKey: key } });
+    const contactData: Record<string, unknown> = { region, updatedAt: new Date() };
+    if (!contact || region !== String(contact.region ?? '').trim().toUpperCase()) {
+      contactData.regionSource = region === '' ? '' : 'manual';
+      contactData.regionMatchedAt = new Date().toISOString();
+      if (region === '') contactData.regionCandidatesJson = '[]';
+    }
     await prisma.paymentCustomer.updateMany({
-      where: { customerKey: custKeyOf(existing.customerName) },
-      data: { region, updatedAt: new Date() },
+      where: { customerKey: key },
+      data: contactData,
     });
   }
   await invalidateDebtorsCache();

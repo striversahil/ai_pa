@@ -4,15 +4,16 @@ import { useState } from "react";
 import type { CustomerAgeingRow } from "@/debtors-tracker/types";
 import { formatINR } from "@/debtors-tracker/types";
 import { saveCustomerContact } from "@/debtors-tracker/api";
-import { REGIONS } from "@/telecalling/regions";
+import { regionOptions, type DebtorRegionOption } from "@/debtors-tracker/regions";
 import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
 /** Customer contact master: phone/email/notes for all tracker viewers; region + opt-in accounts only. */
 export default function CustomerContactModal({
-  customer, canAccounts, onClose, onSaved,
+  customer, canAccounts, regions, onClose, onSaved,
 }: {
   customer: CustomerAgeingRow | null;
   canAccounts: boolean;
+  regions?: DebtorRegionOption[];
   onClose: () => void;
   onSaved: (msg: string) => void;
 }) {
@@ -98,7 +99,7 @@ export default function CustomerContactModal({
                 className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-sm text-zinc-800 outline-none focus:border-sky-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
               >
                 <option value="">Unassigned</option>
-                {REGIONS.map((r) => <option key={r.id} value={r.id}>{r.id} — {r.name}</option>)}
+                {regionOptions(regions).map((r) => <option key={r.code} value={r.code}>{r.code} — {r.name}</option>)}
               </select>
             </label>
           )}

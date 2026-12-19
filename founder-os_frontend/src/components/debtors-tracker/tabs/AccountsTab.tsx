@@ -26,13 +26,14 @@ const AUTOMATIC = [
 
 export default function AccountsTab({
   invoiceCount, collectionCount, customerCount, lastImportAt, lastCollectionDate,
-  onImport, onReset, resetting,
+  regions, onImport, onReset, resetting,
 }: {
   invoiceCount: number;
   collectionCount: number;
   customerCount: number;
   lastImportAt: string | null;
   lastCollectionDate: string | null;
+  regions?: { code: string; name: string }[];
   onImport: (kind: ImportKind) => void;
   onReset: () => void;
   resetting: boolean;
@@ -113,7 +114,7 @@ export default function AccountsTab({
         </Card>
       </div>
 
-      <RegionMapPanel />
+      <RegionMapPanel regions={regions} />
     </div>
   );
 }

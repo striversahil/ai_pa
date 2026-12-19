@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import type { CustomerAgeingRow } from "@/debtors-tracker/types";
 import { BUCKET_LABELS, CUSTOMER_SITUATION_LABELS, buildTopSet, formatINR, shortDate, situationLabel } from "@/debtors-tracker/types";
 import { addTopPick, removeTopPick, saveTopN } from "@/debtors-tracker/api";
-import { debtorRegionLabel, debtorRegionOf, matchesDebtorRegion, type DebtorRegionFilter } from "@/debtors-tracker/regions";
+import { debtorRegionLabel, debtorRegionOf, matchesDebtorRegion, type DebtorRegionFilter, type DebtorRegionOption } from "@/debtors-tracker/regions";
 import { todayIST } from "@/debtors-tracker/promise";
 import { Chip, EmptyState, SearchInput, TD, TDR, TH, THR, TableShell } from "../ui";
 import type { SortKey, SortDir } from "./ageing-tab/types";
@@ -13,12 +13,14 @@ import { SituationBadge } from "./ageing-tab/SituationBadge";
 import { PromiseBadge } from "./ageing-tab/PromiseBadge";
 
 export default function AgeingTab({
-  customers, topPicks, topN, onGoToAccounts, onEditContact, onEditSituation, onFollowUp, onViewLedger, onTopChanged, canAccounts,
+  customers, topPicks, topN, regions, onGoToAccounts, onEditContact, onEditSituation, onFollowUp, onViewLedger, onTopChanged, canAccounts,
 }: {
   customers: CustomerAgeingRow[];
   /** TEMPORARY (2026-11-13): manual Top pins + shared Top-N from the payload. Drop with 0140. */
   topPicks: string[];
   topN: number;
+  /** Live Sales region catalog names for labels. */
+  regions?: DebtorRegionOption[];
   onGoToAccounts: () => void;
   onEditContact: (customer: CustomerAgeingRow) => void;
   onEditSituation: (customer: CustomerAgeingRow) => void;
@@ -307,7 +309,7 @@ export default function AgeingTab({
           >
             {(["ALL", "R1", "R2", "R3", "R4", "UNMAPPED"] as const).map((f) => (
               <option key={f} value={f}>
-                {debtorRegionLabel(f)} ({regionCounts.get(f) || 0})
+                {debtorRegionLabel(f, regions)} ({regionCounts.get(f) || 0})
               </option>
             ))}
           </select>

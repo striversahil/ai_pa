@@ -21,6 +21,8 @@ export interface DashboardModalsProps {
   situation: CustomerAgeingRow | null;
   ledgerCustomer: CustomerAgeingRow | null;
   canAccounts: boolean;
+  /** Live Sales region catalog names for region labels/selects. */
+  regions?: { code: string; name: string }[];
   /** Historical mode: the ledger statement opens at this date. */
   asOf?: string | null;
   onCloseImport: () => void;
@@ -41,6 +43,7 @@ export default function DashboardModals({
   situation,
   ledgerCustomer,
   canAccounts,
+  regions,
   asOf,
   onCloseImport,
   onCloseEditing,
@@ -66,6 +69,7 @@ export default function DashboardModals({
         key={editing?.id ?? "none"}
         invoice={editing}
         canAccounts={canAccounts}
+        regions={regions}
         onClose={onCloseEditing}
         onSaved={(msg) => {
           onCloseEditing();
@@ -78,6 +82,7 @@ export default function DashboardModals({
         key={contact?.customerKey ?? "none"}
         customer={contact}
         canAccounts={canAccounts}
+        regions={regions}
         onClose={onCloseContact}
         onSaved={(msg) => {
           onCloseContact();

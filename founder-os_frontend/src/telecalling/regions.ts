@@ -13,12 +13,12 @@ export interface RegionDef {
 }
 
 export const REGIONS: RegionDef[] = [
-  { id: "R1", name: "North & NCR Region", tl: "TL1", states: ["Delhi", "Haryana", "Punjab", "Chandigarh", "Uttarakhand"] },
-  { id: "R2", name: "North-Central & Himalayan Belt Region", tl: "TL2", states: ["Uttar Pradesh", "Himachal Pradesh", "Jammu & Kashmir", "Ladakh"] },
-  { id: "R3", name: "West & Central Region", tl: "TL2", states: ["Rajasthan", "Gujarat", "Madhya Pradesh", "Maharashtra", "Goa"] },
+  { id: "R1", name: "North", tl: "TL1", states: ["Delhi", "Haryana", "Punjab", "Chandigarh", "Uttarakhand"] },
+  { id: "R2", name: "Central", tl: "TL2", states: ["Uttar Pradesh", "Himachal Pradesh", "Jammu & Kashmir", "Ladakh"] },
+  { id: "R3", name: "East", tl: "TL2", states: ["Rajasthan", "Gujarat", "Madhya Pradesh", "Maharashtra", "Goa"] },
   {
     id: "R4",
-    name: "South, East & Northeast Region",
+    name: "West & South",
     tl: "TL1",
     states: [
       "Tamil Nadu", "Karnataka", "Telangana", "Andhra Pradesh", "Kerala",

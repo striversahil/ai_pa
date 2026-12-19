@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import type { CustomerAgeingRow, DebtorsAsOfCompare, LiveCollection, ReceiptAgeingSplit, SummaryRow } from "@/debtors-tracker/types";
 import { formatCompactINR, formatINR, isAdvanceReceipt, shortDate } from "@/debtors-tracker/types";
 import { AGEING_BUCKETS as BUCKETS } from "@/debtors-tracker/buckets";
-import { debtorRegionLabel, matchesDebtorRegion, summarizeDebtorRegions, type DebtorRegionFilter } from "@/debtors-tracker/regions";
+import { debtorRegionLabel, matchesDebtorRegion, summarizeDebtorRegions, type DebtorRegionFilter, type DebtorRegionOption } from "@/debtors-tracker/regions";
 import ReceiptAgeingMini from "../ReceiptAgeingMini";
 import PromiseOverview from "../PromiseOverview";
 import { Card, EmptyState, MiniStat } from "../ui";
@@ -16,7 +16,7 @@ import { AdvanceQuadrant } from "./summary-tab/AdvanceQuadrant";
 import ComparisonSection from "./summary-tab/ComparisonSection";
 
 export default function SummaryTab({
-  summary, collections, customers, asOfIST, receiptAgeing, compare,
+  summary, collections, customers, asOfIST, receiptAgeing, compare, regions,
 }: {
   summary: SummaryRow;
   collections: LiveCollection[];
@@ -25,11 +25,13 @@ export default function SummaryTab({
   receiptAgeing?: ReceiptAgeingSplit | null;
   /** Present only when the range picker has a comparison date. */
   compare?: DebtorsAsOfCompare | null;
+  /** Live Sales region catalog names for labels. */
+  regions?: DebtorRegionOption[];
 }) {
   // Region scoping is client-side over the customer rows (they carry region);
   // receipts carry no region, so the Collections section below stays global.
   const [regionFilter, setRegionFilter] = useState<DebtorRegionFilter>("ALL");
-  const regionRows = useMemo(() => summarizeDebtorRegions(customers), [customers]);
+  const regionRows = useMemo(() => summarizeDebtorRegions(customers, regions), [customers, regions]);
   const regionCustomers = useMemo(
     () => customers.filter((r) => matchesDebtorRegion(r, regionFilter)),
     [customers, regionFilter],
@@ -131,12 +133,12 @@ export default function SummaryTab({
                   className="bg-transparent font-medium text-zinc-800 outline-none dark:text-zinc-200"
                 >
                   {(["ALL", "R1", "R2", "R3", "R4", "UNMAPPED"] as const).map((f) => (
-                    <option key={f} value={f}>{debtorRegionLabel(f)}</option>
+                    <option key={f} value={f}>{debtorRegionLabel(f, regions)}</option>
                   ))}
                 </select>
               </label>
               <span className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-zinc-500 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
-                {rs.customerCount} customers{regionFilter !== "ALL" ? ` · ${debtorRegionLabel(regionFilter)}` : ""}
+                {rs.customerCount} customers{regionFilter !== "ALL" ? ` · ${debtorRegionLabel(regionFilter, regions)}` : ""}
               </span>
               <span className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-zinc-500 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
                 {rs.invoiceCount} invoices
@@ -147,19 +149,16 @@ export default function SummaryTab({
 
         <RegionStrip rows={regionRows} active={regionFilter} onPick={setRegionFilter} />
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <MetricCard label="Total debtors receivable" value={formatINR(rs.totalReceivable, false)} hint={`Open invoice value${regionFilter !== "ALL" ? ` · ${debtorRegionLabel(regionFilter)}` : " across all customers"}`} emphasis />
-          <MetricCard label="Not due" value={formatINR(rs.notDue)} hint="Not crossed the due date" accent="sky" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <MetricCard label="Total debtors receivable" value={formatINR(rs.totalReceivable, false)} hint={`Open invoice value${regionFilter !== "ALL" ? ` · ${debtorRegionLabel(regionFilter, regions)}` : " across all customers"}`} accent="rose" emphasis />
           <MetricCard label="Gross due / overdue" value={formatINR(rs.grossDue, false)} hint="Past due, before customer advances" accent="rose" />
-          <MetricCard label="Advance received" value={formatINR(rs.advanceReceived)} hint="Received beyond invoice value" accent="emerald" />
-          <MetricCard label="Net due" value={formatINR(rs.netDue, false)} hint="Gross due − advances" accent="amber" emphasis />
         </div>
 
         <Card className="overflow-hidden">
           <div className="flex flex-wrap items-end justify-between gap-4 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800/70">
             <div>
               <h3 className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">Ageing distribution</h3>
-              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Past-due exposure across {rs.customerCount} customer{rs.customerCount === 1 ? "" : "s"}{regionFilter !== "ALL" ? ` · ${debtorRegionLabel(regionFilter)}` : ""}</p>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">Past-due exposure across {rs.customerCount} customer{rs.customerCount === 1 ? "" : "s"}{regionFilter !== "ALL" ? ` · ${debtorRegionLabel(regionFilter, regions)}` : ""}</p>
             </div>
             <div className="text-right">
               <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">Past due</div>

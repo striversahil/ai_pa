@@ -20,6 +20,8 @@ import { buildReceiptAgeing, receiptBucketAt } from './receipt-ageing';
 import { latestReminderByCustomer, loadRecentReminders, reminderConfigured, reminderMode } from './reminders';
 import { loadRemarkIndex } from './remarks';
 import { getTopN, listTopPicks } from './top-picks';
+import { loadLiveMasterRegions } from './region-map-parts/store';
+import { loadSalesRegions } from '../../modules/sales-regions/regions';
 import { isAdvanceCollection, round2, todayIST } from './shared';
 import { normalizeInvoiceNo } from './types';
 import {
@@ -131,7 +133,7 @@ function summarise(
 
 async function computePayload(today: string, params: AsOfParams): Promise<DebtorsTrackerPayload> {
   const { asOf, from, historical } = params;
-  const [invoiceRows, collRows, contacts, reminders, remarkIndex, pdfByInvoice, topPicks, topN, eventsByInvoice] = await Promise.all([
+  const [invoiceRows, collRows, contacts, reminders, remarkIndex, pdfByInvoice, topPicks, topN, eventsByInvoice, liveMasterRegions, regionCatalog] = await Promise.all([
     prisma.debtorInvoice.findMany({}) as Promise<any[]>,
     prisma.paymentCollection.findMany({}) as Promise<any[]>,
     loadCustomerContacts(),
@@ -141,6 +143,8 @@ async function computePayload(today: string, params: AsOfParams): Promise<Debtor
     listTopPicks().catch(() => []),
     getTopN().catch(() => 20),
     loadReceivedEvents(),
+    loadLiveMasterRegions().catch(() => new Map<string, string>()),
+    loadSalesRegions(prisma).catch(() => []),
   ]);
 
   const now = snapshot(invoiceRows, collRows, asOf, historical, eventsByInvoice);
@@ -156,6 +160,9 @@ async function computePayload(today: string, params: AsOfParams): Promise<Debtor
         contentKey: String((pdf as any).contentKey || ''),
       };
     }
+    // Master-sourced region follows the live Customer Master row.
+    const liveRegion = liveMasterRegions.get(customerKeyOf(inv.customerName));
+    if (liveRegion !== undefined) (inv as any).region = liveRegion;
   }
 
   // Latest follow-up across all invoices, per customer (sales workflow).
@@ -187,7 +194,9 @@ async function computePayload(today: string, params: AsOfParams): Promise<Debtor
       customerKey: key,
       phone: contact?.phone || '',
       email: contact?.email || '',
-      region: contact?.region || '',
+      // Master-sourced rows read the live Customer Master region (manual and
+      // sheet rows keep the stored snapshot).
+      region: (liveMasterRegions.get(key) ?? contact?.region) || '',
       whatsappOptIn: !!contact?.whatsappOptIn,
       notes: contact?.notes || '',
       situation: contact?.situation || '',
@@ -306,6 +315,7 @@ async function computePayload(today: string, params: AsOfParams): Promise<Debtor
     reminders: liveReminders,
     topPicks: topPicks.map((t) => t.customerKey),
     topN,
+    regions: regionCatalog.map((r) => ({ code: r.code, name: r.name })),
     meta: {
       asOfIST: asOf,
       totalInvoices: liveInvoices.length,

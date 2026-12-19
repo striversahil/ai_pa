@@ -4,12 +4,15 @@
  * Region scoping for the Debtors Tracker (frontend-only, derived from the
  * rows already in the payload — no backend change).
  *
- * `CustomerAgeingRow.region` carries R1–R4 (or blank). Names come from the
- * shared sales taxonomy; the blank bucket is shown explicitly as Unmapped.
+ * `CustomerAgeingRow.region` carries R1–R4 (or blank). Display names come from
+ * the live `SalesRegion` catalog (`DebtorsTrackerPayload.regions`, owned by
+ * the Sales Controller — never the stale hardcoded taxonomy). The blank bucket
+ * is shown explicitly as Unmapped.
  */
 
-import { REGIONS } from "@/telecalling/regions";
 import { CUSTOMER_SITUATION_LABELS, situationLabel, type CustomerAgeingRow } from "./types";
+
+export type DebtorRegionOption = { code: string; name: string };
 
 export type DebtorRegionFilter = "ALL" | "R1" | "R2" | "R3" | "R4" | "UNMAPPED";
 
@@ -26,20 +29,29 @@ export function matchesDebtorRegion(row: Pick<CustomerAgeingRow, "region">, filt
   return r === filter;
 }
 
-/** Short display name for a sales region id ("" = Unmapped). */
-export function salesRegionName(id: string): string {
+/** Short display name for a sales region id (live catalog; "" = Unmapped). */
+export function salesRegionName(id: string, regions?: readonly DebtorRegionOption[]): string {
   if (!id) return "Unmapped";
-  return REGIONS.find((r) => r.id === id)?.name ?? id;
+  const name = regions?.find((r) => r.code === id)?.name?.trim();
+  return name || id;
 }
 
-/** Picker / tile label: "R1 · North & NCR Region", "Unmapped", "All regions". */
-export function debtorRegionLabel(filter: DebtorRegionFilter): string {
+/** Picker / tile label: "R1 · North", "Unmapped", "All regions". */
+export function debtorRegionLabel(filter: DebtorRegionFilter, regions?: readonly DebtorRegionOption[]): string {
   if (filter === "ALL") return "All regions";
   if (filter === "UNMAPPED") return "Unmapped";
-  return `${filter} · ${salesRegionName(filter)}`;
+  return `${filter} · ${salesRegionName(filter, regions)}`;
 }
 
 const REGION_ORDER = ["R1", "R2", "R3", "R4"] as const;
+
+/** R1–R4 options with live catalog names; falls back to bare codes when missing. */
+export function regionOptions(regions?: readonly DebtorRegionOption[]): DebtorRegionOption[] {
+  return REGION_ORDER.map((code) => ({
+    code,
+    name: regions?.find((r) => r.code === code)?.name?.trim() || code,
+  }));
+}
 
 export interface DebtorRegionSummary {
   key: DebtorRegionFilter;
@@ -69,7 +81,10 @@ export interface DebtorRegionSummary {
  * situations come straight from the customer rows, so the strip and the
  * breakdown table always agree with the Ageing tab's region filter.
  */
-export function summarizeDebtorRegions(customers: CustomerAgeingRow[]): DebtorRegionSummary[] {
+export function summarizeDebtorRegions(
+  customers: CustomerAgeingRow[],
+  regions?: readonly DebtorRegionOption[],
+): DebtorRegionSummary[] {
   const buckets = new Map<string, CustomerAgeingRow[]>();
   for (const r of customers) {
     const region = debtorRegionOf(r);
@@ -85,7 +100,7 @@ export function summarizeDebtorRegions(customers: CustomerAgeingRow[]): DebtorRe
     const acc: DebtorRegionSummary = {
       key: (id === "" ? "UNMAPPED" : id) as DebtorRegionFilter,
       region: id,
-      label: id === "" ? "Unmapped" : `${id} · ${salesRegionName(id)}`,
+      label: id === "" ? "Unmapped" : `${id} · ${salesRegionName(id, regions)}`,
       customers: rows.length,
       invoices: 0,
       totalReceivable: 0,
