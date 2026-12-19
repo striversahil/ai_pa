@@ -4,8 +4,9 @@
 //
 // Access (founder decision):
 //   read + sales follow-up edits + customer phone/email/notes + daily remarks
+//     + region mapping (review/remap/contact/invoice region)
 //     → `debtors-tracker` OR the legacy `accounts`
-//   imports / reset / deletes / region / WhatsApp opt-in / reminder run
+//   imports / reset / deletes / WhatsApp opt-in / reminder run
 //     → `accounts` only
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
@@ -14,7 +15,7 @@ import { AuthError, ScopeKeys } from '../../modules/auth/types';
 import {
   importCollections, importDebtors, getDebtorsTrackerData,
   updateInvoiceFields, deleteInvoice, deleteCollection, resetDebtorsTracker,
-  INVOICE_EDITABLE_FIELDS, FOLLOW_UP_FIELDS, updateCustomerSituation, runReminderDryRun, updateCustomerContact, getCustomerLedger,
+  INVOICE_EDITABLE_FIELDS, TRACKER_EDITABLE_FIELDS, updateCustomerSituation, runReminderDryRun, updateCustomerContact, getCustomerLedger,
   recordReceivablesExport, addCustomerRemark, deleteCustomerRemark, listCustomerRemarks, addTopPick, removeTopPick, setTopN,
   addInvoiceAttachment, deleteInvoiceAttachment, listInvoiceAttachments, planZipMatches,
 } from '../../automations/debtors-tracker/service';
@@ -200,13 +201,13 @@ function registerDebtorsTrackerPrefix(app: Hono<{ Bindings: Bindings }>, prefix:
     } catch (e) { return errorResponse(c, e); }
   });
 
-  // ── Row editor: accounts edit all; sales edit follow-up fields only ──
+  // ── Row editor: accounts edit all; tracker viewers edit follow-up + region ──
   app.patch(`${prefix}/invoices/:id`, async (c) => {
     let me: any;
     try {
       me = await requireTrackerRead(c);
     } catch (e) { return scopeError(c, e); }
-    const allowed = hasAccounts(me) ? INVOICE_EDITABLE_FIELDS : FOLLOW_UP_FIELDS;
+    const allowed = hasAccounts(me) ? INVOICE_EDITABLE_FIELDS : TRACKER_EDITABLE_FIELDS;
     const body = await readBody(c);
     const patch: Record<string, unknown> = {};
     for (const field of allowed) {
@@ -260,7 +261,7 @@ function registerDebtorsTrackerPrefix(app: Hono<{ Bindings: Bindings }>, prefix:
     } catch (e) { return errorResponse(c, e); }
   });
 
-  // ── Customer contact master: phone/email/notes for sales; region + opt-in accounts ──
+  // ── Customer contact master: phone/email/notes/region for any tracker viewer; opt-in accounts ──
   app.put(`${prefix}/customers/contact`, async (c) => {
     let me: any;
     try {
@@ -271,7 +272,7 @@ function registerDebtorsTrackerPrefix(app: Hono<{ Bindings: Bindings }>, prefix:
     const patch: Record<string, unknown> = {};
     const allowed = hasAccounts(me)
       ? ['phone', 'email', 'region', 'notes', 'whatsappOptIn']
-      : ['phone', 'email', 'notes'];
+      : ['phone', 'email', 'region', 'notes'];
     for (const field of allowed) {
       if (body && typeof body === 'object' && field in (body as any)) patch[field] = (body as any)[field];
     }
@@ -283,10 +284,9 @@ function registerDebtorsTrackerPrefix(app: Hono<{ Bindings: Bindings }>, prefix:
   });
 
   // ── Region map: review, dry-run and apply the Sales-master region ──
-  // Accounts only: rewriting a client's region re-shards the dashboard split
-  // and the team-lead targets, so a sales login can never see or run this.
+  // Any dashboard viewer may map regions (founder decision 2026-12-19).
   app.get(`${prefix}/customers/regions`, async (c) => {
-    try { await requireAccountsScope(c); } catch (e) { return scopeError(c, e); }
+    try { await requireTrackerRead(c); } catch (e) { return scopeError(c, e); }
     try {
       const url = new URL(c.req.url);
       return c.json(await regionMapState({
@@ -299,7 +299,7 @@ function registerDebtorsTrackerPrefix(app: Hono<{ Bindings: Bindings }>, prefix:
   });
 
   app.post(`${prefix}/customers/regions/remap`, async (c) => {
-    try { await requireAccountsScope(c); } catch (e) { return scopeError(c, e); }
+    try { await requireTrackerRead(c); } catch (e) { return scopeError(c, e); }
     const body = await readBody(c) as any;
     try {
       const report = await remapDebtorRegions({

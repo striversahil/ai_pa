@@ -19,9 +19,10 @@ import InvoicesTab from "./debtors-tracker/tabs/InvoicesTab";
 import CollectionsTab from "./debtors-tracker/tabs/CollectionsTab";
 import LedgerTab from "./debtors-tracker/tabs/LedgerTab";
 import RemindersTab from "./debtors-tracker/tabs/RemindersTab";
-import { Card } from "./debtors-tracker/ui";
+import RegionMapPanel from "./debtors-tracker/RegionMapPanel";
+import { Card, LoadingSkeleton } from "./debtors-tracker/ui";
 
-type View = "summary" | "ageing" | "invoices" | "collections" | "ledger" | "reminders" | "accounts";
+type View = "summary" | "ageing" | "invoices" | "collections" | "ledger" | "reminders" | "regions" | "accounts";
 
 /** Ignore socket echoes of our own writes inside this window (debounce is 1.5s). */
 const ECHO_SUPPRESS_MS = 2000;
@@ -103,6 +104,7 @@ export default function DebtorsTrackerDashboard() {
       { key: "ledger", label: "Ledger", icon: "📖", count: data?.summary.customerCount },
       { key: "reminders", label: "Reminders", icon: "📲", count: data?.reminders.filter((r) => r.runDay === data.meta.reminderRunDay).length },
     ];
+    if (!locked) base.push({ key: "regions", label: "Region map", icon: "🗺️" });
     if (canAccounts && !locked) base.push({ key: "accounts", label: "Accounts", icon: "⚙️" });
     return base;
   }, [canAccounts, locked, data]);
@@ -292,11 +294,14 @@ export default function DebtorsTrackerDashboard() {
           collectionCount={data.summary.collectionCount}
           customerCount={data.summary.customerCount}
           lastImportAt={lastImportAt}
-          lastCollectionDate={lastCollectionDate} regions={data.regions ?? []}
+          lastCollectionDate={lastCollectionDate}
           onImport={setImportKind}
           onReset={reset}
           resetting={resetting}
         />
+      )}
+      {data && activeView === "regions" && !locked && (
+        <RegionMapPanel regions={data.regions ?? []} onChanged={() => refreshAfterMutation()} />
       )}
       {data && activeView === "summary" && (
         <SummaryTab
@@ -381,19 +386,6 @@ export default function DebtorsTrackerDashboard() {
           <button onClick={() => setToast(null)} className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200" aria-label="Dismiss">✕</button>
         </div>
       )}
-    </div>
-  );
-}
-
-function LoadingSkeleton() {
-  return (
-    <div className="animate-pulse space-y-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className="h-24 rounded-2xl border border-zinc-200/80 bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-800/40" />
-        ))}
-      </div>
-      <div className="h-64 rounded-2xl border border-zinc-200/80 bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-800/40" />
     </div>
   );
 }

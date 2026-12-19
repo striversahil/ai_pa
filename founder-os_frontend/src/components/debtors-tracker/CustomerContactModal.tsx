@@ -7,7 +7,7 @@ import { saveCustomerContact } from "@/debtors-tracker/api";
 import { regionOptions, type DebtorRegionOption } from "@/debtors-tracker/regions";
 import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
-/** Customer contact master: phone/email/notes for all tracker viewers; region + opt-in accounts only. */
+/** Customer contact master: phone/email/notes/region for all tracker viewers; opt-in accounts only. */
 export default function CustomerContactModal({
   customer, canAccounts, regions, onClose, onSaved,
 }: {
@@ -34,8 +34,9 @@ export default function CustomerContactModal({
       await saveCustomerContact(customer.customerKey, {
         phone,
         email,
+        region,
         notes,
-        ...(canAccounts ? { region, whatsappOptIn: optIn } : {}),
+        ...(canAccounts ? { whatsappOptIn: optIn } : {}),
       });
       onSaved(`Contact saved for ${customer.customerName}.`);
     } catch (e: any) {
@@ -66,7 +67,7 @@ export default function CustomerContactModal({
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
           One contact per customer (normalized name). {canAccounts
             ? "Region applies to every invoice for the customer. Used by the daily WhatsApp reminder dry-run; email is stored for reference only — nothing is emailed from this dashboard."
-            : "Fix the phone/email/notes so the follow-up team can reach the client. Region and WhatsApp opt-in are managed by accounts."}
+            : "Fix the phone/email/notes and map the region so follow-up reaches the right client. WhatsApp opt-in is managed by accounts."}
         </p>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -90,19 +91,17 @@ export default function CustomerContactModal({
               className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-sm text-zinc-800 outline-none focus:border-sky-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
             />
           </label>
-          {canAccounts && (
-            <label className="space-y-1 sm:col-span-2">
-              <span className="block text-xs text-zinc-500 dark:text-zinc-400">Region</span>
-              <select
-                value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-sm text-zinc-800 outline-none focus:border-sky-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
-              >
-                <option value="">Unassigned</option>
-                {regionOptions(regions).map((r) => <option key={r.code} value={r.code}>{r.code} — {r.name}</option>)}
-              </select>
-            </label>
-          )}
+          <label className="space-y-1 sm:col-span-2">
+            <span className="block text-xs text-zinc-500 dark:text-zinc-400">Region</span>
+            <select
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+              className="w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-sm text-zinc-800 outline-none focus:border-sky-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+            >
+              <option value="">Unassigned</option>
+              {regionOptions(regions).map((r) => <option key={r.code} value={r.code}>{r.code} — {r.name}</option>)}
+            </select>
+          </label>
         </div>
 
         {canAccounts ? (
@@ -117,7 +116,7 @@ export default function CustomerContactModal({
           </label>
         ) : (
           <p className="rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-            Region{region ? ` (${region})` : ""} and WhatsApp opt-in{optIn ? " (recorded)" : " (not recorded)"} are managed by accounts.
+            WhatsApp opt-in{optIn ? " (recorded)" : " (not recorded)"} is managed by accounts.
           </p>
         )}
 

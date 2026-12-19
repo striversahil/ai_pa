@@ -21,6 +21,10 @@ export const FOLLOW_UP_FIELDS = [
   "lastCallDate", "callStatus", "paymentStatus", "remarks",
 ] as const;
 
+/** Any tracker viewer edits follow-up fields plus the customer-wide region.
+ *  Mirrors `TRACKER_EDITABLE_FIELDS` in imports-parts/pure.ts. */
+export const TRACKER_EDITABLE_FIELDS = [...FOLLOW_UP_FIELDS, "region"] as const;
+
 export type InvoiceEditableField = (typeof INVOICE_EDITABLE_FIELDS)[number];
 
 export type InvoicePatch = Partial<Record<InvoiceEditableField, string | null>>;
@@ -183,7 +187,7 @@ export async function resetDebtorsTracker(): Promise<void> {
   await request(`/api/debtors-tracker/data`, { method: "DELETE" });
 }
 
-/** Any tracker viewer may set phone/email/notes; accounts also set region + opt-in. */
+/** Any tracker viewer may set phone/email/notes/region; accounts also set opt-in. */
 export async function saveCustomerContact(customerKey: string, patch: CustomerContactPatch): Promise<void> {
   await request(`/api/debtors-tracker/customers/contact`, {
     method: "PUT",
@@ -405,7 +409,7 @@ export interface RegionMapPage {
   counts: RegionMapCounts;
 }
 
-/** Accounts only: one page of the region review list + the counters. */
+/** Any tracker viewer: one page of the region review list + the counters. */
 export async function getRegionMap(opts: {
   page?: number; limit?: number; q?: string; status?: string;
 } = {}): Promise<RegionMapPage> {
@@ -423,7 +427,7 @@ export async function getRegionMap(opts: {
   return res.json() as Promise<RegionMapPage>;
 }
 
-/** Accounts only: dry-run (default) or apply the master → region remap. */
+/** Any tracker viewer: dry-run (default) or apply the master → region remap. */
 export async function remapDebtorRegions(opts: { dryRun?: boolean; includeManual?: boolean } = {}): Promise<RemapReport> {
   const res = await fetch(`/api/debtors-tracker/customers/regions/remap`, {
     method: "POST",

@@ -279,8 +279,8 @@ export async function updateCustomerContact(
 /**
  * CRM follow-up state: situation dropdown, promised-to-pay date and legacy
  * free-text remarks.
- * Sales (`debtors-tracker` scope) and accounts may both write this —
- * unlike region / WhatsApp opt-in, which stay accounts-only.
+ * Sales (`debtors-tracker` scope) and accounts may both write this.
+ * Region is also open to any tracker viewer; WhatsApp opt-in stays accounts-only.
  *
  * Promise semantics (founder decision):
  *   Promised to pay → days/date mandatory

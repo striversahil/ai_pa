@@ -13,6 +13,19 @@ export function Card({ className = "", children }: { className?: string; childre
   );
 }
 
+export function LoadingSkeleton() {
+  return (
+    <div className="animate-pulse space-y-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className="h-24 rounded-2xl border border-zinc-200/80 bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-800/40" />
+        ))}
+      </div>
+      <div className="h-64 rounded-2xl border border-zinc-200/80 bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-800/40" />
+    </div>
+  );
+}
+
 export function SectionCard({
   title, description, actions, children, className = "",
 }: {

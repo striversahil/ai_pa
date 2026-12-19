@@ -17,7 +17,7 @@ import type { CollectionRow } from './types';
 
 // Pieces split into ./imports-parts/ (importable on their own); re-exported for compat.
 export { importDebtors, importCollections, updateInvoiceFields, deleteInvoice, deleteCollection, resetDebtorsTracker } from "./imports-parts/io";
-export { collectionDedupKey, INVOICE_EDITABLE_FIELDS, FOLLOW_UP_FIELDS } from "./imports-parts/pure";
+export { collectionDedupKey, INVOICE_EDITABLE_FIELDS, FOLLOW_UP_FIELDS, TRACKER_EDITABLE_FIELDS } from "./imports-parts/pure";
 export type { InvoiceEditableField } from "./imports-parts/types";
 
 export type { CollectionRow };

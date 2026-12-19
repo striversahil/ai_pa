@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { LiveInvoice } from "@/debtors-tracker/types";
 import { formatINR } from "@/debtors-tracker/types";
-import { deleteInvoiceAttachment, patchInvoice, deleteInvoice, uploadInvoicePdf, FOLLOW_UP_FIELDS, type InvoiceEditableField } from "@/debtors-tracker/api";
+import { deleteInvoiceAttachment, patchInvoice, deleteInvoice, uploadInvoicePdf, TRACKER_EDITABLE_FIELDS, type InvoiceEditableField } from "@/debtors-tracker/api";
 import { regionOptions, type DebtorRegionOption } from "@/debtors-tracker/regions";
 import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
 
@@ -11,7 +11,7 @@ interface Props {
   invoice: LiveInvoice | null;
   onClose: () => void;
   onSaved: (msg: string) => void;
-  /** Accounts users edit everything; sales edit follow-up fields only. */
+  /** Accounts users edit everything; sales edit follow-up fields + region. */
   canAccounts: boolean;
   regions?: DebtorRegionOption[];
 }
@@ -89,7 +89,7 @@ export default function InvoiceEditModal({ invoice, onClose, onSaved, canAccount
 
   const visibleFields = canAccounts
     ? FIELDS
-    : FIELDS.filter((f) => (FOLLOW_UP_FIELDS as readonly string[]).includes(f.key));
+    : FIELDS.filter((f) => (TRACKER_EDITABLE_FIELDS as readonly string[]).includes(f.key));
 
   const save = async () => {
     setBusy(true);
@@ -145,7 +145,7 @@ export default function InvoiceEditModal({ invoice, onClose, onSaved, canAccount
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
           {canAccounts
             ? "Money columns (amount, received, balance) stay import-owned — re-paste the ageing sheet to change them. These fields are manual; region is shared by every invoice for this customer."
-            : "Sales follow-up only: last call date, call status, payment status and remarks. Contacts and money columns are managed by accounts."}
+            : "Sales follow-up: last call date, call status, payment status, remarks and the customer-wide region. Contacts and money columns are managed by accounts."}
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

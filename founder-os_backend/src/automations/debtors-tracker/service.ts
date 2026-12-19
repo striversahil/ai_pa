@@ -20,6 +20,7 @@ export {
   resetDebtorsTracker,
   INVOICE_EDITABLE_FIELDS,
   FOLLOW_UP_FIELDS,
+  TRACKER_EDITABLE_FIELDS,
 } from './imports';
 export { getDebtorsTrackerData } from './payload';
 export {

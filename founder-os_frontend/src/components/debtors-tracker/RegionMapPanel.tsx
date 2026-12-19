@@ -1,9 +1,9 @@
 "use client";
 
-// RegionMapPanel.tsx — the Accounts desk view of the region map: the Sales
-// Customer Master is the authority (its district/state → R1–R4), every debtors
-// client is matched to it and the confident hits are mirrored onto every
-// invoice line. Suggested / ambiguous / unmatched rows stay editable here.
+// RegionMapPanel.tsx — the tracker-wide region map: the Sales Customer Master
+// is the authority (its district/state → R1–R4), every debtors client is
+// matched to it and the confident hits are mirrored onto every invoice line.
+// Suggested / ambiguous / unmatched rows stay editable by any tracker viewer.
 
 import React, { useMemo, useState } from "react";
 import { MapPin, RefreshCw, Search, Sparkles } from "lucide-react";

@@ -2,7 +2,6 @@
 
 import type { ImportKind } from "../ImportModal";
 import { Card } from "../ui";
-import RegionMapPanel from "../RegionMapPanel";
 
 const DEBTOR_COLUMNS = [
   "Customer Name", "Invoice No.", "Invoice Date", "Credit Period (Days)",
@@ -26,14 +25,13 @@ const AUTOMATIC = [
 
 export default function AccountsTab({
   invoiceCount, collectionCount, customerCount, lastImportAt, lastCollectionDate,
-  regions, onImport, onReset, resetting,
+  onImport, onReset, resetting,
 }: {
   invoiceCount: number;
   collectionCount: number;
   customerCount: number;
   lastImportAt: string | null;
   lastCollectionDate: string | null;
-  regions?: { code: string; name: string }[];
   onImport: (kind: ImportKind) => void;
   onReset: () => void;
   resetting: boolean;
@@ -113,8 +111,6 @@ export default function AccountsTab({
           </button>
         </Card>
       </div>
-
-      <RegionMapPanel regions={regions} />
     </div>
   );
 }

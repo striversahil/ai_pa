@@ -12,8 +12,8 @@
 //   pure  → international clears the region instead of guessing
 //   store → ensureCustomers preloads ONCE, only for rows needing a region,
 //           seeds regionSource and never touches a manual row
-//   routes→ GET/POST /customers/regions are accounts-only
-//   FE    → panel mounted in the Accounts tab + api helpers exist
+//   routes→ GET/POST /customers/regions open to any tracker viewer
+//   FE    → Region map tab mounts the panel for any tracker viewer + api helpers exist
 //   mig   → 0206 provenance columns + 0207 backfill exist
 //
 // Run: `node --test "scripts/guards/*.test.mjs"`
@@ -147,7 +147,7 @@ describe("wiring", () => {
   const store = read(join(SRC, "automations", "debtors-tracker", "region-map-parts", "store.ts"));
   const feApi = read(join(FE, "debtors-tracker", "api.ts"));
   const fePanel = join(FE, "components", "debtors-tracker", "RegionMapPanel.tsx");
-  const feTab = read(join(FE, "components", "debtors-tracker", "tabs", "AccountsTab.tsx"));
+  const feDashboard = read(join(FE, "components", "DebtorsTrackerDashboard.tsx"));
 
   it("ensureCustomers preloads the master once, only for rows needing a region", () => {
     assert.ok(/needsRegion/.test(customers), "needsRegion gate missing");
@@ -161,18 +161,26 @@ describe("wiring", () => {
     assert.ok(/isConfidentKind/.test(store), "confidence gate missing");
   });
 
-  it("registers accounts-only review + remap endpoints", () => {
+  it("opens region review + remap to every tracker viewer", () => {
     assert.ok(/customers\/regions/.test(routes), "review route missing");
     assert.ok(/customers\/regions\/remap/.test(routes), "remap route missing");
     assert.ok(/regionMapState/.test(routes) && /remapDebtorRegions/.test(routes), "route handlers missing");
-    const block = routes.slice(routes.indexOf("customers/regions"));
-    assert.ok(/requireAccountsScope/.test(block), "accounts gate missing");
+    const start = routes.indexOf("customers/regions");
+    const end = routes.indexOf("CRM situation", start);
+    const block = routes.slice(start, end > start ? end : undefined);
+    assert.ok(/requireTrackerRead/.test(block), "tracker viewer gate missing");
+    assert.ok(!/requireAccountsScope/.test(block), "region endpoints must not stay accounts-only");
+    assert.ok(/TRACKER_EDITABLE_FIELDS/.test(routes), "tracker viewers must be able to edit the region field");
+    const contactBlock = routes.slice(routes.indexOf("customers/contact"), start);
+    assert.ok(/\['phone', 'email', 'region', 'notes'\]/.test(contactBlock), "contact region must be open to tracker viewers");
   });
 
-  it("frontend api + panel are wired", () => {
+  it("frontend api + panel are wired for every tracker viewer", () => {
     assert.ok(/getRegionMap|remapDebtorRegions/.test(feApi), "api helpers missing");
+    assert.ok(/TRACKER_EDITABLE_FIELDS/.test(feApi), "tracker editable fields mirror missing");
     assert.ok(existsSync(fePanel), "RegionMapPanel.tsx missing");
-    assert.ok(/RegionMapPanel/.test(feTab), "panel not mounted in AccountsTab");
+    assert.ok(/RegionMapPanel/.test(feDashboard), "panel not mounted in the dashboard");
+    assert.ok(/key: "regions"/.test(feDashboard), "Region map tab missing");
   });
 
   it("migrations add the provenance and the backfill", () => {

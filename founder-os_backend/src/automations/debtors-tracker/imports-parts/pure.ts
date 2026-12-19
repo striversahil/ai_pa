@@ -74,3 +74,6 @@ export const INVOICE_EDITABLE_FIELDS = [
 export const FOLLOW_UP_FIELDS = [
   'lastCallDate', 'callStatus', 'paymentStatus', 'remarks',
 ] as const;
+
+/** Any tracker viewer edits follow-up fields plus the customer-wide region. */
+export const TRACKER_EDITABLE_FIELDS = [...FOLLOW_UP_FIELDS, 'region'] as const;
