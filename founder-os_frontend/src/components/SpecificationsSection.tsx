@@ -691,35 +691,37 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                 rows={2}
                                 className="w-full px-2.5 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs resize-y text-[var(--text-primary)]"
                               />
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <input
                                   value={rateDrafts[idx]?.rate ?? ""}
                                   onChange={(e) => patchRateDraft(idx, { rate: e.target.value })}
                                   placeholder="Rate ₹"
                                   inputMode="decimal"
-                                  className="flex-1 px-2.5 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
+                                  className="flex-1 min-w-[7rem] px-2.5 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
                                 />
                                 <input
                                   value={rateDrafts[idx]?.size ?? ""}
                                   onChange={(e) => patchRateDraft(idx, { size: e.target.value.slice(0, 120) })}
                                   placeholder="Size"
                                   title="This vendor's quoted size"
-                                  className="w-24 px-2.5 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
+                                  className="w-24 flex-shrink-0 px-2.5 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
                                 />
-                                <div className="flex rounded-lg border border-[var(--border-card)] overflow-hidden text-[11px] font-bold">
+                                <div className="inline-flex flex-shrink-0 rounded-lg border border-[var(--border-card)] overflow-hidden text-[11px] font-bold" role="group" aria-label="Vendor spec compared with item spec">
                                   <button type="button"
+                                    aria-pressed={(rateDrafts[idx]?.specMode ?? "same") === "same"}
                                     onClick={() => patchRateDraft(idx, { specMode: "same" })}
-                                    className={`px-2.5 py-2 cursor-pointer border-0 ${((rateDrafts[idx]?.specMode ?? "same") === "same") ? "bg-brand-indigo text-white" : "bg-transparent text-[var(--text-secondary)]"}`}>
+                                    className={`px-2.5 py-2 cursor-pointer border-0 whitespace-nowrap select-none ${((rateDrafts[idx]?.specMode ?? "same") === "same") ? "bg-brand-indigo text-white" : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
                                     Spec same
                                   </button>
                                   <button type="button"
+                                    aria-pressed={(rateDrafts[idx]?.specMode ?? "same") === "diff"}
                                     onClick={() => patchRateDraft(idx, { specMode: "diff" })}
-                                    className={`px-2.5 py-2 cursor-pointer border-0 ${((rateDrafts[idx]?.specMode ?? "same") === "diff") ? "bg-amber-500 text-white" : "bg-transparent text-[var(--text-secondary)]"}`}>
+                                    className={`px-2.5 py-2 cursor-pointer border-0 whitespace-nowrap select-none ${((rateDrafts[idx]?.specMode ?? "same") === "diff") ? "bg-amber-500 text-white" : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
                                     Spec different
                                   </button>
                                 </div>
                                 <button type="button" onClick={() => addItemRate(idx)}
-                                  className="px-3 py-2 bg-brand-indigo/10 text-brand-indigo hover:bg-brand-indigo/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 whitespace-nowrap">
+                                  className="flex-shrink-0 px-3 py-2 bg-brand-indigo/10 text-brand-indigo hover:bg-brand-indigo/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 whitespace-nowrap">
                                   Add rate
                                 </button>
                               </div>

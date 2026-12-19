@@ -117,47 +117,49 @@ export default function ItemRateForm({ onAdd, initial, seedVendor, submitLabel =
         rows={2}
         className="w-full px-2.5 py-2 bg-emerald-500/5 border border-emerald-500/20 rounded-lg outline-none focus:border-emerald-500 text-xs resize-y text-[var(--text-primary)]"
       />
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <input
           value={rate}
           onChange={(e) => setRate(e.target.value)}
           placeholder="Rate ₹"
           inputMode="decimal"
-          className="flex-1 px-2.5 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
+          className="flex-1 min-w-[7rem] px-2.5 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
         />
         <input
           value={size}
           onChange={(e) => setSize(e.target.value.slice(0, 120))}
           placeholder="Size"
           title="This vendor's quoted size"
-          className="w-24 px-2 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
+          className="w-24 flex-shrink-0 px-2 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
         />
         <input
           value={discount}
           onChange={(e) => setDiscount(e.target.value)}
           placeholder="Disc. %"
           inputMode="decimal"
-          className="w-20 px-2 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
+          className="w-20 flex-shrink-0 px-2 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-xs text-[var(--text-primary)]"
         />
-        <div className="flex rounded-lg border border-[var(--border-card)] overflow-hidden text-[11px] font-bold">
+        <div className="inline-flex flex-shrink-0 rounded-lg border border-[var(--border-card)] overflow-hidden text-[11px] font-bold" role="group" aria-label="Vendor spec compared with item spec">
           <button type="button"
+            aria-pressed={specMode === "same"}
             onClick={() => setSpecMode("same")}
-            className={`px-2.5 py-2 cursor-pointer border-0 ${specMode === "same" ? "bg-brand-indigo text-white" : "bg-transparent text-[var(--text-secondary)]"}`}>
+            className={`px-2.5 py-2 cursor-pointer border-0 whitespace-nowrap select-none ${specMode === "same" ? "bg-brand-indigo text-white" : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
             Spec same
           </button>
           <button type="button"
+            aria-pressed={specMode === "diff"}
             onClick={() => setSpecMode("diff")}
-            className={`px-2.5 py-2 cursor-pointer border-0 ${specMode === "diff" ? "bg-amber-500 text-white" : "bg-transparent text-[var(--text-secondary)]"}`}>
+            className={`px-2.5 py-2 cursor-pointer border-0 whitespace-nowrap select-none ${specMode === "diff" ? "bg-amber-500 text-white" : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
             Spec different
           </button>
         </div>
         <button type="button" onClick={submit}
-          className="px-3 py-2 bg-brand-indigo/10 text-brand-indigo hover:bg-brand-indigo/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 whitespace-nowrap">
+          className="flex-shrink-0 px-3 py-2 bg-brand-indigo/10 text-brand-indigo hover:bg-brand-indigo/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 whitespace-nowrap">
           {submitLabel}
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel}
-            className="px-3 py-2 font-bold text-[11px] rounded-lg cursor-pointer border-0 bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap">
+            className="flex-shrink-0 px-3 py-2 font-bold text-[11px] rounded-lg cursor-pointer border-0 bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] whitespace-nowrap">
             Cancel
           </button>
         )}

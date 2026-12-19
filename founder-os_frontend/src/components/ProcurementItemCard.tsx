@@ -333,9 +333,44 @@ export default function ProcurementItemCard({
       )}
 
       {(!readOnly || lateQuote) && (
-        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          {showKnown ? (
-            <div className="flex-1 min-w-[12rem]">
+        <div className="space-y-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {!showKnown && (
+              <button type="button" onClick={() => { setShowKnown(true); setShowAdd(false); setEditingRate(null); }}
+                className="px-2.5 py-1.5 bg-indigo-500/10 text-indigo-500 hover:bg-indigo-500/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 whitespace-nowrap">
+                📚 Known rates
+              </button>
+            )}
+            {/* Refer to price list: skip the quoting loop entirely and let Sales
+                price the line from the shared price list. Hidden once management
+                committed a rate (never override a decision). */}
+            {!readOnly && !lateQuote && item.finalRate === undefined && onReferPriceList && (
+              <button type="button"
+                onClick={() => onReferPriceList(true)}
+                title="Mark this line rate available from the price list — no vendor quote needed, skips the management loop"
+                className="px-2.5 py-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 whitespace-nowrap">
+                📋 Refer to price list
+              </button>
+            )}
+            {showKnown && (
+              <button type="button" onClick={() => setShowKnown(false)}
+                className="px-2 py-1 font-bold text-[11px] rounded-lg cursor-pointer border-0 bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                Close known rates
+              </button>
+            )}
+          </div>
+          {lateQuote && readOnly && (
+            <p className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">Finalized row — a new quote reopens the decision for management.</p>
+          )}
+          {flagged && !readOnly && (
+            <p className="text-[10px] font-semibold text-red-400/80">
+              {specDraft
+                ? "Fix spec requested — management confirms/edits it before sending to Sales. Vendor rates can still be added."
+                : "Spec flagged — held from management, but you can still add vendor rates while sales replies."}
+            </p>
+          )}
+          {showKnown && (
+            <div className="w-full">
               <KnownRatesPicker
                 itemName={item.name ?? ""}
                 itemSpec={item.spec}
@@ -343,40 +378,10 @@ export default function ProcurementItemCard({
                 selectLabel="Add this quote"
                 onSelect={pickKnownRate}
               />
-              <button type="button" onClick={() => setShowKnown(false)}
-                className="mt-1 px-2 py-1 font-bold text-[11px] rounded-lg cursor-pointer border-0 bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-                Close
-              </button>
             </div>
-          ) : (
-            <button type="button" onClick={() => { setShowKnown(true); setShowAdd(false); setEditingRate(null); }}
-              className="px-2.5 py-1.5 bg-indigo-500/10 text-indigo-500 hover:bg-indigo-500/20 font-bold text-[11px] rounded-lg cursor-pointer border-0">
-              📚 Known rates
-            </button>
-          )}
-          {/* Refer to price list: skip the quoting loop entirely and let Sales
-              price the line from the shared price list. Hidden once management
-              committed a rate (never override a decision). */}
-          {!readOnly && !lateQuote && item.finalRate === undefined && onReferPriceList && (
-            <button type="button"
-              onClick={() => onReferPriceList(true)}
-              title="Mark this line rate available from the price list — no vendor quote needed, skips the management loop"
-              className="px-2.5 py-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 font-bold text-[11px] rounded-lg cursor-pointer border-0">
-              📋 Refer to price list
-            </button>
-          )}
-          {lateQuote && readOnly && (
-            <p className="w-full text-[10px] font-semibold text-amber-600 dark:text-amber-400">Finalized row — a new quote reopens the decision for management.</p>
-          )}
-          {flagged && !readOnly && (
-            <p className="w-full text-[10px] font-semibold text-red-400/80">
-              {specDraft
-                ? "Fix spec requested — management confirms/edits it before sending to Sales. Vendor rates can still be added."
-                : "Spec flagged — held from management, but you can still add vendor rates while sales replies."}
-            </p>
           )}
           {showAdd ? (
-            <div className="flex-1 min-w-[12rem]">
+            <div className="w-full">
               <ItemRateForm
                 key={addSeed.vendor ?? "blank"}
                 seedVendor={addSeed.vendor}
@@ -388,7 +393,7 @@ export default function ProcurementItemCard({
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={() => { setAddSeed({}); setShowAdd(true); setEditingRate(null); }}
-                className="px-2.5 py-1.5 bg-brand-indigo/10 text-brand-indigo hover:bg-brand-indigo/20 font-bold text-[11px] rounded-lg cursor-pointer border-0">
+                className="px-2.5 py-1.5 bg-brand-indigo/10 text-brand-indigo hover:bg-brand-indigo/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 whitespace-nowrap">
                 + Add vendor rate
               </button>
               <span className="text-[10px] font-semibold text-[var(--text-tertiary)]">
