@@ -37,6 +37,14 @@ describe('debtors region labels + master authority', () => {
     assert.doesNotMatch(pure, /regionForZone/, 'Zoho zone fallback must not be used');
   });
 
+  it('master region updates write through to master-sourced debtors rows only', () => {
+    const sync = read('founder-os_backend', 'src', 'modules', 'sales-regions', 'debtors-sync.ts');
+    assert.match(sync, /regionSource" = 'master'/, 'sync must target master-sourced rows only');
+    assert.match(sync, /DebtorInvoice/, 'sync must mirror invoices');
+    assert.match(read('founder-os_backend', 'src', 'modules', 'sales-regions', 'region-sync.ts'), /syncMasterDebtorsRegion/);
+    assert.match(read('founder-os_backend', 'src', 'modules', 'sales-regions', 'region-all.ts'), /syncAllMasterDebtorsRegions/);
+  });
+
   it('summary keeps only the Total debtors receivable (red) card', () => {
     const summary = read('founder-os_frontend', 'src', 'components', 'debtors-tracker', 'tabs', 'SummaryTab.tsx');
     assert.match(summary, /label="Total debtors receivable"[^\n]*accent="rose"/, 'Total card must be red');

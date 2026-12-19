@@ -18,6 +18,7 @@ import { REGIONS as DEFAULT_REGIONS } from '../../automations/telecalling/region
 import { fallbackDistrictsForRegion } from './regions';
 import { loadGeoIndex } from './geography-store';
 import { invalidateDebtorsCache } from '../../automations/debtors-tracker/cache';
+import { syncMasterDebtorsRegion } from './debtors-sync';
 
 type Db = any;
 const dbOf = (db?: Db): Db => db || getD1Database();
@@ -266,10 +267,11 @@ export async function recomputeCustomerRegion(db: Db | undefined, customerId: st
   const changedCustomer = str(row?.region) !== info.region;
   if (changedCustomer) await updateCustomerRegionRow(customerId, info.region);
   const linked = await syncLinkedRowsForCustomer(d, customerId, info.region);
-  if (changedCustomer) {
-    await bustRegionCaches();
-    await invalidateDebtorsCache();
-  }
+  // Mirror onto master-sourced Debtors rows so stored snapshot / Region map /
+  // ledger stay aligned (manual and sheet rows are never touched).
+  const synced = await syncMasterDebtorsRegion(d, customerId, info.region);
+  if (changedCustomer) await bustRegionCaches();
+  if (changedCustomer || synced > 0) await invalidateDebtorsCache();
   return { customerId, region: info.region, changed: { customer: changedCustomer, ...linked } };
 }
 
