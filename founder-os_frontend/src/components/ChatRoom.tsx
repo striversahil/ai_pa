@@ -30,6 +30,18 @@ const DISPLAY_SETTINGS = {
   fontScale: 1,
 };
 
+/** Bound the in-memory message cache (opened channels) so browsing many chats
+ *  cannot retain every channel's history for the whole session. */
+const CHANNEL_CACHE_LIMIT = 8;
+function cacheChannelMessages(map: Map<string, ChatMessage[]>, id: string, msgs: ChatMessage[]): void {
+  map.set(id, msgs);
+  if (map.size <= CHANNEL_CACHE_LIMIT) return;
+  for (const key of map.keys()) {
+    if (map.size <= CHANNEL_CACHE_LIMIT) break;
+    if (key !== id) map.delete(key);
+  }
+}
+
 /**
  * Chat surfaces follow the global theme tokens so light/dark presets +
  * custom accents apply with zero per-chat settings.
@@ -100,7 +112,7 @@ export default function ChatRoom() {
       const byId = new Map<number, ChatMessage>();
       for (const m of [...list, ...cached]) byId.set(m.id, m);
       const merged = [...byId.values()].sort((a, b) => a.id - b.id);
-      msgsCache.current.set(id, merged);
+      cacheChannelMessages(msgsCache.current, id, merged);
       hasMoreCache.current.set(id, list.length >= 50);
       if (id === selectedId) {
         setMsgs(merged);
@@ -130,7 +142,7 @@ export default function ChatRoom() {
         if (!serverIds.has(l.id) && (l.id < 0 || l.deletedAt)) out.push(l);
       }
       out.sort((a, b) => a.id - b.id);
-      msgsCache.current.set(id, out);
+      cacheChannelMessages(msgsCache.current, id, out);
       hasMoreCache.current.set(id, list.length >= 50);
       if (id === selectedId) {
         setMsgs(out);
@@ -242,16 +254,16 @@ export default function ChatRoom() {
     if (ev.channelId === selectedId) {
       if (ev.action === "created" && ev.message) {
         setMsgs((prev) => upsert(prev, ev.message!));
-        msgsCache.current.set(selectedId, upsert(msgsCache.current.get(selectedId) || [], ev.message!));
+        cacheChannelMessages(msgsCache.current, selectedId, upsert(msgsCache.current.get(selectedId) || [], ev.message!));
         expireTyping(selectedId, ev.message.senderId);
         markChannelRead(selectedId);
       } else if (ev.action === "updated" && ev.message) {
         setMsgs((prev) => upsert(prev, ev.message!));
-        msgsCache.current.set(selectedId, upsert(msgsCache.current.get(selectedId) || [], ev.message!));
+        cacheChannelMessages(msgsCache.current, selectedId, upsert(msgsCache.current.get(selectedId) || [], ev.message!));
       } else if (ev.action === "deleted" && ev.id != null) {
         const mark = (m: ChatMessage) => (m.id === ev.id ? { ...m, deletedAt: new Date().toISOString() } : m);
         setMsgs((prev) => prev.map(mark));
-        msgsCache.current.set(selectedId, (msgsCache.current.get(selectedId) || []).map(mark));
+        cacheChannelMessages(msgsCache.current, selectedId, (msgsCache.current.get(selectedId) || []).map(mark));
       } else if (ev.action === "reactions" && ev.messageId != null && Array.isArray(ev.reactions)) {
         const mid = ev.messageId;
         const list = ev.reactions;
@@ -532,7 +544,7 @@ export default function ChatRoom() {
           const older = await fetchChannelMessagesApi(selectedId, oldest.id);
           if (older.length === 0) break;
           const merged = mergeFromServer(msgsCache.current.get(selectedId) || [], older, selectedId);
-          msgsCache.current.set(selectedId, merged);
+          cacheChannelMessages(msgsCache.current, selectedId, merged);
           hasMoreCache.current.set(selectedId, older.length >= 50);
           setMsgs(merged);
           setHasMore(older.length >= 50);
@@ -623,7 +635,7 @@ export default function ChatRoom() {
       mentions: mentionedUserIds,
     };
     setMsgs((prev) => upsert(prev, temp));
-    msgsCache.current.set(selectedId, upsert(msgsCache.current.get(selectedId) || [], temp));
+    cacheChannelMessages(msgsCache.current, selectedId, upsert(msgsCache.current.get(selectedId) || [], temp));
     setComposer("");
     setFiles([]);
     setAtBottom(true);
@@ -650,10 +662,10 @@ export default function ChatRoom() {
       setMentionQuery(null);
       setMentionAnchor(null);
       setMsgs((prev) => prev.filter((m) => m.id !== tempId).concat([real]));
-      msgsCache.current.set(selectedId, (msgsCache.current.get(selectedId) || []).filter((m) => m.id !== tempId).concat([real]));
+      cacheChannelMessages(msgsCache.current, selectedId, (msgsCache.current.get(selectedId) || []).filter((m) => m.id !== tempId).concat([real]));
     } catch {
       setMsgs((prev) => prev.filter((m) => m.id !== tempId));
-      msgsCache.current.set(selectedId, (msgsCache.current.get(selectedId) || []).filter((m) => m.id !== tempId));
+      cacheChannelMessages(msgsCache.current, selectedId, (msgsCache.current.get(selectedId) || []).filter((m) => m.id !== tempId));
       setFiles(pendingFiles);
     } finally {
       setSending(false);
@@ -668,7 +680,7 @@ export default function ChatRoom() {
     try {
       const older = await fetchChannelMessagesApi(selectedId, oldest.id);
       const merged = mergeFromServer(cached, older, selectedId);
-      msgsCache.current.set(selectedId, merged);
+      cacheChannelMessages(msgsCache.current, selectedId, merged);
       hasMoreCache.current.set(selectedId, (older?.length ?? 0) >= 50);
       setMsgs(merged);
       setHasMore((older?.length ?? 0) >= 50);
@@ -699,7 +711,7 @@ export default function ChatRoom() {
       const updated = await res.json();
       if (!res.ok) throw new Error(updated.error || "edit failed");
       setMsgs((prev) => upsert(prev, updated));
-      msgsCache.current.set(selectedId, upsert(msgsCache.current.get(selectedId) || [], updated));
+      cacheChannelMessages(msgsCache.current, selectedId, upsert(msgsCache.current.get(selectedId) || [], updated));
     } catch { /* ignore */ }
     setEditingId(null);
     setEditText("");
@@ -713,7 +725,7 @@ export default function ChatRoom() {
       await fetch(`/api/chat/messages/${m.id}`, { method: "DELETE" });
       const mark = (x: ChatMessage) => (x.id === m.id ? { ...x, deletedAt: new Date().toISOString() } : x);
       setMsgs((prev) => prev.map(mark));
-      msgsCache.current.set(selectedId, (msgsCache.current.get(selectedId) || []).map(mark));
+      cacheChannelMessages(msgsCache.current, selectedId, (msgsCache.current.get(selectedId) || []).map(mark));
     } catch { /* ignore */ }
   };
 

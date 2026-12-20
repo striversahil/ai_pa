@@ -32,6 +32,9 @@ const DEFAULT_STALE_MS = 5_000;
 class SharedQuery<T> {
   snapshot: Snapshot<T> = { data: null, loading: true, refreshing: false, error: null };
   private listeners = new Set<() => void>();
+  get active(): boolean {
+    return this.listeners.size > 0;
+  }
   private fetcher: () => Promise<T> = () => Promise.reject(new Error("no fetcher"));
   private events: UseLiveQueryOptions["events"];
   private clearOnError = false;
@@ -210,10 +213,18 @@ class SharedQuery<T> {
 }
 
 const entries = new Map<string, SharedQuery<unknown>>();
+const MAX_CACHED_QUERIES = 64;
 
 function entryFor<T>(key: string): SharedQuery<T> {
   let e = entries.get(key) as SharedQuery<T> | undefined;
   if (!e) {
+    // Keep the cache bounded: drop the oldest entry with no mounted consumer
+    // (per-staff/query keys must not accumulate forever in a long session).
+    if (entries.size >= MAX_CACHED_QUERIES) {
+      for (const [k, v] of entries) {
+        if (!v.active) { entries.delete(k); break; }
+      }
+    }
     e = new SharedQuery<T>();
     entries.set(key, e as SharedQuery<unknown>);
   }
