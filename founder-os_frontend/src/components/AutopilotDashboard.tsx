@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { useLiveRefresh } from "@/hooks/useLiveEvents";
+import { isLiveSocketHealthy } from "@/hooks/useLiveData";
 import { workspaceDataUrl } from "@/workspaces/api";
 
 type AutopilotAction = {
@@ -102,7 +103,7 @@ export default function AutopilotDashboard() {
 
   useEffect(() => {
     fetchData();
-    const timer = setInterval(fetchData, 60_000);
+    const timer = setInterval(() => { if (!document.hidden && !isLiveSocketHealthy()) fetchData(); }, 60_000);
     return () => clearInterval(timer);
   }, [fetchData]);
 

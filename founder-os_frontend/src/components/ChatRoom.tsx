@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { useLiveQuery, useLiveEvent } from "@/hooks/useLiveData";
+import { isLiveSocketHealthy, useLiveQuery, useLiveEvent } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { useAuth } from "@/auth/AuthContext";
 import {
@@ -208,7 +208,7 @@ export default function ChatRoom() {
     if (!selectedId) return;
     let stopped = false;
     const tick = () => {
-      if (stopped || document.hidden) return;
+      if (stopped || document.hidden || isLiveSocketHealthy()) return;
       fetchChannelMessages(selectedId, { silent: true })
         .then((list) => {
           if (!stopped && list.length > 0) {

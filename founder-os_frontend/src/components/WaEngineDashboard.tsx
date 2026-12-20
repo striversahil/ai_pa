@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { useLiveRefresh } from "@/hooks/useLiveEvents";
+import { isLiveSocketHealthy } from "@/hooks/useLiveData";
 import { workspaceDataUrl } from "@/workspaces/api";
 
 type Kpi = {
@@ -117,7 +118,7 @@ export default function WaEngineDashboard() {
       }
     };
     load();
-    const timer = setInterval(load, 60_000);
+    const timer = setInterval(() => { if (!document.hidden && !isLiveSocketHealthy()) load(); }, 60_000);
     return () => {
       cancelled = true;
       clearInterval(timer);

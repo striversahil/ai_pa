@@ -4,7 +4,7 @@ import type { Enquiry, Comment, Agent, Activity, EnquiryItem } from '../types';
 import { toEnquiry, toComment, initialsOf } from '@/enquiry/normalize';
 import { isOlderCopy, preserveItemMedia, preserveRowsMedia } from '@/enquiry/merge';
 import { matchesEnquiryQuery } from '@/enquiry/search';
-import { useLiveEvent } from './useLiveData';
+import { isLiveSocketHealthy, useLiveEvent } from './useLiveData';
 import { useAuth } from '@/auth/AuthContext';
 
 // Live enquiry tracker: reads/writes go to the backend (/api/enquiries), which
@@ -442,7 +442,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       return isFresh && hasSource && empty;
     });
     if (!hasFreshEmpty) return;
-    const id = setInterval(() => { if (typeof document !== "undefined" && document.hidden) return; void fetchEnquiriesRef.current(); }, 4000);
+    const id = setInterval(() => { if (typeof document !== "undefined" && document.hidden) return; if (isLiveSocketHealthy()) return; void fetchEnquiriesRef.current(); }, 4000);
     return () => clearInterval(id);
   }, [enquiries]);
 
@@ -451,7 +451,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
   // every 60s as a cheap safety net (live events stay primary) but
   // tighter for sales.
   useEffect(() => {
-    const id = setInterval(() => { if (typeof document !== "undefined" && document.hidden) return; void fetchEnquiriesRef.current(); }, salesQueue ? 120000 : 60000);
+    const id = setInterval(() => { if (typeof document !== "undefined" && document.hidden) return; if (isLiveSocketHealthy()) return; void fetchEnquiriesRef.current(); }, salesQueue ? 120000 : 60000);
     return () => clearInterval(id);
   }, []);
 

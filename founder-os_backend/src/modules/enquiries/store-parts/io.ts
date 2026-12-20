@@ -239,16 +239,16 @@ export class D1EnquiryStore implements EnquiryStore {
     if (!enquiryIds.length) return [];
     // D1 caps bound parameters at 100 per statement — chunk large sets
     // (complete-queue fetches pass 100+ ids) so the query can never blow up.
-    const out: EnquiryComment[] = [];
-    for (let i = 0; i < enquiryIds.length; i += 90) {
-      const chunk = enquiryIds.slice(i, i + 90);
+    const chunks: string[][] = [];
+    for (let i = 0; i < enquiryIds.length; i += 90) chunks.push(enquiryIds.slice(i, i + 90));
+    const parts = await Promise.all(chunks.map(async (chunk) => {
       const placeholders = chunk.map(() => "?").join(",");
       const { results } = await this.db.prepare(
         `SELECT * FROM EnquiryComment WHERE enquiryId IN (${placeholders}) ORDER BY createdAt ASC`,
       ).bind(...chunk).all();
-      for (const c of (((results || []) as any[]).map(mapComment).filter(Boolean) as EnquiryComment[])) out.push(c);
-    }
-    return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      return (((results || []) as any[]).map(mapComment).filter(Boolean) as EnquiryComment[]);
+    }));
+    return parts.flat().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
   async allocateDailyNo(now: Date = new Date()): Promise<number> {
     const key = `enquiry:daily:${istDayKey(now)}`;

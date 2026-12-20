@@ -7,15 +7,15 @@
 // review surface) plus the staffer's expense queue. Counts come from limit-1
 // reads; full lists only mount on expand.
 import { useState } from "react";
-import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { inr } from "@/lib/format";
 import DraftInbox from "@/components/field-reporting/DraftInbox";
 import { fetchDraftList } from "@/field-reporting/api";
 import { fetchConsoleExpenses, type FieldExpense } from "@/field-logger/api";
 
 function ExpenseList({ staffId }: { staffId: string }) {
-  const q = useLiveQuery(() => fetchConsoleExpenses({ staffId, page: 1 }), {
-    events: ["human-resources", "telecalling"], deps: [staffId], pollMs: 60000,
+  const q = useSharedLiveQuery(`field:expenses:${staffId}:1`, () => fetchConsoleExpenses({ staffId, page: 1 }), {
+    events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000,
   });
   if (q.loading && !q.data) {
     return <p className="py-2 text-center text-[11px] text-zinc-500">Loading expenses…</p>;
@@ -42,11 +42,11 @@ export default function StaffActivityCard({ staffId, name, city, pairedLabel }: 
   staffId: string; name: string; city: string | null; pairedLabel: string | null;
 }) {
   const [open, setOpen] = useState(false);
-  const visits = useLiveQuery(() => fetchDraftList({ staffId, status: "pending", limit: 1 }), {
-    events: ["field-staff", "master-data"], deps: [staffId], pollMs: 60000,
+  const visits = useSharedLiveQuery(`field:draft:${staffId}:pending:1`, () => fetchDraftList({ staffId, status: "pending", limit: 1 }), {
+    events: ["field-staff", "master-data"], pollMs: 60000, staleMs: 30_000,
   });
-  const expenses = useLiveQuery(() => fetchConsoleExpenses({ staffId, page: 1 }), {
-    events: ["human-resources", "telecalling"], deps: [staffId], pollMs: 60000,
+  const expenses = useSharedLiveQuery(`field:expenses:${staffId}:1`, () => fetchConsoleExpenses({ staffId, page: 1 }), {
+    events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000,
   });
   const pending = visits.data?.total ?? 0;
   const expenseTotal = (expenses.data?.rows ?? []).reduce((s, e) => s + Number(e.total || 0), 0);

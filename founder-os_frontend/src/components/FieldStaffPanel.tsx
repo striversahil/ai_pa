@@ -24,10 +24,10 @@ export default function FieldStaffPanel() {
   const current = tab || regions.data?.regions.find((r) => r.active)?.code
     || regions.data?.regions[0]?.code || "";
 
-  const postings = useLiveQuery(fetchFieldPostings, { events: ["human-resources", "telecalling"], pollMs: 60000 });
-  const devices = useLiveQuery(fetchFieldDevices, { events: ["human-resources", "telecalling"], pollMs: 60000 });
-  const locations = useLiveQuery(fetchFieldLocations, { events: ["human-resources", "telecalling"], pollMs: 30000 });
-  const visitSessions = useLiveQuery(fetchFieldVisitSessions, { events: ["human-resources", "telecalling"], pollMs: 30000 });
+  const postings = useSharedLiveQuery("field:postings", fetchFieldPostings, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
+  const devices = useSharedLiveQuery("field:devices", fetchFieldDevices, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
+  const locations = useSharedLiveQuery("field:locations", fetchFieldLocations, { events: ["human-resources", "telecalling"], pollMs: 30000, staleMs: 30_000 });
+  const visitSessions = useSharedLiveQuery("field:visit-sessions", fetchFieldVisitSessions, { events: ["human-resources", "telecalling"], pollMs: 30000, staleMs: 30_000 });
   const [route, setRoute] = useState<{ zone: string; districts: string[] } | null>(null);
   const sequenceKey = useMemo(
     () => (regions.data?.regions.find((r) => r.code === current)?.districts ?? []).join("|"),

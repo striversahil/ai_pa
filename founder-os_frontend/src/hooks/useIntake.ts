@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { useLiveEvent } from "./useLiveData";
+import { isLiveSocketHealthy, useLiveEvent } from "./useLiveData";
 
 export interface IntakeSuggestion {
   itemIndex: number;
@@ -55,7 +55,7 @@ export function useIntake(enquiryId: string | null, updatedAt?: string): IntakeD
   useEffect(() => {
     if (!enquiryId) return;
     if (data !== null) return;
-    const t = setInterval(() => void fetchIntake(), 3000);
+    const t = setInterval(() => { if (isLiveSocketHealthy()) return; void fetchIntake(); }, 3000);
     return () => clearInterval(t);
   }, [enquiryId, data, fetchIntake]);
 

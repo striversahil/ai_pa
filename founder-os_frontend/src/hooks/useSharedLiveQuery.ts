@@ -11,7 +11,7 @@
 // setData for optimistic writes. Entries survive unmount briefly so returning
 // to a view paints from memory and revalidates behind `refreshing`.
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { subscribeLive, type LiveEvent, type LiveQueryResult, type UseLiveQueryOptions } from "./useLiveData";
+import { isLiveSocketHealthy, subscribeLive, type LiveEvent, type LiveQueryResult, type UseLiveQueryOptions } from "./useLiveData";
 
 interface Snapshot<T> {
   data: T | null;
@@ -135,6 +135,7 @@ class SharedQuery<T> {
     if (!this.pollMs || this.pollMs <= 0) return;
     this.pollTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
+      if (isLiveSocketHealthy()) return;
       this.schedule(0);
     }, this.pollMs);
   }

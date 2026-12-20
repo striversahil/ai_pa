@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useLiveRefresh } from "@/hooks/useLiveEvents";
+import { isLiveSocketHealthy } from "@/hooks/useLiveData";
 import { workspaceDataUrl } from "@/workspaces/api";
 import type { DashboardData, Campaign } from "./whats-app-marketing-dashboard/types";
 import { Kpi } from "./whats-app-marketing-dashboard/Kpi";
@@ -52,7 +53,7 @@ export default function WhatsAppMarketingDashboard() {
 
   useEffect(() => {
     fetchDashboard();
-    const id = setInterval(fetchDashboard, 60000);
+    const id = setInterval(() => { if (!document.hidden && !isLiveSocketHealthy()) fetchDashboard(); }, 60000);
     return () => clearInterval(id);
   }, [fetchDashboard]);
 

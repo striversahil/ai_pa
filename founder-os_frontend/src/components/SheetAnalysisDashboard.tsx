@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useLiveRefresh } from "@/hooks/useLiveEvents";
+import { isLiveSocketHealthy } from "@/hooks/useLiveData";
 import { workspaceDataUrl } from "@/workspaces/api";
 import type { SheetData } from "./sheet-analysis-dashboard/types";
 import { formatIso, ACCENT_CLASS } from "./sheet-analysis-dashboard/helpers";
@@ -61,7 +62,7 @@ export default function SheetAnalysisDashboard({ slug }: { slug: string }) {
       }
     };
     load();
-    const timer = setInterval(load, 120_000);
+    const timer = setInterval(() => { if (!document.hidden && !isLiveSocketHealthy()) load(); }, 120_000);
     return () => {
       cancelled = true;
       clearInterval(timer);

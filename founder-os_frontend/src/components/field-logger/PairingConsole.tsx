@@ -8,7 +8,7 @@
 // phone code. Waiting codes and paired phones live below with cancel/unpair.
 import { useEffect, useMemo, useState } from "react";
 import { Button, ConfirmDialog } from "@/components/ui";
-import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import type { SalesRegionsData } from "@/sales/regions";
 import {
   cancelFieldCode, fetchFieldCodes, fetchFieldDevices, fetchFieldPostings,
@@ -27,9 +27,9 @@ export default function PairingConsole({ regions }: { regions: SalesRegionsData 
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<FieldDeviceRow | null>(null);
 
-  const postings = useLiveQuery(fetchFieldPostings, { events: ["human-resources", "telecalling"], pollMs: 60000 });
-  const devices = useLiveQuery(fetchFieldDevices, { events: ["human-resources", "telecalling"], pollMs: 60000 });
-  const codes = useLiveQuery(fetchFieldCodes, { events: ["human-resources", "telecalling"], pollMs: 60000 });
+  const postings = useSharedLiveQuery("field:postings", fetchFieldPostings, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
+  const devices = useSharedLiveQuery("field:devices", fetchFieldDevices, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
+  const codes = useSharedLiveQuery("field:codes", fetchFieldCodes, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
 
   const postingByMember = useMemo(() => {
     const map = new Map<string, FieldPosting>();
