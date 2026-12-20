@@ -1086,3 +1086,9 @@ label:has(input[type="radio"]) {
   );
   animation: shimmer 1.4s infinite;
 }
+
+/* Long list rows: skip layout/paint while offscreen (notification drawer etc.). */
+.cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
+}

@@ -15,10 +15,10 @@ import { TaskPanel } from "@/components/work/TaskPanel";
 
 type Filter = "all" | "unread" | "2" | "3" | "4" | "5" | "tasks";
 
-function Row({ item, onRead, readOnly }: { item: NotificationPanelItem; onRead: (id: string) => void; readOnly?: boolean }) {
+const Row = React.memo(function Row({ item, onRead, readOnly }: { item: NotificationPanelItem; onRead: (id: string) => void; readOnly?: boolean }) {
   const unread = item.status === "QUEUED";
   return (
-    <li>
+    <li className="cv-row">
       <button
         type="button"
         onClick={() => !readOnly && unread && onRead(item.id)}
@@ -45,7 +45,7 @@ function Row({ item, onRead, readOnly }: { item: NotificationPanelItem; onRead: 
       </button>
     </li>
   );
-}
+});
 
 export function NotificationDrawer() {
   const { panelOpen, closePanel, items, unread, loading, refreshing, error, markRead, markAllRead, maxRows, levels, viewOnly } = useNotifications();
