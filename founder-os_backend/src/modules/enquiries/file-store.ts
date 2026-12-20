@@ -134,7 +134,7 @@ export async function moveEnquiryFilesToR2(
   r2: EnquiryFileR2 | null | undefined,
   opts: { cursor?: string; limit?: number } = {},
 ): Promise<MoveFilesResult> {
-  const limit = Math.max(1, Math.min(25, Math.floor(Number(opts.limit) || 10)));
+  const limit = Math.max(1, Math.min(100, Math.floor(Number(opts.limit) || 10)));
   const res: MoveFilesResult = { scanned: 0, moved: 0, movedBytes: 0, conflicts: 0, failed: 0, nextCursor: null };
   if (!r2) return res;
   const { results } = await db.prepare(
@@ -190,7 +190,7 @@ const TICK_KEY = 'enquiries:files-to-r2';
 export async function filesToR2Tick(
   db: any,
   r2: EnquiryFileR2 | null | undefined,
-  limit = 50,
+  limit = 100,
 ): Promise<MoveFilesResult | null> {
   if (!r2) return null;
   let row: any = null;
