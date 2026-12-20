@@ -36,6 +36,8 @@ export type Bindings = {
   CALL_RECORDINGS?: R2Bucket;
   /** Field expense receipts (private). Served only through the field routes. */
   FIELD_RECEIPTS?: R2Bucket;
+  /** Enquiry item media blobs (private; streamed by /api/enquiries/files/*). */
+  ENQUIRY_FILES?: R2Bucket;
   EVENT_HUB?: DurableObjectNamespace;
   ASYNC_RUNNER?: DurableObjectNamespace;
   CHAT_ROOM?: DurableObjectNamespace;

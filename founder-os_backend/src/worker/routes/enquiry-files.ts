@@ -7,10 +7,10 @@
 // silently. New photos now upload ONCE here and items carry short
 // `/api/enquiries/files/<key>` URLs; every later save ships small JSON.
 //
-// STORAGE IS D1 (EnquiryFile table), NOT Workers KV: in Oct 2026, KV
-// accepted worker PUTs (same-request read-back passed) yet every key vanished
-// within ~60s while CLI-written keys persisted — silent platform-level loss
-// with no error anywhere. D1 reads/writes verify end-to-end via CLI.
+// STORAGE: private R2 bucket ENQUIRY_FILES for new uploads + backfilled rows,
+// with D1 `EnquiryFile` as metadata + fallback (migration 0266 `storage`).
+// Never KV: in Oct 2026 KV worker PUTs vanished silently within ~60s while
+// CLI-written keys persisted. Every write is read-back verified either way.
 // Upload needs any authenticated member (no more privileged than editing
 // items); download is by unguessable key (mirrors /api/chat/files/:key, so
 // <img> tags and the AI intake fetcher work without session cookies).
@@ -21,7 +21,9 @@ import {
   enquiryMe, isApproved, requireSecret,
   type Bindings,
 } from '../context';
+import { readBody } from '../http';
 import { externalizeInlineMedia } from '../../modules/enquiries/media-externalize';
+import { moveEnquiryFilesToR2, readEnquiryFile, storeEnquiryFile, type EnquiryFileR2 } from '../../modules/enquiries/file-store';
 import {
   MAX_ENQUIRY_FILE_BYTES,
   parseEnquiryFileDataUrl,
@@ -38,6 +40,14 @@ function db(c: any): any | null {
     if (!d || typeof d.prepare !== 'function') return null;
     return d;
   } catch { return null; }
+}
+
+function r2For(c: any): EnquiryFileR2 | null {
+  try {
+    const b = (c.env as any)?.ENQUIRY_FILES;
+    if (b && typeof b.put === 'function' && typeof b.get === 'function' && typeof b.head === 'function') return b as EnquiryFileR2;
+  } catch { /* unbound */ }
+  return null;
 }
 
 export function registerEnquiryFileRoutes(app: Hono<{ Bindings: Bindings }>): void {
@@ -74,31 +84,16 @@ export function registerEnquiryFileRoutes(app: Hono<{ Bindings: Bindings }>): vo
     const key = buildEnquiryFileKey(name, crypto.randomUUID());
     const storedMime = storedMimeFor(mime, body?.type);
     const nowIso = new Date().toISOString();
+    let storage: 'r2' | 'd1';
     try {
-      await database.prepare(
-        `INSERT INTO EnquiryFile(key, mime, name, size, data, createdAt) VALUES(?, ?, ?, ?, ?, ?)`,
-      ).bind(key, storedMime, name, bytes.length, bytes, nowIso).run();
+      const out = await storeEnquiryFile(database, r2For(c), { key, mime: storedMime, name, bytes, createdAt: nowIso });
+      storage = out.storage;
     } catch (e: any) {
-      console.error(`[enquiry-files] D1 insert failed for ${key}: ${String(e?.message ?? e).slice(0, 200)}`);
+      console.error(`[enquiry-files] store failed for ${key}: ${String(e?.message ?? e).slice(0, 200)}`);
       return c.json({ error: 'File storage write failed — retry (your photo was NOT lost, nothing was saved)' }, 500);
     }
-    // Read-back gate: a 201 MUST mean the bytes are servable. If the write
-    // didn't persist, fail loudly so the frontend keeps the inline data-URI
-    // instead of storing a dead locker URL.
-    try {
-      const check: any = await database.prepare(`SELECT length(data) AS n FROM EnquiryFile WHERE key = ?`).bind(key).first();
-      const n = Number(check?.n ?? -1);
-      if (n !== bytes.length) {
-        console.error(`[enquiry-files] read-back mismatch for ${key}: wrote ${bytes.length}B, read ${n}`);
-        try { await database.prepare(`DELETE FROM EnquiryFile WHERE key = ?`).bind(key).run(); } catch { /* best-effort */ }
-        return c.json({ error: 'File storage verification failed — retry (your photo was NOT lost, nothing was saved)' }, 500);
-      }
-    } catch (e: any) {
-      console.error(`[enquiry-files] read-back failed for ${key}: ${String(e?.message ?? e).slice(0, 200)}`);
-      return c.json({ error: 'File storage verification failed — retry (your photo was NOT lost, nothing was saved)' }, 500);
-    }
     // Success audit: proves put+read-back server-side in tail.
-    console.log(`[enquiry-files] stored ${key} (${bytes.length}B ${storedMime}, read-back ok)`);
+    console.log(`[enquiry-files] stored ${key} (${bytes.length}B ${storedMime}, ${storage}, read-back ok)`);
     return c.json({ key, name, size: bytes.length, type: storedMime, url: `/api/enquiries/files/${key}` }, 201);
   });
 
@@ -112,21 +107,18 @@ export function registerEnquiryFileRoutes(app: Hono<{ Bindings: Bindings }>): vo
     if (!database) return c.json({ error: 'File storage is not configured' }, 501);
     const key = `enq/${c.req.param('name') ?? ''}`;
     if (!isSafeEnquiryFileKey(key)) return c.json({ error: 'File not found' }, 404);
-    let row: any = null;
-    try {
-      row = await database.prepare(`SELECT mime, name, data FROM EnquiryFile WHERE key = ?`).bind(key).first();
-    } catch { /* fall through to 404 */ }
-    if (!row?.data) return c.json({ error: 'File not found' }, 404);
-    const type = String((row as any)?.mime || 'application/octet-stream');
-    const name = String((row as any)?.name || key);
+    const file = await readEnquiryFile(database, r2For(c), key);
+    if (!file) return c.json({ error: 'File not found' }, 404);
     const headers = new Headers();
-    headers.set('Content-Type', type);
+    headers.set('Content-Type', file.mime);
     headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-    const inline = /^image\/|^video\/|^audio\/|^text\/|^application\/pdf$/.test(type);
-    if (!inline) headers.set('Content-Disposition', `attachment; filename="${name.replace(/["\\]/g, '')}"`);
-    const data = (row as any).data;
-    const buf: ArrayBuffer = data instanceof ArrayBuffer ? data : new Uint8Array(data as any).buffer as ArrayBuffer;
-    return new Response(buf, { headers });
+    const inline = /^image\/|^video\/|^audio\/|^text\/|^application\/pdf$/.test(file.mime);
+    if (!inline) headers.set('Content-Disposition', `attachment; filename="${file.name.replace(/["\\]/g, '')}"`);
+    if (file.size > 0) headers.set('Content-Length', String(file.size));
+    if (file.stream) return new Response(file.stream as any, { headers });
+    const bytes = file.bytes as Uint8Array;
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    return new Response(ab, { headers });
   });
 
   // Maintenance (runner secret): move legacy inline data-URI photos out of
@@ -138,6 +130,21 @@ export function registerEnquiryFileRoutes(app: Hono<{ Bindings: Bindings }>): vo
     const body: any = await c.req.json().catch(() => ({}));
     const r = await externalizeInlineMedia(database, { cursor: body?.cursor, limit: body?.limit });
     console.log(`[enquiry-files] externalize ${JSON.stringify(r)}`);
+    return c.json(r);
+  });
+
+  // Maintenance (runner secret): move D1 EnquiryFile blobs to R2 in key order,
+  // a batch per call. Loop on `nextCursor` until null. R2 verified before D1
+  // bytes are cleared; concurrent runs are harmless (same key/bytes).
+  app.post('/api/runner/enquiries/files-to-r2', async (c) => {
+    if (!requireSecret(c)) return c.text('Unauthorized', 401);
+    const database = db(c);
+    if (!database) return c.json({ error: 'File storage is not configured' }, 501);
+    const r2 = r2For(c);
+    if (!r2) return c.json({ error: 'ENQUIRY_FILES bucket not bound' }, 501);
+    const body: any = await readBody(c);
+    const r = await moveEnquiryFilesToR2(database, r2, { cursor: body?.cursor, limit: body?.limit });
+    console.log(`[enquiry-files] to-r2 ${JSON.stringify(r)}`);
     return c.json(r);
   });
 }

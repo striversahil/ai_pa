@@ -40,6 +40,13 @@ bucket_name = "founder-os-call-recordings"
 binding = "FIELD_RECEIPTS"
 bucket_name = "founder-os-field-receipts"
 
+# Enquiry item media (private bucket; read by unguessable key through
+# GET /api/enquiries/files/*). New uploads + backfilled rows live here; D1
+# keeps only metadata once moved (migration 0266 adds storage='d1'|'r2').
+[[r2_buckets]]
+binding = "ENQUIRY_FILES"
+bucket_name = "founder-os-enquiry-files"
+
 [durable_objects]
 bindings = [
   { name = "EVENT_HUB", class_name = "EventHub" },

@@ -424,6 +424,17 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
     } catch (e: any) { console.error('[cron] enquiry media move failed', e?.message ?? e); }
   })());
 
+  // EnquiryFile blobs → R2 (2026-12-20, mig 0266): runs only while the
+  // runner-seeded Setting `enquiries:files-to-r2` exists; 50 files per tick
+  // until the scan ends, then marks done (one Setting read per tick after).
+  ctx.waitUntil((async () => {
+    try {
+      const { filesToR2Tick } = await import('../modules/enquiries/file-store');
+      const r = await filesToR2Tick(env.DB, env.ENQUIRY_FILES as any);
+      if (r?.scanned) console.log(`[cron] enquiry files→r2 ${JSON.stringify(r)}`);
+    } catch (e: any) { console.error('[cron] enquiry files→r2 failed', e?.message ?? e); }
+  })());
+
   // Accounts task threads (migration 0166) — native, deterministic, D1-only.
   // Fires once at 02:30 UTC (08:00 IST) so every working day has its instances
   // BEFORE the team starts, whether or not anyone opened the dashboard. The
