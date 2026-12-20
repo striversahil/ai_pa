@@ -134,7 +134,7 @@ export default function ItemBoxList({ items, onChange, showRateToggle = true }: 
                       <span className="truncate">{m.name || "PDF"}</span>
                     </span>
                   ) : (
-                    <img src={m.url} alt={`Item ${idx + 1} file ${mi + 1}`} className="w-14 h-14 rounded-lg object-cover border border-[var(--border-card)]" />
+                    <img src={m.url} alt={`Item ${idx + 1} file ${mi + 1}`} className="w-14 h-14 rounded-lg object-cover border border-[var(--border-card)]" loading="lazy" decoding="async" />
                   )}
                   <button type="button" onClick={() => removeItemFile(idx, mi)}
                     className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-black/70 text-white text-[10px] font-bold cursor-pointer border border-white/20">×</button>

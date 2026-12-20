@@ -118,7 +118,7 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
                   <li key={i} className="flex items-start gap-2.5 text-xs text-[var(--text-secondary)] font-medium bg-[var(--bg-input)]/25 p-2.5 rounded-lg border border-[var(--border-card)]/50">
                     {img && (
                       <a href={img} target="_blank" rel="noreferrer" className="flex-shrink-0">
-                        <img src={img} alt="Requirement attachment" className="w-14 h-14 rounded-lg object-cover border border-[var(--border-card)]" />
+                        <img src={img} alt="Requirement attachment" className="w-14 h-14 rounded-lg object-cover border border-[var(--border-card)]" loading="lazy" decoding="async" />
                       </a>
                     )}
                     <span className="pt-1 whitespace-pre-wrap">{text}</span>

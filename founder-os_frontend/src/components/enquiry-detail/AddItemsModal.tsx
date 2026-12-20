@@ -94,7 +94,7 @@ export default function AddItemsModal({ enquiry, onUpdateItems, onAddRequirement
             {addReqImages.map((url, i) => (
               <div key={i} className="relative h-16 w-16 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border-card)]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={url} alt={`Attachment ${i + 1}`} className="h-full w-full object-cover" />
+                <img src={url} alt={`Attachment ${i + 1}`} className="h-full w-full object-cover" loading="lazy" decoding="async" />
                 <button type="button" aria-label="Remove photo" onClick={() => setAddReqImages((prev) => prev.filter((_, j) => j !== i))} className="absolute right-0.5 top-0.5 h-5 w-5 cursor-pointer rounded-full border-0 bg-black/60 text-[11px] text-white">×</button>
               </div>
             ))}

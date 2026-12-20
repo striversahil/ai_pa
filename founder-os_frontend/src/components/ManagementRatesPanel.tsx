@@ -1137,7 +1137,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                                   </a>
                                 ) : (
                                   // eslint-disable-next-line @next/next/no-img-element
-                                  <img key={mi} src={m.url} alt={`Vendor reference ${mi + 1}`} className="w-12 h-12 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in" onClick={() => openLightbox(m.url, list, Math.max(0, list.indexOf(m.url)))} />
+                                  <img key={mi} src={m.url} alt={`Vendor reference ${mi + 1}`} className="w-12 h-12 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in" onClick={() => openLightbox(m.url, list, Math.max(0, list.indexOf(m.url)))} loading="lazy" decoding="async" />
                                 );
                               })}
                             </span>
@@ -1173,7 +1173,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                                     <a key={mi} href={m.url} download={m.name || `vendor-ref-${mi + 1}.pdf`} className="px-2 py-1.5 rounded-lg border border-[var(--border-card)] bg-red-500/10 text-[10px] font-bold truncate max-w-[8rem]">Reference PDF</a>
                                   ) : (
                                     // eslint-disable-next-line @next/next/no-img-element
-                                    <img key={mi} src={m.url} alt={`Vendor reference ${mi + 1}`} className="w-12 h-12 rounded-lg object-cover border border-[var(--border-card)]" />
+                                    <img key={mi} src={m.url} alt={`Vendor reference ${mi + 1}`} className="w-12 h-12 rounded-lg object-cover border border-[var(--border-card)]" loading="lazy" decoding="async" />
                                   )
                                 ))}
                               </div>

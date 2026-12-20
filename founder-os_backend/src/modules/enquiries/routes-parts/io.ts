@@ -177,9 +177,11 @@ export async function enquiryGetRedacted(
   id: string,
   aiConfigured: boolean,
 ): Promise<EnquiryResult> {
-  const row: any = await (store as any).getEnquiry(String(id)).catch(() => null);
+  const [row, comments] = await Promise.all([
+    (store as any).getEnquiry(String(id)).catch(() => null),
+    (store as any).listCommentsFor([String(id)]).catch(() => []),
+  ]);
   if (!row) return json(404, { error: 'not found' });
-  const comments = await (store as any).listCommentsFor([String(row.id)]).catch(() => []);
   const red = await redactEnquiryRows([row], comments as any[], aiConfigured);
   await attachLocalQuoteState(red.enquiries as any[]);
   return json(200, {
@@ -605,10 +607,14 @@ export async function enquiryDelete(store: EnquiryStore, me: MeResponse, id: str
  */
 export async function enquiryGet(store: EnquiryStore, me: MeResponse, id: string): Promise<EnquiryResult> {
   if (isRestrictedViewer(me)) return json(403, { error: "restricted", restricted: true });
-  const enquiry = await store.getEnquiry(id).catch(() => null);
+  // Comments are scoped by enquiry id only — fetch them alongside the row
+  // instead of a second serial D1 round trip.
+  const [enquiry, comments] = await Promise.all([
+    store.getEnquiry(id).catch(() => null),
+    store.listComments(id).catch(() => []),
+  ]);
   if (!enquiry) return json(404, { error: "not found" });
   await attachLocalQuoteState([enquiry as any]);
-  const comments = await store.listComments(id).catch(() => []);
   const body = canManageRates(me) ? enquiry : stripMarginFields(enquiry as any, { hideRequests: !canSeeProcurementRequests(me) });
   return json(200, { enquiry: body, comments });
 }

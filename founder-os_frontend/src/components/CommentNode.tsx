@@ -56,8 +56,7 @@ export default function CommentNode({ comment, agents, redacted = false, onReply
               <img 
                 src={comment.imageUrl} 
                 alt="Attached reference" 
-                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
-              />
+                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200" loading="lazy" decoding="async" />
             </div>
           )}
           <div className="flex gap-4 pt-1">

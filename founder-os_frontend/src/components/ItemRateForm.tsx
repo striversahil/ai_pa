@@ -187,7 +187,7 @@ export default function ItemRateForm({ onAdd, initial, seedVendor, submitLabel =
                   {m.name || "PDF"}
                 </span>
               ) : (
-                <img src={m.url} alt={`Reference ${mi + 1}`} className="w-12 h-12 rounded-lg object-cover border border-[var(--border-card)]" />
+                <img src={m.url} alt={`Reference ${mi + 1}`} className="w-12 h-12 rounded-lg object-cover border border-[var(--border-card)]" loading="lazy" decoding="async" />
               )}
               <button type="button" onClick={() => setRefs((prev) => prev.filter((_, j) => j !== mi))} title="Remove reference"
                 className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-black/70 text-white text-[10px] font-bold cursor-pointer border border-white/20">×</button>

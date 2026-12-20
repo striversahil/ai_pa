@@ -582,7 +582,7 @@ export default function ProcurementQueue() {
                           {img && (
                             <img src={img} alt="Requirement attachment"
                               className="w-14 h-14 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in flex-shrink-0"
-                              onClick={() => setLightbox({ images: [img], index: 0 })} />
+                              onClick={() => setLightbox({ images: [img], index: 0 })} loading="lazy" decoding="async" />
                           )}
                           <span className="pt-1 whitespace-pre-wrap">{text}</span>
                         </li>

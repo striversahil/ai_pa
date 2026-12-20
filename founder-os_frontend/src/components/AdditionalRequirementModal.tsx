@@ -76,7 +76,7 @@ export default function AdditionalRequirementModal({ isOpen, onClose, onSave }: 
                 <div className="mt-2 grid grid-cols-4 gap-2">
                   {images.map((img, idx) => (
                     <div key={idx} className="relative aspect-square border border-[var(--border-card)] rounded-xl overflow-hidden group">
-                      <img src={img} alt={`Attachment ${idx + 1}`} className="w-full h-full object-cover" />
+                      <img src={img} alt={`Attachment ${idx + 1}`} className="w-full h-full object-cover" loading="lazy" decoding="async" />
                       <button
                         type="button"
                         onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}

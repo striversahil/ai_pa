@@ -65,8 +65,7 @@ export function ItemMediaStrip({
             <img
               src={m.url}
               alt={m.name || `Client attachment ${i + 1}`}
-              className={`${dims} rounded-lg object-cover border border-[var(--border-card)]`}
-            />
+              className={`${dims} rounded-lg object-cover border border-[var(--border-card)]`} loading="lazy" decoding="async" />
           );
           item = onOpen ? (
             <button

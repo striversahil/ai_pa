@@ -617,7 +617,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                   ) : (
                                     <img key={mi} src={m.url} alt={`Vendor reference ${mi + 1}`}
                                        className="w-14 h-14 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in"
-                                       onClick={() => onOpenLightbox(m.url, refImages.length > 0 ? refImages : [m.url], Math.max(0, refImages.indexOf(m.url)))} />
+                                       onClick={() => onOpenLightbox(m.url, refImages.length > 0 ? refImages : [m.url], Math.max(0, refImages.indexOf(m.url)))} loading="lazy" decoding="async" />
                                   )
                                 ))}
                               </div>
@@ -778,8 +778,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                   src={m.url}
                                   alt={`Item ${idx + 1} photo ${mi + 1}`}
                                   className="w-16 h-16 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in"
-                                  onClick={() => openItemMedia(idx, m.url)}
-                                />
+                                  onClick={() => openItemMedia(idx, m.url)} loading="lazy" decoding="async" />
                                 {editable && (
                                   <button type="button" onClick={() => removeItemMedia(idx, mi)}
                                     className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-black/70 text-white text-[10px] font-bold cursor-pointer border border-white/20">×</button>
@@ -826,8 +825,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                       src={req.imageUrl}
                       alt="Requirement attachment"
                       className="w-14 h-14 md:w-16 md:h-16 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in flex-shrink-0"
-                      onClick={() => onOpenLightbox(req.imageUrl!, selectedEnquiry.additionalRequirements!.map((r) => r.imageUrl!).filter(Boolean), 0)}
-                    />
+                      onClick={() => onOpenLightbox(req.imageUrl!, selectedEnquiry.additionalRequirements!.map((r) => r.imageUrl!).filter(Boolean), 0)} loading="lazy" decoding="async" />
                   )}
                   <span className="pt-1">{req.text}</span>
                 </li>
@@ -848,8 +846,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                 <img 
                   src={selectedEnquiry.imageUrls[0]} 
                   alt="Technical drawing 1" 
-                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200" 
-                />
+                  className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200" loading="lazy" decoding="async" />
                 <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 flex items-center justify-center transition-all duration-200">
                   <svg className="w-5 h-5 text-zinc-900 dark:text-white opacity-0 group-hover:opacity-100 transition-opacity duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -866,8 +863,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                   <img 
                     src={selectedEnquiry.imageUrls[1]} 
                     alt="Technical drawing 2" 
-                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200" 
-                  />
+                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200" loading="lazy" decoding="async" />
                   <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 flex items-center justify-center transition-all duration-200">
                     <svg className="w-5 h-5 text-zinc-900 dark:text-white opacity-0 group-hover:opacity-100 transition-opacity duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -885,8 +881,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                   <img 
                     src={selectedEnquiry.imageUrls[2]} 
                     alt="Technical drawing 3" 
-                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200" 
-                  />
+                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200" loading="lazy" decoding="async" />
                   {selectedEnquiry.imageUrls.length > 3 ? (
                     /* Instagram-style overlay showing remaining images count */
                     <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-zinc-900 dark:text-white transition-all duration-200 group-hover:bg-black/50 select-none">

@@ -61,7 +61,7 @@ function MediaThumbs({ media, onOpenLightbox }: { media?: EnquiryMedia[]; onOpen
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
           <img key={i} src={m.url} alt="attachment" className="w-14 h-14 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in"
-            onClick={() => onOpenLightbox?.(m.url, imgs.map((x) => x.url), Math.max(0, imgs.findIndex((x) => x.url === m.url)))} />
+            onClick={() => onOpenLightbox?.(m.url, imgs.map((x) => x.url), Math.max(0, imgs.findIndex((x) => x.url === m.url)))} loading="lazy" decoding="async" />
         ),
       )}
     </div>

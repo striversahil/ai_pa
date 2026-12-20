@@ -192,7 +192,7 @@ export default function ProcurementItemCard({
             ) : (
               <img key={mi} src={m.url} alt={`Attachment ${mi + 1}`}
                 className="w-12 h-12 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in"
-                onClick={() => onOpenLightbox(m.url, images.length > 0 ? images : [m.url], Math.max(0, images.indexOf(m.url)))} />
+                onClick={() => onOpenLightbox(m.url, images.length > 0 ? images : [m.url], Math.max(0, images.indexOf(m.url)))} loading="lazy" decoding="async" />
             )
           ))}
         </div>
@@ -306,7 +306,7 @@ export default function ProcurementItemCard({
                           ) : (
                             <img src={m.url} alt={`Vendor reference ${mi + 1}`}
                               className="w-12 h-12 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in"
-                              onClick={() => onOpenLightbox(m.url, refImages.length > 0 ? refImages : [m.url], Math.max(0, refImages.indexOf(m.url)))} />
+                              onClick={() => onOpenLightbox(m.url, refImages.length > 0 ? refImages : [m.url], Math.max(0, refImages.indexOf(m.url)))} loading="lazy" decoding="async" />
                           )}
                           {!readOnly && (
                             <button type="button" onClick={() => removeRateRef(ri, mi)} title="Remove reference"

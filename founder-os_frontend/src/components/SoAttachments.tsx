@@ -163,8 +163,7 @@ export default function SoAttachments({
                     src={a.url}
                     alt={a.fileName}
                     loading="lazy"
-                    className="h-11 w-11 flex-shrink-0 rounded-lg border border-zinc-200/70 dark:border-zinc-700 object-cover"
-                  />
+                    className="h-11 w-11 flex-shrink-0 rounded-lg border border-zinc-200/70 dark:border-zinc-700 object-cover" decoding="async" />
                 ) : (
                   <span
                     className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-xl ${

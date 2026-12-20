@@ -33,8 +33,7 @@ export function ProofDoc({
           src={file.url}
           alt={file.fileName || label}
           loading="lazy"
-          className="h-12 w-12 rounded-lg border border-zinc-200 object-cover transition-transform group-hover/doc:scale-[1.06] dark:border-zinc-700"
-        />
+          className="h-12 w-12 rounded-lg border border-zinc-200 object-cover transition-transform group-hover/doc:scale-[1.06] dark:border-zinc-700" decoding="async" />
       ) : (
         <span
           className={`flex h-12 w-12 items-center justify-center rounded-lg border text-lg ${

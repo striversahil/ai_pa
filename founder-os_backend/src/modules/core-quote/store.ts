@@ -217,14 +217,18 @@ export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, En
   const uniq = [...new Set((ids ?? []).map((v) => s(v)).filter(Boolean))];
   const out = new Map<string, EnquiryQuoteState>();
   if (!uniq.length) return out;
-  const rows: any[] = [];
-  for (let i = 0; i < uniq.length; i += 80) {
-    const part = await db().coreQuote.findMany({
-      where: { enquiryId: { in: uniq.slice(i, i + 80) } },
+  const chunks: string[][] = [];
+  for (let i = 0; i < uniq.length; i += 80) chunks.push(uniq.slice(i, i + 80));
+  // D1 binds cap at 100 params/statement: one query per 80 ids, all in
+  // parallel (a 100-row enquiry page used to await its chunks one by one).
+  const parts = await Promise.all(chunks.map((chunk) =>
+    db().coreQuote.findMany({
+      where: { enquiryId: { in: chunk } },
       select: { id: true, enquiryId: true, status: true, quoteNo: true, zohoEstimateId: true, updatedAt: true },
-    }).catch(() => []);
-    for (const r of ((part as any[]) ?? [])) rows.push(r);
-  }
+    }).catch(() => []),
+  ));
+  const rows: any[] = [];
+  for (const part of parts as any[]) for (const r of (part ?? [])) rows.push(r);
   const rank: Record<string, number> = { accepted: 5, declined: 4, sent: 3, issued: 2, draft: 1 };
   const byId = new Map<string, any[]>();
   for (const r of rows) {

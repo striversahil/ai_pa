@@ -49,7 +49,7 @@ export default function FixSpecDraft({ draft, busy, onForward, onReject, onOpenL
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={m.url} alt={m.name || "spec reference"} className="h-12 w-12 rounded object-cover border border-[var(--border-card)] cursor-zoom-in"
-                  onClick={() => onOpenLightbox?.(m.url, media.filter((x) => x.type !== "pdf" && x.type !== "video").map((x) => x.url), i)} />
+                  onClick={() => onOpenLightbox?.(m.url, media.filter((x) => x.type !== "pdf" && x.type !== "video").map((x) => x.url), i)} loading="lazy" decoding="async" />
               )}
               <button type="button" onClick={() => remove(i)} title="Remove attachment"
                 className="absolute -right-1.5 -top-1.5 h-5 w-5 rounded-full border border-white/20 bg-black/70 text-[10px] font-bold text-white">×</button>
