@@ -7,21 +7,24 @@
 // result overflowed KV's 25 MB value cap, so it was never shared across
 // isolates. Each data-URI moves into EnquiryFile and the row keeps the short
 // `/api/enquiries/files/<key>` URL — the same shape new uploads already use,
-// so every reader renders it unchanged.
+// so every reader renders it unchanged. Files up to the 10 MB upload cap move;
+// the EnquiryFile row can later be swept to R2 by files-to-r2.
 //
 // Safety: rows are rewritten only if `updatedAt` is unchanged since the read
 // (a concurrent save wins; its row is retried on the next run), `updatedAt`
 // itself is not touched (not a user edit), and a data-URI that cannot move
 // (unknown mime, undecodable, > D1's 2 MB value cap) stays inline.
 import {
+  MAX_ENQUIRY_FILE_BYTES,
   parseEnquiryFileDataUrl,
   isAllowedEnquiryFileMime,
   buildEnquiryFileKey,
 } from '../../shared/enquiry-files';
 import { safeJsonParse } from '../../shared/json';
 
-/** D1 rejects a value over 2,000,000 bytes. */
-const MAX_FILE_BYTES = 1_900_000;
+/** Same 10 MB cap as the upload locker (the old 1.9 MB guess left one 5 MB
+ *  legacy photo inline, making every Enquiry scan read it). */
+const MAX_FILE_BYTES = MAX_ENQUIRY_FILE_BYTES;
 
 export interface ExternalizeResult {
   scanned: number;
