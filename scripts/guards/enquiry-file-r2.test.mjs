@@ -50,6 +50,10 @@ function fakeDb() {
             const r = rows.get(args[0]);
             return r ? { ...r } : null;
           }
+          if (sql.includes('SELECT key, mime, name, size, data FROM EnquiryFile')) {
+            const r = rows.get(args[0]);
+            return r && r.storage === 'd1' ? { ...r } : null;
+          }
           if (sql.includes('FROM Setting WHERE key')) {
             return settings.has(args[0]) ? { value: settings.get(args[0]) } : null;
           }
@@ -62,7 +66,7 @@ function fakeDb() {
               .filter((r) => r.storage === 'd1' && r.data.length > 0 && r.key > cursor)
               .sort((a, b) => a.key.localeCompare(b.key))
               .slice(0, Number(limit))
-              .map((r) => ({ ...r }));
+              .map((r) => ({ key: r.key }));
             return { results: out };
           }
           return { results: [] };
