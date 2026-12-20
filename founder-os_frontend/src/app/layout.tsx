@@ -43,6 +43,13 @@ var a=localStorage.getItem('app_accent_v1');
 if(a&&/^#[0-9a-fA-F]{6}$/.test(a))d.style.setProperty('--color-brand-indigo',a);
 }catch(e){}})();`;
 
+// Start the shell's first GETs while the JS/CSS is still downloading. Auth,
+// workspaces, notifications and chat channels are independent requests; without
+// this each one waited for hydration -> auth response -> component mount.
+// Consumers in AuthContext / workspaces / notifications / chat consume each
+// promise once, then fall back to normal fetches for every later refresh.
+const PRELOAD_BOOTSTRAP = `(function(){try{var w=window;if(!w.__fosPreload)w.__fosPreload={};var get=function(k,u){w.__fosPreload[k]=fetch(u,{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).catch(function(){return null})};get('auth','/api/auth/me');get('workspaces','/api/session/workspaces');get('notifications','/api/notifications?status=all&limit=200');get('channels','/api/chat/channels');}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -56,6 +63,7 @@ export default function RootLayout({
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP }} />
+        <script dangerouslySetInnerHTML={{ __html: PRELOAD_BOOTSTRAP }} />
       </head>
       <body className="min-h-full flex flex-col">
         {children}

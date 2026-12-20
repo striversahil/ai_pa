@@ -10,8 +10,9 @@ const mod = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enqui
 
 function fakeDb() {
   const rows = new Map();
+  const settings = new Map();
   return {
-    rows,
+    rows, settings,
     prepare(sql) {
       let args = [];
       const stmt = {
@@ -27,6 +28,8 @@ function fakeDb() {
             if (row && row.storage === 'd1') { row.storage = 'r2'; row.data = args[0]; }
           } else if (sql.startsWith('DELETE FROM EnquiryFile')) {
             rows.delete(args[0]);
+          } else if (sql.startsWith('INSERT INTO Setting')) {
+            settings.set(args[0], args[1]);
           }
           return { meta: { changes: 1 } };
         },
@@ -46,6 +49,9 @@ function fakeDb() {
           if (sql.includes('SELECT mime, name, size, data, storage')) {
             const r = rows.get(args[0]);
             return r ? { ...r } : null;
+          }
+          if (sql.includes('FROM Setting WHERE key')) {
+            return settings.has(args[0]) ? { value: settings.get(args[0]) } : null;
           }
           return null;
         },
@@ -130,4 +136,18 @@ test('backfill moves D1 blobs to R2, clears D1 data, and resumes by cursor', asy
   assert.equal(second.moved, 1);
   assert.equal(second.nextCursor, null);
   assert.deepEqual([...r2.objects.get('enq/k3.jpg')], [3, 3, 3]);
+});
+
+
+test('cron tick is dormant without the Setting and finishes by marking done', async () => {
+  const db = fakeDb(); const r2 = fakeR2();
+  db.rows.set('enq/z.jpg', { key: 'enq/z.jpg', mime: 'image/jpeg', name: 'z.jpg', size: 2, data: new Uint8Array([1, 2]), createdAt: 'now', storage: 'd1' });
+  assert.equal(await mod.filesToR2Tick(db, r2), null, 'no Setting row = no scan/work');
+  assert.equal(db.rows.get('enq/z.jpg').storage, 'd1');
+  db.settings.set('enquiries:files-to-r2', JSON.stringify({ cursor: '' }));
+  const r = await mod.filesToR2Tick(db, r2);
+  assert.equal(r.moved, 1);
+  assert.equal(db.rows.get('enq/z.jpg').storage, 'r2');
+  assert.equal(JSON.parse(db.settings.get('enquiries:files-to-r2')).done, true);
+  assert.equal(await mod.filesToR2Tick(db, r2), null, 'done = no further work');
 });

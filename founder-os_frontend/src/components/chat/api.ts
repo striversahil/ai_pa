@@ -43,6 +43,14 @@ export function chatListChanged(e: { type: string; action?: string }): boolean {
 }
 
 export async function fetchChannels(): Promise<Channel[]> {
+  const pre = typeof window !== "undefined"
+    ? ((window as any).__fosPreload?.channels as Promise<Channel[] | null> | undefined)
+    : undefined;
+  if (pre) {
+    delete (window as any).__fosPreload.channels;
+    const data = await pre;
+    if (Array.isArray(data)) return data;
+  }
   const res = await fetch("/api/chat/channels");
   if (!res.ok) throw new Error("load channels failed");
   const data = await res.json();

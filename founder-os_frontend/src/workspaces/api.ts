@@ -25,6 +25,14 @@ export interface WorkspaceSummary {
 
 /** Workspaces the signed-in viewer may open (server-filtered by scope). */
 export async function fetchWorkspaces(): Promise<WorkspaceSummary[]> {
+  const pre = typeof window !== "undefined"
+    ? ((window as any).__fosPreload?.workspaces as Promise<WorkspaceSummary[] | null> | undefined)
+    : undefined;
+  if (pre) {
+    delete (window as any).__fosPreload.workspaces;
+    const data = await pre;
+    if (Array.isArray(data)) return data;
+  }
   const res = await fetch("/api/session/workspaces", { cache: "no-store" });
   if (!res.ok) throw new Error(`workspaces load failed (${res.status})`);
   return res.json();

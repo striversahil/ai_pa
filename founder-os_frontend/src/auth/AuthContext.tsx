@@ -27,6 +27,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
+      const pre = typeof window !== "undefined"
+        ? ((window as any).__fosPreload?.auth as Promise<AuthUserMe | null> | undefined)
+        : undefined;
+      if (pre) {
+        delete (window as any).__fosPreload.auth;
+        setMe((await pre) ?? null);
+        return;
+      }
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (res.ok) {
         setMe(await res.json());
