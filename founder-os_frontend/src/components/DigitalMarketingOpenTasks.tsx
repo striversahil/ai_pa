@@ -90,7 +90,7 @@ function FileThumb({ a, onRemove }: { a: Attachment; onRemove: (id: string) => v
       <span className="group relative inline-block overflow-hidden rounded-xl border border-zinc-300 dark:border-zinc-700">
         <a href={a.url} target="_blank" rel="noreferrer" title={a.fileName}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={a.url} alt={a.fileName} className="h-20 w-20 object-cover" loading="lazy" />
+          <img src={a.url} alt={a.fileName} className="h-20 w-20 object-cover" loading="lazy" decoding="async" />
         </a>
         <button onClick={() => onRemove(a.id)} className="absolute right-1 top-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[11px] font-bold text-white cursor-pointer border-0 opacity-0 group-hover:opacity-100" title={`Remove ${a.fileName}`}>✕</button>
         <span className="block max-w-[80px] truncate bg-zinc-50 dark:bg-zinc-900 px-1 py-0.5 text-[10px] text-zinc-500">{a.fileName}</span>

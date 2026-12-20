@@ -132,7 +132,7 @@ export default function EmployeeDocumentsModal({ employee, onClose }: { employee
                 <button onClick={() => setPreview(null)} className="rounded px-2 py-0.5 text-[10px] font-bold text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">Close preview</button>
               </div>
               {preview.mime.startsWith("image/") ? (
-                <img src={preview.url} alt={preview.title || preview.fileName} className="max-h-[420px] w-full rounded-lg object-contain" />
+                <img src={preview.url} alt={preview.title || preview.fileName} className="max-h-[420px] w-full rounded-lg object-contain" loading="lazy" decoding="async" />
               ) : (
                 <iframe src={preview.url} title={preview.title || preview.fileName} className="h-[420px] w-full rounded-lg border-0 bg-white" />
               )}

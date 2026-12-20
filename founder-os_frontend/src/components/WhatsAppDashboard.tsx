@@ -578,7 +578,7 @@ export default function WhatsAppDashboard() {
                   >
                     <div className="flex items-center gap-3">
                       {c.picture ? (
-                        <img src={c.picture} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                        <img src={c.picture} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" loading="lazy" decoding="async" />
                       ) : (
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-600/20 text-xs font-bold text-indigo-400">
                           {(c.name || c.phone_number || "?").charAt(0).toUpperCase()}
@@ -641,8 +641,7 @@ export default function WhatsAppDashboard() {
                       <img
                         src={contactList.find(c => c.uid === selectedContactUid)!.picture!}
                         alt=""
-                        className="h-10 w-10 rounded-full object-cover"
-                      />
+                        className="h-10 w-10 rounded-full object-cover" loading="lazy" decoding="async" />
                     ) : (
                       <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600/20 text-sm font-bold text-indigo-400">
                         {(contactList.find(c => c.uid === selectedContactUid)?.name || selectedContactUid || "?").charAt(0).toUpperCase()}
@@ -753,7 +752,7 @@ export default function WhatsAppDashboard() {
                               return (
                                 <>
                                   <a href={url!} target="_blank" rel="noreferrer" className="block">
-                                    <img src={url!} alt="Media" loading="lazy" className="rounded-xl max-h-64 w-auto border border-black/10 dark:border-white/10 mb-1" />
+                                    <img src={url!} alt="Media" loading="lazy" className="rounded-xl max-h-64 w-auto border border-black/10 dark:border-white/10 mb-1" decoding="async" />
                                   </a>
                                   {caption && <p className="whitespace-pre-wrap">{caption}</p>}
                                 </>

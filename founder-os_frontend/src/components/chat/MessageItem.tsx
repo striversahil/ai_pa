@@ -47,7 +47,7 @@ interface Props {
 }
 
 export function Avatar({ src, name, size, color }: { src: string | null; name: string; size: string; color: string }) {
-  if (src) return <img src={src} alt="" className={`${size} shrink-0 rounded-full object-cover`} />;
+  if (src) return <img src={src} alt="" className={`${size} shrink-0 rounded-full object-cover`} loading="lazy" decoding="async" />;
   return (
     <div className={`${size} flex shrink-0 items-center justify-center rounded-full font-bold text-white`} style={{ backgroundColor: color }}>
       {name.charAt(0).toUpperCase()}
@@ -72,7 +72,7 @@ function AttachmentList({
           return (
             <button key={a.key} onClick={() => onOpenImages(m, a.key)} title={a.name}
               className="cursor-zoom-in self-start overflow-hidden rounded-lg border border-[var(--chat-border)] transition hover:opacity-90">
-              <img src={url} alt={a.name} className="max-h-64 max-w-[min(420px,100%)] object-cover" />
+              <img src={url} alt={a.name} className="max-h-64 max-w-[min(420px,100%)] object-cover" loading="lazy" decoding="async" />
             </button>
           );
         }

@@ -18,7 +18,7 @@ export default function TemplateAssetField({ label, hint, value, onChange, compa
       {label ? <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{label}</div> : null}
       {value ? (
         <div className="relative overflow-hidden rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)]">
-          <img src={value} alt="" className={`w-full object-contain ${compact ? "h-14" : "h-24"}`} />
+          <img src={value} alt="" className={`w-full object-contain ${compact ? "h-14" : "h-24"}`} loading="lazy" decoding="async" />
           <div className="absolute right-1.5 top-1.5 flex gap-1">
             <button type="button" onClick={() => input.current?.click()} className="rounded-md bg-black/60 px-2 py-1 text-[10px] font-semibold text-white hover:bg-black/75">{busy ? "Uploading…" : "Replace"}</button>
             <button type="button" onClick={() => onChange("")} className="rounded-md bg-black/60 p-1 text-white hover:bg-rose-600" aria-label="Remove image"><Trash2 size={12} /></button>

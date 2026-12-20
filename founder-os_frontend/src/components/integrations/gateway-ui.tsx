@@ -2,7 +2,7 @@
 
 // gateway-ui.tsx — presentational atoms shared by the integration workspace.
 // Provider marks are the REAL brand files vendored in /public/integrations:
-// an <img> with a monogram fallback, never an approximate lucide shape.
+// an <img loading="lazy" decoding="async"> with a monogram fallback, never an approximate lucide shape.
 
 import React, { useEffect, useState } from "react";
 import { Check, Copy, Plug, Send, Timer } from "lucide-react";

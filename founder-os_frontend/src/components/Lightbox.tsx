@@ -139,8 +139,7 @@ export default function Lightbox({ images, initialIndex = 0, image, onClose }: L
             src={activeImage}
             alt="Preview"
             className="max-w-full max-h-[85vh] object-contain rounded-lg shadow-2xl border border-white/10 cursor-default animate-scale-up"
-            onClick={(e) => e.stopPropagation()}
-          />
+            onClick={(e) => e.stopPropagation()} loading="lazy" decoding="async" />
         )}
         
         {/* Caption/Counter */}

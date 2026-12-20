@@ -115,8 +115,7 @@ export default function ChatbaseCopilot({ enquiryId, open, onClose, onOpen, user
                     alt=""
                     loading="lazy"
                     onClick={() => setLightbox({ images: urls, index: ui })}
-                    className="h-12 w-12 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in hover:opacity-90"
-                  />
+                    className="h-12 w-12 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in hover:opacity-90" decoding="async" />
                 ))}
               </div>
             ) : null);
@@ -259,8 +258,7 @@ export default function ChatbaseCopilot({ enquiryId, open, onClose, onOpen, user
                                         alt=""
                                         loading="lazy"
                                         onClick={() => setLightbox({ images: [r.imageUrl as string], index: 0 })}
-                                        className="mb-2 h-20 w-20 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in hover:opacity-90"
-                                      />
+                                        className="mb-2 h-20 w-20 rounded-lg object-cover border border-[var(--border-card)] cursor-zoom-in hover:opacity-90" decoding="async" />
                                     )}
                                     {Array.isArray(r.specs) && r.specs.length > 0 && (
                                       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]">

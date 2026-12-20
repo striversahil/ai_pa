@@ -265,7 +265,7 @@ export default function UserAdmin() {
                 render: (u) => (
                   <span className="flex items-center gap-2.5 min-w-0">
                     {u.picture
-                      ? <img src={u.picture} alt="" className="h-8 w-8 rounded-full shrink-0" />
+                      ? <img src={u.picture} alt="" className="h-8 w-8 rounded-full shrink-0" loading="lazy" decoding="async" />
                       : <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white">{(displayNameOf(u) || u.email || "U").charAt(0).toUpperCase()}</span>}
                     <span className="min-w-0">
                       <span className="block font-semibold truncate">{displayNameOf(u)}

@@ -509,7 +509,7 @@ export default function Sidebar({ activeView, activeSlug, onNavigate, theme, onS
           aria-label={me?.name ? `Sign out ${me.name}` : "Sign out"}
         >
           {me?.picture ? (
-            <img src={me.picture} alt="" className="h-9 w-9 flex-shrink-0 rounded-full" />
+            <img src={me.picture} alt="" className="h-9 w-9 flex-shrink-0 rounded-full" loading="lazy" decoding="async" />
           ) : (
             <div className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-[var(--surface-soft)] font-bold text-[var(--color-brand-indigo)]">
               {(me?.name || me?.email || "U").charAt(0).toUpperCase()}

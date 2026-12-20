@@ -150,7 +150,7 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
       <form onSubmit={submit} className="space-y-3">
         <div className="flex items-center gap-3">
           {form.photoUrl ? (
-            <img src={form.photoUrl} alt="" className="h-16 w-16 rounded-2xl border border-zinc-200 object-cover dark:border-zinc-700" />
+            <img src={form.photoUrl} alt="" className="h-16 w-16 rounded-2xl border border-zinc-200 object-cover dark:border-zinc-700" loading="lazy" decoding="async" />
           ) : (
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-500/10 text-lg font-extrabold text-indigo-500">{initials(previewName)}</div>
           )}

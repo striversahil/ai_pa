@@ -18,7 +18,7 @@ import { initials, shortDate } from "@/hr/format";
 
 function Avatar({ employee }: { employee: HrEmployee }) {
   if (employee.photoUrl) {
-    return <img src={employee.photoUrl} alt="" className="h-8 w-8 shrink-0 rounded-lg border border-zinc-200 object-cover dark:border-zinc-700" />;
+    return <img src={employee.photoUrl} alt="" className="h-8 w-8 shrink-0 rounded-lg border border-zinc-200 object-cover dark:border-zinc-700" loading="lazy" decoding="async" />;
   }
   return (
     <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-extrabold ${employee.active ? "bg-indigo-500/10 text-indigo-500" : "bg-zinc-200 text-zinc-500 dark:bg-zinc-800"}`}>

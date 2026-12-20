@@ -64,7 +64,7 @@ export function AttachmentList({ files, onRemove }: { files: ThreadAttachment[];
             className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border-card)] bg-[var(--bg-card)] text-caption text-[var(--text-secondary)] no-underline">
             {f.type === "image"
               // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={f.url} alt={f.name} className="h-full w-full object-cover" loading="lazy" />
+              ? <img src={f.url} alt={f.name} className="h-full w-full object-cover" loading="lazy" decoding="async" />
               : <span className="flex flex-col items-center gap-0.5 px-1 text-center"><span aria-hidden>{ICON[f.type]}</span><span className="line-clamp-1 max-w-[56px] break-all">{f.name}</span></span>}
           </a>
           {onRemove && (

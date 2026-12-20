@@ -111,7 +111,7 @@ export function UserDrawer({ user, roles, scopeGroups, scopeLabel, draft, onTogg
     <>
       <div className="flex items-center gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
         {user.picture
-          ? <img src={user.picture} alt="" className="h-10 w-10 rounded-full" />
+          ? <img src={user.picture} alt="" className="h-10 w-10 rounded-full" loading="lazy" decoding="async" />
           : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-600 text-sm font-bold text-white">{(displayNameOf(user) || user.email || "U").charAt(0).toUpperCase()}</div>}
         <div className="min-w-0">
           <div className="font-bold truncate">{displayNameOf(user)}

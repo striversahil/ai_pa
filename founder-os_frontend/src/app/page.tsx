@@ -144,7 +144,7 @@ function AppInner() {
             </svg>
           </button>
           {me.user.picture ? (
-            <img src={me.user.picture} alt="" className="h-8 w-8 rounded-full" />
+            <img src={me.user.picture} alt="" className="h-8 w-8 rounded-full" loading="lazy" decoding="async" />
           ) : (
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--color-brand-indigo)] text-xs font-bold text-white">
               {(me.user.name || me.user.email || "U").charAt(0).toUpperCase()}

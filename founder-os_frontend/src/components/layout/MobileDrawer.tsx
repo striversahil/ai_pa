@@ -233,7 +233,7 @@ export default function MobileDrawer({
             className="flex items-center gap-3 rounded-[var(--radius-control)] bg-[var(--surface-sunken)] px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-soft)]"
           >
             {me?.picture ? (
-              <img src={me.picture} alt="" className="h-9 w-9 flex-shrink-0 rounded-full" />
+              <img src={me.picture} alt="" className="h-9 w-9 flex-shrink-0 rounded-full" loading="lazy" decoding="async" />
             ) : (
               <div className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-[var(--surface-soft)] font-bold text-[var(--color-brand-indigo)]">
                 {(me?.name || me?.email || "U").charAt(0).toUpperCase()}

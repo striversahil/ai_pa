@@ -36,7 +36,7 @@ export default function HeaderFooterSection({ design, update }: SectionProps) {
           <div className="grid grid-cols-4 gap-1.5">
             {GALLERY.map((g) => (
               <button key={g.id} type="button" title={g.label} onClick={() => applyBand((x) => { x.imageUrl = g.url; })} className={`overflow-hidden rounded-md border bg-white p-0.5 ${band.imageUrl === g.url ? "border-[var(--color-brand-indigo)] ring-1 ring-[var(--color-brand-indigo)]" : "border-[var(--border-card)]"}`}>
-                <img src={g.url} alt={g.label} className="h-8 w-full object-cover" />
+                <img src={g.url} alt={g.label} className="h-8 w-full object-cover" loading="lazy" decoding="async" />
               </button>
             ))}
           </div>

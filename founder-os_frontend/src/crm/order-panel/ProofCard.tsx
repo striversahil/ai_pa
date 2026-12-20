@@ -102,7 +102,7 @@ export function ProofCard({
               title={`Open ${label}`}
               className="h-9 w-9 shrink-0 cursor-zoom-in overflow-hidden rounded-md border border-zinc-200 p-0 dark:border-zinc-700"
             >
-              <img src={file.url} alt={file.fileName || label} loading="lazy" className="h-full w-full object-cover" />
+              <img src={file.url} alt={file.fileName || label} loading="lazy" className="h-full w-full object-cover" decoding="async" />
             </button>
           ) : (
             <button

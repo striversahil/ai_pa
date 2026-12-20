@@ -359,7 +359,7 @@ export default function LinkedinDashboard() {
           <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)]/60 p-4 flex flex-col items-center justify-center min-h-[280px]">
             {post.hasImage && post.imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={post.imageUrl} alt={`Visual for ${post.topic}`} className="rounded-lg max-w-full" />
+              <img src={post.imageUrl} alt={`Visual for ${post.topic}`} className="rounded-lg max-w-full" loading="lazy" decoding="async" />
             ) : (
               <div className="text-[var(--text-tertiary)] text-sm flex items-center gap-2">
                 {post.status === "draft" ? <RefreshCw className="animate-spin" size={14} /> : <ImageIcon size={14} />}
