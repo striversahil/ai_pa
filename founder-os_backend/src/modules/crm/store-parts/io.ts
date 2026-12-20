@@ -111,8 +111,20 @@ export async function listOrders(args: ListArgs): Promise<CrmOrderRow[]> {
  * cachedFloorRows — ~1.2k orders / ~3.4k items at 2026-11-21.
  */
 async function scanFloor(): Promise<{ rows: any[]; items: Record<string, any[]> }> {
-  const all = (await prisma.crmSalesOrder.findMany({ orderBy: { createdDate: 'desc' } })) as any[];
-  const bySo = await itemsForOrders(all.map((r) => str(r.id)));
+  // The floor is complete (all orders + all items), so fetch both tables in
+  // parallel instead of chunking item ids through ~16 sequential D1 round
+  // trips (3.8k items at 90 ids per query). Same rows, two queries.
+  const [all, itemRows] = await Promise.all([
+    prisma.crmSalesOrder.findMany({ orderBy: { createdDate: 'desc' } }) as Promise<any[]>,
+    prisma.crmSoItem.findMany({}) as Promise<any[]>,
+  ]);
+  const bySo = new Map<string, CrmItemRow[]>();
+  for (const r of itemRows) {
+    const item = toItemView(r);
+    const list = bySo.get(item.soId) || [];
+    list.push(item);
+    bySo.set(item.soId, list);
+  }
   // Flatten the Map to a plain Record — KV-JSON-safe (see ./cache.ts).
   const flat: Record<string, any[]> = {};
   for (const [k, v] of bySo) flat[k] = v;
@@ -225,9 +237,20 @@ export async function getOrder(
     (await prisma.crmSalesOrder.findFirst({ where: { id: idOrSo } })) ||
     (await prisma.crmSalesOrder.findFirst({ where: { soNumber: idOrSo } }));
   if (!row) return null;
-  const itemRows = (await prisma.crmSoItem.findMany({ where: { soId: str(row.id) }, orderBy: { lineKey: 'asc' } })) as any[];
-  const events = (await prisma.crmScheduleEvent.findMany({ where: { soId: str(row.id) }, orderBy: { createdAt: 'desc' }, take: 100 })) as any[];
-  const order = withFlags(toOrderView(row, itemRows.map(toItemView)), istToday());  return {
+  const soId = str(row.id);
+  // Items, audit trail and dispatch proof rows are independent: one round trip
+  // instead of three serial D1 awaits before the panel can paint.
+  const [itemRows, events, proofRows] = await Promise.all([
+    prisma.crmSoItem.findMany({ where: { soId }, orderBy: { lineKey: 'asc' } }) as Promise<any[]>,
+    prisma.crmScheduleEvent.findMany({ where: { soId }, orderBy: { createdAt: 'desc' }, take: 100 }) as Promise<any[]>,
+    prisma.crmDispatchProof.findMany({
+      where: { soId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    }).catch(() => [] as any[]) as Promise<any[]>,
+  ]);
+  const order = withFlags(toOrderView(row, itemRows.map(toItemView)), istToday());
+  return {
     ...order,
     events: events.map((e) => ({
       id: str(e.id),
@@ -241,7 +264,7 @@ export async function getOrder(
       day: str(e.day),
       createdAt: iso(e.createdAt),
     })),
-    proofs: await proofsForOrder(str(row.id), itemRows, events),
+    proofs: await proofsForOrder(soId, itemRows, events, proofRows),
   };
 }
 
@@ -252,13 +275,13 @@ export async function getOrder(
  *  went out. Files are resolved here (fileName/mime/size/url) so the panel can
  *  draw a thumbnail and open the image/PDF in the shared big-view components
  *  without one extra round-trip per file. */
-export async function proofsForOrder(soId: string, itemRows?: any[], eventRows?: any[]): Promise<any[]> {
+export async function proofsForOrder(soId: string, itemRows?: any[], eventRows?: any[], preloadedRows?: any[]): Promise<any[]> {
   try {
-    const rows = (await prisma.crmDispatchProof.findMany({
+    const rows = preloadedRows ?? ((await prisma.crmDispatchProof.findMany({
       where: { soId },
       orderBy: { createdAt: 'desc' },
       take: 50,
-    })) as any[];
+    })) as any[]);
     const nameOf = new Map<string, { name: string; unit: string }>();
     for (const r of itemRows || []) {
       nameOf.set(str((r as any)?.id), {

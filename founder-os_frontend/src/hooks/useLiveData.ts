@@ -140,6 +140,7 @@ export function useLiveQuery<T>(
   const clearOnErrorRef = useRef(clearOnError);
   clearOnErrorRef.current = clearOnError;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingRefresh = useRef(false);
 
   const timeoutMsRef = useRef(timeoutMs);
   timeoutMsRef.current = timeoutMs;
@@ -212,20 +213,35 @@ export function useLiveQuery<T>(
         ? matcher(e)
         : true;
       if (!matches) return;
+      if (typeof document !== "undefined" && document.hidden) {
+        pendingRefresh.current = true;
+        return;
+      }
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => refresh(), REFRESH_DEBOUNCE_MS);
     };
+    const onVisibility = () => {
+      if (typeof document === "undefined" || document.hidden) return;
+      if (!pendingRefresh.current) return;
+      pendingRefresh.current = false;
+      refresh();
+    };
     bus.addEventListener("live", onLive as EventListener);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
     return () => {
       bus.removeEventListener("live", onLive as EventListener);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
       if (timer.current) clearTimeout(timer.current);
     };
   }, [refresh]);
 
-  // Optional slow polling safety net.
+  // Optional slow polling safety net (paused while the tab is hidden).
   useEffect(() => {
     if (!pollMs) return;
-    const id = setInterval(() => refresh(), pollMs);
+    const id = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      refresh();
+    }, pollMs);
     return () => clearInterval(id);
   }, [pollMs, refresh]);
 
@@ -234,14 +250,16 @@ export function useLiveQuery<T>(
 
 /** Imperative subscription for components that manage their own state (e.g. the
  *  WhatsApp dashboard's chat window). Receives every LiveEvent from the hub. */
+export function subscribeLive(handler: (e: LiveEvent) => void): () => void {
+  const onLive = (ev: Event) => handler((ev as CustomEvent<LiveEvent>).detail);
+  bus.addEventListener("live", onLive as EventListener);
+  return () => bus.removeEventListener("live", onLive as EventListener);
+}
+
 export function useLiveEvent(handler: (e: LiveEvent) => void): void {
   const ref = useRef(handler);
   ref.current = handler;
-  useEffect(() => {
-    const onLive = (ev: Event) => ref.current((ev as CustomEvent<LiveEvent>).detail);
-    bus.addEventListener("live", onLive as EventListener);
-    return () => bus.removeEventListener("live", onLive as EventListener);
-  }, []);
+  useEffect(() => subscribeLive((e) => ref.current(e)), []);
 }
 
 /**

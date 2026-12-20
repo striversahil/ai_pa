@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Agent, Enquiry, EnquiryItem } from "../types";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { defaultOrganizationCode, fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import ItemBoxList from "./ItemBoxList";
 import SourcePicker, { isMarketingChannel } from "./enquiry-modal/source-picker";
@@ -89,7 +90,7 @@ export default function EnquiryModal({
   // Business unit (2026-12-16): the agent picks the organization. A new enquiry
   // defaults to the sales head's marked default, which arrives with the catalog
   // — a pick the agent has already made always wins.
-  const orgList = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 300_000 });
+  const orgList = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 300_000, staleMs: 300_000 });
   const organizations = orgList.data?.organizations ?? [];
   const [formOrg, setFormOrg] = useState(() => editingEnquiry?.organizationId || "");
   useEffect(() => {

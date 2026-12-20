@@ -13,28 +13,39 @@ export function useApi<T>(fetcher: () => Promise<T>, options: UseApiOptions = {}
   const [error, setError] = useState<string | null>(null);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
+  const dataRef = useRef<T | null>(null);
 
-  const run = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const run = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const result = await fetcherRef.current();
+      dataRef.current = result;
       setData(result);
+      setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Request failed");
     } finally {
-      setLoading(false);
+      if (!silent || dataRef.current === null) setLoading(false);
     }
   }, []);
 
+  const refetch = useCallback(() => run(false), [run]);
+
   useEffect(() => {
     if (!immediate) return;
-    run();
+    void run(false);
     if (pollIntervalMs && pollIntervalMs > 0) {
-      const id = setInterval(run, pollIntervalMs);
+      // Background polls never blank the screen or burn reads in hidden tabs.
+      const id = setInterval(() => {
+        if (typeof document !== "undefined" && document.hidden) return;
+        void run(true);
+      }, pollIntervalMs);
       return () => clearInterval(id);
     }
   }, [immediate, pollIntervalMs, run]);
 
-  return { data, loading, error, refetch: run };
+  return { data, loading, error, refetch };
 }

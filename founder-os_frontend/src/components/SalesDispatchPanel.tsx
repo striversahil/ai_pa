@@ -32,6 +32,7 @@ import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
 import { MemoSalesOrderCard } from "@/crm/SalesOrderCard";
 import { istToday, useCrmOrders, useCrmSummary } from "@/crm/hooks";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import type { CrmOrder, SalesBucket } from "@/crm/types";
 import { REGIONS } from "@/telecalling/regions";
@@ -54,7 +55,7 @@ export default function SalesDispatchPanel() {
   // internal notes/reasons/audit) — enforced server-side for non-managers too.
   const list = useCrmOrders(bucket, region, org, "sales");
   const summary = useCrmSummary(region, org);
-  const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
+  const orgs = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000, staleMs: 300_000 });
   const organizations = orgs.data?.organizations ?? [];
 
   const viewer = list.data?.viewer ?? summary.data?.viewer;

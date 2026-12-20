@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { useAuth } from "@/auth/AuthContext";
 import AutoDialerSection from "@/components/telecalling/auto-dialer/AutoDialerSection";
 import RehomeEstimateSection from "@/components/telecalling/RehomeEstimateSection";
@@ -59,11 +60,11 @@ export default function SalesControllerPanel() {
   );
 
   // Region catalog (labels/tiers/states): the sales head owns this here.
-  const regions = useLiveQuery(fetchSalesRegions, { events: TELECALLING_EVENTS, pollMs: 60000 });
+  const regions = useSharedLiveQuery("sales:regions", fetchSalesRegions, { events: TELECALLING_EVENTS, pollMs: 60000, staleMs: 300_000 });
 
   // Business-unit catalog (migration 0244): the organizations enquiries are
   // filed under, their own quotation templates and the single default.
-  const organizations = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 60000 });
+  const organizations = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 60000, staleMs: 300_000 });
 
   const refreshAll = useCallback(() => {
     tele.refresh();

@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import katex from "katex";
+import "katex/dist/katex.min.css";
 
 /** Tiny zero-dep markdown renderer for AI replies: headings, bold, italic,
  *  inline code, fences, bullets, numbered lists, links, paragraphs.

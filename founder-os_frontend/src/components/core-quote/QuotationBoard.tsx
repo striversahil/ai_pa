@@ -13,6 +13,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Clock, FileText, RefreshCw, Search, Send, Wallet, type LucideIcon } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { usePagedQuery } from "@/hooks/usePagedQuery";
 import { ChangesBanner, ErrorState, FilterChips, Pager } from "@/components/ui";
 import { inrShort } from "@/lib/format";
@@ -46,7 +47,7 @@ export default function QuotationBoard() {
     filters: { status: statusParam, region, org },
     limit: PAGE,
   });
-  const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
+  const orgs = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000, staleMs: 300_000 });
   const organizations = orgs.data?.organizations ?? [];
   const facets = list.data?.facets;
   const statusCounts = facets?.statusCounts ?? {};

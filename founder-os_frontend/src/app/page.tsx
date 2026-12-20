@@ -12,7 +12,6 @@ import MobileDrawer from "../components/layout/MobileDrawer";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import LoginScreen from "@/components/LoginScreen";
 import { DeviceGate } from "@/attendance/DeviceGate";
-import UserAdmin from "@/components/UserAdmin";
 import { NAV_ITEMS, VIEW_TYPES, navTargetPath, type NavTarget, type ViewType } from "@/components/layout/nav";
 import { WorkspaceHostProvider } from "@/workspaces/WorkspaceHost";
 import { useWorkspaces } from "@/workspaces/useWorkspaces";
@@ -22,7 +21,6 @@ import { NotificationProvider } from "@/notifications/NotificationProvider";
 import { NotificationOverlay } from "@/components/notifications/NotificationOverlay";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import ViewAsBanner from "@/components/layout/ViewAsBanner";
-import LiveCallAccount from "@/components/telecalling/auto-dialer/LiveCallAccount";
 
 // Heavy views are lazy-loaded so only the active view's JS is fetched & parsed.
 const FounderAssistant = dynamic(() => import("../components/FounderAssistant"), { ssr: false });
@@ -37,6 +35,8 @@ const EmailDashboard = dynamic(() => import("../components/EmailDashboard"), { s
 const SettingsDashboard = dynamic(() => import("../components/SettingsDashboard"), { ssr: false });
 const NotificationsDashboard = dynamic(() => import("../views/notifications/NotificationsDashboard"), { ssr: false });
 const IntegrationsDashboard = dynamic(() => import("../views/integrations/IntegrationsDashboard"), { ssr: false });
+const UserAdmin = dynamic(() => import("../components/UserAdmin"), { ssr: false });
+const LiveCallAccount = dynamic(() => import("../components/telecalling/auto-dialer/LiveCallAccount"), { ssr: false });
 
 export default function Home() {
   // One URL for the dashboard: a paired attendance phone renders the SAME

@@ -11,6 +11,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Clock, FileText, IndianRupee, RefreshCw, Search, Send, Target } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { ErrorState, FilterChips } from "@/components/ui";
 import { inrShort, inrWhole } from "@/lib/format";
 import { fmtDayLong } from "@/lib/calendar";
@@ -56,7 +57,7 @@ export default function QuoteAnalyzer() {
     { events: QUOTE_EVENTS, deps: [range.from, range.to] },
   );
 
-  const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
+  const orgs = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000, staleMs: 300_000 });
   const organizations = orgs.data?.organizations ?? [];
 
   const quotes = useMemo(() => {

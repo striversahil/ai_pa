@@ -5,6 +5,7 @@ import { toEnquiry, toComment, initialsOf } from '@/enquiry/normalize';
 import { isOlderCopy, preserveItemMedia, preserveRowsMedia } from '@/enquiry/merge';
 import { matchesEnquiryQuery } from '@/enquiry/search';
 import { useLiveEvent } from './useLiveData';
+import { useAuth } from '@/auth/AuthContext';
 
 // Live enquiry tracker: reads/writes go to the backend (/api/enquiries), which
 // persists to D1/Postgres and broadcasts every change over the EventHub. Open
@@ -86,15 +87,9 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
   // False when the backend has no AI keys: the redacted view then withholds
   // free text with an explicit banner (not silent blanks).
   const [aiConfigured, setAiConfigured] = useState(true);
-  // Login email (same session as these fetches): resolves the signed-in
-  // sales agent to their own roster row for currentAgent below.
-  const [userEmail, setUserEmail] = useState("");
-  useEffect(() => {
-    fetch("/api/auth/me", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setUserEmail(String(d?.user?.email ?? "").toLowerCase().trim()))
-      .catch(() => {});
-  }, []);
+  // Login email already rides the auth context — no second /api/auth/me call.
+  const { me } = useAuth();
+  const userEmail = String(me?.user?.email ?? "").toLowerCase().trim();
 
   // Ref-mirrored enquiries + per-enquiry write chains. Rapid successive item
   // writes (e.g. adding vendor A then vendor B) must serialize: each PATCH
@@ -447,7 +442,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       return isFresh && hasSource && empty;
     });
     if (!hasFreshEmpty) return;
-    const id = setInterval(() => void fetchEnquiriesRef.current(), 4000);
+    const id = setInterval(() => { if (typeof document !== "undefined" && document.hidden) return; void fetchEnquiriesRef.current(); }, 4000);
     return () => clearInterval(id);
   }, [enquiries]);
 
@@ -456,7 +451,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
   // every 60s as a cheap safety net (live events stay primary) but
   // tighter for sales.
   useEffect(() => {
-    const id = setInterval(() => void fetchEnquiriesRef.current(), salesQueue ? 120000 : 60000);
+    const id = setInterval(() => { if (typeof document !== "undefined" && document.hidden) return; void fetchEnquiriesRef.current(); }, salesQueue ? 120000 : 60000);
     return () => clearInterval(id);
   }, []);
 

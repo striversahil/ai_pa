@@ -10,6 +10,7 @@
 // shared DraftInbox; expenses review in the Controller's ExpenseReview.
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { fetchSalesRegions } from "@/sales/regions";
 import DraftInbox from "@/components/field-reporting/DraftInbox";
 import { fetchFieldDevices, fetchFieldLocations, fetchFieldPostings, fetchFieldRoute, fetchFieldVisitSessions } from "@/field-logger/api";
@@ -18,7 +19,7 @@ import VisitSessionsCard from "@/components/field-logger/VisitSessionsCard";
 import RouteMap from "@/components/field-logger/RouteMap";
 
 export default function FieldStaffPanel() {
-  const regions = useLiveQuery(fetchSalesRegions, { events: ["telecalling"], pollMs: 60000 });
+  const regions = useSharedLiveQuery("sales:regions", fetchSalesRegions, { events: ["telecalling"], pollMs: 60000, staleMs: 300_000 });
   const [tab, setTab] = useState("");
   const current = tab || regions.data?.regions.find((r) => r.active)?.code
     || regions.data?.regions[0]?.code || "";

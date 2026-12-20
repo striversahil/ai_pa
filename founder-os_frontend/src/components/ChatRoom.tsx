@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useLiveQuery, useLiveEvent } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { useAuth } from "@/auth/AuthContext";
 import {
   Hash, Plus, Send, MessagesSquare, Paperclip, FileText, X,
@@ -61,13 +62,17 @@ export default function ChatRoom() {
   const settings = DISPLAY_SETTINGS;
   const [showMembers, setShowMembers] = useState(true);
 
-  const channels = useLiveQuery<Channel[]>(
+  // Same shared key as useChatUnread (the nav badge) — opening chat reuses
+  // the channel list already fetched instead of requesting it again.
+  const channels = useSharedLiveQuery<Channel[]>(
+    "chat-channels:1",
     fetchChannels,
     {
       // Only actions that can change the list/unreads — typing fires every
       // ~2s and must never refetch. Poll backstops dead WS in production.
       events: chatListChanged,
-      pollMs: 15000,
+      pollMs: 10_000,
+      staleMs: 3_000,
     },
   );
 

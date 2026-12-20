@@ -1,73 +1,14 @@
 import { useEffect, useRef } from "react";
+import { useLiveEvent, type LiveEvent } from "./useLiveData";
 
-export type LiveEvent = { type: string; [key: string]: unknown };
+export type { LiveEvent } from "./useLiveData";
 
-const PING_MS = 60_000;
-
-// Subscribes to the worker's EventHub WebSocket (/api/events) and invokes
-// `onEvent` for every broadcast data-change (e.g. { type: "estimates" },
-// { type: "telecalling" }, { type: "baseline" }, { type: "automation", slug }).
-// Auto-reconnects with backoff; periodic pings keep NAT/proxies from idling
-// the socket out. Components keep their own slow polling as a safety net.
+// All live consumers share the ONE socket + event bus in useLiveData. This
+// module used to open a second WebSocket per hook, which duplicated sockets
+// (and reconnect/ping timers) across dashboards. It now only adapts the old
+// hook signature onto that shared bus.
 export function useLiveEvents(onEvent: (event: LiveEvent) => void) {
-  const handlerRef = useRef(onEvent);
-  handlerRef.current = onEvent;
-
-  useEffect(() => {
-    let ws: WebSocket | null = null;
-    let stopped = false;
-    let attempt = 0;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    const pinger = setInterval(() => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        try { ws.send("ping"); } catch {}
-      }
-    }, PING_MS);
-
-    const connect = () => {
-      if (stopped || typeof WebSocket === "undefined") return;
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      try {
-        ws = new WebSocket(`${proto}//${window.location.host}/api/events`);
-      } catch {
-        scheduleRetry();
-        return;
-      }
-      ws.onopen = () => { attempt = 0; };
-      ws.onmessage = (ev) => {
-        try {
-          const data = JSON.parse(String(ev.data)) as LiveEvent;
-          if (data && typeof data.type === "string" && data.type !== "hello") {
-            handlerRef.current(data);
-          }
-        } catch {}
-      };
-      ws.onclose = () => {
-        ws = null;
-        scheduleRetry();
-      };
-      ws.onerror = () => {
-        try { ws?.close(); } catch {}
-      };
-    };
-
-    const scheduleRetry = () => {
-      if (stopped) return;
-      attempt += 1;
-      retryTimer = setTimeout(connect, Math.min(30_000, 1500 * attempt));
-    };
-
-    connect();
-    return () => {
-      stopped = true;
-      clearTimeout(retryTimer);
-      clearInterval(pinger);
-      if (ws) {
-        ws.onclose = null;
-        try { ws.close(); } catch {}
-      }
-    };
-  }, []);
+  useLiveEvent(onEvent);
 }
 
 // Convenience wrapper: debounced refetch whenever a live event passes the

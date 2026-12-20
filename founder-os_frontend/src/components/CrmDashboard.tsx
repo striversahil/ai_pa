@@ -36,6 +36,7 @@ import { MemoOrderCard } from "@/crm/OrderCard";
 import ScheduleWindow from "@/crm/ScheduleWindow";
 import { istToday, useCrmOrders, useCrmSummary } from "@/crm/hooks";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import type { CrmOrder, View } from "@/crm/types";
 import { ChangesBanner, FilterChips, Pager } from "@/components/ui";
@@ -74,7 +75,7 @@ export default function CrmDashboard() {
   const [org, setOrg] = useState("");
   const list = useCrmOrders(view, "", org);
   const summary = useCrmSummary("", org);
-  const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
+  const orgs = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000, staleMs: 300_000 });
   const organizations = orgs.data?.organizations ?? [];
 
   const orders = list.rows;

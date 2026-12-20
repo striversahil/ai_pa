@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { chatListChanged, fetchChannels, onChannelsChanged } from "@/components/chat/api";
 import type { Channel } from "@/components/chat/types";
-import { useLiveQuery } from "./useLiveData";
+import { useSharedLiveQuery } from "./useSharedLiveQuery";
 
 /**
  * Global chat unread count for nav badges (Sidebar / MobileNav / MobileDrawer).
@@ -15,7 +15,8 @@ import { useLiveQuery } from "./useLiveData";
  * production while direct-worker dev still gets instant events.
  */
 export function useChatUnread(enabled: boolean) {
-  const q = useLiveQuery<Channel[]>(
+  const q = useSharedLiveQuery<Channel[]>(
+    `chat-channels:${enabled ? "1" : "0"}`,
     async () => {
       if (!enabled) return [];
       try {
@@ -26,8 +27,8 @@ export function useChatUnread(enabled: boolean) {
     },
     {
       events: chatListChanged,
-      deps: [enabled],
-      pollMs: 10000,
+      pollMs: 10_000,
+      staleMs: 3_000,
     },
   );
   const refreshRef = useRef(q.refresh);

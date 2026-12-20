@@ -68,7 +68,12 @@ if (runtimes.length !== 1 || usedRuntime.length !== 1 || runtimes[0] !== usedRun
   throw new Error('postbuild: out/ carries ' + runtimes.length + ' webpack runtime(s) but index.html uses ' + (usedRuntime.join(', ') || 'none') + ' — mixed builds in out/');
 }
 
-const precache = [...new Set(['/', ...assets])];
+// Precache ONLY the app shell (the entry HTML + the JS/CSS/font assets that
+// index.html itself references). The previous manifest cached every lazy
+// chunk, editor/PDF/chart library and font in the build (~215 files / 9 MB)
+// on install, competing with the first screen's network and storage. Lazy
+// chunks and fonts are cached at runtime the first time a view asks for them.
+const precache = [...new Set(['/', '/manifest.webmanifest', ...referenced])].filter((p) => p === '/' || assetSet.has(p));
 
 // Build fingerprint: hash the PRECACHE LIST, not the clock. Every Next.js chunk
 // name already embeds its content hash, so an unchanged build produces an
@@ -97,8 +102,9 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  // Never intercept same-origin API / auth / live events (cookies + realtime).
+  // Never intercept non-GET, same-origin API/auth/live events (cookies + realtime).
   if (url.origin !== self.location.origin) return;
+  if (event.request.method !== 'GET') return;
   if (url.pathname.startsWith('/api/')) return;
 
   // Navigations: network-first, fall back to cached shell when offline.
@@ -106,8 +112,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put('/', copy)).catch(() => {});
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(VERSION).then((c) => c.put('/', copy)).catch(() => {});
+          }
           return res;
         })
         .catch(() => caches.match('/').then((r) => r || caches.match(event.request)))
@@ -115,7 +123,27 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets: stale-while-revalidate.
+  // Hashed Next.js assets are immutable: serve a cache hit immediately and
+  // only touch the network on a miss. Revalidating every cached chunk on every
+  // view switch wasted bandwidth and D1/Pages requests for bytes that can
+  // never change at the same URL.
+  if (url.pathname.startsWith('/_next/static/')) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(VERSION).then((c) => c.put(event.request, copy)).catch(() => {});
+          }
+          return res;
+        });
+      })
+    );
+    return;
+  }
+
+  // Other same-origin static files (icons, vendor maps, logos): stale-while-revalidate.
   event.respondWith(
     caches.match(event.request).then((cached) => {
       const network = fetch(event.request)
@@ -127,7 +155,11 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(() => cached);
-      return cached || network;
+      if (cached) {
+        event.waitUntil(network.catch(() => undefined));
+        return cached;
+      }
+      return network;
     })
   );
 });
