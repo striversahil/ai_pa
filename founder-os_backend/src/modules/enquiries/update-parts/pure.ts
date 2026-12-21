@@ -442,6 +442,14 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       if (loops !== before) (base as any).notAvailableAt = nowIso;
       else if (!(base as any).notAvailableAt) (base as any).notAvailableAt = stored.notAvailableAt ?? nowIso;
     }
+    // Bypassed lines run no quoting loop: turning rate-available (or taking
+    // the line internal) settles a pending not-available ask. Without this a
+    // line marked rateAvailable kept its open ask with Management and stayed
+    // in Pending from Management with no visible control (Enquiry No 4 -
+    // 19 DEC TL, 2026-12-19).
+    if (base.rateAvailable === true || (base as any).internalRates === true) {
+      loops = answerOpen(loops, 'not_available', 'Auto-resolved — bypassed', role, nowIso);
+    }
     // Decided means done (founder decision 2026-11-12): a committed decision
     // auto-resolves flags raised BEFORE this save. Open spec / query / rates /
     // not-available records carried over from stored are answered with an

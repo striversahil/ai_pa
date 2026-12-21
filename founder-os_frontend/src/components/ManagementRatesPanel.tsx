@@ -321,8 +321,11 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       const c = computeItem(i, it);
       // Legacy ₹0 line: never forward ₹0. Unpriced → mark rate available for
       // Sales; a positive direct final typed now prices it directly without
-      // the invalid ₹0 vendor row (founder ask 2026-12-18).
-      if (isZeroOnlyItem(it)) {
+      // the invalid ₹0 vendor row (founder ask 2026-12-18). A line with an
+      // open not-available ask is Management's decision to approve/reject,
+      // never auto-bypassed by an unrelated Save (Enquiry No 4 - 19 DEC TL).
+      const hasNotAvailableAsk = openLoops(it, 'not_available').length > 0;
+      if (isZeroOnlyItem(it) && !hasNotAvailableAsk) {
         if (!c || !(c.finalRate > 0)) return markRateAvailableItem(out);
         delete out.selectedVendor;
         delete (out as any).selectedRateIdx;

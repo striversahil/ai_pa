@@ -78,7 +78,7 @@ describe('frontend zero-rate guards', () => {
     assert.match(panel, /f <= 0\) return null/);
     assert.match(panel, /base <= 0\) return null/);
     assert.doesNotMatch(panel, /Zero-rate quote/);
-    assert.match(panel, /if \(isZeroOnlyItem\(it\)\)/);
+    assert.match(panel, /if \(isZeroOnlyItem\(it\) && !hasNotAvailableAsk\)/);
     assert.match(panel, /return markRateAvailableItem\(out\)/);
     assert.match(panel, /Mark rate available/);
     assert.match(panel, /handleMarkRateAvailable/);

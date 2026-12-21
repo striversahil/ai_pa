@@ -62,9 +62,9 @@ export function isFreshQuotableItem(it: ItemDecisionShape): boolean {
 /** Open records on an item (shared with the backend loops engine). */
 export { openLoops };
 
-/** Bypassed items run no quoting loop — mirror of backend `queues.ts#isQueryBypassed`.
+/** Bypassed items run no quoting loop — mirror of backend `queues.ts#isBypassedItem`.
  *  Change both together (guard `queue-mirror` + `enquiry-query-bypass`). */
-function isQueryBypassed(it: any): boolean {
+function isBypassedItem(it: any): boolean {
   return !!it?.rateAvailable || !!(it as any)?.notAvailable || !!(it as any)?.internalRates;
 }
 
@@ -73,17 +73,17 @@ function isQueryBypassed(it: any): boolean {
  *  land with management first and do NOT reopen procurement until forwarded.
  *  Mirror: `backend/.../queues.ts` — change both together. */
 export function hasPendingVariationWork(e: Pick<Enquiry, "items">): boolean {
-  return (e.items ?? []).some((it) => !isQueryBypassed(it) && openLoops(it, 'query', 'procurement').length > 0);
+  return (e.items ?? []).some((it) => !isBypassedItem(it) && openLoops(it, 'query', 'procurement').length > 0);
 }
 
 /** Any open sales query (needs action — with management or procurement). */
 export function hasOpenQuery(e: Pick<Enquiry, "items">): boolean {
-  return (e.items ?? []).some((it: any) => !isQueryBypassed(it) && openLoops(it, 'query').length > 0);
+  return (e.items ?? []).some((it: any) => !isBypassedItem(it) && openLoops(it, 'query').length > 0);
 }
 
 /** Open query currently held by one desk (Query tab state chips). */
 export function hasRoutedQuery(e: Pick<Enquiry, "items">, withDesk: 'management' | 'procurement'): boolean {
-  return (e.items ?? []).some((it: any) => !isQueryBypassed(it) && openLoops(it, 'query', withDesk).length > 0);
+  return (e.items ?? []).some((it: any) => !isBypassedItem(it) && openLoops(it, 'query', withDesk).length > 0);
 }
 
 /** Resolved-query window for the Query tab's Resolved filter (days). */
@@ -102,7 +102,7 @@ export function hasResolvedQuery(e: Pick<Enquiry, "items">, nowMs = Date.now()):
 
 /** Pending not-available ask: procurement says material not available, awaiting management approval. */
 export function hasPendingNotAvailableWork(e: Pick<Enquiry, "items">): boolean {
-  return (e.items ?? []).some((it) => openLoops(it, 'not_available').length > 0);
+  return (e.items ?? []).some((it) => !isBypassedItem(it) && openLoops(it, 'not_available').length > 0);
 }
 
 /** Zoho-cancelled requirement (client side): declined / void / cancelled /
@@ -178,9 +178,10 @@ export function isManagementPendingEnquiry(e: EnquiryShape): boolean {
   if (!reopened && zs && zs !== 'draft') return false;
   // Any item needing a decision appears here instantly (correct spec, quoted
   // or internal, not yet finalized) — plus open not-available asks awaiting
-  // approval. Decided items stay decided: late quotes never reopen the queue
-  // (founder decision 2026-11-12).
-  return items.some((it) => itemNeedsDecision(it) || openLoops(it, 'not_available').length > 0);
+  // approval on a non-bypassed item. A bypassed item runs no quoting loop,
+  // so a stranded open ask must not hold the row pending. Decided items stay
+  // decided: late quotes never reopen the queue (founder decision 2026-11-12).
+  return items.some((it) => itemNeedsDecision(it) || (!isBypassedItem(it) && openLoops(it, 'not_available').length > 0));
 }
 
 /** Open spec ask: procurement opened it and sales hasn't answered yet.
@@ -274,7 +275,7 @@ export function hasOpenLoop(e: Pick<Enquiry, "items">): boolean {
  *  or not-available ask (management must approve). Answered records are audit
  *  trail, never action. Mirror backend. */
 export function needsActionThread(e: Pick<Enquiry, "items">): boolean {
-  return (e.items ?? []).some((it: any) => isOpenSpecFlag(it) || hasPendingProcurementLoop({ items: [it] } as any) || openLoops(it, 'not_available').length > 0);
+  return (e.items ?? []).some((it: any) => isOpenSpecFlag(it) || hasPendingProcurementLoop({ items: [it] } as any) || (!isBypassedItem(it) && openLoops(it, 'not_available').length > 0));
 }
 /** Procurement needs to answer: any open record held by procurement
  *  (spec asks stay with sales; queries route via holder). */
@@ -308,7 +309,8 @@ export function isManagementHistoryEnquiry(e: Pick<Enquiry, "items" | "rateStatu
   // Sent / Zoho-terminal rows returned above — concluded estimates never
   // reopen on stale flags. Mirror: backend/.../queues.ts.
   if (items.some((it) => openLoops(it, 'spec').length > 0)) return false;
-  const relevant = items.filter((it) => openLoops(it, 'spec').length === 0 && openLoops(it, 'not_available').length === 0);
+  const relevant = items.filter((it) => openLoops(it, 'spec').length === 0
+    && (isBypassedItem(it) || openLoops(it, 'not_available').length === 0));
   if (relevant.length === 0) return false;
   // Every non-held item must be accounted for — either rate-available / not-available
   // (skip the loop) or decided (finalRate set). Otherwise finalized/sent enquiries that

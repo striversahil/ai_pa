@@ -41,6 +41,7 @@ describe('one owner: Management', () => {
 
   it('the stored JSON keeps it (read-path allowlist)', () => {
     assert.match(readBe('modules/enquiries/parse.ts'), /rateUnit: parseRateUnit\(r\?\.rateUnit\)/);
+    assert.match(readBe('modules/enquiries/store-parts/pure.ts'), /rateUnit: parseRateUnit\(r\?\.rateUnit\)/);
   });
 });
 

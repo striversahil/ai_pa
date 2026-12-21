@@ -58,7 +58,10 @@ function threadWaits(threads: readonly ItemThreadShape[], enquiryId: string, i: 
 export function itemDesks(it: EnquiryItem, waits: Set<string> = new Set(), viewDesk?: ItemDesk): Set<ItemDesk> {
   const out = new Set<ItemDesk>();
   const bypassed = !!it?.rateAvailable || !!(it as any)?.notAvailable;
-  const notAvailAsk = openLoops(it, "not_available").length > 0;
+  // A bypassed item runs no quoting loop (mirror: backend queues.ts
+  // isBypassedItem) — a stranded open not-available ask must not keep it on
+  // Management's desk (Enquiry No 4 - 19 DEC TL).
+  const notAvailAsk = !(bypassed || !!(it as any)?.internalRates) && openLoops(it, "not_available").length > 0;
   if (!bypassed) {
     if (viewDesk === "management") {
       // Fix spec: only after Management transmitted the draft to Sales.
@@ -70,7 +73,7 @@ export function itemDesks(it: EnquiryItem, waits: Set<string> = new Set(), viewD
     } else {
       if (isOpenSpecFlag(it) || openLoops(it, undefined, "sales").length > 0) out.add("sales");
       if ((itemNeedsRates(it) && !isOpenSpecFlag(it)) || openLoops(it, undefined, "procurement").length > 0) out.add("procurement");
-      if (itemNeedsDecision(it) || openLoops(it, undefined, "management").length > 0) out.add("management");
+      if (itemNeedsDecision(it) || notAvailAsk || openLoops(it, undefined, "management").some((l) => l.kind !== "not_available")) out.add("management");
     }
   }
   if (notAvailAsk) out.add("management");

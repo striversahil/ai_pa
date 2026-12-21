@@ -84,11 +84,13 @@ export function hasFreshUnquotedWork(e: Pick<Enquiry, "items">): boolean {
 
 /** Bypassed items run no quoting loop (rateAvailable / notAvailable /
  *  internalRates) — asks on them strand (seen live: an open query sitting
- *  with management on a rate-available item, Enquiry No 18 - 13 NOV TL).
- *  New asks are already refused in applyLoopOps; queues must also ignore
- *  the stranded opens so toggle-off restores them (same pattern as the
- *  spec-hold finalize gate). Mirror: frontend `src/enquiry/queue.ts`. */
-function isQueryBypassed(it: any): boolean {
+ *  with management on a rate-available item, Enquiry No 18 - 13 NOV TL;
+ *  an open not-available ask stranded on a rate-available line, Enquiry
+ *  No 4 - 19 DEC TL). New asks are already refused in applyLoopOps;
+ *  queues must also ignore the stranded opens so toggle-off restores them
+ *  (same pattern as the spec-hold finalize gate). Mirror: frontend
+ *  `src/enquiry/queue.ts`. */
+function isBypassedItem(it: any): boolean {
   return !!it?.rateAvailable || !!(it as any)?.notAvailable || !!(it as any)?.internalRates;
 }
 
@@ -96,17 +98,17 @@ function isQueryBypassed(it: any): boolean {
  *  reopens the procurement Active queue even on concluded rows. Fresh asks
  *  land with management first and do NOT reopen procurement until forwarded. */
 export function hasPendingVariationWork(e: Pick<Enquiry, "items">): boolean {
-  return ((e as any).items ?? []).some((it: any) => !isQueryBypassed(it) && openItemLoops(it, 'query', 'procurement').length > 0);
+  return ((e as any).items ?? []).some((it: any) => !isBypassedItem(it) && openItemLoops(it, 'query', 'procurement').length > 0);
 }
 
 /** Any open sales query (needs action — with management or procurement). */
 export function hasOpenQuery(e: Pick<Enquiry, "items">): boolean {
-  return ((e as any).items ?? []).some((it: any) => !isQueryBypassed(it) && openItemLoops(it, 'query').length > 0);
+  return ((e as any).items ?? []).some((it: any) => !isBypassedItem(it) && openItemLoops(it, 'query').length > 0);
 }
 
 /** Open query currently held by one desk (Query tab state chips). */
 export function hasRoutedQuery(e: Pick<Enquiry, "items">, withDesk: 'management' | 'procurement'): boolean {
-  return ((e as any).items ?? []).some((it: any) => !isQueryBypassed(it) && openItemLoops(it, 'query', withDesk).length > 0);
+  return ((e as any).items ?? []).some((it: any) => !isBypassedItem(it) && openItemLoops(it, 'query', withDesk).length > 0);
 }
 
 /** Resolved-query window for the Query tab's Resolved filter (days). */
@@ -125,7 +127,7 @@ export function hasResolvedQuery(e: Pick<Enquiry, "items">, nowMs = Date.now()):
 
 /** Pending not-available ask: procurement says material not available, awaiting management approval. */
 export function hasPendingNotAvailableWork(e: Pick<Enquiry, "items">): boolean {
-  return ((e as any).items ?? []).some((it: any) => openItemLoops(it, 'not_available').length > 0);
+  return ((e as any).items ?? []).some((it: any) => !isBypassedItem(it) && openItemLoops(it, 'not_available').length > 0);
 }
 
 /** One fresh line is quotable even on a concluded row (card stays editable). */
@@ -228,8 +230,10 @@ export function isManagementPendingEnquiry(e: EnquiryShape): boolean {
   if (!reopened && zs && zs !== 'draft') return false;
   // Decided items stay decided: quotes arriving after finalization keep the
   // committed rate (applyLateQuoteReopen) and never reopen the queue — plus
-  // open not-available asks awaiting approval.
-  return items.some((it: any) => itemNeedsDecision(it) || openItemLoops(it, 'not_available').length > 0);
+  // open not-available asks awaiting approval on a non-bypassed item. A
+  // bypassed item (rateAvailable / notAvailable / internalRates) runs no
+  // quoting loop, so a stranded open ask must not hold the row pending.
+  return items.some((it: any) => itemNeedsDecision(it) || (!isBypassedItem(it) && openItemLoops(it, 'not_available').length > 0));
 }
 
 /** Open spec ask: procurement opened it and sales hasn't answered yet.
@@ -238,11 +242,6 @@ export function isManagementPendingEnquiry(e: EnquiryShape): boolean {
  *  `frontend/src/enquiry/queue.ts`. */
 export function isOpenSpecFlag(it: any): boolean {
   return openItemLoops(it, 'spec').length > 0;
-}
-
-/** Open not-available ask (procurement asked, management must approve). */
-export function isOpenNotAvailableAsk(it: any): boolean {
-  return openItemLoops(it, 'not_available').length > 0;
 }
 
 /** Submit readiness: every quotable loop item carries ≥1 vendor rate. */
@@ -301,7 +300,7 @@ export function ratesCoverage(e: Pick<Enquiry, "items">): { total: number; rated
  *  or not-available ask (management must approve). Answered records are
  *  audit trail, never action — mirrors frontend queue.ts. */
 export function needsActionThread(e: Pick<Enquiry, "items">): boolean {
-  return ((e as any).items ?? []).some((it: any) => isOpenSpecFlag(it) || hasPendingProcurementLoop({ items: [it] } as any) || openItemLoops(it, 'not_available').length > 0);
+  return ((e as any).items ?? []).some((it: any) => isOpenSpecFlag(it) || hasPendingProcurementLoop({ items: [it] } as any) || (!isBypassedItem(it) && openItemLoops(it, 'not_available').length > 0));
 }
 
 /** Any open loop record: survives concluded/zoho filters until answered.
@@ -341,7 +340,8 @@ export function isManagementHistoryEnquiry(e: Pick<Enquiry, "items" | "rateStatu
   // Sent / Zoho-terminal rows returned above — concluded estimates never
   // reopen on stale flags.
   if (items.some((it: any) => openItemLoops(it, 'spec').length > 0)) return false;
-  const relevant = items.filter((it: any) => openItemLoops(it, 'spec').length === 0 && openItemLoops(it, 'not_available').length === 0);
+  const relevant = items.filter((it: any) => openItemLoops(it, 'spec').length === 0
+    && (isBypassedItem(it) || openItemLoops(it, 'not_available').length === 0));
   if (relevant.length === 0) return false;
   // Every non-held item must be accounted for — either rate-available /
   // not-available (bypass, nothing to decide) or decided (finalRate set).
