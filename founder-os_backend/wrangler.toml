@@ -40,6 +40,13 @@ bucket_name = "founder-os-call-recordings"
 binding = "FIELD_RECEIPTS"
 bucket_name = "founder-os-field-receipts"
 
+# Enquiry item media (private, never public). Metadata stays in D1 EnquiryFile;
+# rows with storage='r2' keep their bytes here (moved 2026-12-20). Served only
+# through GET /api/enquiries/files/enq/:name.
+[[r2_buckets]]
+binding = "ENQUIRY_FILES"
+bucket_name = "founder-os-enquiry-files"
+
 [durable_objects]
 bindings = [
   { name = "EVENT_HUB", class_name = "EventHub" },

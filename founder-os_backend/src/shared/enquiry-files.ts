@@ -6,8 +6,9 @@
 // `/api/enquiries/files/<key>` URLs where key is ALWAYS `enq/<uuid>.<ext>`
 // (TWO path segments — the download routes must match both; a single-segment
 // `:key` route 404'd every photo in Oct 2026). Storage differs per runtime
-// (Worker: D1 EnquiryFile table; Express: local disk) but every validation
-// rule lives HERE so the twins can't drift again.
+// (Worker: EnquiryFile metadata in D1, bytes in R2 when storage='r2' else D1;
+// Express: local disk) but every validation rule lives HERE so the twins can't
+// drift again.
 // Framework-free: no Node APIs, no Hono — safe for the Worker bundle.
 export const MAX_ENQUIRY_FILE_BYTES = 10 * 1024 * 1024;
 
