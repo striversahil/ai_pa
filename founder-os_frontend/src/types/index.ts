@@ -136,6 +136,10 @@ export interface EnquiryItem {
   /** AI bulk intake: true = raw "Add via AI" item awaiting the GH intake
    *  action, which replaces it with vision-split items. */
   aiPending?: boolean;
+  /** Stable AI-intake row id pairing stored rows to a router split. */
+  lineId?: string;
+  /** Matched Product Line product id (AI-validated or user-picked). */
+  productId?: string;
   /** Sales-negotiated target: client-side expected price + optional note.
    *  Procurement sees it as the negotiation target, management beside rates. */
   expectedRate?: number;

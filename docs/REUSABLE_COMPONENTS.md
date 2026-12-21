@@ -531,10 +531,15 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `types.ts` — types: `ItemWriteCtx`, `RateWriteCtx`
 
 ### `modules/enquiries/vision-intake-parts/`
-- `io.ts` — functions/values: `loadLiveCatalog`, `runVisionIntake`
-- `match.ts` — functions/values: `normPhaseName`, `matchStoredToLines`; types: `IntakeMatchLine`, `MatchEligibility`
-- `pure.ts` — functions/values: `ROUTER_SYSTEM`, `normTok`, `lookupDeterministic`, `lookupToken`, `buildLookupList`, `LOOKUP_FALLBACK_SYSTEM`, `SPEC_CHECK_SYSTEM`, `isRateLimited`
-- `types.ts` — types: `KypKey`, `LiveCatalog`
+- `io.ts` — functions/values: `runVisionIntake`
+- `pure.ts` — functions/values: `ROUTER_SYSTEM`, `composeSplitItem`, `itemSnapshot`, `SPEC_CHECK_SYSTEM`, `isRateLimited`
+
+### `modules/enquiries/reclassify.ts`
+- functions/values: `reclassifyEnquiries`; types: `ReclassifyChange`, `ReclassifyEnquiryResult`, `ReclassifyResult`, `ReclassifyOptions` (dry-run/apply historical AI catalogue reclassification via the shared resolver).
+
+### `automations/product-line/ai-resolve*.ts`
+- `ai-resolve-pure.ts` — functions/values: `RESOLVE_CONFIDENCE_MIN`, `RESOLVE_CACHE_PREFIX`, `RESOLVE_REV_NAME`, `RESOLVE_TTL_MS`, `canonicalText`, `toResolveHit`, `exactCatalogueProduct`, `resolveInputKey`, `buildCataloguePrompt`, `RESOLVE_SYSTEM_PROMPT`, `buildResolveUserContent`, `parseResolveResponse`; types: `CatalogueProduct`, `ResolveInput`, `ResolveHit`, `ResolveResult`
+- `ai-resolve.ts` — functions/values: `resolveCatalogue`, `resolveCatalogueOne`, `RESOLVE_CONFIDENCE_MIN`, `RESOLVE_TTL_MS`
 
 ### `modules/estimates/movement-parts/`
 - `pure.ts` — functions/values: `bucketOf`, `normalizeRegionParam`, `normalizeMovementRange`, `aggregateSalesOrderMovement`; types: `RegionBucket`, `MovementOrderRow`, `MovementParams`, `MovementRegionTotal`, `MovementResult`

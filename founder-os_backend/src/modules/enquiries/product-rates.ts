@@ -2,20 +2,21 @@
 //
 // Privileged desks only (procurement scope or Management Review — the same
 // gate as canSeeProcurementRequests, enforced at the route). Resolution:
-// confident deterministic hit → rates (free, no LLM); miss → the shared AI
-// catalogue resolver (catalogue-resolve.ts: text only, 0.65 gate, KV-cached);
-// AI miss → rankProducts candidates for the user to pick by hand, no match
-// returns empty (the item view simply shows no picker — quiet, never
-// blocking).
+// stored/user-picked productId or exact canonical product name → rates
+// (free, no AI); otherwise the shared AI-first catalogue resolver
+// (product-line/ai-resolve.ts: text only, validated active productId, 0.65
+// gate, KV-cached by catalogue revision). On an AI miss the picker gets the
+// model's validated suggestions plus the full active catalogue for a manual
+// pick — no heuristic guessing and no match shows no rates for that item.
 // Reads the live tables through the cached product-line accessors; vendor
 // identity is included on purpose (both desks already see vendors) — sales
 // never reaches this module (no picker on the sales surface, redaction
 // unchanged).
 //
 // Mirror: founder-os_frontend/src/enquiry/api.ts (KnownRateRow wire shape).
-import { getProductDetail, getProductIndex, getRatesForProduct } from '../../automations/product-line/service';
-import { rankProducts, resolveProduct, type MatchProduct } from '../../automations/product-line/match';
-import { resolveCatalogueItem } from './catalogue-resolve';
+import { getProductDetail, getRatesForProduct } from '../../automations/product-line/service';
+import { getLiveCatalog } from '../../automations/product-line/catalog-live';
+import { resolveCatalogue } from '../../automations/product-line/ai-resolve';
 
 export interface KnownRateRow {
   id: string;
@@ -42,29 +43,22 @@ export interface KnownRateCandidate {
   id: string;
   name: string;
   category: string;
-  score: number;
 }
 
 export interface KnownRatesResult {
   product: KnownProductHit | null;
   exact: boolean;
-  /** How the product was found: confident deterministic tiers, or the AI
-   *  fallback (the picker may label AI-matched rows for trust). */
-  source: 'exact' | 'llm' | null;
+  /** How the product was found: exact canonical identity, or the AI resolver
+   *  (the picker labels AI-matched rows for trust). */
+  source: 'exact' | 'ai' | null;
+  confidence: number;
   rates: KnownRateRow[];
   /** attrKey → guide question, so the picker labels specs (not raw slugs). */
   specLabels: Record<string, string>;
+  /** Validated AI alternatives for a manual pick (miss only). */
   candidates: KnownRateCandidate[];
-}
-
-function toMatchProducts(rows: any[]): MatchProduct[] {
-  return (rows ?? []).map((p: any) => ({
-    id: String(p?.id ?? ''),
-    category: String(p?.category ?? ''),
-    name: String(p?.name ?? ''),
-    aliases: Array.isArray(p?.aliases) ? p.aliases.map((s: any) => String(s)) : [],
-    active: (p as any)?.active !== false,
-  })).filter((p) => p.id);
+  /** Full active catalogue for manual picking when the item did not resolve. */
+  catalogue: KnownRateCandidate[];
 }
 
 function toKnownRates(rows: any[]): KnownRateRow[] {
@@ -104,74 +98,82 @@ async function ratesFor(productId: string): Promise<{ rates: KnownRateRow[]; spe
   return { rates: toKnownRates(rows), specLabels };
 }
 
-/** Known rates for an enquiry item name (or a chosen productId).
- *  Resolution: confident deterministic hit → rates (free, no LLM); miss →
- *  the shared AI catalogue resolver (text only, 0.65 gate, KV-cached);
- *  AI miss → rankProducts candidates for the user to pick. */
+async function activeCatalogue(): Promise<KnownRateCandidate[]> {
+  const live = await getLiveCatalog().catch(() => null);
+  return ((live as any)?.products ?? [])
+    .filter((p: any) => p && p.active !== false && p.id)
+    .map((p: any) => ({ id: String(p.id), name: String(p.label ?? p.name ?? ''), category: String(p.category ?? '') }))
+    .filter((p: KnownRateCandidate) => !!p.id && !!p.name);
+}
+
+const emptyResult = (catalogue: KnownRateCandidate[] = []): KnownRatesResult => ({
+  product: null,
+  exact: false,
+  source: null,
+  confidence: 0,
+  rates: [],
+  specLabels: {},
+  candidates: [],
+  catalogue,
+});
+
+/** Known rates for an enquiry item (name/spec/qty/dims) or a chosen productId.
+ *  Exact canonical identity is a free shortcut; misses go to the shared AI
+ *  resolver; an AI miss returns validated suggestions + the full catalogue. */
 export async function lookupKnownRates(
   env: any,
   input: { name?: unknown; spec?: unknown; dims?: unknown; qty?: unknown; productId?: unknown },
 ): Promise<KnownRatesResult> {
   const pid = String(input?.productId ?? '').trim();
-  const products = toMatchProducts(await getProductIndex().catch(() => []));
+  const name = String(input?.name ?? '').trim();
+  if (!pid && !name) return emptyResult();
 
+  const catalogue = await activeCatalogue();
   if (pid) {
-    const row = products.find((p) => p.id === pid);
-    if (!row) return { product: null, exact: false, source: null, rates: [], specLabels: {}, candidates: [] };
+    const row = catalogue.find((p) => p.id === pid);
+    if (!row) return emptyResult(catalogue);
     const { rates, specLabels } = await ratesFor(pid);
     return {
       product: { id: row.id, name: row.name, category: row.category, exact: true },
       exact: true,
       source: 'exact',
+      confidence: 1,
       rates,
       specLabels,
       candidates: [],
+      catalogue: [],
     };
   }
 
-  const name = String(input?.name ?? '').trim();
-  if (!name) return { product: null, exact: false, source: null, rates: [], specLabels: {}, candidates: [] };
-
-  // Confident deterministic hit only — anything fuzzy goes to AI, never
-  // straight to rates.
-  const hit = resolveProduct(products, name, '');
-  if (hit?.exact) {
-    const { rates, specLabels } = await ratesFor(hit.product.id);
-    return {
-      product: { id: hit.product.id, name: hit.product.name, category: hit.product.category, exact: true },
-      exact: true,
-      source: 'exact',
-      rates,
-      specLabels,
-      candidates: [],
-    };
-  }
-
-  // AI fallback for the miss (text only: name + spec + qty + dims).
-  const ai = await resolveCatalogueItem(env, {
+  const res = await resolveCatalogue(env, [{
     name,
     spec: String(input?.spec ?? ''),
     dims: String(input?.dims ?? ''),
     qty: String(input?.qty ?? ''),
-  }).catch((): { product: null; confidence: number; source: null } => ({ product: null, confidence: 0, source: null }));
-  if (ai.product) {
-    const { rates, specLabels } = await ratesFor(ai.product.id);
+  }]).then((list) => list[0]).catch((): { product: null; confidence: number; source: null; suggestions: [] } => ({
+    product: null, confidence: 0, source: null, suggestions: [],
+  }));
+
+  if (res.product) {
+    const { rates, specLabels } = await ratesFor(res.product.id);
+    const exact = res.source === 'exact';
     return {
-      product: { ...ai.product, exact: false },
-      exact: false,
-      source: 'llm',
+      product: { id: res.product.id, name: res.product.name, category: res.product.category, exact },
+      exact,
+      source: exact ? 'exact' : 'ai',
+      confidence: res.confidence,
       rates,
       specLabels,
       candidates: [],
+      catalogue: [],
     };
   }
 
-  // Last resort: fuzzy candidates for the user to pick by hand.
-  const candidates = rankProducts(products, name, 5).map((m) => ({
-    id: m.product.id,
-    name: m.product.name,
-    category: m.product.category,
-    score: m.score,
-  }));
-  return { product: null, exact: false, source: null, rates: [], specLabels: {}, candidates };
+  return {
+    ...emptyResult(catalogue),
+    confidence: res.confidence,
+    candidates: (res.suggestions ?? []).slice(0, 5).map((s) => ({
+      id: s.id, name: s.name, category: s.category,
+    })),
+  };
 }

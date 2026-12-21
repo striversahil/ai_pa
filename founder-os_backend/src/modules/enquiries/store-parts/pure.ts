@@ -94,6 +94,8 @@ export function sanitize(e: any): Enquiry {
           media: parseItemMedia(r?.media),
           category: r?.category ? String(r.category).slice(0, 120) : undefined,
           verbatim: r?.verbatim ? String(r.verbatim).slice(0, 500) : undefined,
+          lineId: r?.lineId ? String(r.lineId).slice(0, 80) : undefined,
+          productId: r?.productId ? String(r.productId).slice(0, 120) : undefined,
           kypItem: r?.kypItem ? String(r.kypItem).slice(0, 120) : undefined,
           kypMissing: Array.isArray(r?.kypMissing) ? r.kypMissing.slice(0, 25).map((s: any) => String(s).slice(0, 500)) : undefined,
           kypComplete: typeof r?.kypComplete === 'boolean' ? r.kypComplete : undefined,

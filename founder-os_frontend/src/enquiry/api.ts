@@ -25,23 +25,26 @@ export interface KnownRateCandidate {
   id: string;
   name: string;
   category: string;
-  score: number;
 }
 
 export interface KnownRatesResult {
   product: { id: string; name: string; category: string; exact: boolean } | null;
   exact: boolean;
-  /** How the product was found: confident deterministic tiers, or the AI
-   *  fallback (the picker labels AI-matched rows for trust). */
-  source: 'exact' | 'llm' | null;
+  /** How the product was found: exact canonical identity, or the AI resolver
+   *  (the picker labels AI-matched rows for trust). */
+  source: 'exact' | 'ai' | null;
+  confidence: number;
   rates: KnownRateRow[];
   /** attrKey → guide question, so the picker labels specs (not raw slugs). */
   specLabels: Record<string, string>;
+  /** Validated AI alternatives for a manual pick (miss only). */
   candidates: KnownRateCandidate[];
+  /** Full active catalogue for manual picking when the item did not resolve. */
+  catalogue: KnownRateCandidate[];
 }
 
 /** Known Product Line vendor rates for one enquiry item — text only
- *  (name + spec + qty + dims feed the AI fallback on a name miss).
+ *  (name + spec + qty + dims feed the shared AI catalogue resolver).
  *  Privileged desks only — the server 403s everyone else. */
 export async function fetchKnownRates(
   name: string,

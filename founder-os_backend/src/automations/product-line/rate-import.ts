@@ -102,19 +102,13 @@ function text(v: unknown, max = 500): string {
 
 const rowVendor = (row: any) => text(row?.vendor ?? row?.vendor_name ?? row?.vendorName, 300);
 
-/** Resolve `product_key|product|product_name` against the live catalogue. */
-function resolveProduct(catalog: LiveCatalog, row: any): LiveProduct {
+/** Resolve `product_key|product|product_name` against the live catalogue by
+ *  exact canonical product key/id/name only — no alias or loose contains. */
+function resolveExactProduct(catalog: LiveCatalog, row: any): LiveProduct {
   const ref = text(row?.product_key ?? row?.productKey ?? row?.product ?? row?.product_name, 120);
   if (!ref) throw new Error('product_key missing');
   const direct = findLiveProduct(catalog, { key: ref, id: ref, name: ref });
   if (direct) return direct;
-  const needle = ref.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const aliasHit = catalog.products.find(
-    (p) =>
-      p.aliases.some((a) => a.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === needle) ||
-      p.label.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() === needle,
-  );
-  if (aliasHit) return aliasHit;
   throw new Error(`unknown product "${ref}" — use one of the schema product_key values`);
 }
 
@@ -185,7 +179,7 @@ export async function previewImport(payload: unknown): Promise<ImportPreview> {
     let error: string | undefined;
 
     try {
-      const product = resolveProduct(catalog, row);
+      const product = resolveExactProduct(catalog, row);
       productKey = product.key;
       productLabel = product.label;
       if (!vendorName) throw new Error('vendor missing');

@@ -11,6 +11,7 @@ import { logger } from '../../shared/logger';
 import { cacheGet, cacheSet, cacheDel } from '../../shared/cache';
 import { getAppSetting, parseBackupRetention, DEFAULT_BACKUP_RETENTION } from '../../shared/app-settings';
 import { readBody } from '../http';
+import { reclassifyEnquiries } from '../../modules/enquiries/reclassify';
 
 export function registerRunnerRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // ── db-backup retention config ──────────────────────────────────────────────
@@ -333,6 +334,27 @@ export function registerRunnerRoutes(app: Hono<{ Bindings: Bindings }>): void {
       .slice(0, 3000);
     return { ...(e as any), items: slimItems, enquiryImages, mediaTruncated, aiBulkText };
   }
+
+  // POST /api/runner/enquiries/reclassify — dry-run/apply AI catalogue
+  // reclassification for explicit enquiry ids (runner secret gated).
+  app.post('/api/runner/enquiries/reclassify', async (c) => {
+    if (!requireSecret(c)) return c.text('Unauthorized', 401);
+    const body = await readBody(c);
+    const ids = (Array.isArray(body?.ids) ? body.ids : [])
+      .map((v: any) => String(v ?? '').trim())
+      .filter(Boolean)
+      .slice(0, 100);
+    if (ids.length === 0) return c.json({ error: 'ids required' }, 400);
+    const store = createEnquiryStore(c.env);
+    const result = await reclassifyEnquiries(c.env as any, store, ids, {
+      apply: body?.apply === true,
+      withMissing: body?.withMissing === true,
+    });
+    if (body?.apply === true && result.totalChanged > 0) {
+      try { broadcastLive(c, LiveEvent.Enquiries); } catch { /* live nudge never fails */ }
+    }
+    return c.json(result);
+  });
 
   app.get('/api/runner/enquiry-intake/pending', async (c) => {
     if (!requireSecret(c)) return c.text('Unauthorized', 401);

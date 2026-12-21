@@ -35,6 +35,10 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     // Markup + discount decisions + finalize (+ its timestamp) are Management-only.
     const { selectedVendor, markup, finalRate, finalDiscountPercent, finalizedAt, ...rest } = it;
     const base: any = privileged ? it : rest;
+    // AI-intake pairing + catalogue product identity are server-owned and
+    // survive echoes; procurement-surface saves always keep the stored values.
+    if (lockIdentity || (it as any).lineId === undefined) (base as any).lineId = (stored as any).lineId;
+    if (lockIdentity || (it as any).productId === undefined) (base as any).productId = (stored as any).productId;
     // orderBrief is a server projection (scopes.ts#pickOrderBriefRate) rebuilt
     // on every read — an echoed copy must never be stored next to the quotes.
     delete (base as any).orderBrief;
@@ -629,6 +633,8 @@ export function applyIntakeBulkResult(existingItems: any[], incomingItems: any[]
       spec: String(l?.spec ?? '').slice(0, 2000),
       category: l?.category ? String(l.category).slice(0, 120) : undefined,
       verbatim: l?.verbatim ? String(l.verbatim).slice(0, 500) : undefined,
+      lineId: l?.lineId ? String(l.lineId).slice(0, 80) : undefined,
+      productId: l?.productId ? String(l.productId).slice(0, 120) : undefined,
       kypItem: l?.kypItem ? String(l.kypItem).slice(0, 120) : undefined,
       kypMissing: Array.isArray(l?.kypMissing) ? l.kypMissing.slice(0, 25).map((s: any) => String(s).slice(0, 500)) : undefined,
       kypComplete: typeof l?.kypComplete === 'boolean' ? l.kypComplete : undefined,

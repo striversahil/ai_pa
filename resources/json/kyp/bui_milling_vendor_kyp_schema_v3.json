@@ -7352,7 +7352,17 @@
               "taper roller bearing",
               "cylindrical bearing",
               "needle bearing",
-              "thrust bearing"
+              "thrust bearing",
+              "numbered bearing",
+              "bearing code",
+              "bearing",
+              "deep groove ball bearing",
+              "6215K",
+              "6305ZZ",
+              "6204",
+              "8215",
+              "22226",
+              "22216"
             ]
           },
           "specs": {
@@ -7382,7 +7392,15 @@
               "plummer block",
               "pillow block",
               "pedestal bearing",
-              "UCP/UCF/SN/S housing"
+              "UCP/UCF/SN/S housing",
+              "bearing unit",
+              "housed bearing unit",
+              "P209",
+              "P211",
+              "P305",
+              "F211",
+              "F208",
+              "P/F code bearing unit"
             ]
           },
           "specs": {
@@ -7412,7 +7430,11 @@
               "adapter sleeve",
               "withdrawal sleeve",
               "H/HE taper sleeve",
-              "lock sleeve"
+              "lock sleeve",
+              "bearing socket",
+              "H-code sleeve",
+              "H315",
+              "H2316"
             ]
           },
           "specs": {
@@ -8484,7 +8506,25 @@
               "suji jali",
               "filtration cloth",
               "bolting cloth",
-              "Sefar Nytal"
+              "Sefar Nytal",
+              "GG",
+              "XXX",
+              "MF",
+              "mesh",
+              "bolting",
+              "boulting",
+              "boalting",
+              "boating",
+              "sifar",
+              "grit gauze",
+              "milling forte",
+              "PA-GG",
+              "PA-XXX",
+              "heavy-duty XXX",
+              "cloth grade",
+              "grade GG",
+              "grade XXX",
+              "grade MF"
             ]
           },
           "specs": {
@@ -8799,8 +8839,7 @@
             "default": [
               "T-junction",
               "equal/reducing tee spout",
-              "branch tee",
-              "T"
+              "branch tee"
             ]
           },
           "specs": {
@@ -10363,8 +10402,7 @@
               "Y-junction",
               "pants piece",
               "breeches spout",
-              "wye branch",
-              "Y"
+              "wye branch"
             ]
           },
           "specs": {

@@ -141,6 +141,10 @@ export interface EnquiryItem {
   loopWithdraw?: { id: string };
   loopReject?: { id: string; text?: string };
   aiPending?: boolean;
+  /** Stable AI-intake row id pairing stored rows to a router split (phase 1 → phase 2). */
+  lineId?: string;
+  /** Matched Product Line product id (AI-validated or user-picked). */
+  productId?: string;
   expectedRate?: number;
   expectedNote?: string;
   /** KYP grounding: canonical product name inferred by Call-2 lookup (verbatim preserved in `name`/`verbatim`). */

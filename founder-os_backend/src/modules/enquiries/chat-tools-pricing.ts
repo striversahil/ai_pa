@@ -5,8 +5,9 @@
 // adapters they share. Read/propose tools live in chat-tools.ts; the
 // dispatcher routes by name. One concern per file: everything here prices.
 import { getProductDetail, getProductIndex, getRatesForProduct } from '../../automations/product-line/service';
+import { resolveCatalogue, type ResolveInput, type ResolveResult } from '../../automations/product-line/ai-resolve';
 import {
-  MIN_QUOTE_CONFIDENCE, applyMarkup, askableChecklist, effectivePrice, rankProducts, requiredChecklist, resolveProduct,
+  MIN_QUOTE_CONFIDENCE, applyMarkup, askableChecklist, effectivePrice, requiredChecklist,
   salesSafeQuote, scoreRates,
   type MatchGuideRow, type MatchProduct, type MatchRate, type SalesQuote,
 } from '../../automations/product-line/match';
@@ -32,6 +33,24 @@ async function liveProducts(): Promise<MatchProduct[]> {
     aliases: Array.isArray(p.aliases) ? p.aliases.map((s: any) => String(s)) : [],
     active: p.active !== false,
   }));
+}
+function itemResolveInput(it: any): ResolveInput {
+  return {
+    productId: it?.productId || undefined,
+    name: it?.name || '',
+    spec: it?.spec || '',
+    qty: it?.qty || '',
+    verbatim: it?.verbatim || '',
+  };
+}
+const emptyResolve = (): ResolveResult => ({ product: null, confidence: 0, source: null, suggestions: [] });
+function matchProductFor(res: ResolveResult, products: MatchProduct[]): { product: MatchProduct; exact: boolean } | null {
+  if (!res.product) return null;
+  const found = products.find((p) => p.id === res.product!.id && p.active !== false);
+  const product: MatchProduct = found ?? {
+    id: res.product.id, category: res.product.category, name: res.product.name, aliases: [], active: true,
+  };
+  return { product, exact: res.source === 'exact' };
 }
 async function liveGuide(productId: string): Promise<MatchGuideRow[]> {
   const detail = await getProductDetail(String(productId)).catch(() => null);
@@ -148,23 +167,23 @@ export async function execFindPrice(ctx: SalesCtx, _view: any, enquiry: any, arg
   const pickedId = String(args.productId ?? '').trim();
   const picked = pickedId ? products.find((p) => p.id === pickedId && p.active !== false) : null;
   if (pickedId && !picked) return { result: { error: 'unknown productId — ask the user to pick from the candidates list again' } };
-  const resolved = picked
-    ? { product: picked, exact: true }
-    : resolveProduct(products, kypItem || String((it as any)?.name ?? ''), category);
+  let resolved = picked ? { product: picked, exact: true } : null;
+  let suggestions: { id: string; name: string; category: string }[] = [];
   if (!resolved) {
-    // Candidate fallback (mirrors intake): loose-bar top hits for the model
-    // to offer the user — full catalogue never enters the prompt (20K-safe).
-    // Loose here is safe: quoting still needs user pick + specs + the
-    // confidence gate. Deterministic tiers miss typos/spec-only lines;
-    // those still route out.
-    const cands = rankProducts(products, `${kypItem} ${String((it as any)?.name ?? '')} ${category}`, 5, 1, 0.2)
-      .map((c) => ({ id: c.product.id, name: c.product.name, category: c.product.category }));
-    if (cands.length > 0) {
+    const [r] = await resolveCatalogue(ctx.env, [itemResolveInput(it)], { forceProvider: undefined });
+    const res = r ?? emptyResolve();
+    resolved = matchProductFor(res, products);
+    suggestions = res.suggestions.map((s) => ({ id: s.id, name: s.name, category: s.category }));
+  }
+  if (!resolved) {
+    // No confident match: only validated AI suggestions go back to the model
+    // for the user to pick — never a guessed product and no heuristic list.
+    if (suggestions.length > 0) {
       return {
         result: {
           error: 'no confident catalogue match', kypItem, category,
-          candidates: cands,
-          hint: 'offer these candidates to the user to pick one, then call find_price again with the picked productId — or route to procurement if none fit',
+          candidates: suggestions.slice(0, 5),
+          hint: 'offer these AI-suggested candidates to the user to pick one, then call find_price again with the picked productId — or route to procurement if none fit',
         },
       };
     }
@@ -474,16 +493,20 @@ export async function execLookupPrice(ctx: SalesCtx, _view: any, _enquiry: any, 
   const pickedId = String(args.productId ?? '').trim();
   const picked = pickedId ? products.find((p) => p.id === pickedId && p.active !== false) : null;
   if (pickedId && !picked) return { result: { error: 'unknown productId — ask the user to pick from the candidates list again' } };
-  const resolved = picked ? { product: picked, exact: true } : (q ? resolveProduct(products, q, '') : null);
+  let resolved = picked ? { product: picked, exact: true } : null;
+  let suggestions: { id: string; name: string; category: string }[] = [];
+  if (!resolved && q) {
+    const [r] = await resolveCatalogue(ctx.env, [{ name: q }]);
+    const res = r ?? emptyResolve();
+    resolved = matchProductFor(res, products);
+    suggestions = res.suggestions.map((s) => ({ id: s.id, name: s.name, category: s.category }));
+  }
   if (!resolved) {
-    const cands = q
-      ? rankProducts(products, q, 5, 1, 0.2).map((c) => ({ id: c.product.id, name: c.product.name, category: c.product.category }))
-      : [];
-    if (cands.length > 0) {
+    if (suggestions.length > 0) {
       return {
         result: {
-          error: 'no confident catalogue match', candidates: cands,
-          hint: 'offer these candidates to the user to pick one, then call lookup_price again with the picked productId',
+          error: 'no confident catalogue match', candidates: suggestions.slice(0, 5),
+          hint: 'offer these AI-suggested candidates to the user to pick one, then call lookup_price again with the picked productId',
         },
       };
     }
@@ -611,35 +634,44 @@ export async function execFindPriceBatch(ctx: SalesCtx, _view: any, enquiry: any
   const nums = [...new Set(rawList.map((n: any) => Math.floor(Number(n) || 0)).filter((n: number) => n >= 1))].slice(0, 20);
   if (nums.length === 0) return { result: { error: 'no valid item numbers — use Item 1–N as shown in the chat' } };
   const allItems = Array.isArray(enquiry.items) ? enquiry.items : [];
-  const products = await liveProducts();
   const who = priceWho(ctx.me);
   const prev = await loadPriceSession(ctx.enquiryId, who);
   const nextItems: Record<string, PriceItemState> = { ...(prev.items ?? {}) };
   const out: any[] = [];
-  for (const num of nums) {
+  // ONE batch resolver call for every item in the batch (exact stored ids
+  // short-circuit; remaining lines share one model call).
+  const posForNum: number[] = [];
+  const batchInputs: ResolveInput[] = [];
+  nums.forEach((num, pos) => {
+    if (num <= allItems.length) {
+      posForNum.push(pos);
+      batchInputs.push(itemResolveInput(allItems[num - 1]));
+    }
+  });
+  const batchRes = batchInputs.length > 0 ? await resolveCatalogue(ctx.env, batchInputs) : [];
+  const resByPos = new Map<number, ResolveResult>();
+  posForNum.forEach((pos, k) => resByPos.set(pos, batchRes[k] ?? emptyResolve()));
+  for (let pos = 0; pos < nums.length; pos += 1) {
+    const num = nums[pos];
     if (num > allItems.length) {
       out.push({ itemIndex: num, error: `no Item ${num} — this enquiry has ${allItems.length} item${allItems.length === 1 ? '' : 's'}` });
       continue;
     }
     const idx = num - 1;
-    const it = allItems[idx];
-    const kypItem = String((it as any)?.kypItem ?? '').slice(0, 120);
-    const category = String((it as any)?.category ?? 'Uncategorized').slice(0, 120);
-    const resolved = resolveProduct(products, kypItem || String((it as any)?.name ?? ''), category);
-    if (!resolved) {
-      const cands = rankProducts(products, `${kypItem} ${String((it as any)?.name ?? '')} ${category}`, 3, 1, 0.2)
-        .map((c) => ({ id: c.product.id, name: c.product.name }));
+    const res = resByPos.get(pos) ?? emptyResolve();
+    if (!res.product) {
+      const cands = res.suggestions.slice(0, 3).map((s) => ({ id: s.id, name: s.name }));
       out.push({ itemIndex: num, error: 'no confident catalogue match', candidates: cands });
       continue;
     }
-    const required = requiredChecklist(await liveGuide(resolved.product.id));
+    const required = requiredChecklist(await liveGuide(res.product.id));
     const prevSt = getItemState(prev, idx);
-    const kept = prevSt.productId === resolved.product.id ? prevSt.specs : {};
-    nextItems[String(idx)] = { productId: resolved.product.id, productName: resolved.product.name, specs: kept };
+    const kept = prevSt.productId === res.product.id ? prevSt.specs : {};
+    nextItems[String(idx)] = { productId: res.product.id, productName: res.product.name, specs: kept };
     const knownCount = Object.keys(kept).length;
     out.push({
       itemIndex: num,
-      product: { id: resolved.product.id, name: resolved.product.name, category: resolved.product.category, exact: resolved.exact },
+      product: { id: res.product.id, name: res.product.name, category: res.product.category, exact: res.source === 'exact' },
       requiredSpecs: required.length,
       knownSpecs: knownCount,
     });

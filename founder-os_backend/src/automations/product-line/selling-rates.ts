@@ -113,15 +113,13 @@ export async function resolveSellingPrice(productId: string | null | undefined, 
 // ── Paste import ────────────────────────────────────────────────────────────
 interface ImportRow { product?: string; productId?: string; attrs?: Record<string, unknown>; spec?: Record<string, unknown>; price?: unknown; unit?: unknown; notes?: unknown }
 
+/** Exact canonical product id/key/name only — no alias or loose contains. */
 function resolveProductRef(catalog: LiveCatalog, ref: string): { id: string; label: string } | null {
   const q = String(ref ?? '').trim().toLowerCase();
   if (!q) return null;
-  for (const p of catalog.products) {
-    if (p.id.toLowerCase() === q || p.key.toLowerCase() === q || p.label.toLowerCase() === q) return { id: p.id, label: p.label };
-    if (p.aliases.some((a) => a.toLowerCase() === q)) return { id: p.id, label: p.label };
-  }
-  // Loose contains match as a last resort.
-  const hit = catalog.products.find((p) => p.label.toLowerCase().includes(q) || q.includes(p.label.toLowerCase()));
+  const hit = catalog.products.find(
+    (p) => p.id.toLowerCase() === q || p.key.toLowerCase() === q || p.label.toLowerCase() === q,
+  );
   return hit ? { id: hit.id, label: hit.label } : null;
 }
 
@@ -143,8 +141,17 @@ export async function importSellingRates(json: string, label: string, actor: str
   let created = 0;
   for (let i = 0; i < rows.length; i += 1) {
     const r = rows[i] ?? {};
-    const product = r.productId ? { id: String(r.productId), label: '' } : resolveProductRef(catalog, String(r.product ?? ''));
-    if (!product) { failed.push({ row: i + 1, error: `unknown product "${String(r.product ?? '')}"` }); continue; }
+    const product = r.productId
+      ? (() => {
+          const q = String(r.productId).trim().toLowerCase();
+          const hit = catalog.products.find((p) => p.id.toLowerCase() === q);
+          return hit ? { id: hit.id, label: hit.label } : null;
+        })()
+      : resolveProductRef(catalog, String(r.product ?? ''));
+    if (!product) {
+      failed.push({ row: i + 1, error: `unknown product "${String(r.productId ?? r.product ?? '')}" — use exact product id, key or canonical name` });
+      continue;
+    }
     const price = numOrNull(r.price);
     if (price === null) { failed.push({ row: i + 1, error: 'missing price' }); continue; }
     const values = (r.attrs ?? r.spec ?? {}) as Record<string, unknown>;

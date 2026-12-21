@@ -61,11 +61,11 @@ When an enquiry is created/edited, classification runs on the **GitHub Actions r
 ### Call 1 — Segment (vision+text, NO catalogue)
 Prompt: `ROUTER_SYSTEM_AGNES` — pure splitter. Input: `description` + up to 4 images (enquiry `imageUrls` + `item.media`). Output: `[{verbatim, qty, dims, spec, name}, …] + lead {clientCompany, contactName, phone, location}]` — client wording is **never renamed** so the model cannot bend `COTTON PAD → Cotton Cleaner`. `QTY - 1` lines attach upward, `150-30 pcs → dims 150 + qty 30 pcs`.
 
-### Call 2 — Lookup (text-only, per verbatim line)
-- **Deterministic first** (`lookupDeterministic`): exact `item_name`/alias hit (`chevron belt → Black Rubber Belt`, `Resham ki jali → Milling Fabric`) — zero tokens.
-- **Batched LLM fallback** only for misses: one call with `1. Category: Item[alias,…]; …` (~1.9k tokens), `confidence ≥0.65` else `Uncategorized`. `FALLBACK_MODEL` + `KYP_ITEMS_BY_CAT` validation, never invents.
+### Call 2 — Lookup (AI-first, batched)
+- **Exact canonical identity shortcut** only: stored `productId` or exact canonical product key/name (never alias equality, never fuzzy code matching) — zero tokens.
+- **One batched model call** over the remaining stored rows: the live Product Line catalogue (id, category, name, aliases as hints only) is in the prompt; the model returns an exact active `productId` per row; confidence `≥0.65` else `Uncategorized` (validated alternatives are for manual pickers only). No heuristic alias/substring/token/grade fallback and no name resolve-back. KV-cached per input by catalogue revision.
 
-Fills `kypHits[i] = {category, item}` → `cats[]`/`kypItems[]`.
+Fills `productId` / `kypItem` / `category` on eligible stored rows; phase 2 pairs rows by stable `lineId` with a snapshot guard + fresh read before merge.
 
 ### Call 2.5 — Spec-Check (what's missing)
 For each matched item, take its `required_attributes` (filtered: `If the client is unsure of the grade, request a picture…` is **not** a hard gate) and run one batched LLM `SPEC_CHECK_SYSTEM`: `Item k spec: "verbatim | dims | spec | qty" + Checklist 0. …` → `{"checks":[{"missing":[0,2]}]}`. Deterministic fix for `micron opening / flour` alternative (`micron`/`maida` in haystack → not missing).

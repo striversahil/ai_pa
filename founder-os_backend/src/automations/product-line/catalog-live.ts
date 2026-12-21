@@ -9,7 +9,8 @@
 // product/guide/category write (`update.ts#touched`).
 // v4: exposes conditional field `conditions` (required/optional/active/
 // inactive driven by another spec's answer) alongside the numeric `rules`.
-import { cached, cacheDel } from '../../shared/cache';
+import { cached, cacheDel, bumpRev } from '../../shared/cache';
+import { RESOLVE_REV_NAME } from './ai-resolve-pure';
 import { readDeclaredCategories } from './catalog-categories';
 import { parseStoredDefault } from './spec-default';
 import { getD1Database } from '../../shared/prisma-d1';
@@ -201,6 +202,8 @@ export async function invalidateLiveCatalog(): Promise<void> {
   // Drop the pre-nesting keys too so a rollback cannot serve a stale shape.
   await cacheDel(LIVE_CATALOG_KEY_PREV).catch(() => {});
   await cacheDel('product-line:catalog:v3').catch(() => {});
+  // The AI resolver's per-input cache folds this revision into its keys.
+  await bumpRev(RESOLVE_REV_NAME).catch(() => {});
 }
 
 /** Product lookup by row id, schema key or label (case-insensitive). */
