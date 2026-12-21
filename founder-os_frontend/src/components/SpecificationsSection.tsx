@@ -381,9 +381,6 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                         const isUncat = !cat || cat === "Uncategorized";
                         const hasGrounding = !!kypItem || (!isUncat && !!cat);
                         if (!hasGrounding && kypComplete === undefined && !isUncat) return null;
-                        // Uncategorized items still get a badge so telecaller knows manual review is needed
-                        const total = Array.isArray(kypMissing) ? undefined : undefined;
-                        const missingCount = Array.isArray(kypMissing) ? kypMissing.length : 0;
                         const isComplete = kypComplete === true;
                         const isIncomplete = kypComplete === false;
                         // Phase-1 split, classification still running (both arrive
@@ -403,17 +400,12 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                         return (
                           <div className="mt-2 rounded-xl border border-[var(--border-card)]/80 bg-[var(--bg-card)]/60 p-2.5 space-y-2">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {!classifying && (
-                              <span className={`px-2 py-0.5 text-[10px] font-extrabold rounded-full border ${isUncat ? "bg-zinc-500/10 text-zinc-500 border-zinc-500/20" : isComplete ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25" : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"}`}>
-                                {isUncat ? "Uncategorized" : cat}
-                              </span>
-                              )}
                               {kypItem && !isUncat && (
                                 <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-brand-indigo/10 text-brand-indigo border border-brand-indigo/20">{kypItem}</span>
                               )}
-                              {!isUncat && kypComplete !== undefined && (
-                                <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full border ${isComplete ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20" : "bg-amber-500/10 text-amber-600 border-amber-500/20"}`}>
-                                  {isComplete ? "Spec complete ✓" : `Needs ${missingCount} detail${missingCount === 1 ? "" : "s"}`}
+                              {!isUncat && isComplete && (
+                                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full border bg-emerald-500/10 text-emerald-600 border-emerald-500/20">
+                                  Spec complete ✓
                                 </span>
                               )}
                               {/* Phase-1 split, classification still running: category
@@ -499,10 +491,6 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                           onAccept={onAcceptSuggestion}
                           kypComplete={(it as any).kypComplete}
                         />
-                      )}
-                      {/* Price gate: when spec incomplete, explain why no price card is shown */}
-                      {(it as any).kypComplete === false && (!intake || (intake.suggestions ?? []).filter((s: any) => Number(s.itemIndex) === idx).length === 0) && (
-                        <p className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">Complete the spec above to see price — lookup is gated on completeness.</p>
                       )}
                       {!redacted && (
                         <SpecFlagChat

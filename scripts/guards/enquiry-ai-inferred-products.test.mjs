@@ -137,6 +137,9 @@ describe('frontend: AI inferred products picker on sales surface', () => {
     assert.ok(sec.includes('AiInferredProducts'));
     assert.ok(sec.includes('editable && isUncat && !(it as any).classificationMarked && onClassifyItem'));
     assert.ok(sec.includes('aiInferredProducts') && sec.includes('aiSpecRemark'));
+    assert.ok(!sec.includes('isUncat ? "Uncategorized" : cat'), 'sales category chip removed');
+    assert.ok(!sec.includes('Needs ${missingCount}'), 'sales Needs N details chip removed');
+    assert.ok(!sec.includes('Complete the spec above to see price'), 'sales completeness price-gate line removed');
   });
 
   it('domain api + hook wire the classify endpoint', () => {
