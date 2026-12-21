@@ -566,20 +566,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     loopWithdrawNow(i, rec.id);
   };
 
-  const handleMarkRateAvailable = (i: number) => {
-    setSaveError(null);
-    setFlagBusy(true);
-    void (async () => {
-      try {
-        await onSave(items.map((it, j) => (j === i ? markRateAvailableItem(it) : it)), false);
-      } catch (e: any) {
-        setSaveError(e?.message || "Mark failed — please retry.");
-      } finally {
-        setFlagBusy(false);
-      }
-    })();
-  };
-
   const handleNotAvailable = (i: number) => {
     const reason = notAvailableReason.trim();
     setSaveError(null);
@@ -949,7 +935,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             const preview = computed ? computed.finalRate : null;
             const wasRounded = !!computed && computed.unrounded !== computed.finalRate;
             const isItemLocked = it.finalRate !== undefined && it.finalRate !== null && Number(it.finalRate) > 0 && !revise[i];
-            const zeroOnly = isZeroOnlyItem(it);
             return (
               <div key={i} className="rounded-xl border border-[var(--border-card)] p-3 space-y-2">
                 {/* Open queries first — above the item and its rate (founder ask 2026-12-17). */}
@@ -1010,22 +995,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   <div className="space-y-2">
                     {isItemLocked ? null : (
                       <>
-                        {zeroOnly ? (
-                          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2 space-y-1.5">
-                            <p className="text-[11px] font-semibold text-amber-500 dark:text-amber-400">
-                              This line only has a ₹0 rate. ₹0 is not a valid price — enter a final price above ₹0 below, or mark it rate available so Sales prices it.
-                            </p>
-                            <button type="button" onClick={() => handleMarkRateAvailable(i)} disabled={flagBusy}
-                              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] rounded-lg cursor-pointer border-0 disabled:opacity-50">
-                              {flagBusy ? "Saving…" : "Mark rate available"}
-                            </button>
-                          </div>
-                        ) : (
-                          <p className="text-[11px] text-[var(--text-secondary)]">
-                            No vendor rates yet — set the final price directly below (no vendor quote needed)
-                            {isOpenSpecFlag(it) ? " — this overrides the spec hold, flagged for the record" : ""}.
-                          </p>
-                        )}
+                        <p className="text-[11px] text-[var(--text-secondary)]">
+                          No vendor rates yet — set the final price directly below (no vendor quote needed)
+                          {isOpenSpecFlag(it) ? " — this overrides the spec hold, flagged for the record" : ""}.
+                        </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <input
                             value={finalInputs[i] ?? ""}
