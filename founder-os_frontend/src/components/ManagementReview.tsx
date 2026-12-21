@@ -40,8 +40,8 @@ export { isManagementPending } from "./management-review/helpers";
 // Management Review dashboard (mounted as the `enquiry-management`
 // automation). TABULAR, split into two review STAGES (founder ask
 // 2026-12-16) instead of a flat button bar:
-//   Lead Stage Review  — still acquiring prices
-//   Quote Stage Review — every line priced, so the work is the document
+//   Lead Stage Review  — no quotation yet (prices, spec fixes, decisions)
+//   Quote Stage Review — a quotation exists (amend, send, close)
 // plus History (fully decided). One row per enquiry, click-to-open review
 // modal carrying the complete information (client, requirements, all items
 // clubbed with their rates, markup + finalize).
@@ -342,17 +342,15 @@ export default function ManagementReview() {
     [queues.data, searchQuery, agents],
   );
 
-  // ── The two review stages (founder ask 2026-12-16) ────────────────────
-  // Every open enquiry lands in exactly ONE stage, by the same boundary the
-  // quotation product uses (isReadyToQuote). The old "Pending from Sales /
-  // Pending from Procurement" lenses are gone as tabs: they answered "who
-  // owes work" but not "where is this enquiry", and a row could double-list
-  // across them. Both desks are now visible as a strip inside its stage.
-  // A SENT enquiry whose quotation was firmed up is still Quote Stage work
-  // when somebody is still asking about it (founder rule 2026-12-17): all
-  // four open Sales queries sit on sent enquiries, and without this they
-  // belonged to no stage, so the panel showed them under neither tab.
-  // Sent rows the queue payload never carries are fetched by id.
+  // ── The two review stages (founder ask 2026-12-16; corrected 2026-12-21) ─
+  // Every open enquiry lands in exactly ONE stage. Quote Stage requires an
+  // ACTUAL quotation (local quote state or legacy sent marker) — a fully
+  // priced enquiry with no quote stays in Lead Stage (Enquiry No 3 - 16 DEC TL).
+  // The old "Pending from Sales / Pending from Procurement" lenses are gone as
+  // tabs: they answered "who owes work" but not "where is this enquiry", and
+  // a row could double-list across them. Both desks are now visible as a strip
+  // inside its stage. Quoted rows the queue payload carries for open queries
+  // are fetched by id.
   const queueIds = useMemo(() => new Set(mergeOpen(
     queues.data?.active ?? [], queues.data?.unprocessed ?? [],
     queues.data?.query ?? [], queues.data?.queryResolved ?? [], queues.data?.empty ?? [],

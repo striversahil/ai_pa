@@ -12,6 +12,7 @@
 //   is the explicit "Enquiry Concluded" handoff; `rateAvailable` /
 //   `internalRates` are per-item bypasses, open spec records are holds.
 import type { Enquiry, EnquiryItem } from "./types";
+import { hasLocalQuote } from "../core-quote/queues";
 
 type ItemRateShape = Pick<EnquiryItem, "rateAvailable" | "internalRates" | "rates"> & { notAvailable?: boolean };
 type ItemDecisionShape = Pick<EnquiryItem, "rateAvailable" | "internalRates" | "rates" | "finalRate"> & { notAvailable?: boolean };
@@ -203,22 +204,24 @@ export function isProcurementHistoryEnquiry(e: EnquiryShape): boolean {
   return false;
 }
 
-/** Review STAGE of an enquiry — `quote` once every item can be priced,
- *  `lead` while prices are still being acquired. Same boundary as the
- *  quotation product uses to offer "Create Quotation". Mirrors
+/** Review STAGE of an enquiry — `quote` only once a quotation actually exists
+ *  (local quote state or legacy `rateStatus='sent'`); `lead` while prices are
+ *  still being acquired OR when every line is ready but Sales has not created
+ *  the quotation yet (founder correction 2026-12-21: Enquiry No 3 - 16 DEC TL
+ *  was priced but unquoted and must not sit in Quote Stage). Mirrors
  *  `frontend/src/enquiry/stage.ts#enquiryStage` — change both together
  *  (guard management-stage-split). */
-export function enquiryStage(e: { items?: any[] | null; rateStatus?: string | null } | null | undefined): 'lead' | 'quote' {
-  // SENT means the quotation is prepared (founder rule 2026-12-17): finance
-  // may have dropped the rate fields of an item that went out, so item
-  // pricing alone would claim a completed quotation was never priced.
-  // Quotes in hand: 961 of 995 sent rows carry a core_quote; the other 34
-  // hold no open query, so this never resurrects a closed row.
+export function enquiryStage(e: {
+  items?: any[] | null;
+  rateStatus?: string | null;
+  quoteStatus?: string | null;
+  quoteNo?: string | null;
+  quoteId?: string | null;
+} | null | undefined): 'lead' | 'quote' {
+  // Legacy SENT marker: the quotation is prepared even when the row predates
+  // local quote links.
   if (String((e as any)?.rateStatus ?? '') === 'sent') return 'quote';
-  const items = Array.isArray((e as any)?.items) ? (e as any).items : [];
-  const quotable = (it: any): boolean => !!it && !it.notAvailable && (Number(it.finalRate) > 0 || it.rateAvailable === true);
-  if (!items.some(quotable)) return 'lead';
-  return items.every((it: any) => quotable(it) || it?.notAvailable === true) ? 'quote' : 'lead';
+  return hasLocalQuote(e) ? 'quote' : 'lead';
 }
 
 export function isManagementPendingEnquiry(e: EnquiryShape): boolean {

@@ -29,8 +29,9 @@ import {
   isSalesPendingEnquiry,
 } from './queues';
 import type { EnquiryStore } from './types';
+import { attachLocalQuoteState } from './quote-state';
 
-export const MGMT_QUEUES_KEY = 'enquiries:queues:v4';
+export const MGMT_QUEUES_KEY = 'enquiries:queues:v5';
 export const MGMT_QUEUES_TTL_MS = 60_000;
 const SALES_QUOTED_CAP = 100;
 
@@ -85,6 +86,9 @@ interface CachedQueues {
 async function computeManagementQueues(store: EnquiryStore, rev: number | null): Promise<CachedQueues> {
   // Newest-first (store contract) — every queue below inherits the order.
   const all = await store.listEnquiries();
+  // Review stage + quote chip need the platform's quotation link on every
+  // row (Quote Stage = an actual quotation exists, never merely ready).
+  await attachLocalQuoteState(all as any[]);
   // Same partition as the frontend (`ManagementReview.tsx`): pending ⊂ open,
   // history disjoint, unprocessed = every non-history row carrying items,
   // empty = item-less rows that are NOT concluded (terminal rows live in

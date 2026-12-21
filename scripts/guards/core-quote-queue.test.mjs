@@ -37,6 +37,13 @@ const ENQUIRIES = [
 describe('mirror parity', () => {
   it('isQuotableItem', () => { for (const l of LINES) assert.equal(be.isQuotableItem(l), fe.isQuotableItem(l), JSON.stringify(l)); });
   it('isReadyToQuote', () => { for (const e of ENQUIRIES) assert.equal(be.isReadyToQuote(e), fe.isReadyToQuote(e), JSON.stringify(e)); });
+  it('hasLocalQuote', () => {
+    const shapes = [
+      {}, null, { quoteStatus: 'sent' }, { quoteStatus: 'draft' }, { quoteNo: 'QTN-1' },
+      { quoteId: 'q-1' }, { quoteNo: '  ', quoteStatus: '' }, { quoteId: 'q-1', quoteStatus: 'declined' },
+    ];
+    for (const e of shapes) assert.equal(be.hasLocalQuote(e), fe.hasLocalQuote(e), JSON.stringify(e));
+  });
   it('open statuses + stale rule', () => {
     assert.deepEqual([...be.OPEN_QUOTE_STATUSES], [...fe.OPEN_QUOTE_STATUSES]);
     for (const s of ['draft', 'issued', 'sent', 'accepted', 'declined']) assert.equal(be.isOpenQuote(s), fe.isOpenQuote(s));

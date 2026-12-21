@@ -7,7 +7,6 @@
 // (`canCreateQuote`), so the tab and the button cannot disagree.
 import type { Enquiry } from "@/types";
 import { isVisibleSpecFlag } from "./queue";
-import { enquiryStage } from "./stage";
 import { canCreateQuote } from "@/core-quote/queue";
 
 export type LeadFilter = "all" | "fixspec" | "ratesready" | "queries";
@@ -34,7 +33,7 @@ export function fixSpecItemCount(e: Pick<Enquiry, "items">): number {
 export function isRatesReady(
   e: Pick<Enquiry, "items"> & { rateStatus?: string | null; quoteNo?: string | null; quoteStatus?: string | null },
 ): boolean {
-  return enquiryStage(e as any) === "quote" && canCreateQuote(e as any);
+  return canCreateQuote(e as any);
 }
 
 /** Does the row carry at least one open query (asks + answered-not-resolved)? */

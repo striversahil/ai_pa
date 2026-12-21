@@ -93,6 +93,7 @@ describe('an enquiry that already has a quotation cannot create another', () => 
     assert.equal(quoteQueue.hasLocalQuote({ quoteNo: 'QTN-1', quoteStatus: 'sent' }), true);
     assert.equal(quoteQueue.hasLocalQuote({ quoteStatus: 'draft' }), true);
     assert.equal(quoteQueue.hasLocalQuote({ quoteNo: 'QTN-1' }), true);
+    assert.equal(quoteQueue.hasLocalQuote({ quoteId: 'q-1' }), true);
     assert.equal(quoteQueue.hasLocalQuote({}), false);
     assert.equal(quoteQueue.hasLocalQuote(null), false);
   });

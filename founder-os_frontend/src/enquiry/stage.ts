@@ -1,29 +1,26 @@
 // enquiry/stage.ts — WHICH review stage an enquiry is in, and WHY a quoted
-// one came back (management panel, founder ask 2026-12-16).
+// one came back (management panel, founder ask 2026-12-16; corrected
+// 2026-12-21: Enquiry No 3 - 16 DEC TL had every line priced but no quotation,
+// yet appeared in Quote Stage Review).
 //
-// The Review Queue used to be one flat button bar (Active / Queries / Pending
-// from Sales / Pending from Procurement / History). It could not answer the
-// only question the desk actually has: where is THIS enquiry, and whose move
-// is it? Two stages replace that bar —
+// Two stages answer where THIS enquiry is and whose move it is:
 //
-//   lead  — the enquiry is still acquiring prices (spec fixes, rates awaited,
-//           management decisions). Nothing can be quoted yet.
-//   quote — every item is priced, so the work is the document: create, send,
-//           accept or decline.
+//   lead  — no quotation exists yet: prices/spec fixes are still being
+//           acquired, or every line is ready and Sales must create the quote.
+//   quote — a quotation exists: send, amend and close the document.
 //
-// The boundary is isReadyToQuote — the SAME predicate that lights up
-// "Create Quotation". An enquiry never gets a stage the product does not
-// already act on.
+// Quote Stage requires an actual quotation (local quote state or a legacy
+// `rateStatus='sent'`), NEVER merely `isReadyToQuote`. Ready-to-quote rows
+// without a quote stay in Lead Stage; the Sales Lead Engine's "Rates Ready"
+// lens keeps using `canCreateQuote` (isReadyToQuote && !hasLocalQuote).
 //
 // An amendment on a quoted enquiry (client asks about a rate, adds a product,
-// or changes a spec) does NOT move it back to lead: it is still the same
-// quotation being amended. variationSummary reports the outstanding work
-// instead, including which desk holds it and whether it needs a NEW rate or a
-// REVISED one.
+// or changes a spec) does NOT move it back to lead: the quotation exists, so
+// it stays in Quote Stage and variationSummary reports the outstanding work.
 //
 // mirror: founder-os_backend/src/modules/enquiries/queues.ts#enquiryStage
 // (guard management-stage-split) — change both together.
-import { isReadyToQuote } from "@/core-quote/queue";
+import { hasLocalQuote } from "@/core-quote/queue";
 import { openLoops } from "./queue";
 
 export type ReviewStage = "lead" | "quote";
@@ -34,23 +31,28 @@ export const STAGE_LABEL: Record<ReviewStage, string> = {
 };
 
 export const STAGE_HINT: Record<ReviewStage, string> = {
-  lead: "Still acquiring prices — spec fixes, rates awaited and decisions.",
-  quote: "Every item priced — create, send, amend and close the quotation.",
+  lead: "No quotation yet — prices, spec fixes and decisions.",
+  quote: "Quotation created — amend, send and close it.",
 };
 
-type StageEnquiry = { items?: any[] | null; rateStatus?: string | null };
+type StageEnquiry = {
+  items?: any[] | null;
+  rateStatus?: string | null;
+  quoteStatus?: string | null;
+  quoteNo?: string | null;
+  quoteId?: string | null;
+};
 
-/** A SENT enquiry is in Quote — the quotation is prepared. Finance may have
- *  dropped the rate fields of an item that went out, so item pricing alone
- *  would claim a completed quotation was never priced. */
+/** Legacy SENT marker: the quotation was prepared even when the row predates
+ *  local quote links. */
 export function isSent(e: StageEnquiry | null | undefined): boolean {
   return String((e as any)?.rateStatus ?? "") === "sent";
 }
 
-/** Stage of an enquiry: a row with no items cannot be quoted. */
+/** Stage of an enquiry: Quote only once a quotation exists. */
 export function enquiryStage(e: StageEnquiry | null | undefined): ReviewStage {
   if (isSent(e)) return "quote";
-  return isReadyToQuote(e as any) ? "quote" : "lead";
+  return hasLocalQuote(e) ? "quote" : "lead";
 }
 
 export interface VariationSummary {

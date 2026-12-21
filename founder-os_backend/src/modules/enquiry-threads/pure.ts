@@ -19,6 +19,7 @@
 // Guard: scripts/guards/enquiry-threads.test.mjs.
 import type { MeResponse } from '../auth/types';
 import { canManageRates } from '../enquiries/scopes';
+import { hasLocalQuote } from '../core-quote/queues';
 import { isSafeEnquiryFileKey } from '../../shared/enquiry-files';
 import {
   THREAD_CATEGORIES,
@@ -84,16 +85,18 @@ export function normalizeStage(v: unknown): ThreadStage | null {
   return v === 'lead' || v === 'quote' ? v : null;
 }
 
-/** Review stage an enquiry is in, for stamping a newly raised query. A SENT
- *  enquiry has its quotation prepared, so it is Quote (founder rule
- *  2026-12-17). Mirrors `enquiries/queues.ts#enquiryStage` — change both
- *  together (guard management-stage-split). */
-export function stageOf(e: { rateStatus?: string | null; items?: unknown } | null | undefined): ThreadStage {
+/** Review stage an enquiry is in, for stamping a newly raised query. Quote
+ *  only once a quotation exists (local quote state or legacy SENT marker).
+ *  Mirrors `enquiries/queues.ts#enquiryStage` — change both together (guard
+ *  management-stage-split). */
+export function stageOf(e: {
+  rateStatus?: string | null;
+  quoteStatus?: string | null;
+  quoteNo?: string | null;
+  quoteId?: string | null;
+} | null | undefined): ThreadStage {
   if (String(e?.rateStatus ?? '') === 'sent') return 'quote';
-  const items = Array.isArray(e?.items) ? (e!.items as any[]) : [];
-  const quotable = (it: any): boolean => !!it && !it.notAvailable && (Number(it.finalRate) > 0 || it.rateAvailable === true);
-  if (!items.some(quotable)) return 'lead';
-  return items.every((it: any) => quotable(it) || it?.notAvailable === true) ? 'quote' : 'lead';
+  return hasLocalQuote(e) ? 'quote' : 'lead';
 }
 
 export function isCategory(v: unknown): v is ThreadCategory {

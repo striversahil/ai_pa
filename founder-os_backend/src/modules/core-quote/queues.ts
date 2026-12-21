@@ -46,6 +46,14 @@ export function isReadyToQuote(e: { items?: ItemShape[] | null }): boolean {
   return items.every((it) => isQuotableItem(it) || it?.notAvailable === true);
 }
 
+/** True when the enquiry already carries a local quotation (any status) — the
+ *  Create quotation affordance must hide. Mirrors FE `hasLocalQuote`. */
+export function hasLocalQuote(
+  e: { quoteStatus?: string | null; quoteNo?: string | null; quoteId?: string | null } | null | undefined,
+): boolean {
+  return !!(String(e?.quoteId ?? '').trim() || String(e?.quoteNo ?? '').trim() || String(e?.quoteStatus ?? '').trim());
+}
+
 /** Per-item prefill: management final + customer discount → rate-available
  *  (agent's own price, starts blank) — qty/unit parsed from the enquiry, spec
  *  as description. The discounted line nets exactly to Management's final:
