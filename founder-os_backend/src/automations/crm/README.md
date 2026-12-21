@@ -108,6 +108,25 @@ typed query drops the tab predicate, so a dispatch ref no. finds its SO
 wherever it sits; the region and business-unit chips still filter. The same
 ref + note render as a **From sales** strip on every card.
 
+**One filter popover (2026-12-21).** Both dispatch surfaces render
+`components/ui/FilterPopover.tsx` instead of tab/region/BU pill rows: status
+single-select, regions + business units multi-select, active chips, Reset all
+and local saved views. Region/org tokens accept comma-separated any-of lists;
+`/api/crm/summary?view=` supplies the status-scoped region/BU facet counts.
+
+**Packaging & forwarding (2026-12-21, mig 0268).** A quote or Zoho
+`Packaging & Forwarding` line becomes the order's single
+`packagingCharge`/`packagingNote` (`packagingBase` = the part already in
+`value`), never a schedulable `CrmSoItem`. It shows as a 📦 charge row, prints
+on the SO sheet, and is included in the payable total only by its manual delta.
+
+**Sales-dashboard detail writes (2026-12-21).** Addresses, amend, cancel
+items/order and the packaging charge are open to every floor/sales reader
+across regions (`requireSalesDetailWrite`); scheduling, promise dates,
+reschedule and dispatch stay own-region. Accept copies billing + shipping from
+the linked Client Master; sales readers may also correct only those two client
+fields through the address-only Customer Master route (`canEditAddresses`).
+
 Rules live once per side and are asserted equal by
 `scripts/guards/crm-lifecycle.test.mjs`:
 backend `modules/crm/scheduling.ts` ↔ frontend `src/crm/lifecycle.ts`
