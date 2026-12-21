@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { CustomerAgeingRow, DebtorsAsOfCompare, LiveCollection, ReceiptAgeingSplit, SummaryRow } from "@/debtors-tracker/types";
+import type { CustomerAgeingRow, DebtorsAsOfCompare, DebtorsPerformance, LiveCollection, ReceiptAgeingSplit, SummaryRow } from "@/debtors-tracker/types";
 import { formatCompactINR, formatINR, isAdvanceReceipt, shortDate } from "@/debtors-tracker/types";
+import type { PerformancePeriod } from "@/debtors-tracker/performance-period";
 import { AGEING_BUCKETS as BUCKETS } from "@/debtors-tracker/buckets";
 import { debtorRegionLabel, matchesDebtorRegion, summarizeDebtorRegions, type DebtorRegionFilter, type DebtorRegionOption } from "@/debtors-tracker/regions";
 import ReceiptAgeingMini from "../ReceiptAgeingMini";
@@ -14,9 +15,11 @@ import { RegionStrip } from "./summary-tab/RegionStrip";
 import { MetricCard } from "./summary-tab/MetricCard";
 import { AdvanceQuadrant } from "./summary-tab/AdvanceQuadrant";
 import ComparisonSection from "./summary-tab/ComparisonSection";
+import CollectionPerformance from "./summary-tab/CollectionPerformance";
 
 export default function SummaryTab({
   summary, collections, customers, asOfIST, receiptAgeing, compare, regions,
+  performance, performanceLockedToRange, onPerformancePeriodChange,
 }: {
   summary: SummaryRow;
   collections: LiveCollection[];
@@ -27,6 +30,11 @@ export default function SummaryTab({
   compare?: DebtorsAsOfCompare | null;
   /** Live Sales region catalog names for labels. */
   regions?: DebtorRegionOption[];
+  /** Region-wise collection performance for the selected period. */
+  performance?: DebtorsPerformance | null;
+  /** Historical as-of range drives the performance period (selector locked). */
+  performanceLockedToRange?: boolean;
+  onPerformancePeriodChange: (next: PerformancePeriod) => void;
 }) {
   // Region scoping is client-side over the customer rows (they carry region);
   // receipts carry no region, so the Collections section below stays global.
@@ -109,6 +117,12 @@ export default function SummaryTab({
     }
   }
   const maxDaily = Math.max(1, ...days.map((d) => daily.get(d)?.total || 0));
+  const lastActivityDate = useMemo(() => {
+    let latest = "";
+    for (const c of collections) if (c.collectionDate && c.collectionDate > latest) latest = c.collectionDate;
+    for (const r of customers) if (r.lastInvoiceDate && r.lastInvoiceDate > latest) latest = r.lastInvoiceDate;
+    return latest || null;
+  }, [collections, customers]);
 
   return (
     <div className="space-y-10">
@@ -214,7 +228,7 @@ export default function SummaryTab({
         <SectionHeading
           eyebrow="Collections"
           title="Receipts & daily pace"
-          description="Money received against invoices — totals, latest activity and the daily collection rhythm. Receipts carry no region, so this section always covers all regions."
+          description="Money received against invoices — region-wise collection performance, totals, latest activity and the daily collection rhythm."
           accent="emerald"
           icon="collections"
           right={
@@ -229,6 +243,16 @@ export default function SummaryTab({
               )}
             </div>
           }
+        />
+
+        <CollectionPerformance
+          performance={performance}
+          lockedToRange={!!performanceLockedToRange}
+          onPeriodChange={onPerformancePeriodChange}
+          regions={regions}
+          activeRegion={regionFilter}
+          onPickRegion={setRegionFilter}
+          lastActivityDate={lastActivityDate}
         />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">

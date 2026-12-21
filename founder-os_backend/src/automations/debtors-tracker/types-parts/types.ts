@@ -1,7 +1,6 @@
 // Extracted verbatim from types.ts by scripts/refactor/split-module.mjs.
 // types.ts re-exports everything public here, so existing imports keep working.
-import type { AsOfCoverage, AsOfMovement, BucketMovement } from '../as-of';
-
+import type { AsOfCoverage, AsOfMovement, BucketMovement } from '../as-of'; import type { DebtorsPerformance } from '../performance';
 
 export interface DebtorRow {
   customerName: string;
@@ -118,6 +117,7 @@ export interface DebtorsTrackerPayload {
   /** Live Sales region catalog names — mirror: frontend types.ts. */ regions: { code: string; name: string }[];
   /** Week/month receipts split by the invoice ageing bucket on receipt date. */
   receiptAgeing: ReceiptAgeingSplit;
+  performance: DebtorsPerformance;
   /** Latest reminder attempts (dry-run now, live later). */
   reminders: LiveReminder[];
   meta: {

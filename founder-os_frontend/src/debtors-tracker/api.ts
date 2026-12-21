@@ -92,14 +92,19 @@ export async function importChunk(kind: ImportKind, text: string, cursor: number
 }
 
 /** Full live dashboard payload (same endpoint the screen uses).
- *  `asOf`/`from` request a point-in-time snapshot (read-only historical view). */
+ *  `asOf`/`from` request a point-in-time snapshot (read-only historical view);
+ *  `perfFrom`/`perfTo` pick the inclusive collection-performance period. */
 export async function getDebtorsTrackerData(opts: {
   asOf?: string | null;
   from?: string | null;
+  perfFrom?: string | null;
+  perfTo?: string | null;
 } = {}): Promise<DebtorsTrackerPayload> {
   const query = new URLSearchParams();
   if (opts.asOf) query.set("asOf", opts.asOf);
   if (opts.from) query.set("from", opts.from);
+  if (opts.perfFrom) query.set("perfFrom", opts.perfFrom);
+  if (opts.perfTo) query.set("perfTo", opts.perfTo);
   const qs = query.toString();
   const res = await fetch(`/api/debtors-tracker/data${qs ? `?${qs}` : ""}`, { cache: "no-store" });
   if (!res.ok) {

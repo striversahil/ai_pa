@@ -98,7 +98,8 @@ export function registerDebtorsTrackerRoutes(app: Hono<{ Bindings: Bindings }>):
 function registerDebtorsTrackerPrefix(app: Hono<{ Bindings: Bindings }>, prefix: string): void {
   // ── Data: KV-cached payload (sales or accounts) ──
   // `?asOf=YYYY-MM-DD&from=YYYY-MM-DD` = historical (read-only) snapshot;
-  // no params = today's live payload, byte-identical to before the feature.
+  // `?perfFrom=&perfTo=` = inclusive collection-performance period (defaults
+  // to last completed week, or follows `from` when a historical range is set).
   app.get(`${prefix}/data`, async (c) => {
     try {
       await requireTrackerRead(c);
@@ -107,6 +108,8 @@ function registerDebtorsTrackerPrefix(app: Hono<{ Bindings: Bindings }>, prefix:
       return c.json(await getDebtorsTrackerData({
         asOf: c.req.query('asOf') ?? null,
         from: c.req.query('from') ?? null,
+        perfFrom: c.req.query('perfFrom') ?? null,
+        perfTo: c.req.query('perfTo') ?? null,
       }));
     } catch (e) { return errorResponse(c, e); }
   });
