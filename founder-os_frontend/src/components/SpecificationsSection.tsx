@@ -448,12 +448,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                 </table>
                               </div>
                             )}
-                            {(it as any).aiSpecRemark && (
-                              <p className={`text-[11px] font-medium ${isComplete ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
-                                {String((it as any).aiSpecRemark)}
-                              </p>
-                            )}
-                            {isComplete && !(it as any).aiSpecRemark && (
+                            {isComplete && (
                               <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">All required details present — price lookup enabled for this item.</p>
                             )}
                             {isUncat && (
