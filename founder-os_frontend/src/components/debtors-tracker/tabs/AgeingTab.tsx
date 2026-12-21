@@ -29,7 +29,7 @@ export default function AgeingTab({
   onTopChanged: () => void;
   canAccounts: boolean;
 }) {
-  const [sortKey, setSortKey] = useState<SortKey>("grossDue");
+  const [sortKey, setSortKey] = useState<SortKey>("totalReceivable");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [situationFilter, setSituationFilter] = useState<string>("ALL");
   const [regionFilter, setRegionFilter] = useState<DebtorRegionFilter>("ALL");
@@ -291,8 +291,8 @@ export default function AgeingTab({
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-zinc-500 dark:text-zinc-400" title="Click any column header to sort — click again to reverse">Sort by · or click a column header</span>
         {([
-          ["grossDue", "Gross due"],
           ["totalReceivable", "Total receivable"],
+          ["grossDue", "Gross due"],
           ["netDue", "Net due"],
           ["lastInvoiceDate", "Last invoice date"],
         ] as const).map(([key, label]) => (

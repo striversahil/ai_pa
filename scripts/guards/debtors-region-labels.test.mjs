@@ -54,6 +54,12 @@ describe('debtors region labels + master authority', () => {
     assert.doesNotMatch(summary, /label="Net due"/, 'Net due card must stay removed');
   });
 
+  it('customer ageing defaults to sorting by total receivable desc', () => {
+    const ageing = read('founder-os_frontend', 'src', 'components', 'debtors-tracker', 'tabs', 'AgeingTab.tsx');
+    assert.match(ageing, /useState<SortKey>\("totalReceivable"\)/, 'default sort must be total receivable');
+    assert.match(ageing, /\["totalReceivable", "Total receivable"\],\s*\["grossDue", "Gross due"\]/, 'Total receivable chip must lead');
+  });
+
   it('every summary KPI uses total receivable (strip, distribution, promises)', () => {
     const strip = read('founder-os_frontend', 'src', 'components', 'debtors-tracker', 'tabs', 'summary-tab', 'RegionStrip.tsx');
     assert.match(strip, /r\.totalReceivable/, 'region strip must show total receivable');
