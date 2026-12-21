@@ -38,6 +38,7 @@ import {
   rescheduleOrder,
   scheduleOrder,
   updateAddresses,
+  updatePackaging,
 } from '../../modules/crm/store';
 import { normalizeView } from '../../modules/crm/types';
 import { listOrdersPaged } from '../../modules/crm/list-page';
@@ -173,6 +174,14 @@ async function requireDispatchWrite(c: any): Promise<Viewer | Response> {
   return denied ?? v;
 }
 
+/** Sales-dashboard detail writes (addresses, amend, cancel items/order,
+ *  packaging): EVERY reader who passed requireRead, across regions. The
+ *  founder ask (2026-12-21) separates these client-facing edits from the
+ *  region-locked scheduling/dispatch transitions above. */
+async function requireSalesDetailWrite(c: any): Promise<Viewer | Response> {
+  return requireRead(c);
+}
+
 /** Floor-cancel reversal is root-only. */
 async function requireRootWrite(c: any): Promise<Viewer | Response> {
   const v = await viewer(c);
@@ -207,6 +216,9 @@ function viewerMeta(v: Viewer) {
     // wire — always true — so a shell never has to guess the capability.
     canWrite: true,
     canPromise: true,
+    // Sales-dashboard detail writes (addresses, amend, cancel, packaging) are
+    // open to every floor/sales reader, across regions (2026-12-21).
+    canEditDetails: true,
     invoiceGate: v.invoiceGate,
   };
 }
@@ -276,9 +288,11 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const region = scopedRegion(c);
     const org = scopedOrg(c);
     try {
-      // The region + BU facets feed every reader's chips (both are viewable).
-      const counts = await dispatchSummary(undefined, region, org);
-      return c.json({ counts, region, org, viewer: viewerMeta(v) });
+      // The region + BU facets feed every reader's filter popover (both are
+      // viewable). `view` scopes the facet counts to the selected status.
+      const view = normalizeView(c.req.query('view'));
+      const counts = await dispatchSummary(undefined, region, org, view);
+      return c.json({ counts, region, org, view, viewer: viewerMeta(v) });
     } catch (e) {
       return fail(c, e);
     }
@@ -469,7 +483,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // is the client-confirmation note and every line is audit-logged. Nothing
   // is written back to Zoho Books (read-only).
   app.put('/api/crm/orders/:id/items', async (c) => {
-    const v = await requireDispatchWrite(c);
+    const v = await requireSalesDetailWrite(c);
     if (v instanceof Response) return v;
     const body = await readBody(c);
     try {
@@ -509,11 +523,9 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // own-region only, enforced from the session like promise dates). Reopen
   // stays root-only.
   app.post('/api/crm/orders/:id/cancel-local', async (c) => {
-    const v = await requireRead(c);
+    const v = await requireSalesDetailWrite(c);
     if (v instanceof Response) return v;
     const idOrSo = c.req.param('id');
-    const denied = await ownRegionDenial(c, v, idOrSo);
-    if (denied) return denied;
     const body = await readBody(c);
     try {
       const res = await cancelOrderLocal({
@@ -535,11 +547,9 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // to cancel is rejected, and cancelling every live line in full stays a
   // whole-SO cancel so partial vs full stays unambiguous.
   app.post('/api/crm/orders/:id/cancel-items', async (c) => {
-    const v = await requireRead(c);
+    const v = await requireSalesDetailWrite(c);
     if (v instanceof Response) return v;
     const idOrSo = c.req.param('id');
-    const denied = await ownRegionDenial(c, v, idOrSo);
-    if (denied) return denied;
     const body = await readBody(c);
     const legacyIds = Array.isArray(body?.itemIds)
       ? body.itemIds.map((e: any) => String((e as any)?.itemId ?? e ?? ''))
@@ -595,7 +605,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // The edit sets the edited marker, so the Zoho sync leaves that address
   // alone afterwards. Nothing is written back to Zoho Books (read-only).
   app.put('/api/crm/orders/:id/addresses', async (c) => {
-    const v = await requireDispatchWrite(c);
+    const v = await requireSalesDetailWrite(c);
     if (v instanceof Response) return v;
     const body = await readBody(c);
     try {
@@ -606,6 +616,26 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'addresses_updated', so: res.order?.soNumber });
+      return c.json({ ok: true, order: await sanitizeOrder(c, v, res.order) });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  // ── Packaging & forwarding charge (sales-dashboard detail write) ───────────
+  // One non-dispatchable custom charge per order. Never enters the schedule.
+  app.put('/api/crm/orders/:id/packaging', async (c) => {
+    const v = await requireSalesDetailWrite(c);
+    if (v instanceof Response) return v;
+    const body = await readBody(c);
+    try {
+      const res = await updatePackaging({
+        idOrSo: c.req.param('id'),
+        charge: Number(body?.charge ?? 0),
+        note: body?.note === undefined || body?.note === null ? '' : String(body.note),
+        actor: v.name,
+      });
+      notifyLive(c, { type: 'crm', action: 'packaging_updated', so: res.order?.soNumber });
       return c.json({ ok: true, order: await sanitizeOrder(c, v, res.order) });
     } catch (e) {
       return fail(c, e);

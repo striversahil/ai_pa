@@ -16,7 +16,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Package, Trash2, Truck, X } from "lucide-react";
 import type { CrmOrder, CrmProofFile } from "./types";
-import { LIFECYCLE_META } from "./types";
+import { LIFECYCLE_META, payableOrderValue } from "./types";
 import {
   effectiveName,
   effectiveQty,
@@ -51,6 +51,7 @@ export default function OrderPanel({
   order,
   initialMode,
   canWrite,
+  canEditDetails,
   promiseOnly = false,
   salesView = false,
   invoiceGate = "enforce",
@@ -60,6 +61,10 @@ export default function OrderPanel({
   order: CrmOrder;
   initialMode: PanelMode;
   canWrite: boolean;
+  /** Addresses, amend, cancel items/order, packaging — every sales-dashboard
+      reader, across regions (server-enforced, 2026-12-21). Defaults to the
+      old floor-write flag for callers that predate the split. */
+  canEditDetails?: boolean;
   /** Server invoice gate: `off` unlocks dispatch with no invoice PDF
       (Setting `crm:invoice_gate`, root-toggled in Settings). */
   invoiceGate?: "enforce" | "off";
@@ -75,6 +80,7 @@ export default function OrderPanel({
 }) {
   const today = istToday();
   const floorWrite = canWrite && !promiseOnly;
+  const detailWrite = canEditDetails ?? floorWrite;
   const [mode, setMode] = useState<PanelMode>(initialMode);
   // Full detail (proofs + audit events) lives only on the order-detail
   // endpoint — dashboard list rows carry items but no proofs/events. Fetch it
@@ -129,6 +135,11 @@ export default function OrderPanel({
   const [addrOverride, setAddrOverride] = useState<{ billing?: string | null; billingBy?: string | null; shipping?: string | null; shippingBy?: string | null } | null>(null);
   const [addrSaving, setAddrSaving] = useState(false);
   const [addrError, setAddrError] = useState<string | null>(null);
+  // Packaging & forwarding charge (non-dispatchable, one per order).
+  const [pkgCharge, setPkgCharge] = useState(String(order.packagingCharge || ""));
+  const [pkgNote, setPkgNote] = useState(order.packagingNote || "");
+  const [pkgSaving, setPkgSaving] = useState(false);
+  const [pkgError, setPkgError] = useState<string | null>(null);
 
   // ── Amend items (client-confirmed floor overlay) ─────────────────────────
   // Local state only until Save: qty + name drafts per line, remove ticks,
@@ -240,6 +251,35 @@ export default function OrderPanel({
       setProofError(e?.message || "Upload failed — please retry.");
     } finally {
       setProofBusy(null);
+    }
+  };
+
+  useEffect(() => {
+    setPkgCharge(String(order.packagingCharge || ""));
+    setPkgNote(order.packagingNote || "");
+    setPkgError(null);
+  }, [order.id]);
+
+  const savePackaging = async () => {
+    const charge = Number(pkgCharge || 0);
+    if (!Number.isFinite(charge) || charge < 0) {
+      setPkgError("Enter a charge of 0 or more.");
+      return;
+    }
+    setPkgSaving(true);
+    setPkgError(null);
+    try {
+      const res = await crmApi.updatePackaging(order.id, { charge, note: pkgNote.trim() });
+      if (res?.order) {
+        setDetail(res.order);
+        setPkgCharge(String(res.order.packagingCharge || ""));
+        setPkgNote(res.order.packagingNote || "");
+      }
+      onChanged();
+    } catch (e: any) {
+      setPkgError(String(e?.message || e));
+    } finally {
+      setPkgSaving(false);
     }
   };
 
@@ -578,7 +618,12 @@ export default function OrderPanel({
                   <span className="ml-2 text-[11px] text-zinc-400">{ageLabel(order.createdDate, today)}</span>
                 </DetailRow>
                 <DetailRow label="Order value">
-                  <span className="font-semibold tabular-nums">{inr(order.value)}</span>
+                  <span className="font-semibold tabular-nums">{inr(payableOrderValue(full))}</span>
+                  {Number(full.packagingCharge) > 0 ? (
+                    <span className="ml-2 text-[10px] font-semibold text-amber-600 dark:text-amber-400" title="Packaging & forwarding charge (not scheduled)">
+                      📦 {inr(Number(full.packagingCharge))}
+                    </span>
+                  ) : null}
                 </DetailRow>
                 <DetailRow label="Salesperson">{order.salesperson || "Unassigned"}</DetailRow>
                 <DetailRow label="Payment terms">
@@ -587,8 +632,8 @@ export default function OrderPanel({
               </dl>
             </section>
             <section className="space-y-3">
-              <AddressCard label="Billing address" value={addrOverride?.billing ?? order.billingAddress} editedBy={addrOverride?.billingBy ?? order.billingAddressEditedBy} canEdit={floorWrite} saving={addrSaving} onSave={(t) => saveAddress("billing", t)} />
-              <AddressCard label="Shipping address" value={addrOverride?.shipping ?? order.shippingAddress} editedBy={addrOverride?.shippingBy ?? order.shippingAddressEditedBy} canEdit={floorWrite} saving={addrSaving} onSave={(t) => saveAddress("shipping", t)} />
+              <AddressCard label="Billing address" value={addrOverride?.billing ?? order.billingAddress} editedBy={addrOverride?.billingBy ?? order.billingAddressEditedBy} canEdit={detailWrite} saving={addrSaving} onSave={(t) => saveAddress("billing", t)} />
+              <AddressCard label="Shipping address" value={addrOverride?.shipping ?? order.shippingAddress} editedBy={addrOverride?.shippingBy ?? order.shippingAddressEditedBy} canEdit={detailWrite} saving={addrSaving} onSave={(t) => saveAddress("shipping", t)} />
             </section>
           </div>
           {/* Sales → dispatch hand-off the agent wrote at Accept. A named
@@ -757,7 +802,31 @@ export default function OrderPanel({
                     </tr>
                   );
                 })}
-                {items.length === 0 && (
+                {(Number(full.packagingCharge) > 0 || !!full.packagingNote) && (
+                  <tr className="border-t border-amber-500/20 bg-amber-500/5 align-top">
+                    {mode !== "view" && <td className="px-2 py-2" />}
+                    <td className="px-2 py-2">
+                      <div className="font-medium text-zinc-800 dark:text-zinc-100">
+                        📦 Packaging &amp; forwarding
+                        <span className="ml-1 rounded-full bg-amber-500/15 px-1.5 py-px text-[9px] font-bold text-amber-700 dark:text-amber-300">charge · not scheduled</span>
+                      </div>
+                      {full.packagingNote ? (
+                        <div className="mt-0.5 max-w-[320px] whitespace-pre-wrap text-[10px] text-zinc-500 dark:text-zinc-400">{full.packagingNote}</div>
+                      ) : null}
+                    </td>
+                    <td className="px-2 py-2 text-right tabular-nums text-zinc-700 dark:text-zinc-300">
+                      <b>1</b>
+                    </td>
+                    <td className="px-2 py-2">
+                      <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Charge</span>
+                    </td>
+                    <td className="px-2 py-2 text-right font-semibold tabular-nums text-zinc-700 dark:text-zinc-300">
+                      {inr(Number(full.packagingCharge))}
+                    </td>
+                    {mode !== "view" && <td className="px-2 py-2 text-[10px] text-zinc-400">—</td>}
+                  </tr>
+                )}
+                {items.length === 0 && !(Number(full.packagingCharge) > 0 || !!full.packagingNote) && (
                   <tr>
                     <td colSpan={6} className="px-3 py-6 text-center text-xs text-zinc-500">
                       No line items captured yet — they fill in on the next sync tick.
@@ -767,6 +836,50 @@ export default function OrderPanel({
               </tbody>
             </table>
           </div>
+
+          {mode === "view" && detailWrite && !locallyCancelled && order.sourceState !== "deleted_source" && (
+            <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+              <h3 className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                📦 Packaging &amp; forwarding — custom charge
+              </h3>
+              <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Added to the order total and SO sheet, never scheduled or dispatched.
+              </p>
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <label className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                  Charge (₹)
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={pkgCharge}
+                    onChange={(e) => setPkgCharge(e.target.value)}
+                    placeholder="0"
+                    className="ml-1.5 w-28 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
+                  />
+                </label>
+                <label className="min-w-[180px] flex-1 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                  Note
+                  <input
+                    value={pkgNote}
+                    onChange={(e) => setPkgNote(e.target.value)}
+                    maxLength={300}
+                    placeholder="e.g. wooden crate + transport"
+                    className="ml-1.5 w-[calc(100%-3rem)] rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void savePackaging()}
+                  disabled={pkgSaving}
+                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-500 disabled:opacity-50"
+                >
+                  {pkgSaving ? "Saving…" : "Save charge"}
+                </button>
+              </div>
+              {pkgError && <p className="mt-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400">{pkgError}</p>}
+            </div>
+          )}
 
           {/* Floor-cancelled banner — the client called the whole SO off. Every
               floor action stays locked until root reopens it. */}
@@ -787,32 +900,26 @@ export default function OrderPanel({
             </div>
           )}
 
-          {/* Amend (floor-only) + Cancel (single dialog: lines + whole SO, anyone
-              with CRM read — sales agents cancel their OWN region's orders,
-              enforced server-side; every change is logged against the
-              confirmation note). */}
-          {(mode === "view" && (floorWrite || canWrite) && !locallyCancelled && order.sourceState !== "deleted_source") && (
+          {/* Amend + Cancel (single dialog: lines + whole SO) — every sales
+              dashboard reader, across regions (server-enforced, 2026-12-21). */}
+          {(mode === "view" && detailWrite && !locallyCancelled && order.sourceState !== "deleted_source") && (
             <div className="mt-3 flex flex-wrap gap-2">
-              {floorWrite && (
               <button
                 onClick={() => (amendOpen ? setAmendOpen(false) : openAmend())}
                 className="rounded-lg border border-indigo-500/40 px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
               >
                 {amendOpen ? "Close amendment" : "Amend items"}
               </button>
-              )}
-              {canWrite && (
               <button
                 onClick={() => { setCancelOpen(!cancelOpen); setCancelError(null); }}
                 className="rounded-lg border border-rose-500/40 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
               >
                 {cancelOpen ? "Close cancel" : "Cancel"}
               </button>
-              )}
             </div>
           )}
 
-          {mode === "view" && amendOpen && floorWrite && !locallyCancelled && (
+          {mode === "view" && amendOpen && detailWrite && !locallyCancelled && (
             <div className="mt-3 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3">
               <h3 className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                 Amend items — as confirmed by the client
@@ -933,7 +1040,7 @@ export default function OrderPanel({
             </div>
           )}
 
-          {mode === "view" && cancelOpen && canWrite && !locallyCancelled && (
+          {mode === "view" && cancelOpen && detailWrite && !locallyCancelled && (
             <CancelDialog
               order={full}
               onClose={() => setCancelOpen(false)}

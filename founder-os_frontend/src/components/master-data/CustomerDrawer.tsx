@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CustomerSectionDef, MasterCustomer, MasterCustomerDetail, TypeBaseEntry } from "@/master-data/types";
-import { getMasterCustomer, getTypeBases, patchMasterCustomer, deleteMasterCustomer, getExtraSchema } from "@/master-data/api";
+import { getMasterCustomer, getTypeBases, patchMasterCustomer, patchMasterCustomerAddresses, deleteMasterCustomer, getExtraSchema } from "@/master-data/api";
 import { normalizeExtraValues } from "@/master-data/extra";
 import { fmtDayYear } from "@/lib/format";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -17,11 +17,13 @@ import { proposeCustomerChange } from "@/customer-records/changes";
 import type { Draft } from "./customer-drawer/types";
 
 export default function CustomerDrawer({
-  customerId, seed, canEdit, canManage, canDelete, canPropose = !canEdit, onClose, onSaved, onDeleted,
+  customerId, seed, canEdit, canEditAddresses = false, canManage, canDelete, canPropose = !canEdit, onClose, onSaved, onDeleted,
 }: {
   customerId: string | null;
   seed: MasterCustomer | null;
   canEdit: boolean;
+  /** Billing + shipping only — every sales-dashboard viewer (2026-12-21). */
+  canEditAddresses?: boolean;
   canManage: boolean;
   /** Read-only viewers (telecallers) may suggest an edit; a team lead of the
    *  region or the sales head approves it before it reaches the master. */
@@ -36,6 +38,7 @@ export default function CustomerDrawer({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [addressEditing, setAddressEditing] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -49,7 +52,8 @@ export default function CustomerDrawer({
   const [notice, setNotice] = useState<string | null>(null);
   const copyTimer = useRef<number | null>(null);
   // Propose mode = a non-editor editing a draft that is sent for approval.
-  const proposing = !canEdit && canPropose && editing;
+  const proposing = !canEdit && canPropose && editing && !addressEditing;
+  const addressOnly = !canEdit && canEditAddresses && addressEditing;
   const formManage = canManage || proposing;
   const titleId = useId();
 
@@ -61,6 +65,7 @@ export default function CustomerDrawer({
     setDetail(null);
     setDraft(null);
     setEditing(false);
+    setAddressEditing(false);
     setSaveError(null);
     setConfirmDelete(false);
     setCopyState("idle");
@@ -134,6 +139,26 @@ export default function CustomerDrawer({
 
   const save = async () => {
     if (!detail || !draft || changedKeys.length === 0) return;
+    if (addressOnly) {
+      setSaving(true);
+      setSaveError(null);
+      setNotice(null);
+      try {
+        const updated = await patchMasterCustomerAddresses(detail.id, {
+          shippingAddress: draft.shippingAddress,
+          billingAddress: draft.billingAddress,
+        });
+        setDetail(updated);
+        setDraft(toDraft(updated));
+        setAddressEditing(false);
+        onSaved();
+      } catch (e: any) {
+        setSaveError(e?.message || "Could not save the addresses");
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     if (draft.customerTypes.length === 0) {
       setSaveError("Pick at least one client type before saving.");
       return;
@@ -193,15 +218,17 @@ export default function CustomerDrawer({
     }
   };
 
-  const footerNote = editing
-    ? changedKeys.length === 0
-      ? "No changes yet"
-      : `${changedKeys.length} field${changedKeys.length === 1 ? "" : "s"} changed`
-    : detail?.updatedAt
-      ? `Updated ${fmtDayYear(detail.updatedAt)}`
-      : loading
-        ? "Loading the full record…"
-        : "Customer record";
+  const footerNote = addressOnly
+    ? "Editing billing + shipping addresses only"
+    : editing
+      ? changedKeys.length === 0
+        ? "No changes yet"
+        : `${changedKeys.length} field${changedKeys.length === 1 ? "" : "s"} changed`
+      : detail?.updatedAt
+        ? `Updated ${fmtDayYear(detail.updatedAt)}`
+        : loading
+          ? "Loading the full record…"
+          : "Customer record";
 
   return (
     <Drawer
@@ -214,37 +241,58 @@ export default function CustomerDrawer({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
             {footerNote}
-            {!canEdit && !canPropose && <span> · Read-only</span>}
+            {!canEdit && !canPropose && !canEditAddresses && <span> · Read-only</span>}
           </p>
-          {!canEdit && canPropose ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {editing ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {!canEdit && canEditAddresses ? (
+              addressOnly ? (
                 <>
-                  <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (optional)"
-                    className="min-w-[160px] rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" />
-                  <GhostButton onClick={() => { setDraft(original); setEditing(false); setSaveError(null); }}>Cancel</GhostButton>
-                  <PrimaryButton onClick={() => void save()} disabled={saving || changedKeys.length === 0 || !!typeError || schemaLoading}>
-                    {saving ? "Sending…" : "Send for approval"}
+                  <GhostButton onClick={() => { setDraft(original); setAddressEditing(false); setSaveError(null); }}>Cancel</GhostButton>
+                  <PrimaryButton onClick={() => void save()} disabled={saving || changedKeys.length === 0}>
+                    {saving ? "Saving…" : "Save addresses"}
                   </PrimaryButton>
                 </>
               ) : (
-                <PrimaryButton onClick={() => { setNotice(null); setEditing(true); }} disabled={loading || !detail}>Suggest changes</PrimaryButton>
-              )}
-            </div>
-          ) : canEdit ? (
-            <div className="flex items-center gap-2">
-              {editing ? (
-                <>
-                  <GhostButton onClick={() => { setDraft(original); setEditing(false); setSaveError(null); }}>Cancel</GhostButton>
-                  <PrimaryButton onClick={() => void save()} disabled={saving || changedKeys.length === 0 || !!typeError || schemaLoading}>
-                    {saving ? "Saving…" : "Save changes"}
-                  </PrimaryButton>
-                </>
-              ) : (
-                <PrimaryButton onClick={() => setEditing(true)} disabled={loading || !detail}>Edit record</PrimaryButton>
-              )}
-            </div>
-          ) : null}
+                <button
+                  type="button"
+                  onClick={() => { setNotice(null); setDraft(original); setAddressEditing(true); }}
+                  disabled={loading || !detail}
+                  className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  Edit addresses
+                </button>
+              )
+            ) : null}
+            {!addressEditing && !canEdit && canPropose ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {editing ? (
+                  <>
+                    <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (optional)"
+                      className="min-w-[160px] rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-800 outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100" />
+                    <GhostButton onClick={() => { setDraft(original); setEditing(false); setSaveError(null); }}>Cancel</GhostButton>
+                    <PrimaryButton onClick={() => void save()} disabled={saving || changedKeys.length === 0 || !!typeError || schemaLoading}>
+                      {saving ? "Sending…" : "Send for approval"}
+                    </PrimaryButton>
+                  </>
+                ) : (
+                  <PrimaryButton onClick={() => { setNotice(null); setEditing(true); }} disabled={loading || !detail}>Suggest changes</PrimaryButton>
+                )}
+              </div>
+            ) : canEdit ? (
+              <div className="flex items-center gap-2">
+                {editing ? (
+                  <>
+                    <GhostButton onClick={() => { setDraft(original); setEditing(false); setSaveError(null); }}>Cancel</GhostButton>
+                    <PrimaryButton onClick={() => void save()} disabled={saving || changedKeys.length === 0 || !!typeError || schemaLoading}>
+                      {saving ? "Saving…" : "Save changes"}
+                    </PrimaryButton>
+                  </>
+                ) : (
+                  <PrimaryButton onClick={() => setEditing(true)} disabled={loading || !detail}>Edit record</PrimaryButton>
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
       }
       title={
@@ -289,7 +337,8 @@ export default function CustomerDrawer({
             shown={shown}
             detail={detail}
             draft={draft}
-            editing={editing}
+            editing={canEdit && editing}
+            addressEditing={addressOnly}
             set={set}
             typeBases={typeBases}
             canManage={formManage}

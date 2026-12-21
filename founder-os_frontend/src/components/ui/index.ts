@@ -14,6 +14,8 @@ export type { TabBarItem, TabBarVariant } from "./TabBar";
 export { SectionTabs } from "./SectionTabs";
 export { FilterChips } from "./FilterChips";
 export type { FilterChip } from "./FilterChips";
+export { FilterPopover, ActiveFilterChips } from "./FilterPopover";
+export type { FilterGroup, FilterOption, FilterStatusOption, SavedFilterView, ActiveChip } from "./FilterPopover";
 export { Button, buttonClass } from "./Button";
 export { Pager, PageJumper, ChangesBanner } from "./Pager";
 export type { ButtonVariant, ButtonSize } from "./Button";

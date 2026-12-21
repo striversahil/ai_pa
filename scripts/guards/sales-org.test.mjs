@@ -137,7 +137,7 @@ describe('every Sales view segments by BU', () => {
   it('the dispatch floor filters + facets by org', () => {
     assert.match(crmRoute, /const org = scopedOrg\(c\)/);
     assert.match(crmRoute, /listOrdersPaged\(\{ view, region, org \}/);
-    assert.match(crmRoute, /dispatchSummary\(undefined, region, org\)/);
+    assert.match(crmRoute, /dispatchSummary\(undefined, region, org, view\)/);
     assert.match(crmIo, /if \(!orgMatches\(o\.org, org\)\) return false/);
     assert.match(crmIo, /counts\.orgs = orgs/);
   });

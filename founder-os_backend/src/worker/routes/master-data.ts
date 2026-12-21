@@ -28,7 +28,7 @@ import {
  getCustomerExtraSchema, getCustomerTypeSchemas, saveCustomerTypeSchema, deleteCustomerTypeSchema,
 } from '../../modules/master-data/customer-schema-service';
 import {
-  canEditMaster, canViewMaster, isMasterManager, isSalesHead, listEditors, setEditor,
+  canEditMaster, canViewMaster, hasSalesDashboardAccess, isMasterManager, isSalesHead, listEditors, setEditor,
 } from '../../modules/master-data/editors';
 import type { CreateCustomerInput, CustomerPatch, DuplicateReview } from '../../modules/master-data/types';
 import { createCustomer } from '../../modules/master-data/create';
@@ -37,6 +37,7 @@ import {
 } from '../../modules/master-data/list-query';
 import { getLedgerForMaster, getOutstandingForMaster, outstandingIndex, saveSituationForMaster } from '../../modules/master-data/outstanding';
 import { requireRecordEdit, requireRecordView } from './master-data-access';
+import { registerMasterDataAddressRoutes } from './master-data-addresses';
 import { buildCustomerExport, exportFilename, exportFormat } from '../../modules/master-data/export';
 import { exportFieldOptions, exportNeeds, resolveExportFields } from '../../modules/master-data/export-fields';
 import { parsePageQuery } from '../../shared/paging';
@@ -279,6 +280,11 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
     }
   });
 
+  // ── Address-only edit (everyone with Sales dashboard access) ──────────────
+  // Split into its own module (master-data-addresses.ts) to keep this route
+  // file under the 400-line threshold; the SO inherits these at Accept.
+  registerMasterDataAddressRoutes(app);
+
   // ── Manual new client (sales-head/root only, beside the JSON import) ───────
   app.post('/api/master-data/customers', async (c) => {
     try {
@@ -372,6 +378,7 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
       const me = await requireView(c);
       return c.json({
         canEdit: canEditMaster(me),
+        canEditAddresses: canEditMaster(me) || hasSalesDashboardAccess(me),
         canAppoint: isMasterManager(me),
         canCreate: isMasterManager(me),
         canImport: !!me.isRoot,

@@ -69,11 +69,12 @@ describe('dispatch cash is a floor surface', () => {
     assert.ok(!accountsView.includes('"cash"'), 'AccountsView still has a cash member');
   });
 
-  it('the floor tab renders the ledger only when its tab is open', () => {
+  it('the floor renders the ledger only when its button is open', () => {
     const dash = fe('components/CrmDashboard.tsx');
-    assert.ok(dash.includes('CASH_TAB'), 'no cash tab on the floor');
- assert.ok(dash.includes('canCash ? [CASH_TAB] : []'), 'cash tab is not cash-gated');
- assert.ok(dash.includes('<CrmCashPanel canWrite={canCash} />'));
+    assert.ok(dash.includes('Dispatch cash'), 'no cash button on the floor');
+    assert.ok(dash.includes('toggleCash'), 'the cash button does not toggle the ledger');
+    assert.ok(dash.includes('cashOpen ?'), 'the ledger is not conditionally rendered');
+    assert.ok(dash.includes('<CrmCashPanel canWrite={canCash} />'));
     const shell = fe('components/CrmCashPanel.tsx');
     assert.ok(shell.includes('useCrmCash'), 'the ledger is not fetched through the domain hook');
     assert.ok(fe('crm/api.ts').includes('cash: () =>'));
@@ -93,9 +94,9 @@ describe('floor access is open — no role or desk gates the dispatch floor', ()
   assert.ok(!/Dispatch floor access required/.test(crm), 'the old 403 came back');
  });
 
- it('the tab bar filters no tab by role', () => {
+ it('the status filter lists every tab — no role gate', () => {
   const dash = fe('components/CrmDashboard.tsx');
-  assert.ok(dash.includes('...TABS,'), 'the tab bar filters a tab by role');
+  assert.ok(dash.includes('TABS.map'), 'the status filter no longer lists the workflow tabs');
   assert.ok(!dash.includes('canSchedule'), 'the dashboard still reads a scheduling flag');
  });
 

@@ -63,6 +63,16 @@ export function canViewMaster(me: MeResponse | null): boolean {
   return held.has('master-data') || held.has('enquiry-tracker');
 }
 
+/** Everyone who can open the Sales workspace / CRM dispatch surfaces (the
+ *  same audience as requireRead on the floor). Used for the address-only
+ *  client edit: they may change shipping + billing, never any other field. */
+export function hasSalesDashboardAccess(me: MeResponse | null): boolean {
+  if (!me) return false;
+  if (me.isAdmin || me.isRoot) return true;
+  const held = heldScopes(me);
+  return held.has('sales-head') || held.has('crm') || held.has('dispatch') || held.has('telecalling');
+}
+
 /** Latest grant/revoke per user, for the panel's "appointed by" line. */
 async function appointmentTrail(): Promise<Map<string, { actor: string; at: string; action: string }>> {
   const db = masterDb();

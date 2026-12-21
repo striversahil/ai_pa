@@ -58,19 +58,31 @@ export function resolveOrderRegion(
 }
 
 /** Does this order's region pass the viewer's region filter?
- *  `filter` semantics: 'all'/'' → everything, 'unmapped' → region '', else exact. */
+ *  `filter` semantics: 'all'/'' → everything, 'unmapped' → region '', else
+ *  exact. A comma-separated list is a multi-select (any-of) filter. */
 export function regionMatches(orderRegion: unknown, filter: unknown): boolean {
-  const want = String(filter ?? '').trim();
+  const want = normalizeRegionFilter(filter);
   if (!want || want === ALL_REGIONS_TOKEN) return true;
   const have = String(orderRegion ?? '').trim();
-  if (want === 'unmapped') return have === UNMAPPED_REGION;
-  return have === want;
+  return want.split(',').some((token) => (token === 'unmapped' ? have === UNMAPPED_REGION : have === token));
 }
 
-/** Normalize a requested region filter to the API contract. */
+/** Normalize a requested region filter to the API contract. Comma-separated
+ *  values become a canonical sorted list; 'all' wins when present. */
 export function normalizeRegionFilter(v: unknown): string {
   const raw = String(v ?? '').trim();
-  if (!raw || raw.toLowerCase() === ALL_REGIONS_TOKEN) return ALL_REGIONS_TOKEN;
-  if (raw.toLowerCase() === 'unmapped') return 'unmapped';
-  return raw.toUpperCase();
+  if (!raw) return ALL_REGIONS_TOKEN;
+  const tokens = raw
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (!tokens.length) return ALL_REGIONS_TOKEN;
+  const out = new Set<string>();
+  for (const t of tokens) {
+    if (t.toLowerCase() === ALL_REGIONS_TOKEN) return ALL_REGIONS_TOKEN;
+    if (t.toLowerCase() === 'unmapped') out.add('unmapped');
+    else out.add(t.toUpperCase());
+  }
+  if (!out.size) return ALL_REGIONS_TOKEN;
+  return [...out].sort().join(',');
 }

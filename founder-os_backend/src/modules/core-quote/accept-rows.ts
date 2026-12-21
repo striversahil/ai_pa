@@ -3,6 +3,7 @@
 // becomes. accept.ts owns the claim → batch → stamp sequence. Guard
 // core-quote-accept-so.
 import { canTransition, httpError, round2 } from './pure';
+import { isChargeLine } from '../crm/store-parts/pure';
 import type { CoreQuote, CoreQuoteItem } from './types';
 
 /** Refuse an SO that could never be dispatched. */
@@ -23,19 +24,33 @@ export function assertDispatchContext(note: unknown, refNo: unknown): { note: st
   return { note: n, refNo: r };
 }
 
-/** The CRM rows one accepted quotation becomes. */
-export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string; dispatchNote?: string; dispatchRefNo?: string }) {
+/** The CRM rows one accepted quotation becomes. Packaging & forwarding
+ *  lines are NOT schedulable items: they are folded into the order's single
+ *  custom charge (with `packagingBase` = the amount already inside the quote
+ *  total) so the dispatch floor never dates or ships them. */
+export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string; dispatchNote?: string; dispatchRefNo?: string; billingAddress?: string; shippingAddress?: string }) {
+  const chargeLines = items.filter((it) => isChargeLine(it.name, it.description));
+  const packagingCharge = round2(chargeLines.reduce((sum, it) => sum + (Number(it.amount) || 0), 0));
+  const packagingNote = chargeLines
+    .map((it) => String(it.description || it.name || '').trim())
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 300);
   const order = {
     id: so.id, org: so.org, soNumber: so.soNumber, zohoId: '', customerName: q.clientName, customerId: q.customerId || '',
     value: round2(q.total), currency: q.currency || 'INR', orderStatus: 'local', invoicedStatus: 'local',
     shippedStatus: 'local', paidStatus: 'local', status: 'open', salesperson: so.actor,
-    referenceNumber: q.quoteNo, region: q.region, shippingAddress: q.shipAddress, createdDate: so.day,
+    referenceNumber: q.quoteNo, region: q.region,
+    billingAddress: String(so.billingAddress ?? '').slice(0, 600),
+    shippingAddress: String(so.shippingAddress || q.shipAddress || '').slice(0, 600),
+    packagingCharge, packagingNote, packagingBase: packagingCharge,
+    createdDate: so.day,
     lifecycle: 'unscheduled', sourceState: 'active', fingerprint: '', missCount: 0,
     firstSeenAt: so.now, lastSeenAt: so.now, localCreatedAt: so.now, localCreatedBy: so.actor,
     dispatchNote: String(so.dispatchNote ?? ''), dispatchRefNo: String(so.dispatchRefNo ?? ''),
     createdAt: so.now, updatedAt: so.now,
   };
-  const lines = items.map((it) => {
+  const lines = items.filter((it) => !isChargeLine(it.name, it.description)).map((it) => {
     // The quotation line stores a LIST rate + discount; the floor bills the
     // discounted base. Store the net unit rate so `rate × qty = itemTotal`
     // stays true on every accepted order (founder ask 2026-12-17).

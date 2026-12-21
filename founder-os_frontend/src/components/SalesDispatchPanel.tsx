@@ -32,10 +32,11 @@ import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
 import { MemoSalesOrderCard } from "@/crm/SalesOrderCard";
 import { istToday, useCrmOrders, useCrmSummary } from "@/crm/hooks";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { useSavedFilterViews } from "@/hooks/useSavedFilterViews";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import type { CrmOrder, SalesBucket } from "@/crm/types";
 import { REGIONS } from "@/telecalling/regions";
-import { ChangesBanner, FilterChips, Pager, TabBar } from "@/components/ui";
+import { ActiveFilterChips, ChangesBanner, FilterPopover, Pager, type ActiveChip, type FilterGroup, type FilterOption } from "@/components/ui";
 import { BTN, CARD, LABEL, PILL } from "@/components/telecalling/surface";
 
 
@@ -45,21 +46,25 @@ const regionName = (id: string) => REGIONS.find((r) => r.id === id)?.name ?? "";
 export default function SalesDispatchPanel() {
   const today = istToday();
   const [bucket, setBucket] = useState<SalesBucket>("incomplete");
-  const [region, setRegion] = useState("");
-  const [org, setOrg] = useState("");
+  const [regions, setRegions] = useState<string[]>([]);
+  const [orgs, setOrgs] = useState<string[]>([]);
   const [panel, setPanel] = useState<{ order: CrmOrder; mode: PanelMode } | null>(null);
 
+  const regionParam = regions.join(",");
+  const orgParam = orgs.join(",");
   // 50 per page; search runs on the server over every order in scope.
   // `surface=sales` asks the server for the sales-safe projection (no CRM
   // internal notes/reasons/audit) — enforced server-side for non-managers too.
-  const list = useCrmOrders(bucket, region, org, "sales");
-  const summary = useCrmSummary(region, org);
-  const orgs = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
-  const organizations = orgs.data?.organizations ?? [];
+  const list = useCrmOrders(bucket, regionParam, orgParam, "sales");
+  const summary = useCrmSummary(regionParam, orgParam, bucket);
+  const orgsLive = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
+  const organizations = orgsLive.data?.organizations ?? [];
+  const saved = useSavedFilterViews("sales-dispatch-filter-views");
 
   const viewer = list.data?.viewer ?? summary.data?.viewer;
   const isManager = !!viewer?.isManager;
   const canPromise = !!viewer?.canPromise;
+  const canEditDetails = viewer?.canEditDetails !== false;
   const counts = summary.data?.counts;
   const orders = list.rows;
   const regionCounts = counts?.regions ?? {};
@@ -68,41 +73,70 @@ export default function SalesDispatchPanel() {
   const canActOn = (order: CrmOrder) => canPromise && (isManager || String(order.region ?? "") === ownRegion);
 
   // Open an agent on their own region once, the first time the viewer
-  // resolves; after that the chip they pick wins.
+  // resolves; after that the filter they pick wins.
   const seeded = useRef(false);
   useEffect(() => {
     if (seeded.current || !viewer) return;
     seeded.current = true;
-    if (!isManager && ownRegion) setRegion(ownRegion);
+    if (!isManager && ownRegion) setRegions([ownRegion]);
   }, [viewer, isManager, ownRegion]);
 
-  const chips = useMemo<Array<{ key: string; label: string; count: number }>>(() => {
-    const items: Array<{ key: string; label: string; count: number }> = [
-      {
-        key: "",
-        label: "All regions",
-        count: REGIONS.reduce((sum, r) => sum + (regionCounts[r.id]?.[bucket] ?? 0), 0) + (regionCounts[""]?.[bucket] ?? 0),
-      },
-      ...REGIONS.map((r) => ({ key: r.id, label: r.id, count: regionCounts[r.id]?.[bucket] ?? 0 })),
-    ];
-    const unmapped = regionCounts[""]?.[bucket] ?? 0;
-    if (unmapped > 0) items.push({ key: "unmapped", label: "Unmapped", count: unmapped });
-    return items;
-  }, [regionCounts, bucket]);
+  const regionFacets = counts?.facets?.regionCounts ?? {};
+  const orgFacets = counts?.facets?.orgCounts ?? {};
+  const regionOptions = useMemo<FilterOption[]>(() => {
+    const out: FilterOption[] = REGIONS.map((r) => ({
+      key: r.id as string,
+      label: r.id,
+      count: regionFacets[r.id] ?? regionCounts[r.id]?.[bucket] ?? 0,
+      title: r.name,
+    }));
+    const unmapped = regionFacets[""] ?? regionCounts[""]?.[bucket] ?? 0;
+    if (unmapped > 0) out.push({ key: "unmapped", label: "Unmapped", count: unmapped });
+    return out;
+  }, [regionFacets, regionCounts, bucket]);
+
+  const orgOptions = useMemo<FilterOption[]>(() => {
+    const out: FilterOption[] = organizations.map((o) => ({
+      key: o.code,
+      label: o.shortName || o.name || o.code,
+      count: orgFacets[o.code] ?? counts?.orgs?.[o.code]?.[bucket] ?? 0,
+    }));
+    const unmapped = orgFacets[""] ?? counts?.orgs?.[""]?.[bucket] ?? 0;
+    if (unmapped > 0) out.push({ key: "unmapped", label: "Unmapped", count: unmapped });
+    return out;
+  }, [organizations, orgFacets, counts, bucket]);
+
+  const statusOptions = [
+    { key: "incomplete", label: "Incomplete", count: counts?.incomplete ?? 0 },
+    { key: "completed", label: "Completed", count: counts?.completed ?? 0 },
+  ];
+  const groups: FilterGroup[] = [
+    { key: "regions", label: "Regions", options: regionOptions, selected: regions, onChange: setRegions },
+    ...(organizations.length > 0 || orgOptions.length > 0
+      ? [{ key: "orgs", label: "Business units", options: orgOptions, selected: orgs, onChange: setOrgs }]
+      : []),
+  ];
+  const activeChips: ActiveChip[] = [
+    ...(bucket !== "incomplete"
+      ? [{ key: "status", label: "Completed", onRemove: () => setBucket("incomplete") }]
+      : []),
+    ...regions.map((r) => ({
+      key: `region:${r}`,
+      label: r === "unmapped" ? "Unmapped region" : `${r}${regionName(r) ? ` · ${regionName(r)}` : ""}`,
+      onRemove: () => setRegions((prev) => prev.filter((x) => x !== r)),
+    })),
+    ...orgs.map((o) => {
+      const label = organizations.find((x) => x.code === o)?.shortName || organizations.find((x) => x.code === o)?.name || o;
+      return { key: `org:${o}`, label, onRemove: () => setOrgs((prev) => prev.filter((x) => x !== o)) };
+    }),
+  ];
+  const resetFilters = () => {
+    setBucket("incomplete");
+    setRegions([]);
+    setOrgs([]);
+  };
 
   const openPanel = (order: CrmOrder, mode: PanelMode) => setPanel({ order, mode });
-
-  const orgCounts = counts?.orgs ?? {};
-  const orgChips = useMemo<Array<{ key: string; label: string; count: number }>>(() => {
-    const items: Array<{ key: string; label: string; count: number }> = [
-      { key: "", label: "All business units", count: Object.values(orgCounts).reduce((sum, o) => sum + (o[bucket] ?? 0), 0) },
-      ...organizations.map((o) => ({ key: o.code, label: o.shortName || o.name || o.code, count: orgCounts[o.code]?.[bucket] ?? 0 })),
-    ];
-    const unmapped = orgCounts[""]?.[bucket] ?? 0;
-    if (unmapped > 0) items.push({ key: "unmapped", label: "Unmapped", count: unmapped });
-    return items;
-  }, [orgCounts, organizations, bucket]);
-
 
   return (
     <div className="space-y-4">
@@ -143,39 +177,50 @@ export default function SalesDispatchPanel() {
         <Kpi label="Overdue" value={counts?.overdue ?? 0} icon={AlertTriangle} accent="text-rose-600 dark:text-rose-400" />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <TabBar
-          ariaLabel="Dispatch buckets"
-          items={[
-            { key: "incomplete", label: "Incomplete", icon: "📦", count: counts?.incomplete ?? 0, tone: "danger" },
-            { key: "completed", label: "Completed", icon: "✅", count: counts?.completed ?? 0 },
-          ]}
-          active={bucket}
-          onChange={(k) => setBucket(k as SalesBucket)}
-        />
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[220px] flex-1 max-w-xl">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" />
           <input
             value={list.q}
             onChange={(e) => list.setQ(e.target.value)}
-            placeholder="SO number, customer, EST no…"
-            className="w-64 rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500"
+            placeholder="SO number, customer, ref no., note…"
+            className="w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)] py-2 pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500"
           />
+        </div>
+        <FilterPopover
+          title="Filter Dispatch"
+          subtitle="Combine bucket, regions and business units in one place."
+          statusLabel="Bucket"
+          statusOptions={statusOptions}
+          statusValue={bucket}
+          onStatusChange={(k) => setBucket(k as SalesBucket)}
+          groups={groups}
+          activeCount={activeChips.length}
+          onReset={resetFilters}
+          savedViews={saved.views}
+          onSaveView={(label) => saved.save(label, { status: bucket, groups: { regions, orgs } })}
+          onApplyView={(v) => {
+            setBucket((v.status as SalesBucket) || "incomplete");
+            setRegions(Array.isArray(v.groups?.regions) ? v.groups.regions : []);
+            setOrgs(Array.isArray(v.groups?.orgs) ? v.groups.orgs : []);
+          }}
+          onDeleteView={saved.remove}
+        />
+        <div className="ml-auto text-right text-[11px] text-[var(--text-secondary)]">
+          <div>
+            <span className="font-semibold text-[var(--text-primary)]">{list.total} order{list.total === 1 ? "" : "s"}</span>
+            {" · "}
+            <span className="font-semibold text-amber-600 dark:text-amber-400">{counts?.incomplete ?? 0} incomplete</span>
+            {" · "}
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">{counts?.completed ?? 0} completed</span>
+          </div>
+          {list.q.trim() ? (
+            <div className="text-[10px] text-[var(--text-tertiary)]">Searching every tab · {list.total} match{list.total === 1 ? "" : "es"}</div>
+          ) : null}
         </div>
       </div>
 
-      {/* Region chips — every reader; an agent opens on their own region. */}
-      <FilterChips
-        ariaLabel="Region"
-        chips={chips}
-        active={region}
-        onPick={setRegion}
-        titleOf={(k) => (k && k !== "unmapped" ? regionName(k) : undefined)}
-        mark={!isManager && ownRegion ? { key: ownRegion, label: "yours" } : undefined}
-      />
-
-      {/* Business-unit chips — independent of region. */}
-      {organizations.length > 0 ? <FilterChips ariaLabel="Business unit" chips={orgChips} active={org} onPick={setOrg} /> : null}
+      <ActiveFilterChips chips={activeChips} onClearAll={resetFilters} />
 
       {!!list.error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
@@ -199,8 +244,8 @@ export default function SalesDispatchPanel() {
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
             {bucket === "completed"
               ? "Orders raised here have no completion step yet, so nothing lands here — every sales order stays under Incomplete."
-              : region
-                ? `No incomplete orders in ${region === "unmapped" ? "the unmapped bucket" : region}.`
+              : regions.length > 0
+                ? `No incomplete orders in ${regions.map((r) => (r === "unmapped" ? "the unmapped bucket" : r)).join(", ")}.`
                 : "No incomplete sales orders for this view."}
           </p>
         </div>
@@ -213,7 +258,7 @@ export default function SalesDispatchPanel() {
                 order={order}
                 today={today}
                 bucket={bucket}
-                showRegion={!region || region === "unmapped"}
+                showRegion={regions.length !== 1 || regions[0] === "unmapped"}
                 canPromise={canActOn(order)}
                 onOpen={openPanel}
               />
@@ -231,6 +276,7 @@ export default function SalesDispatchPanel() {
           order={panel.order}
           initialMode={panel.mode}
           canWrite={canActOn(panel.order)}
+          canEditDetails={canEditDetails}
           promiseOnly={!viewer?.canWrite}
           salesView
           onClose={() => setPanel(null)}

@@ -685,12 +685,10 @@ describe('crm dispatch cards mirror the tab counters', () => {
       assert.equal(cardLine(label).includes(`counts?.${key}`), false, `${label} card must read tab${key}`);
     }
   });
-  it('the tab badge and the card read the same counter', () => {
+  it('the status filter and the card read the same counter', () => {
     for (const key of ['unscheduled', 'scheduled', 'dispatched']) {
       const tab = `tab${key[0].toUpperCase()}${key.slice(1)}`;
-      const badges = lines.filter((l) => l.trimStart().startsWith(`${key}: counts?.`));
-      assert.equal(badges.length, 1, `one badge line for ${key}`);
-      assert.match(badges[0], new RegExp(`counts\\?\\.${tab}\\b`));
+      assert.match(src, new RegExp(`case "${key}": return counts\\.${tab}\\b`), `status option ${key} must read counts.${tab}`);
     }
   });
 });
