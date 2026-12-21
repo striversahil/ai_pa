@@ -26,6 +26,7 @@ export interface SummaryResponse {
   counts: CrmSummary;
   region?: string;
   org?: string;
+  view?: View;
   viewer?: CrmViewerMeta;
 }
 
@@ -49,7 +50,8 @@ const qs = (params: Record<string, string | undefined>) => {
 };
 
 export const crmApi = {
-  summary: (region = "", org = "") => api.get<SummaryResponse>(`/crm/summary${qs({ region, org })}`),
+  summary: (region = "", org = "", view = "") =>
+    api.get<SummaryResponse>(`/crm/summary${qs({ region, org, view })}`),
 
   /** Scheduled lines in an inclusive IST day window (YYYY-MM-DD) — the
    *  floor's floating calendar. Server-clamped to today and capped at 93 days;
@@ -136,6 +138,13 @@ export const crmApi = {
     api.put<{ ok: true; order: CrmOrder }>(
       `/crm/orders/${encodeURIComponent(id)}/addresses`,
       addresses,
+    ),
+
+  /** Packaging & forwarding charge (non-dispatchable, one per order). */
+  updatePackaging: (id: string, payload: { charge: number; note?: string }) =>
+    api.put<{ ok: true; order: CrmOrder }>(
+      `/crm/orders/${encodeURIComponent(id)}/packaging`,
+      payload,
     ),
 
   /** Amend lines: qty changes, name corrections, removals, added lines + note. */

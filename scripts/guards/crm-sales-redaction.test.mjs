@@ -53,7 +53,7 @@ describe('sales dispatch redaction', () => {
 
   it('the sales panel asks for surface=sales and hides notes in the UI', () => {
     const panel = readFileSync(join(FRONTEND_SRC, 'components/SalesDispatchPanel.tsx'), 'utf8');
-    assert.match(panel, /useCrmOrders\(bucket, region, org, "sales"\)/);
+    assert.match(panel, /useCrmOrders\(bucket, regionParam, orgParam, "sales"\)/);
     assert.match(panel, /salesView/);
     const card = readFileSync(join(FRONTEND_SRC, 'crm/SalesOrderCard.tsx'), 'utf8');
     assert.doesNotMatch(card, /soDelayReason/);

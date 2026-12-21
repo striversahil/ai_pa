@@ -218,6 +218,7 @@ export interface MasterImportResult {
 
 export interface MasterCapabilities {
   canEdit: boolean;
+  canEditAddresses?: boolean;
   canAppoint: boolean;
   canCreate: boolean;
   /** Root only — data transfer (2026-12-10). */

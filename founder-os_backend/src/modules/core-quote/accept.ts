@@ -24,6 +24,7 @@ import { claimSoLink, dropSoLink, getSoLink, insertComment, listItems, updateQuo
 import { assertAcceptable, assertDispatchContext, buildOrderRows, insertSql } from './accept-rows';
 import { buildQuoteEntry } from './audit';
 import { logStatement } from '../../shared/core-log';
+import { customerIdForQuote } from '../sales-regions/region-sync';
 import type { CoreQuote } from './types';
 
 export { assertAcceptable, buildOrderRows } from './accept-rows';
@@ -37,6 +38,25 @@ async function orderOrg(d1: any, q: CoreQuote): Promise<string> {
   if (q.org) return q.org;
   const r: any = await d1.prepare(`SELECT org FROM "CrmSalesOrder" GROUP BY org ORDER BY COUNT(*) DESC LIMIT 1`).first().catch(() => null);
   return String(r?.org ?? '');
+}
+
+/** Billing + shipping inherited from the linked Client Master row (core_customer).
+ *  Best-effort: an unlinked quote simply falls back to its own ship address. */
+async function clientAddresses(d1: any, q: CoreQuote): Promise<{ billingAddress: string; shippingAddress: string }> {
+  try {
+    const { customerId } = await customerIdForQuote(d1, q);
+    if (!customerId) return { billingAddress: '', shippingAddress: '' };
+    const row: any = await d1
+      .prepare(`SELECT billingAddress, shippingAddress FROM core_customer WHERE id = ? LIMIT 1`)
+      .bind(customerId)
+      .first();
+    return {
+      billingAddress: String(row?.billingAddress ?? '').trim().slice(0, 600),
+      shippingAddress: String(row?.shippingAddress ?? '').trim().slice(0, 600),
+    };
+  } catch {
+    return { billingAddress: '', shippingAddress: '' };
+  }
 }
 
 export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch?: { note?: unknown; refNo?: unknown }): Promise<AcceptResult> {
@@ -56,9 +76,12 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
     if (won) return { ...won, replay: true };
     throw httpError('Accept is already in progress — try again', 409);
   }
+  const addresses = await clientAddresses(d1, q);
   const rows = buildOrderRows(q, items, {
     id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor,
     dispatchNote: context.note, dispatchRefNo: context.refNo,
+    billingAddress: addresses.billingAddress,
+    shippingAddress: addresses.shippingAddress || q.shipAddress,
   });
   try {
     const stmts = [insertSql('CrmSalesOrder', rows.order), ...rows.lines.map((l) => insertSql('CrmSoItem', l)), insertSql('CrmOrderAction', rows.action)];

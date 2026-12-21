@@ -8,15 +8,15 @@
  *   so it cannot hallucinate catalogue names or drop lines to fit them.
  *   Imageless enquiries already ride text-only here (buildVisionUserContent
  *   returns plain text with no image parts — same model, zero image tokens).
- *   Call 2 LOOKUP (text-only, per line): deterministic alias-index match
- *   first (exact → key → substring over verbatim+spec+name+dims+qty), the
- *   shared token-overlap tier from match.ts second (one implementation for
- *   intake + sales chat), one batched LLM fallback for the misses only
- *   (<0.65 confidence stays Uncategorized; alias/near-name answers are
- *   resolved back instead of discarded). All tiers read the LIVE ProductItem
- *   table (KV-cached slim index) — catalogue edits apply to the next intake
- *   with no codegen step. Lookup fills the category side-field only —
- *   verbatim wording is untouched.
+ *   Call 2 LOOKUP (AI-first, batched): the shared catalogue resolver
+ *   (`product-line/ai-resolve.ts`) takes eligible stored rows in ONE call;
+ *   exact canonical identity is a free shortcut, otherwise the model returns
+ *   a validated active productId from the LIVE Product Line catalogue
+ *   (aliases are prompt hints only; confidence >= 0.65; misses stay
+ *   Uncategorized — no alias/substring/token/grade matcher). Lookup fills the
+ *   category/kyp/productId side-fields only — verbatim wording is untouched.
+ *   Stored rows carry a stable `lineId`, and phase 2 guards mid-flight edits
+ *   with a snapshot signature + fresh read before merging.
  *
  * This path is fast (<4s typical, edge), handles the same `aiBulkText` vs
  * description branching as the legacy GH runner, and applies fill-empty-only
@@ -24,8 +24,9 @@
  *
  * RETIRED: Pinecone price-memory (embeddings + per-category namespaces) was
  * removed — pricing now comes exclusively from live product-line VendorRates
- * via the sales chat matcher (match.ts). The intake KV payload keeps
- * `suggestions: []` / `candidates: []` so the sales UI contract is unchanged.
+ * via the shared catalogue resolver (product-line/ai-resolve.ts). The intake
+ * KV payload keeps `suggestions: []` / `candidates: []` so the sales UI
+ * contract is unchanged.
  */
 
 

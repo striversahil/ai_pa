@@ -38,11 +38,13 @@ export function printedRate(it: CrmItem): number {
  *  It is a RECONCILIATION rate (a blend of the order's real tax slabs and any
  *  charge line the floor drops at the door), not a statutory one — which is
  *  exactly why it never overrides a line that knows its own rate. */
-export function effectiveGstPct(order: Pick<CrmOrder, "value">, items: CrmItem[]): number {
+export function effectiveGstPct(order: Pick<CrmOrder, "value"> & { packagingBase?: number }, items: CrmItem[]): number {
   const lines = (items ?? []).filter((it) => !it.removedAt);
   if (lines.some((it) => Number(it.gstPct) > 0)) return 0; // per-line values win
   const base = lines.reduce((sum, it) => sum + (Number(it.itemTotal) || 0), 0);
-  const value = Number(order.value) || 0;
+  // Source packaging charges are already inside `value` and print as their
+  // own 0%-GST line, so reconcile GST against the goods value only.
+  const value = (Number(order.value) || 0) - (Number(order.packagingBase) || 0);
   if (base <= 0 || value <= base) return 0;
   return round2((value / base - 1) * 100);
 }
@@ -64,12 +66,33 @@ export function buildSoDocument(order: CrmOrder, items: CrmItem[], template: Quo
   const open = (items ?? []).filter((it) => !it.removedAt);
   const impliedPct = effectiveGstPct(order, items);
   const lines = open.map((it, i) => soLine(it, i, impliedPct));
+  // Packaging & forwarding is a non-dispatchable custom charge: print it as
+  // one 0%-GST line when set (mig 0268).
+  const pkg = round2(Number(order.packagingCharge) || 0);
+  if (pkg > 0) {
+    lines.push({
+      no: lines.length + 1,
+      itemIndex: -1,
+      name: "Packaging & forwarding",
+      description: order.packagingNote || "",
+      media: [],
+      qty: 1,
+      unit: "",
+      rate: pkg,
+      discountPct: 0,
+      gstPct: 0,
+      gstAmount: 0,
+      amount: pkg,
+      rateSource: "manual",
+    });
+  }
+  const payable = round2((Number(order.value) || 0) + pkg - (Number(order.packagingBase) || 0));
   // The order as a quote-shaped header: same parties, SO number + SO date.
   const header: CoreQuote = {
     id: order.id, quoteNo: order.soNumber, enquiryId: order.referenceNumber, org: order.org,
     clientName: order.customerName, contactName: "", contactEmail: "", contactPhone: "",
     shipAddress: order.shippingAddress, currency: order.currency || "INR", status: "accepted", source: "app",
-    gstPctDefault: template.defaultGstPct, subTotal: 0, gstTotal: 0, total: order.value,
+    gstPctDefault: template.defaultGstPct, subTotal: 0, gstTotal: 0, total: payable,
     issuedAt: order.createdDate, issuedBy: order.salesperson, sentAt: "", acceptedAt: order.createdDate,
     declinedAt: "", soId: order.id, soNumber: order.soNumber, region: order.region,
     createdBy: order.salesperson, createdAt: order.createdDate, updatedAt: order.createdDate,

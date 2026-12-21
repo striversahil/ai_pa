@@ -61,7 +61,8 @@ describe('Quotes board is server-paged + searches original EST numbers', () => {
 
   it('an existing quote can be opened from the enquiry header', () => {
     assert.match(be('modules', 'core-quote', 'store.ts'), /select: \{ id: true, enquiryId: true, status: true, quoteNo: true/);
-    assert.match(be('modules', 'enquiries', 'routes-parts', 'io.ts'), /r\.quoteId = q\?\.id \?\? null/);
+    assert.match(be('modules', 'enquiries', 'quote-state.ts'), /r\.quoteId = q\?\.id \?\? null/);
+    assert.match(be('modules', 'enquiries', 'routes-parts', 'io.ts'), /attachLocalQuoteState/);
     assert.match(fe('enquiry', 'normalize.ts'), /quoteId:/);
     assert.match(fe('components', 'enquiry-detail', 'DetailHeader.tsx'), /Open quotation/);
     assert.match(fe('components', 'EnquiryDetail.tsx'), /onOpenQuote=/);

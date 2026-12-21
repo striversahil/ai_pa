@@ -67,6 +67,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
   }, []);
 
   const canEdit = serverCaps?.canEdit ?? caps.canEdit;
+  const canEditAddresses = serverCaps?.canEditAddresses ?? caps.canEditAddresses;
   const canManage = serverCaps?.canAppoint ?? caps.canAppoint;
   const canAppoint = serverCaps?.canAppoint ?? caps.canAppoint;
   const canCreate = serverCaps?.canCreate ?? caps.canCreate;
@@ -263,6 +264,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
           customerId={drawerId}
           seed={seed}
           canEdit={canEdit}
+          canEditAddresses={canEditAddresses}
           canManage={canManage}
           canDelete={canDelete}
           onClose={() => setDrawerId(null)}

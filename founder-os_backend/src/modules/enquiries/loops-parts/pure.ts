@@ -41,7 +41,17 @@ export function parseLoopRecords(raw: unknown): LoopRecord[] {
     const openedBy = (r as any)?.openedBy;
     const holder = (r as any)?.holder;
     if (!isParty(openedBy) || !isParty(holder)) continue;
-    const text = cleanText((r as any)?.text, 2000);
+    const rawItems = Array.isArray((r as any)?.specItems) ? (r as any).specItems : [];
+    const specItems = rawItems
+      .slice(0, 25)
+      .map((x: any) => ({
+        key: String(x?.key ?? '').trim().slice(0, 120),
+        question: String(x?.question ?? '').trim().slice(0, 2000),
+        ...(String(x?.answer ?? '').trim() ? { answer: String(x.answer).trim().slice(0, 2000) } : {}),
+        ...(x?.answeredAt ? { answeredAt: String(x.answeredAt).slice(0, 40) } : {}),
+      }))
+      .filter((x: any) => !!x.question);
+    const text = cleanText((r as any)?.text, 2000) || (specItems.length ? specItems.map((x: any) => x.question).join('\n') : '');
     if (!text && kind !== 'note') continue;
     const rec: LoopRecord = {
       id: String((r as any)?.id ?? '').slice(0, 64) || `lp_${Math.random().toString(36).slice(2, 10)}`,
@@ -70,6 +80,10 @@ export function parseLoopRecords(raw: unknown): LoopRecord[] {
     }
     if ((r as any)?.closedAt) rec.closedAt = String((r as any).closedAt);
     if ((r as any)?.internal === true) rec.internal = true;
+    if ((r as any)?.origin === 'ai') rec.origin = 'ai';
+    if ((r as any)?.specKey) rec.specKey = String((r as any).specKey).slice(0, 120);
+    if ((r as any)?.specProductId) rec.specProductId = String((r as any).specProductId).slice(0, 120);
+    if (specItems.length) rec.specItems = specItems;
     out.push(rec);
   }
   return out.slice(0, MAX_LOOPS);
@@ -307,7 +321,7 @@ export function applyLoopOps(
     }
   }
   const va = verb((it as any)?.loopAnswer);
-  if (va && typeof va.id === 'string' && va.id) {
+  if (va && typeof va.id === 'string' && va.id && !Array.isArray(va.answers)) {
     doAnswer(va.id, cleanText(va.text, 2000), cleanMedia(va.media));
   }
   const vf = verb((it as any)?.loopForward);

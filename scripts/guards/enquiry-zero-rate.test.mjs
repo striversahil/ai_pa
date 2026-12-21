@@ -73,15 +73,16 @@ describe('frontend zero-rate guards', () => {
     assert.deepEqual(marked.rates, []);
   });
 
-  it('management rejects ₹0 finals, never forwards ₹0, and offers Mark rate available', () => {
+  it('management rejects ₹0 finals, never forwards ₹0, and has no manual Mark rate available control', () => {
     const panel = fe('components', 'ManagementRatesPanel.tsx');
     assert.match(panel, /f <= 0\) return null/);
     assert.match(panel, /base <= 0\) return null/);
     assert.doesNotMatch(panel, /Zero-rate quote/);
-    assert.match(panel, /if \(isZeroOnlyItem\(it\)\)/);
+    assert.match(panel, /if \(isZeroOnlyItem\(it\) && !hasNotAvailableAsk\)/);
     assert.match(panel, /return markRateAvailableItem\(out\)/);
-    assert.match(panel, /Mark rate available/);
-    assert.match(panel, /handleMarkRateAvailable/);
+    assert.doesNotMatch(panel, /Mark rate available/);
+    assert.doesNotMatch(panel, /handleMarkRateAvailable/);
+    assert.doesNotMatch(panel, /only has a ₹0 rate/);
   });
 
   it('quote prefill never gives Sales a ₹0 management rate', () => {

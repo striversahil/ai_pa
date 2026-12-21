@@ -40,7 +40,7 @@ function Banner({ tone, title, children, onDismiss }: { tone: "warning" | "dange
 // pieces live in enquiry-detail/ (DetailHeader, AddItemsModal).
 export default function EnquiryDetail({
   selectedEnquiry, agents, currentAgent,
-  onUpdateStatus, onUpdateAgent, onUpdateItems, onAddRequirement, onAcceptSuggestion,
+  onUpdateStatus, onUpdateAgent, onUpdateItems, onAddRequirement, onAcceptSuggestion, onClassifyItem,
   onConcludeRevision, onDeleteEnquiry, onOpenEdit, onBack, onOpenLightbox,
   redacted = false, ratesMode, saveError, onDismissSaveError,
 }: EnquiryDetailProps) {
@@ -120,6 +120,7 @@ export default function EnquiryDetail({
             onUpdateItems={onUpdateItems ? (itemsOrFn) => { void Promise.resolve(onUpdateItems(selectedEnquiry.id, itemsOrFn)).catch(() => { /* failure surfaces via the saveError banner */ }); } : undefined}
             intake={intake}
             onAcceptSuggestion={onAcceptSuggestion ? (idx) => void onAcceptSuggestion(selectedEnquiry.id, idx) : undefined}
+            onClassifyItem={onClassifyItem ? (idx, productId) => { void Promise.resolve(onClassifyItem(selectedEnquiry.id, idx, productId)).catch(() => { /* failure surfaces via saveError */ }); } : undefined}
           />
           </EnquiryThreadsProvider>
 

@@ -18,8 +18,8 @@ export function useCrmOrders(view: View, region = "", org = "", surface?: "sales
   return usePagedQuery<CrmOrder, ListResponse>(ORDERS_URL, { events: ["crm"], filters: { view, region, org, surface } });
 }
 
-export function useCrmSummary(region = "", org = "") {
-  return useLiveDashboard<SummaryResponse>(() => crmApi.summary(region, org), { events: ["crm"], deps: [region, org], pollMs: 180_000 });
+export function useCrmSummary(region = "", org = "", view: View | "" = "") {
+  return useLiveDashboard<SummaryResponse>(() => crmApi.summary(region, org, view), { events: ["crm"], deps: [region, org, view], pollMs: 180_000 });
 }
 
 /** Scheduled lines in an inclusive IST day window — the floor's floating
@@ -130,6 +130,12 @@ export function useCrmAction(onDone?: (order: CrmOrder) => void) {
     [run],
   );
 
+  const updatePackaging = useCallback(
+    (id: string, payload: { charge: number; note?: string }) =>
+      run(() => crmApi.updatePackaging(id, payload)),
+    [run],
+  );
+
   const amendItems = useCallback(
     (
       id: string,
@@ -157,5 +163,5 @@ export function useCrmAction(onDone?: (order: CrmOrder) => void) {
 
   const reopen = useCallback((id: string) => run(() => crmApi.reopen(id)), [run]);
 
-  return { ...state, schedule, promise, reschedule, dispatch, confirmRemoval, updateAddresses, amendItems, cancelItems, cancelLocal, reopen };
+  return { ...state, schedule, promise, reschedule, dispatch, confirmRemoval, updateAddresses, updatePackaging, amendItems, cancelItems, cancelLocal, reopen };
 }

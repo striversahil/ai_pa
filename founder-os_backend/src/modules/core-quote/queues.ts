@@ -38,12 +38,22 @@ export function isQuotableItem(it: ItemShape | null | undefined): boolean {
   return Number(it.finalRate) > 0 || it.rateAvailable === true;
 }
 
-/** Ready to quote = at least one quotable line and no line still waiting on
- *  a price (every line is quotable or marked not available). */
+/** Ready to quote = every line is decided (quotable or marked not available).
+ *  A fully not-available enquiry is ready too: Sales opens the drawer and adds
+ *  the line(s) they send (Enquiry No 2 - 17 DEC TL). An empty enquiry is never
+ *  ready — `createFromEnquiry` refuses a zero-line quotation. */
 export function isReadyToQuote(e: { items?: ItemShape[] | null }): boolean {
   const items = Array.isArray(e?.items) ? e.items : [];
-  if (!items.some(isQuotableItem)) return false;
+  if (items.length === 0) return false;
   return items.every((it) => isQuotableItem(it) || it?.notAvailable === true);
+}
+
+/** True when the enquiry already carries a local quotation (any status) — the
+ *  Create quotation affordance must hide. Mirrors FE `hasLocalQuote`. */
+export function hasLocalQuote(
+  e: { quoteStatus?: string | null; quoteNo?: string | null; quoteId?: string | null } | null | undefined,
+): boolean {
+  return !!(String(e?.quoteId ?? '').trim() || String(e?.quoteNo ?? '').trim() || String(e?.quoteStatus ?? '').trim());
 }
 
 /** Per-item prefill: management final + customer discount → rate-available

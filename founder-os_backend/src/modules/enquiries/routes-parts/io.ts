@@ -8,32 +8,12 @@ import { redactEnquiryRows, stripQueueMediaUrls, redactCommentList } from "../re
 import { isFieldStaffSource, resolveFieldStaff } from "../attribution";
 import { normalizeQty, parseItemMedia, parseItemRates, pickEnquiryFields, normalizeVisibility } from "../parse";
 import { linkEnquiryEstimate } from "../../../automations/telecalling/service";
-import { quoteStateByEnquiry } from "../../core-quote/store";
 import { defaultOrgCode, resolveOrgCode } from "../../sales-organizations/admin";
 import { LiveEvent } from "../../../live";
 import { cacheGet } from "../../../shared/cache";
+import { attachLocalQuoteState } from "../quote-state";
 import type { RedactOpts, EnquiryResult, ProcQueueOpts } from "./types";
 import { json } from "./pure";
-
-/** Attach the platform's OWN quotation state to each enquiry row (2026-12-16):
- *  `quoteStatus` = draft|issued|sent|accepted|declined, `quoteNo`. The status
- *  chip reads THIS (not the retired Zoho status). Fail-open. */
-export async function attachLocalQuoteState(rows: any[]): Promise<void> {
-  try {
-    const map = await quoteStateByEnquiry((rows ?? []).map((r) => String(r?.id ?? "")));
-    for (const r of rows ?? []) {
-      const q = map.get(String(r?.id ?? ""));
-      r.quoteStatus = q?.status ?? null;
-      r.quoteNo = q?.quoteNo ?? null;
-      r.quoteId = q?.id ?? null;
-    }
-  } catch {
-    for (const r of rows ?? []) {
-      if (r.quoteStatus === undefined) r.quoteStatus = null;
-      if (r.quoteId === undefined) r.quoteId = null;
-    }
-  }
-}
 
 export async function enquiryList(store: EnquiryStore, me: MeResponse, opts?: RedactOpts): Promise<EnquiryResult> {
   const page = Math.max(1, Math.floor(Number(opts?.page) || 0));
@@ -560,6 +540,9 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
   }
   const enquiry = await store.updateEnquiry(id, updates);
   if (!enquiry) return json(404, { error: "not found" });
+  // The PATCH echo drives optimistic row merges; keep the quote link so a
+  // quoted row never drops out of Quote Stage until the next queue refresh.
+  await attachLocalQuoteState([enquiry as any]);
   // Keep the linked Zoho estimate's creator in sync: enquiry agent always wins.
   // When the EST No. itself changed (or was cleared), reconcile the OLD
   // number too — otherwise its By goes stale with no mapping behind it.

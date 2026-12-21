@@ -97,8 +97,8 @@ export default function StageBoard(props: {
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
             {filter === "all"
               ? stage === "lead"
-                ? "Every active enquiry has its prices — they are all in Quote Stage Review."
-                : "No enquiry has every line priced yet."
+                ? "Every active enquiry has a quotation — they are all in Quote Stage Review."
+                : "No quoted enquiry has pending work."
               : "Switch to All to see every pending enquiry in this stage."}
           </p>
         </div>

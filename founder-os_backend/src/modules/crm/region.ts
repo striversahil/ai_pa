@@ -11,9 +11,9 @@
 // row for the number; otherwise the estimate with the most recent Zoho date
 // wins (`pickLatestEstimate`).
 import { pickLatestEstimate } from '../enquiries/estimate-link';
+import { UNMAPPED_REGION } from './region-filter';
 
-export const ALL_REGIONS_TOKEN = 'all';
-export const UNMAPPED_REGION = '';
+export { ALL_REGIONS_TOKEN, UNMAPPED_REGION, normalizeRegionFilter, regionMatches } from './region-filter';
 
 /** Estimate rows indexed by their exact (trimmed) estimate number. */
 export type EstimateRegionIndex = Map<string, any[]>;
@@ -57,20 +57,4 @@ export function resolveOrderRegion(
   return String((picked as any)?.region ?? '').trim();
 }
 
-/** Does this order's region pass the viewer's region filter?
- *  `filter` semantics: 'all'/'' → everything, 'unmapped' → region '', else exact. */
-export function regionMatches(orderRegion: unknown, filter: unknown): boolean {
-  const want = String(filter ?? '').trim();
-  if (!want || want === ALL_REGIONS_TOKEN) return true;
-  const have = String(orderRegion ?? '').trim();
-  if (want === 'unmapped') return have === UNMAPPED_REGION;
-  return have === want;
-}
 
-/** Normalize a requested region filter to the API contract. */
-export function normalizeRegionFilter(v: unknown): string {
-  const raw = String(v ?? '').trim();
-  if (!raw || raw.toLowerCase() === ALL_REGIONS_TOKEN) return ALL_REGIONS_TOKEN;
-  if (raw.toLowerCase() === 'unmapped') return 'unmapped';
-  return raw.toUpperCase();
-}

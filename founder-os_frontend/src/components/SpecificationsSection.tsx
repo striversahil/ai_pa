@@ -3,13 +3,14 @@ import { EnquiryItem, parseMoneyInput } from "../types";
 import AdditionalRequirementModal from "./AdditionalRequirementModal";
 import ToggleSwitch from "./ToggleSwitch";
 import IntakeItemMeta from "./IntakeItemMeta";
+import AiInferredProducts from "./AiInferredProducts";
 import AiProcessingLoader from "./AiProcessingLoader";
 import { missingForItem, unmatchedMissing, SHOW_INTAKE_REMARKS } from "../hooks/useIntake";
 import { cleanQty, duplicateItem } from "./ItemBoxList";
 import LoopCards from "@/components/LoopCards";
 import SpecFlagChat from "@/components/SpecFlagChat";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
-import { openLoops } from "@/enquiry/loops";
+import { openLoops, allLoops } from "@/enquiry/loops";
 import { enquiryRateState } from "@/enquiry/rate-state";
 import { orderBriefFor } from "@/enquiry/brief";
 import { listRateFromNet } from "@/enquiry/pricing";
@@ -17,7 +18,7 @@ import { filesToUploadedMedia, dragHasFiles } from "../lib/imageFiles";
 import type { SpecificationsSectionProps } from "./specifications-section/types";
 import { MAX_MEDIA_BYTES } from "./specifications-section/helpers";
 
-export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox, onAddRequirement, onUpdateItems, redacted = false, ratesMode, intake, onAcceptSuggestion }: SpecificationsSectionProps) {
+export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox, onAddRequirement, onUpdateItems, redacted = false, ratesMode, intake, onAcceptSuggestion, onClassifyItem }: SpecificationsSectionProps) {
   const mode: "none" | "edit" | "view" = ratesMode ?? (!!onUpdateItems ? "edit" : "none");
   const [isAddReqOpen, setIsAddReqOpen] = useState(false);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
@@ -373,12 +374,13 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                         const kypMissing = (it as any).kypMissing as string[] | undefined;
                         const kypComplete = (it as any).kypComplete as boolean | undefined;
                         const cat = (it as any).category as string | undefined;
+                        // AI required-spec flags carry the questions in SpecFlagChat /
+                        // LoopCards; the legacy Missing Detail table and the
+                        // append-all-questions shortcut would duplicate them.
+                        const hasAiSpecFlag = allLoops(it).some((l) => l.kind === "spec" && l.origin === "ai");
                         const isUncat = !cat || cat === "Uncategorized";
                         const hasGrounding = !!kypItem || (!isUncat && !!cat);
                         if (!hasGrounding && kypComplete === undefined && !isUncat) return null;
-                        // Uncategorized items still get a badge so telecaller knows manual review is needed
-                        const total = Array.isArray(kypMissing) ? undefined : undefined;
-                        const missingCount = Array.isArray(kypMissing) ? kypMissing.length : 0;
                         const isComplete = kypComplete === true;
                         const isIncomplete = kypComplete === false;
                         // Phase-1 split, classification still running (both arrive
@@ -398,17 +400,12 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                         return (
                           <div className="mt-2 rounded-xl border border-[var(--border-card)]/80 bg-[var(--bg-card)]/60 p-2.5 space-y-2">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {!classifying && (
-                              <span className={`px-2 py-0.5 text-[10px] font-extrabold rounded-full border ${isUncat ? "bg-zinc-500/10 text-zinc-500 border-zinc-500/20" : isComplete ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25" : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"}`}>
-                                {isUncat ? "Uncategorized" : cat}
-                              </span>
-                              )}
                               {kypItem && !isUncat && (
                                 <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-brand-indigo/10 text-brand-indigo border border-brand-indigo/20">{kypItem}</span>
                               )}
-                              {!isUncat && kypComplete !== undefined && (
-                                <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full border ${isComplete ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20" : "bg-amber-500/10 text-amber-600 border-amber-500/20"}`}>
-                                  {isComplete ? "Spec complete ✓" : `Needs ${missingCount} detail${missingCount === 1 ? "" : "s"}`}
+                              {!isUncat && isComplete && (
+                                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full border bg-emerald-500/10 text-emerald-600 border-emerald-500/20">
+                                  Spec complete ✓
                                 </span>
                               )}
                               {/* Phase-1 split, classification still running: category
@@ -433,7 +430,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                 </button>
                               )}
                             </div>
-                            {isIncomplete && Array.isArray(kypMissing) && kypMissing.length > 0 && (
+                            {isIncomplete && !hasAiSpecFlag && Array.isArray(kypMissing) && kypMissing.length > 0 && (
                               <div className="md-table-wrap mt-2 !my-2 !border-amber-500/20">
                                 <table>
                                   <thead>
@@ -457,7 +454,13 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                             {isUncat && (
                               <p className="text-[11px] text-[var(--text-tertiary)]">No catalogue match — ask client for a photo/sample and describe the part; price lookup will use manual spec.</p>
                             )}
-                            {isIncomplete && editable && (
+                            {editable && isUncat && !(it as any).classificationMarked && onClassifyItem && Array.isArray((it as any).aiInferredProducts) && (it as any).aiInferredProducts.length > 0 && (
+                              <AiInferredProducts
+                                candidates={(it as any).aiInferredProducts}
+                                onPick={(productId) => Promise.resolve(onClassifyItem(idx, productId))}
+                              />
+                            )}
+                            {isIncomplete && !hasAiSpecFlag && editable && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -484,18 +487,14 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                           kypComplete={(it as any).kypComplete}
                         />
                       )}
-                      {/* Price gate: when spec incomplete, explain why no price card is shown */}
-                      {(it as any).kypComplete === false && (!intake || (intake.suggestions ?? []).filter((s: any) => Number(s.itemIndex) === idx).length === 0) && (
-                        <p className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">Complete the spec above to see price — lookup is gated on completeness.</p>
-                      )}
                       {!redacted && (
                         <SpecFlagChat
                           item={it}
                           editable={!!editable}
-                          onSend={({ loopId, spec: nextSpec, reply, media }) => saveItems((prev) => prev.map((x, j) => (j === idx ? {
+                          onSend={({ loopId, spec: nextSpec, reply, media, answers }) => saveItems((prev) => prev.map((x, j) => (j === idx ? {
                             ...x,
                             ...(nextSpec !== undefined ? { spec: nextSpec } : {}),
-                            loopAnswer: { id: loopId, text: reply, media },
+                            loopAnswer: { id: loopId, text: reply, media, ...(answers ? { answers } : {}) },
                           } : x)))}
                         />
                       )}

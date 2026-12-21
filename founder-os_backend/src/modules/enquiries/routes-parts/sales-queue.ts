@@ -10,7 +10,7 @@ import type { EnquiryStore } from "../types";
 import type { MeResponse } from "../../auth/types";
 import { canManageRates, canSeeProcurementRequests, stripMarginFields } from "../scopes";
 import { stripQueueMediaUrls } from "../redaction";
-import { attachLocalQuoteState } from "./io";
+import { attachLocalQuoteState } from "../quote-state";
 import type { EnquiryResult } from "./types";
 import { json } from "./pure";
 

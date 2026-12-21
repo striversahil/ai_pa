@@ -140,6 +140,20 @@ export async function patchMasterCustomer(id: string, patch: CustomerPatch): Pro
   return body.customer;
 }
 
+/** Address-only edit — every sales-dashboard viewer; whitelists billing + shipping. */
+export async function patchMasterCustomerAddresses(
+  id: string,
+  patch: { shippingAddress?: string; billingAddress?: string },
+): Promise<MasterCustomerDetail> {
+  const res = await fetch(`/api/master-data/customers/${encodeURIComponent(id)}/addresses`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  const body = await jsonOrThrow<{ customer: MasterCustomerDetail }>(res);
+  return body.customer;
+}
+
 /** Hard delete (managers only). Pipeline rows are refused server-side — the
  *  caller surfaces the error and suggests Inactive instead. */
 export async function deleteMasterCustomer(id: string): Promise<{ id: string; name: string }> {

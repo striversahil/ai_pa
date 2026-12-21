@@ -36,6 +36,19 @@ export function toEnquiry(raw: any): Enquiry {
         spec: String(r?.spec ?? ""),
         category: r?.category ? String(r.category) : undefined,
         verbatim: r?.verbatim ? String(r.verbatim) : undefined,
+        lineId: r?.lineId ? String(r.lineId) : undefined,
+        productId: r?.productId ? String(r.productId) : undefined,
+        kypItem: r?.kypItem ? String(r.kypItem) : undefined,
+        kypMissing: Array.isArray(r?.kypMissing) ? r.kypMissing.map((s: any) => String(s)) : undefined,
+        kypComplete: typeof r?.kypComplete === 'boolean' ? r.kypComplete : undefined,
+        aiInferredProducts: Array.isArray(r?.aiInferredProducts)
+          ? r.aiInferredProducts
+              .map((c: any) => ({ id: String(c?.id ?? ""), name: String(c?.name ?? ""), category: String(c?.category ?? "") }))
+              .filter((c: any) => c.id && c.name)
+          : undefined,
+        classificationMarked: r?.classificationMarked === "unclassified" ? "unclassified" : undefined,
+        aiSpecRemark: r?.aiSpecRemark ? String(r.aiSpecRemark) : undefined,
+        aiSpecCheckedAt: r?.aiSpecCheckedAt ? String(r.aiSpecCheckedAt) : undefined,
         media: Array.isArray(r?.media)
           ? r.media
               .map((m: any) => ({

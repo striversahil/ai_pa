@@ -9,7 +9,8 @@ import { gatewayForRequest } from './ai-shared';
 import { runEnquiryExtraction } from '../../modules/enquiries/enrichment';
 import { runVisionIntake } from '../../modules/enquiries/vision-intake';
 import { getManagementQueues, invalidateManagementQueues } from '../../modules/enquiries/queues-cache';
-import { canManageRates, canSeeProcurementRequests } from '../../modules/enquiries/scopes';
+import { canManageRates, canSeeProcurementRequests, isRestrictedViewer } from '../../modules/enquiries/scopes';
+import { classifyEnquiryItem } from '../../modules/enquiries/classify-item';
 import { lookupKnownRates } from '../../modules/enquiries/product-rates';
 import { listActiveTelecallers } from '../../modules/telecalling/self-roster';
 import { istDayKey } from '../../modules/enquiries/types';
@@ -432,6 +433,26 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
       else await after;
     }
     return c.json(r.body, r.status as any);
+  });
+  // Sales picks an AI-inferred product (or keeps the item unclassified).
+  // Worker-only: validates the live product and re-runs the required-spec AI
+  // check immediately, creating AI spec flags + a verification remark.
+  app.post('/api/enquiries/:id/classify-item', async (c) => {
+    const me = await enquiryMe(c);
+    if (!me) return c.json({ error: 'Authentication required' }, 401);
+    if (isRestrictedViewer(me)) return c.json({ error: 'Read-only view cannot classify items' }, 403);
+    const id = c.req.param('id') ?? '';
+    const body = await readBody(c);
+    const r = await classifyEnquiryItem(c.env as any, createEnquiryStore(c.env), id, body);
+    if (!r.ok) return c.json({ error: r.error }, r.status as any);
+    await logEnquiry({
+      enquiryId: id, enquiryNumber: String((r.enquiry as any)?.enquiryNumber ?? ''),
+      eventType: 'enquiry.updated', actorName: actorOf(me), source: 'UI',
+      note: r.action === 'unclassified' ? 'Item marked unclassified' : `Item classified: ${String(r.item?.kypItem ?? r.item?.productId ?? '')}`,
+    }).catch(() => {});
+    try { const { LiveEvent, broadcastLive } = await import('../../live'); broadcastLive(c, LiveEvent.Enquiries, { action: 'updated', id, stage: 'classified' }); } catch {}
+    bustQueues(c);
+    return c.json({ ok: true, action: r.action, item: r.item, enquiry: r.enquiry });
   });
   app.patch('/api/enquiries/:id', async (c) => {
     const me = await enquiryMe(c);

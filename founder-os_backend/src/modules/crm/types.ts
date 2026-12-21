@@ -44,6 +44,7 @@ export const EVENT_KINDS = [
   'order_cancelled_local',
   'order_reopened_local',
   'item_cancelled',
+  'packaging_updated',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
@@ -111,6 +112,13 @@ export interface CrmOrderRow {
   shippingAddressEditedBy: string | null;
   /** Payment line extracted from Zoho's free-text `terms` (source-owned, display-only). */
   paymentTerms: string;
+  /** Packaging & forwarding (mig 0268): custom non-dispatchable charge. */
+  packagingCharge: number;
+  packagingNote: string;
+  /** The part of `value` that already carried this charge at source. */
+  packagingBase: number;
+  packagingEditedAt: string | null;
+  packagingEditedBy: string | null;
   createdDate: string;
   lifecycle: Lifecycle;
   sourceState: 'active' | 'deleted_source';

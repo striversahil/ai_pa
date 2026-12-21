@@ -1105,6 +1105,54 @@ export async function updateAddresses(args: {
   return { order: await getOrder(str(orderRow.id)) };
 }
 
+/**
+ * Set or clear the order's custom Packaging & forwarding charge (mig 0268).
+ * Not a dispatchable line — it never enters the schedule, dispatch proof or
+ * amend/cancel paths. A manual edit stamps packagingEditedAt/By so later syncs
+ * only refresh packagingBase (the source part already inside `value`).
+ */
+export async function updatePackaging(args: {
+  idOrSo: string;
+  charge: number;
+  note?: string | null;
+  actor?: string | null;
+  today?: string;
+}): Promise<{ order: (CrmOrderRow & { events: any[] }) | null }> {
+  const today = args.today || istToday();
+  const orderRow = await loadRawOrder(args.idOrSo);
+  assertWorkable(orderRow, str(orderRow.lifecycle));
+  const raw = Number(args.charge);
+  if (!Number.isFinite(raw) || raw < 0) {
+    throw new CrmError('Packaging & forwarding charge must be a number of 0 or more.', 400, 'bad_packaging_charge');
+  }
+  const charge = Math.round(raw * 100) / 100;
+  const note = str(args.note).trim().slice(0, 300);
+  const now = new Date();
+  await prisma.crmSalesOrder.update({
+    where: { id: str(orderRow.id) },
+    data: {
+      packagingCharge: charge,
+      packagingNote: note,
+      packagingEditedAt: now,
+      packagingEditedBy: str(args.actor) || '',
+      updatedAt: now,
+    } as any,
+  });
+  await writeEvent({
+    soId: str(orderRow.id),
+    soNumber: str(orderRow.soNumber),
+    kind: 'packaging_updated',
+    qty: charge,
+    reason: charge > 0
+      ? `Packaging & forwarding ₹${charge}${note ? ` — ${note}` : ''}`
+      : 'Packaging & forwarding charge cleared',
+    actor: args.actor,
+    day: today,
+  });
+  await mirrorOrderTouch(str(orderRow.id));
+  return { order: await getOrder(str(orderRow.id)) };
+}
+
 // ── Amendments (client-confirmed floor overlay) ──────────────────────────────
 //
 // The client confirms a different count, drops a line, or adds one. The floor
@@ -1960,11 +2008,25 @@ export async function upsertItems(
   }
   let written = 0;
   const seenKeys = new Set<string>();
+  // Standing charges (Packaging & Forwarding) are NOT schedulable items: they
+  // are captured into the order's single custom charge instead (mig 0268).
+  let sourceCharge = 0;
+  let sourceNote = '';
+  let sawChargeLine = false;
 
   const pending: any[] = [];
   for (let i = 0; i < rawItems.length; i++) {
     const li = rawItems[i] || {};
-    if (isChargeLine(li.name, li.description)) continue; // standing charge, not an item
+    if (isChargeLine(li.name, li.description)) {
+      sawChargeLine = true;
+      const qty = num(li.quantity ?? li.qty) || 1;
+      const rate = num(li.rate);
+      const amount = num(li.item_total) || num(li.amount) || Math.round(qty * rate * 100) / 100;
+      sourceCharge += amount;
+      const note = str(li.description || li.name).trim();
+      if (note) sourceNote = sourceNote ? `${sourceNote} · ${note}` : note;
+      continue; // standing charge, not an item
+    }
     const lineKey = lineKeyFor(li, i);
     if (seenKeys.has(lineKey)) continue;
     seenKeys.add(lineKey);
@@ -2022,6 +2084,33 @@ export async function upsertItems(
     written++;
   }
   if (pending.length) await insertItems(pending);
+  if (sawChargeLine) {
+    const base = Math.round(sourceCharge * 100) / 100;
+    const note = sourceNote.slice(0, 300);
+    const db = getD1Database();
+    if (db) {
+      await db
+        .prepare(
+          `UPDATE "CrmSalesOrder" SET "packagingBase" = ?, ` +
+            `"packagingCharge" = CASE WHEN "packagingEditedAt" IS NULL THEN ? ELSE "packagingCharge" END, ` +
+            `"packagingNote" = CASE WHEN "packagingEditedAt" IS NULL THEN ? ELSE "packagingNote" END, ` +
+            `"updatedAt" = ? WHERE "id" = ?`,
+        )
+        .bind(base, base, note, now.toISOString(), soId)
+        .run()
+        .catch(() => null);
+    } else {
+      const row: any = await prisma.crmSalesOrder.findFirst({ where: { id: soId } }).catch(() => null);
+      if (row) {
+        const data: Record<string, unknown> = { packagingBase: base, updatedAt: now };
+        if (!row.packagingEditedAt) {
+          data.packagingCharge = base;
+          data.packagingNote = note;
+        }
+        await prisma.crmSalesOrder.update({ where: { id: soId }, data: data as any }).catch(() => null);
+      }
+    }
+  }
   return written;
 }
 
@@ -2071,13 +2160,15 @@ export async function dispatchSummary(
   today = istToday(),
   regionFilter: unknown = 'all',
   orgFilter: unknown = 'all',
+  viewFilter: unknown = 'all',
 ): Promise<Record<string, any>> {
   const region = normalizeRegionFilter(regionFilter);
   const org = normalizeOrgFilter(orgFilter);
+  const view = String(viewFilter ?? 'all') as View;
   // Counter compute reuses the shared cached floor scan (see ./cache.ts) —
-  // a summary hit costs zero D1 reads. Cached per region+BU filter; every floor
-  // write invalidates eagerly via mirrorOrderTouch/syncOrders.
-  return cachedFloorSummary(`${region}|${org}`, async () => {
+  // a summary hit costs zero D1 reads. Cached per region+BU+view filter; every
+  // floor write invalidates eagerly via mirrorOrderTouch/syncOrders.
+  return cachedFloorSummary(`${region}|${org}|${view}`, async () => {
   const { rows, items } = await cachedFloorRows(scanFloor);
   const counts: Record<string, any> = {
     total: 0,
@@ -2109,6 +2200,10 @@ export async function dispatchSummary(
   };
   const regions: Record<string, { incomplete: number; completed: number; total: number }> = {};
   const orgs: Record<string, { incomplete: number; completed: number; total: number }> = {};
+  // Facets for the filter popover: counts for the selected status, scoped by
+  // the OTHER axis (region options reflect the chosen BU(s) and vice versa).
+  const regionFacets: Record<string, number> = {};
+  const orgFacets: Record<string, number> = {};
   const bucketOf = (r: any, items: any[]) => {
     const shape = {
       lifecycle: str(r.lifecycle),
@@ -2134,8 +2229,23 @@ export async function dispatchSummary(
       orgSlot[bucket]++;
       orgSlot.total++;
     }
-    if (!regionMatches(str(r.region), region)) continue;
-    if (!orgMatches(str(r.org), org)) continue;
+    const inRegion = regionMatches(str(r.region), region);
+    const inOrg = orgMatches(str(r.org), org);
+    const viewShape = {
+      lifecycle: str(r.lifecycle),
+      sourceState: str(r.sourceState) === 'deleted_source' ? 'deleted_source' : 'active',
+      items: rowItems,
+    } as unknown as ViewOrder;
+    if (inOrg && orderMatchesView(viewShape, view, today)) {
+      const key = str(r.region) || '';
+      regionFacets[key] = (regionFacets[key] ?? 0) + 1;
+    }
+    if (inRegion && orderMatchesView(viewShape, view, today)) {
+      const key = str(r.org) || '';
+      orgFacets[key] = (orgFacets[key] ?? 0) + 1;
+    }
+    if (!inRegion) continue;
+    if (!inOrg) continue;
     if (str(r.sourceState) === 'deleted_source') {
       counts.deletedSource++;
       continue;
@@ -2166,6 +2276,7 @@ export async function dispatchSummary(
   }
   counts.regions = regions;
   counts.orgs = orgs;
+  counts.facets = { view, regionCounts: regionFacets, orgCounts: orgFacets };
   return counts;
   });
 }

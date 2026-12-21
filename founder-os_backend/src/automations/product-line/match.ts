@@ -1,4 +1,4 @@
-// match.ts — sales-side price matching over the LIVE product-line tables.
+// match.ts — sales-side price scoring over the LIVE product-line tables.
 //
 // Pure + framework-free (no prisma, no KV, no fetch): callers load rows via
 // the per-product service accessors (getProductIndex / getProductDetail /
@@ -6,9 +6,12 @@
 // import this. Mirror note: rounding (ceil5/finalRound) mirrors
 // frontend/src/enquiry/pricing.ts — change both together, never drift.
 //
-// Reads live D1 tables ONLY (ProductItem / KypGuide / VendorRate) — never
-// any static KYP sheet. Vendor identity is stripped in salesSafeQuote():
-// the LLM only ever receives the stripped view, so it cannot leak vendors.
+// Healthy product identification lives in product-line/ai-resolve.ts (the ONE
+// shared AI-first catalogue resolver) — this module intentionally carries NO
+// alias/substring/token matcher. Reads live D1 tables ONLY (ProductItem /
+// KypGuide / VendorRate) — never any static KYP sheet. Vendor identity is
+// stripped in salesSafeQuote(): the LLM only ever receives the stripped view,
+// so it cannot leak vendors.
 
 import { conditionApplicable } from './match-guide';
 
@@ -83,53 +86,6 @@ function norm(s: unknown): string {
   return String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-// ── Token-overlap scorer (deterministic fuzzy tier) ─────────────────────
-// Catches what substring matching cannot: word reordering ("belt black
-// rubber"), noisy concatenations ("6\" 4ply 100mtr nylon belt"), unit/dim
-// clutter, plurals. Deliberately NOT edit-distance: typos ("Nytal") still
-// need the LLM fallback — this tier stays free, instant, and explainable.
-
-/** Units/dims/filler stripped before scoring (never product identity). */
-const TOKEN_STOP = new Set([
-  'mm', 'cm', 'm', 'mtr', 'mtrs', 'meter', 'meters', 'metre', 'inch', 'inches',
-  'ft', 'feet', 'pcs', 'pc', 'nos', 'qty', 'quantity', 'kg', 'gms', 'gm',
-  'x', 'size', 'rate', 'required', 'new', 'length', 'width', 'thick', 'thickness',
-  'the', 'a', 'an', 'of', 'for', 'with', 'and', 'per', 'uncategorized', 'unknown',
-]);
-
-/** Significant tokens: lowercase alnum; pure numbers and NxM dims dropped
- *  (quantities aren't identity), alphanumeric mixes kept (a70, 4ply, 58gg). */
-export function matchTokens(s: unknown): string[] {
-  const raw = String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
-  const out: string[] = [];
-  for (let t of raw) {
-    if (/^\d+$/.test(t)) continue; // pure quantity
-    if (/^\d+\s*[x×]\s*\d+$/.test(t)) continue; // dimension pair
-    if (TOKEN_STOP.has(t)) continue;
-    // plural normalize: buckets→bucket (skip ss-endings: glass, press)
-    if (t.length > 4 && t.endsWith('s') && !t.endsWith('ss')) t = t.slice(0, -1);
-    if (t) out.push(t);
-  }
-  return [...new Set(out)];
-}
-
-/**
- * Containment score 0–1: shared tokens ÷ smaller side. Containment (not
- * Jaccard) because enquiry lines are noisy supersets ("…70 nos") of short
- * catalogue names. Returns 0 when either side is token-empty.
- */
-export function tokenOverlap(a: string[], b: string[]): number {
-  if (!a.length || !b.length) return 0;
-  const setB = new Set(b);
-  let shared = 0;
-  for (const t of a) if (setB.has(t)) shared++;
-  return shared / Math.min(a.length, b.length);
-}
-
-/** Min shared tokens + min containment for a credible token-tier hit. */
-export const TOKEN_MIN_SHARED = 2;
-export const TOKEN_MIN_SCORE = 0.5;
-
 /** Round UP to the next multiple of 5 (mirrors frontend pricing.ts). */
 export function ceil5(x: number): number {
   return Math.ceil((x - 1e-6) / 5) * 5;
@@ -150,117 +106,6 @@ export function effectivePrice(pricePerUnit: number | null, discountPercent: num
 /** Customer price: effective → +25% → finalRound. */
 export function applyMarkup(eff: number): number {
   return finalRound(eff * (1 + SALES_MARKUP_PERCENT / 100));
-}
-
-/**
- * ONE shared catalogue matcher (single source of truth for product
- * identification — intake bulk-filing and the sales enquiry copilot both
- * ride it). Tiers: exact (id / name / alias equality) → substring
- * either-way → token-overlap (reorder/noise tolerant). Options preserve
- * each caller's historical behavior:
- * - substringCategory: intake also matches the category string (default off).
- * - onlyActive: skip rows with active === false (default on).
- * - gateCategory: partial/token tiers need category agreement, skipped for
- *   Uncategorized/empty hints (sales behavior, default off).
- * Returns ranked [{ row, exact, score }] (exact first, then score desc).
- */
-export interface CatalogueMatchOptions {
-  substringCategory?: boolean;
-  onlyActive?: boolean;
-  gateCategory?: boolean;
-  category?: string;
-  limit?: number;
-  minShared?: number;
-  minScore?: number;
-}
-export interface CatalogueMatch {
-  row: any;
-  exact: boolean;
-  score: number;
-}
-export function matchCatalogueProducts(
-  products: any[],
-  q: string,
-  opts: CatalogueMatchOptions = {},
-): CatalogueMatch[] {
-  const needle = norm(q);
-  if (!needle) return [];
-  const cat = norm(opts.category ?? '');
-  const gated = (p: any): boolean => {
-    if (!opts.gateCategory) return true;
-    if (!cat || cat === 'uncategorized') return true;
-    return norm((p as any)?.category) === cat;
-  };
-  const out: CatalogueMatch[] = [];
-  for (const p of (products ?? []) as any[]) {
-    if (!p) continue;
-    if (opts.onlyActive !== false && (p as any).active === false) continue;
-    const id = String((p as any).id ?? '');
-    const name = norm((p as any).name);
-    const aliases = (Array.isArray((p as any).aliases) ? (p as any).aliases : []).map(norm);
-    if (id === q.trim() || name === needle || aliases.includes(needle)) {
-      out.push({ row: p, exact: true, score: 2 });
-      continue;
-    }
-    const subHit =
-      (name && (name.includes(needle) || needle.includes(name))) ||
-      aliases.some((a) => a && (a.includes(needle) || needle.includes(a))) ||
-      (opts.substringCategory === true && norm((p as any).category).includes(needle));
-    let score = subHit ? 1 : 0;
-    if (!subHit) {
-      const needleToks = matchTokens(needle);
-      if (needleToks.length > 0) {
-        const hayToks = matchTokens([name, ...aliases].join(' '));
-        const shared = needleToks.filter((t) => hayToks.includes(t)).length;
-        const ov = tokenOverlap(needleToks, hayToks);
-        if (shared >= (opts.minShared ?? TOKEN_MIN_SHARED) && ov >= (opts.minScore ?? TOKEN_MIN_SCORE)) score = ov;
-      }
-    }
-    if (score <= 0) continue;
-    if (!gated(p)) continue;
-    out.push({ row: p, exact: false, score });
-  }
-  out.sort((a, b) => (Number(b.exact) - Number(a.exact)) || (b.score - a.score));
-  return out.slice(0, Math.max(1, Math.min(10, opts.limit ?? 5)));
-}
-
-/**
- * Resolve an intake-written kypItem (+ category hint) to a live catalogue
- * product. Thin wrapper over matchCatalogueProducts (category-gated).
- * Returns null when nothing credible matches — callers fall through to the
- * LLM/candidate fallback, never guess.
- */
-export function resolveProduct(
-  products: MatchProduct[],
-  kypItem: string,
-  category: string,
-): { product: MatchProduct; exact: boolean } | null {
-  // Thin wrapper: single best, category-gated (matchCatalogueProducts
-  // sorts exact-first then score desc, so [0] is the same pick the
-  // inline loop made — stable order preserves earliest-on-ties).
-  const hit = matchCatalogueProducts(products, kypItem, { category, gateCategory: true, limit: 10 })[0];
-  return hit ? { product: hit.row as MatchProduct, exact: hit.exact } : null;
-}
-
-/**
- * Ranked candidate list for model/user pick (intake + sales fallback):
- * exact tier first, then token/substring score desc. Never the full
- * catalogue — top-N only, safe at 20K rows. Thresholds are tunable per
- * caller: strict (auto-resolve quality) vs loose (pick-list suggestions
- * the user confirms — safe because quoting still needs pick + specs +
- * the confidence gate).
- */
-export function rankProducts(
-  products: MatchProduct[],
-  q: string,
-  limit = 5,
-  minShared = TOKEN_MIN_SHARED,
-  minScore = TOKEN_MIN_SCORE,
-): { product: MatchProduct; exact: boolean; score: number }[] {
-  // Thin wrapper: same tiers, same thresholds (matchCatalogueProducts
-  // defaults match these exactly — active-only, no category tier/gate).
-  return matchCatalogueProducts(products, q, { limit, minShared, minScore })
-    .map((m) => ({ product: m.row as MatchProduct, exact: m.exact, score: m.score }));
 }
 
 // Guide-row selection lives in match-guide.ts (400-line budget).

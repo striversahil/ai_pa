@@ -8,7 +8,6 @@
 // isolates. Each data-URI moves into EnquiryFile and the row keeps the short
 // `/api/enquiries/files/<key>` URL — the same shape new uploads already use,
 // so every reader renders it unchanged. Files up to the 10 MB upload cap move;
-// the EnquiryFile row can later be swept to R2 by files-to-r2.
 //
 // Safety: rows are rewritten only if `updatedAt` is unchanged since the read
 // (a concurrent save wins; its row is retried on the next run), `updatedAt`

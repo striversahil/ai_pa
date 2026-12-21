@@ -97,6 +97,12 @@ export interface EnquiryItemRate {
   anonymous?: boolean;
 }
 
+export interface AiInferredProduct {
+  id: string;
+  name: string;
+  category: string;
+}
+
 export interface EnquiryItem {
   name: string;
   qty: string;
@@ -141,6 +147,20 @@ export interface EnquiryItem {
   loopWithdraw?: { id: string };
   loopReject?: { id: string; text?: string };
   aiPending?: boolean;
+  /** Stable AI-intake row id pairing stored rows to a router split (phase 1 → phase 2). */
+  lineId?: string;
+  /** Matched Product Line product id (AI-validated or user-picked). */
+  productId?: string;
+  /** Ambiguous-item candidates from the AI resolver (validated active products);
+   *  shown to sales as "AI inferred products" — pick one or mark unclassified. */
+  aiInferredProducts?: AiInferredProduct[];
+  /** Sales explicitly kept this item unclassified (hides the inferred picker;
+   *  re-intake/reclassify skip it). */
+  classificationMarked?: 'unclassified';
+  /** Latest AI required-spec verification remark for the chosen product. */
+  aiSpecRemark?: string;
+  /** ISO instant of the latest AI spec verification. */
+  aiSpecCheckedAt?: string;
   expectedRate?: number;
   expectedNote?: string;
   /** KYP grounding: canonical product name inferred by Call-2 lookup (verbatim preserved in `name`/`verbatim`). */
@@ -185,6 +205,13 @@ export interface FlagThreadEntry {
 export type LoopKind = 'spec' | 'query' | 'rates' | 'not_available' | 'note';
 export type LoopStatus = 'open' | 'answered' | 'withdrawn' | 'rejected';
 
+export interface AiSpecItem {
+  key: string;
+  question: string;
+  answer?: string;
+  answeredAt?: string;
+}
+
 export interface LoopRecord {
   id: string;
   kind: LoopKind;
@@ -202,6 +229,15 @@ export interface LoopRecord {
   closedAt?: string;
   /** Internal bookkeeping (late-quote notes, union notes): hidden from sales. */
   internal?: boolean;
+  /** Raised by the AI required-spec check during intake, not by a desk. */
+  origin?: 'ai';
+  /** Product Line guide attrKey this AI flag asks for. */
+  specKey?: string;
+  /** Product Line product id this AI flag belongs to (idempotency key). */
+  specProductId?: string;
+  /** One consolidated AI spec flag lists every required spec line by line;
+   *  each line carries its own answer (partial answers keep the flag open). */
+  specItems?: AiSpecItem[];
 }
 
 export interface Enquiry {

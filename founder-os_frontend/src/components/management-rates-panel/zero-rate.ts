@@ -1,8 +1,9 @@
 // management-rates-panel/zero-rate.ts — ₹0 is not a valid price (founder ask
 // 2026-12-18). Procurement/Management can no longer create or forward a ₹0
 // vendor quote or final rate. Historical rows that already carry ₹0 are never
-// re-sent as ₹0: Management marks those lines rate-available so Sales prices
-// them, and any Save/Finalize auto-converts a still-zero-only line.
+// re-sent as ₹0: Management prices them with a positive direct final, and any
+// Save/Finalize auto-converts a still-zero-only line to rate-available so
+// Sales prices it (manual Mark rate available button removed 2026-12-21).
 import type { EnquiryItem } from "@/types";
 
 export const RATE_AVAILABLE_ZERO_NOTE = "₹0 rate not allowed — sales to price";

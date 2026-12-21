@@ -283,12 +283,43 @@ export interface DebtorsAsOfCompare {
   migration: BucketMovement[];
 }
 
+/** MIRROR: backend `performance.ts#PerformanceRegionRow`. */
+export interface PerformanceRegionRow {
+  /** R1–R4, '' for unmapped, 'ALL' on the totals row. */
+  region: string;
+  opening: number;
+  invoiced: number;
+  preReceiptsOnNew: number;
+  netAddition: number;
+  otherAdjustments: number;
+  collections: number;
+  invoiceCollections: number;
+  advanceCollections: number;
+  unmatchedCollections: number;
+  closing: number;
+  receivableChange: number;
+  collectionRate: number;
+  invoiceCount: number;
+  receiptCount: number;
+}
+
+/** MIRROR: backend `performance.ts#DebtorsPerformance`. */
+export interface DebtorsPerformance {
+  from: string;
+  to: string;
+  openingDate: string;
+  rows: PerformanceRegionRow[];
+  totals: PerformanceRegionRow;
+}
+
 export interface DebtorsTrackerPayload {
   summary: SummaryRow;
   customers: CustomerAgeingRow[];
   invoices: LiveInvoice[];
   collections: LiveCollection[];
   receiptAgeing: ReceiptAgeingSplit;
+  /** Region-wise opening/invoiced/collections/closing for the selected period. */
+  performance: DebtorsPerformance;
   reminders: LiveReminder[];
   /**
    * TEMPORARY (2026-11-13): manual accountant Top pins (customer keys).

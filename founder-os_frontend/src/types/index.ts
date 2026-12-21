@@ -128,7 +128,7 @@ export interface EnquiryItem {
   /** Client → server loop verbs (open/answer/forward/withdraw/reject).
    *  Validated + applied in the backend loop engine, never persisted. */
   loopOpen?: { kind: LoopKind; text: string; media?: EnquiryMedia[] };
-  loopAnswer?: { id: string; text: string; media?: EnquiryMedia[] };
+  loopAnswer?: { id: string; text: string; media?: EnquiryMedia[]; answers?: { key?: string; question?: string; answer: string }[] };
   /** Forward a query, or transmit a procurement spec draft to Sales. */
   loopForward?: { id: string; to: LoopParty; text?: string; media?: EnquiryMedia[] };
   loopWithdraw?: { id: string };
@@ -136,6 +136,17 @@ export interface EnquiryItem {
   /** AI bulk intake: true = raw "Add via AI" item awaiting the GH intake
    *  action, which replaces it with vision-split items. */
   aiPending?: boolean;
+  /** Stable AI-intake row id pairing stored rows to a router split. */
+  lineId?: string;
+  /** Matched Product Line product id (AI-validated or user-picked). */
+  productId?: string;
+  /** Ambiguous-item candidates from the AI resolver (validated active products). */
+  aiInferredProducts?: { id: string; name: string; category: string }[];
+  /** Sales explicitly kept this item unclassified (hides the inferred picker). */
+  classificationMarked?: 'unclassified';
+  /** Latest AI required-spec verification remark for the chosen product. */
+  aiSpecRemark?: string;
+  aiSpecCheckedAt?: string;
   /** Sales-negotiated target: client-side expected price + optional note.
    *  Procurement sees it as the negotiation target, management beside rates. */
   expectedRate?: number;
@@ -156,6 +167,13 @@ export type LoopParty = 'sales' | 'procurement' | 'management';
 export type LoopKind = 'spec' | 'query' | 'rates' | 'not_available' | 'note';
 export type LoopStatus = 'open' | 'answered' | 'withdrawn' | 'rejected';
 
+export interface AiSpecItem {
+  key: string;
+  question: string;
+  answer?: string;
+  answeredAt?: string;
+}
+
 export interface LoopRecord {
   id: string;
   kind: LoopKind;
@@ -169,6 +187,14 @@ export interface LoopRecord {
   forwarded?: { by: LoopParty; at: string; from: LoopParty; to: LoopParty };
   closedAt?: string;
   internal?: boolean;
+  /** Raised by the AI required-spec check during intake. */
+  origin?: 'ai';
+  /** Product Line guide attrKey this AI flag asks for. */
+  specKey?: string;
+  /** Product Line product id this AI flag belongs to. */
+  specProductId?: string;
+  /** Consolidated AI spec flag lines (question + per-line answer). */
+  specItems?: AiSpecItem[];
 }
 
 // Queue predicates live in @/enquiry/queue (single frontend source of truth,

@@ -37,6 +37,13 @@ const ENQUIRIES = [
 describe('mirror parity', () => {
   it('isQuotableItem', () => { for (const l of LINES) assert.equal(be.isQuotableItem(l), fe.isQuotableItem(l), JSON.stringify(l)); });
   it('isReadyToQuote', () => { for (const e of ENQUIRIES) assert.equal(be.isReadyToQuote(e), fe.isReadyToQuote(e), JSON.stringify(e)); });
+  it('hasLocalQuote', () => {
+    const shapes = [
+      {}, null, { quoteStatus: 'sent' }, { quoteStatus: 'draft' }, { quoteNo: 'QTN-1' },
+      { quoteId: 'q-1' }, { quoteNo: '  ', quoteStatus: '' }, { quoteId: 'q-1', quoteStatus: 'declined' },
+    ];
+    for (const e of shapes) assert.equal(be.hasLocalQuote(e), fe.hasLocalQuote(e), JSON.stringify(e));
+  });
   it('open statuses + stale rule', () => {
     assert.deepEqual([...be.OPEN_QUOTE_STATUSES], [...fe.OPEN_QUOTE_STATUSES]);
     for (const s of ['draft', 'issued', 'sent', 'accepted', 'declined']) assert.equal(be.isOpenQuote(s), fe.isOpenQuote(s));
@@ -49,11 +56,14 @@ describe('mirror parity', () => {
 });
 
 describe('readiness rules', () => {
-  it('ready = ≥1 quotable line and every line quotable or not-available', () => {
+  it('ready = every line decided (quotable or not-available), never empty', () => {
     assert.equal(be.isReadyToQuote(ENQUIRIES[0]), true);
     assert.equal(be.isReadyToQuote(ENQUIRIES[1]), true);
-    assert.equal(be.isReadyToQuote(ENQUIRIES[2]), false, 'only not-available lines');
+    assert.equal(be.isReadyToQuote(ENQUIRIES[2]), true, 'only not-available lines still offer a quotation (Enquiry No 2 - 17 DEC TL)');
     assert.equal(be.isReadyToQuote(ENQUIRIES[3]), false, 'an unpriced line blocks');
+    assert.equal(be.isReadyToQuote({ items: [] }), false, 'no lines = no quotation');
+    assert.equal(be.isReadyToQuote({}), false);
+    assert.equal(be.isReadyToQuote(null), false);
   });
 });
 

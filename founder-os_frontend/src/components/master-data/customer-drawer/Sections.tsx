@@ -21,12 +21,14 @@ import CustomerCallLog from "@/components/telecalling/auto-dialer/CustomerCallLo
 import BusinessOutstanding from "@/components/master-data/BusinessOutstanding";
 
 export default function Sections({
-  shown, detail, draft, editing, set, typeBases, canManage, extraSections, typeError, canEdit = false,
+  shown, detail, draft, editing, addressEditing = false, set, typeBases, canManage, extraSections, typeError, canEdit = false,
 }: {
   shown: MasterCustomer & Partial<MasterCustomerDetail>;
   detail: MasterCustomerDetail | null;
   draft: Draft | null;
   editing: boolean;
+  /** Address-only mode: billing + shipping editable, everything else read-only. */
+  addressEditing?: boolean;
   canEdit?: boolean;
   set: (key: keyof Draft, value: unknown) => void;
   typeBases: TypeBaseEntry[];
@@ -120,7 +122,7 @@ export default function Sections({
       {/* Additional contacts — everyone else the extract carries for this client. */}
       <AdditionalContactsSection shown={shown} draft={draft} editing={editing} set={set} />
 
-      <AddressesSection shown={shown} draft={draft} editing={editing} set={set} canManage={canManage} />
+      <AddressesSection shown={shown} draft={draft} editing={editing || addressEditing} onlyShippingBilling={addressEditing} set={set} canManage={canManage} />
 
       <LocationTaxSection shown={shown} draft={draft} editing={editing} set={set} canManage={canManage} />
 

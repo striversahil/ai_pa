@@ -1,82 +1,100 @@
 // Guard: the Review Queue splits into Lead Stage Review / Quote Stage Review
-// (founder ask 2026-12-16). The stage boundary must be ONE definition on both
-// sides — the frontend stage module and the backend queue mirror — or a row
-// shows in one stage on the panel and another in the queues payload.
+// (founder ask 2026-12-16; corrected 2026-12-21: Quote Stage requires an
+// ACTUAL quotation — Enquiry No 3 - 16 DEC TL had every line priced but no
+// quotation and must not sit in Quote Stage). The stage boundary must be ONE
+// definition on both sides — frontend stage module and backend queues mirror +
+// thread stage stamp — or a row shows in one stage on the panel and another in
+// the queues payload.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FRONTEND_SRC, BACKEND_DIR, bundleToFile } from './_bundle.mjs';
 
 const fe = await import(bundleToFile(join(FRONTEND_SRC, 'enquiry', 'stage.ts'), { alias: { '@': FRONTEND_SRC } }));
 const be = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'queues.ts'), { alias: { '@': join(BACKEND_DIR, 'src') } }));
 const th = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiry-threads', 'pure.ts'), { alias: { '@': join(BACKEND_DIR, 'src') } }));
+const read = (...p) => readFileSync(join(...p), 'utf8');
 const regionStage = th.stageOf;
 
 const priced = (name) => ({ name, qty: '1', spec: 's', media: [], finalRate: 10 });
 const unpriced = (name) => ({ name, qty: '1', spec: 's', media: [] });
+const rateAvailable = (name) => ({ name, qty: '1', spec: 's', media: [], rateAvailable: true });
 const withRates = (name) => ({ name, qty: '1', spec: 's', media: [], rates: [{ vendor: 'V', rate: 5 }] });
 const na = (name) => ({ name, qty: '1', spec: 's', media: [], notAvailable: true });
 
-describe('review stage split', () => {
+describe('review stage split requires an actual quotation for Quote', () => {
   const cases = [
-    ['all priced', [priced('a'), priced('b')]],
-    ['priced + not available', [priced('a'), na('b')]],
-    ['nothing priced', [unpriced('a')]],
-    ['partly priced', [priced('a'), unpriced('b')]],
-    ['rates in, undecided', [withRates('a')]],
-    ['no items', []],
-    ['rateAvailable bypass', [{ name: 'a', qty: '1', spec: 's', media: [], rateAvailable: true }]],
+    ['all priced, no quote', { items: [priced('a'), priced('b')] }],
+    ['priced + not available, no quote', { items: [priced('a'), na('b')] }],
+    ['nothing priced, no quote', { items: [unpriced('a')] }],
+    ['partly priced, no quote', { items: [priced('a'), unpriced('b')] }],
+    ['rates in, undecided, no quote', { items: [withRates('a')] }],
+    ['rateAvailable bypass, no quote', { items: [rateAvailable('a')] }],
+    ['no items', { items: [] }],
+    ['null', null],
+    ['empty', {}],
+    ['quoteStatus sent', { items: [priced('a')], quoteStatus: 'sent' }],
+    ['quoteStatus draft', { items: [unpriced('a')], quoteStatus: 'draft' }],
+    ['quoteNo linked', { items: [unpriced('a')], quoteNo: 'QTN-1' }],
+    ['quoteId linked', { items: [unpriced('a')], quoteId: 'q-1' }],
+    ['legacy SENT marker', { items: [unpriced('a')], rateStatus: 'sent' }],
+    ['quoted under revision (unpriced line)', { items: [unpriced('a')], rateStatus: 'finalized', quoteStatus: 'sent' }],
   ];
 
   it('frontend and backend agree on every shape', () => {
-    for (const [label, items] of cases) {
-      const e = { id: 'e', items };
+    for (const [label, e] of cases) {
       assert.equal(fe.enquiryStage(e), be.enquiryStage(e), `stage mismatch for: ${label}`);
     }
   });
 
-  it('quote stage means every line can be priced (the Create Quotation gate)', () => {
-    assert.equal(fe.enquiryStage({ items: [priced('a'), priced('b')] }), 'quote');
-    assert.equal(fe.enquiryStage({ items: [priced('a'), unpriced('b')] }), 'lead');
-    assert.equal(fe.enquiryStage({ items: [unpriced('a')] }), 'lead');
-    assert.equal(fe.enquiryStage({ items: [] }), 'lead');
+  it('no quotation = Lead, even when every line is priced or rate-available', () => {
+    for (const label of [
+      'all priced, no quote',
+      'priced + not available, no quote',
+      'rateAvailable bypass, no quote',
+    ]) {
+      const e = cases.find(([l]) => l === label)[1];
+      assert.equal(fe.enquiryStage(e), 'lead', label);
+      assert.equal(be.enquiryStage(e), 'lead', label);
+    }
   });
 
-  it('a not-available line never blocks the quote stage', () => {
-    assert.equal(fe.enquiryStage({ items: [priced('a'), na('b')] }), 'quote');
+  it('Enquiry No 3 - 16 DEC TL regression: priced lines without a quote stay in Lead', () => {
+    const e = {
+      id: 'e16076bf-4fef-41dc-a0fd-3436e55c0198',
+      rateStatus: 'finalized',
+      items: [rateAvailable('DRAWER MAGNET'), priced('Jet filter Ventury 6"')],
+    };
+    assert.equal(fe.enquiryStage(e), 'lead');
+    assert.equal(be.enquiryStage(e), 'lead');
+    assert.equal(regionStage(e), 'lead');
   });
 
-  it('the two stages are a complete partition', () => {
-    assert.deepEqual([...new Set(cases.map(([, items]) => fe.enquiryStage({ items })))].sort(), ['lead', 'quote']);
-    for (const [, items] of cases) {
-      const s = fe.enquiryStage({ items });
-      assert.ok(s === 'lead' || s === 'quote', 'a row is never in both or neither');
+  it('a real quotation moves the row to Quote and amendments never move it back', () => {
+    for (const e of [
+      { items: [priced('a')], quoteStatus: 'sent', quoteNo: 'QTN-1' },
+      { items: [unpriced('a')], quoteStatus: 'sent' },
+      { items: [priced('a')], rateStatus: 'sent' },
+    ]) {
+      assert.equal(fe.enquiryStage(e), 'quote');
+      assert.equal(be.enquiryStage(e), 'quote');
+      assert.equal(regionStage(e), be.enquiryStage(e));
     }
   });
 
   it('null and empty enquiries are Lead, never Quote', () => {
     assert.equal(fe.enquiryStage(null), 'lead');
+    assert.equal(be.enquiryStage(null), 'lead');
     assert.equal(fe.enquiryStage({}), 'lead');
-  });
-  it('a SENT enquiry is Quote even when its items no longer carry rates', () => {
-    // Finance may drop the rate fields of an item that already went out, so
-    // item pricing alone would claim a completed quotation was never priced.
-    const e = { id: 'e', rateStatus: 'sent', items: [unpriced('a')] };
-    assert.equal(fe.enquiryStage(e), 'quote');
-    assert.equal(be.enquiryStage(e), 'quote');
+    assert.equal(be.enquiryStage({}), 'lead');
   });
 
-  it('a query raised on a sent enquiry is stamped Quote by the server rule', () => {
-    // The panel routes a query by the stage the thread recorded, so the
-    // stamp and the enquiry stage must be the same answer for sent rows.
-    const sent = { id: 'e', rateStatus: 'sent', items: [unpriced('a')] };
-    assert.equal(regionStage(sent), be.enquiryStage(sent));
-    assert.equal(regionStage({ id: 'e', rateStatus: 'rate_pending', items: [unpriced('a')] }), 'lead');
-  });
-
-  it('sent + priced rows keep the two rules in agreement', () => {
-    const e = { id: 'e', rateStatus: 'sent', items: [priced('a')] };
-    assert.equal(fe.enquiryStage(e), 'quote');
-    assert.equal(regionStage(e), 'quote');
+  it('management queue rows carry the quote link that drives the stage', () => {
+    const cache = read(BACKEND_DIR, 'src', 'modules', 'enquiries', 'queues-cache.ts');
+    assert.match(cache, /attachLocalQuoteState\(all/);
+    assert.match(cache, /MGMT_QUEUES_KEY = 'enquiries:queues:v5'/);
+    const io = read(BACKEND_DIR, 'src', 'modules', 'enquiries', 'routes-parts', 'io.ts');
+    assert.ok((io.match(/attachLocalQuoteState\(/g) ?? []).length >= 4, 'list + both single reads + PATCH echo');
   });
 });

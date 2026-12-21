@@ -19,6 +19,7 @@ import {
 import type { EnquiryThread, ThreadActor, ThreadDesk, ThreadResult } from './types';
 import { threadEntry } from './audit';
 import { commitWith } from '../../shared/commit';
+import { quoteStateByEnquiry } from '../core-quote/store';
 import { concludeRevisionStatement, isQuoted, openRevisionStatement, revisesQuote } from './revision';
 
 type D1 = any;
@@ -77,6 +78,7 @@ export async function startThread(db: D1, me: MeResponse | null, body: any): Pro
   const itemIndex = Math.max(0, Math.floor(Number(body?.itemIndex) || 0));
   const item = await readItemName(db, enquiryId, itemIndex);
   if (!item.exists) return { ok: false, status: 404, error: 'enquiry not found' };
+  const quoteState = (await quoteStateByEnquiry([enquiryId])).get(enquiryId);
   const r = createThread({
     enquiryId, itemIndex, itemName: item.name || String(body?.itemName ?? ''),
     actor: await actorFor(db, me as MeResponse, g.value), to: body.to, text: body?.text, now: new Date().toISOString(),
@@ -84,7 +86,12 @@ export async function startThread(db: D1, me: MeResponse | null, body: any): Pro
     // Stamp the Review stage at the moment the query is raised, so the
     // panel can say which stage a question came from even after the enquiry
     // moves on (founder ask 2026-12-17). Same predicate as the panel.
-    stage: stageOf({ rateStatus: item.rateStatus, items: item.items }),
+    stage: stageOf({
+      rateStatus: item.rateStatus,
+      quoteStatus: quoteState?.status ?? null,
+      quoteNo: quoteState?.quoteNo ?? null,
+      quoteId: quoteState?.id ?? null,
+    }),
   });
   if (r.ok) {
     // A Sales query on a quoted enquiry puts it under revision (no button).

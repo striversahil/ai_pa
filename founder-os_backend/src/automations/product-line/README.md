@@ -176,27 +176,47 @@ per-product cached queries from `service.ts` instead:
 `update.ts` `touched()` busts the index + per-product rates caches alongside
 the monolith/detail keys, so reads stay fresh after every write.
 
-## Matching (`match.ts`)
+## Catalogue resolution (`ai-resolve.ts` + `ai-resolve-pure.ts`)
 
-Pure, framework-free sales matcher over live D1 rows (Worker + Express
-share it): `resolveProduct()` (exact name/alias beats category-gated
-partial), `scoreRates()` (spec overlap ONLY → 0–1 confidence; recency and
-exact hits are reported but carry no weight), `salesSafeQuote()` (vendor fields stripped BEFORE the LLM
-sees anything), `applyMarkup()` (flat +25%, same ceil5/rupee-round as
-frontend `src/enquiry/pricing.ts` — change both together).
+ONE shared AI-first resolver for product identification (vision intake,
+known-rates picker, sales chat, reclassification). Exact canonical identity
+(`productId` id/key or exact product name) is a free shortcut; exact alias
+equality does NOT bypass AI. Everything else goes into ONE batched model call
+that returns an exact ACTIVE `productId` directly from the live catalogue
+(`getLiveCatalog()`), validated against the active rows and confidence-gated
+at `0.65` (`RESOLVE_CONFIDENCE_MIN`). Below the gate stays unmatched; the
+model's validated alternatives are exposed only as manual-picker suggestions.
+There is NO alias/substring/token/grade code matcher and no name/category
+resolve-back. Aliases in `ProductItem` are prompt hints only (the deleted
+intake grade/family terms moved into aliases as data, mig 0266).
 
-Consumers: sales enquiry chat (`find_price`/`ask_specs`/`quote_price` in
-`modules/enquiries/chat.ts`), and vision-intake Call-2
-(`modules/enquiries/vision-intake.ts` — deterministic tiers + token tier +
-LLM-answer resolve-back, all over the live index). Reads live tables ONLY —
-single source of truth, no static catalogue copy anywhere. The catalogue index
-is now the schema-seeded `ProductItem` rows, so `aliases` are the schema's own
-discovery words.
+Ambiguous lines (catalogue family but multiple plausible products, e.g. a
+5-groove V pulley) MUST return 1–5 validated active `alternatives`; generic
+family wording prefers the general-purpose variant (e.g. generic conveyor →
+Black Rubber Conveyor Belt). Unrelated/custom lines return no alternatives.
+Those alternatives become `aiInferredProducts` on the enquiry item; sales pick
+one or keep it unclassified (see `modules/enquiries/classify-item.ts`).
 
-Identification tiers (deterministic first, LLM only for misses): exact
-id/name/alias → substring either-way → token-overlap (`matchTokens` strips
-dims/units/filler + plural-normalizes; containment ≥0.5 with ≥2 shared
-tokens; typos and spec-only lines deliberately stay unresolved). Auto-resolve
-is strict; `rankProducts()` offers a loose bar for user pick-lists (sales
-`find_price` candidates → user picks → `productId` lock-in) — safe because
-quoting still needs pick + specs + the confidence gate.
+Optimisations: unresolved lines are batched in one call; per-input results are
+KV-cached (prefix `catalogue:resolve:v3:`) keyed by the catalogue revision
+(`catalogue-resolve`), bumped by every Product Line write via
+`invalidateLiveCatalog`; confident hits keep 6h TTL, misses only 30 min so a
+prompt/model improvement or retry is never locked out; the configured AI chain
+is tried in order with JSON mode, `temperature: 0`, `reasoningOff: true`,
+streaming (`completeJsonStream`); resolution stats are logged. On AI unavailability/miss intake leaves the row
+Uncategorized (no `kypItem`, no flags); known-rates returns validated
+suggestions + the full active catalogue for a manual pick; sales chat returns
+suggestions or routes to procurement.
+
+## Pricing & scoring (`match.ts`)
+
+Pure, framework-free pricing/scoring over live D1 rows (Worker + Express
+share it): `scoreRates()` (spec overlap ONLY → 0–1 confidence; recency and
+exact hits are reported but carry no weight), `salesSafeQuote()` (vendor fields
+stripped BEFORE the LLM sees anything), `applyMarkup()` (flat +25%, same
+ceil5/rupee-round as frontend `src/enquiry/pricing.ts` — change both together).
+It intentionally carries no catalogue matcher any more.
+
+Imports (`rate-import.ts`, `selling-rates.ts`) accept only exact canonical
+`productId`/product key/name; unknown values fail clearly. Quote prefill uses
+stored `productId` or exact canonical name only (no AI call).

@@ -225,6 +225,7 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'order.item_removed', domain: 'crm-dispatch', status: 'covered', atomic: false,
     summary: 'A dispatch line was removed from the floor',
     file: 'src/modules/crm/store-parts/io.ts' },
+  { key: 'order.packaging_updated', domain: 'crm-dispatch', status: 'covered', atomic: false, summary: 'Packaging & forwarding charge was set or cleared on an order', file: 'src/modules/crm/store-parts/io.ts' },
 
 // ── Human resources ─────────────────────────────────────────────────────────
   { key: 'hr.leave_requested', domain: 'hr', status: 'covered', atomic: false, summary: 'An employee applied for leave', file: 'src/automations/human-resources/audit.ts' },

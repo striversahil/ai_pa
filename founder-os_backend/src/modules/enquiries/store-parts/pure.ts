@@ -2,7 +2,7 @@
 // store.ts re-exports everything public here, so existing imports keep working.
 import { normalizeEnquirySource } from "../types";
 import type { Enquiry, EnquiryComment } from "../types";
-import { parseRequirements, parseItems, normalizeVisibility, isoOrUndefined, normalizeQty, parseItemMedia, parseItemRates, rateIdxOrUndefined, signedNumOrUndefined, numOrUndefined, parseDiscountPercent, composeSearchText } from "../parse";
+import { parseRequirements, parseItems, parseAiInferredProducts, parseClassificationMark, normalizeVisibility, isoOrUndefined, normalizeQty, parseItemMedia, parseItemRates, parseRateUnit, rateIdxOrUndefined, signedNumOrUndefined, numOrUndefined, parseDiscountPercent, composeSearchText } from "../parse";
 import { migrateItemLoops, parseLoopRecords } from "../loops";
 
 export const newId = () =>
@@ -94,6 +94,12 @@ export function sanitize(e: any): Enquiry {
           media: parseItemMedia(r?.media),
           category: r?.category ? String(r.category).slice(0, 120) : undefined,
           verbatim: r?.verbatim ? String(r.verbatim).slice(0, 500) : undefined,
+          lineId: r?.lineId ? String(r.lineId).slice(0, 80) : undefined,
+          productId: r?.productId ? String(r.productId).slice(0, 120) : undefined,
+          aiInferredProducts: parseAiInferredProducts(r?.aiInferredProducts),
+          classificationMarked: parseClassificationMark(r?.classificationMarked),
+          aiSpecRemark: r?.aiSpecRemark ? String(r.aiSpecRemark).slice(0, 500) : undefined,
+          aiSpecCheckedAt: isoOrUndefined(r?.aiSpecCheckedAt),
           kypItem: r?.kypItem ? String(r.kypItem).slice(0, 120) : undefined,
           kypMissing: Array.isArray(r?.kypMissing) ? r.kypMissing.slice(0, 25).map((s: any) => String(s).slice(0, 500)) : undefined,
           kypComplete: typeof r?.kypComplete === 'boolean' ? r.kypComplete : undefined,
@@ -105,11 +111,14 @@ export function sanitize(e: any): Enquiry {
           finalDiscountPercent: parseDiscountPercent(r?.finalDiscountPercent),
         finalizedAt: isoOrUndefined(r?.finalizedAt),
         rateAvailable: r?.rateAvailable === true,
+        rateAvailableNote: r?.rateAvailableNote ? String(r.rateAvailableNote).slice(0, 500) : undefined,
+        rateAvailableAt: isoOrUndefined(r?.rateAvailableAt),
         notAvailable: (r as any)?.notAvailable === true,
         notAvailableReason: (r as any)?.notAvailableReason ? String((r as any).notAvailableReason).slice(0, 500) : undefined,
         notAvailableAt: isoOrUndefined((r as any)?.notAvailableAt),
         internalRates: r?.internalRates === true,
         internalRatesAt: isoOrUndefined(r?.internalRatesAt),
+        rateUnit: parseRateUnit(r?.rateUnit),
         // Loops migrate here too (defense in depth — normalizeItemWrites is
         // the primary migration point; sanitize covers direct store writes).
         loops: migrateItemLoops({ ...(r as any), loops: parseLoopRecords((r as any)?.loops) }),

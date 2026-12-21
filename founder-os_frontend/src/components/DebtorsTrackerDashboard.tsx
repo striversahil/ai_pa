@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLiveQuery } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
-import type { CustomerAgeingRow, LiveInvoice, DebtorsTrackerPayload } from "@/debtors-tracker/types";
+import type { CustomerAgeingRow, LiveInvoice } from "@/debtors-tracker/types";
 import { deleteCollection, getDebtorsTrackerData, recordReceivablesExport, resetDebtorsTracker, runReminderDryRun } from "@/debtors-tracker/api";
-import { isLiveRange, loadStoredRange, normalizeRange, storeRange, type DebtorsRange } from "@/debtors-tracker/range";
+import { useDebtorsQuery } from "@/debtors-tracker/useDebtorsQuery";
 import { buildOverdueReceivableRows, downloadOverdueReceivablesCsv } from "@/debtors-tracker/receivables-export";
 import { TabBar } from "@/components/ui/TabBar";
 import ImportModal, { type ImportKind } from "./debtors-tracker/ImportModal";
@@ -24,45 +23,18 @@ import { Card, LoadingSkeleton } from "./debtors-tracker/ui";
 
 type View = "summary" | "ageing" | "invoices" | "collections" | "ledger" | "reminders" | "regions" | "accounts";
 
-/** Ignore socket echoes of our own writes inside this window (debounce is 1.5s). */
-const ECHO_SUPPRESS_MS = 2000;
-
 export default function DebtorsTrackerDashboard() {
   const { me } = useAuth();
   const canAccounts = !!me && (me.isAdmin || me.scopes.includes("accounts"));
 
   /**
-   * Every mutation below broadcasts a `debtors` live event (see backend
-   * `worker/routes/debtors-tracker.ts` — situation, remarks, imports, edits
-   * all `notifyLive`). Without suppression each save refetches twice: once
-   * here, once ~1.5s later when the socket echo arrives. Stamping our own
-   * writes and ignoring events inside the echo window keeps it to one fetch.
+   * Payload query: "as of" range (`to` snapshot, `from` comparison) plus the
+   * collection-performance period; echo suppression lives in the hook.
    */
-  const lastMutatedRef = useRef(0);
-  /**
-   * "As of" range. `to` is the snapshot the whole dashboard shows, `from` the
-   * comparison point (then vs now). Both null = today's live view.
-   * Loaded after mount so the static export never hydrates from localStorage.
-   */
-  const [range, setRangeState] = useState<DebtorsRange>({ from: null, to: null });
-  useEffect(() => {
-    const stored = loadStoredRange();
-    if (!isLiveRange(stored)) setRangeState(stored);
-  }, []);
-  const setRange = (next: DebtorsRange) => {
-    const normalized = normalizeRange(next);
-    setRangeState(normalized);
-    storeRange(normalized);
-  };
-  const fetchData = () => getDebtorsTrackerData({ asOf: range.to, from: range.from });
-  const dash = useLiveQuery<DebtorsTrackerPayload>(fetchData, {
-    deps: [range.from, range.to],
-    events: (e) => e.type === "debtors" && Date.now() - lastMutatedRef.current > ECHO_SUPPRESS_MS,
-  });
-  const refreshAfterMutation = () => {
-    lastMutatedRef.current = Date.now();
-    dash.refresh();
-  };
+  const {
+    range, setRange, setPerformancePeriod, effectivePerformancePeriod,
+    performanceLockedToRange, data, loading, errorMsg, refresh, refreshAfterMutation,
+  } = useDebtorsQuery();
   /** Historical snapshots are read-only — say so instead of opening an editor. */
   const lockNotice = () => setToast("Switch back to today to edit — historical snapshots are read-only.");
   const openInvoice = (inv: LiveInvoice) => (locked ? lockNotice() : setEditing(inv));
@@ -82,9 +54,6 @@ export default function DebtorsTrackerDashboard() {
   /** Last confirmed global export number — fallback if the counter POST fails. */
   const lastExportCount = useRef(0);
 
-  const data = dash.data ?? null;
-  const loading = dash.loading && !data;
-  const errorMsg = dash.error ? String(dash.error) : null;
   /** Historical snapshots are read-only: money edits must be made on live data. */
   const locked = !!data?.meta.isHistorical;
   const canEdit = canAccounts && !locked;
@@ -201,7 +170,12 @@ export default function DebtorsTrackerDashboard() {
     try {
       let payload = data;
       try {
-        payload = await getDebtorsTrackerData({ asOf: range.to, from: range.from });
+        payload = await getDebtorsTrackerData({
+          asOf: range.to,
+          from: range.from,
+          perfFrom: effectivePerformancePeriod.from,
+          perfTo: effectivePerformancePeriod.to,
+        });
       } catch {
         // Keep the live payload already on screen.
       }
@@ -263,7 +237,7 @@ export default function DebtorsTrackerDashboard() {
       {errorMsg && (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-rose-200 bg-rose-50/70 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">
           <span>{errorMsg}</span>
-          <button onClick={() => dash.refresh()} className="rounded-lg border border-rose-300 px-3 py-1 text-xs font-medium hover:bg-rose-100 dark:border-rose-800 dark:hover:bg-rose-950/50">Retry</button>
+          <button onClick={() => refresh()} className="rounded-lg border border-rose-300 px-3 py-1 text-xs font-medium hover:bg-rose-100 dark:border-rose-800 dark:hover:bg-rose-950/50">Retry</button>
         </Card>
       )}
 
@@ -312,6 +286,9 @@ export default function DebtorsTrackerDashboard() {
           asOfIST={data.meta.asOfIST}
           compare={data.compare ?? null}
           regions={data.regions ?? []}
+          performance={data.performance}
+          performanceLockedToRange={performanceLockedToRange}
+          onPerformancePeriodChange={setPerformancePeriod}
         />
       )}
       {data && activeView === "ageing" && (

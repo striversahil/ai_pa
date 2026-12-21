@@ -17,4 +17,6 @@ export interface SpecificationsSectionProps {
   intake?: { suggestions: IntakeSuggestion[]; missing: string[]; ready?: boolean } | null;
   /** Sales 1-click quote-from-memory (marks rateAvailable on the item). */
   onAcceptSuggestion?: (itemIndex: number) => void;
+  /** AI inferred product pick (null = keep unclassified). */
+  onClassifyItem?: (itemIndex: number, productId: string | null) => void;
 }

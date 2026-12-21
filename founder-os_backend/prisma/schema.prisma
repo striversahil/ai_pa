@@ -2507,6 +2507,15 @@ model CrmSalesOrder {
   // The outside-book sync never writes either.
   dispatchNote            String    @default("")
   dispatchRefNo           String    @default("")
+  // Packaging & forwarding (mig 0268): one non-dispatchable charge per order.
+  // `packagingBase` is the part already inside `value` from Zoho/quotation;
+  // the payable total is value + (packagingCharge - packagingBase). A manual
+  // edit stamps packagingEditedAt/By so later syncs refresh only the base.
+  packagingCharge         Float     @default(0)
+  packagingNote           String    @default("")
+  packagingBase           Float     @default(0)
+  packagingEditedAt       DateTime?
+  packagingEditedBy       String?
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 

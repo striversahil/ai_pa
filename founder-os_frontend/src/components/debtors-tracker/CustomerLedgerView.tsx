@@ -34,8 +34,24 @@ function statusLabel(entry: CustomerLedgerEntry): string {
 
 function statusTone(entry: CustomerLedgerEntry): string {
   if (entry.status === "advance" || entry.status === "unmatched") return "bg-amber-500/10 text-amber-700 dark:text-amber-300";
-  if (entry.type === "invoice") return "bg-zinc-500/10 text-zinc-600 dark:text-zinc-400";
+  if (entry.type === "invoice") {
+    return entry.status === "PAID"
+      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+      : "bg-rose-500/10 text-rose-700 dark:text-rose-300";
+  }
   return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+}
+
+/** Paid invoices read green; unpaid bills read light red; receipts keep zebra/amber. */
+function rowTone(entry: CustomerLedgerEntry, unapplied: boolean): string {
+  if (entry.type === "invoice") {
+    return entry.status === "PAID"
+      ? "bg-emerald-50/70 dark:bg-emerald-950/20"
+      : "bg-rose-50/60 dark:bg-rose-950/15";
+  }
+  return unapplied
+    ? "bg-amber-50/60 dark:bg-amber-950/10"
+    : "even:bg-zinc-50/50 dark:even:bg-zinc-900/20";
 }
 
 function SummaryCard({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: string }) {
@@ -136,7 +152,8 @@ export default function CustomerLedgerView({
 
           <p className="mt-3 text-[11px] text-zinc-500 dark:text-zinc-400">
             Debits are invoices; credits are receipts plus any un-itemized amount reported by the ageing sheet.
-            Amber rows are advances or unmatched receipts, included in Net receivable.
+            Green rows are paid invoices, light red rows are unpaid bills; amber rows are advances or unmatched
+            receipts, included in Net receivable.
           </p>
 
           <div className="mt-3">
@@ -159,7 +176,7 @@ export default function CustomerLedgerView({
                 {ledger.entries.map((entry) => (
                   <tr
                     key={entry.id}
-                    className={`${unapplied.has(entry.id) ? "bg-amber-50/60 dark:bg-amber-950/10" : "even:bg-zinc-50/50 dark:even:bg-zinc-900/20"} hover:bg-indigo-50/40 dark:hover:bg-indigo-500/5`}
+                    className={`${rowTone(entry, unapplied.has(entry.id))} hover:bg-indigo-50/40 dark:hover:bg-indigo-500/5`}
                   >
                     <td className={`${TDC} whitespace-nowrap`}>{shortDate(entry.date)}</td>
                     <td className={TDC}>

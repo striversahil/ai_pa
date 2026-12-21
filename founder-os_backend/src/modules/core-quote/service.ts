@@ -31,37 +31,53 @@ export function enquirySummary(e: any) {
 
 /** Per-item prefill lines, money derived with the template's GST rule.
  *  A blank rate-available line is seeded from the management Sales Rate when
- *  the item matches a catalogue product (mig 0245) — never overrides a decided
- *  per-enquiry price, and a no-match leaves it at 0 for the agent. */
+ *  the item carries a stored Product Line `productId` or its exact canonical
+ *  product name (mig 0245) — never overrides a decided per-enquiry price, no
+ *  AI call during prefill, and a no-match leaves it at 0 for the agent. */
 export async function prefillLines(e: any, tpl: QuoteTemplate): Promise<CoreQuoteItem[]> {
-  const base = await applySellingDefaults(prefillItems(e?.items, tpl.defaultGstPct));
+  const base = await applySellingDefaults(
+    prefillItems(e?.items, tpl.defaultGstPct),
+    Array.isArray(e?.items) ? e.items : [],
+  );
   return normalizeItems(base as any, tpl.defaultGstPct, tpl.gstMode);
 }
 
 /** Fill a rate-available line from the catalogue's product-level Sales Rate. */
 async function applySellingDefaults(
   items: Array<Omit<CoreQuoteItem, 'gstAmount' | 'amount'>>,
+  sourceItems: any[],
 ): Promise<Array<Omit<CoreQuoteItem, 'gstAmount' | 'amount'>>> {
   if (!items.length) return items;
   let catalog: any = null;
-  let match: any = null;
   let priceFor: any = null;
   try {
     ({ getLiveCatalog: catalog } = await import('../../automations/product-line/catalog-live'));
-    ({ matchCatalogueProducts: match } = await import('../../automations/product-line/match'));
     ({ resolveSellingPrice: priceFor } = await import('../../automations/product-line/selling-rates'));
   } catch {
     return items;
   }
   const live = await catalog().catch(() => null);
   if (!live?.products?.length) return items;
-  const products = live.products.map((p: any) => ({ id: p.id, name: p.label, aliases: p.aliases, category: p.category, active: true }));
+  const findExact = (it: any, source: any) => {
+    const pid = String(source?.productId ?? '').trim();
+    if (pid) {
+      const byId = live.products.find((p: any) => String(p.id) === pid && p.active !== false);
+      if (byId) return byId;
+    }
+    const name = String(source?.kypItem ?? it.name ?? '').trim().toLowerCase();
+    if (!name) return null;
+    return live.products.find((p: any) => p.active !== false && (
+      String(p.label ?? '').trim().toLowerCase() === name
+      || String(p.key ?? '').trim().toLowerCase() === name
+    )) ?? null;
+  };
   const out: typeof items = [];
   for (const it of items) {
     if (it.rateSource === 'rate-available' && !(Number(it.rate) > 0)) {
-      const hit = match(products, String(it.name ?? ''), { limit: 1 })[0];
-      if (hit?.exact) {
-        const price = await priceFor((hit.row as any).id, {}).catch(() => null);
+      const source = sourceItems[Number(it.itemIndex)];
+      const hit = findExact(it, source);
+      if (hit) {
+        const price = await priceFor(hit.id, {}).catch(() => null);
         if (price && price > 0) { out.push({ ...it, rate: price, rateSource: 'management' }); continue; }
       }
     }

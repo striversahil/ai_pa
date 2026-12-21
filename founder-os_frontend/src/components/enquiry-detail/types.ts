@@ -15,6 +15,8 @@ export interface EnquiryDetailProps {
   onAddRequirement?: (id: string, text: string, imageUrls?: string[]) => Promise<any> | void;
   /** Accept a price-memory suggestion: marks the item rate-available (skips the loop). */
   onAcceptSuggestion?: (id: string, itemIndex: number) => Promise<void>;
+  /** Pick an AI inferred product (or null = keep unclassified) for one item. */
+  onClassifyItem?: (id: string, itemIndex: number, productId: string | null) => Promise<any> | void;
   onMarkSent?: (id: string) => Promise<void>;
   /** Reopen a sent enquiry for additional scope (any team member). */
   /** Close an open revision back to Sent once every revision line is decided. */

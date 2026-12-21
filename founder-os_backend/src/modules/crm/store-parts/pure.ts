@@ -75,6 +75,11 @@ export function toOrderView(row: any, items: CrmItemRow[]): CrmOrderRow {
     shippingAddressEditedAt: iso(row?.shippingAddressEditedAt),
     shippingAddressEditedBy: row?.shippingAddressEditedBy ? str(row.shippingAddressEditedBy) : null,
     paymentTerms: str(row?.paymentTerms),
+    packagingCharge: num(row?.packagingCharge),
+    packagingNote: str(row?.packagingNote),
+    packagingBase: num(row?.packagingBase),
+    packagingEditedAt: iso(row?.packagingEditedAt),
+    packagingEditedBy: row?.packagingEditedBy ? str(row.packagingEditedBy) : null,
     createdDate: str(row?.createdDate),
     lifecycle: (str(row?.lifecycle) || 'unscheduled') as Lifecycle,
     sourceState: str(row?.sourceState) === 'deleted_source' ? 'deleted_source' : 'active',
@@ -299,4 +304,19 @@ export function isChargeLine(...names: Array<string | null | undefined>): boolea
   // Exact (normalized) match only — "Packing Straps" is a real item and must
   // not be swallowed by a loose /packing/ prefix.
   return names.some((n) => CHARGE_LINES.has(normalizeLine(n)));
+}
+
+const roundMoney = (n: number) => Math.round(n * 100) / 100;
+
+/** How much a manual packaging/forwarding edit changes the payable total.
+ *  Source charges are already inside `value` (`packagingBase`), so only the
+ *  difference between the current charge and that base is added. */
+export function packagingDelta(order: { packagingCharge?: unknown; packagingBase?: unknown }): number {
+  return roundMoney(num(order?.packagingCharge) - num(order?.packagingBase));
+}
+
+/** The order total shown to users and printed on the SO: source value plus
+ *  any manual packaging/forwarding delta. Mirrored in frontend crm/types.ts. */
+export function payableOrderValue(order: { value?: unknown; packagingCharge?: unknown; packagingBase?: unknown }): number {
+  return roundMoney(num(order?.value) + packagingDelta(order));
 }

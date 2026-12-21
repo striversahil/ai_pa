@@ -4,6 +4,7 @@ import { parseItemMedia, numOrUndefined, parseItemRates, parseRateUnit } from ".
 import { enquiryLabelText } from "../types";
 import type { LoopParty, LoopRecord } from "../types";
 import { applyLoopOps, auditNote, answerOpen, openLoops, migrateItemLoops } from "../loops";
+import { aiSpecProgress, aiSpecLines, appendAiSpecAnswer, applyAiSpecAnswers } from "../ai-spec-flags";
 import type { LoopWriter } from "../loops";
 import type { ItemWriteCtx, RateWriteCtx } from "./types";
 
@@ -34,6 +35,17 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     // Markup + discount decisions + finalize (+ its timestamp) are Management-only.
     const { selectedVendor, markup, finalRate, finalDiscountPercent, finalizedAt, ...rest } = it;
     const base: any = privileged ? it : rest;
+    // AI-intake pairing + catalogue product identity are server-owned and
+    // survive echoes; procurement-surface saves always keep the stored values.
+    if (lockIdentity || (it as any).lineId === undefined) (base as any).lineId = (stored as any).lineId;
+    if (lockIdentity || (it as any).productId === undefined) (base as any).productId = (stored as any).productId;
+    // AI inference metadata + verification remark are server-owned: generic
+    // item echoes (or a stale save) can never forge or clear them. Only the
+    // classify endpoint / intake / reclassify write these through the store.
+    for (const k of ['aiInferredProducts', 'classificationMarked', 'aiSpecRemark', 'aiSpecCheckedAt'] as const) {
+      if ((stored as any)[k] !== undefined) (base as any)[k] = (stored as any)[k];
+      else delete (base as any)[k];
+    }
     // orderBrief is a server projection (scopes.ts#pickOrderBriefRate) rebuilt
     // on every read — an echoed copy must never be stored next to the quotes.
     delete (base as any).orderBrief;
@@ -442,6 +454,14 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       if (loops !== before) (base as any).notAvailableAt = nowIso;
       else if (!(base as any).notAvailableAt) (base as any).notAvailableAt = stored.notAvailableAt ?? nowIso;
     }
+    // Bypassed lines run no quoting loop: turning rate-available (or taking
+    // the line internal) settles a pending not-available ask. Without this a
+    // line marked rateAvailable kept its open ask with Management and stayed
+    // in Pending from Management with no visible control (Enquiry No 4 -
+    // 19 DEC TL, 2026-12-19).
+    if (base.rateAvailable === true || (base as any).internalRates === true) {
+      loops = answerOpen(loops, 'not_available', 'Auto-resolved — bypassed', role, nowIso);
+    }
     // Decided means done (founder decision 2026-11-12): a committed decision
     // auto-resolves flags raised BEFORE this save. Open spec / query / rates /
     // not-available records carried over from stored are answered with an
@@ -470,6 +490,49 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       // A decided line has no outstanding amendment left: management has
       // priced it, so the panel's stage strip must stop counting it.
       delete (base as any).variation;
+    }
+    // AI spec flags: an explicit Sales answer becomes part of the item spec
+    // as `Question: answer`; auto-resolves/withdrawals only update progress.
+    // Completeness follows the open AI flags so badges clear without a second
+    // AI call. Manual completeness data is untouched when no AI flags exist.
+    {
+      const va: any = (it as any)?.loopAnswer;
+      const targetId = typeof va?.id === 'string' ? String(va.id) : '';
+      const target = targetId
+        ? loops.find((l) => String(l.id) === targetId && l.kind === 'spec' && l.origin === 'ai')
+        : undefined;
+      if (target && role === 'sales') {
+        let inputs: Array<{ key?: string; question?: string; answer: string }> = [];
+        if (Array.isArray(va?.answers)) {
+          inputs = va.answers.map((a: any) => ({
+            ...(a?.key ? { key: String(a.key) } : {}),
+            ...(a?.question ? { question: String(a.question) } : {}),
+            answer: String(a?.answer ?? ''),
+          }));
+        } else if (String(va?.text ?? '').trim()) {
+          const lines = aiSpecLines(target);
+          const line = lines.find((ln) => !String(ln.answer ?? '').trim()) ?? lines[0];
+          if (line) inputs = [{ key: line.key, question: line.question, answer: String(va.text) }];
+        }
+        const media = parseItemMedia(va?.media ?? []);
+        const outcome = applyAiSpecAnswers(loops, targetId, inputs, role, nowIso, media);
+        if (outcome.pairs.length > 0) {
+          loops = outcome.loops;
+          const prevSpec = String(base.spec ?? '');
+          let nextSpec = prevSpec;
+          for (const p of outcome.pairs) nextSpec = appendAiSpecAnswer(nextSpec, p.question, p.answer);
+          if (nextSpec !== prevSpec) {
+            base.spec = nextSpec;
+            const hadRate = ((stored as any)?.rates ?? []).length > 0 || (stored as any)?.finalRate !== undefined;
+            if (hadRate && !(base as any).variation) (base as any).variation = 'spec_revised';
+          }
+        }
+      }
+      const progress = aiSpecProgress(loops);
+      if (progress) {
+        (base as any).kypMissing = progress.kypMissing.slice(0, 25).map((s) => String(s).slice(0, 500));
+        (base as any).kypComplete = progress.kypComplete;
+      }
     }
     // Server-authored audit notes (visible, same as the old trail remarks).
     if (privileged) {
@@ -596,6 +659,8 @@ export function applyIntakeBulkResult(existingItems: any[], incomingItems: any[]
       spec: String(l?.spec ?? '').slice(0, 2000),
       category: l?.category ? String(l.category).slice(0, 120) : undefined,
       verbatim: l?.verbatim ? String(l.verbatim).slice(0, 500) : undefined,
+      lineId: l?.lineId ? String(l.lineId).slice(0, 80) : undefined,
+      productId: l?.productId ? String(l.productId).slice(0, 120) : undefined,
       kypItem: l?.kypItem ? String(l.kypItem).slice(0, 120) : undefined,
       kypMissing: Array.isArray(l?.kypMissing) ? l.kypMissing.slice(0, 25).map((s: any) => String(s).slice(0, 500)) : undefined,
       kypComplete: typeof l?.kypComplete === 'boolean' ? l.kypComplete : undefined,
@@ -859,7 +924,16 @@ export function applyRateLifecycles(updates: any, ctx: RateWriteCtx): void {
     (updates as any).items = (updates as any).items.map((it: any) => {
       const loops = Array.isArray(it?.loops) ? it.loops : [];
       if (!loops.some((l: any) => l && l.status === 'open' && l.kind === 'spec')) return it;
-      return { ...it, loops: answerOpen(loops, 'spec', 'Resolved on sent', privileged ? 'management' : 'sales', nowIso) };
+      const nextLoops = answerOpen(loops, 'spec', 'Resolved on sent', privileged ? 'management' : 'sales', nowIso);
+      const progress = aiSpecProgress(nextLoops);
+      return {
+        ...it,
+        loops: nextLoops,
+        ...(progress ? {
+          kypMissing: progress.kypMissing.slice(0, 25).map((s) => String(s).slice(0, 500)),
+          kypComplete: progress.kypComplete,
+        } : {}),
+      };
     });
   }
   if ((updates as any).procurementSubmittedAt !== undefined) {

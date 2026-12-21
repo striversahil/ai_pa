@@ -29,6 +29,7 @@ import {
   invoiceVisibleAt, parseAsOfParams, rowVisibleAt, type AsOfParams,
 } from './as-of';
 import { loadReceivedEvents, type ReceivedEvent } from './received-events';
+import { buildPerformance, parsePerformanceParams, type PerformanceParams } from './performance';
 import type {
   CustomerAgeingRow, LiveCollection, LiveInvoice, LiveReminder,
   DebtorsTrackerPayload, InvoiceNoConflict, SummaryRow,
@@ -39,6 +40,10 @@ export interface DebtorsDataOptions {
   asOf?: string | null;
   /** Optional comparison point; must be before `asOf`. */
   from?: string | null;
+  /** Optional inclusive collection-performance period start. */
+  perfFrom?: string | null;
+  /** Optional inclusive collection-performance period end. */
+  perfTo?: string | null;
 }
 
 type ReceivedEventMap = Map<string, ReceivedEvent[]>;
@@ -47,9 +52,14 @@ export async function getDebtorsTrackerData(opts: DebtorsDataOptions = {}): Prom
   const today = todayIST();
   const params = parseAsOfParams({ asOf: opts.asOf, from: opts.from }, today);
   if (params.error) throw new DebtorsTrackerError(params.error, 400);
+  const perf = parsePerformanceParams(
+    { perfFrom: opts.perfFrom, perfTo: opts.perfTo },
+    { asOf: params.asOf, today, rangeFrom: params.from },
+  );
+  if (perf.error) throw new DebtorsTrackerError(perf.error, 400);
   const rev = await debtorsCacheRev();
-  const key = `${DEBTORS_CACHE_PREFIX}${rev}:${params.asOf}:${params.from ?? '-'}`;
-  return cached(key, DEBTORS_TTL_MS, () => computePayload(today, params)) as Promise<DebtorsTrackerPayload>;
+  const key = `${DEBTORS_CACHE_PREFIX}${rev}:${params.asOf}:${params.from ?? '-'}:${perf.from}:${perf.to}`;
+  return cached(key, DEBTORS_TTL_MS, () => computePayload(today, params, perf)) as Promise<DebtorsTrackerPayload>;
 }
 
 interface Snapshot {
@@ -131,7 +141,7 @@ function summarise(
 
 /** Append-only sheet-received deltas (exact history after the first import). */
 
-async function computePayload(today: string, params: AsOfParams): Promise<DebtorsTrackerPayload> {
+async function computePayload(today: string, params: AsOfParams, perf: PerformanceParams): Promise<DebtorsTrackerPayload> {
   const { asOf, from, historical } = params;
   const [invoiceRows, collRows, contacts, reminders, remarkIndex, pdfByInvoice, topPicks, topN, eventsByInvoice, liveMasterRegions, regionCatalog] = await Promise.all([
     prisma.debtorInvoice.findMany({}) as Promise<any[]>,
@@ -182,6 +192,24 @@ async function computePayload(today: string, params: AsOfParams): Promise<Debtor
   }
 
   const latestReminder = latestReminderByCustomer(reminders);
+  // One region resolver for the customer rows and the performance roll-up:
+  // master-sourced rows read the live Customer Master region, others the
+  // stored contact snapshot; anything outside R1–R4 is Unmapped ('').
+  const regionOfCustomer = (name: string): string => {
+    const key = customerKeyOf(name);
+    const liveRegion = liveMasterRegions.get(key);
+    if (liveRegion !== undefined) return liveRegion;
+    const stored = String(contacts.get(key)?.region || '').trim().toUpperCase();
+    return /^(R1|R2|R3|R4)$/.test(stored) ? stored : '';
+  };
+  const performance = buildPerformance({
+    invoices: invoiceRows,
+    collections: collRows,
+    eventsByInvoice,
+    from: perf.from,
+    to: perf.to,
+    regionOf: regionOfCustomer,
+  });
   const customerRows: CustomerAgeingRow[] = now.dues.map((row) => {
     const key = customerKeyOf(row.customerName);
     const contact = contacts.get(key);
@@ -196,7 +224,7 @@ async function computePayload(today: string, params: AsOfParams): Promise<Debtor
       email: contact?.email || '',
       // Master-sourced rows read the live Customer Master region (manual and
       // sheet rows keep the stored snapshot).
-      region: (liveMasterRegions.get(key) ?? contact?.region) || '',
+      region: regionOfCustomer(row.customerName),
       whatsappOptIn: !!contact?.whatsappOptIn,
       notes: contact?.notes || '',
       situation: contact?.situation || '',
@@ -313,6 +341,7 @@ async function computePayload(today: string, params: AsOfParams): Promise<Debtor
     collections: liveCollections,
     receiptAgeing: now.receiptAgeing,
     reminders: liveReminders,
+    performance,
     topPicks: topPicks.map((t) => t.customerKey),
     topN,
     regions: regionCatalog.map((r) => ({ code: r.code, name: r.name })),

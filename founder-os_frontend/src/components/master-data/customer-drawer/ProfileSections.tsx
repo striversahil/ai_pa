@@ -41,8 +41,9 @@ function RO({ label, children }: { label: string; children?: ReactNode }) {
   );
 }
 
-export function AddressesSection({ shown, draft, editing, set }: Props) {
+export function AddressesSection({ shown, draft, editing, onlyShippingBilling = false, set }: Props & { onlyShippingBilling?: boolean }) {
   const [links, setLinks] = useState<Partial<Record<AddressKey, AddressKey>>>({});
+  const editableKeys = onlyShippingBilling ? (["shipping", "billing"] as AddressKey[]) : ADDRESS_KEYS;
 
   useEffect(() => {
     if (!editing || !draft) { setLinks({}); return; }
@@ -94,10 +95,10 @@ export function AddressesSection({ shown, draft, editing, set }: Props) {
   };
 
   return (
-    <SectionCard icon={MapPin} title="Addresses" hint={editing ? "All four addresses — use same-as instead of retyping" : "Shipping, billing, office and factory"}>
+    <SectionCard icon={MapPin} title="Addresses" hint={editing ? (onlyShippingBilling ? "Billing + shipping only — editable from the sales dashboard" : "All four addresses — use same-as instead of retyping") : "Shipping, billing, office and factory"}>
       {editing && draft ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          {ADDRESS_KEYS.map((key) => (
+          {editableKeys.map((key) => (
             <div key={key} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <p className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">{ADDRESS_LABELS[key]}</p>
@@ -108,7 +109,7 @@ export function AddressesSection({ shown, draft, editing, set }: Props) {
                   aria-label={`${ADDRESS_LABELS[key]} same as`}
                 >
                   <option value="">Independent</option>
-                  {ADDRESS_KEYS.filter((other) => other !== key).map((other) => (
+                  {editableKeys.filter((other) => other !== key).map((other) => (
                     <option key={other} value={other}>Same as {ADDRESS_LABELS[other].replace(" address", "")}</option>
                   ))}
                 </select>
