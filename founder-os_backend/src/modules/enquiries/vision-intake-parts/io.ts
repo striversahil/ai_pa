@@ -7,6 +7,8 @@ import { getGateway, buildVisionUserContent } from "../../../shared/ai-gateway";
 import { resolveAiChain } from "../../../shared/intake-chain";
 import { cacheSet } from "../../../shared/cache";
 import { matchGradeRule } from "../intake-grade-rules";
+import { mergeAiSpecFlags, aiSpecProgress } from "../ai-spec-flags";
+import type { RequiredSpecQuestion } from "../ai-spec-flags";
 import type { LiveCatalog, KypKey } from "./types";
 import { normTok, ROUTER_SYSTEM, isRateLimited, lookupDeterministic, lookupToken, LOOKUP_FALLBACK_SYSTEM, buildLookupList, SPEC_CHECK_SYSTEM, composeSplitItem } from "./pure";
 import { matchStoredToLines, normPhaseName } from "./match";
@@ -424,29 +426,33 @@ export async function runVisionIntake(
   // Required checklist comes from the LIVE KypGuide rows for each matched
   // product (same source the sales chat's stepped form uses); falls back
   // to "all missing" if the call fails. Uncategorized → no checklist.
-  const guideCache = new Map<string, string[]>();
-  async function liveAttrs(productId: string): Promise<string[]> {
+  const guideCache = new Map<string, RequiredSpecQuestion[]>();
+  async function liveAttrs(productId: string): Promise<RequiredSpecQuestion[]> {
     if (guideCache.has(productId)) return guideCache.get(productId)!;
-    let qs: string[] = [];
+    let qs: RequiredSpecQuestion[] = [];
     try {
       const detail = await getProductDetail(productId).catch(() => null);
       qs = (((detail as any)?.guide ?? []) as any[])
         .filter((g: any) => g && g.active !== false && g.active !== 0 && (g.isRequired === true || g.isRequired === 1))
         .sort((a: any, b: any) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
-        .map((g: any) => String(g.question ?? '').trim())
-        .filter(Boolean);
+        .map((g: any) => ({
+          key: String(g.attrKey ?? '').trim().slice(0, 120),
+          question: String(g.question ?? '').trim().slice(0, 2000),
+          productId,
+        }))
+        .filter((g: RequiredSpecQuestion) => !!g.question);
     } catch { /* treat as no checklist */ }
     guideCache.set(productId, qs);
     return qs;
   }
-  const perItemAttrs: string[][] = await Promise.all(kypHits.map(async (h) => {
+  const perItemAttrs: RequiredSpecQuestion[][] = await Promise.all(kypHits.map(async (h) => {
     if (!h) return [];
     const raw = await liveAttrs(h.productId);
     // Conditional fallbacks like "If the client is unsure of the grade, request a picture..." are
     // not hard requirements when the primary spec is already given. Filter them from the
     // completeness gate so a fully-specified item can actually reach complete.
     return raw.filter((a) => {
-      const low = a.toLowerCase();
+      const low = a.question.toLowerCase();
       if (low.includes('if the client is unsure of the grade')) return false;
       if (low.includes('request a picture or a physical swatch')) return false;
       // Generic "request a picture" fallbacks that are conditional on not knowing the spec
@@ -457,12 +463,16 @@ export async function runVisionIntake(
   // kypMissing per line (subset of required_attributes that are still missing)
   let kypMissing: (string[] | undefined)[] = kypHits.map(() => undefined);
   let kypComplete: (boolean | undefined)[] = kypHits.map(() => undefined);
+  // Only lines with a valid AI verdict become spec flags. A failed/malformed
+  // check still marks completeness for the existing badges, but never raises
+  // false "missing spec" flags.
+  const missingSpecs: (RequiredSpecQuestion[] | undefined)[] = kypHits.map(() => undefined);
   const checkableIdx: number[] = [];
   kypHits.forEach((h, i) => { if (h && perItemAttrs[i].length > 0) checkableIdx.push(i); });
   if (checkableIdx.length > 0) {
     const checksInput = checkableIdx.map((i, k) => {
       const specText = [lines[i].verbatim, lines[i].dims, lines[i].spec, lines[i].qty].filter(Boolean).join(' | ').slice(0, 800);
-      const checklist = perItemAttrs[i].map((a, ai) => `${ai}. ${a}`).join('\n');
+      const checklist = perItemAttrs[i].map((a, ai) => `${ai}. ${a.question}`).join('\n');
       return `Item ${k} spec: "${specText}"\nChecklist:\n${checklist}`;
     }).join('\n\n---\n\n');
     try {
@@ -488,26 +498,27 @@ export async function runVisionIntake(
         // "maida"/"suji"/"rava"/"bran"/"chokar", that entry is satisfied regardless of LLM.
         const hay = [lines[lineIdx].verbatim, lines[lineIdx].dims, lines[lineIdx].spec, lines[lineIdx].qty].join(' ').toLowerCase();
         missing = missing.filter((m) => {
-          const low = m.toLowerCase();
+          const low = m.question.toLowerCase();
           if (low.includes('micron opening') && low.includes('flour it is sifting')) {
             if (hay.includes('micron') || hay.includes('maida') || hay.includes('suji') || hay.includes('rava') || hay.includes('bran') || hay.includes('chokar')) return false;
           }
           return true;
         });
-        kypMissing[lineIdx] = missing;
+        kypMissing[lineIdx] = missing.map((m) => m.question);
         kypComplete[lineIdx] = missing.length === 0;
+        if (Array.isArray(c.missing)) missingSpecs[lineIdx] = missing;
       });
       // Any checkable line not returned → treat as all-missing
       checkableIdx.forEach((lineIdx) => {
         if (kypMissing[lineIdx] === undefined) {
-          kypMissing[lineIdx] = [...perItemAttrs[lineIdx]];
+          kypMissing[lineIdx] = perItemAttrs[lineIdx].map((m) => m.question);
           kypComplete[lineIdx] = false;
         }
       });
     } catch (e: any) {
       console.log(`[vision-intake] ${id}: spec-check failed (${String(e?.message ?? e).slice(0, 120)}) — marking all checkable as incomplete`);
       checkableIdx.forEach((lineIdx) => {
-        kypMissing[lineIdx] = [...perItemAttrs[lineIdx]];
+        kypMissing[lineIdx] = perItemAttrs[lineIdx].map((m) => m.question);
         kypComplete[lineIdx] = false;
       });
     }
@@ -552,6 +563,8 @@ export async function runVisionIntake(
       (it) => matchGradeRule(`${normPhaseName((it as any)?.name)} ${normPhaseName((it as any)?.spec)}`, liveIndex),
     );
     let applied = 0;
+    let flagged = 0;
+    const flagNow = new Date().toISOString();
     const mergedItems = storedItems.map((it: any, si: number) => {
       // 'Uncategorized' is NOT a classification — rows stuck with it (every
       // writer stamps the string explicitly) must re-attempt lookup on the
@@ -560,17 +573,24 @@ export async function runVisionIntake(
       const li = matchIdx[si];
       if (li < 0 || li >= cats.length) return it;
       applied++;
+      const beforeLoops = Array.isArray((it as any)?.loops) ? (it as any).loops : [];
+      const loops = mergeAiSpecFlags(beforeLoops, missingSpecs[li] ?? [], flagNow);
+      flagged += Math.max(0, loops.length - beforeLoops.length);
+      // Re-intake completeness follows the open AI flags: an answered or
+      // withdrawn flag must not be reopened or counted as missing again.
+      const progress = aiSpecProgress(loops);
       return {
         ...(it as any),
         category: cats[li] || 'Uncategorized',
         kypItem: kypItems[li],
-        kypMissing: kypMissing[li],
-        kypComplete: kypComplete[li],
+        kypMissing: progress ? progress.kypMissing : kypMissing[li],
+        kypComplete: progress ? progress.kypComplete : kypComplete[li],
+        loops,
       };
     });
     if (applied > 0) {
       await store.updateEnquiry(id, { items: mergedItems }).catch(() => null);
-      console.log(`[vision-intake] ${id}: phase-2 classification merged onto ${applied}/${storedItems.length} stored rows`);
+      console.log(`[vision-intake] ${id}: phase-2 classification merged onto ${applied}/${storedItems.length} stored rows${flagged ? ` · ${flagged} AI spec flag(s)` : ''}`);
     } else {
       console.log(`[vision-intake] ${id}: phase-2 classification matched 0 stored rows (drifted?) — leaving split as-is`);
     }

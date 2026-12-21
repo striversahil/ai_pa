@@ -169,6 +169,12 @@ export interface LoopRecord {
   forwarded?: { by: LoopParty; at: string; from: LoopParty; to: LoopParty };
   closedAt?: string;
   internal?: boolean;
+  /** Raised by the AI required-spec check during intake. */
+  origin?: 'ai';
+  /** Product Line guide attrKey this AI flag asks for. */
+  specKey?: string;
+  /** Product Line product id this AI flag belongs to. */
+  specProductId?: string;
 }
 
 // Queue predicates live in @/enquiry/queue (single frontend source of truth,

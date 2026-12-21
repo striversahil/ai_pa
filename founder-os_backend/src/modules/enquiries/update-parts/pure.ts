@@ -4,6 +4,7 @@ import { parseItemMedia, numOrUndefined, parseItemRates, parseRateUnit } from ".
 import { enquiryLabelText } from "../types";
 import type { LoopParty, LoopRecord } from "../types";
 import { applyLoopOps, auditNote, answerOpen, openLoops, migrateItemLoops } from "../loops";
+import { aiSpecProgress, appendAiSpecAnswer } from "../ai-spec-flags";
 import type { LoopWriter } from "../loops";
 import type { ItemWriteCtx, RateWriteCtx } from "./types";
 
@@ -388,6 +389,7 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       }
     }
     // Explicit verbs + legacy bridge → records.
+    const explicitLoopAnswerId = typeof (it as any)?.loopAnswer?.id === 'string' ? String((it as any).loopAnswer.id) : '';
     let loops = applyLoopOps(stored, it, writer, nowIso);
     const note = (text: string, internal = false) => {
       loops = [...loops, auditNote(text, role, nowIso, internal)];
@@ -478,6 +480,29 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       // A decided line has no outstanding amendment left: management has
       // priced it, so the panel's stage strip must stop counting it.
       delete (base as any).variation;
+    }
+    // AI spec flags: an explicit Sales answer becomes part of the item spec
+    // as `Question: answer`; auto-resolves/withdrawals only update progress.
+    // Completeness follows the open AI flags so badges clear without a second
+    // AI call. Manual completeness data is untouched when no AI flags exist.
+    {
+      const answered = explicitLoopAnswerId
+        ? loops.find((l) => String(l.id) === explicitLoopAnswerId && l.kind === 'spec' && l.origin === 'ai')
+        : undefined;
+      if (answered && answered.status === 'answered') {
+        const prevSpec = String(base.spec ?? '');
+        const nextSpec = appendAiSpecAnswer(prevSpec, answered.text, answered.answer?.text ?? '');
+        if (nextSpec !== prevSpec) {
+          base.spec = nextSpec;
+          const hadRate = ((stored as any)?.rates ?? []).length > 0 || (stored as any)?.finalRate !== undefined;
+          if (hadRate && !(base as any).variation) (base as any).variation = 'spec_revised';
+        }
+      }
+      const progress = aiSpecProgress(loops);
+      if (progress) {
+        (base as any).kypMissing = progress.kypMissing.slice(0, 25).map((s) => String(s).slice(0, 500));
+        (base as any).kypComplete = progress.kypComplete;
+      }
     }
     // Server-authored audit notes (visible, same as the old trail remarks).
     if (privileged) {
@@ -867,7 +892,16 @@ export function applyRateLifecycles(updates: any, ctx: RateWriteCtx): void {
     (updates as any).items = (updates as any).items.map((it: any) => {
       const loops = Array.isArray(it?.loops) ? it.loops : [];
       if (!loops.some((l: any) => l && l.status === 'open' && l.kind === 'spec')) return it;
-      return { ...it, loops: answerOpen(loops, 'spec', 'Resolved on sent', privileged ? 'management' : 'sales', nowIso) };
+      const nextLoops = answerOpen(loops, 'spec', 'Resolved on sent', privileged ? 'management' : 'sales', nowIso);
+      const progress = aiSpecProgress(nextLoops);
+      return {
+        ...it,
+        loops: nextLoops,
+        ...(progress ? {
+          kypMissing: progress.kypMissing.slice(0, 25).map((s) => String(s).slice(0, 500)),
+          kypComplete: progress.kypComplete,
+        } : {}),
+      };
     });
   }
   if ((updates as any).procurementSubmittedAt !== undefined) {

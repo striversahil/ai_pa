@@ -9,7 +9,7 @@ import { cleanQty, duplicateItem } from "./ItemBoxList";
 import LoopCards from "@/components/LoopCards";
 import SpecFlagChat from "@/components/SpecFlagChat";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
-import { openLoops } from "@/enquiry/loops";
+import { openLoops, allLoops } from "@/enquiry/loops";
 import { enquiryRateState } from "@/enquiry/rate-state";
 import { orderBriefFor } from "@/enquiry/brief";
 import { listRateFromNet } from "@/enquiry/pricing";
@@ -373,6 +373,10 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                         const kypMissing = (it as any).kypMissing as string[] | undefined;
                         const kypComplete = (it as any).kypComplete as boolean | undefined;
                         const cat = (it as any).category as string | undefined;
+                        // AI required-spec flags carry the questions in SpecFlagChat /
+                        // LoopCards; the legacy Missing Detail table and the
+                        // append-all-questions shortcut would duplicate them.
+                        const hasAiSpecFlag = allLoops(it).some((l) => l.kind === "spec" && l.origin === "ai");
                         const isUncat = !cat || cat === "Uncategorized";
                         const hasGrounding = !!kypItem || (!isUncat && !!cat);
                         if (!hasGrounding && kypComplete === undefined && !isUncat) return null;
@@ -433,7 +437,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                 </button>
                               )}
                             </div>
-                            {isIncomplete && Array.isArray(kypMissing) && kypMissing.length > 0 && (
+                            {isIncomplete && !hasAiSpecFlag && Array.isArray(kypMissing) && kypMissing.length > 0 && (
                               <div className="md-table-wrap mt-2 !my-2 !border-amber-500/20">
                                 <table>
                                   <thead>
@@ -457,7 +461,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                             {isUncat && (
                               <p className="text-[11px] text-[var(--text-tertiary)]">No catalogue match — ask client for a photo/sample and describe the part; price lookup will use manual spec.</p>
                             )}
-                            {isIncomplete && editable && (
+                            {isIncomplete && !hasAiSpecFlag && editable && (
                               <button
                                 type="button"
                                 onClick={() => {

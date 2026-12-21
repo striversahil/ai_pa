@@ -70,6 +70,9 @@ export function parseLoopRecords(raw: unknown): LoopRecord[] {
     }
     if ((r as any)?.closedAt) rec.closedAt = String((r as any).closedAt);
     if ((r as any)?.internal === true) rec.internal = true;
+    if ((r as any)?.origin === 'ai') rec.origin = 'ai';
+    if ((r as any)?.specKey) rec.specKey = String((r as any).specKey).slice(0, 120);
+    if ((r as any)?.specProductId) rec.specProductId = String((r as any).specProductId).slice(0, 120);
     out.push(rec);
   }
   return out.slice(0, MAX_LOOPS);

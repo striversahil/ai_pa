@@ -202,6 +202,12 @@ export interface LoopRecord {
   closedAt?: string;
   /** Internal bookkeeping (late-quote notes, union notes): hidden from sales. */
   internal?: boolean;
+  /** Raised by the AI required-spec check during intake, not by a desk. */
+  origin?: 'ai';
+  /** Product Line guide attrKey this AI flag asks for. */
+  specKey?: string;
+  /** Product Line product id this AI flag belongs to (idempotency key). */
+  specProductId?: string;
 }
 
 export interface Enquiry {
