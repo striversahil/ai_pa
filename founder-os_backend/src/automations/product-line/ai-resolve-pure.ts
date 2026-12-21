@@ -7,9 +7,12 @@
 // productId directly.
 
 export const RESOLVE_CONFIDENCE_MIN = 0.65;
-export const RESOLVE_CACHE_PREFIX = 'catalogue:resolve:v2:';
+export const RESOLVE_CACHE_PREFIX = 'catalogue:resolve:v3:';
 export const RESOLVE_REV_NAME = 'catalogue-resolve';
 export const RESOLVE_TTL_MS = 6 * 3600 * 1000;
+/** Misses (including inferred alternatives) expire quickly so a prompt/model
+ *  improvement or a retry is never locked out for hours. */
+export const RESOLVE_MISS_TTL_MS = 30 * 60 * 1000;
 
 export interface CatalogueProduct {
   id: string;
@@ -122,9 +125,12 @@ For EACH input line, pick the single best catalogue product and return its EXACT
 Rules:
 - Use the product name, category and aliases as hints to understand trade grades, abbreviations, brand/grade words and misspellings. Aliases are hints only — never output an alias as productId.
 - Only return a productId that appears in the catalogue. Never invent one.
-- confidence is 0-1. Use >= ${RESOLVE_CONFIDENCE_MIN} only when the line genuinely refers to that catalogue product. Custom, fabricated or as-per-drawing lines, or lines with no genuine catalogue match, must be 0-0.3 with productId null.
-- When unsure between products, set confidence below ${RESOLVE_CONFIDENCE_MIN} and list plausible active productIds in "alternatives".
-- Return STRICT JSON {"matches":[{"index":0,"productId":"pi_...","confidence":0.9,"alternatives":["pi_..."]}]} with exactly one entry per input line in input order and no other text. Use productId null when there is no match.`;
+- Missing size, ply, width, material, bore or other specification details do NOT make a line unmatchable: the spec checklist collects those later. Match the product family when the item clearly belongs to one.
+- If the line names a generic product family with a general-purpose variant (for example generic "conveyor belt" → the product whose aliases include "general conveyor belt"), pick that general variant with confidence >= ${RESOLVE_CONFIDENCE_MIN} and list other variants in alternatives.
+- If the item clearly belongs to a catalogue family but multiple catalogue products are plausible (for example a V-belt pulley with only diameter/grooves given, where plain-bore and taper-bush pulleys both exist), set confidence below ${RESOLVE_CONFIDENCE_MIN} (or productId null) AND ALWAYS return 1-5 plausible active productIds in "alternatives", best first. Never leave alternatives empty when the product family is in the catalogue and the line is ambiguous between multiple catalogue products.
+- If the product is genuinely not in the catalogue (e.g. pressure gauge, gyro sifter machine, complete brake set, valve, mechanical seal, electrical item) or is truly custom/as-per-drawing, return productId null, confidence 0-0.3, and alternatives [].
+- confidence is 0-1. Use >= ${RESOLVE_CONFIDENCE_MIN} only when the line genuinely refers to that catalogue product.
+- Return STRICT JSON {"matches":[{"index":0,"productId":"pi_...","confidence":0.9,"alternatives":["pi_..."]}]} with exactly one entry per input line in input order and no other text. Use productId null when there is no confident match.`;
 
 /** User block: one numbered line per input, built from the item's own wording. */
 export function buildResolveUserContent(inputs: ResolveInput[]): string {

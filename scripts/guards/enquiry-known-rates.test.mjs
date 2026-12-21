@@ -66,6 +66,10 @@ describe('backend: privileged read-only lookup', () => {
     assert.ok(resolver.includes('RESOLVE_CONFIDENCE_MIN'), 'confidence gate wired in resolver');
     assert.ok(resolver.includes('cacheRev') && resolver.includes('RESOLVE_REV_NAME') && resolver.includes('cacheSet'), 'per-input cache keyed by catalogue revision');
     assert.ok(resolver.includes('reasoningOff: true') && resolver.includes('temperature: 0') && resolver.includes('json: true'), 'JSON mode, temp 0, no reasoning burn');
+    assert.ok(resolverPure.includes("catalogue:resolve:v3:"), 'resolver cache prefix v3 (stale v2 misses ignored)');
+    assert.ok(resolverPure.includes('RESOLVE_MISS_TTL_MS') && resolver.includes('RESOLVE_MISS_TTL_MS'), 'misses use a short TTL');
+    assert.ok(resolverPure.includes('ALWAYS return 1-5 plausible active productIds in \"alternatives\"'), 'ambiguous lines must return inferred alternatives');
+    assert.ok(resolverPure.includes('Never leave alternatives empty when the product family is in the catalogue'), 'ambiguous catalogue families must never return empty alternatives');
     assert.ok(catalogLive.includes('bumpRev(RESOLVE_REV_NAME)'), 'catalogue writes must invalidate resolver cache revisions');
     assert.ok(!resolver.includes('lookupDeterministic') && !resolver.includes('lookupToken'), 'no deterministic matcher tiers');
     assert.ok(!resolver.includes('rankProducts') && !resolverPure.includes('aliases.some'), 'aliases are hints only, never code matching');

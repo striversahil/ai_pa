@@ -39,6 +39,13 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     // survive echoes; procurement-surface saves always keep the stored values.
     if (lockIdentity || (it as any).lineId === undefined) (base as any).lineId = (stored as any).lineId;
     if (lockIdentity || (it as any).productId === undefined) (base as any).productId = (stored as any).productId;
+    // AI inference metadata + verification remark are server-owned: generic
+    // item echoes (or a stale save) can never forge or clear them. Only the
+    // classify endpoint / intake / reclassify write these through the store.
+    for (const k of ['aiInferredProducts', 'classificationMarked', 'aiSpecRemark', 'aiSpecCheckedAt'] as const) {
+      if ((stored as any)[k] !== undefined) (base as any)[k] = (stored as any)[k];
+      else delete (base as any)[k];
+    }
     // orderBrief is a server projection (scopes.ts#pickOrderBriefRate) rebuilt
     // on every read — an echoed copy must never be stored next to the quotes.
     delete (base as any).orderBrief;

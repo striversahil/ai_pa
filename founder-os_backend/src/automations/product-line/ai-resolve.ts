@@ -23,6 +23,7 @@ import { getLiveCatalog } from './catalog-live';
 import {
   RESOLVE_CACHE_PREFIX,
   RESOLVE_CONFIDENCE_MIN,
+  RESOLVE_MISS_TTL_MS,
   RESOLVE_REV_NAME,
   RESOLVE_SYSTEM_PROMPT,
   RESOLVE_TTL_MS,
@@ -116,6 +117,7 @@ export async function resolveCatalogue(
   let nExact = 0;
   let nCache = 0;
   let nAi = 0;
+  let nInferred = 0;
   let nMiss = 0;
   let providerUsed = '';
 
@@ -184,9 +186,12 @@ export async function resolveCatalogue(
           const r = parsed![k] ?? emptyResult();
           results[inputIdx] = r;
           if (r.product) nAi += 1;
-          else nMiss += 1;
+          else {
+            nMiss += 1;
+            if (r.suggestions.length > 0) nInferred += 1;
+          }
           const key = `${RESOLVE_CACHE_PREFIX}${rev}:${resolveInputKey(list[inputIdx])}`;
-          writes.push(cacheSet(key, toCache(r), RESOLVE_TTL_MS).catch(() => {}));
+          writes.push(cacheSet(key, toCache(r), r.product ? RESOLVE_TTL_MS : RESOLVE_MISS_TTL_MS).catch(() => {}));
         });
         await Promise.all(writes);
       } else {
@@ -201,7 +206,7 @@ export async function resolveCatalogue(
 
   const out = results.map((r) => r ?? emptyResult());
   console.log(
-    `[catalogue-resolve] n=${list.length} exact=${nExact} cache=${nCache} ai=${nAi} miss=${nMiss}${providerUsed ? ` provider=${providerUsed}` : ''} ms=${Date.now() - started}`,
+    `[catalogue-resolve] n=${list.length} exact=${nExact} cache=${nCache} ai=${nAi} inferred=${nInferred} miss=${nMiss}${providerUsed ? ` provider=${providerUsed}` : ''} ms=${Date.now() - started}`,
   );
   return out;
 }

@@ -691,6 +691,31 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
     return next;
   }, []);
 
+  // AI inferred product pick (or explicit keep-unclassified): server validates
+  // the live product, re-runs the required-spec AI check and returns the
+  // updated enquiry. Serialized through the same saveError/resync contract.
+  const classifyItem = useCallback(async (
+    enquiryId: string,
+    itemIndex: number,
+    payload: { productId?: string; action?: "unclassified" },
+  ) => {
+    setSaveError(null);
+    try {
+      const saved = await persist('POST', `/api/enquiries/${enquiryId}/classify-item`, { itemIndex, ...payload });
+      if (saved?.enquiry) {
+        setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === enquiryId ? preserveItemMedia(x, toEnquiry(saved.enquiry)) : x)));
+      } else {
+        void fetchEnquiriesRef.current();
+      }
+      return saved;
+    } catch (err) {
+      console.error('classifyItem failed, resyncing:', err);
+      setSaveError(err instanceof Error ? err.message : 'Classification failed — nothing was changed. Retry.');
+      void fetchEnquiriesRef.current();
+      throw err;
+    }
+  }, []);
+
   // Keep a local activity helper for optimistic UI parity.
   const makeActivity = useCallback((type: Activity['type'], text: string, agentId?: string): Activity => ({
     id: `act-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -726,6 +751,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
     addComment,
     addRequirement,
     updateItems,
+    classifyItem,
     saveError, dismissSaveError,
     upsertEnquiry, mergeSingle,
     makeActivity,

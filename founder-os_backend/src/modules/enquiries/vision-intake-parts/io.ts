@@ -13,7 +13,8 @@ import { cacheSet } from "../../../shared/cache";
 import { resolveCatalogue } from "../../../automations/product-line/ai-resolve";
 import { mergeAiSpecFlags, aiSpecProgress } from "../ai-spec-flags";
 import type { RequiredSpecQuestion } from "../ai-spec-flags";
-import { ROUTER_SYSTEM, isRateLimited, SPEC_CHECK_SYSTEM, composeSplitItem, itemSnapshot } from "./pure";
+import { ROUTER_SYSTEM, isRateLimited, composeSplitItem, itemSnapshot } from "./pure";
+import { runSpecCheckRaw } from "../spec-check";
 
 // Intake runs on free-tier models that routinely take 60-90 s for a real
 // enquiry. The gateway owns the per-attempt cap and key failover; a second
@@ -328,6 +329,7 @@ export async function runVisionIntake(
     const storedNow: any = await store.getEnquiry(id).catch(() => null);
     const storedItems: any[] = Array.isArray(storedNow?.items) ? storedNow.items : [];
     const isEligible = (it: any): boolean => {
+      if (it?.classificationMarked === 'unclassified') return false;
       const cat = it?.category;
       return !((cat !== undefined && cat !== 'Uncategorized') || it?.kypComplete !== undefined);
     };
@@ -346,15 +348,20 @@ export async function runVisionIntake(
     const cats: string[] = storedItems.map(() => 'Uncategorized');
     const kypItems: (string | undefined)[] = storedItems.map(() => undefined);
     const productIds: (string | undefined)[] = storedItems.map(() => undefined);
+    const inferred: ({ id: string; name: string; category: string }[] | undefined)[] = storedItems.map(() => undefined);
     eligibleIdx.forEach((si, k) => {
       const r = resolutions[k];
       cats[si] = r?.product?.category ?? 'Uncategorized';
       kypItems[si] = r?.product?.name ?? undefined;
       productIds[si] = r?.product?.id ?? undefined;
+      if (!r?.product && (r?.suggestions?.length ?? 0) > 0) {
+        inferred[si] = (r.suggestions ?? []).slice(0, 5).map((s) => ({ id: s.id, name: s.name, category: s.category }));
+      }
     });
     const nResolved = resolutions.filter((r) => !!r?.product).length;
     const nExact = resolutions.filter((r) => r?.source === 'exact').length;
-    console.log(`[vision-intake] ${id}: resolve eligible=${eligibleIdx.length} exact=${nExact} ai=${nResolved - nExact} uncategorized=${eligibleIdx.length - nResolved}/${storedItems.length}`);
+    const nInferred = resolutions.filter((r) => !r?.product && (r?.suggestions?.length ?? 0) > 0).length;
+    console.log(`[vision-intake] ${id}: resolve eligible=${eligibleIdx.length} exact=${nExact} ai=${nResolved - nExact} inferred=${nInferred} uncategorized=${eligibleIdx.length - nResolved}/${storedItems.length}`);
     // Phase 7b dual-write: nothing matchable = never worth quoting — record the
     // out-of-scope unqualified lead (insert-only, idempotent, never throws).
     if (lines.length > 0 && eligibleIdx.length > 0 && eligibleIdx.length === storedItems.length && nResolved === 0) {
@@ -420,17 +427,11 @@ export async function runVisionIntake(
         return `Item ${k} spec: "${specText}"\nChecklist:\n${checklist}`;
       }).join('\n\n---\n\n');
       try {
-        const raw = await gateway.completeJsonStream<any>({
-          messages: [
-            { role: 'system', content: SPEC_CHECK_SYSTEM },
-            { role: 'user', content: checksInput },
-          ],
-          temperature: 0, json: true, provider: successLeg.provider, ...(successLeg.model ? { model: successLeg.model } : {}),
+        const raw = await runSpecCheckRaw(env, checksInput, {
+          provider: successLeg.provider,
+          ...(successLeg.model ? { model: successLeg.model } : {}),
           timeoutMs: INTAKE_CALL_TIMEOUT_MS,
-          ttftMs: 45_000,
           totalTimeoutMs: INTAKE_TOTAL_TIMEOUT_MS,
-          maxAttempts: 2,
-          reasoningOff: true,
         });
         const checks = Array.isArray(raw?.checks) ? raw.checks : [];
         checkableIdx.forEach((lineIdx, k) => {
@@ -520,6 +521,8 @@ export async function runVisionIntake(
         category: cats[li] || 'Uncategorized',
         kypItem: kypItems[li],
         productId: productIds[li],
+        aiInferredProducts: productIds[li] ? undefined : inferred[li],
+        classificationMarked: productIds[li] ? undefined : (it as any).classificationMarked,
         kypMissing: progress ? progress.kypMissing : kypMissing[li],
         kypComplete: progress ? progress.kypComplete : kypComplete[li],
         loops,

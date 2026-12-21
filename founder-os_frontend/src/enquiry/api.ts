@@ -60,3 +60,23 @@ export async function fetchKnownRates(
   if (!res.ok) throw new Error(`product rates load failed (${res.status})`);
   return res.json();
 }
+
+/** Classify one enquiry item from the AI inferred products picker (productId)
+ *  or explicitly keep it unclassified (action: 'unclassified'). The server
+ *  validates the live product, re-runs the required-spec AI check and returns
+ *  the updated enquiry. */
+export async function classifyEnquiryItem(
+  enquiryId: string,
+  payload: { itemIndex: number; productId?: string; action?: "unclassified" },
+): Promise<any> {
+  const res = await fetch(`/api/enquiries/${enquiryId}/classify-item`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const j = await res.json().catch(() => null);
+    throw new Error(String((j as any)?.error || `classify failed (${res.status})`));
+  }
+  return res.json();
+}

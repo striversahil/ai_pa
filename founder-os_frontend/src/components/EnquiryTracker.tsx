@@ -78,7 +78,7 @@ export default function EnquiryTracker({ createTrigger = null, externalOpenId = 
   const {
     enquiries, comments, agents, currentAgent, loaded,
     addEnquiry, updateEnquiry, deleteEnquiry,
-    addComment, updateItems, addRequirement, makeActivity, clients,
+    addComment, updateItems, classifyItem, addRequirement, makeActivity, clients,
     saveError: itemsSaveError, dismissSaveError: dismissItemsSaveError,
     mergeSingle,
   } = useEnquiryData("sales", { salesQueue: true });
@@ -292,6 +292,11 @@ export default function EnquiryTracker({ createTrigger = null, externalOpenId = 
   // Price-memory accept: item already has a known rate — skip the loop.
   // Updater form: reads latest items at execution time, so a concurrent
   // in-flight save can't be wiped by this one-click accept.
+  // AI inferred product pick: null = keep the item unclassified.
+  const handleClassifyItem = useCallback(async (id: string, itemIndex: number, productId: string | null) => {
+    await classifyItem(id, itemIndex, productId === null ? { action: "unclassified" } : { productId });
+  }, [classifyItem]);
+
   const handleAcceptSuggestion = useCallback(async (id: string, itemIndex: number) => {
     await updateItems(id, (items) => (items ?? []).map((it, i) => (i === itemIndex ? { ...it, rateAvailable: true } : it)), "sales");
   }, [updateItems]);
@@ -332,6 +337,7 @@ export default function EnquiryTracker({ createTrigger = null, externalOpenId = 
           saveError={itemsSaveError}
           onDismissSaveError={dismissItemsSaveError}
           onAcceptSuggestion={(id, idx) => handleAcceptSuggestion(id, idx)}
+          onClassifyItem={(id, idx, productId) => handleClassifyItem(id, idx, productId)}
           onMarkSent={(id) => handleMarkSent(id)}
           onConcludeRevision={(id) => handleConcludeRevision(id)}
           onDeleteEnquiry={(id) => void handleDeleteEnquiry(id)}

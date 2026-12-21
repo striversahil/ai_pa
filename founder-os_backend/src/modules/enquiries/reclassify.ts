@@ -4,11 +4,8 @@
 // Dry-run computes the diff only; apply rewrites changed items, replaces AI
 // spec flags that belonged to a wrong product and recomputes completeness.
 import { resolveCatalogue, type ResolveResult } from '../../automations/product-line/ai-resolve';
-import { getProductDetail } from '../../automations/product-line/service';
-import { getGateway } from '../../shared/ai-gateway';
-import { resolveAiChain } from '../../shared/intake-chain';
 import { mergeAiSpecFlags, aiSpecProgress, type RequiredSpecQuestion } from './ai-spec-flags';
-import { SPEC_CHECK_SYSTEM } from './vision-intake-parts/pure';
+import { evaluateSpecCheck, listRequiredQuestions, specCheckRemark } from './spec-check';
 import type { EnquiryStore } from './store';
 
 export interface ReclassifyChange {
@@ -21,6 +18,7 @@ export interface ReclassifyChange {
   source: 'exact' | 'ai' | null;
   missing?: string[];
   aiVerdict?: boolean;
+  inferred?: { id: string; name: string; category: string }[];
 }
 
 export interface ReclassifyEnquiryResult {
@@ -53,91 +51,12 @@ interface EvalResult {
 
 const emptyEval = (): EvalResult => ({ missing: null });
 
-function keepQuestion(a: RequiredSpecQuestion): boolean {
-  const low = a.question.toLowerCase();
-  if (low.includes('if the client is unsure of the grade')) return false;
-  if (low.includes('request a picture or a physical swatch')) return false;
-  if (low.startsWith('if the client is unsure') && low.includes('request a picture')) return false;
-  return true;
-}
-
-async function requiredFor(productId: string, cache: Map<string, RequiredSpecQuestion[]>): Promise<RequiredSpecQuestion[]> {
-  if (cache.has(productId)) return cache.get(productId)!;
-  let qs: RequiredSpecQuestion[] = [];
-  try {
-    const detail = await getProductDetail(productId).catch(() => null);
-    qs = (((detail as any)?.guide ?? []) as any[])
-      .filter((g: any) => g && g.active !== false && g.active !== 0 && (g.isRequired === true || g.isRequired === 1))
-      .sort((a: any, b: any) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
-      .map((g: any) => ({
-        key: String(g.attrKey ?? '').trim().slice(0, 120),
-        question: String(g.question ?? '').trim().slice(0, 2000),
-        productId,
-      }))
-      .filter((g: RequiredSpecQuestion) => !!g.question)
-      .filter(keepQuestion);
-  } catch { /* product without a guide — no checklist */ }
-  cache.set(productId, qs);
-  return qs;
-}
-
 async function evaluateMissing(
   env: Record<string, unknown>,
   entries: Array<{ item: any; questions: RequiredSpecQuestion[] }>,
 ): Promise<EvalResult[]> {
-  const out: EvalResult[] = entries.map(() => ({ missing: [] }));
-  const checkable = entries.map((e, i) => (e.questions.length > 0 ? i : -1)).filter((i) => i >= 0);
-  if (checkable.length === 0) return out;
-  const checksInput = checkable.map((ei, k) => {
-    const { item, questions } = entries[ei];
-    const specText = [item?.verbatim, item?.spec, item?.qty].filter(Boolean).join(' | ').slice(0, 800);
-    const checklist = questions.map((q, qi) => `${qi}. ${q.question}`).join('\n');
-    return `Item ${k} spec: "${specText}"\nChecklist:\n${checklist}`;
-  }).join('\n\n---\n\n');
-  const chain = await resolveAiChain(env as any).catch(() => []);
-  let raw: any = null;
-  if (chain.length > 0) {
-    const gateway = getGateway(env as any);
-    for (const leg of chain) {
-      try {
-        raw = await gateway.completeJsonStream<any>({
-          messages: [{ role: 'system', content: SPEC_CHECK_SYSTEM }, { role: 'user', content: checksInput }],
-          temperature: 0, json: true, provider: leg.provider, ...(leg.model ? { model: leg.model } : {}),
-          timeoutMs: 60_000, ttftMs: 30_000, totalTimeoutMs: 120_000, maxAttempts: 2, reasoningOff: true,
-        });
-        if (raw && Array.isArray(raw.checks)) break;
-        raw = null;
-      } catch { raw = null; }
-    }
-  }
-  if (!raw || !Array.isArray(raw.checks)) {
-    for (const ei of checkable) {
-      const questions = entries[ei].questions;
-      out[ei] = { missing: null, kypMissing: questions.map((q) => q.question), kypComplete: false };
-    }
-    return out;
-  }
-  const checks = raw.checks;
-  checkable.forEach((ei, k) => {
-    const c = checks[k] || {};
-    const { item, questions } = entries[ei];
-    if (!Array.isArray(c.missing)) {
-      out[ei] = { missing: null, kypMissing: questions.map((q) => q.question), kypComplete: false };
-      return;
-    }
-    const idxs = c.missing.map((n: any) => Number(n)).filter((n: number) => Number.isFinite(n) && n >= 0 && n < questions.length);
-    let missing = idxs.map((n: number) => questions[n]).filter(Boolean) as RequiredSpecQuestion[];
-    const hay = [item?.verbatim, item?.spec, item?.qty].join(' ').toLowerCase();
-    missing = missing.filter((m) => {
-      const low = m.question.toLowerCase();
-      if (low.includes('micron opening') && low.includes('flour it is sifting')) {
-        if (hay.includes('micron') || hay.includes('maida') || hay.includes('suji') || hay.includes('rava') || hay.includes('bran') || hay.includes('chokar')) return false;
-      }
-      return true;
-    });
-    out[ei] = { missing, kypMissing: missing.map((m) => m.question), kypComplete: missing.length === 0 };
-  });
-  return out;
+  const results = await evaluateSpecCheck(env, entries);
+  return results.map((r) => ({ missing: r.missing, kypMissing: r.kypMissing, kypComplete: r.kypComplete }));
 }
 
 interface PlannedItem {
@@ -151,6 +70,7 @@ interface PlannedItem {
   newPid?: string;
   newKyp?: string;
   newCat: string;
+  newInferred?: { id: string; name: string; category: string }[];
   changed: boolean;
 }
 
@@ -202,28 +122,34 @@ export async function reclassifyEnquiries(
     const newPid = res.product?.id;
     const newKyp = res.product?.name;
     const newCat = res.product?.category ?? 'Uncategorized';
+    const newInferred = !newPid ? (res.suggestions ?? []).slice(0, 5).map((s) => ({ id: s.id, name: s.name, category: s.category })) : undefined;
     const oldNormCat = oldCat || 'Uncategorized';
     const wasUnclassified = !oldPid && !oldKyp && oldNormCat === 'Uncategorized';
     const stillUnclassified = !newPid && newCat === 'Uncategorized';
+    const oldInferredIds = (Array.isArray(item.aiInferredProducts) ? item.aiInferredProducts : []).map((x: any) => String(x?.id ?? '')).join(',');
+    const newInferredIds = (newInferred ?? []).map((x) => x.id).join(',');
+    const candidateChanged = wasUnclassified && stillUnclassified && oldInferredIds !== newInferredIds;
     const differs = oldPid !== newPid
       || (oldKyp ?? '') !== (newKyp ?? '')
       || oldNormCat !== newCat
       || (oldKyp !== undefined && newKyp === undefined)
-      || (oldPid !== undefined && newPid === undefined);
-    const changed = differs && !(wasUnclassified && stillUnclassified);
+      || (oldPid !== undefined && newPid === undefined)
+      || candidateChanged;
+    const marked = item.classificationMarked === 'unclassified';
+    const changed = !marked && ((differs && !(wasUnclassified && stillUnclassified)) || candidateChanged);
     return {
-      ...f, item, res, oldPid, oldKyp, oldCat, newPid, newKyp, newCat, changed,
+      ...f, item, res, oldPid, oldKyp, oldCat, newPid, newKyp, newCat, newInferred, changed,
     };
   });
 
   // Live required-spec check for changed rows with a resolved product (apply
   // needs it for flags/completeness; dry-run only when withMissing is asked).
   const evalByFlat = new Map<number, EvalResult>();
+  const qCache = new Map<string, RequiredSpecQuestion[]>();
   if (needMissing) {
     const needEval = planned.map((p, fi) => ({ p, fi })).filter(({ p }) => p.changed && !!p.newPid);
     if (needEval.length > 0) {
-      const qCache = new Map<string, RequiredSpecQuestion[]>();
-      for (const { p } of needEval) await requiredFor(p.newPid!, qCache);
+      for (const { p } of needEval) await listRequiredQuestions(p.newPid!, qCache);
       for (let off = 0; off < needEval.length; off += BATCH) {
         const slice = needEval.slice(off, off + BATCH);
         const entries = slice.map(({ p }) => ({ item: p.item, questions: qCache.get(p.newPid!) ?? [] }));
@@ -262,6 +188,7 @@ export async function reclassifyEnquiries(
           ...(p.newPid ? { productId: p.newPid } : {}),
           ...(p.newKyp ? { kypItem: p.newKyp } : {}),
           category: p.newCat,
+          ...(p.newInferred?.length ? { inferred: p.newInferred } : {}),
         },
         confidence: p.res.confidence,
         source: p.res.source,
@@ -292,6 +219,14 @@ export async function reclassifyEnquiries(
         };
         if (p.newKyp) next.kypItem = p.newKyp; else delete next.kypItem;
         if (p.newPid) next.productId = p.newPid; else delete next.productId;
+        if (p.newPid) {
+          delete next.aiInferredProducts;
+          delete next.classificationMarked;
+        } else if (p.newInferred?.length) {
+          next.aiInferredProducts = p.newInferred;
+        } else {
+          delete next.aiInferredProducts;
+        }
         if (progress) {
           next.kypMissing = progress.kypMissing;
           next.kypComplete = progress.kypComplete;
@@ -304,6 +239,14 @@ export async function reclassifyEnquiries(
         } else {
           delete next.kypMissing;
           delete next.kypComplete;
+        }
+        if (p.newPid) {
+          const qs = qCache.get(p.newPid) ?? [];
+          next.aiSpecRemark = specCheckRemark({ missing: ev.missing, kypMissing: ev.kypMissing ?? [] }, qs.length);
+          next.aiSpecCheckedAt = now;
+        } else {
+          delete next.aiSpecRemark;
+          delete next.aiSpecCheckedAt;
         }
         return next;
       });

@@ -190,12 +190,20 @@ There is NO alias/substring/token/grade code matcher and no name/category
 resolve-back. Aliases in `ProductItem` are prompt hints only (the deleted
 intake grade/family terms moved into aliases as data, mig 0266).
 
+Ambiguous lines (catalogue family but multiple plausible products, e.g. a
+5-groove V pulley) MUST return 1–5 validated active `alternatives`; generic
+family wording prefers the general-purpose variant (e.g. generic conveyor →
+Black Rubber Conveyor Belt). Unrelated/custom lines return no alternatives.
+Those alternatives become `aiInferredProducts` on the enquiry item; sales pick
+one or keep it unclassified (see `modules/enquiries/classify-item.ts`).
+
 Optimisations: unresolved lines are batched in one call; per-input results are
-KV-cached (prefix `catalogue:resolve:v2:`) keyed by the catalogue revision
+KV-cached (prefix `catalogue:resolve:v3:`) keyed by the catalogue revision
 (`catalogue-resolve`), bumped by every Product Line write via
-`invalidateLiveCatalog`; the configured AI chain is tried in order with JSON
-mode, `temperature: 0`, `reasoningOff: true`, streaming (`completeJsonStream`);
-resolution stats are logged. On AI unavailability/miss intake leaves the row
+`invalidateLiveCatalog`; confident hits keep 6h TTL, misses only 30 min so a
+prompt/model improvement or retry is never locked out; the configured AI chain
+is tried in order with JSON mode, `temperature: 0`, `reasoningOff: true`,
+streaming (`completeJsonStream`); resolution stats are logged. On AI unavailability/miss intake leaves the row
 Uncategorized (no `kypItem`, no flags); known-rates returns validated
 suggestions + the full active catalogue for a manual pick; sales chat returns
 suggestions or routes to procurement.

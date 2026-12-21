@@ -7532,7 +7532,12 @@
               "EP conveyor belt",
               "rough-top rubber belt",
               "chevron belt",
-              "general conveyor belt"
+              "general conveyor belt",
+              "conveyor belt",
+              "black conveyor belt",
+              "rubber conveyor belt",
+              "2 ply conveyor belt",
+              "3 ply conveyor belt"
             ]
           },
           "specs": {
@@ -8173,7 +8178,9 @@
               "FDA/FSSAI belt",
               "sandwich belt",
               "PVC belt",
-              "PU belt"
+              "PU belt",
+              "food grade conveyor belt",
+              "white conveyor belt"
             ]
           },
           "specs": {
@@ -8679,7 +8686,9 @@
               "damru ball",
               "dholak ball",
               "transparent ball",
-              "water ball"
+              "water ball",
+              "pvc oval ball",
+              "plastic oval ball"
             ]
           },
           "specs": {
@@ -9794,7 +9803,9 @@
             "default": [
               "pulse jet controller",
               "bag filter timer card",
-              "sequential relay controller"
+              "sequential relay controller",
+              "jet filter timer",
+              "filter timer"
             ]
           },
           "specs": {

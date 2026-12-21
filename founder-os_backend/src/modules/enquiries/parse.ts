@@ -16,7 +16,9 @@ import type {
 import { migrateItemLoops } from "./loops";
 import { normalizeEnquirySource } from "./types";
 import { parseItemMedia, MAX_ITEM_MEDIA_URL_CHARS, MAX_ITEM_MEDIA_COUNT } from '../../shared/item-media';
+import { parseAiInferredProducts, parseClassificationMark } from './item-meta';
 export { parseItemMedia, MAX_ITEM_MEDIA_URL_CHARS, MAX_ITEM_MEDIA_COUNT } from '../../shared/item-media';
+export { parseAiInferredProducts, parseClassificationMark } from './item-meta';
 
 const THREAD_BY = new Set(['sales', 'procurement', 'management']);
 const THREAD_KIND = new Set(['flag', 'remark', 'fix', 'request', 'quoted']);
@@ -145,6 +147,10 @@ export function parseItems(raw: string | null): EnquiryItem[] {
         verbatim: r?.verbatim ? String(r.verbatim).slice(0, 500) : undefined,
         lineId: r?.lineId ? String(r.lineId).slice(0, 80) : undefined,
         productId: r?.productId ? String(r.productId).slice(0, 120) : undefined,
+        aiInferredProducts: parseAiInferredProducts(r?.aiInferredProducts),
+        classificationMarked: parseClassificationMark(r?.classificationMarked),
+        aiSpecRemark: r?.aiSpecRemark ? String(r.aiSpecRemark).slice(0, 500) : undefined,
+        aiSpecCheckedAt: isoOrUndefined(r?.aiSpecCheckedAt),
         kypItem: r?.kypItem ? String(r.kypItem).slice(0, 120) : undefined,
         kypMissing: Array.isArray(r?.kypMissing) ? r.kypMissing.slice(0, 25).map((s: any) => String(s).slice(0, 500)) : undefined,
         kypComplete: typeof r?.kypComplete === 'boolean' ? r.kypComplete : undefined,
@@ -233,6 +239,10 @@ export function pickEnquiryFields(data: any): Partial<Enquiry> | null {
         verbatim: r?.verbatim ? String(r.verbatim).slice(0, 500) : undefined,
         lineId: r?.lineId ? String(r.lineId).slice(0, 80) : undefined,
         productId: r?.productId ? String(r.productId).slice(0, 120) : undefined,
+        aiInferredProducts: parseAiInferredProducts(r?.aiInferredProducts),
+        classificationMarked: parseClassificationMark(r?.classificationMarked),
+        aiSpecRemark: r?.aiSpecRemark ? String(r.aiSpecRemark).slice(0, 500) : undefined,
+        aiSpecCheckedAt: isoOrUndefined(r?.aiSpecCheckedAt),
         rates: parseItemRates(r?.rates),
         selectedVendor: r?.selectedVendor ? String(r.selectedVendor).slice(0, 200) : undefined,
         selectedRateIdx: rateIdxOrUndefined(r?.selectedRateIdx),

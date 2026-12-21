@@ -535,7 +535,17 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `pure.ts` — functions/values: `ROUTER_SYSTEM`, `composeSplitItem`, `itemSnapshot`, `SPEC_CHECK_SYSTEM`, `isRateLimited`
 
 ### `modules/enquiries/reclassify.ts`
-- functions/values: `reclassifyEnquiries`; types: `ReclassifyChange`, `ReclassifyEnquiryResult`, `ReclassifyResult`, `ReclassifyOptions` (dry-run/apply historical AI catalogue reclassification via the shared resolver).
+- functions/values: `reclassifyEnquiries`; types: `ReclassifyChange`, `ReclassifyEnquiryResult`, `ReclassifyResult`, `ReclassifyOptions` (dry-run/apply historical AI catalogue reclassification via the shared resolver; also stores inferred candidates).
+
+### `modules/enquiries/item-meta.ts`
+- functions/values: `parseClassificationMark`, `parseAiInferredProducts` (pure parsers for server-owned AI inference metadata).
+
+### `modules/enquiries/spec-check*.ts`
+- `spec-check-pure.ts` — functions/values: `keepRequiredQuestion`, `specTextForItem`, `buildSpecCheckInput`, `computeSpecCheckResults`, `specCheckRemark`; types: `SpecCheckEntry`, `SpecCheckResult`
+- `spec-check.ts` — functions/values: `listRequiredQuestions`, `runSpecCheckRaw`, `evaluateSpecCheck`, `evaluateItemSpec`
+
+### `modules/enquiries/classify-item.ts`
+- functions/values: `classifyEnquiryItem`; types: `ClassifyItemArgs`, `ClassifyItemResult` (sales picks an AI inferred product or keeps the item unclassified; re-runs the live required-spec AI check + verification remark).
 
 ### `automations/product-line/ai-resolve*.ts`
 - `ai-resolve-pure.ts` — functions/values: `RESOLVE_CONFIDENCE_MIN`, `RESOLVE_CACHE_PREFIX`, `RESOLVE_REV_NAME`, `RESOLVE_TTL_MS`, `canonicalText`, `toResolveHit`, `exactCatalogueProduct`, `resolveInputKey`, `buildCataloguePrompt`, `RESOLVE_SYSTEM_PROMPT`, `buildResolveUserContent`, `parseResolveResponse`; types: `CatalogueProduct`, `ResolveInput`, `ResolveHit`, `ResolveResult`

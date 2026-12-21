@@ -140,6 +140,13 @@ export interface EnquiryItem {
   lineId?: string;
   /** Matched Product Line product id (AI-validated or user-picked). */
   productId?: string;
+  /** Ambiguous-item candidates from the AI resolver (validated active products). */
+  aiInferredProducts?: { id: string; name: string; category: string }[];
+  /** Sales explicitly kept this item unclassified (hides the inferred picker). */
+  classificationMarked?: 'unclassified';
+  /** Latest AI required-spec verification remark for the chosen product. */
+  aiSpecRemark?: string;
+  aiSpecCheckedAt?: string;
   /** Sales-negotiated target: client-side expected price + optional note.
    *  Procurement sees it as the negotiation target, management beside rates. */
   expectedRate?: number;

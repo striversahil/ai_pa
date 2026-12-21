@@ -97,6 +97,12 @@ export interface EnquiryItemRate {
   anonymous?: boolean;
 }
 
+export interface AiInferredProduct {
+  id: string;
+  name: string;
+  category: string;
+}
+
 export interface EnquiryItem {
   name: string;
   qty: string;
@@ -145,6 +151,16 @@ export interface EnquiryItem {
   lineId?: string;
   /** Matched Product Line product id (AI-validated or user-picked). */
   productId?: string;
+  /** Ambiguous-item candidates from the AI resolver (validated active products);
+   *  shown to sales as "AI inferred products" — pick one or mark unclassified. */
+  aiInferredProducts?: AiInferredProduct[];
+  /** Sales explicitly kept this item unclassified (hides the inferred picker;
+   *  re-intake/reclassify skip it). */
+  classificationMarked?: 'unclassified';
+  /** Latest AI required-spec verification remark for the chosen product. */
+  aiSpecRemark?: string;
+  /** ISO instant of the latest AI spec verification. */
+  aiSpecCheckedAt?: string;
   expectedRate?: number;
   expectedNote?: string;
   /** KYP grounding: canonical product name inferred by Call-2 lookup (verbatim preserved in `name`/`verbatim`). */

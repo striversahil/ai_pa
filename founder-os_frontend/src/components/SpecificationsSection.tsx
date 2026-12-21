@@ -3,6 +3,7 @@ import { EnquiryItem, parseMoneyInput } from "../types";
 import AdditionalRequirementModal from "./AdditionalRequirementModal";
 import ToggleSwitch from "./ToggleSwitch";
 import IntakeItemMeta from "./IntakeItemMeta";
+import AiInferredProducts from "./AiInferredProducts";
 import AiProcessingLoader from "./AiProcessingLoader";
 import { missingForItem, unmatchedMissing, SHOW_INTAKE_REMARKS } from "../hooks/useIntake";
 import { cleanQty, duplicateItem } from "./ItemBoxList";
@@ -17,7 +18,7 @@ import { filesToUploadedMedia, dragHasFiles } from "../lib/imageFiles";
 import type { SpecificationsSectionProps } from "./specifications-section/types";
 import { MAX_MEDIA_BYTES } from "./specifications-section/helpers";
 
-export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox, onAddRequirement, onUpdateItems, redacted = false, ratesMode, intake, onAcceptSuggestion }: SpecificationsSectionProps) {
+export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox, onAddRequirement, onUpdateItems, redacted = false, ratesMode, intake, onAcceptSuggestion, onClassifyItem }: SpecificationsSectionProps) {
   const mode: "none" | "edit" | "view" = ratesMode ?? (!!onUpdateItems ? "edit" : "none");
   const [isAddReqOpen, setIsAddReqOpen] = useState(false);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
@@ -455,11 +456,22 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                 </table>
                               </div>
                             )}
-                            {isComplete && (
+                            {(it as any).aiSpecRemark && (
+                              <p className={`text-[11px] font-medium ${isComplete ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
+                                {String((it as any).aiSpecRemark)}
+                              </p>
+                            )}
+                            {isComplete && !(it as any).aiSpecRemark && (
                               <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">All required details present — price lookup enabled for this item.</p>
                             )}
                             {isUncat && (
                               <p className="text-[11px] text-[var(--text-tertiary)]">No catalogue match — ask client for a photo/sample and describe the part; price lookup will use manual spec.</p>
+                            )}
+                            {editable && isUncat && !(it as any).classificationMarked && onClassifyItem && Array.isArray((it as any).aiInferredProducts) && (it as any).aiInferredProducts.length > 0 && (
+                              <AiInferredProducts
+                                candidates={(it as any).aiInferredProducts}
+                                onPick={(productId) => Promise.resolve(onClassifyItem(idx, productId))}
+                              />
                             )}
                             {isIncomplete && !hasAiSpecFlag && editable && (
                               <button
