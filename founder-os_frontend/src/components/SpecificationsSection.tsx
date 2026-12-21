@@ -491,10 +491,10 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                         <SpecFlagChat
                           item={it}
                           editable={!!editable}
-                          onSend={({ loopId, spec: nextSpec, reply, media }) => saveItems((prev) => prev.map((x, j) => (j === idx ? {
+                          onSend={({ loopId, spec: nextSpec, reply, media, answers }) => saveItems((prev) => prev.map((x, j) => (j === idx ? {
                             ...x,
                             ...(nextSpec !== undefined ? { spec: nextSpec } : {}),
-                            loopAnswer: { id: loopId, text: reply, media },
+                            loopAnswer: { id: loopId, text: reply, media, ...(answers ? { answers } : {}) },
                           } : x)))}
                         />
                       )}

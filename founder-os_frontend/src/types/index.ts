@@ -128,7 +128,7 @@ export interface EnquiryItem {
   /** Client → server loop verbs (open/answer/forward/withdraw/reject).
    *  Validated + applied in the backend loop engine, never persisted. */
   loopOpen?: { kind: LoopKind; text: string; media?: EnquiryMedia[] };
-  loopAnswer?: { id: string; text: string; media?: EnquiryMedia[] };
+  loopAnswer?: { id: string; text: string; media?: EnquiryMedia[]; answers?: { key?: string; question?: string; answer: string }[] };
   /** Forward a query, or transmit a procurement spec draft to Sales. */
   loopForward?: { id: string; to: LoopParty; text?: string; media?: EnquiryMedia[] };
   loopWithdraw?: { id: string };
@@ -167,6 +167,13 @@ export type LoopParty = 'sales' | 'procurement' | 'management';
 export type LoopKind = 'spec' | 'query' | 'rates' | 'not_available' | 'note';
 export type LoopStatus = 'open' | 'answered' | 'withdrawn' | 'rejected';
 
+export interface AiSpecItem {
+  key: string;
+  question: string;
+  answer?: string;
+  answeredAt?: string;
+}
+
 export interface LoopRecord {
   id: string;
   kind: LoopKind;
@@ -186,6 +193,8 @@ export interface LoopRecord {
   specKey?: string;
   /** Product Line product id this AI flag belongs to. */
   specProductId?: string;
+  /** Consolidated AI spec flag lines (question + per-line answer). */
+  specItems?: AiSpecItem[];
 }
 
 // Queue predicates live in @/enquiry/queue (single frontend source of truth,

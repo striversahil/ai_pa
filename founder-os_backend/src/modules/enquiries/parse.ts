@@ -293,6 +293,13 @@ export function pickEnquiryFields(data: any): Partial<Enquiry> | null {
           id: String((r as any)?.loopAnswer?.id ?? '').slice(0, 64),
           text: String((r as any)?.loopAnswer?.text ?? '').slice(0, 2000),
           media: (r as any)?.loopAnswer?.media !== undefined ? parseItemMedia((r as any)?.loopAnswer?.media) : undefined,
+          ...(Array.isArray((r as any)?.loopAnswer?.answers) ? {
+            answers: (r as any).loopAnswer.answers.slice(0, 25).map((a: any) => ({
+              ...(a?.key ? { key: String(a.key).slice(0, 120) } : {}),
+              ...(a?.question ? { question: String(a.question).slice(0, 2000) } : {}),
+              answer: String(a?.answer ?? '').slice(0, 2000),
+            })),
+          } : {}),
         } : undefined,
         loopForward: (r as any)?.loopForward !== undefined ? {
           id: String((r as any)?.loopForward?.id ?? '').slice(0, 64),

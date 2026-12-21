@@ -151,7 +151,7 @@ describe('the sales surface answers through the reply window only', () => {
     const src = readFe('components/SpecificationsSection.tsx');
     assert.ok(src.includes('<SpecFlagChat'), 'SpecFlagChat missing from the sales item card');
     assert.ok(src.includes('...(nextSpec !== undefined ? { spec: nextSpec } : {})'), 'the corrected spec must ride the reply save');
-    assert.ok(src.includes('loopAnswer: { id: loopId, text: reply, media }'), 'the reply must ride loopAnswer');
+    assert.ok(src.includes('loopAnswer: { id: loopId, text: reply, media, ...(answers ? { answers } : {}) }'), 'the reply + AI line answers must ride loopAnswer');
     assert.ok(!src.includes('Fix spec'), 'the fix-spec button belongs to SpecFlagChat only');
   });
 
@@ -163,12 +163,13 @@ describe('the sales surface answers through the reply window only', () => {
     // Procurement") confused the desk — the pre-filled one never cleared the
     // flag. One textarea, labelled "Corrected spec", is both the spec and
     // the reply, so what sales types is exactly what procurement reads.
-    assert.strictEqual((src.match(/<textarea/g) ?? []).length, 1, 'the window must hold exactly ONE box');
-    assert.strictEqual((src.match(/>Corrected spec</g) ?? []).length, 1, 'the box is labelled "Corrected spec"');
-    assert.ok(src.includes('✎ Corrected spec'), 'the trigger opens the same box');
+    assert.strictEqual((src.match(/>Corrected spec</g) ?? []).length, 1, 'manual flags keep ONE "Corrected spec" box');
+    assert.ok(src.includes('✎ Corrected spec'), 'the trigger opens the manual box');
     assert.ok(!/>Reply to /.test(src), 'the second "Reply to …" box must stay retired');
     assert.ok(src.includes('...(changed ? { spec: typed } : {})'), 'the typed spec must ride the answer save');
-    assert.ok(src.includes('reply: typed'), 'the same text must be the reply that clears the flag');
+    assert.ok(src.includes('reply: typed'), 'the same text must be the reply that clears a manual flag');
+    assert.ok(src.includes('specItems') && src.includes('Send answers'), 'AI flags render one line-by-line card with one save');
+    assert.ok(src.includes('flag closes once every line is answered'), 'AI answers append per line and keep the one flag open until done');
   });
 });
 

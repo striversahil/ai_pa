@@ -205,6 +205,13 @@ export interface FlagThreadEntry {
 export type LoopKind = 'spec' | 'query' | 'rates' | 'not_available' | 'note';
 export type LoopStatus = 'open' | 'answered' | 'withdrawn' | 'rejected';
 
+export interface AiSpecItem {
+  key: string;
+  question: string;
+  answer?: string;
+  answeredAt?: string;
+}
+
 export interface LoopRecord {
   id: string;
   kind: LoopKind;
@@ -228,6 +235,9 @@ export interface LoopRecord {
   specKey?: string;
   /** Product Line product id this AI flag belongs to (idempotency key). */
   specProductId?: string;
+  /** One consolidated AI spec flag lists every required spec line by line;
+   *  each line carries its own answer (partial answers keep the flag open). */
+  specItems?: AiSpecItem[];
 }
 
 export interface Enquiry {

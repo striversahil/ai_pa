@@ -31,7 +31,17 @@ export function parseLoopRecords(raw: unknown): LoopRecord[] {
     const openedBy = String((r as any)?.openedBy ?? "");
     const holder = String((r as any)?.holder ?? "");
     if (!PARTY_SET.has(openedBy) || !PARTY_SET.has(holder)) continue;
-    const text = String((r as any)?.text ?? "").trim().slice(0, 2000);
+    const rawItems = Array.isArray((r as any)?.specItems) ? (r as any).specItems : [];
+    const specItems = rawItems
+      .slice(0, 25)
+      .map((x: any) => ({
+        key: String(x?.key ?? "").trim().slice(0, 120),
+        question: String(x?.question ?? "").trim().slice(0, 2000),
+        ...(String(x?.answer ?? "").trim() ? { answer: String(x.answer).trim().slice(0, 2000) } : {}),
+        ...(x?.answeredAt ? { answeredAt: String(x.answeredAt).slice(0, 40) } : {}),
+      }))
+      .filter((x: any) => !!x.question);
+    const text = String((r as any)?.text ?? "").trim().slice(0, 2000) || (specItems.length ? specItems.map((x: any) => x.question).join("\n") : "");
     if (!text && kind !== "note") continue;
     const rec: LoopRecord = {
       id: String((r as any)?.id ?? "").slice(0, 64) || `lp_${Math.random().toString(36).slice(2, 10)}`,
@@ -63,6 +73,7 @@ export function parseLoopRecords(raw: unknown): LoopRecord[] {
     if ((r as any)?.origin === "ai") rec.origin = "ai";
     if ((r as any)?.specKey) rec.specKey = String((r as any).specKey).slice(0, 120);
     if ((r as any)?.specProductId) rec.specProductId = String((r as any).specProductId).slice(0, 120);
+    if (specItems.length) rec.specItems = specItems;
     out.push(rec);
   }
   return out.slice(0, 100);

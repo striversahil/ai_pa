@@ -1,14 +1,14 @@
 // enquiry-ai-spec-flags.test.mjs — Guard: AI required-spec flags.
 //
-// Founder ask 2026-12-21: AI intake checks each matched Product Line item
-// against the live required checklist. Every unanswered required spec becomes
-// ONE spec loop held by Sales with `origin: 'ai'` + its attrKey; compound
-// checklist questions stay one flag. Re-intake never duplicates or reopens a
-// flag (any status) and completeness follows the open AI flags. Only a valid
-// AI verdict creates flags (failure = no false flags). Sales answers in
-// SpecFlagChat; the server appends `Question: answer` to the item spec and
-// never replaces the whole spec. Manual spec edits still clear nothing.
-// Management/Procurement read the same Q&A in LoopCards with an AI chip.
+// Founder decision 2026-12-21: AI intake checks each matched Product Line item
+// against the live required checklist. All unanswered required specs for one
+// item + product live on ONE consolidated spec loop held by Sales
+// (`origin: 'ai'`, `specItems` line by line). Sales answers every line in one
+// save; each answer is appended to the item spec as `Question: answer`, the
+// flag stays open only for unanswered lines and closes when all are answered.
+// Re-intake never duplicates or reopens a flag. Only a valid AI verdict
+// creates flags (failure = no false flags). Management/Procurement read the
+// same Q&A line by line in LoopCards with an AI chip.
 //
 // Run: `node --test "scripts/guards/*.test.mjs"` or `node scripts/guards/enquiry-ai-spec-flags.test.mjs`
 // Exit: 0 = invariant holds, 1 = regression.
@@ -47,77 +47,98 @@ const AI_FLAG = {
   specProductId: MISSING[0].productId,
 };
 const AI_FLAG_2 = { ...AI_FLAG, id: 'lp_ai_grade', text: MISSING[1].question, specKey: MISSING[1].key };
+const CONSOLIDATED = ai.mergeAiSpecFlags([], MISSING, AT)[0];
 const CTX = {
   sales: { storedItems: [], privileged: false, restricted: false, actingProcurement: false, surface: 'sales' },
   procurement: { storedItems: [], privileged: false, restricted: true, actingProcurement: true, surface: 'procurement' },
   management: { storedItems: [], privileged: true, restricted: false, actingProcurement: false, surface: 'management' },
 };
 
-describe('AI intake creates one flag per unanswered required spec', () => {
-  it('one loop per missing checklist row, held by sales and labelled AI', () => {
+describe('AI intake creates ONE consolidated flag per item + product', () => {
+  it('one loop with every missing spec line by line', () => {
     const loops = ai.mergeAiSpecFlags([], MISSING, AT);
-    assert.equal(loops.length, 2);
-    assert.deepEqual(loops.map((l) => l.specKey), ['body_material', 'grade']);
-    for (const l of loops) {
-      assert.equal(l.kind, 'spec');
-      assert.equal(l.origin, 'ai');
-      assert.equal(l.openedBy, 'management');
-      assert.equal(l.holder, 'sales');
-      assert.equal(l.status, 'open');
-      assert.equal(l.specProductId, 'prod_pump');
-      assert.equal(l.openedAt, AT);
-    }
+    assert.equal(loops.length, 1);
+    const l = loops[0];
+    assert.equal(l.kind, 'spec');
+    assert.equal(l.origin, 'ai');
+    assert.equal(l.openedBy, 'management');
+    assert.equal(l.holder, 'sales');
+    assert.equal(l.status, 'open');
+    assert.equal(l.specProductId, 'prod_pump');
+    assert.equal(l.openedAt, AT);
+    assert.deepEqual(l.specItems.map((x) => x.key), ['body_material', 'grade']);
+    assert.equal(l.text, `${MISSING[0].question}\n${MISSING[1].question}`);
   });
 
-  it('a compound Product Line question stays ONE flag with its text intact', () => {
+  it('a compound Product Line question stays ONE line with its text intact', () => {
     const compound = [{ key: 'grade', question: 'Grade — e.g. SS 304 or SS 316 — and finish?', productId: 'prod_pump' }];
     const loops = ai.mergeAiSpecFlags([], compound, AT);
     assert.equal(loops.length, 1);
-    assert.equal(loops[0].text, compound[0].question);
+    assert.equal(loops[0].specItems.length, 1);
+    assert.equal(loops[0].specItems[0].question, compound[0].question);
     assert.equal(loops[0].specKey, 'grade');
   });
 
-  it('duplicate rows in the same verdict still create one flag', () => {
+  it('duplicate rows in the same verdict still create one line', () => {
     const loops = ai.mergeAiSpecFlags([], [MISSING[0], MISSING[0]], AT);
     assert.equal(loops.length, 1);
+    assert.equal(loops[0].specItems.length, 1);
   });
 
-  it('the new fields survive backend/frontend parsing and D1 sanitize', () => {
+  it('the consolidated fields survive backend/frontend parsing and D1 sanitize', () => {
     for (const [side, mod] of [['backend', loopsBe], ['frontend', loopsFe]]) {
-      const rec = mod.parseLoopRecords([AI_FLAG])[0];
+      const rec = mod.parseLoopRecords([CONSOLIDATED])[0];
       assert.equal(rec.origin, 'ai', `${side}: origin`);
-      assert.equal(rec.specKey, 'body_material', `${side}: specKey`);
       assert.equal(rec.specProductId, 'prod_pump', `${side}: specProductId`);
+      assert.deepEqual(rec.specItems.map((x) => x.key), ['body_material', 'grade'], `${side}: specItems`);
     }
-    const stored = storeBe.sanitize({ items: [{ name: 'Pump', loops: [AI_FLAG] }] });
+    const stored = storeBe.sanitize({ items: [{ name: 'Pump', loops: [CONSOLIDATED] }] });
     assert.equal(stored.items[0].loops[0].origin, 'ai');
-    assert.equal(stored.items[0].loops[0].specKey, 'body_material');
+    assert.deepEqual(stored.items[0].loops[0].specItems.map((x) => x.key), ['body_material', 'grade']);
   });
 });
 
-describe('re-intake is idempotent and never reopens a closed flag', () => {
-  it('same product + attrKey suppresses a duplicate in any status', () => {
-    for (const status of ['open', 'answered', 'withdrawn', 'rejected']) {
-      const existing = { ...AI_FLAG, status, ...(status === 'answered' ? { answer: { text: 'SS 316', by: 'sales', at: AT } } : {}) };
-      const loops = ai.mergeAiSpecFlags([existing], MISSING, AT);
-      assert.equal(loops.filter((l) => l.specKey === 'body_material').length, 1, `${status}: no duplicate`);
-      assert.equal(loops.find((l) => l.specKey === 'body_material').status, status, `${status}: not reopened`);
-      assert.equal(loops.filter((l) => l.specKey === 'grade').length, 1, `${status}: other missing spec still flagged`);
-    }
+describe('re-intake is idempotent, never reopens, consolidates legacy flags', () => {
+  it('legacy multiple open flags for one product collapse into one', () => {
+    const loops = ai.mergeAiSpecFlags([AI_FLAG, AI_FLAG_2], [], AT);
+    assert.equal(loops.length, 1);
+    assert.equal(loops[0].status, 'open');
+    assert.deepEqual(loops[0].specItems.map((x) => x.key), ['body_material', 'grade']);
   });
 
-  it('an open human spec flag asking the same question suppresses the AI copy', () => {
+  it('same missing set keeps the one open flag unchanged', () => {
+    const loops = ai.mergeAiSpecFlags([CONSOLIDATED], MISSING, AT);
+    assert.equal(loops.length, 1);
+    assert.equal(loops[0].id, CONSOLIDATED.id);
+    assert.equal(loops[0].status, 'open');
+    assert.deepEqual(loops[0].specItems.map((x) => x.key), ['body_material', 'grade']);
+  });
+
+  it('a closed flag never reopens; a genuinely new key can open one fresh flag', () => {
+    const answered = { ...CONSOLIDATED, status: 'answered', answer: { text: 'SS 316', by: 'sales', at: AT } };
+    assert.equal(ai.mergeAiSpecFlags([answered], MISSING, AT).filter((l) => l.status === 'open').length, 0);
+    const extra = { key: 'finish', question: 'Finish?', productId: 'prod_pump' };
+    const loops = ai.mergeAiSpecFlags([answered], [...MISSING, extra], AT);
+    assert.equal(loops.filter((l) => l.status === 'open').length, 1);
+    assert.deepEqual(loops.find((l) => l.status === 'open').specItems.map((x) => x.key), ['finish']);
+  });
+
+  it('an open human spec flag asking the same question suppresses that AI line', () => {
     const human = { ...AI_FLAG, id: 'lp_human', origin: undefined, specKey: undefined, specProductId: undefined, openedBy: 'procurement' };
     const loops = ai.mergeAiSpecFlags([human], [MISSING[0]], AT);
     assert.equal(loops.length, 1);
     assert.equal(loops[0].id, 'lp_human');
   });
 
-  it('completeness follows the open AI flags, not the raw re-intake verdict', () => {
-    const answered = { ...AI_FLAG, status: 'answered', answer: { text: 'SS 316', by: 'sales', at: AT } };
-    assert.deepEqual(ai.aiSpecProgress([AI_FLAG]), { kypMissing: [MISSING[0].question], kypComplete: false });
-    assert.deepEqual(ai.aiSpecProgress([answered]), { kypMissing: [], kypComplete: true });
-    assert.equal(ai.aiSpecProgress([answered, AI_FLAG_2]).kypComplete, false);
+  it('completeness follows the open AI lines, not the raw re-intake verdict', () => {
+    assert.deepEqual(ai.aiSpecProgress([CONSOLIDATED]), {
+      kypMissing: [MISSING[0].question, MISSING[1].question],
+      kypComplete: false,
+    });
+    const partial = ai.applyAiSpecAnswers([CONSOLIDATED], CONSOLIDATED.id, [{ key: 'body_material', answer: 'SS 316' }], 'sales', AT);
+    assert.deepEqual(ai.aiSpecProgress(partial.loops), { kypMissing: [MISSING[1].question], kypComplete: false });
+    const answered = ai.applyAiSpecAnswers(partial.loops, CONSOLIDATED.id, [{ key: 'grade', answer: 'SS 316' }], 'sales', AT);
+    assert.deepEqual(ai.aiSpecProgress(answered.loops), { kypMissing: [], kypComplete: true });
     assert.equal(ai.aiSpecProgress([]), null, 'no AI flags leaves manual completeness alone');
     assert.equal(ai.aiSpecProgress([{ ...AI_FLAG, origin: undefined }]), null);
   });
@@ -134,48 +155,73 @@ describe('re-intake is idempotent and never reopens a closed flag', () => {
   });
 });
 
-describe('Sales answers append to the spec and clear the flag', () => {
+describe('Sales answers every line in one save', () => {
   const stored = () => ({
     name: 'Pump',
     qty: '1',
     spec: 'Client asked for SS body',
-    kypMissing: [MISSING[0].question, MISSING[1].question],
+    kypMissing: MISSING.map((m) => m.question),
     kypComplete: false,
-    loops: [{ ...AI_FLAG }, { ...AI_FLAG_2 }],
+    loops: [{ ...CONSOLIDATED, specItems: CONSOLIDATED.specItems.map((x) => ({ ...x })) }],
   });
   const run = (role, incoming, storedItem) => writes.normalizeItemWrites([incoming], {
     ...CTX[role],
     storedItems: [storedItem],
   })[0];
 
-  it('appends `Question: answer` without replacing the existing spec', () => {
+  it('one save appends every `Question: answer` and closes the single flag', () => {
     const base = stored();
-    const out = run('sales', { ...base, loopAnswer: { id: AI_FLAG.id, text: 'SS 316' } }, base);
-    assert.equal(out.spec, 'Client asked for SS body\nWhat body material is required?: SS 316');
-    const rec = out.loops.find((l) => l.id === AI_FLAG.id);
+    const out = run('sales', {
+      ...base,
+      loopAnswer: {
+        id: CONSOLIDATED.id,
+        text: '',
+        answers: [
+          { key: 'body_material', answer: 'SS 316' },
+          { key: 'grade', answer: 'SS 316, mirror finish' },
+        ],
+      },
+    }, base);
+    assert.equal(out.spec, `Client asked for SS body\n${MISSING[0].question}: SS 316\n${MISSING[1].question}: SS 316, mirror finish`);
+    const rec = out.loops.find((l) => l.id === CONSOLIDATED.id);
     assert.equal(rec.status, 'answered');
     assert.equal(rec.answer.by, 'sales');
-    assert.equal(rec.answer.text, 'SS 316');
-    assert.deepEqual(out.kypMissing, [MISSING[1].question]);
-    assert.equal(out.kypComplete, false);
+    assert.equal(rec.answer.text, `${MISSING[0].question}: SS 316\n${MISSING[1].question}: SS 316, mirror finish`);
+    assert.deepEqual(out.kypMissing, []);
+    assert.equal(out.kypComplete, true);
+    assert.equal(out.loops.filter((l) => l.kind === 'spec' && l.status === 'open').length, 0);
   });
 
-  it('answering the last flag makes the item complete', () => {
+  it('partial answers append what is known and keep the single flag open', () => {
     const base = stored();
-    const first = run('sales', { ...base, loopAnswer: { id: AI_FLAG.id, text: 'SS 316' } }, base);
-    const second = run('sales', { ...first, loopAnswer: { id: AI_FLAG_2.id, text: 'SS 316, mirror finish' } }, first);
-    assert.equal(second.spec, 'Client asked for SS body\nWhat body material is required?: SS 316\nGrade — e.g. SS 304 or SS 316 — and finish?: SS 316, mirror finish');
+    const first = run('sales', {
+      ...base,
+      loopAnswer: { id: CONSOLIDATED.id, text: '', answers: [{ key: 'body_material', answer: 'SS 316' }] },
+    }, base);
+    assert.equal(first.spec, `Client asked for SS body\n${MISSING[0].question}: SS 316`);
+    assert.equal(first.loops[0].status, 'open');
+    assert.deepEqual(first.kypMissing, [MISSING[1].question]);
+    assert.equal(first.kypComplete, false);
+
+    const second = run('sales', {
+      ...first,
+      loopAnswer: { id: CONSOLIDATED.id, text: '', answers: [{ key: 'grade', answer: 'SS 316, mirror finish' }] },
+    }, first);
+    assert.equal(second.spec, `Client asked for SS body\n${MISSING[0].question}: SS 316\n${MISSING[1].question}: SS 316, mirror finish`);
+    assert.equal(second.loops[0].status, 'answered');
     assert.deepEqual(second.kypMissing, []);
     assert.equal(second.kypComplete, true);
-    assert.equal(second.loops.filter((l) => l.kind === 'spec' && l.status === 'open').length, 0);
   });
 
   it('only the holder (sales) can answer; procurement/management replies are refused', () => {
     for (const role of ['procurement', 'management']) {
       const base = stored();
-      const out = run(role, { ...base, loopAnswer: { id: AI_FLAG.id, text: 'I fixed it myself' } }, base);
+      const out = run(role, {
+        ...base,
+        loopAnswer: { id: CONSOLIDATED.id, text: '', answers: [{ key: 'body_material', answer: 'I fixed it myself' }] },
+      }, base);
       assert.equal(out.spec, base.spec, `${role}: spec untouched`);
-      assert.equal(out.loops.find((l) => l.id === AI_FLAG.id).status, 'open', `${role}: flag stays open`);
+      assert.equal(out.loops[0].status, 'open', `${role}: flag stays open`);
     }
   });
 
@@ -183,11 +229,11 @@ describe('Sales answers append to the spec and clear the flag', () => {
     const base = stored();
     const out = run('sales', { ...base, spec: 'Client asked for SS 316 body' }, base);
     assert.equal(out.spec, 'Client asked for SS 316 body');
-    assert.equal(out.loops.find((l) => l.id === AI_FLAG.id).status, 'open');
+    assert.equal(out.loops[0].status, 'open');
     assert.equal(out.kypComplete, false);
   });
 
-  it('sending the estimate resolves open AI flags and updates completeness', () => {
+  it('sending the estimate resolves the consolidated AI flag and updates completeness', () => {
     const base = stored();
     const updates = { rateStatus: 'sent', items: [{ ...base }] };
     writes.applyRateLifecycles(updates, {
@@ -205,7 +251,7 @@ describe('Sales answers append to the spec and clear the flag', () => {
 });
 
 describe('AI flags hold the item like manual spec flags while procurement can still quote', () => {
-  const item = { name: 'Pump', qty: '1', spec: 'SS body', rates: [], loops: [{ ...AI_FLAG }] };
+  const item = { name: 'Pump', qty: '1', spec: 'SS body', rates: [], loops: [{ ...CONSOLIDATED }] };
   it('holds management decision and procurement submission on both mirrors', () => {
     for (const [side, mod] of [['backend', queuesBe], ['frontend', queuesFe]]) {
       assert.equal(mod.itemNeedsDecision(item), false, `${side}: held out of decision`);
@@ -215,7 +261,7 @@ describe('AI flags hold the item like manual spec flags while procurement can st
   });
 
   it('a closed AI flag stops holding the item', () => {
-    const answered = { ...item, rates: [{ vendor: 'V', rate: 10 }], loops: [{ ...AI_FLAG, status: 'answered', answer: { text: 'SS 316', by: 'sales', at: AT } }] };
+    const answered = { ...item, rates: [{ vendor: 'V', rate: 10 }], loops: [{ ...CONSOLIDATED, status: 'answered', answer: { text: 'SS 316', by: 'sales', at: AT } }] };
     assert.equal(queuesFe.isOpenSpecFlag(answered), false, 'frontend: no open hold');
     assert.equal(queuesBe.itemNeedsDecision(answered), true, 'backend: decision no longer held');
     assert.equal(queuesBe.procurementSubmittable({ items: [answered] }).ok, true, 'backend: submit no longer held');
@@ -223,13 +269,14 @@ describe('AI flags hold the item like manual spec flags while procurement can st
   });
 });
 
-describe('frontend surfaces show AI flags in the Q&A block and drop legacy shortcuts', () => {
-  it('LoopCards chips AI records on open and closed cards without losing Asked/Reply', () => {
+describe('frontend surfaces show one line-by-line AI card and the backfill exists', () => {
+  it('LoopCards chips AI records and keeps full Asked/Reply text', () => {
     const src = readFe('components/LoopCards.tsx');
     assert.ok((src.match(/AI flagged/g) ?? []).length >= 2, 'chip must render on open and closed records');
     assert.ok(src.includes('l.origin === "ai"'), 'chip is gated on the AI origin');
     assert.ok(src.includes('>Asked: </span>'), 'closed card keeps Asked label');
     assert.ok(src.includes('>Reply: </span>'), 'closed card keeps Reply label');
+    assert.ok(src.includes('whitespace-pre-wrap'), 'line-by-line text is not truncated');
   });
 
   it('SpecificationsSection hides the legacy Missing Detail table and Fill-spec shortcut for AI rows', () => {
@@ -241,15 +288,22 @@ describe('frontend surfaces show AI flags in the Q&A block and drop legacy short
     assert.ok(!src.includes('Fix spec'), 'no separate fix-spec button');
   });
 
-  it('SpecFlagChat labels AI flags and sends only the reply (server appends the spec)', () => {
+  it('SpecFlagChat renders one AI card with per-line inputs and sends answers in one save', () => {
     const src = readFe('components/SpecFlagChat.tsx');
     assert.ok(src.includes('AI flagged'), 'sales card shows the AI chip');
     assert.ok(src.includes('AI spec check'), 'attribution reads AI, not Management');
-    assert.ok(src.includes('const isAi = active?.origin === "ai"'));
-    assert.ok(src.includes('const changed = !!active && !isAi && !!typed && typed !== current.trim();'), 'AI answer never replaces the spec client-side');
-    assert.ok(src.includes('...(changed ? { spec: typed } : {})'));
-    assert.ok(src.includes('reply: typed'));
-    assert.strictEqual((src.match(/<textarea/g) ?? []).length, 1, 'one editor box at a time');
+    assert.ok(src.includes('specItems'), 'reads consolidated spec lines');
+    assert.ok(src.includes('Send answers'), 'one save answers every line');
+    assert.ok(src.includes('answers,') || src.includes('answers:'), 'sends structured per-line answers');
+    assert.ok(src.includes('flag closes once every line is answered'), 'partial answers keep the single flag open');
     assert.ok(!/>Reply to /.test(src), 'second Reply-to box stays retired');
+  });
+
+  it('backend has a secret-gated consolidation endpoint for legacy open flags', () => {
+    const runner = readBe('worker/routes/runner.ts');
+    const mod = readBe('modules/enquiries/consolidate-ai-flags.ts');
+    assert.ok(runner.includes('/api/runner/enquiries/consolidate-ai-flags'));
+    assert.ok(runner.includes('requireSecret(c)'));
+    assert.ok(mod.includes('mergeAiSpecFlags(loops, [], now)'));
   });
 });
