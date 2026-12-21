@@ -22,7 +22,11 @@ export function isQuotableItem(it: ItemShape | null | undefined): boolean {
 
 export function isReadyToQuote(e: { items?: ItemShape[] | null }): boolean {
   const items = Array.isArray(e?.items) ? e.items : [];
-  if (!items.some(isQuotableItem)) return false;
+  // Every line must be decided (priced / rate-available / not-available).
+  // A fully not-available enquiry is still ready to quote: Sales opens the
+  // drawer and adds the line(s) they are sending (Enquiry No 2 - 17 DEC TL).
+  // An empty enquiry is never ready — the server refuses a zero-line quote.
+  if (items.length === 0) return false;
   return items.every((it) => isQuotableItem(it) || it?.notAvailable === true);
 }
 

@@ -750,14 +750,13 @@ export default function ManagementReview() {
         </div>
       ) : (
         <div className="space-y-3">
-          {/* Two review STAGES, vertical (founder ask 2026-12-16): the old
-              flat button bar (Active / Queries / Pending from Sales / Pending
-              from Procurement) could not say where one enquiry sat. The
-              boundary is isReadyToQuote — the same predicate that offers
-              "Create Quotation" — so no row gets a stage the product does
-              not already act on. Amendments never move a row back: a quoted
-              enquiry that gained a line or changed a spec stays in Quote
-              Stage and reports its outstanding work in the strip. */}
+          {/* Two review STAGES, vertical (founder ask 2026-12-16; corrected
+              2026-12-21): the old flat button bar could not say where one
+              enquiry sat. Quote Stage requires an ACTUAL quotation; a fully
+              priced or fully not-available enquiry with no quotation stays in
+              Lead Stage. Amendments never move a row back: a quoted enquiry
+              that gained a line or changed a spec stays in Quote Stage and
+              reports its outstanding work in the strip. */}
           {/* Stage tabs (horizontal, founder ask 2026-12-17): one stage on
               screen at a time, each tab carrying the count of enquiries AND
               of open queries waiting in it. A Lead query can never render

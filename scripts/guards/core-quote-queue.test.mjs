@@ -56,11 +56,14 @@ describe('mirror parity', () => {
 });
 
 describe('readiness rules', () => {
-  it('ready = ≥1 quotable line and every line quotable or not-available', () => {
+  it('ready = every line decided (quotable or not-available), never empty', () => {
     assert.equal(be.isReadyToQuote(ENQUIRIES[0]), true);
     assert.equal(be.isReadyToQuote(ENQUIRIES[1]), true);
-    assert.equal(be.isReadyToQuote(ENQUIRIES[2]), false, 'only not-available lines');
+    assert.equal(be.isReadyToQuote(ENQUIRIES[2]), true, 'only not-available lines still offer a quotation (Enquiry No 2 - 17 DEC TL)');
     assert.equal(be.isReadyToQuote(ENQUIRIES[3]), false, 'an unpriced line blocks');
+    assert.equal(be.isReadyToQuote({ items: [] }), false, 'no lines = no quotation');
+    assert.equal(be.isReadyToQuote({}), false);
+    assert.equal(be.isReadyToQuote(null), false);
   });
 });
 
