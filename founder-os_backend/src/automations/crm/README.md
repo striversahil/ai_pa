@@ -124,6 +124,39 @@ SO documents print a Packaging & Forwarding row + its GST row, and
 component (`packagingCharge` editor, `PUT /packaging`, audit key) is gone;
 those columns stay dormant for history.
 
+**Dispatch Edit Details (2026-12-22, mig 0272).** The floor edits the SAME
+document the quotation did, from one panel: Items & Sections, the transaction
+discount, Packaging & Forwarding (+GST), round-off and the customer
+notes/terms. Customer & Addresses is deliberately NOT in it — addresses keep
+their own dispatch-view edit + marker.
+
+- `PUT /api/crm/orders/:id/details` (alias `/items`) is the one write;
+  `modules/crm/details-parse.ts` shapes the body and
+  `scheduling-parts/pure.ts#validateDetailsEdit` (mirror
+  `frontend/src/crm/lifecycle.ts`) decides. Every save needs a reason of at
+  least 10 characters.
+- **Shipped money is locked.** A line that already dispatched keeps its net
+  rate and GST (`code: money_locked`); once ANY line shipped, the discount,
+  Packaging & Forwarding and round-off are frozen too. Quantity may still grow
+  (new work, not a retroactive price change); names, descriptions, units,
+  notes and terms stay editable.
+- A client-confirmed net rate / GST% / unit is a LOCAL overlay
+  (`amendedRate`/`amendedGstPct`/`amendedUnit`, like `amendedName`), so the
+  outside-book sync can never undo it.
+- `CrmSalesOrder.value` is re-derived (`computeOrderValue` = the document's own
+  totals) whenever money moved, so the SO PDF and the order value can never
+  disagree. A legacy order with no per-line tax gets its printed blended GST
+  written onto those lines in the same save. After the first header edit
+  `detailsEditedAt` marks the row local-wins, so the sync stops rewriting
+  `value` and the shipping charge.
+- A floor-added line always lands `unscheduled` — the existing schedule and
+  dispatch history of the other lines is never touched.
+- Sections (`CrmSoItem.kind = 'section'`, copied from the accepted quote) are
+  print-only group headers: no qty, no queue, no lifecycle, no dispatch.
+  `isSectionItem`/`isLiveLine` filter them everywhere.
+- Audit: `order.details_edited` (header) + `order.amended`/`order.item_removed`
+  per line, with every before→after value and the reason.
+
 **Sales-dashboard detail writes (2026-12-21).** Addresses, amend and
 cancel-items/whole-SO are open to every floor/sales reader across regions
 (`requireSalesDetailWrite`); scheduling, promise dates, reschedule and dispatch

@@ -28,6 +28,7 @@ export function priceLines(items: CoreQuoteItem[], mode: GstMode): CoreQuoteItem
 
 export default function QuoteItemEditor({
   items, onChange, labels, gstMode, defaultGst, showSummary = true,
+  showDiscount = true, editableMedia = true, showRateSource = true, lockedItems,
 }: {
   items: CoreQuoteItem[];
   onChange: (next: CoreQuoteItem[]) => void;
@@ -36,6 +37,14 @@ export default function QuoteItemEditor({
   defaultGst: number;
   /** The totals row beside Add item (hidden when the host owns the footer). */
   showSummary?: boolean;
+  /** Sales orders have no per-line discount (it is folded into the net rate). */
+  showDiscount?: boolean;
+  /** Line attachments are copied at Accept and are read-only on the floor. */
+  editableMedia?: boolean;
+  /** Hide the price-source badge (a sales order has no management price). */
+  showRateSource?: boolean;
+  /** Line ids whose rate/GST is locked (that quantity already shipped). */
+  lockedItems?: Set<string>;
 }) {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<{ index: number; pos: "before" | "after" } | null>(null);
@@ -60,6 +69,8 @@ export default function QuoteItemEditor({
   const totals = computeTotals(items);
   const n = (v: string) => (v === "" ? 0 : Number(v));
   const resetDrag = () => { setDragIndex(null); setDropTarget(null); };
+  const colCount = 8 + (showDiscount ? 1 : 0);
+  const isLocked = (it: CoreQuoteItem) => !!lockedItems?.has(String((it as any).__itemId ?? ""));
   const applyReorder = (from: number, over: number, pos: "before" | "after") => {
     const next = reorderItem(items, from, over, pos);
     if (next.every((it, idx) => it === items[idx])) return;
@@ -75,7 +86,9 @@ export default function QuoteItemEditor({
               <th className="px-2 py-1.5" title="Drag the handle to reorder items">#</th>
               <th className="px-2 py-1.5">{labels.name}</th>
               <th className="w-24 px-2 py-1.5">{labels.rate}</th>
-              <th className="w-16 px-2 py-1.5" title="Customer discount on the list rate (Management's offer, editable before the client answers)">Disc %</th>
+              {showDiscount ? (
+                <th className="w-16 px-2 py-1.5" title="Customer discount on the list rate (Management's offer, editable before the client answers)">Disc %</th>
+              ) : null}
               <th className="w-20 px-2 py-1.5">{labels.qty}</th>
               <th className="w-16 px-2 py-1.5">Unit</th>
               <th className="w-16 px-2 py-1.5">{labels.gst} %</th>
@@ -137,7 +150,7 @@ export default function QuoteItemEditor({
                   </td>
                   {section ? (
                     <>
-                      <td colSpan={7} className="space-y-1 px-2 py-1.5">
+                      <td colSpan={colCount - 2} className="space-y-1 px-2 py-1.5">
                         <input className={`${INPUT} font-bold`} value={it.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Section header (e.g. Supply Items)" />
                         <textarea className={INPUT} rows={1} value={it.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="Optional section note" />
                       </td>
@@ -150,24 +163,30 @@ export default function QuoteItemEditor({
                       <td className="space-y-1 px-2 py-1.5">
                         <input className={INPUT} value={it.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Item name" />
                         <textarea className={INPUT} rows={1} value={it.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="Spec / description" />
-                        <ItemMediaStrip media={it.media} onRemove={(mi) => removeMedia(i, mi)} />
-                        <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-brand-indigo hover:opacity-80">
-                          + Add attachment
-                          <input
-                            type="file"
-                            multiple
-                            accept="image/*,video/*,.pdf,application/pdf"
-                            className="hidden"
-                            onChange={(e) => { void addMedia(i, e.target.files); e.target.value = ""; }}
-                          />
-                        </label>
-                        <Badge tone={it.rateSource === "management" ? "success" : it.rateSource === "rate-available" ? "warning" : "neutral"}>{SOURCE_LABEL[it.rateSource]}</Badge>
+                        <ItemMediaStrip media={it.media} onRemove={editableMedia ? (mi) => removeMedia(i, mi) : undefined} />
+                        {editableMedia ? (
+                          <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-brand-indigo hover:opacity-80">
+                            + Add attachment
+                            <input
+                              type="file"
+                              multiple
+                              accept="image/*,video/*,.pdf,application/pdf"
+                              className="hidden"
+                              onChange={(e) => { void addMedia(i, e.target.files); e.target.value = ""; }}
+                            />
+                          </label>
+                        ) : null}
+                        {showRateSource ? (
+                          <Badge tone={it.rateSource === "management" ? "success" : it.rateSource === "rate-available" ? "warning" : "neutral"}>{SOURCE_LABEL[it.rateSource]}</Badge>
+                        ) : null}
                       </td>
-                      <td className="px-2 py-1.5"><input type="number" min={0} step="0.01" className={`${INPUT} ${it.rate <= 0 ? "border-[var(--color-warning)]" : ""}`} value={it.rate || ""} onChange={(e) => set(i, { rate: n(e.target.value) })} placeholder={it.rateSource === "rate-available" ? "Your rate" : undefined} /></td>
-                      <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" title="Discount off the list rate" className={INPUT} value={it.discountPct || ""} onChange={(e) => set(i, { discountPct: Math.min(100, Math.max(0, n(e.target.value))) })} placeholder="0" /></td>
+                      <td className="px-2 py-1.5"><input type="number" min={0} step="0.01" disabled={isLocked(it)} title={isLocked(it) ? "Already dispatched — the rate is locked" : undefined} className={`${INPUT} ${it.rate <= 0 ? "border-[var(--color-warning)]" : ""} disabled:opacity-60`} value={it.rate || ""} onChange={(e) => set(i, { rate: n(e.target.value) })} placeholder={it.rateSource === "rate-available" ? "Your rate" : undefined} /></td>
+                      {showDiscount ? (
+                        <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" title="Discount off the list rate" className={INPUT} value={it.discountPct || ""} onChange={(e) => set(i, { discountPct: Math.min(100, Math.max(0, n(e.target.value))) })} placeholder="0" /></td>
+                      ) : null}
                       <td className="px-2 py-1.5"><input type="number" min={0} step="any" className={INPUT} value={it.qty || ""} onChange={(e) => set(i, { qty: n(e.target.value) })} /></td>
                       <td className="px-2 py-1.5"><input className={INPUT} value={it.unit} onChange={(e) => set(i, { unit: e.target.value })} /></td>
-                      <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" className={INPUT} value={it.gstPct} onChange={(e) => set(i, { gstPct: n(e.target.value) })} /></td>
+                      <td className="px-2 py-1.5"><input type="number" min={0} max={100} step="0.01" disabled={isLocked(it)} title={isLocked(it) ? "Already dispatched — GST is locked" : undefined} className={`${INPUT} disabled:opacity-60`} value={it.gstPct} onChange={(e) => set(i, { gstPct: n(e.target.value) })} /></td>
                       <td className="px-2 py-1.5 text-right tabular-nums text-[var(--text-primary)]">{money(it.amount)}</td>
                       <td className="px-1 py-1.5">
                         <button type="button" onClick={() => remove(i)} className="rounded p-1 text-[var(--text-tertiary)] hover:text-[var(--color-danger)]" aria-label={`Remove item ${i + 1}`}><Trash2 size={13} /></button>

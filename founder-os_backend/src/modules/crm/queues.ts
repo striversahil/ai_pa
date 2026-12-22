@@ -6,7 +6,7 @@
 // The dashboard is a dispatch floor, so the tabs are workflow states, not Zoho
 // statuses. Accounts / procurement data survives as search + filters inside
 // "All SOs" rather than as separate desks.
-import { countDueToday, isOrderOverdue, isOverdueItem, type ItemLike } from './scheduling';
+import { countDueToday, isLiveLine, isOrderOverdue, isOverdueItem, type ItemLike } from './scheduling';
 import type { Lifecycle, View } from './types';
 
 export interface ViewOrder {
@@ -64,8 +64,9 @@ export function salesBucket(order: ViewOrder): 'incomplete' | 'completed' | null
 export function orderMatchesView(order: ViewOrder, view: View, today: string): boolean {
   const items = order.items || [];
   const live = order.sourceState === 'active' && order.lifecycle !== 'cancelled';
-  // Removed lines stay in DB for audit but never count as live work.
-  const open = items.filter((it) => !(it as any)?.removedAt);
+  // Removed lines stay in DB for audit but never count as live work; a
+  // section header is print-only and never carries work either.
+  const open = items.filter((it) => isLiveLine(it));
   const someItem = (state: 'unscheduled' | 'scheduled' | 'dispatched') =>
     open.some((it) => it.dispatchState === state);
   switch (view) {
@@ -109,7 +110,7 @@ export function orderMatchesView(order: ViewOrder, view: View, today: string): b
 export function earliestCommittedDate(items: readonly ItemLike[]): string {
   let min = '';
   for (const it of items || []) {
-    if ((it as any)?.removedAt) continue;
+    if (!isLiveLine(it)) continue;
     if (it.dispatchState !== 'scheduled') continue;
     const d = String(it.tentativeDispatchDate || '');
     if (!d) continue;
@@ -121,7 +122,7 @@ export function earliestCommittedDate(items: readonly ItemLike[]): string {
 /** Worst overdue date on the order — what the floor sorts by first. */
 export function sortKeyForView(order: ViewOrder, view: View, today: string): string {
   if (view === 'dispatch-floor') {
-    const open = (order.items || []).filter((it) => !(it as any)?.removedAt);
+    const open = (order.items || []).filter((it) => isLiveLine(it));
     const overdue = isOrderOverdue(open, today);
     return `${overdue ? '0' : '1'}:${earliestCommittedDate(open)}`;
   }
@@ -141,12 +142,12 @@ export interface OrderFlags {
 export function isPartiallyCancelled(order: Pick<ViewOrder, 'lifecycle' | 'items'>): boolean {
   if (order.lifecycle === 'cancelled') return false;
   const items = order.items || [];
-  return items.some((it) => !!(it as any)?.removedAt) && items.some((it) => !(it as any)?.removedAt);
+  return items.some((it) => !!(it as any)?.removedAt) && items.some((it) => isLiveLine(it));
 }
 
 export function orderFlags(order: ViewOrder, today: string): OrderFlags {
   const items = order.items || [];
-  const open = items.filter((it) => !(it as any)?.removedAt);
+  const open = items.filter((it) => isLiveLine(it));
   return {
     overdue: isOrderOverdue(open, today),
     dueToday: countDueToday(open, today),
@@ -185,7 +186,7 @@ export interface FloorRowFlags {
 
 export function floorRowFlags(order: ViewOrder, today: string): FloorRowFlags {
   const live = order.sourceState === 'active' && order.lifecycle !== 'cancelled';
-  const open = (order.items || []).filter((it) => !(it as any)?.removedAt);
+  const open = (order.items || []).filter((it) => isLiveLine(it));
   const flags = orderFlags(order, today);
   return {
     dueToday: live && flags.dueToday > 0,

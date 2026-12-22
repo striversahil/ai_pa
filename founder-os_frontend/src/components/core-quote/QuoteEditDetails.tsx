@@ -9,10 +9,13 @@ import { Paperclip, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import ClientSearchPicker from "@/components/sales-controller-panel/ClientSearchPicker";
 import type { ClientSearchHit } from "@/client-link/api";
-import { computeTotals, money, round2 } from "@/core-quote/document";
+import { computeTotals, round2 } from "@/core-quote/document";
 import type { CoreQuote, CoreQuoteItem, QuoteDetail } from "@/core-quote/types";
 import type { QuoteHeaderPatch } from "@/core-quote/api";
+import { chargesFrom, chargesPatch, num, type ChargesDraft } from "@/core-quote/charges";
 import QuoteItemEditor from "./QuoteItemEditor";
+import QuoteChargesEditor from "./QuoteChargesEditor";
+import QuoteNotesTermsEditor from "./QuoteNotesTermsEditor";
 
 const INPUT = "w-full rounded-md border border-[var(--border-card)] bg-[var(--bg-input)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-brand-indigo";
 const LABEL = "text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]";
@@ -28,17 +31,6 @@ interface HeaderDraft {
   notes: string;
   terms: string;
 }
-interface ChargesDraft {
-  mode: string;
-  kind: string;
-  value: string;
-  shipping: string;
-  shippingGst: string;
-  roundOff: string;
-}
-
-const num = (v: string) => (v === "" ? 0 : Number(v) || 0);
-
 function headerFrom(q: CoreQuote): HeaderDraft {
   return {
     customerId: q.customerId || "",
@@ -50,16 +42,6 @@ function headerFrom(q: CoreQuote): HeaderDraft {
     shipAddress: q.shipAddress || "",
     notes: q.notes || "",
     terms: q.terms || "",
-  };
-}
-function chargesFrom(q: CoreQuote, defaultGst: number): ChargesDraft {
-  return {
-    mode: q.txDiscountMode || "before_tax",
-    kind: q.txDiscountKind || "pct",
-    value: q.txDiscountValue ? String(q.txDiscountValue) : "",
-    shipping: q.shippingCharge ? String(q.shippingCharge) : "",
-    shippingGst: String(q.shippingGstPct ?? defaultGst),
-    roundOff: q.roundOff ? String(q.roundOff) : "",
   };
 }
 function pseudoHit(q: CoreQuote): ClientSearchHit | null {
@@ -97,14 +79,7 @@ export default function QuoteEditDetails({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quote.id, quote.updatedAt]);
 
-  const chargesObj = useMemo(() => ({
-    txDiscountMode: charges.mode,
-    txDiscountKind: charges.kind,
-    txDiscountValue: num(charges.value),
-    shippingCharge: num(charges.shipping),
-    shippingGstPct: num(charges.shippingGst),
-    roundOff: num(charges.roundOff),
-  }), [charges]);
+  const chargesObj = useMemo(() => chargesPatch(charges), [charges]);
   const live = useMemo(() => computeTotals(items, chargesObj), [items, chargesObj]);
   const baseForRound = useMemo(() => computeTotals(items, { ...chargesObj, roundOff: 0 }), [items, chargesObj]);
   const autoRound = round2(Math.round(baseForRound.total) - baseForRound.total);
@@ -181,67 +156,16 @@ export default function QuoteEditDetails({
         />
       </section>
 
-      <section className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
-        <h4 className={LABEL}>Discounts, Packaging &amp; Forwarding &amp; Round-off</h4>
-        <div className="grid gap-2 md:grid-cols-3">
-          <label className="block">
-            <span className={LABEL}>Transaction discount</span>
-            <div className="flex gap-1">
-              <select className={INPUT} value={charges.kind} onChange={(e) => setCharges({ ...charges, kind: e.target.value })}>
-                <option value="pct">%</option>
-                <option value="amount">₹</option>
-              </select>
-              <input type="number" min={0} step="0.01" className={INPUT} value={charges.value} onChange={(e) => setCharges({ ...charges, value: e.target.value })} placeholder="0" />
-            </div>
-          </label>
-          <label className="block">
-            <span className={LABEL}>Applied</span>
-            <select className={INPUT} value={charges.mode} onChange={(e) => setCharges({ ...charges, mode: e.target.value })}>
-              <option value="before_tax">Before tax</option>
-              <option value="after_tax">After tax</option>
-            </select>
-          </label>
-          <label className="block">
-            <span className={LABEL}>Packaging &amp; Forwarding (₹)</span>
-            <input type="number" min={0} step="0.01" className={INPUT} value={charges.shipping} onChange={(e) => setCharges({ ...charges, shipping: e.target.value })} placeholder="0" />
-          </label>
-          <label className="block">
-            <span className={LABEL}>Packaging &amp; Forwarding GST %</span>
-            <input type="number" min={0} max={100} step="0.01" className={INPUT} value={charges.shippingGst} onChange={(e) => setCharges({ ...charges, shippingGst: e.target.value })} />
-          </label>
-          <label className="block">
-            <span className={LABEL}>Round off (₹, signed)</span>
-            <div className="flex gap-1">
-              <input type="number" step="0.01" className={INPUT} value={charges.roundOff} onChange={(e) => setCharges({ ...charges, roundOff: e.target.value })} placeholder="0" />
-              <button type="button" onClick={() => setCharges({ ...charges, roundOff: String(autoRound) })} className="shrink-0 rounded-md border border-[var(--border-card)] px-2 py-1 text-[10px] font-bold hover:bg-[var(--bg-input)]" title="Round the total to the nearest rupee">
-                Auto ({autoRound >= 0 ? "+" : ""}{autoRound.toFixed(2)})
-              </button>
-            </div>
-          </label>
-        </div>
-        <div className="flex flex-wrap gap-3 border-t border-[var(--border-card)] pt-2 text-xs text-[var(--text-secondary)]">
-          <span>Sub total <b className="tabular-nums text-[var(--text-primary)]">{money(live.subTotal - live.shippingBase + (live.txDiscountMode === "before_tax" ? live.txDiscount : 0))}</b></span>
-          {live.txDiscount > 0 ? <span>Tx discount <b className="tabular-nums">− {money(live.txDiscount)}</b></span> : null}
-          {live.shippingBase > 0 ? <span>Packaging &amp; Forwarding <b className="tabular-nums">{money(live.shippingBase)}</b> (+GST {money(live.shippingGst)})</span> : null}
-          <span>GST <b className="tabular-nums text-[var(--text-primary)]">{money(live.gstTotal)}</b></span>
-          {live.roundOff !== 0 ? <span>Round off <b className="tabular-nums">{live.roundOff > 0 ? "+" : "−"} {money(Math.abs(live.roundOff))}</b></span> : null}
-          <span className="ml-auto">Total <b className="text-sm tabular-nums text-[var(--text-primary)]">{money(live.total)}</b></span>
-        </div>
-      </section>
+      <QuoteChargesEditor charges={charges} onChange={setCharges} live={live} autoRound={autoRound} />
 
-      <section className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
-        <h4 className={LABEL}>Customer Notes &amp; Terms</h4>
-        <div className="grid gap-2 md:grid-cols-2">
-          <label className="block">
-            <span className={LABEL}>Notes (blank = template default)</span>
-            <textarea rows={3} className={INPUT} value={header.notes} onChange={(e) => setHeader({ ...header, notes: e.target.value })} placeholder={template.design?.other?.notes?.text || "Customer notes"} />
-          </label>
-          <label className="block">
-            <span className={LABEL}>Terms (blank = template default)</span>
-            <textarea rows={3} className={INPUT} value={header.terms} onChange={(e) => setHeader({ ...header, terms: e.target.value })} placeholder={template.terms || template.design?.other?.terms?.text || "Terms & conditions"} />
-          </label>
-        </div>
-      </section>
+      <QuoteNotesTermsEditor
+        notes={header.notes}
+        terms={header.terms}
+        onNotes={(v) => setHeader({ ...header, notes: v })}
+        onTerms={(v) => setHeader({ ...header, terms: v })}
+        notesPlaceholder={template.design?.other?.notes?.text || "Customer notes"}
+        termsPlaceholder={template.terms || template.design?.other?.terms?.text || "Terms & conditions"}
+      />
 
       <section className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

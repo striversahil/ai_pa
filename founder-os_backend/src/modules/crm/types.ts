@@ -41,6 +41,7 @@ export const EVENT_KINDS = [
   'item_amended',
   'item_removed',
   'item_added',
+  'details_edited',
   'order_cancelled_local',
   'order_reopened_local',
   'item_cancelled',
@@ -122,6 +123,10 @@ export interface CrmOrderRow {
   roundOff: number;
   notes: string;
   terms: string;
+  /** First dispatch-floor "Edit Details" header save (mig 0272). Once set the
+   *  legacy sync never rewrites `value` / the shipping charge again. */
+  detailsEditedAt?: string | null;
+  detailsEditedBy?: string | null;
   createdDate: string;
   lifecycle: Lifecycle;
   sourceState: 'active' | 'deleted_source';
@@ -153,6 +158,8 @@ export interface CrmItemRow {
   name: string;
   sku: string;
   description: string;
+  /** `item` is a priced line; `section` is a non-priced group header row. */
+  kind?: 'item' | 'section';
   /** Client attachments copied from the accepted quotation line. */
   media: ItemMedia[];
   qty: number;
@@ -170,6 +177,10 @@ export interface CrmItemRow {
   scheduledAt: string | null;
   /** Client-confirmed qty override (NULL = follow Zoho qty). Sync never clears it. */
   amendedQty: number | null;
+  /** Client-confirmed net-rate / GST% / unit overlays (NULL = follow source). */
+  amendedRate: number | null;
+  amendedGstPct: number | null;
+  amendedUnit: string | null;
   /** Client-confirmed name override (NULL = follow Zoho `name`). The sync never writes it. */
   amendedName: string | null;
   /** Client-confirmed description override (NULL = follow source `description`). */

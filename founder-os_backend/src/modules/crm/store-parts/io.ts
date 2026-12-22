@@ -9,7 +9,7 @@ import { normalizeRegionFilter, regionMatches, buildEstimateRegionIndex, resolve
 import { normalizeOrgFilter, orgMatches } from "../../sales-organizations/pure";
 import type { EstimateRegionIndex } from "../region";
 import { deriveLifecycle, effectiveQty, effectiveName, effectiveDescription, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, nextItemStateOnAmend, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
-import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry, AmendQtyChange, AmendRename, AmendDescription, AmendRemove, AmendAdd } from "../scheduling";
+import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry } from "../scheduling";
 import { logger } from "../../../shared/logger";
 import { commitWith } from "../../../shared/commit";
 import { logOrderEvent, orderEventEntry } from "../audit";
@@ -1119,178 +1119,6 @@ export async function updateAddresses(args: {
 //   removal    → `removedAt/By` (the line stays in DB, struck-through, out of queues)
 //   addition   → a new `isLocalAdded` row (no Zoho lineKey, the sync ignores it)
 // Every line gets its own audit event; the reason is the client-confirmation note.
-export async function amendOrderItems(args: {
-  idOrSo: string;
-  qtyChanges?: AmendQtyChange[];
-  nameChanges?: AmendRename[];
-  descriptionChanges?: AmendDescription[];
-  removals?: AmendRemove[];
-  additions?: AmendAdd[];
-  reason?: string | null;
-  actor?: string | null;
-  today?: string;
-}): Promise<ActionResult> {
-  const today = args.today || istToday();
-  const orderRow = await loadRawOrder(args.idOrSo);
-  assertWorkable(orderRow, str(orderRow.lifecycle));
-  const itemRows = await loadRawItems(str(orderRow.id));
-
-  const items = itemRows.map((r) => ({
-    id: str(r.id),
-    dispatchState: str(r.dispatchState) as ItemState,
-    tentativeDispatchDate: r.tentativeDispatchDate ? str(r.tentativeDispatchDate).slice(0, 10) : null,
-    delayReason: r.delayReason ?? null,
-    qty: effectiveQty({ qty: num(r.qty), amendedQty: (r as any).amendedQty ?? null }),
-    dispatchedQty: num(r.dispatchedQty),
-    removedAt: (r as any).removedAt ? iso((r as any).removedAt) : null,
-    name: str(r.name),
-    amendedName: (r as any).amendedName ?? null,
-    description: str(r.description),
-    amendedDescription: (r as any).amendedDescription ?? null,
-  })) as ItemLike[];
-
-  const check = validateAmend({
-    items,
-    qtyChanges: args.qtyChanges,
-    nameChanges: args.nameChanges,
-    descriptionChanges: args.descriptionChanges,
-    removals: args.removals,
-    additions: args.additions,
-    reason: args.reason,
-  });
-  if (!check.ok) throw new CrmError(check.message, 400, check.code);
-
-  const now = new Date();
-  const byId = new Map(itemRows.map((r) => [str(r.id), r]));
-  const note = str(args.reason).trim();
-
-  // One row and one audit event per touched line: a rename, a description edit
-  // and a qty change on the same line are ONE client-confirmed change, never
-  // two half events.
-  const qtyById = new Map((args.qtyChanges || []).map((c) => [String(c.itemId), c]));
-  const nameById = new Map((args.nameChanges || []).map((c) => [String(c.itemId), c]));
-  const descById = new Map((args.descriptionChanges || []).map((c) => [String(c.itemId), c]));
-  for (const [id, row] of byId) {
-    const qtyChange = qtyById.get(id);
-    const nameChange = nameById.get(id);
-    const descChange = descById.get(id);
-    if (!qtyChange && !nameChange && !descChange) continue;
-    const data: Record<string, unknown> = { updatedAt: now };
-    const parts: string[] = [];
-    if (qtyChange) {
-      const before = effectiveQty({ qty: num(row.qty), amendedQty: (row as any).amendedQty ?? null });
-      const want = Number(qtyChange.qty);
-      data.amendedQty = want;
-      data.itemTotal = Math.round(want * num(row.rate) * 100) / 100;
-      parts.push(`Qty ${before} → ${want}`);
-    }
-    if (nameChange) {
-      const was = effectiveName({ name: str(row.name), amendedName: (row as any).amendedName ?? null });
-      const want = str(nameChange.name).trim().slice(0, 300);
-      // Typing the Zoho name back clears the overlay — the line follows Zoho again.
-      data.amendedName = want === str(row.name).trim() ? null : want;
-      parts.push(`Name "${was}" → "${want}"`);
-    }
-    if (descChange) {
-      const was = effectiveDescription({ description: str(row.description), amendedDescription: (row as any).amendedDescription ?? null });
-      const want = str(descChange.description).trim().slice(0, 500);
-      // Blank or typing the source description back clears the overlay.
-      data.amendedDescription = want === '' || want === str(row.description).trim() ? null : want;
-      parts.push(`Description "${was}" → "${want}"`);
-    }
-    // The quantity decides the line state (mirror of deriveLifecycle's shipped
-    // branch): an amend down to what shipped concludes the line, an amend above
-    // it reopens the remainder - instead of leaving a scheduled line with nothing
-    // left to dispatch (SO-11633, 2026-12-03).
-    const nextState = nextItemStateOnAmend({
-      dispatchState: str(row.dispatchState) as ItemState,
-      tentativeDispatchDate: row.tentativeDispatchDate ? str(row.tentativeDispatchDate).slice(0, 10) : null,
-      dispatchedQty: num(row.dispatchedQty),
-      qty: qtyChange ? Number(qtyChange.qty) : effectiveQty({ qty: num(row.qty), amendedQty: (row as any).amendedQty ?? null }),
-    });
-    if (nextState !== str(row.dispatchState)) data.dispatchState = nextState;
-    if (nextState === 'dispatched' && str(row.dispatchState) !== 'dispatched') data.dispatchedAt = now;
-    await prisma.crmSoItem.update({ where: { id }, data: data as any });
-    await writeEvent({
-      soId: str(orderRow.id),
-      soNumber: str(orderRow.soNumber),
-      kind: 'item_amended',
-      itemId: id,
-      qty: qtyChange ? Number(qtyChange.qty) : null,
-      reason: `${parts.join('; ')} (client-confirmed: ${note})`,
-      actor: args.actor,
-      day: today,
-    });
-  }
-
-  for (const r of args.removals || []) {
-    const row = byId.get(String(r.itemId));
-    if (!row) continue;
-    await prisma.crmSoItem.update({
-      where: { id: String(r.itemId) },
-      data: { removedAt: now, removedBy: str(args.actor) || '', updatedAt: now } as any,
-    });
-    await writeEvent({
-      soId: str(orderRow.id),
-      soNumber: str(orderRow.soNumber),
-      kind: 'item_removed',
-      itemId: String(r.itemId),
-      reason: `Removed from the SO (client-confirmed: ${note}) — ${effectiveName({ name: str(row.name), amendedName: (row as any).amendedName ?? null }) || effectiveDescription({ description: str(row.description), amendedDescription: (row as any).amendedDescription ?? null }) || str(row.sku || 'line')}`,
-      actor: args.actor,
-      day: today,
-    });
-  }
-
-  for (const a of args.additions || []) {
-    const id = crypto.randomUUID();
-    const qty = Number(a.qty);
-    const rate = Number(a.rate ?? 0);
-    await prisma.crmSoItem.create({
-      data: {
-        id,
-        soId: str(orderRow.id),
-        lineKey: `local:${id.slice(0, 8)}`,
-        name: str(a.name).slice(0, 300),
-        sku: '',
-        description: str(a.description).trim().slice(0, 500),
-        qty,
-        unit: str(a.unit).slice(0, 40),
-        rate,
-        itemTotal: Math.round(qty * (Number.isFinite(rate) ? rate : 0) * 100) / 100,
-        gstPct: 0,
-        dispatchState: 'unscheduled',
-        tentativeDispatchDate: null,
-        delayReason: null,
-        dispatchedQty: 0,
-        dispatchedAt: null,
-        scheduledBy: null,
-        scheduledAt: null,
-        amendedQty: null,
-        removedAt: null,
-        removedBy: null,
-        isLocalAdded: true,
-        createdAt: now,
-        updatedAt: now,
-      } as any,
-    });
-    await writeEvent({
-      soId: str(orderRow.id),
-      soNumber: str(orderRow.soNumber),
-      kind: 'item_added',
-      itemId: id,
-      qty,
-      reason: `Added to the SO (client-confirmed: ${note}) — ${str(a.name).slice(0, 300)}`,
-      actor: args.actor,
-      day: today,
-    });
-  }
-
-  const fresh = await loadRawItems(str(orderRow.id));
-  const lifecycle = await refreshLifecycle(orderRow, fresh);
-  await mirrorOrderTouch(str(orderRow.id));
-  return { order: await getOrder(str(orderRow.id)), lifecycle };
-}
-
 /**
  * Cancel pending quantities on the floor (client-confirmed: unavailable stock).
  * Each entry cancels `qty` (omitted = full remaining): a full remainder marks
@@ -1673,6 +1501,10 @@ export async function syncOrders(args: {
     if (payTerms && payTerms !== str(existing.paymentTerms)) payPatch.paymentTerms = payTerms;
     const addrChanged = Object.entries(addrPatch).some(([k, v]) => str((existing as any)[k]) !== v);
     const payChanged = Object.entries(payPatch).some(([k, v]) => str((existing as any)[k]) !== v);
+    // A dispatch-floor "Edit Details" save owns the payable total from then on
+    // (mig 0272): the source total is stale the moment the floor re-prices a
+    // line or a charge, so it must never overwrite the edited value.
+    const detailsLocked = !!str((existing as any).detailsEditedAt);
     // Region is DERIVED: re-resolve every tick so a Controller re-home (which
     // rewrites Estimate.region) lands here without any extra wiring.
     const nextRef = str(o.ref).slice(0, 120) || str(existing.referenceNumber);
@@ -1691,7 +1523,7 @@ export async function syncOrders(args: {
         zohoId: str(o.zohoId) || str(existing.zohoId),
         customerName: str(o.customer) || str(existing.customerName),
         customerId: str(o.customerId) || str(existing.customerId),
-        value: num(o.total),
+        ...(detailsLocked ? {} : { value: num(o.total) }),
         currency: str(o.currency) || str(existing.currency) || 'INR',
         orderStatus: str(o.orderStatus).toLowerCase(),
         invoicedStatus: str(o.invoicedStatus).toLowerCase(),
@@ -2018,16 +1850,22 @@ export async function upsertItems(
     const found = byKey.get(lineKey);
     if (found) {
       // NEVER clobber local scheduling state — only the Zoho-side fields. A
-      // client-confirmed qty override (`amendedQty`) wins permanently: the
-      // sync refreshes the rate but keeps the floor qty and re-prices the line.
+      // client-confirmed qty/rate override (`amendedQty`/`amendedRate`, mig
+      // 0272) wins permanently: the sync keeps the floor numbers and re-prices
+      // the line from them.
       const amended = (found as any).amendedQty;
+      const amendedRate = (found as any).amendedRate;
+      const rateUsed = amendedRate !== null && amendedRate !== undefined ? num(amendedRate) : rate;
       if (amended !== null && amended !== undefined) {
         const aq = num(amended);
-        payload.itemTotal = Math.round(aq * rate * 100) / 100;
+        payload.itemTotal = Math.round(aq * rateUsed * 100) / 100;
       } else {
         const qty = num(li.quantity ?? li.qty);
         payload.qty = qty;
-        payload.itemTotal = num(li.item_total) || Math.round(qty * rate * 100) / 100;
+        payload.itemTotal =
+          amendedRate !== null && amendedRate !== undefined
+            ? Math.round(qty * rateUsed * 100) / 100
+            : num(li.item_total) || Math.round(qty * rateUsed * 100) / 100;
       }
       await prisma.crmSoItem.update({ where: { id: str(found.id) }, data: payload });
     } else {
@@ -2059,6 +1897,9 @@ export async function upsertItems(
   if (sawChargeLine) {
     const base = Math.round(sourceChargeBase * 100) / 100;
     const pct = base > 0 ? Math.round((sourceChargeGst / base) * 10000) / 100 : 0;
+    // A floor Edit Details save owns the header charge from then on (0272).
+    const orderRow = (await prisma.crmSalesOrder.findFirst({ where: { id: soId } })) as any;
+    if (orderRow && str((orderRow as any).detailsEditedAt)) return written;
     const db = getD1Database();
     if (db) {
       await db

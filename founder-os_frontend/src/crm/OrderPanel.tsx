@@ -23,7 +23,6 @@ import {
   effectiveQty,
   isDueTodayItem,
   isOverdueItem,
-  validateAmend,
   validateDispatch,
   validateReschedule,
   validateSchedule,
@@ -41,6 +40,7 @@ import { AddressCard } from "./order-panel/AddressCard";
 import { ItemStateChip } from "./order-panel/ItemStateChip";
 import { ReasonBox } from "./order-panel/ReasonBox";
 import CancelDialog from "./CancelDialog";
+import SoEditDetails from "./order-panel/EditDetails";
 import { ProofCard } from "./order-panel/ProofCard";
 import { SoDocumentButton } from "./order-panel/SoDocumentButton";
 import { OverlayPortal, OVERLAY_Z } from "@/components/ui/Overlay";
@@ -99,7 +99,10 @@ export default function OrderPanel({
     loadDetail();
   }, [order.id, loadDetail]);
   const full: CrmOrder = detail ?? order;
-  const items = full.items || [];
+  // Section headers are print-only group rows: they never schedule, dispatch,
+  // count towards a queue or appear in the floor's working table. The document
+  // editor (Edit details) sees the full list through `full.items`.
+  const items = (full.items || []).filter((it) => it.kind !== "section");
   const proofs = full.proofs ?? [];
   const events = full.events ?? [];
 
@@ -137,19 +140,13 @@ export default function OrderPanel({
   const [addrSaving, setAddrSaving] = useState(false);
   const [addrError, setAddrError] = useState<string | null>(null);
 
-  // ── Amend items (client-confirmed floor overlay) ─────────────────────────
-  // Local state only until Save: qty + name + description drafts per line,
-  // remove ticks, added lines, and the single client-confirmation note that
-  // becomes the audit.
-  const [amendOpen, setAmendOpen] = useState(false);
-  const [amendQty, setAmendQty] = useState<Record<string, string>>({});
-  const [amendName, setAmendName] = useState<Record<string, string>>({});
-  const [amendDesc, setAmendDesc] = useState<Record<string, string>>({});
-  const [amendRemove, setAmendRemove] = useState<Set<string>>(new Set());
-  const [amendAdded, setAmendAdded] = useState<Array<{ name: string; qty: string; unit: string; description: string }>>([]);
-  const [amendReason, setAmendReason] = useState("");
-  const [amendBusy, setAmendBusy] = useState(false);
-  const [amendError, setAmendError] = useState<string | null>(null);
+  // ── Edit Details (client-confirmed floor overlay) ────────────────────────
+  // The whole document — items & sections, discounts/Packaging & Forwarding/
+  // round-off, customer notes & terms — behind one editor with one mandatory
+  // reason. State lives inside SoEditDetails; the panel only saves.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsBusy, setDetailsBusy] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
   // ── Floor cancel (whole SO) ────────────────────────────────────────────
   // Single Cancel dialog (lines + whole SO) — see ./CancelDialog.tsx. The
   // reopen path below reuses the same busy/error pair.
@@ -270,87 +267,20 @@ export default function OrderPanel({
     }
   };
 
-  /** Reset the amend editor to the current server rows. */
-  const openAmend = () => {
-    const seedQty: Record<string, string> = {};
-    const seedName: Record<string, string> = {};
-    const seedDesc: Record<string, string> = {};
-    for (const it of items) {
-      if ((it as any).removedAt) continue;
-      seedQty[it.id] = String(effectiveQty(it as any));
-      seedName[it.id] = effectiveName(it as any);
-      seedDesc[it.id] = effectiveDescription(it as any);
-    }
-    setAmendQty(seedQty);
-    setAmendName(seedName);
-    setAmendDesc(seedDesc);
-    setAmendRemove(new Set());
-    setAmendAdded([]);
-    setAmendReason("");
-    setAmendError(null);
-    setAmendOpen(true);
-  };
-
-  /** The batch as the server reads it: only real differences leave the panel. */
-  const buildAmendPayload = (reason: string) => {
-    const qtyChanges: Array<{ itemId: string; qty: number }> = [];
-    const nameChanges: Array<{ itemId: string; name: string }> = [];
-    const descriptionChanges: Array<{ itemId: string; description: string }> = [];
-    for (const it of items) {
-      if ((it as any).removedAt) continue;
-      const qtyDraft = amendQty[it.id];
-      if (qtyDraft !== undefined && qtyDraft.trim() !== "") {
-        const n = Number(qtyDraft);
-        if (Number.isFinite(n) && n !== effectiveQty(it as any)) qtyChanges.push({ itemId: it.id, qty: n });
-      }
-      const nameDraft = (amendName[it.id] ?? "").trim();
-      // A blank box means "follow the source again" — the same thing as typing
-      // the source name back, so the overlay clears instead of saving an empty label.
-      const nextName = nameDraft === "" ? String((it as any).name ?? "").trim() : nameDraft;
-      if (nextName !== "" && nextName !== effectiveName(it as any).trim()) {
-        nameChanges.push({ itemId: it.id, name: nextName });
-      }
-      const descDraft = (amendDesc[it.id] ?? "").trim();
-      const nextDesc = descDraft === "" ? String((it as any).description ?? "").trim() : descDraft;
-      if (nextDesc !== effectiveDescription(it as any).trim()) {
-        descriptionChanges.push({ itemId: it.id, description: nextDesc });
-      }
-    }
-    return {
-      qtyChanges,
-      nameChanges,
-      descriptionChanges,
-      removals: [...amendRemove].map((id) => ({ itemId: id })),
-      additions: amendAdded
-        .filter((a) => a.name.trim() !== "" || a.qty.trim() !== "")
-        .map((a) => ({
-          name: a.name.trim(),
-          qty: Number(a.qty),
-          unit: a.unit.trim() || null,
-          description: a.description.trim() || null,
-        })),
-      reason,
-    };
-  };
-
-  const amendCheck = useMemo(
-    () => (amendOpen ? validateAmend({ items: items as any, ...buildAmendPayload(amendReason) }) : { ok: true as const }),
-    [amendOpen, amendQty, amendName, amendDesc, amendRemove, amendAdded, amendReason, items],
-  );
-
-  const saveAmend = async () => {
-    if (!amendCheck.ok) return;
-    setAmendBusy(true);
-    setAmendError(null);
+  /** Save the whole document edit (server validates + audits + re-prices). */
+  const saveDetails = async (save: import("./order-panel/EditDetails").SoDetailsSave) => {
+    setDetailsBusy(true);
+    setDetailsError(null);
     try {
-      await crmApi.amendItems(order.id, buildAmendPayload(amendReason.trim()));
-      setAmendOpen(false);
+      await crmApi.amendItems(order.id, { ...save.payload, header: save.header, reason: save.reason });
+      setDetailsOpen(false);
       loadDetail();
       onChanged();
     } catch (e: any) {
-      setAmendError(String(e?.message || e));
+      setDetailsError(String(e?.message || e));
+      throw e;
     } finally {
-      setAmendBusy(false);
+      setDetailsBusy(false);
     }
   };
 
@@ -830,15 +760,15 @@ export default function OrderPanel({
             </div>
           )}
 
-          {/* Amend + Cancel (single dialog: lines + whole SO) — every sales
-              dashboard reader, across regions (server-enforced, 2026-12-21). */}
-          {(mode === "view" && detailWrite && !locallyCancelled && order.sourceState !== "deleted_source") && (
+          {/* Edit Details + Cancel (single dialog: lines + whole SO) — every
+              sales dashboard reader, across regions (server-enforced). */}
+          {mode === "view" && detailWrite && !locallyCancelled && order.sourceState !== "deleted_source" && (
             <div className="mt-3 flex flex-wrap gap-2">
               <button
-                onClick={() => (amendOpen ? setAmendOpen(false) : openAmend())}
+                onClick={() => { setDetailsError(null); setDetailsOpen((v) => !v); }}
                 className="rounded-lg border border-indigo-500/40 px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
               >
-                {amendOpen ? "Close amendment" : "Amend items"}
+                {detailsOpen ? "Close Edit details" : "Edit details"}
               </button>
               <button
                 onClick={() => { setCancelOpen(!cancelOpen); setCancelError(null); }}
@@ -849,139 +779,15 @@ export default function OrderPanel({
             </div>
           )}
 
-          {mode === "view" && amendOpen && detailWrite && !locallyCancelled && (
-            <div className="mt-3 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3">
-              <h3 className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                Amend items — as confirmed by the client
-              </h3>
-              <div className="mt-2 space-y-1.5">
-                {items.filter((it) => !(it as any).removedAt).map((it) => {
-                  const eff = effectiveQty(it as any);
-                  const dispatched = Number(it.dispatchedQty) || 0;
-                  const lockQty = it.dispatchState === "dispatched" || dispatched >= eff - 1e-6;
-                  return (
-                    <div key={it.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-white/70 px-2 py-1.5 text-xs dark:bg-zinc-900/60">
-                      <input
-                        value={amendName[it.id] ?? ""}
-                        onChange={(e) => setAmendName((p) => ({ ...p, [it.id]: e.target.value }))}
-                        placeholder="Item name"
-                        title="Item name as the client confirmed it"
-                        className="min-w-[10rem] flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs font-medium text-zinc-800 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-                      />
-                      <input
-                        value={amendDesc[it.id] ?? ""}
-                        onChange={(e) => setAmendDesc((p) => ({ ...p, [it.id]: e.target.value }))}
-                        placeholder="Item description"
-                        title="Item description as the client confirmed it"
-                        className="min-w-[12rem] flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-700 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
-                      />
-                      <span className="text-[10px] text-zinc-400">
-                        Source {it.name || effectiveDescription(it) || it.sku || "—"} · {it.qty}{it.unit ? ` ${it.unit}` : ""}
-                      </span>
-                      <label className="flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300">
-                        Qty
-                        <input
-                          type="number"
-                          min={Math.max(dispatched, 1)}
-                          disabled={lockQty}
-                          title={lockQty ? "Fully dispatched — quantity is locked" : "Amended quantity"}
-                          value={amendQty[it.id] ?? ""}
-                          onChange={(e) => setAmendQty((p) => ({ ...p, [it.id]: e.target.value }))}
-                          className="w-20 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-950"
-                        />
-                      </label>
-                      <label className="flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                        <input
-                          type="checkbox"
-                          disabled={dispatched > 1e-6}
-                          title={dispatched > 1e-6 ? "Already dispatched — cannot remove" : "Remove this line"}
-                          checked={amendRemove.has(it.id)}
-                          onChange={() => setAmendRemove((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(it.id)) next.delete(it.id);
-                            else next.add(it.id);
-                            return next;
-                          })}
-                          className="h-3.5 w-3.5 rounded border-zinc-300 accent-rose-600 disabled:opacity-30"
-                        />
-                        Remove
-                      </label>
-                    </div>
-                  );
-                })}
-                {items.filter((it) => !(it as any).removedAt).length === 0 && (
-                  <p className="text-xs italic text-zinc-400">No open lines — every line was removed earlier (see audit trail).</p>
-                )}
-              </div>
-              <div className="mt-2 space-y-1.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Added lines</p>
-                {amendAdded.map((a, i) => (
-                  <div key={i} className="flex flex-wrap items-center gap-2">
-                    <input
-                      value={a.name}
-                      onChange={(e) => setAmendAdded((p) => p.map((row, j) => (j === i ? { ...row, name: e.target.value } : row)))}
-                      placeholder="Item name"
-                      className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
-                    />
-                    <input
-                      type="number"
-                      min={1}
-                      value={a.qty}
-                      onChange={(e) => setAmendAdded((p) => p.map((row, j) => (j === i ? { ...row, qty: e.target.value } : row)))}
-                      placeholder="Qty"
-                      className="w-20 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
-                    />
-                    <input
-                      value={a.unit}
-                      onChange={(e) => setAmendAdded((p) => p.map((row, j) => (j === i ? { ...row, unit: e.target.value } : row)))}
-                      placeholder="Unit"
-                      className="w-20 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
-                    />
-                    <input
-                      value={a.description}
-                      onChange={(e) => setAmendAdded((p) => p.map((row, j) => (j === i ? { ...row, description: e.target.value } : row)))}
-                      placeholder="Description"
-                      className="min-w-[10rem] flex-1 rounded-lg border border-zinc-300 bg-white px-2 py-1 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
-                    />
-                    <button
-                      onClick={() => setAmendAdded((p) => p.filter((_, j) => j !== i))}
-                      className="rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
-                <button
-                  onClick={() => setAmendAdded((p) => [...p, { name: "", qty: "", unit: "", description: "" }])}
-                  className="rounded-lg border border-dashed border-zinc-300 px-2.5 py-1 text-[11px] font-bold text-zinc-500 hover:border-indigo-500 hover:text-indigo-600 dark:border-zinc-700"
-                >
-                  + Add a line
-                </button>
-              </div>
-              <div className="mt-2">
-                <ReasonBox label="Client confirmation note" value={amendReason} onChange={setAmendReason} />
-              </div>
-              {!amendCheck.ok && (
-                <p className="mt-2 text-[11px] font-bold text-amber-600 dark:text-amber-400">{amendCheck.message}</p>
-              )}
-              {amendError && <p className="mt-2 text-[11px] font-bold text-rose-500">{amendError}</p>}
-              <div className="mt-2 flex justify-end gap-2">
-                <button
-                  onClick={() => setAmendOpen(false)}
-                  className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => { void saveAmend(); }}
-                  disabled={!amendCheck.ok || amendBusy}
-                  className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-zinc-300 dark:disabled:bg-zinc-800"
-                >
-                  {amendBusy ? "Saving…" : "Save amendment"}
-                </button>
-              </div>
-            </div>
+          {mode === "view" && detailsOpen && detailWrite && !locallyCancelled && order.sourceState !== "deleted_source" && (
+            <SoEditDetails
+              order={full}
+              busy={detailsBusy}
+              onSave={saveDetails}
+              onClose={() => setDetailsOpen(false)}
+            />
           )}
+          {detailsError && <p className="mt-2 text-[11px] font-bold text-rose-500">{detailsError}</p>}
 
           {mode === "view" && cancelOpen && detailWrite && !locallyCancelled && (
             <CancelDialog

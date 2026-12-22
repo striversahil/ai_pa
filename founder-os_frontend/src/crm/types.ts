@@ -42,6 +42,8 @@ export interface CrmItem {
   name: string;
   sku: string;
   description: string;
+  /** `item` is a priced line; `section` is a non-priced group header row. */
+  kind?: "item" | "section";
   /** Client attachments copied from the accepted quotation line. */
   media: EnquiryMedia[];
   qty: number;
@@ -59,6 +61,10 @@ export interface CrmItem {
   scheduledAt: string | null;
   /** Client-confirmed qty override (null = follow Zoho qty). */
   amendedQty?: number | null;
+  /** Client-confirmed net-rate / GST% / unit overlays (null = follow source). */
+  amendedRate?: number | null;
+  amendedGstPct?: number | null;
+  amendedUnit?: string | null;
   /** Client-confirmed name override (null = follow Zoho name). */
   amendedName?: string | null;
   /** Client-confirmed description override (null = follow source description). */
@@ -169,6 +175,10 @@ export interface CrmOrder {
   /** Unified Packaging & Forwarding charge (base + GST %) carried from the quote. */
   shippingCharge?: number; shippingGstPct?: number; roundOff?: number;
   notes?: string; terms?: string;
+  /** First dispatch-floor Edit Details save — the order value is local from
+   *  then on (the source sync stops rewriting it). */
+  detailsEditedAt?: string | null;
+  detailsEditedBy?: string | null;
   createdDate: string;
   lifecycle: Lifecycle;
   sourceState: "active" | "deleted_source";

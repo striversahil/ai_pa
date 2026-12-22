@@ -21,8 +21,15 @@ const drawer = readFileSync(join(FRONTEND_SRC, 'components/master-data/CustomerD
 describe('sales-dashboard detail writes', () => {
   it('uses the cross-region detail gate for addresses, amend, cancel and packaging', () => {
     assert.match(crmRoute, /async function requireSalesDetailWrite\(c: any\)[\s\S]{0,120}?return requireRead\(c\)/);
+    // Edit Details is registered at two paths through ONE handler.
+    const handlerAt = crmRoute.indexOf('const editDetailsHandler');
+    assert.ok(handlerAt > 0, 'missing the Edit Details handler');
+    const handler = crmRoute.slice(handlerAt, handlerAt + 400);
+    assert.match(handler, /requireSalesDetailWrite\(c\)/, 'Edit Details must use the sales detail gate');
+    for (const route of ["'/api/crm/orders/:id/items'", "'/api/crm/orders/:id/details'"]) {
+      assert.ok(crmRoute.includes(`app.put(${route}, editDetailsHandler)`), `missing route ${route}`);
+    }
     for (const route of [
-      "'/api/crm/orders/:id/items'",
       "'/api/crm/orders/:id/addresses'",
       "'/api/crm/orders/:id/cancel-items'",
       "'/api/crm/orders/:id/cancel-local'",

@@ -36,6 +36,39 @@ export interface CashResponse {
   summary: CashSummary;
 }
 
+/** The "Edit Details" write payload — the whole sales-order document in one
+ *  save. Absent arrays mean "nothing changed there"; an absent header keys
+ *  keeps the stored value. */
+export interface SaveDetailsPayload {
+  qtyChanges?: Array<{ itemId: string; qty: number }>;
+  nameChanges?: Array<{ itemId: string; name: string }>;
+  descriptionChanges?: Array<{ itemId: string; description: string }>;
+  unitChanges?: Array<{ itemId: string; unit: string }>;
+  rateChanges?: Array<{ itemId: string; rate: number }>;
+  gstChanges?: Array<{ itemId: string; gstPct: number }>;
+  removals?: Array<{ itemId: string }>;
+  additions?: Array<{
+    name: string;
+    qty: number;
+    unit?: string | null;
+    rate?: number | null;
+    description?: string | null;
+    gstPct?: number | null;
+    kind?: "item" | "section";
+  }>;
+  header?: {
+    txDiscountMode?: string;
+    txDiscountKind?: string;
+    txDiscountValue?: number;
+    shippingCharge?: number;
+    shippingGstPct?: number;
+    roundOff?: number;
+    notes?: string;
+    terms?: string;
+  };
+  reason: string;
+}
+
 export interface ScheduleItemInput {
   itemId: string;
   date?: string | null;
@@ -141,20 +174,10 @@ export const crmApi = {
       addresses,
     ),
 
-  /** Amend lines: qty/name/description changes, removals, added lines + note. */
-  amendItems: (
-    id: string,
-    payload: {
-      qtyChanges: Array<{ itemId: string; qty: number }>;
-      nameChanges: Array<{ itemId: string; name: string }>;
-      descriptionChanges: Array<{ itemId: string; description: string }>;
-      removals: Array<{ itemId: string }>;
-      additions: Array<{ name: string; qty: number; unit?: string | null; rate?: number | null; description?: string | null }>;
-      reason: string;
-    },
-  ) =>
+  /** Edit Details: item/charge/notes changes + the mandatory reason. */
+  amendItems: (id: string, payload: SaveDetailsPayload) =>
     api.put<{ ok: true; lifecycle: string; order: CrmOrder }>(
-      `/crm/orders/${encodeURIComponent(id)}/items`,
+      `/crm/orders/${encodeURIComponent(id)}/details`,
       payload,
     ),
 

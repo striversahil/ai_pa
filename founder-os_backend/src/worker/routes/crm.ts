@@ -40,6 +40,7 @@ import {
   updateAddresses,
 } from '../../modules/crm/store';
 import { normalizeView } from '../../modules/crm/types';
+import { parseDetailsBody } from '../../modules/crm/details-parse';
 import { listOrdersPaged } from '../../modules/crm/list-page';
 import { scheduleWindow } from '../../modules/crm/schedule-window';
 import { parsePageQuery } from '../../shared/paging';
@@ -484,45 +485,22 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.post('/api/crm/orders/:id/proofs/:proofId/documents', attachProofHandler);
   app.post('/api/crm/orders/:id/proofs/:proofId/photos', attachProofHandler);
 
- // ── Amend items (client-confirmed floor overlay — any floor reader) ───────
-  // Qty changes, name corrections, line removals and added lines. The reason
-  // is the client-confirmation note and every line is audit-logged. Nothing
-  // is written back to Zoho Books (read-only).
-  app.put('/api/crm/orders/:id/items', async (c) => {
+ // ── Edit Details (client-confirmed floor overlay — any floor reader) ───────
+  // The whole sales-order document in one save: items & sections (qty, name,
+  // description, unit, net rate, GST), line removals/additions, the transaction
+  // discount, Packaging & Forwarding (+GST), round-off and the customer
+  // notes/terms. Every change needs a reason (≥10 chars) and is audit-logged;
+  // `CrmSalesOrder.value` is re-derived so the SO PDF always matches. Nothing
+  // is written back to Zoho Books (read-only). The slim `/details` alias keeps
+  // the editor's own naming honest.
+  const editDetailsHandler = async (c: any) => {
     const v = await requireSalesDetailWrite(c);
     if (v instanceof Response) return v;
     const body = await readBody(c);
     try {
       const res = await amendOrderItems({
         idOrSo: c.req.param('id'),
-        qtyChanges: Array.isArray(body?.qtyChanges)
-          ? body.qtyChanges.map((e: any) => ({ itemId: String(e?.itemId ?? e?.id ?? ''), qty: Number(e?.qty) }))
-          : [],
-        nameChanges: Array.isArray(body?.nameChanges)
-          ? body.nameChanges.map((e: any) => ({
-              itemId: String(e?.itemId ?? e?.id ?? ''),
-              name: String(e?.name ?? ''),
-            }))
-          : [],
-        descriptionChanges: Array.isArray(body?.descriptionChanges)
-          ? body.descriptionChanges.map((e: any) => ({
-              itemId: String(e?.itemId ?? e?.id ?? ''),
-              description: String(e?.description ?? ''),
-            }))
-          : [],
-        removals: Array.isArray(body?.removals)
-          ? body.removals.map((e: any) => ({ itemId: String(e?.itemId ?? e?.id ?? '') }))
-          : [],
-        additions: Array.isArray(body?.additions)
-          ? body.additions.map((e: any) => ({
-              name: String(e?.name ?? ''),
-              qty: Number(e?.qty),
-              unit: e?.unit === undefined || e?.unit === null ? null : String(e.unit),
-              rate: e?.rate === undefined || e?.rate === null || e?.rate === '' ? null : Number(e.rate),
-              description: e?.description === undefined || e?.description === null ? null : String(e.description),
-            }))
-          : [],
-        reason: body?.reason ? String(body.reason) : null,
+        ...parseDetailsBody(body),
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'amended', so: res.order?.soNumber });
@@ -530,7 +508,9 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     } catch (e) {
       return fail(c, e);
     }
-  });
+  };
+  app.put('/api/crm/orders/:id/items', editDetailsHandler);
+  app.put('/api/crm/orders/:id/details', editDetailsHandler);
 
   // ── Cancel the whole SO (client-confirmed — anyone with CRM read; agents
   // own-region only, enforced from the session like promise dates). Reopen

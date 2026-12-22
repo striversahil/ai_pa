@@ -14,12 +14,22 @@ export interface ItemLike {
   amendedQty?: number | null;
   /** Line name as Zoho / the floor wrote it. */
   name?: string;
+  /** Line kind: `section` rows are print-only group headers (no qty, no work). */
+  kind?: 'item' | 'section' | string | null;
   /** Line description as Zoho / the accepted quote wrote it. */
   description?: string;
   /** Client-confirmed name override (NULL = follow Zoho name). */
   amendedName?: string | null;
   /** Client-confirmed description override (NULL = follow source description). */
   amendedDescription?: string | null;
+  /** Line unit / net rate / GST% as the source wrote them. */
+  unit?: string;
+  rate?: number;
+  gstPct?: number;
+  /** Client-confirmed unit / net-rate / GST% overrides (NULL = follow source). */
+  amendedUnit?: string | null;
+  amendedRate?: number | null;
+  amendedGstPct?: number | null;
   /** Floor removal marker — removed lines leave every queue. */
   removedAt?: string | null;
   /** True for lines added by the floor (no Zoho lineKey). */
@@ -136,23 +146,67 @@ export interface AmendAdd {
   unit?: string | null;
   rate?: number | null;
   description?: string | null;
+  /** GST % of the new line (default: the template/order default). */
+  gstPct?: number | null;
+  /** `section` = a print-only group header (no qty, no rate, no work). */
+  kind?: 'item' | 'section' | null;
 }
 
-export interface AmendArgs {
+/** Client confirmed a different unit (blank = follow the source unit again). */
+export interface AmendUnit {
+  itemId: string;
+  unit: string;
+}
+
+/** Client confirmed a different NET unit rate (never below 0). */
+export interface AmendRate {
+  itemId: string;
+  rate: number;
+}
+
+/** Client confirmed a different GST % on the line (0–100). */
+export interface AmendGst {
+  itemId: string;
+  gstPct: number;
+}
+
+/** The order-header half of a dispatch "Edit Details" save. Every key is
+ *  optional: an absent key keeps the stored value, a present one replaces it. */
+export interface DetailsHeaderPatch {
+  txDiscountMode?: string;
+  txDiscountKind?: string;
+  txDiscountValue?: number;
+  shippingCharge?: number;
+  shippingGstPct?: number;
+  roundOff?: number;
+  notes?: string;
+  terms?: string;
+}
+
+export interface DetailsEditArgs {
   items: readonly ItemLike[];
-  /** Qty overrides (client confirmed a different count). */
+  /** Stored header, when the caller has it — enables the shipped-money lock. */
+  currentHeader?: DetailsHeaderPatch | null;
+  header?: DetailsHeaderPatch | null;
   qtyChanges?: readonly AmendQtyChange[];
   /** Name corrections (the client confirmed the line reads differently). */
   nameChanges?: readonly AmendRename[];
   /** Description corrections (blank = follow the source description again). */
   descriptionChanges?: readonly AmendDescription[];
+  unitChanges?: readonly AmendUnit[];
+  rateChanges?: readonly AmendRate[];
+  gstChanges?: readonly AmendGst[];
   /** Lines the client dropped. */
   removals?: readonly AmendRemove[];
   /** Lines the client added. */
   additions?: readonly AmendAdd[];
-  /** Client-confirmation note — the whole audit trail. Always mandatory. */
+  /** Why the document changed — mandatory, at least REASON_MIN characters. */
   reason?: string | null;
 }
+
+/** The item-only shape of a details edit (kept so existing callers/guards
+ *  keep compiling — the write path is the same one). */
+export type AmendArgs = DetailsEditArgs;
 
 export interface LocalCancelArgs {
   /** Floor-cancel marker already on the order (when set, the order is out). */

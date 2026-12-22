@@ -65,19 +65,33 @@ export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: s
     dispatchNote: String(so.dispatchNote ?? ''), dispatchRefNo: String(so.dispatchRefNo ?? ''),
     createdAt: so.now, updatedAt: so.now,
   };
-  const lines = priced.filter((it) => !isChargeLine(it.name, it.description)).map((it) => {
-    // The quotation line stores a LIST rate + discount; the floor bills the
-    // discounted base. Store the net unit rate so `rate × qty = itemTotal`
-    // stays true on every accepted order (founder ask 2026-12-17).
-    const itemTotal = round2(it.amount - it.gstAmount);
-    const netRate = Number(it.qty) > 0 ? round2(itemTotal / Number(it.qty)) : round2(it.rate);
-    return {
-      id: crypto.randomUUID(), soId: so.id, lineKey: `local:${it.no}`, name: it.name, sku: '',
-      description: it.description, mediaJson: JSON.stringify(it.media ?? []), qty: it.qty, unit: it.unit, rate: netRate,
-      itemTotal, gstPct: it.gstPct, dispatchState: 'unscheduled', dispatchedQty: 0,
-      isLocalAdded: 0, createdAt: so.now, updatedAt: so.now,
-    };
-  });
+  const lines = items
+    .filter((it) => it.kind === 'section' || !isChargeLine(it.name, it.description))
+    .map((it) => {
+      const isSection = it.kind === 'section';
+      if (isSection) {
+        // A section is a print-only group header (mig 0272): no qty, no price,
+        // never scheduled or dispatched — but it keeps the sheet's order.
+        return {
+          id: crypto.randomUUID(), soId: so.id, lineKey: `local:${it.no}`, kind: 'section',
+          name: it.name, sku: '', description: it.description, mediaJson: '[]',
+          qty: 0, unit: '', rate: 0, itemTotal: 0, gstPct: 0,
+          dispatchState: 'unscheduled', dispatchedQty: 0,
+          isLocalAdded: 0, createdAt: so.now, updatedAt: so.now,
+        };
+      }
+      // The quotation line stores a LIST rate + discount; the floor bills the
+      // discounted base. Store the net unit rate so `rate × qty = itemTotal`
+      // stays true on every accepted order (founder ask 2026-12-17).
+      const itemTotal = round2(it.amount - it.gstAmount);
+      const netRate = Number(it.qty) > 0 ? round2(itemTotal / Number(it.qty)) : round2(it.rate);
+      return {
+        id: crypto.randomUUID(), soId: so.id, lineKey: `local:${it.no}`, kind: 'item', name: it.name, sku: '',
+        description: it.description, mediaJson: JSON.stringify(it.media ?? []), qty: it.qty, unit: it.unit, rate: netRate,
+        itemTotal, gstPct: it.gstPct, dispatchState: 'unscheduled', dispatchedQty: 0,
+        isLocalAdded: 0, createdAt: so.now, updatedAt: so.now,
+      };
+    });
   const action = {
     id: crypto.randomUUID(), soNumber: so.soNumber, action: 'created-from-quotation', fromStage: null,
     toStage: 'confirm', reason: `Quotation ${q.quoteNo} accepted${so.dispatchRefNo ? ` · Ref ${so.dispatchRefNo}` : ''}`, actor: so.actor, day: so.day, createdAt: so.now,

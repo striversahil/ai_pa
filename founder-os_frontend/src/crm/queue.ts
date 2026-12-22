@@ -5,7 +5,7 @@
 //
 // Tabs are workflow states, not Zoho statuses: Accounts / procurement data
 // survives as search + filters inside "All SOs" rather than separate desks.
-import { countDueToday, isOrderOverdue, isOverdueItem, type ItemLike } from "./lifecycle";
+import { countDueToday, isLiveLine, isOrderOverdue, isOverdueItem, type ItemLike } from "./lifecycle";
 import type { Lifecycle, View } from "./types";
 
 export interface ViewOrder {
@@ -44,7 +44,7 @@ export function salesBucket(order: ViewOrder): "incomplete" | "completed" | null
 export function isPartiallyCancelled(order: Pick<ViewOrder, "lifecycle" | "items">): boolean {
   if (order.lifecycle === "cancelled") return false;
   const items = order.items || [];
-  return items.some((it) => !!(it as any)?.removedAt) && items.some((it) => !(it as any)?.removedAt);
+  return items.some((it) => !!(it as any)?.removedAt) && items.some((it) => isLiveLine(it));
 }
 
 export function orderMatchesView(order: ViewOrder, view: View, today: string): boolean {
@@ -54,7 +54,7 @@ export function orderMatchesView(order: ViewOrder, view: View, today: string): b
   // states, so it shows in Unscheduled, Scheduled and Dispatched alike.
   const live = order.sourceState === "active" && order.lifecycle !== "cancelled";
   // Removed lines stay in DB for audit but never count as live work.
-  const open = items.filter((it) => !(it as any)?.removedAt);
+  const open = items.filter((it) => isLiveLine(it));
   const someItem = (state: "unscheduled" | "scheduled" | "dispatched") =>
     open.some((it) => it.dispatchState === state);
   switch (view) {
@@ -96,7 +96,7 @@ export function orderMatchesView(order: ViewOrder, view: View, today: string): b
 export function earliestCommittedDate(items: readonly ItemLike[]): string {
   let min = "";
   for (const it of items || []) {
-    if ((it as any)?.removedAt) continue;
+    if (!isLiveLine(it)) continue;
     if (it.dispatchState !== "scheduled") continue;
     const d = String(it.tentativeDispatchDate || "");
     if (!d) continue;
@@ -114,7 +114,7 @@ export interface OrderFlags {
 
 export function orderFlags(order: ViewOrder, today: string): OrderFlags {
   const items = order.items || [];
-  const open = items.filter((it) => !(it as any)?.removedAt);
+  const open = items.filter((it) => isLiveLine(it));
   return {
     overdue: isOrderOverdue(open, today),
     dueToday: countDueToday(open, today),
@@ -153,7 +153,7 @@ export interface FloorRowFlags {
 
 export function floorRowFlags(order: ViewOrder, today: string): FloorRowFlags {
   const live = order.sourceState === "active" && order.lifecycle !== "cancelled";
-  const open = (order.items || []).filter((it) => !(it as any)?.removedAt);
+  const open = (order.items || []).filter((it) => isLiveLine(it));
   const flags = orderFlags(order, today);
   return {
     dueToday: live && flags.dueToday > 0,

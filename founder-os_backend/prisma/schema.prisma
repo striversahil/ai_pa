@@ -2525,6 +2525,11 @@ model CrmSalesOrder {
   roundOff                Float     @default(0)
   notes                   String    @default("")
   terms                   String    @default("")
+  // First dispatch-floor "Edit Details" save (mig 0272). Once set the legacy
+  // sync stops rewriting `value` / `shippingCharge` / `shippingGstPct` — a
+  // client-confirmed header edit is local-wins forever.
+  detailsEditedAt         DateTime?
+  detailsEditedBy         String?
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
@@ -2541,6 +2546,10 @@ model CrmSoItem {
   name                  String    @default("")
   sku                   String    @default("")
   description           String    @default("")
+  // `item` is a priced line; `section` is a non-priced group header row
+  // (mig 0272). A section carries no qty, never enters a dispatch queue and
+  // never counts towards the lifecycle — see isSectionItem().
+  kind                  String    @default("item")
   // Client item media copied from the accepted quotation (JSON array).
   mediaJson             String    @default("[]")
   qty                   Float     @default(0)
@@ -2559,6 +2568,12 @@ model CrmSoItem {
   scheduledAt           DateTime?
   // Client-confirmed qty override (NULL = follow Zoho qty). The sync never clears it.
   amendedQty            Float?
+  // Client-confirmed net-rate / GST% / unit overlays (NULL = follow the source
+  // line, mig 0272). The sync never clears them, so a floor money edit is
+  // never undone by a later tick.
+  amendedRate           Float?
+  amendedGstPct         Float?
+  amendedUnit           String?
   // Client-confirmed name override (NULL = follow Zoho name). The sync never writes it.
   amendedName           String?
   // Client-confirmed description override (NULL = follow source description). The sync never writes it.

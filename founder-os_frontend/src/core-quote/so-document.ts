@@ -11,6 +11,8 @@ import type { CoreQuote, QuoteTemplate } from "./types";
 
 /** Effective line qty (a client-confirmed amendment wins). */
 const lineQty = (it: CrmItem) => Number(it.amendedQty ?? it.qty) || 0;
+/** Priced lines only — a section header is a print-only group row. */
+const isSection = (it: CrmItem) => it.kind === "section";
 
 /** The rate a sheet may print. `itemTotal` is what the client was billed for
  *  the line, and an outside book stored the LIST price in `rate` with a
@@ -20,6 +22,9 @@ const lineQty = (it: CrmItem) => Number(it.amendedQty ?? it.qty) || 0;
  *  every row reconciles: rate × qty = itemTotal. Money never comes from here;
  *  `itemTotal` stays the base. */
 export function printedRate(it: CrmItem): number {
+  // A dispatch-floor Edit Details save stores the confirmed net rate directly.
+  const over = it.amendedRate;
+  if (over !== null && over !== undefined) return round2(Number(over));
   const qty = lineQty(it);
   const base = Number(it.itemTotal) || 0;
   if (qty > 0 && base > 0) return round2(base / qty);
@@ -40,8 +45,8 @@ export function printedRate(it: CrmItem): number {
  *  charge line the floor drops at the door), not a statutory one — which is
  *  exactly why it never overrides a line that knows its own rate. */
 export function effectiveGstPct(order: Pick<CrmOrder, "value"> & { shippingCharge?: number; shippingGstPct?: number }, items: CrmItem[]): number {
-  const lines = (items ?? []).filter((it) => !it.removedAt);
-  if (lines.some((it) => Number(it.gstPct) > 0)) return 0; // per-line values win
+  const lines = (items ?? []).filter((it) => !it.removedAt && !isSection(it));
+  if (lines.some((it) => Number(it.gstPct) > 0 || Number(it.amendedGstPct) > 0)) return 0; // per-line values win
   const base = lines.reduce((sum, it) => sum + (Number(it.itemTotal) || 0), 0);
   // The unified Packaging & Forwarding charge sits inside `value` with its own
   // GST slab, so reconcile the implied goods rate against the goods value only.
@@ -54,17 +59,26 @@ export function effectiveGstPct(order: Pick<CrmOrder, "value"> & { shippingCharg
 /** SO line → quote line. `itemTotal` is the BASE, so gst is added on top
  *  (exclusive) whatever the template's editor mode is. */
 function soLine(it: CrmItem, i: number, impliedPct: number): QuoteCoreLine {
-  const gstPct = Number(it.gstPct) || impliedPct;
+  // Section header: prints full-width, carries no numbers and no money.
+  if (isSection(it)) {
+    return {
+      no: 0, itemIndex: -1, kind: "section", name: it.amendedName || it.name,
+      description: it.amendedDescription || it.description, media: [],
+      qty: 0, unit: "", rate: 0, discountPct: 0, gstPct: 0, gstAmount: 0, amount: 0, rateSource: "manual",
+    };
+  }
+  const gstPct = Number(it.amendedGstPct ?? it.gstPct) || impliedPct;
   const base = round2(Number(it.itemTotal) || 0);
   const gstAmount = round2((base * gstPct) / 100);
   return {
     no: i + 1, itemIndex: -1, kind: "item", name: it.amendedName || it.name, description: it.amendedDescription || it.description, media: it.media ?? [],
-    qty: lineQty(it), unit: it.unit, rate: printedRate(it), discountPct: 0, gstPct, gstAmount,
+    qty: lineQty(it), unit: it.amendedUnit || it.unit, rate: printedRate(it), discountPct: 0, gstPct, gstAmount,
     amount: round2(base + gstAmount), rateSource: "manual",
   };
 }
 
 export function buildSoDocument(order: CrmOrder, items: CrmItem[], template: QuoteTemplate): QuoteDocument {
+  // Sections keep their place in the sheet; removed lines are gone for good.
   const open = (items ?? []).filter((it) => !it.removedAt);
   const impliedPct = effectiveGstPct(order, items);
   const lines = open.map((it, i) => soLine(it, i, impliedPct));

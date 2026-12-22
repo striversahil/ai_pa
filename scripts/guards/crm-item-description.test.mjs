@@ -17,7 +17,12 @@ const panel = readFileSync(join(FRONTEND_SRC, 'crm/OrderPanel.tsx'), 'utf8');
 const cancel = readFileSync(join(FRONTEND_SRC, 'crm/CancelDialog.tsx'), 'utf8');
 const soDoc = readFileSync(join(FRONTEND_SRC, 'core-quote/so-document.ts'), 'utf8');
 const route = readFileSync(join(BACKEND_DIR, 'src/worker/routes/crm.ts'), 'utf8');
-const store = readFileSync(join(BACKEND_DIR, 'src/modules/crm/store-parts/io.ts'), 'utf8');
+const parse = readFileSync(join(BACKEND_DIR, 'src/modules/crm/details-parse.ts'), 'utf8');
+const store = readFileSync(join(BACKEND_DIR, 'src/modules/crm/store-parts/details-io.ts'), 'utf8');
+const storeTypes = readFileSync(join(BACKEND_DIR, 'src/modules/crm/store-parts/details-commit.ts'), 'utf8');
+const itemEditor = readFileSync(join(FRONTEND_SRC, 'components/core-quote/QuoteItemEditor.tsx'), 'utf8');
+const adapter = readFileSync(join(FRONTEND_SRC, 'crm/item-adapter.ts'), 'utf8');
+const soDetails = readFileSync(join(FRONTEND_SRC, 'crm/order-panel/EditDetails.tsx'), 'utf8');
 
 describe('item description visibility + amendment', () => {
   it('effectiveDescription mirrors between backend and frontend', () => {
@@ -46,20 +51,22 @@ describe('item description visibility + amendment', () => {
   });
 
   it('the route and store persist descriptionChanges + added descriptions', () => {
-    assert.match(route, /descriptionChanges: Array\.isArray\(body\?\.descriptionChanges\)/);
-    assert.match(route, /description: e\?\.description/);
-    assert.match(store, /descriptionChanges\?: AmendDescription\[\]/);
+    assert.match(route, /parseDetailsBody\(body\)/);
+    assert.match(parse, /descriptionChanges: arr\(body\?\.descriptionChanges\)/);
+    assert.match(parse, /description: optStr\(e\?\.description\)/);
+    assert.match(storeTypes, /descriptionChanges\?: AmendDescription\[\]/);
     assert.match(store, /data\.amendedDescription =/);
-    assert.match(store, /Description "\$\{was\}" → "\$\{want\}"/);
+    assert.match(store, /Description "\$\{effectiveDescription\(lite\)\}" → "\$\{want\}"/);
     assert.match(store, /description: str\(a\.description\)/);
   });
 
   it('both dispatch surfaces show the description and allow editing it', () => {
     assert.match(panel, /effectiveDescription\(it\)/);
-    assert.match(panel, /placeholder="Item description"/);
-    assert.match(panel, /setAmendDesc/);
-    assert.match(panel, /descriptionChanges/);
     assert.match(cancel, /effectiveDescription\(it\)/);
+    // The editor itself is the SHARED quotation table, driven by the adapter.
+    assert.match(itemEditor, /placeholder="Spec \/ description"/);
+    assert.match(adapter, /descriptionChanges\.push/);
+    assert.match(soDetails, /diffEditorItems/);
     assert.match(soDoc, /it\.amendedDescription \|\| it\.description/);
   });
 

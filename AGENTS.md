@@ -72,7 +72,7 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 
 ## Auth and scopes
 - `AUTH_EXEMPT` skips OAuth. Runners use `requireSecret`. Management-root actions use `requireAdminScope`. Sales roster/config writes use `requireSalesManager`.
-- Sales-dashboard readers may edit an SO's billing/shipping address, amend lines (name, description, qty) and cancel lines/order across regions (`requireSalesDetailWrite`); scheduling/promise/reschedule/dispatch stay own-region. Packaging & Forwarding is the quote header charge (`shippingCharge` + `shippingGstPct`), never a dispatch-floor edit.
+- Sales-dashboard readers may edit an SO's billing/shipping address, amend lines (name, description, qty, unit, net rate, GST) and cancel lines/order across regions (`requireSalesDetailWrite`); scheduling/promise/reschedule/dispatch stay own-region. Discounts, Packaging & Forwarding (`shippingCharge` + `shippingGstPct`), round-off, notes and terms live in quote/dispatch **Edit Details** only — never a dispatch action or an item; shipped money (rate/GST, charges) is locked.
 - Delegation is top-down and hidden. A non-root user sees only their own scopes. Never touch the root user. Never grant `admin` / `user-admin` (root-only).
 - Root "view as" is a cookie overlay resolved ONLY in `worker/viewer.ts#getViewerMe`, and it is read-only while it resolves. Never swap sessions.
 - Scoping lives ONLY in `modules/workspaces/scoping.ts`. Never `if (slug === ...)` in routes.

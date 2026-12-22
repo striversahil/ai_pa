@@ -59,7 +59,7 @@ describe('sections + accept hand-off + attachments', () => {
     assert.equal(items[0].amount, 0);
     assert.equal(items[1].amount, 118);
   });
-  it('accept copies charges on the order and skips sections', () => {
+  it('accept copies charges on the order and carries sections as print rows', () => {
     const items = be.normalizeItems([{ kind: 'section', name: 'Goods' }, { name: 'Roller', qty: 1, rate: 100, gstPct: 18 }], 18, 'exclusive');
     const q = {
       id: 'q', quoteNo: 'EST-1', status: 'sent', clientName: 'A', currency: 'INR', region: 'R1',
@@ -68,7 +68,12 @@ describe('sections + accept hand-off + attachments', () => {
       shippingCharge: 50, shippingGstPct: 18, roundOff: -0.4, notes: 'note', terms: 'terms',
     };
     const r = accept.buildOrderRows(q, items, { id: 'so', soNumber: 'SO-1', org: 'O', day: '2026-12-22', now: '2026-12-22T00:00:00Z', actor: 'A' });
-    assert.equal(r.lines.length, 1);
+    // One PRICED line + the section header (print-only, mig 0272).
+    assert.equal(r.lines.length, 2);
+    assert.equal(r.lines[0].kind, 'section');
+    assert.equal(r.lines[0].itemTotal, 0);
+    assert.equal(r.lines[0].qty, 0);
+    assert.equal(r.lines[1].kind, 'item');
     assert.equal(r.order.txDiscountMode, 'before_tax');
     assert.equal(r.order.shippingCharge, 50);
     assert.equal(r.order.shippingGstPct, 18);
@@ -92,9 +97,13 @@ describe('Edit Details UI + document', () => {
     assert.doesNotMatch(drawer, /Edit items/);
     assert.match(editor, /Add section/);
     assert.match(details, /Billing address/);
-    assert.match(details, /Packaging &amp; Forwarding GST %/);
-    assert.match(details, /Round off/);
+    assert.match(details, /QuoteChargesEditor/);
+    assert.match(details, /QuoteNotesTermsEditor/);
     assert.match(details, /Attachments \(carried to the Sales Order\)/);
+    // The charges block itself is shared with the dispatch floor editor.
+    const charges = readFileSync(join(FRONTEND_SRC, 'components/core-quote/QuoteChargesEditor.tsx'), 'utf8');
+    assert.match(charges, /Packaging &amp; Forwarding GST %/);
+    assert.match(charges, /Round off/);
   });
   it('prints round-off, notes/terms overrides and billing address', () => {
     assert.match(render, /Round off/);

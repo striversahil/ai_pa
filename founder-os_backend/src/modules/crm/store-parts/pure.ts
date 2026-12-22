@@ -29,6 +29,7 @@ export function toItemView(row: any): CrmItemRow {
     name: str(row?.name),
     sku: str(row?.sku),
     description: str(row?.description),
+    kind: str(row?.kind) === 'section' ? 'section' : 'item',
     media: parseItemMedia(safeJsonParse(row?.mediaJson, [])),
     qty: num(row?.qty),
     unit: str(row?.unit),
@@ -43,6 +44,9 @@ export function toItemView(row: any): CrmItemRow {
     scheduledBy: row?.scheduledBy ? str(row.scheduledBy) : null,
     scheduledAt: iso(row?.scheduledAt),
     amendedQty: row?.amendedQty === null || row?.amendedQty === undefined ? null : num(row.amendedQty),
+    amendedRate: row?.amendedRate === null || row?.amendedRate === undefined ? null : num(row.amendedRate),
+    amendedGstPct: row?.amendedGstPct === null || row?.amendedGstPct === undefined ? null : num(row.amendedGstPct),
+    amendedUnit: row?.amendedUnit ? str(row.amendedUnit) : null,
     amendedName: row?.amendedName ? str(row.amendedName) : null,
     amendedDescription: row?.amendedDescription ? str(row.amendedDescription) : null,
     removedAt: iso(row?.removedAt),
@@ -84,6 +88,8 @@ export function toOrderView(row: any, items: CrmItemRow[]): CrmOrderRow {
     roundOff: num(row?.roundOff),
     notes: str(row?.notes),
     terms: str(row?.terms),
+    detailsEditedAt: iso(row?.detailsEditedAt),
+    detailsEditedBy: row?.detailsEditedBy ? str(row.detailsEditedBy) : null,
     createdDate: str(row?.createdDate),
     lifecycle: (str(row?.lifecycle) || 'unscheduled') as Lifecycle,
     sourceState: str(row?.sourceState) === 'deleted_source' ? 'deleted_source' : 'active',
@@ -98,7 +104,8 @@ export function toOrderView(row: any, items: CrmItemRow[]): CrmOrderRow {
     dispatchNote: str(row?.dispatchNote),
     dispatchRefNo: str(row?.dispatchRefNo),
     items,
-    itemCount: items.length,
+    // Section headers are print-only — they are not "N items" of work.
+    itemCount: items.filter((it) => it.kind !== 'section').length,
   };
 }
 

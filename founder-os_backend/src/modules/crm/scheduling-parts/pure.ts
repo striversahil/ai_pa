@@ -2,7 +2,8 @@
 // scheduling.ts re-exports everything public here, so existing imports keep working.
 import { CANCELLED_STATUSES, isDayString, REASON_MIN } from "../types";
 import type { ItemState, Lifecycle } from "../types";
-import type { ItemLike, OrderLike, ValidationOk, ValidationFail, Validation, ScheduleArgs, RescheduleArgs, DispatchArgs, DispatchEntry, AmendArgs, AmendRename } from "./types";
+import type { ItemLike, OrderLike, ValidationOk, ValidationFail, Validation, ScheduleArgs, RescheduleArgs, DispatchArgs, DispatchEntry, AmendRename, AmendUnit, AmendRate, AmendGst, DetailsEditArgs, DetailsHeaderPatch } from "./types";
+import { HEADER_LOCKED_MESSAGE, MONEY_LOCKED_MESSAGE, headerEditBlocked, lineMoneyLocked } from "./details";
 
 /**
  * Invoice-gate sentinel (2026-11-26): when Setting `crm:invoice_gate` is `off`
@@ -49,6 +50,16 @@ export function isRemovedItem(item: Pick<ItemLike, 'removedAt'> | undefined | nu
   return !!item?.removedAt;
 }
 
+/** A print-only group header row: no qty, no price, never dispatchable work. */
+export function isSectionItem(item: Pick<ItemLike, 'kind'> | undefined | null): boolean {
+  return String((item as any)?.kind ?? '') === 'section';
+}
+
+/** Live work on an order: present, not removed, not a section header. */
+export function isLiveLine(item: ItemLike | undefined | null): boolean {
+  return !!item && !isRemovedItem(item) && !isSectionItem(item);
+}
+
 /** Zoho says this order was cancelled/voided → it leaves the working queues. */
 export function isCancelledOrder(order?: OrderLike | null): boolean {
   const status = String(order?.status ?? '').toLowerCase();
@@ -62,13 +73,17 @@ export function isCancelledOrder(order?: OrderLike | null): boolean {
 export function deriveLifecycle(items: readonly ItemLike[], order?: OrderLike | null): Lifecycle {
   if (isCancelledOrder(order)) return 'cancelled';
   const all = Array.isArray(items) ? items : [];
-  const list = all.filter((it) => !isRemovedItem(it));
+  // Section headers and floor-removed lines are never live work.
+  const list = all.filter((it) => isLiveLine(it));
   // Quantity truth: a shipped qty is final even after its pending remainder is
   // cancelled (a full-remainder cancel removes the line from the queues, never
   // from the dispatch history). The order is concluded once nothing is left to
   // ship - dispatched whenever any quantity actually went out.
   let shipped = false;
+  // A shipped qty stays final even after the line's remainder is cancelled —
+  // only section headers are excluded here.
   for (const it of all) {
+    if (isSectionItem(it)) continue;
     if (Number((it as any)?.dispatchedQty ?? 0) > 1e-6 || it?.dispatchState === 'dispatched') shipped = true;
   }
   let dispatched = 0;
@@ -177,7 +192,7 @@ export function scheduledWindowLines<T extends ItemLike>(
   if (start > end) return [];
   return (order.items || [])
     .filter((it) => {
-      if (!it || isRemovedItem(it)) return false;
+      if (!it || !isLiveLine(it)) return false;
       if (String(it.dispatchState ?? '') !== 'scheduled') return false;
       if (!isDayString(it.tentativeDispatchDate)) return false;
       const day = String(it.tentativeDispatchDate).slice(0, 10);
@@ -357,38 +372,50 @@ export function resolveDispatchQty(item: ItemLike | undefined, entry: DispatchEn
 }
 
 /**
- * Validate an amendment batch: at least one change, a client-confirmation
- * note, and per-line guards (never below already-dispatched, never touch a
- * dispatched-complete or removed line, added lines need a name + qty,
- * renamed lines need a non-blank name and cannot be removed in the same batch).
+ * Validate a dispatch "Edit Details" batch (the ONE editor behind both the
+ * item amend and the header): at least one change, a mandatory reason
+ * (REASON_MIN characters), per-line guards and the shipped-money lock.
+ *
+ * Per line: qty never below what shipped, a line cannot be edited and removed
+ * in one batch, added lines need a name + qty (a section needs only a name),
+ * and a line that already shipped keeps its rate/GST (qty may still grow).
+ * Header: every charge range-checked, and once ANY line shipped the money keys
+ * are frozen — notes and terms stay editable.
  */
-export function validateAmend(args: AmendArgs): Validation {
-  const reasonCheck = validateReason(args?.reason, 'Client confirmation note');
+export function validateDetailsEdit(args: DetailsEditArgs): Validation {
+  const reasonCheck = validateReason(args?.reason, 'Edit reason');
   if (!reasonCheck.ok) return reasonCheck;
+  const items = args.items || [];
+  const byId = new Map(items.map((it) => [it.id, it]));
   const qtyChanges = (args.qtyChanges || []).filter((c) => c && c.itemId);
   const removals = (args.removals || []).filter((r) => r && r.itemId);
   const additions = (args.additions || []).filter((a) => a);
-  // Re-names are a label overlay of their own: one per line, and legal in the
-  // same batch as a qty change on that line (the client confirms both at once).
-  const renames = new Map<string, AmendRename>();
-  for (const c of args.nameChanges || []) {
-    const id = String((c as any)?.itemId || '');
-    if (!id) continue;
-    if (renames.has(id)) return fail('duplicate_item', 'An item can only appear once per amendment.', id);
-    renames.set(id, { itemId: id, name: str3((c as any).name) });
+  // Label overlays: one entry per line, and legal in the same batch as a qty
+  // change on that line (the client confirms both at once).
+  const renames = onePerLine<AmendRename>(args.nameChanges, (c) => ({ itemId: String((c as any).itemId), name: str3((c as any).name) }));
+  if (!renames.ok) return renames.fail;
+  const descriptions = onePerLine<{ itemId: string; description: string }>(args.descriptionChanges, (c) => ({ itemId: String((c as any).itemId), description: String((c as any).description ?? '').trim() }));
+  if (!descriptions.ok) return descriptions.fail;
+  const units = onePerLine<AmendUnit>(args.unitChanges, (c) => ({ itemId: String((c as any).itemId), unit: str3((c as any).unit).slice(0, 40) }));
+  if (!units.ok) return units.fail;
+  const rates = onePerLine<AmendRate>(args.rateChanges, (c) => ({ itemId: String((c as any).itemId), rate: Number((c as any).rate) }));
+  if (!rates.ok) return rates.fail;
+  const gsts = onePerLine<AmendGst>(args.gstChanges, (c) => ({ itemId: String((c as any).itemId), gstPct: Number((c as any).gstPct) }));
+  if (!gsts.ok) return gsts.fail;
+
+  const header = args.header || null;
+  if (header) {
+    const headerCheck = validateHeaderPatch(header);
+    if (!headerCheck.ok) return headerCheck;
   }
-  // Descriptions are a label overlay too — blank clears back to the source.
-  const descriptions = new Map<string, { itemId: string; description: string }>();
-  for (const c of args.descriptionChanges || []) {
-    const id = String((c as any)?.itemId || '');
-    if (!id) continue;
-    if (descriptions.has(id)) return fail('duplicate_item', 'An item can only appear once per amendment.', id);
-    descriptions.set(id, { itemId: id, description: String((c as any)?.description ?? '').trim() });
+  const headerCount = header ? Object.keys(header).filter((k) => (header as any)[k] !== undefined).length : 0;
+  if (
+    qtyChanges.length + renames.map.size + descriptions.map.size + units.map.size + rates.map.size +
+    gsts.map.size + removals.length + additions.length + headerCount === 0
+  ) {
+    return fail('no_changes', 'Nothing to change — edit a line, a charge or the notes, or add/remove one.');
   }
-  if (qtyChanges.length + renames.size + descriptions.size + removals.length + additions.length === 0) {
-    return fail('no_changes', 'Nothing to amend — change a name, description or quantity, remove a line, or add one.');
-  }
-  const byId = new Map((args.items || []).map((it) => [it.id, it]));
+
   const touched = new Set<string>();
   for (const c of [...qtyChanges, ...removals]) {
     const id = String((c as any)?.itemId || '');
@@ -396,38 +423,71 @@ export function validateAmend(args: AmendArgs): Validation {
     if (touched.has(id)) return fail('duplicate_item', 'An item can only appear once per amendment.', id);
     touched.add(id);
   }
-  for (const c of qtyChanges) {
-    const item = byId.get(c.itemId);
-    if (!item) return fail('unknown_item', 'That item is not on this sales order.', c.itemId);
-    if (isRemovedItem(item)) {
-      return fail('removed_item', 'That item was already removed from this sales order.', c.itemId);
+  // Every overlay edit targets a live line — a section header has no qty, no
+  // price and no unit (only its label can change).
+  const priced = [
+    ...qtyChanges.map((c) => ({ id: c.itemId, what: 'quantity' })),
+    ...[...units.map.values()].map((c) => ({ id: c.itemId, what: 'unit' })),
+    ...[...rates.map.values()].map((c) => ({ id: c.itemId, what: 'rate' })),
+    ...[...gsts.map.values()].map((c) => ({ id: c.itemId, what: 'GST' })),
+  ];
+  for (const c of priced) {
+    if (isSectionItem(byId.get(c.id))) {
+      return fail('section_line', 'A section header has no quantity, unit or price.', c.id);
     }
+  }
+  const liveLine = (id: string): { item: ItemLike } | { fail: ValidationFail } => {
+    const item = byId.get(id);
+    if (!item) return { fail: fail('unknown_item', 'That item is not on this sales order.', id) };
+    if (isRemovedItem(item)) return { fail: fail('removed_item', 'That item was already removed from this sales order.', id) };
+    return { item };
+  };
+
+  for (const c of qtyChanges) {
+    const found = liveLine(c.itemId);
+    if ('fail' in found) return found.fail;
     const want = Number(c.qty);
     if (!Number.isFinite(want) || want <= 0) {
       return fail('bad_qty', 'The amended quantity must be greater than zero.', c.itemId);
     }
-    const done = Number(item.dispatchedQty ?? 0);
+    const done = Number(found.item.dispatchedQty ?? 0);
     if (want < done - 1e-6) {
       return fail('qty_below_dispatched', `Already dispatched ${done} — the amended quantity cannot go below that. Cancel the rest of the line instead (it settles as Dispatched).`, c.itemId);
     }
   }
-  for (const [id, c] of renames) {
-    const item = byId.get(id);
-    if (!item) return fail('unknown_item', 'That item is not on this sales order.', id);
-    if (isRemovedItem(item)) {
-      return fail('removed_item', 'That item was already removed from this sales order.', id);
-    }
-    if (!c.name) return fail('bad_name', 'An amended line needs an item name.', id);
+  for (const c of renames.map.values()) {
+    const found = liveLine(c.itemId);
+    if ('fail' in found) return found.fail;
+    if (!c.name) return fail('bad_name', 'An amended line needs an item name.', c.itemId);
   }
-  for (const [id] of descriptions) {
-    const item = byId.get(id);
-    if (!item) return fail('unknown_item', 'That item is not on this sales order.', id);
-    if (isRemovedItem(item)) {
-      return fail('removed_item', 'That item was already removed from this sales order.', id);
+  for (const c of descriptions.map.values()) {
+    const found = liveLine(c.itemId);
+    if ('fail' in found) return found.fail;
+  }
+  for (const c of units.map.values()) {
+    const found = liveLine(c.itemId);
+    if ('fail' in found) return found.fail;
+  }
+  // Money lock: once a line has left the floor its rate/GST is history.
+  for (const c of [...rates.map.values(), ...gsts.map.values()]) {
+    const found = liveLine(c.itemId);
+    if ('fail' in found) return found.fail;
+    if (lineMoneyLocked(found.item)) {
+      return fail('money_locked', MONEY_LOCKED_MESSAGE, c.itemId);
+    }
+  }
+  for (const c of rates.map.values()) {
+    if (!Number.isFinite(c.rate) || c.rate < 0) {
+      return fail('bad_rate', 'The amended rate cannot be negative.', c.itemId);
+    }
+  }
+  for (const c of gsts.map.values()) {
+    if (!Number.isFinite(c.gstPct) || c.gstPct < 0 || c.gstPct > 100) {
+      return fail('bad_gst', 'GST must be between 0 and 100.', c.itemId);
     }
   }
   for (const r of removals) {
-    if (renames.has(r.itemId) || descriptions.has(r.itemId)) {
+    if (renames.map.has(r.itemId) || descriptions.map.has(r.itemId) || units.map.has(r.itemId) || rates.map.has(r.itemId) || gsts.map.has(r.itemId)) {
       return fail('conflicting_change', 'A line cannot be edited and removed in the same amendment.', r.itemId);
     }
     const item = byId.get(r.itemId);
@@ -435,17 +495,80 @@ export function validateAmend(args: AmendArgs): Validation {
     if (isRemovedItem(item)) {
       return fail('removed_item', 'That item was already removed from this sales order.', r.itemId);
     }
+    // A section header never shipped — it is always removable.
+    if (isSectionItem(item)) continue;
     if (item.dispatchState === 'dispatched' || Number(item.dispatchedQty ?? 0) > 1e-6) {
       return fail('already_dispatched', 'Dispatched quantities cannot be removed — amend the remainder instead.', r.itemId);
     }
   }
   for (const a of additions) {
     if (!str3(a.name)) return fail('bad_name', 'An added line needs an item name.');
+    if (str3((a as any).kind) === 'section') continue;
     const want = Number(a.qty);
     if (!Number.isFinite(want) || want <= 0) {
       return fail('bad_qty', 'An added line needs a quantity greater than zero.');
     }
+    const rate = a.rate === undefined || a.rate === null || (a.rate as any) === '' ? 0 : Number(a.rate);
+    if (!Number.isFinite(rate) || rate < 0) {
+      return fail('bad_rate', 'An added line needs a rate of zero or more.');
+    }
+    const gst = a.gstPct === undefined || a.gstPct === null ? 0 : Number(a.gstPct);
+    if (!Number.isFinite(gst) || gst < 0 || gst > 100) {
+      return fail('bad_gst', 'GST must be between 0 and 100.');
+    }
   }
+  // Header lock is checked LAST so a pure line/notes edit on a shipped order
+  // still goes through.
+  if (headerEditBlocked(items, args.currentHeader, header)) {
+    return fail('money_locked', HEADER_LOCKED_MESSAGE);
+  }
+  return ok;
+}
+
+/** Item-only name kept for the pre-existing callers and guard mirrors. */
+export const validateAmend = validateDetailsEdit;
+
+/** Group one-per-line overlay changes, failing on a repeat. */
+function onePerLine<T>(
+  rows: readonly any[] | undefined | null,
+  make: (row: any) => T,
+): { ok: true; map: Map<string, T> } | { ok: false; fail: ValidationFail } {
+  const map = new Map<string, T>();
+  for (const row of rows || []) {
+    const id = String((row as any)?.itemId || '');
+    if (!id) continue;
+    if (map.has(id)) return { ok: false, fail: fail('duplicate_item', 'An item can only appear once per amendment.', id) };
+    map.set(id, make(row));
+  }
+  return { ok: true, map };
+}
+
+/** Range-check the order-header patch of an Edit Details save. */
+export function validateHeaderPatch(header: DetailsHeaderPatch): Validation {
+  if (header.txDiscountMode !== undefined && !['before_tax', 'after_tax'].includes(String(header.txDiscountMode))) {
+    return fail('bad_header', 'The transaction discount must be applied before or after tax.');
+  }
+  if (header.txDiscountKind !== undefined && !['pct', 'amount'].includes(String(header.txDiscountKind))) {
+    return fail('bad_header', 'The transaction discount must be a % or an amount.');
+  }
+  if (header.txDiscountValue !== undefined) {
+    const v = Number(header.txDiscountValue);
+    if (!Number.isFinite(v) || v < 0) return fail('bad_header', 'The transaction discount cannot be negative.');
+    if (String(header.txDiscountKind ?? 'pct') === 'pct' && v > 100) return fail('bad_header', 'A percentage discount cannot exceed 100%.');
+  }
+  if (header.shippingCharge !== undefined) {
+    const v = Number(header.shippingCharge);
+    if (!Number.isFinite(v) || v < 0) return fail('bad_header', 'Packaging & Forwarding cannot be negative.');
+  }
+  if (header.shippingGstPct !== undefined) {
+    const v = Number(header.shippingGstPct);
+    if (!Number.isFinite(v) || v < 0 || v > 100) return fail('bad_header', 'Packaging & Forwarding GST must be between 0 and 100.');
+  }
+  if (header.roundOff !== undefined && !Number.isFinite(Number(header.roundOff))) {
+    return fail('bad_header', 'Round-off must be a number.');
+  }
+  if (header.notes !== undefined && String(header.notes).length > 3000) return fail('bad_header', 'Notes are limited to 3000 characters.');
+  if (header.terms !== undefined && String(header.terms).length > 3000) return fail('bad_header', 'Terms are limited to 3000 characters.');
   return ok;
 }
 
@@ -480,7 +603,7 @@ export function validateCancelItems(args: {
     return fail('duplicate_item', 'An item can only be cancelled once per action.');
   }
   const byId = new Map((args.items || []).map((it) => [it.id, it]));
-  const open = (args.items || []).filter((it) => !isRemovedItem(it));
+  const open = (args.items || []).filter((it) => isLiveLine(it));
   let fullLines = 0;
   for (const entry of raw) {
     const id = String((entry as any)?.itemId ?? '').trim();

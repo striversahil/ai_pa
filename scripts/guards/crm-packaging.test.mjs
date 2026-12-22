@@ -21,6 +21,7 @@ const panel = readFileSync(join(FRONTEND_SRC, 'crm/OrderPanel.tsx'), 'utf8');
 const soDoc = readFileSync(join(FRONTEND_SRC, 'core-quote', 'so-document.ts'), 'utf8');
 const render = readFileSync(join(FRONTEND_SRC, 'core-quote', 'render-parts.ts'), 'utf8');
 const details = readFileSync(join(FRONTEND_SRC, 'components/core-quote/QuoteEditDetails.tsx'), 'utf8');
+const soDetails = readFileSync(join(FRONTEND_SRC, 'crm/order-panel/EditDetails.tsx'), 'utf8');
 
 const quote = {
   id: 'q1', quoteNo: 'QTN-20261221-01', status: 'issued', clientName: 'Acme Mills',
@@ -66,10 +67,14 @@ describe('unified Packaging & Forwarding charge', () => {
     assert.doesNotMatch(panel, /pkgCharge|pkgGst|pkgNote/);
   });
 
-  it('quote Edit Details labels the header charge as Packaging & Forwarding', () => {
-    assert.match(details, /Packaging &amp; Forwarding \(₹\)/);
-    assert.match(details, /Packaging &amp; Forwarding GST %/);
-    assert.match(details, /Discounts, Packaging &amp; Forwarding &amp; Round-off/);
+  it('the shared charges block labels the header charge as Packaging & Forwarding', () => {
+    // One block now serves quote AND dispatch Edit Details (2026-12-22).
+    const charges = readFileSync(join(FRONTEND_SRC, 'components/core-quote/QuoteChargesEditor.tsx'), 'utf8');
+    assert.match(charges, /Packaging &amp; Forwarding \(₹\)/);
+    assert.match(charges, /Packaging &amp; Forwarding GST %/);
+    assert.match(charges, /Discounts, Packaging &amp; Forwarding &amp; Round-off/);
+    assert.match(details, /QuoteChargesEditor/);
+    assert.match(soDetails, /QuoteChargesEditor/);
   });
 
   it('quote + SO documents print Packaging & Forwarding with its GST row', () => {
