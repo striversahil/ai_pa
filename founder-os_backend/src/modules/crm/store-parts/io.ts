@@ -8,8 +8,8 @@ import { prisma } from "../../../shared/prisma";
 import { normalizeRegionFilter, regionMatches, buildEstimateRegionIndex, resolveOrderRegion } from "../region";
 import { normalizeOrgFilter, orgMatches } from "../../sales-organizations/pure";
 import type { EstimateRegionIndex } from "../region";
-import { deriveLifecycle, effectiveQty, effectiveName, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, nextItemStateOnAmend, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
-import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry, AmendQtyChange, AmendRename, AmendRemove, AmendAdd } from "../scheduling";
+import { deriveLifecycle, effectiveQty, effectiveName, effectiveDescription, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, nextItemStateOnAmend, validateAmend, validateCancelItems, validateLocalCancel, NO_INVOICE_PREFIX, isNoInvoiceId } from "../scheduling";
+import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchEntry, AmendQtyChange, AmendRename, AmendDescription, AmendRemove, AmendAdd } from "../scheduling";
 import { logger } from "../../../shared/logger";
 import { commitWith } from "../../../shared/commit";
 import { logOrderEvent, orderEventEntry } from "../audit";
@@ -828,7 +828,7 @@ export async function dispatchOrder(args: {
     const complete = nextQty >= total - 1e-6;
     batchItems.push({
       itemId: str(row.id),
-      name: effectiveName({ name: str(row.name), amendedName: (row as any).amendedName ?? null }) || str(row.description || row.sku || 'Item'),
+      name: effectiveName({ name: str(row.name), amendedName: (row as any).amendedName ?? null }) || effectiveDescription({ description: str(row.description), amendedDescription: (row as any).amendedDescription ?? null }) || str(row.sku || 'Item'),
       qty,
       unit: str(row.unit),
     });
@@ -1107,61 +1107,6 @@ export async function updateAddresses(args: {
   return { order: await getOrder(str(orderRow.id)) };
 }
 
-/**
- * Set or clear the order's custom Packaging & forwarding charge (mig 0268).
- * Not a dispatchable line — it never enters the schedule, dispatch proof or
- * amend/cancel paths. A manual edit stamps packagingEditedAt/By so later syncs
- * only refresh packagingBase (the source part already inside `value`).
- */
-export async function updatePackaging(args: {
-  idOrSo: string;
-  charge: number;
-  note?: string | null;
-  gstPct?: number | null;
-  actor?: string | null;
-  today?: string;
-}): Promise<{ order: (CrmOrderRow & { events: any[] }) | null }> {
-  const today = args.today || istToday();
-  const orderRow = await loadRawOrder(args.idOrSo);
-  assertWorkable(orderRow, str(orderRow.lifecycle));
-  const raw = Number(args.charge);
-  if (!Number.isFinite(raw) || raw < 0) {
-    throw new CrmError('Packaging & forwarding charge must be a number of 0 or more.', 400, 'bad_packaging_charge');
-  }
-  const charge = Math.round(raw * 100) / 100;
-  const rawGst = Number(args.gstPct ?? num(orderRow.packagingGstPct));
-  if (!Number.isFinite(rawGst) || rawGst < 0 || rawGst > 100) {
-    throw new CrmError('Packaging GST % must be between 0 and 100.', 400, 'bad_packaging_gst');
-  }
-  const gstPct = Math.round(rawGst * 100) / 100;
-  const note = str(args.note).trim().slice(0, 300);
-  const now = new Date();
-  await prisma.crmSalesOrder.update({
-    where: { id: str(orderRow.id) },
-    data: {
-      packagingCharge: charge,
-      packagingNote: note,
-      packagingGstPct: gstPct,
-      packagingEditedAt: now,
-      packagingEditedBy: str(args.actor) || '',
-      updatedAt: now,
-    } as any,
-  });
-  await writeEvent({
-    soId: str(orderRow.id),
-    soNumber: str(orderRow.soNumber),
-    kind: 'packaging_updated',
-    qty: charge,
-    reason: charge > 0
-      ? `Packaging & forwarding ₹${charge}${gstPct ? ` (GST ${gstPct}%)` : ''}${note ? ` — ${note}` : ''}`
-      : 'Packaging & forwarding charge cleared',
-    actor: args.actor,
-    day: today,
-  });
-  await mirrorOrderTouch(str(orderRow.id));
-  return { order: await getOrder(str(orderRow.id)) };
-}
-
 // ── Amendments (client-confirmed floor overlay) ──────────────────────────────
 //
 // The client confirms a different count, drops a line, or adds one. The floor
@@ -1169,6 +1114,8 @@ export async function updatePackaging(args: {
 //   qty change → `amendedQty` (the floor works against it, the sync never clears it)
 //   name change→ `amendedName` (NULL = follow Zoho `name`; typing the Zoho name
 //                back clears the overlay — the label never rewrites Zoho)
+//   desc change→ `amendedDescription` (NULL = follow source `description`;
+//                blank or typing the source back clears the overlay)
 //   removal    → `removedAt/By` (the line stays in DB, struck-through, out of queues)
 //   addition   → a new `isLocalAdded` row (no Zoho lineKey, the sync ignores it)
 // Every line gets its own audit event; the reason is the client-confirmation note.
@@ -1176,6 +1123,7 @@ export async function amendOrderItems(args: {
   idOrSo: string;
   qtyChanges?: AmendQtyChange[];
   nameChanges?: AmendRename[];
+  descriptionChanges?: AmendDescription[];
   removals?: AmendRemove[];
   additions?: AmendAdd[];
   reason?: string | null;
@@ -1197,12 +1145,15 @@ export async function amendOrderItems(args: {
     removedAt: (r as any).removedAt ? iso((r as any).removedAt) : null,
     name: str(r.name),
     amendedName: (r as any).amendedName ?? null,
+    description: str(r.description),
+    amendedDescription: (r as any).amendedDescription ?? null,
   })) as ItemLike[];
 
   const check = validateAmend({
     items,
     qtyChanges: args.qtyChanges,
     nameChanges: args.nameChanges,
+    descriptionChanges: args.descriptionChanges,
     removals: args.removals,
     additions: args.additions,
     reason: args.reason,
@@ -1213,14 +1164,17 @@ export async function amendOrderItems(args: {
   const byId = new Map(itemRows.map((r) => [str(r.id), r]));
   const note = str(args.reason).trim();
 
-  // One row and one audit event per touched line: a rename and a qty change on
-  // the same line are ONE client-confirmed change, never two half events.
+  // One row and one audit event per touched line: a rename, a description edit
+  // and a qty change on the same line are ONE client-confirmed change, never
+  // two half events.
   const qtyById = new Map((args.qtyChanges || []).map((c) => [String(c.itemId), c]));
   const nameById = new Map((args.nameChanges || []).map((c) => [String(c.itemId), c]));
+  const descById = new Map((args.descriptionChanges || []).map((c) => [String(c.itemId), c]));
   for (const [id, row] of byId) {
     const qtyChange = qtyById.get(id);
     const nameChange = nameById.get(id);
-    if (!qtyChange && !nameChange) continue;
+    const descChange = descById.get(id);
+    if (!qtyChange && !nameChange && !descChange) continue;
     const data: Record<string, unknown> = { updatedAt: now };
     const parts: string[] = [];
     if (qtyChange) {
@@ -1236,6 +1190,13 @@ export async function amendOrderItems(args: {
       // Typing the Zoho name back clears the overlay — the line follows Zoho again.
       data.amendedName = want === str(row.name).trim() ? null : want;
       parts.push(`Name "${was}" → "${want}"`);
+    }
+    if (descChange) {
+      const was = effectiveDescription({ description: str(row.description), amendedDescription: (row as any).amendedDescription ?? null });
+      const want = str(descChange.description).trim().slice(0, 500);
+      // Blank or typing the source description back clears the overlay.
+      data.amendedDescription = want === '' || want === str(row.description).trim() ? null : want;
+      parts.push(`Description "${was}" → "${want}"`);
     }
     // The quantity decides the line state (mirror of deriveLifecycle's shipped
     // branch): an amend down to what shipped concludes the line, an amend above
@@ -1274,7 +1235,7 @@ export async function amendOrderItems(args: {
       soNumber: str(orderRow.soNumber),
       kind: 'item_removed',
       itemId: String(r.itemId),
-      reason: `Removed from the SO (client-confirmed: ${note}) — ${effectiveName({ name: str(row.name), amendedName: (row as any).amendedName ?? null }) || str(row.description || row.sku || 'line')}`,
+      reason: `Removed from the SO (client-confirmed: ${note}) — ${effectiveName({ name: str(row.name), amendedName: (row as any).amendedName ?? null }) || effectiveDescription({ description: str(row.description), amendedDescription: (row as any).amendedDescription ?? null }) || str(row.sku || 'line')}`,
       actor: args.actor,
       day: today,
     });
@@ -1291,7 +1252,7 @@ export async function amendOrderItems(args: {
         lineKey: `local:${id.slice(0, 8)}`,
         name: str(a.name).slice(0, 300),
         sku: '',
-        description: '',
+        description: str(a.description).trim().slice(0, 500),
         qty,
         unit: str(a.unit).slice(0, 40),
         rate,
@@ -2018,9 +1979,10 @@ export async function upsertItems(
   let written = 0;
   const seenKeys = new Set<string>();
   // Standing charges (Packaging & Forwarding) are NOT schedulable items: they
-  // are captured into the order's single custom charge instead (mig 0268).
-  let sourceCharge = 0;
-  let sourceNote = '';
+  // are captured into the order's unified header charge (`shippingCharge` base
+  // + `shippingGstPct`), the same charge the quote stage edits (2026-12-22).
+  let sourceChargeBase = 0;
+  let sourceChargeGst = 0;
   let sawChargeLine = false;
 
   const pending: any[] = [];
@@ -2030,10 +1992,11 @@ export async function upsertItems(
       sawChargeLine = true;
       const qty = num(li.quantity ?? li.qty) || 1;
       const rate = num(li.rate);
-      const amount = num(li.item_total) || num(li.amount) || Math.round(qty * rate * 100) / 100;
-      sourceCharge += amount;
-      const note = str(li.description || li.name).trim();
-      if (note) sourceNote = sourceNote ? `${sourceNote} · ${note}` : note;
+      const gross = num(li.item_total) || num(li.amount) || Math.round(qty * rate * 100) / 100;
+      const gstPct = num(li.tax_percentage ?? li.gstPct);
+      const base = gstPct > 0 ? gross / (1 + gstPct / 100) : gross;
+      sourceChargeBase += base;
+      sourceChargeGst += gross - base;
       continue; // standing charge, not an item
     }
     const lineKey = lineKeyFor(li, i);
@@ -2094,30 +2057,21 @@ export async function upsertItems(
   }
   if (pending.length) await insertItems(pending);
   if (sawChargeLine) {
-    const base = Math.round(sourceCharge * 100) / 100;
-    const note = sourceNote.slice(0, 300);
+    const base = Math.round(sourceChargeBase * 100) / 100;
+    const pct = base > 0 ? Math.round((sourceChargeGst / base) * 10000) / 100 : 0;
     const db = getD1Database();
     if (db) {
       await db
         .prepare(
-          `UPDATE "CrmSalesOrder" SET "packagingBase" = ?, ` +
-            `"packagingCharge" = CASE WHEN "packagingEditedAt" IS NULL THEN ? ELSE "packagingCharge" END, ` +
-            `"packagingNote" = CASE WHEN "packagingEditedAt" IS NULL THEN ? ELSE "packagingNote" END, ` +
-            `"updatedAt" = ? WHERE "id" = ?`,
+          `UPDATE "CrmSalesOrder" SET "shippingCharge" = ?, "shippingGstPct" = ?, "updatedAt" = ? WHERE "id" = ?`,
         )
-        .bind(base, base, note, now.toISOString(), soId)
+        .bind(base, pct, now.toISOString(), soId)
         .run()
         .catch(() => null);
     } else {
-      const row: any = await prisma.crmSalesOrder.findFirst({ where: { id: soId } }).catch(() => null);
-      if (row) {
-        const data: Record<string, unknown> = { packagingBase: base, updatedAt: now };
-        if (!row.packagingEditedAt) {
-          data.packagingCharge = base;
-          data.packagingNote = note;
-        }
-        await prisma.crmSalesOrder.update({ where: { id: soId }, data: data as any }).catch(() => null);
-      }
+      await prisma.crmSalesOrder
+        .update({ where: { id: soId }, data: { shippingCharge: base, shippingGstPct: pct, updatedAt: now } as any })
+        .catch(() => null);
     }
   }
   return written;

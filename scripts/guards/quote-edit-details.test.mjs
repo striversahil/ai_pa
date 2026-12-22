@@ -71,9 +71,9 @@ describe('sections + accept hand-off + attachments', () => {
     assert.equal(r.lines.length, 1);
     assert.equal(r.order.txDiscountMode, 'before_tax');
     assert.equal(r.order.shippingCharge, 50);
+    assert.equal(r.order.shippingGstPct, 18);
     assert.equal(r.order.roundOff, -0.4);
     assert.equal(r.order.notes, 'note');
-    assert.equal(r.order.packagingGstPct, 18);
   });
   it('attachment routes exist and accept carries quote attachments', () => {
     assert.match(attachmentRoute, /app\.post\('\/api\/core-quotes\/:id\/attachments'/);
@@ -92,14 +92,14 @@ describe('Edit Details UI + document', () => {
     assert.doesNotMatch(drawer, /Edit items/);
     assert.match(editor, /Add section/);
     assert.match(details, /Billing address/);
-    assert.match(details, /Shipping GST/);
+    assert.match(details, /Packaging &amp; Forwarding GST %/);
     assert.match(details, /Round off/);
     assert.match(details, /Attachments \(carried to the Sales Order\)/);
   });
   it('prints round-off, notes/terms overrides and billing address', () => {
     assert.match(render, /Round off/);
     assert.match(render, /Transaction discount/);
-    assert.match(render, /Shipping GST/);
+    assert.match(render, /Packaging &amp; Forwarding GST @/);
     assert.match(render, /billingAddress/);
     assert.match(paginate, /notesOverride/);
     assert.match(paginate, /termsOverride/);

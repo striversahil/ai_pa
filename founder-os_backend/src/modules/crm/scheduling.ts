@@ -19,7 +19,7 @@
 
 
 // Pieces split into ./scheduling-parts/ (importable on their own); re-exported for compat.
-export type { ItemLike, OrderLike, ValidationOk, ValidationFail, Validation, ScheduleEntry, ScheduleArgs, RescheduleEntry, RescheduleArgs, DispatchEntry, DispatchProof, DispatchArgs, AmendQtyChange, AmendRename, AmendRemove, AmendAdd, AmendArgs, CancelItemEntry, CancelItemsArgs, LocalCancelArgs } from "./scheduling-parts/types";
-export { NO_INVOICE_PREFIX, isNoInvoiceId, effectiveQty, effectiveName, isRemovedItem, isCancelledOrder, deriveLifecycle, isOverdueItem, isDueTodayItem, isOrderOverdue, countDueToday, validateReason, scheduledWindowLines, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, nextItemStateOnAmend, validateAmend, validateCancelItems, validateLocalCancel } from "./scheduling-parts/pure";
+export type { ItemLike, OrderLike, ValidationOk, ValidationFail, Validation, ScheduleEntry, ScheduleArgs, RescheduleEntry, RescheduleArgs, DispatchEntry, DispatchProof, DispatchArgs, AmendQtyChange, AmendRename, AmendDescription, AmendRemove, AmendAdd, AmendArgs, CancelItemEntry, CancelItemsArgs, LocalCancelArgs } from "./scheduling-parts/types";
+export { NO_INVOICE_PREFIX, isNoInvoiceId, effectiveQty, effectiveName, effectiveDescription, isRemovedItem, isCancelledOrder, deriveLifecycle, isOverdueItem, isDueTodayItem, isOrderOverdue, countDueToday, validateReason, scheduledWindowLines, validateSchedule, validateReschedule, validateDispatch, resolveDispatchQty, nextItemStateOnAmend, validateAmend, validateCancelItems, validateLocalCancel } from "./scheduling-parts/pure";
 
 

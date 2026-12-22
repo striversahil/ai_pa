@@ -130,20 +130,15 @@ export function useCrmAction(onDone?: (order: CrmOrder) => void) {
     [run],
   );
 
-  const updatePackaging = useCallback(
-    (id: string, payload: { charge: number; note?: string; gstPct?: number }) =>
-      run(() => crmApi.updatePackaging(id, payload)),
-    [run],
-  );
-
   const amendItems = useCallback(
     (
       id: string,
       payload: {
         qtyChanges: Array<{ itemId: string; qty: number }>;
         nameChanges: Array<{ itemId: string; name: string }>;
+        descriptionChanges: Array<{ itemId: string; description: string }>;
         removals: Array<{ itemId: string }>;
-        additions: Array<{ name: string; qty: number; unit?: string | null; rate?: number | null }>;
+        additions: Array<{ name: string; qty: number; unit?: string | null; rate?: number | null; description?: string | null }>;
         reason: string;
       },
     ) => run(() => crmApi.amendItems(id, payload)),
@@ -163,5 +158,5 @@ export function useCrmAction(onDone?: (order: CrmOrder) => void) {
 
   const reopen = useCallback((id: string) => run(() => crmApi.reopen(id)), [run]);
 
-  return { ...state, schedule, promise, reschedule, dispatch, confirmRemoval, updateAddresses, updatePackaging, amendItems, cancelItems, cancelLocal, reopen };
+  return { ...state, schedule, promise, reschedule, dispatch, confirmRemoval, updateAddresses, amendItems, cancelItems, cancelLocal, reopen };
 }

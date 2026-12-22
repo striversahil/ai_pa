@@ -44,7 +44,6 @@ export const EVENT_KINDS = [
   'order_cancelled_local',
   'order_reopened_local',
   'item_cancelled',
-  'packaging_updated',
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
@@ -112,16 +111,9 @@ export interface CrmOrderRow {
   shippingAddressEditedBy: string | null;
   /** Payment line extracted from Zoho's free-text `terms` (source-owned, display-only). */
   paymentTerms: string;
-  /** Packaging & forwarding (mig 0268): custom non-dispatchable charge. */
-  packagingCharge: number;
-  packagingNote: string;
-  /** The part of `value` that already carried this charge at source. */
-  packagingBase: number;
-  /** GST % printed on the Packaging & Forwarding charge (mig 0269). */
-  packagingGstPct: number;
-  packagingEditedAt: string | null;
-  packagingEditedBy: string | null;
-  /** Accepted quote's charges (mig 0269) so the SO PDF prints the same totals. */
+  /** Accepted quote's charges (mig 0269) so the SO PDF prints the same totals.
+   *  `shippingCharge` (base) + `shippingGstPct` are the ONE unified
+   *  Packaging & Forwarding charge (2026-12-22) — quote stage and SO share it. */
   txDiscountMode: string;
   txDiscountKind: string;
   txDiscountValue: number;
@@ -180,6 +172,8 @@ export interface CrmItemRow {
   amendedQty: number | null;
   /** Client-confirmed name override (NULL = follow Zoho `name`). The sync never writes it. */
   amendedName: string | null;
+  /** Client-confirmed description override (NULL = follow source `description`). */
+  amendedDescription: string | null;
   /** Floor removal marker — removed lines stay in DB but leave every queue. */
   removedAt: string | null;
   removedBy: string | null;

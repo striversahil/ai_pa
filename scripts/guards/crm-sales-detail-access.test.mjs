@@ -26,7 +26,6 @@ describe('sales-dashboard detail writes', () => {
       "'/api/crm/orders/:id/addresses'",
       "'/api/crm/orders/:id/cancel-items'",
       "'/api/crm/orders/:id/cancel-local'",
-      "'/api/crm/orders/:id/packaging'",
     ]) {
       const at = crmRoute.indexOf(route);
       assert.ok(at > 0, `missing route ${route}`);

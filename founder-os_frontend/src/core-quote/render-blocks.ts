@@ -79,7 +79,6 @@ export function cellHtml(col: QuoteDocColumn, row: QuoteDocRow, tpl: QuoteTempla
   if (col.compute === "discountAmount") return td("num", row.discount ? money(row.discount) : "\u2014");
   if (col.compute === "gross") return td("num", row.discount ? money(row.gross) : "\u2014");
   if (col.key === "no") {
-    if (row.charge) return td("num charge-cell", `<span class="charge-icon">\uD83D\uDCE6</span>`);
     return td("num", String(row.no));
   }
   if (col.key === "name") {

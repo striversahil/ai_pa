@@ -25,22 +25,25 @@ export function assertDispatchContext(note: unknown, refNo: unknown): { note: st
   return { note: n, refNo: r };
 }
 
-/** The CRM rows one accepted quotation becomes. Packaging & forwarding
- *  lines are NOT schedulable items: they are folded into the order's single
- *  custom charge (with `packagingBase` = the amount already inside the quote
- *  total) so the dispatch floor never dates or ships them. */
+/** The CRM rows one accepted quotation becomes. Packaging & Forwarding is
+ *  the quote's header charge (`shippingCharge` base + `shippingGstPct`) —
+ *  the ONE unified charge (2026-12-22). A legacy quote may still carry a
+ *  "Packaging & Forwarding" LINE from before the unification: it is NOT a
+ *  schedulable item and is folded into that same header charge (base + GST)
+ *  so the floor never dates or ships it. */
 export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string; dispatchNote?: string; dispatchRefNo?: string; billingAddress?: string; shippingAddress?: string }) {
   const priced = items.filter((it) => it.kind !== 'section');
   const chargeLines = priced.filter((it) => isChargeLine(it.name, it.description));
-  const packagingCharge = round2(chargeLines.reduce((sum, it) => sum + (Number(it.amount) || 0), 0));
-  const packagingGstPct = chargeLines.length
-    ? round2(Number(chargeLines[0].gstPct ?? q.gstPctDefault ?? 0))
-    : round2(Number(q.gstPctDefault ?? 0));
-  const packagingNote = chargeLines
-    .map((it) => String(it.description || it.name || '').trim())
-    .filter(Boolean)
-    .join(' · ')
-    .slice(0, 300);
+  let shippingCharge = round2(Number(q.shippingCharge ?? 0));
+  let shippingGstPct = round2(Number(q.shippingGstPct ?? 0));
+  if (chargeLines.length) {
+    const chargeBase = round2(chargeLines.reduce((sum, it) => sum + ((Number(it.amount) || 0) - (Number(it.gstAmount) || 0)), 0));
+    const chargeGst = round2(chargeLines.reduce((sum, it) => sum + (Number(it.gstAmount) || 0), 0));
+    const base = round2(shippingCharge + chargeBase);
+    const gst = round2((shippingCharge * shippingGstPct) / 100 + chargeGst);
+    shippingCharge = base;
+    shippingGstPct = base > 0 ? round2((gst / base) * 100) : round2(Number(chargeLines[0].gstPct ?? q.gstPctDefault ?? 0));
+  }
   const order = {
     id: so.id, org: so.org, soNumber: so.soNumber, zohoId: '', customerName: q.clientName, customerId: q.customerId || '',
     value: round2(q.total), currency: q.currency || 'INR', orderStatus: 'local', invoicedStatus: 'local',
@@ -48,12 +51,11 @@ export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: s
     referenceNumber: q.quoteNo, region: q.region,
     billingAddress: String(so.billingAddress ?? '').slice(0, 600),
     shippingAddress: String(so.shippingAddress || q.shipAddress || '').slice(0, 600),
-    packagingCharge, packagingNote, packagingBase: packagingCharge, packagingGstPct,
     txDiscountMode: q.txDiscountMode || 'before_tax',
     txDiscountKind: q.txDiscountKind || 'pct',
     txDiscountValue: round2(Number(q.txDiscountValue ?? 0)),
-    shippingCharge: round2(Number(q.shippingCharge ?? 0)),
-    shippingGstPct: round2(Number(q.shippingGstPct ?? 0)),
+    shippingCharge,
+    shippingGstPct,
     roundOff: round2(Number(q.roundOff ?? 0)),
     notes: String(q.notes ?? '').slice(0, 3000),
     terms: String(q.terms ?? '').slice(0, 3000),

@@ -10,8 +10,6 @@ export interface CoreQuoteItem {
   itemIndex: number;
   /** `item` = priced line; `section` = non-priced group header row. */
   kind?: "item" | "section";
-  /** Marks a charge row (packaging) so the document prints the 📦 icon. */
-  charge?: boolean;
   name: string;
   description: string;
   /** Client attachments carried from the Lead Engine item. */

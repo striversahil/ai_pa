@@ -21,7 +21,6 @@ export const ORDER_EVENT: Record<string, string> = {
   item_amended: 'order.amended',
   item_cancelled: 'order.item_cancelled',
   item_removed: 'order.item_removed',
-  packaging_updated: 'order.packaging_updated',
 };
 
 export interface OrderEventInput {

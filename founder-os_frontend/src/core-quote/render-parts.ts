@@ -26,13 +26,16 @@ function totalsHtml(doc: QuoteDocument, tpl: QuoteTemplate): string {
   const n = (v: number) => curOf(v, doc, t.currencyBefore);
   const taxRows = doc.slabs.map((s) => `<tr><td>GST @ ${s.pct}% <span class="muted">(on ${n(s.taxable)})</span></td><td>${n(s.gst)}</td></tr>`).join("")
     + (doc.shippingGst > 0
-      ? `<tr><td>Shipping GST @ ${doc.shippingGstPct}% <span class="muted">(on ${n(doc.shippingBase)})</span></td><td>${n(doc.shippingGst)}</td></tr>`
+      ? `<tr><td>Packaging &amp; Forwarding GST @ ${doc.shippingGstPct}% <span class="muted">(on ${n(doc.shippingBase)})</span></td><td>${n(doc.shippingGst)}</td></tr>`
       : "");
   const discount = t.showDiscount && doc.discount > 0
     ? `<tr class="discount"><td>${escapeHtml(t.discountLabel || "Discount")}</td><td>− ${n(doc.discount)}</td></tr>`
     : "";
   const txDiscount = doc.txDiscount > 0
     ? `<tr class="discount"><td>Transaction discount</td><td>− ${n(doc.txDiscount)}</td></tr>`
+    : "";
+  const packaging = doc.shippingBase > 0
+    ? `<tr><td>Packaging &amp; Forwarding</td><td>${n(doc.shippingBase)}</td></tr>`
     : "";
   const roundOff = doc.roundOff !== 0
     ? `<tr class="discount"><td>Round off</td><td>${doc.roundOff < 0 ? "−" : "+"} ${n(Math.abs(doc.roundOff))}</td></tr>`
@@ -41,7 +44,7 @@ function totalsHtml(doc: QuoteDocument, tpl: QuoteTemplate): string {
   return `<div class="totals" style="${style}"><div class="totals-note">` +
     (t.showTotalQty ? `<div>Total Qty: <b>${doc.totalQty.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</b></div>` : "") +
     (t.showAmountInWords ? `<div class="words"><b>Amount in words:</b> ${escapeHtml(doc.amountInWords)}</div>` : "") +
-    `</div><table class="total-table" style="font-size:${tpl.design.textStyles.totals.size}pt;text-align:${tpl.design.textStyles.totals.align || "left"}"><tbody>${discount}<tr><td>${escapeHtml(t.labels.subTotal)}</td><td>${n(doc.preDiscountSubTotal)}</td></tr>${txDiscount}` +
+    `</div><table class="total-table" style="font-size:${tpl.design.textStyles.totals.size}pt;text-align:${tpl.design.textStyles.totals.align || "left"}"><tbody>${discount}<tr><td>${escapeHtml(t.labels.subTotal)}</td><td>${n(doc.preDiscountSubTotal)}</td></tr>${txDiscount}${packaging}` +
     (doc.slabs.length || doc.shippingGst > 0 ? `<tr><td colspan="2" class="tax-head">${escapeHtml(t.labels.taxDetails)}</td></tr>${taxRows}` : "") +
     `${roundOff}<tr class="grand"><td>${escapeHtml(t.labels.total)}</td><td>${n(doc.total)}</td></tr></tbody></table></div>`;
 }
@@ -109,7 +112,7 @@ function tableHtml(page: RenderPage, doc: QuoteDocument, tpl: QuoteTemplate, wid
       const desc = tpl.design.table.showDescription && r.description ? `<div class="item-desc">${escapeHtml(r.description)}</div>` : "";
       return `<tr class="section-row"><td colspan="${cols.length}"><div class="item-name">${escapeHtml(r.name)}</div>${desc}</td></tr>`;
     }
-    return `<tr${r.charge ? ' class="charge-row"' : ""}>${cols.map((c) => cellHtml(c, r, tpl, doc)).join("")}</tr>`;
+    return `<tr>${cols.map((c) => cellHtml(c, r, tpl, doc)).join("")}</tr>`;
   }).join("");
   return `<table class="items" style="width:${width}mm;font-size:${tpl.design.table.fontSize}pt;border-color:${tpl.design.table.borderColor}">` +
     `<colgroup>${colgroup}</colgroup><thead><tr style="background:${tpl.design.table.headerFill};color:${tpl.design.table.headerText}">${head}</tr></thead><tbody>${rows}</tbody></table>`;

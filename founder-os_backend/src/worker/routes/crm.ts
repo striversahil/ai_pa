@@ -38,7 +38,6 @@ import {
   rescheduleOrder,
   scheduleOrder,
   updateAddresses,
-  updatePackaging,
 } from '../../modules/crm/store';
 import { normalizeView } from '../../modules/crm/types';
 import { listOrdersPaged } from '../../modules/crm/list-page';
@@ -505,6 +504,12 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
               name: String(e?.name ?? ''),
             }))
           : [],
+        descriptionChanges: Array.isArray(body?.descriptionChanges)
+          ? body.descriptionChanges.map((e: any) => ({
+              itemId: String(e?.itemId ?? e?.id ?? ''),
+              description: String(e?.description ?? ''),
+            }))
+          : [],
         removals: Array.isArray(body?.removals)
           ? body.removals.map((e: any) => ({ itemId: String(e?.itemId ?? e?.id ?? '') }))
           : [],
@@ -514,6 +519,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
               qty: Number(e?.qty),
               unit: e?.unit === undefined || e?.unit === null ? null : String(e.unit),
               rate: e?.rate === undefined || e?.rate === null || e?.rate === '' ? null : Number(e.rate),
+              description: e?.description === undefined || e?.description === null ? null : String(e.description),
             }))
           : [],
         reason: body?.reason ? String(body.reason) : null,
@@ -629,24 +635,4 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     }
   });
 
-  // ── Packaging & forwarding charge (sales-dashboard detail write) ───────────
-  // One non-dispatchable custom charge per order. Never enters the schedule.
-  app.put('/api/crm/orders/:id/packaging', async (c) => {
-    const v = await requireSalesDetailWrite(c);
-    if (v instanceof Response) return v;
-    const body = await readBody(c);
-    try {
-      const res = await updatePackaging({
-        idOrSo: c.req.param('id'),
-        charge: Number(body?.charge ?? 0),
-        note: body?.note === undefined || body?.note === null ? '' : String(body.note),
-        gstPct: body?.gstPct === undefined || body?.gstPct === null ? undefined : Number(body.gstPct),
-        actor: v.name,
-      });
-      notifyLive(c, { type: 'crm', action: 'packaging_updated', so: res.order?.soNumber });
-      return c.json({ ok: true, order: await sanitizeOrder(c, v, res.order) });
-    } catch (e) {
-      return fail(c, e);
-    }
-  });
 }

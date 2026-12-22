@@ -182,7 +182,7 @@ export default function QuoteEditDetails({
       </section>
 
       <section className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
-        <h4 className={LABEL}>Discounts, Shipping &amp; Round-off</h4>
+        <h4 className={LABEL}>Discounts, Packaging &amp; Forwarding &amp; Round-off</h4>
         <div className="grid gap-2 md:grid-cols-3">
           <label className="block">
             <span className={LABEL}>Transaction discount</span>
@@ -202,11 +202,11 @@ export default function QuoteEditDetails({
             </select>
           </label>
           <label className="block">
-            <span className={LABEL}>Shipping charge (₹)</span>
+            <span className={LABEL}>Packaging &amp; Forwarding (₹)</span>
             <input type="number" min={0} step="0.01" className={INPUT} value={charges.shipping} onChange={(e) => setCharges({ ...charges, shipping: e.target.value })} placeholder="0" />
           </label>
           <label className="block">
-            <span className={LABEL}>Shipping GST %</span>
+            <span className={LABEL}>Packaging &amp; Forwarding GST %</span>
             <input type="number" min={0} max={100} step="0.01" className={INPUT} value={charges.shippingGst} onChange={(e) => setCharges({ ...charges, shippingGst: e.target.value })} />
           </label>
           <label className="block">
@@ -220,10 +220,10 @@ export default function QuoteEditDetails({
           </label>
         </div>
         <div className="flex flex-wrap gap-3 border-t border-[var(--border-card)] pt-2 text-xs text-[var(--text-secondary)]">
-          <span>Sub total <b className="tabular-nums text-[var(--text-primary)]">{money(live.subTotal + (live.txDiscountMode === "before_tax" ? live.txDiscount : 0))}</b></span>
+          <span>Sub total <b className="tabular-nums text-[var(--text-primary)]">{money(live.subTotal - live.shippingBase + (live.txDiscountMode === "before_tax" ? live.txDiscount : 0))}</b></span>
           {live.txDiscount > 0 ? <span>Tx discount <b className="tabular-nums">− {money(live.txDiscount)}</b></span> : null}
+          {live.shippingBase > 0 ? <span>Packaging &amp; Forwarding <b className="tabular-nums">{money(live.shippingBase)}</b> (+GST {money(live.shippingGst)})</span> : null}
           <span>GST <b className="tabular-nums text-[var(--text-primary)]">{money(live.gstTotal)}</b></span>
-          {live.shippingBase > 0 ? <span>Shipping <b className="tabular-nums">{money(live.shippingBase)}</b> (+GST {money(live.shippingGst)})</span> : null}
           {live.roundOff !== 0 ? <span>Round off <b className="tabular-nums">{live.roundOff > 0 ? "+" : "−"} {money(Math.abs(live.roundOff))}</b></span> : null}
           <span className="ml-auto">Total <b className="text-sm tabular-nums text-[var(--text-primary)]">{money(live.total)}</b></span>
         </div>

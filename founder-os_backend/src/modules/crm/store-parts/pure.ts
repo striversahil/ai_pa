@@ -44,6 +44,7 @@ export function toItemView(row: any): CrmItemRow {
     scheduledAt: iso(row?.scheduledAt),
     amendedQty: row?.amendedQty === null || row?.amendedQty === undefined ? null : num(row.amendedQty),
     amendedName: row?.amendedName ? str(row.amendedName) : null,
+    amendedDescription: row?.amendedDescription ? str(row.amendedDescription) : null,
     removedAt: iso(row?.removedAt),
     removedBy: row?.removedBy ? str(row.removedBy) : null,
     isLocalAdded: !!row?.isLocalAdded,
@@ -75,12 +76,6 @@ export function toOrderView(row: any, items: CrmItemRow[]): CrmOrderRow {
     shippingAddressEditedAt: iso(row?.shippingAddressEditedAt),
     shippingAddressEditedBy: row?.shippingAddressEditedBy ? str(row.shippingAddressEditedBy) : null,
     paymentTerms: str(row?.paymentTerms),
-    packagingCharge: num(row?.packagingCharge),
-    packagingNote: str(row?.packagingNote),
-    packagingBase: num(row?.packagingBase),
-    packagingGstPct: num(row?.packagingGstPct),
-    packagingEditedAt: iso(row?.packagingEditedAt),
-    packagingEditedBy: row?.packagingEditedBy ? str(row.packagingEditedBy) : null,
     txDiscountMode: str(row?.txDiscountMode),
     txDiscountKind: str(row?.txDiscountKind),
     txDiscountValue: num(row?.txDiscountValue),
@@ -315,17 +310,6 @@ export function isChargeLine(...names: Array<string | null | undefined>): boolea
   return names.some((n) => CHARGE_LINES.has(normalizeLine(n)));
 }
 
-const roundMoney = (n: number) => Math.round(n * 100) / 100;
-
-/** How much a manual packaging/forwarding edit changes the payable total.
- *  Source charges are already inside `value` (`packagingBase`), so only the
- *  difference between the current charge and that base is added. */
-export function packagingDelta(order: { packagingCharge?: unknown; packagingBase?: unknown }): number {
-  return roundMoney(num(order?.packagingCharge) - num(order?.packagingBase));
-}
-
-/** The order total shown to users and printed on the SO: source value plus
- *  any manual packaging/forwarding delta. Mirrored in frontend crm/types.ts. */
-export function payableOrderValue(order: { value?: unknown; packagingCharge?: unknown; packagingBase?: unknown }): number {
-  return roundMoney(num(order?.value) + packagingDelta(order));
-}
+/** Packaging & Forwarding is the unified header charge (`shippingCharge` base
+ *  + `shippingGstPct`) carried from the quote; `CrmSalesOrder.value` already
+ *  includes it, so the order value IS the payable total. */

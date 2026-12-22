@@ -297,7 +297,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   TelecallerScoreEvent: ['createdAt'],
   DepartmentScoreEvent: ['createdAt'],
   CrmOrderAction: ['createdAt'],
-  CrmSalesOrder: ['firstSeenAt', 'lastSeenAt', 'deletedDetectedAt', 'billingAddressEditedAt', 'shippingAddressEditedAt', 'packagingEditedAt', 'localCancelledAt', 'createdAt', 'updatedAt'],
+  CrmSalesOrder: ['firstSeenAt', 'lastSeenAt', 'deletedDetectedAt', 'billingAddressEditedAt', 'shippingAddressEditedAt', 'localCancelledAt', 'createdAt', 'updatedAt'],
   CrmSoItem: ['dispatchedAt', 'scheduledAt', 'removedAt', 'createdAt', 'updatedAt'],
   CrmScheduleEvent: ['createdAt'],
   CrmDispatchProof: ['createdAt'],

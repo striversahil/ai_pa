@@ -114,18 +114,22 @@ single-select, regions + business units multi-select, active chips, Reset all
 and local saved views. Region/org tokens accept comma-separated any-of lists;
 `/api/crm/summary?view=` supplies the status-scoped region/BU facet counts.
 
-**Packaging & forwarding (2026-12-21, mig 0268).** A quote or Zoho
-`Packaging & Forwarding` line becomes the order's single
-`packagingCharge`/`packagingNote` (`packagingBase` = the part already in
-`value`), never a schedulable `CrmSoItem`. It shows as a 📦 charge row, prints
-on the SO sheet, and is included in the payable total only by its manual delta.
+**Packaging & Forwarding (2026-12-22, mig 0271).** The quote-stage header
+charge (`shippingCharge` base + `shippingGstPct`, edited in Quote → Edit
+Details) is the ONE Packaging & Forwarding charge. Accept copies it and folds
+a legacy quote "Packaging & Forwarding" line into it (base + blended GST),
+never a schedulable `CrmSoItem`; Zoho line charges sync the same way. Quote and
+SO documents print a Packaging & Forwarding row + its GST row, and
+`CrmSalesOrder.value` is the payable total. The older manual dispatch-floor
+component (`packagingCharge` editor, `PUT /packaging`, audit key) is gone;
+those columns stay dormant for history.
 
-**Sales-dashboard detail writes (2026-12-21).** Addresses, amend, cancel
-items/order and the packaging charge are open to every floor/sales reader
-across regions (`requireSalesDetailWrite`); scheduling, promise dates,
-reschedule and dispatch stay own-region. Accept copies billing + shipping from
-the linked Client Master; sales readers may also correct only those two client
-fields through the address-only Customer Master route (`canEditAddresses`).
+**Sales-dashboard detail writes (2026-12-21).** Addresses, amend and
+cancel-items/whole-SO are open to every floor/sales reader across regions
+(`requireSalesDetailWrite`); scheduling, promise dates, reschedule and dispatch
+stay own-region. Accept copies billing + shipping from the linked Client
+Master; sales readers may also correct only those two client fields through
+the address-only Customer Master route (`canEditAddresses`).
 
 Rules live once per side and are asserted equal by
 `scripts/guards/crm-lifecycle.test.mjs`:
@@ -145,7 +149,7 @@ legacy mirrored-row path that has no runner since 2026-12-16:
 | new OPEN order inside `FLOOR_WINDOW_DAYS` | inserted at `unscheduled` |
 | existing order | Zoho fields refreshed; **local scheduling never clobbered** |
 | brand-new COMPLETE order | skipped (it was never on the floor) |
-| line item "Packaging & Forwarding" | dropped — a standing charge, never dated or shipped |
+| line item "Packaging & Forwarding" | folded into the unified header charge — never dated or shipped |
 | unchanged order (per-order fingerprint) | write skipped |
 | absent from the scan | `missCount++` → flagged `deleted_source` at 2 |
 | re-verified 404 by id | flagged immediately (definitive) |

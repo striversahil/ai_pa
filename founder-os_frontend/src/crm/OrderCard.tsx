@@ -7,7 +7,7 @@ import {
   Truck,
   type LucideIcon,
 } from "lucide-react";
-import { LIFECYCLE_META, payableOrderValue, type CrmOrder, type View } from "./types";
+import { LIFECYCLE_META, type CrmOrder, type View } from "./types";
 import type { PanelMode } from "./OrderPanel";
 import { earliestCommittedDate, orderFlags } from "./queue";
 import { isOverdueItem } from "./lifecycle";
@@ -88,14 +88,9 @@ export function OrderCard({
           )}
         </div>
         <div className="text-right">
-          <div className="text-sm font-semibold tabular-nums">{inr(payableOrderValue(order))}</div>
+          <div className="text-sm font-semibold tabular-nums">{inr(order.value)}</div>
           <div className="text-[10px] text-zinc-500">
             {items.length} item{items.length === 1 ? "" : "s"}
-            {Number(order.packagingCharge) > 0 ? (
-              <span className="ml-1.5 font-semibold text-amber-600 dark:text-amber-400" title="Packaging & forwarding (not scheduled)">
-                📦 {inr(Number(order.packagingCharge))}
-              </span>
-            ) : null}
           </div>
         </div>
       </div>

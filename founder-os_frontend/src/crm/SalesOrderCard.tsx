@@ -4,7 +4,7 @@ import React from "react";
 import { AlertTriangle, CalendarClock, Wallet } from "lucide-react";
 import type { PanelMode } from "./OrderPanel";
 import type { CrmOrder, SalesBucket } from "./types";
-import { LIFECYCLE_META, payableOrderValue } from "./types";
+import { LIFECYCLE_META } from "./types";
 import { earliestCommittedDate, orderFlags } from "./queue";
 import { CARD, NUM, PILL } from "@/components/telecalling/surface";
 import { inrWhole as inr } from "@/lib/format";
@@ -78,14 +78,9 @@ export function SalesOrderCard({
           )}
         </div>
         <div className="text-right">
-          <div className={`${NUM} text-sm`}>{inr(payableOrderValue(order))}</div>
+          <div className={`${NUM} text-sm`}>{inr(order.value)}</div>
           <div className="text-[10px] text-[var(--text-tertiary)]">
             {items.length} item{items.length === 1 ? "" : "s"}
-            {Number(order.packagingCharge) > 0 ? (
-              <span className="ml-1.5 font-semibold text-amber-600 dark:text-amber-400" title="Packaging & forwarding (not scheduled)">
-                📦 {inr(Number(order.packagingCharge))}
-              </span>
-            ) : null}
           </div>
         </div>
       </div>

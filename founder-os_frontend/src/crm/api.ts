@@ -141,21 +141,15 @@ export const crmApi = {
       addresses,
     ),
 
-  /** Packaging & forwarding charge (non-dispatchable, one per order). */
-  updatePackaging: (id: string, payload: { charge: number; note?: string; gstPct?: number }) =>
-    api.put<{ ok: true; order: CrmOrder }>(
-      `/crm/orders/${encodeURIComponent(id)}/packaging`,
-      payload,
-    ),
-
-  /** Amend lines: qty changes, name corrections, removals, added lines + note. */
+  /** Amend lines: qty/name/description changes, removals, added lines + note. */
   amendItems: (
     id: string,
     payload: {
       qtyChanges: Array<{ itemId: string; qty: number }>;
       nameChanges: Array<{ itemId: string; name: string }>;
+      descriptionChanges: Array<{ itemId: string; description: string }>;
       removals: Array<{ itemId: string }>;
-      additions: Array<{ name: string; qty: number; unit?: string | null; rate?: number | null }>;
+      additions: Array<{ name: string; qty: number; unit?: string | null; rate?: number | null; description?: string | null }>;
       reason: string;
     },
   ) =>

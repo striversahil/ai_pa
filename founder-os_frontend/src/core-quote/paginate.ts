@@ -115,7 +115,7 @@ function totalsHeight(doc: QuoteDocument, design: QuoteTemplateDesign): number {
   if (!design.totals.enabled) return 0;
   const rows = 2 + doc.slabs.length + (design.totals.showTotalQty ? 1 : 0)
     + (design.totals.showAmountInWords ? 1 : 0) + (design.totals.showDiscount && doc.discount > 0 ? 1 : 0)
-    + (doc.txDiscount > 0 ? 1 : 0) + (doc.shippingGst > 0 ? 1 : 0) + (doc.roundOff !== 0 ? 1 : 0);
+    + (doc.txDiscount > 0 ? 1 : 0) + (doc.shippingBase > 0 ? 1 : 0) + (doc.shippingGst > 0 ? 1 : 0) + (doc.roundOff !== 0 ? 1 : 0);
   return 5 + rows * 5.2;
 }
 

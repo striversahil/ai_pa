@@ -22,8 +22,12 @@ export interface ItemLike {
   amendedQty?: number | null;
   /** Line name as the source / the floor wrote it. */
   name?: string;
+  /** Line description as the source wrote it. */
+  description?: string;
   /** Client-confirmed name override (null = follow the source name). */
   amendedName?: string | null;
+  /** Client-confirmed description override (null = follow the source description). */
+  amendedDescription?: string | null;
   /** Floor removal marker — removed lines leave every queue. */
   removedAt?: string | null;
   /** True for lines added by the floor (no source lineKey). */
@@ -44,6 +48,15 @@ export function effectiveName(item: Pick<ItemLike, "name" | "amendedName"> | und
   const over = item.amendedName;
   if (over !== null && over !== undefined && String(over).trim() !== "") return String(over);
   return String(item.name ?? "");
+}
+
+/** Line description the floor works against: the amended description wins
+ *  over the source description. MIRROR: backend crm/scheduling-parts/pure.ts. */
+export function effectiveDescription(item: Pick<ItemLike, "description" | "amendedDescription"> | undefined | null): string {
+  if (!item) return "";
+  const over = item.amendedDescription;
+  if (over !== null && over !== undefined && String(over).trim() !== "") return String(over);
+  return String(item.description ?? "");
 }
 
 /** True once the floor removes a line — it stays in DB but leaves every queue. */
@@ -291,17 +304,25 @@ export interface AmendRename {
   name: string;
 }
 
+/** Client confirmed a different line description (blank = follow source again). */
+export interface AmendDescription {
+  itemId: string;
+  description: string;
+}
+
 export interface AmendAdd {
   name: string;
   qty: number;
   unit?: string | null;
   rate?: number | null;
+  description?: string | null;
 }
 
 export function validateAmend(args: {
   items: readonly ItemLike[];
   qtyChanges?: readonly AmendQtyChange[];
   nameChanges?: readonly AmendRename[];
+  descriptionChanges?: readonly AmendDescription[];
   removals?: readonly AmendRemove[];
   additions?: readonly AmendAdd[];
   reason?: string | null;
@@ -320,8 +341,16 @@ export function validateAmend(args: {
     if (renames.has(id)) return fail("duplicate_item", "An item can only appear once per amendment.", id);
     renames.set(id, { itemId: id, name: String((c as any)?.name ?? "").trim() });
   }
-  if (qtyChanges.length + renames.size + removals.length + additions.length === 0) {
-    return fail("no_changes", "Nothing to amend — change a name or quantity, remove a line, or add one.");
+  // Descriptions are a label overlay too — blank clears back to the source.
+  const descriptions = new Map<string, { itemId: string; description: string }>();
+  for (const c of args.descriptionChanges || []) {
+    const id = String((c as any)?.itemId || "");
+    if (!id) continue;
+    if (descriptions.has(id)) return fail("duplicate_item", "An item can only appear once per amendment.", id);
+    descriptions.set(id, { itemId: id, description: String((c as any)?.description ?? "").trim() });
+  }
+  if (qtyChanges.length + renames.size + descriptions.size + removals.length + additions.length === 0) {
+    return fail("no_changes", "Nothing to amend — change a name, description or quantity, remove a line, or add one.");
   }
   const byId = new Map((args.items || []).map((it) => [it.id, it]));
   const touched = new Set<string>();
@@ -354,9 +383,16 @@ export function validateAmend(args: {
     }
     if (!c.name) return fail("bad_name", "An amended line needs an item name.", id);
   }
+  for (const [id] of descriptions) {
+    const item = byId.get(id);
+    if (!item) return fail("unknown_item", "That item is not on this sales order.", id);
+    if (isRemovedItem(item)) {
+      return fail("removed_item", "That item was already removed from this sales order.", id);
+    }
+  }
   for (const r of removals) {
-    if (renames.has(r.itemId)) {
-      return fail("conflicting_change", "A line cannot be renamed and removed in the same amendment.", r.itemId);
+    if (renames.has(r.itemId) || descriptions.has(r.itemId)) {
+      return fail("conflicting_change", "A line cannot be edited and removed in the same amendment.", r.itemId);
     }
     const item = byId.get(r.itemId);
     if (!item) return fail("unknown_item", "That item is not on this sales order.", r.itemId);

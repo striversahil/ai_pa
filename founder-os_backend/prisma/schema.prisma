@@ -2507,10 +2507,9 @@ model CrmSalesOrder {
   // The outside-book sync never writes either.
   dispatchNote            String    @default("")
   dispatchRefNo           String    @default("")
-  // Packaging & forwarding (mig 0268): one non-dispatchable charge per order.
-  // `packagingBase` is the part already inside `value` from Zoho/quotation;
-  // the payable total is value + (packagingCharge - packagingBase). A manual
-  // edit stamps packagingEditedAt/By so later syncs refresh only the base.
+  // Legacy manual Packaging & forwarding columns (mig 0268/0269). Retired by
+  // the unified header charge (shippingCharge + shippingGstPct, mig 0271) —
+  // kept only so historical rows stay auditable; no code reads or writes them.
   packagingCharge         Float     @default(0)
   packagingNote           String    @default("")
   packagingBase           Float     @default(0)
@@ -2562,6 +2561,8 @@ model CrmSoItem {
   amendedQty            Float?
   // Client-confirmed name override (NULL = follow Zoho name). The sync never writes it.
   amendedName           String?
+  // Client-confirmed description override (NULL = follow source description). The sync never writes it.
+  amendedDescription    String?
   // Floor removal marker — removed lines stay in DB but leave every queue.
   removedAt             DateTime?
   removedBy             String?

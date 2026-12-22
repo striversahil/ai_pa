@@ -160,8 +160,6 @@ export interface QuoteDocRow {
   align: Record<string, "left" | "center" | "right">;
   /** Non-priced group header row (prints full-width, no numbers). */
   section?: boolean;
-  /** Charge row (packaging) — prints the larger 📦 in the # column. */
-  charge?: boolean;
 }
 
 export interface QuoteDocument {
@@ -240,7 +238,6 @@ export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], tem
       no: lineNo, name: it.name, description: it.description, rate: it.rate, qty: it.qty, unit: it.unit,
       gstPct: it.gstPct, gstAmount: it.gstAmount, amount: it.amount, align: {},
       ...lineDiscount(it.discountPct, it.qty, it.rate),
-      ...(it.charge ? { charge: true } : {}),
     };
   });
   const pricedRows = rows.filter((r) => !r.section);
@@ -321,7 +318,8 @@ export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], tem
     rows,
     slabs,
     ...totals,
-    preDiscountSubTotal: round2(totals.subTotal + (totals.txDiscountMode === "before_tax" ? totals.txDiscount : 0)),
+    // Goods subtotal only — Packaging & Forwarding prints as its own row.
+    preDiscountSubTotal: round2(totals.subTotal - totals.shippingBase + (totals.txDiscountMode === "before_tax" ? totals.txDiscount : 0)),
     discount,
     totalQty,
     amountInWords: amountInWords(totals.total, String(design?.totals?.currency || quote.currency || "INR")),

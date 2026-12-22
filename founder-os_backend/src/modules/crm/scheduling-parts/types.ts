@@ -14,8 +14,12 @@ export interface ItemLike {
   amendedQty?: number | null;
   /** Line name as Zoho / the floor wrote it. */
   name?: string;
+  /** Line description as Zoho / the accepted quote wrote it. */
+  description?: string;
   /** Client-confirmed name override (NULL = follow Zoho name). */
   amendedName?: string | null;
+  /** Client-confirmed description override (NULL = follow source description). */
+  amendedDescription?: string | null;
   /** Floor removal marker — removed lines leave every queue. */
   removedAt?: string | null;
   /** True for lines added by the floor (no Zoho lineKey). */
@@ -119,12 +123,19 @@ export interface AmendRename {
   name: string;
 }
 
+/** Client confirmed a different line description (blank = follow source again). */
+export interface AmendDescription {
+  itemId: string;
+  description: string;
+}
+
 export interface AmendAdd {
   /** Client-confirmed line: name + qty required, rate/unit follow when known. */
   name: string;
   qty: number;
   unit?: string | null;
   rate?: number | null;
+  description?: string | null;
 }
 
 export interface AmendArgs {
@@ -133,6 +144,8 @@ export interface AmendArgs {
   qtyChanges?: readonly AmendQtyChange[];
   /** Name corrections (the client confirmed the line reads differently). */
   nameChanges?: readonly AmendRename[];
+  /** Description corrections (blank = follow the source description again). */
+  descriptionChanges?: readonly AmendDescription[];
   /** Lines the client dropped. */
   removals?: readonly AmendRemove[];
   /** Lines the client added. */

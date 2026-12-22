@@ -39,13 +39,14 @@ export function printedRate(it: CrmItem): number {
  *  It is a RECONCILIATION rate (a blend of the order's real tax slabs and any
  *  charge line the floor drops at the door), not a statutory one — which is
  *  exactly why it never overrides a line that knows its own rate. */
-export function effectiveGstPct(order: Pick<CrmOrder, "value"> & { packagingBase?: number }, items: CrmItem[]): number {
+export function effectiveGstPct(order: Pick<CrmOrder, "value"> & { shippingCharge?: number; shippingGstPct?: number }, items: CrmItem[]): number {
   const lines = (items ?? []).filter((it) => !it.removedAt);
   if (lines.some((it) => Number(it.gstPct) > 0)) return 0; // per-line values win
   const base = lines.reduce((sum, it) => sum + (Number(it.itemTotal) || 0), 0);
-  // Source packaging charges are already inside `value` and print as their
-  // own 0%-GST line, so reconcile GST against the goods value only.
-  const value = (Number(order.value) || 0) - (Number(order.packagingBase) || 0);
+  // The unified Packaging & Forwarding charge sits inside `value` with its own
+  // GST slab, so reconcile the implied goods rate against the goods value only.
+  const shipGross = (Number(order.shippingCharge) || 0) * (1 + (Number(order.shippingGstPct) || 0) / 100);
+  const value = (Number(order.value) || 0) - shipGross;
   if (base <= 0 || value <= base) return 0;
   return round2((value / base - 1) * 100);
 }
@@ -57,7 +58,7 @@ function soLine(it: CrmItem, i: number, impliedPct: number): QuoteCoreLine {
   const base = round2(Number(it.itemTotal) || 0);
   const gstAmount = round2((base * gstPct) / 100);
   return {
-    no: i + 1, itemIndex: -1, kind: "item", name: it.amendedName || it.name, description: it.description, media: it.media ?? [],
+    no: i + 1, itemIndex: -1, kind: "item", name: it.amendedName || it.name, description: it.amendedDescription || it.description, media: it.media ?? [],
     qty: lineQty(it), unit: it.unit, rate: printedRate(it), discountPct: 0, gstPct, gstAmount,
     amount: round2(base + gstAmount), rateSource: "manual",
   };
@@ -67,32 +68,10 @@ export function buildSoDocument(order: CrmOrder, items: CrmItem[], template: Quo
   const open = (items ?? []).filter((it) => !it.removedAt);
   const impliedPct = effectiveGstPct(order, items);
   const lines = open.map((it, i) => soLine(it, i, impliedPct));
-  // Packaging & Forwarding is a non-dispatchable custom charge: print it as
-  // a GST-bearing charge row (base + GST split) marked with the 📦 icon.
-  const pkg = round2(Number(order.packagingCharge) || 0);
-  const pkgPct = Math.min(100, Math.max(0, round2(Number(order.packagingGstPct) || 0)));
-  if (pkg > 0) {
-    const base = pkgPct > 0 ? round2(pkg / (1 + pkgPct / 100)) : pkg;
-    const gst = round2(pkg - base);
-    lines.push({
-      no: lines.length + 1,
-      itemIndex: -1,
-      kind: "item",
-      charge: true,
-      name: "Packaging & Forwarding",
-      description: order.packagingNote || "",
-      media: [],
-      qty: 1,
-      unit: "",
-      rate: base,
-      discountPct: 0,
-      gstPct: pkgPct,
-      gstAmount: gst,
-      amount: pkg,
-      rateSource: "manual",
-    });
-  }
-  const payable = round2((Number(order.value) || 0) + pkg - (Number(order.packagingBase) || 0));
+  // Packaging & Forwarding is the unified header charge (shippingCharge base +
+  // shippingGstPct) — printed by the shared totals block as a labeled row, not
+  // as a dispatchable item (2026-12-22).
+  const payable = round2(Number(order.value) || 0);
   // The order as a quote-shaped header: same parties, SO number + SO date.
   const header: CoreQuote = {
     id: order.id, quoteNo: order.soNumber, enquiryId: order.referenceNumber, org: order.org,

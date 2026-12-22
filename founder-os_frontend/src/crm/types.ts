@@ -61,6 +61,8 @@ export interface CrmItem {
   amendedQty?: number | null;
   /** Client-confirmed name override (null = follow Zoho name). */
   amendedName?: string | null;
+  /** Client-confirmed description override (null = follow source description). */
+  amendedDescription?: string | null;
   /** Floor removal marker — removed lines stay visible but leave every queue. */
   removedAt?: string | null;
   removedBy?: string | null;
@@ -163,14 +165,8 @@ export interface CrmOrder {
   shippingAddressEditedBy: string | null;
   /** Payment line extracted from Zoho's free-text terms (source-owned, display-only). */
   paymentTerms: string;
-  /** Packaging & forwarding (mig 0268): custom non-dispatchable charge. */
-  packagingCharge: number;
-  packagingNote: string;
-  packagingBase: number;
-  packagingGstPct: number;
-  packagingEditedAt: string | null;
-  packagingEditedBy: string | null;
   txDiscountMode?: string; txDiscountKind?: string; txDiscountValue?: number;
+  /** Unified Packaging & Forwarding charge (base + GST %) carried from the quote. */
   shippingCharge?: number; shippingGstPct?: number; roundOff?: number;
   notes?: string; terms?: string;
   createdDate: string;
@@ -253,25 +249,11 @@ export interface CrmViewerMeta {
  canWrite: boolean;
  /** Tentative dates + delay reasons — same rule, always true. */
  canPromise: boolean;
-  /** Addresses, amend, cancel items/order, packaging — every sales-dashboard
+  /** Addresses, amend, cancel items/order — every sales-dashboard
    *  reader, across regions (server-enforced, 2026-12-21). */
   canEditDetails?: boolean;
   /** Invoice gate (Setting `crm:invoice_gate`): `off` = dispatch without one. */
   invoiceGate: "enforce" | "off";
-}
-
-// ── Packaging & forwarding (mig 0268) ──────────────────────────────────────
-// MIRROR: founder-os_backend/src/modules/crm/store-parts/pure.ts
-// (packagingDelta / payableOrderValue). Source charges already sit inside
-// `value` (packagingBase), so only the manual delta changes the payable total.
-export function packagingDelta(order: { packagingCharge?: number; packagingBase?: number }): number {
-  const round = (n: number) => Math.round(n * 100) / 100;
-  return round((Number(order.packagingCharge) || 0) - (Number(order.packagingBase) || 0));
-}
-
-export function payableOrderValue(order: { value?: number; packagingCharge?: number; packagingBase?: number }): number {
-  const round = (n: number) => Math.round(n * 100) / 100;
-  return round((Number(order.value) || 0) + packagingDelta(order));
 }
 
 // ── Dispatch cash ledger (moved to the floor from Accounts, 2026-11-26) ──
