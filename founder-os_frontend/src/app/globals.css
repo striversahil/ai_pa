@@ -1092,3 +1092,12 @@ label:has(input[type="radio"]) {
   content-visibility: auto;
   contain-intrinsic-size: auto 84px;
 }
+
+/* ── Mobile-native forms & panels (2026-12-22) ─────────────────────────────
+   iOS zooms any focused input under 16px; keep desktop compact sizes while
+   phone inputs stay 16px. Horizontal overflow is clipped at the shell; wide
+   tables keep their own scroll container or get a mobile card fallback. */
+@media (max-width: 767px) {
+  input, select, textarea { font-size: 16px !important; }
+  body { overflow-x: hidden; }
+}

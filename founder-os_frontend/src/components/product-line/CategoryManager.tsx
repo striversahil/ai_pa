@@ -90,7 +90,7 @@ export function CategoryManager({ categories, products, canEdit, mut, onClose, o
     >
       <div className="space-y-3">
         {canEdit ? (
-          <div className="flex items-end gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
             <div className="flex-1">
               <span className={label}>New category</span>
               <input
@@ -101,7 +101,7 @@ export function CategoryManager({ categories, products, canEdit, mut, onClose, o
                 onKeyDown={(e) => { if (e.key === "Enter") add(); }}
               />
             </div>
-            <button type="button" className={primaryBtn} disabled={busy || !newName.trim()} onClick={add}>
+            <button type="button" className={`${primaryBtn} w-full sm:w-auto`} disabled={busy || !newName.trim()} onClick={add}>
               <Plus size={13} /> Add
             </button>
           </div>
@@ -180,7 +180,7 @@ export function CategoryManager({ categories, products, canEdit, mut, onClose, o
           first, or rename it.
         </p>
         <div className="flex justify-end">
-          <button type="button" className={ghostBtn} onClick={onClose}>Done</button>
+          <button type="button" className={`${ghostBtn} w-full sm:w-auto`} onClick={onClose}>Done</button>
         </div>
 
         <ConfirmDialog

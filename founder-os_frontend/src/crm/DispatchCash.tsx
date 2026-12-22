@@ -72,19 +72,19 @@ export default function DispatchCash({
           <button
             key={d}
             onClick={() => setDirFilter(d)}
-            className={`rounded-full px-3 py-1 text-[11px] font-bold ${dirFilter === d ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900" : "border border-zinc-300 text-zinc-500 dark:border-zinc-700"}`}
+            className={`min-h-11 rounded-full px-3 py-1 text-[11px] font-bold md:min-h-0 ${dirFilter === d ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900" : "border border-zinc-300 text-zinc-500 dark:border-zinc-700"}`}
           >
             {d === "all" ? `All (${entries.length})` : d === "in" ? `In (${entries.filter((e) => e.direction === "in").length})` : `Out (${entries.filter((e) => e.direction === "out").length})`}
           </button>
         ))}
-        <div className="flex-1" />
+        <div className="hidden flex-1 sm:block" />
         {canAdd && (
-          <button onClick={() => { setErr(null); setNotice(null); setShowImport(true); }} className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-bold text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900">
+          <button onClick={() => { setErr(null); setNotice(null); setShowImport(true); }} className="min-h-11 flex-1 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-bold text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900 sm:flex-none md:min-h-0">
             Import expenses
           </button>
         )}
         {canAdd && (
-          <button onClick={() => { setErr(null); setNotice(null); setShowAdd(true); }} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500">
+          <button onClick={() => { setErr(null); setNotice(null); setShowAdd(true); }} className="min-h-11 flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 sm:flex-none md:min-h-0">
             + Add entry
           </button>
         )}
@@ -93,7 +93,38 @@ export default function DispatchCash({
       {err && <div className="rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs text-rose-500">{err}</div>}
       {notice && <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-600 dark:text-emerald-400">{notice}</div>}
 
-      <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
+      <div className="space-y-2 md:hidden">
+        {rows.map((e) => (
+          <div key={e.id} className="rounded-xl border border-zinc-200 p-3 text-xs dark:border-zinc-800">
+            <div className="flex items-start justify-between gap-2">
+              <span className="font-mono text-[10px] text-zinc-500">{e.day}</span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${e.direction === "in" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-rose-500/10 text-rose-600 dark:text-rose-400"}`}>
+                {e.direction === "in" ? "↑ In" : "↓ Out"} · {e.kind}
+              </span>
+            </div>
+            <div className="mt-1 flex items-baseline justify-between gap-2">
+              <span className={`text-base font-extrabold ${e.direction === "in" ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-800 dark:text-zinc-200"}`}>
+                {e.direction === "in" ? "+" : "−"}{inr(e.amount)}
+              </span>
+              <span className="text-[11px] tabular-nums text-zinc-500">Bal {inr(e.runningBalance)}</span>
+            </div>
+            <p className="mt-1 break-words text-[11px] text-zinc-600 dark:text-zinc-300">{[e.party, e.purpose].filter(Boolean).join(" — ") || "—"}</p>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-zinc-500">
+              {e.ref ? <span className="font-mono">Ref {e.ref}</span> : null}
+              {e.enteredBy ? <span>By {e.enteredBy}</span> : null}
+              {canEdit && (
+                <button onClick={() => remove(e.id)} disabled={busy} className="ml-auto min-h-9 rounded-lg border border-rose-500/30 px-2.5 text-[11px] font-bold text-rose-500 disabled:opacity-50">Void</button>
+              )}
+            </p>
+          </div>
+        ))}
+        {rows.length === 0 && (
+          <div className="rounded-xl border border-dashed border-zinc-300 px-4 py-8 text-center text-xs text-zinc-500 dark:border-zinc-700">
+            No cash entries yet — record the opening balance first (kind “opening”, direction “in”).
+          </div>
+        )}
+      </div>
+      <div className="hidden overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800 md:block">
         <table className="w-full text-xs">
           <thead>
             <tr className="bg-zinc-50 text-left text-[10px] uppercase tracking-wider text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
@@ -183,16 +214,16 @@ function AddCashDialog({ busy, onClose, onSave }: { busy: boolean; onClose: () =
   return (
     <OverlayPortal>
     <div className={`fixed inset-0 ${OVERLAY_Z} flex items-start justify-center overflow-y-auto bg-black/50 px-3 py-8`} onClick={onClose}>
-      <div className="w-full max-w-lg space-y-3 rounded-2xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-950" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-lg space-y-3 rounded-2xl border border-zinc-200 bg-white p-4 shadow-xl dark:border-zinc-800 dark:bg-zinc-950 md:p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between">
           <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Add cash entry</h3>
           <button onClick={onClose} className="text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200">Close</button>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400">Day<input type="date" value={day} onChange={(e) => setDay(e.target.value)} className={inputCls} /></label>
           <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400">Amount (₹)<input value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} inputMode="decimal" placeholder="e.g. 5000" className={inputCls} /></label>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400">Flow
             <select value={direction} onChange={(e) => { setDirection(e.target.value as "in" | "out"); if (e.target.value === "out" && kind === "opening") setKind("expense"); }} className={inputCls}>
               <option value="out">↓ Out (spend)</option>
@@ -207,7 +238,7 @@ function AddCashDialog({ busy, onClose, onSave }: { busy: boolean; onClose: () =
             </select>
           </label>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400">Party<input value={party} onChange={(e) => setParty(e.target.value)} placeholder="Who / where" className={inputCls} /></label>
           <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400">Reference<input value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Bill / txn ref" className={inputCls} /></label>
         </div>

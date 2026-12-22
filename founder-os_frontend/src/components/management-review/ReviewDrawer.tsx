@@ -90,7 +90,7 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
         {p.reviseError && <p className="text-xs font-semibold text-red-500">{p.reviseError}</p>}
 
         {p.info.length > 0 && (
-          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)]/30 p-3">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)]/30 p-3 sm:grid-cols-2 lg:grid-cols-4">
             {p.info.map(([k, v]) => (
               <div key={k} className="min-w-0">
                 <dt className="text-[9px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">{k}</dt>
@@ -130,7 +130,7 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
         )}
 
         {items.length > 0 && (
-          <div className="sticky top-[57px] z-[5] -mx-5 px-5 py-2 bg-[var(--bg-card)]">
+          <div className="sticky top-[64px] z-[5] -mx-4 bg-[var(--bg-card)] px-4 py-2 md:top-[57px] md:-mx-5 md:px-5">
             <ItemDeskTabs buckets={buckets} items={items} active={active}
               preferred={p.preferred === "all" ? null : p.preferred} onPick={setPick} />
           </div>

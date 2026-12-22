@@ -32,9 +32,9 @@ export function AddressCard({ label, value, editedBy, canEdit, onSave, saving }:
       {editing ? (
         <div className="mt-1.5 space-y-1.5">
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={4} placeholder="Corrected address…" className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950" />
-          <div className="flex gap-1.5">
-            <button disabled={saving} onClick={() => { onSave(draft.trim()); setEditing(false); }} className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer border-0">Save</button>
-            <button disabled={saving} onClick={() => setEditing(false)} className="rounded-lg border border-zinc-300 px-2.5 py-1 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 cursor-pointer">Cancel</button>
+          <div className="flex flex-col-reverse gap-1.5 sm:flex-row">
+            <button disabled={saving} onClick={() => { onSave(draft.trim()); setEditing(false); }} className="min-h-11 cursor-pointer rounded-lg border-0 bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-50 sm:min-h-0">Save</button>
+            <button disabled={saving} onClick={() => setEditing(false)} className="min-h-11 cursor-pointer rounded-lg border border-zinc-300 px-2.5 py-1 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 sm:min-h-0">Cancel</button>
           </div>
         </div>
       ) : text ? (

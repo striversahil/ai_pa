@@ -146,7 +146,7 @@ export function RatesSheet({ rates, catalog, payload, vendors, onOpen, canEdit }
             <AlertTriangle size={11} /> {withMissing} on this page miss a required field
           </span>
         ) : null}
-        <span className="ml-auto flex items-center gap-1.5">
+        <span className="flex items-center gap-1.5 sm:ml-auto">
           Rows
           <select
             className="px-1.5 py-0.5 rounded-md bg-[var(--bg-input)] border border-[var(--border-card)] text-[11px] font-bold"
@@ -158,8 +158,49 @@ export function RatesSheet({ rates, catalog, payload, vendors, onOpen, canEdit }
         </span>
       </div>
 
-      <div className={`${panel} overflow-visible`}>
-        <div className="overflow-x-auto">
+      <div className={`${panel} overflow-hidden md:overflow-visible`}>
+        <div className="divide-y divide-[var(--border-card)]/60 md:hidden">
+          {rates.loading && !rates.rows.length ? <SheetSkeleton rows={8} cols={4} compact /> : rates.rows.map((r) => {
+            const product = byId.get(String(r.productId ?? "")) ?? null;
+            const missing = r.missingFields ?? [];
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => onOpen(r.id)}
+                disabled={!canEdit}
+                className={`w-full space-y-1.5 p-3 text-left transition-colors ${canEdit ? "hover:bg-[var(--bg-input)]" : "cursor-default"} ${missing.length ? "bg-[color-mix(in_srgb,var(--color-danger)_3%,transparent)]" : ""}`}
+              >
+                <span className="flex items-start justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block break-words text-sm font-bold text-[var(--text-primary)]">{r.productName ?? "—"}</span>
+                    <span className="block text-[10px] text-[var(--text-tertiary)]">{r.vendorName ?? "—"} · {r.category ?? product?.category ?? ""}</span>
+                  </span>
+                  <CompletenessBadge fields={missing} />
+                </span>
+                <span className="block text-[11px] text-[var(--text-secondary)]">
+                  {brandOf(r) ? `${brandOf(r)} · ` : ""}{specSummary(r, labelFor(r.productId))}
+                </span>
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                  <span className="font-extrabold tabular-nums text-[var(--text-primary)]">{fmtINR(r.baseRate)}</span>
+                  <span className="text-[var(--text-tertiary)]">from {fmtINR(r.pricePerUnit)}{r.discountPercent ? ` −${r.discountPercent}%` : ""}</span>
+                  <span className="text-[var(--text-secondary)]">· {r.unit || "—"} · MOQ {r.moq ?? "—"}</span>
+                </span>
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-[var(--text-tertiary)]">
+                  <span>Delivery {r.deliveryDays == null ? "—" : r.deliveryMaxDays != null && r.deliveryMaxDays !== r.deliveryDays ? `${r.deliveryDays}–${r.deliveryMaxDays}d` : `${r.deliveryDays}d`}</span>
+                  <span>· {shortDate(r.quotedAt)}</span>
+                  <span className={`inline-block rounded px-1 py-px text-[9px] font-bold ${r.active ? "bg-emerald-500/12 text-emerald-600" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}>{r.active ? "live" : "off"}</span>
+                </span>
+              </button>
+            );
+          })}
+          {!rates.rows.length && !rates.loading ? (
+            <div className="px-4 py-12 text-center text-xs text-[var(--text-tertiary)]">
+              No vendor rates match this query.
+            </div>
+          ) : null}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
           <div className="min-w-[1080px]">
             <div
               className="grid sticky top-0 z-[1] bg-[var(--bg-card)] border-b border-[var(--border-card)]"
@@ -239,7 +280,7 @@ export function RatesSheet({ rates, catalog, payload, vendors, onOpen, canEdit }
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={ghostBtn} disabled={rates.page <= 1} onClick={() => rates.setPage(rates.page - 1)}>
           <ChevronLeft size={13} /> Prev
         </button>

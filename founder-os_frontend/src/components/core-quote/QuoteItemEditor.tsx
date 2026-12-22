@@ -79,7 +79,97 @@ export default function QuoteItemEditor({
 
   return (
     <div className="space-y-2">
-      <div className="overflow-x-auto rounded-xl border border-[var(--border-card)]">
+      <div className="space-y-2 md:hidden">
+        {items.map((it, i) => {
+          const section = it.kind === "section";
+          const locked = isLocked(it);
+          return (
+            <div key={i} className={`space-y-2 rounded-xl border border-[var(--border-card)] p-3 ${section ? "bg-zinc-50 dark:bg-zinc-900/40" : ""}`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold text-[var(--text-tertiary)]">#{i + 1} {section ? "Section" : "Item"}</span>
+                <div className="flex items-center gap-1">
+                  <button type="button" disabled={i === 0} onClick={() => applyReorder(i, i - 1, "before")} aria-label={`Move item ${i + 1} up`}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-card)] bg-transparent text-xs text-[var(--text-secondary)] disabled:opacity-30">↑</button>
+                  <button type="button" disabled={i === items.length - 1} onClick={() => applyReorder(i, i + 1, "after")} aria-label={`Move item ${i + 1} down`}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-card)] bg-transparent text-xs text-[var(--text-secondary)] disabled:opacity-30">↓</button>
+                  <button type="button" onClick={() => remove(i)} aria-label={`Remove ${section ? "section" : "item"} ${i + 1}`}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-card)] bg-transparent text-[var(--text-tertiary)] hover:text-[var(--color-danger)]"><Trash2 size={15} /></button>
+                </div>
+              </div>
+              {section ? (
+                <>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{labels.name}</span>
+                    <input className={`${INPUT} py-2 font-bold`} value={it.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Section header (e.g. Supply Items)" />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Section note</span>
+                    <textarea className={`${INPUT} py-2`} rows={2} value={it.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="Optional section note" />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{labels.name}</span>
+                    <input className={`${INPUT} py-2`} value={it.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="Item name" />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Spec / description</span>
+                    <textarea className={`${INPUT} py-2`} rows={2} value={it.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="Spec / description" />
+                  </label>
+                  <ItemMediaStrip media={it.media} onRemove={editableMedia ? (mi) => removeMedia(i, mi) : undefined} />
+                  {editableMedia ? (
+                    <label className="inline-flex min-h-10 cursor-pointer items-center gap-1 text-[11px] font-bold text-brand-indigo hover:opacity-80">
+                      + Add attachment
+                      <input type="file" multiple accept="image/*,video/*,.pdf,application/pdf" className="hidden"
+                        onChange={(e) => { void addMedia(i, e.target.files); e.target.value = ""; }} />
+                    </label>
+                  ) : null}
+                  {showRateSource ? (
+                    <div><Badge tone={it.rateSource === "management" ? "success" : it.rateSource === "rate-available" ? "warning" : "neutral"}>{SOURCE_LABEL[it.rateSource]}</Badge></div>
+                  ) : null}
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{labels.rate}</span>
+                      <input type="number" min={0} step="0.01" inputMode="decimal" disabled={locked}
+                        title={locked ? "Already dispatched — the rate is locked" : undefined}
+                        className={`${INPUT} py-2 ${it.rate <= 0 ? "border-[var(--color-warning)]" : ""} disabled:opacity-60`}
+                        value={it.rate || ""} onChange={(e) => set(i, { rate: n(e.target.value) })}
+                        placeholder={it.rateSource === "rate-available" ? "Your rate" : undefined} />
+                    </label>
+                    {showDiscount ? (
+                      <label className="block space-y-1">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Disc %</span>
+                        <input type="number" min={0} max={100} step="0.01" inputMode="decimal" className={`${INPUT} py-2`}
+                          value={it.discountPct || ""} onChange={(e) => set(i, { discountPct: Math.min(100, Math.max(0, n(e.target.value))) })} placeholder="0" />
+                      </label>
+                    ) : null}
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{labels.qty}</span>
+                      <input type="number" min={0} step="any" inputMode="decimal" className={`${INPUT} py-2`} value={it.qty || ""} onChange={(e) => set(i, { qty: n(e.target.value) })} />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Unit</span>
+                      <input className={`${INPUT} py-2`} value={it.unit} onChange={(e) => set(i, { unit: e.target.value })} />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{labels.gst} %</span>
+                      <input type="number" min={0} max={100} step="0.01" inputMode="decimal" disabled={locked}
+                        title={locked ? "Already dispatched — GST is locked" : undefined}
+                        className={`${INPUT} py-2 disabled:opacity-60`} value={it.gstPct} onChange={(e) => set(i, { gstPct: n(e.target.value) })} />
+                    </label>
+                    <div className="flex flex-col justify-end">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{labels.amount}</span>
+                      <span className="py-2 text-right text-sm font-extrabold tabular-nums text-[var(--text-primary)]">{money(it.amount)}</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="hidden overflow-x-auto rounded-xl border border-[var(--border-card)] md:block">
         <table className="w-full min-w-[760px] text-xs">
           <thead className="bg-[var(--bg-input)] text-left text-[11px] text-[var(--text-secondary)]">
             <tr>
@@ -199,13 +289,13 @@ export default function QuoteItemEditor({
           </tbody>
         </table>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={add}>Add item</Button>
-        <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={addSection}>Add section</Button>
-        <span className="text-[11px] text-[var(--text-tertiary)]">Drag ⋮⋮ (or ↑/↓) to reorder items.</span>
+      <div className="flex flex-wrap items-center gap-2 md:gap-3">
+        <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={add} className="w-full sm:w-auto">Add item</Button>
+        <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={addSection} className="w-full sm:w-auto">Add section</Button>
+        <span className="hidden text-[11px] text-[var(--text-tertiary)] md:inline">Drag ⋮⋮ (or ↑/↓) to reorder items.</span>
         {mediaError ? <span className="text-[11px] font-semibold text-[var(--color-danger)]">{mediaError}</span> : null}
         {showSummary ? (
-          <p className="ml-auto text-xs text-[var(--text-secondary)]">
+          <p className="w-full text-xs text-[var(--text-secondary)] sm:ml-auto sm:w-auto">
             Sub total <span className="font-semibold tabular-nums">{money(totals.subTotal)}</span> · GST <span className="font-semibold tabular-nums">{money(totals.gstTotal)}</span> · Total <span className="font-bold tabular-nums text-[var(--text-primary)]">{money(totals.total)}</span>
           </p>
         ) : null}

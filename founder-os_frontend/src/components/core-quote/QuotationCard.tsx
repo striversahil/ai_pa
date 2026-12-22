@@ -77,7 +77,7 @@ export default function QuotationCard({ row, onOpen }: { row: QuoteRow; onOpen: 
       <button
         type="button"
         onClick={onOpen}
-        className="mt-1.5 block w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium text-zinc-800 underline-offset-2 hover:text-indigo-600 hover:underline dark:text-zinc-100 dark:hover:text-indigo-400"
+        className="mt-1.5 block min-h-10 w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium text-zinc-800 underline-offset-2 hover:text-indigo-600 hover:underline dark:text-zinc-100 dark:hover:text-indigo-400"
         title="Open the quote"
       >
         {q.clientName || "—"}

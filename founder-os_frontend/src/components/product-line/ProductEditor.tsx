@@ -116,7 +116,7 @@ export function ProductEditor({ product, guide, categories, canEdit, mut, onClos
             </button>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <span className={label}>Product name</span>
               <input className={field} value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} />
@@ -136,12 +136,12 @@ export function ProductEditor({ product, guide, categories, canEdit, mut, onClos
           </div>
 
           {renaming ? (
-            <div className="flex items-end gap-2 border border-dashed border-[var(--border-card)] rounded-xl p-2.5">
+            <div className="flex flex-col gap-2 rounded-xl border border-dashed border-[var(--border-card)] p-2.5 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <span className={label}>Rename “{category}” to</span>
                 <input className={field} value={renameTo} onChange={(e) => setRenameTo(e.target.value)} autoFocus />
               </div>
-              <button type="button" className={primaryBtn} disabled={busy || !renameTo.trim()} onClick={() => void renameCategory()}>
+              <button type="button" className={`${primaryBtn} w-full sm:w-auto`} disabled={busy || !renameTo.trim()} onClick={() => void renameCategory()}>
                 Rename everywhere
               </button>
             </div>
@@ -164,7 +164,7 @@ export function ProductEditor({ product, guide, categories, canEdit, mut, onClos
               {!aliases.length ? <span className="text-[11px] text-[var(--text-tertiary)]">none yet</span> : null}
             </div>
             {canEdit ? (
-              <div className="flex items-center gap-1.5 mt-2">
+              <div className="mt-2 flex flex-col gap-1.5 sm:flex-row sm:items-center">
                 <input
                   className={field}
                   placeholder="add an alias, e.g. Resham ki jali"
@@ -172,21 +172,21 @@ export function ProductEditor({ product, guide, categories, canEdit, mut, onClos
                   onChange={(e) => setAliasDraft(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addAlias(); } }}
                 />
-                <button type="button" className={ghostBtn} onClick={addAlias}><Plus size={13} /> Add</button>
+                <button type="button" className={`${ghostBtn} w-full sm:w-auto`} onClick={addAlias}><Plus size={13} /> Add</button>
               </div>
             ) : null}
           </div>
 
-          <div className="flex items-center gap-2 border-t border-[var(--border-card)] pt-3">
-            <button type="button" className={primaryBtn} disabled={!canEdit || busy || !dirty} onClick={() => void save()}>
+          <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:bg-transparent md:p-0 md:pt-3">
+            <button type="button" className={`${primaryBtn} flex-1 sm:flex-none`} disabled={!canEdit || busy || !dirty} onClick={() => void save()}>
               <Save size={13} /> Save product
             </button>
-            <button type="button" className={ghostBtn} disabled={!dirty} onClick={() => {
+            <button type="button" className={`${ghostBtn} flex-1 sm:flex-none`} disabled={!dirty} onClick={() => {
               setName(product.label); setCategory(product.category); setAliases(product.aliases); setErr(null);
             }}>
               Reset
             </button>
-            <button type="button" className={`${dangerBtn} ml-auto`} disabled={!isFull} title={isFull ? undefined : "Only management can delete a product"} onClick={() => setConfirmDelete(true)}>
+            <button type="button" className={`${dangerBtn} w-full sm:ml-auto sm:w-auto`} disabled={!isFull} title={isFull ? undefined : "Only management can delete a product"} onClick={() => setConfirmDelete(true)}>
               <Trash2 size={13} /> Delete product
             </button>
           </div>

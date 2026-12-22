@@ -123,7 +123,7 @@ export function PromptDrawer({ canEdit, onClose, onExport, onImport }: Props) {
           <button type="button" className={ghostBtn} onClick={onImport}>
             <ClipboardCheck size={13} /> Paste AI rates
           </button>
-          <span className="ml-auto flex items-center gap-2">
+          <span className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
             {canEdit ? (
               <>
                 <button type="button" className={ghostBtn} disabled={busy} onClick={() => void reset()}>

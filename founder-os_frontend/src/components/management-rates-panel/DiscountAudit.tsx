@@ -87,15 +87,15 @@ export default function DiscountAudit({ onChanged }: { onChanged?: () => void })
                     {r.clientCompany && <span className="font-semibold text-[var(--text-primary)]">{r.clientCompany}</span>}
                     <span className="text-[var(--text-secondary)]">Item {r.itemIndex + 1}{r.itemName ? ` — ${r.itemName}` : ""}{r.qty ? ` · ${r.qty}` : ""}</span>
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[var(--text-secondary)]">
+                  <div className="mt-1 flex flex-col gap-2 text-[var(--text-secondary)] sm:flex-row sm:flex-wrap sm:items-center">
                     <span className="font-mono">₹{r.vendorRate.toLocaleString("en-IN")} → {fmtINR(r.finalRate)}</span>
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">{r.vendorDiscount}% vendor off</span>
+                    <span className="w-fit rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">{r.vendorDiscount}% vendor off</span>
                     <button type="button" disabled={!!busy} onClick={() => { void act(r, "apply"); }}
-                      className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer border-0">
+                      className="min-h-11 w-full rounded-lg border-0 bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer sm:min-h-0 sm:w-auto">
                       {busy === `${keyBase}:apply` ? "Applying…" : `Apply ${r.vendorDiscount}% to customer`}
                     </button>
                     <button type="button" disabled={!!busy} onClick={() => { void act(r, "skip"); }}
-                      className="rounded-lg border border-[var(--border-card)] bg-transparent px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-input)] disabled:opacity-50 cursor-pointer">
+                      className="min-h-11 w-full rounded-lg border border-[var(--border-card)] bg-transparent px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-input)] disabled:opacity-50 cursor-pointer sm:min-h-0 sm:w-auto">
                       {busy === `${keyBase}:skip` ? "Skipping…" : "Skip"}
                     </button>
                   </div>

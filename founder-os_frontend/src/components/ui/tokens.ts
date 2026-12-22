@@ -6,10 +6,10 @@ export const field = "w-full px-3 py-2 bg-[var(--bg-input)] border border-[var(-
 
 export const label = "block text-[11px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]";
 
-export const primaryBtn = "inline-flex items-center gap-1.5 px-3.5 py-2 bg-brand-indigo text-white font-bold text-xs rounded-xl hover:opacity-90 disabled:opacity-40 cursor-pointer border-0 transition-opacity";
+export const primaryBtn = "inline-flex min-h-11 md:min-h-0 items-center justify-center gap-1.5 px-3.5 py-2 bg-brand-indigo text-white font-bold text-xs rounded-xl hover:opacity-90 disabled:opacity-40 cursor-pointer border-0 transition-opacity";
 
-export const ghostBtn = "inline-flex items-center gap-1.5 px-3 py-1.5 border border-[var(--border-card)] hover:bg-[var(--bg-input)] font-bold text-xs rounded-xl cursor-pointer bg-transparent text-[var(--text-primary)] transition-colors";
+export const ghostBtn = "inline-flex min-h-11 md:min-h-0 items-center justify-center gap-1.5 px-3 py-1.5 border border-[var(--border-card)] hover:bg-[var(--bg-input)] font-bold text-xs rounded-xl cursor-pointer bg-transparent text-[var(--text-primary)] transition-colors";
 
-export const dangerBtn = "inline-flex items-center gap-1.5 px-3 py-1.5 font-bold text-xs rounded-xl cursor-pointer border border-[color-mix(in_srgb,var(--color-danger)_30%,transparent)] text-[var(--color-danger)] hover:bg-[var(--color-danger)] hover:text-white bg-transparent transition-colors";
+export const dangerBtn = "inline-flex min-h-11 md:min-h-0 items-center justify-center gap-1.5 px-3 py-1.5 font-bold text-xs rounded-xl cursor-pointer border border-[color-mix(in_srgb,var(--color-danger)_30%,transparent)] text-[var(--color-danger)] hover:bg-[var(--color-danger)] hover:text-white bg-transparent transition-colors";
 
-export const iconBtn = "inline-flex items-center justify-center h-7 w-7 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)] cursor-pointer bg-transparent border-0 transition-colors";
+export const iconBtn = "inline-flex h-11 w-11 md:h-7 md:w-7 items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)] cursor-pointer bg-transparent border-0 transition-colors";

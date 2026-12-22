@@ -208,7 +208,7 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
 
           {!loading ? (
             <>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <span className={label}>Vendor</span>
                   <select className={field} value={draft.vendorId} onChange={(e) => setDraft({ ...draft, vendorId: e.target.value })} disabled={!canEdit}>
@@ -251,12 +251,12 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
                   <input className={`${field} font-bold`} value={net != null ? fmtINR(net) : "—"} readOnly /></div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div><span className={label}>Photo URL / KV path</span>
                   <input className={field} value={draft.imageUrl} onChange={(e) => setDraft({ ...draft, imageUrl: e.target.value })} disabled={!canEdit} /></div>
                 <div><span className={label}>Video URL</span>
                   <input className={field} value={draft.videoUrl} onChange={(e) => setDraft({ ...draft, videoUrl: e.target.value })} disabled={!canEdit} /></div>
-                <div className="col-span-2"><span className={label}>Notes</span>
+                <div className="sm:col-span-2"><span className={label}>Notes</span>
                   <textarea className={`${field} min-h-16`} value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} disabled={!canEdit} /></div>
               </div>
 
@@ -280,11 +280,11 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
                   title={null}
                 />
 
-                <div className="flex items-center gap-1.5 pt-1">
-                  <input className={`${field} w-48`} placeholder="extra key (e.g. brand)" value={specKey} onChange={(e) => setSpecKey(e.target.value)} />
+                <div className="flex flex-col gap-1.5 pt-1 sm:flex-row sm:items-center">
+                  <input className={`${field} sm:w-48`} placeholder="extra key (e.g. brand)" value={specKey} onChange={(e) => setSpecKey(e.target.value)} />
                   <button
                     type="button"
-                    className={ghostBtn}
+                    className={`${ghostBtn} w-full sm:w-auto`}
                     disabled={!canEdit || !specKey.trim()}
                     onClick={() => { setSpec(specKey.trim(), ""); setSpecKey(""); }}
                   >
@@ -294,17 +294,17 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 border-t border-[var(--border-card)] pt-3">
-                <button type="button" className={primaryBtn} disabled={!canEdit || busy} onClick={() => void save()}>
+              <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:bg-transparent md:p-0 md:pt-3">
+                <button type="button" className={`${primaryBtn} flex-1 sm:flex-none`} disabled={!canEdit || busy} onClick={() => void save()}>
                   <Save size={13} /> {rateId ? "Save rate" : "Create rate"}
                 </button>
                 {rateId ? (
                   <>
-                    <button type="button" className={ghostBtn} disabled={!canEdit || busy}
+                    <button type="button" className={`${ghostBtn} flex-1 sm:flex-none`} disabled={!canEdit || busy}
                       onClick={() => { void productLineApi.setRateActive(String(rateId), !(rate?.active ?? true)).then(onChanged); }}>
                       {rate?.active ? "Turn off" : "Turn on"}
                     </button>
-                    <button type="button" className={`${dangerBtn} ml-auto`} disabled={!canEdit || busy} onClick={() => setConfirmDelete(true)}>
+                    <button type="button" className={`${dangerBtn} w-full sm:ml-auto sm:w-auto`} disabled={!canEdit || busy} onClick={() => setConfirmDelete(true)}>
                       <Trash2 size={13} /> Delete
                     </button>
                   </>

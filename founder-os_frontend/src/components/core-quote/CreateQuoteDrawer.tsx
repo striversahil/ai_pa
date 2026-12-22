@@ -45,7 +45,7 @@ export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
   return (
     <>
       <Drawer title={enquiry.clientCompany || "Enquiry"} subtitle={`Enquiry ${enquiry.enquiryNumber} · new quotation`} onClose={onClose} width="max-w-4xl">
-        <div className="space-y-4 p-5">
+        <div className="space-y-4 p-0 md:p-5">
           {pre.loading && !pre.data ? <SkeletonCard /> : pre.error && !pre.data ? <ErrorState message="Could not load the prefill." onRetry={pre.refresh} /> : null}
           {pre.data?.live ? (
             <p className="rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3 text-xs">
@@ -64,12 +64,12 @@ export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
                 </p>
               )}
               <QuoteItemEditor items={lines} onChange={setItems} labels={tpl.columnLabels} gstMode={tpl.gstMode} defaultGst={tpl.defaultGstPct} showSummary={false} />
-              <div className="sticky bottom-[-20px] -mx-5 -mb-5 flex flex-wrap items-center gap-3 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-5 py-3 text-xs">
+              <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-xs md:-mx-5 md:-mb-5 md:gap-3 md:px-5">
                 <span>Sub total <b className="tabular-nums">₹{money(totals.subTotal)}</b></span>
                 <span>GST <b className="tabular-nums">₹{money(totals.gstTotal)}</b></span>
                 <span>Total <b className="tabular-nums">₹{money(totals.total)}</b></span>
                 {err ? <span className="text-[var(--color-danger)]">{err}</span> : null}
-                <Button variant="primary" size="sm" icon={<FilePlus2 size={13} />} className="ml-auto" onClick={create} disabled={busy || lines.length === 0 || !!pre.data?.live}>
+                <Button variant="primary" size="sm" icon={<FilePlus2 size={13} />} className="ml-auto w-full sm:w-auto" onClick={create} disabled={busy || lines.length === 0 || !!pre.data?.live}>
                   {busy ? "Creating…" : "Create quotation"}
                 </Button>
               </div>

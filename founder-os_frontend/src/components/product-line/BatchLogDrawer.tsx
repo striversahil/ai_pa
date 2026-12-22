@@ -128,10 +128,10 @@ export function BatchLogDrawer({ canEdit, onClose, onChanged, onViewRates }: Pro
                         ))}
                       </div>
                     ) : null}
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        className={ghostBtn}
+                        className={`${ghostBtn} flex-1 sm:flex-none`}
                         disabled={deleted || !(b.liveCount ?? b.createdCount)}
                         onClick={() => onViewRates(b.id)}
                       >
@@ -140,7 +140,7 @@ export function BatchLogDrawer({ canEdit, onClose, onChanged, onViewRates }: Pro
                       {canEdit ? (
                         <button
                           type="button"
-                          className={`${ghostBtn} ml-auto text-[var(--color-danger)]`}
+                          className={`${ghostBtn} w-full text-[var(--color-danger)] sm:ml-auto sm:w-auto`}
                           disabled={deleted || !(b.liveCount ?? b.createdCount) || busy}
                           onClick={() => { setErr(null); setConfirmId(b.id); }}
                         >
@@ -161,7 +161,7 @@ export function BatchLogDrawer({ canEdit, onClose, onChanged, onViewRates }: Pro
         </p>
 
         <div className="flex justify-end">
-          <button type="button" className={ghostBtn} onClick={onClose}>Done</button>
+          <button type="button" className={`${ghostBtn} w-full sm:w-auto`} onClick={onClose}>Done</button>
         </div>
 
         <ConfirmDialog

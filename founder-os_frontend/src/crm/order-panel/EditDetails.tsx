@@ -173,11 +173,11 @@ export default function SoEditDetails({
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
           Document total <b className="tabular-nums text-zinc-800 dark:text-zinc-100">{money(live.total)}</b>
         </p>
-        <div className="flex gap-2">
+        <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300"
+            className="min-h-11 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 md:min-h-0"
           >
             Cancel
           </button>
@@ -185,7 +185,7 @@ export default function SoEditDetails({
             type="button"
             onClick={() => { void save(); }}
             disabled={!canSave}
-            className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-zinc-300 dark:disabled:bg-zinc-800"
+            className="min-h-11 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-zinc-300 dark:disabled:bg-zinc-800 md:min-h-0"
           >
             {busy ? "Saving…" : "Save details"}
           </button>

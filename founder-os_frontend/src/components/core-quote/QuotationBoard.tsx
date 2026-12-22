@@ -131,7 +131,7 @@ export default function QuotationBoard() {
         <Kpi label="Open value" value={inrShort(facets?.openValue ?? 0)} icon={Wallet} accent="text-zinc-700 dark:text-zinc-200" />
       </div>
 
-      <nav className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60" aria-label="Quote status">
+      <nav className="flex gap-1 overflow-x-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 md:flex-wrap" aria-label="Quote status">
         {TABS.map(({ key, label }) => {
           const count = tabCounts[key];
           return (
@@ -155,7 +155,7 @@ export default function QuotationBoard() {
       </nav>
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative min-w-[220px] flex-1 max-w-xl">
+        <div className="relative min-w-[220px] flex-1 max-w-xl basis-full sm:basis-auto">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
           <input
             value={list.q}
@@ -178,7 +178,7 @@ export default function QuotationBoard() {
           }}
           onDeleteView={saved.remove}
         />
-        <div className="ml-auto text-right text-[11px] text-zinc-500">
+        <div className="w-full text-left text-[11px] text-zinc-500 sm:ml-auto sm:w-auto sm:text-right">
           {list.total > 0 ? (
             <div>
               <span className="font-semibold text-zinc-700 dark:text-zinc-200">{list.total} quote{list.total === 1 ? "" : "s"}</span>

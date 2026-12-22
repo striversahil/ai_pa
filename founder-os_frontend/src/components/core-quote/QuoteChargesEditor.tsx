@@ -76,8 +76,8 @@ export default function QuoteChargesEditor({
         </label>
         <label className="block">
           <span className={LABEL}>Round off (₹, signed)</span>
-          <div className="flex gap-1">
-            <input type="number" step="0.01" className={`${INPUT} ${lock}`} disabled={disabled} value={charges.roundOff} onChange={(e) => set({ roundOff: e.target.value })} placeholder="0" />
+          <div className="flex flex-wrap gap-1">
+            <input type="number" step="0.01" className={`${INPUT} ${lock} min-w-0 flex-1`} disabled={disabled} value={charges.roundOff} onChange={(e) => set({ roundOff: e.target.value })} placeholder="0" />
             <button
               type="button"
               disabled={disabled}
@@ -96,7 +96,7 @@ export default function QuoteChargesEditor({
         {live.shippingBase > 0 ? <span>Packaging &amp; Forwarding <b className="tabular-nums">{money(live.shippingBase)}</b> (+GST {money(live.shippingGst)})</span> : null}
         <span>GST <b className="tabular-nums text-[var(--text-primary)]">{money(live.gstTotal)}</b></span>
         {live.roundOff !== 0 ? <span>Round off <b className="tabular-nums">{live.roundOff > 0 ? "+" : "−"} {money(Math.abs(live.roundOff))}</b></span> : null}
-        <span className="ml-auto">Total <b className="text-sm tabular-nums text-[var(--text-primary)]">{money(live.total)}</b></span>
+        <span className="w-full sm:ml-auto sm:w-auto">Total <b className="text-sm tabular-nums text-[var(--text-primary)]">{money(live.total)}</b></span>
       </div>
     </section>
   );

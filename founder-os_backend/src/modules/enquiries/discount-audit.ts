@@ -89,6 +89,16 @@ export interface RepairFail {
   error: string;
 }
 
+const r2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** A decided line is never a rate-available bypass. */
+function clearDecidedBypass(it: any): void {
+  if (!(Number(it?.finalRate) > 0)) return;
+  it.rateAvailable = false;
+  delete it.rateAvailableNote;
+  delete it.rateAvailableAt;
+}
+
 /** Apply (record customer discount) or skip one item from the audit list. */
 export function applyDiscountRepair(
   items: any[],
@@ -103,9 +113,23 @@ export function applyDiscountRepair(
   const it = { ...(items[idx] as any) };
   const vd = vendorDiscountOf(it);
   const next = items.map((x: any, i: number) => (i === idx ? it : x));
+  const q = selectedRateOf(it);
+  const vendorRate = Number(q?.rate) || 0;
+  const finalRate = Number(it.finalRate) || 0;
   if (action === 'skip') {
     it.discountReviewSkippedAt = nowIso;
-    return { ok: true, items: next, note: `Discount reviewed — vendor ${vd}% not passed to customer for item ${idx + 1}` };
+    if (vd > 0) it.finalVendorDiscountPercent = vd;
+    clearDecidedBypass(it);
+    const bits = [
+      vendorRate > 0 ? `vendor ₹${vendorRate}${vd > 0 ? ` (${vd}% vendor discount)` : ''}` : '',
+      `final ₹${finalRate}`,
+      `customer discount 0% (vendor ${vd}% not passed on)`,
+    ].filter(Boolean);
+    return {
+      ok: true,
+      items: next,
+      note: `Discount reviewed — item ${idx + 1}: ${bits.join('; ')}`,
+    };
   }
   if (action !== 'apply') return { ok: false, error: 'Unknown action' };
   const raw = discount === undefined || discount === null || discount === '' ? vd : Number(discount);
@@ -115,21 +139,23 @@ export function applyDiscountRepair(
   else delete it.finalDiscountPercent;
   if (vd > 0) it.finalVendorDiscountPercent = vd;
   delete it.discountReviewSkippedAt;
-  const q = selectedRateOf(it);
-  const vendorRate = Number(q?.rate) || 0;
-  const finalRate = Number(it.finalRate) || 0;
+  const discountedBase = vendorRate > 0 ? r2(vendorRate * (1 - d / 100)) : 0;
+  const listRate = finalRate > 0 ? r2(d > 0 && d < 100 ? finalRate / (1 - d / 100) : finalRate) : 0;
   if (vendorRate > 0 && finalRate > 0) {
-    it.markup = Math.round((finalRate - vendorRate * (1 - d / 100)) * 100) / 100;
+    it.markup = r2(finalRate - discountedBase);
   }
-  // A decided line is never a bypass.
-  if (finalRate > 0) {
-    it.rateAvailable = false;
-    delete it.rateAvailableNote;
-    delete it.rateAvailableAt;
-  }
+  clearDecidedBypass(it);
+  const bits = [
+    vendorRate > 0 ? `vendor ₹${vendorRate}${vd > 0 ? ` (${vd}% vendor discount)` : ''}` : '',
+    discountedBase > 0 ? `discounted base ₹${discountedBase}` : '',
+    it.markup !== undefined ? `markup ₹${it.markup}` : '',
+    `customer discount ${d}%`,
+    listRate > 0 ? `list ₹${listRate}` : '',
+    `final ₹${finalRate}`,
+  ].filter(Boolean);
   return {
     ok: true,
     items: next,
-    note: `Customer discount ${d}% recorded on item ${idx + 1}${vd > 0 ? ` (vendor offered ${vd}%)` : ''}`,
+    note: `Customer discount ${d}% recorded on item ${idx + 1}${vd > 0 ? ` (vendor offered ${vd}%)` : ''} — ${bits.join('; ')}`,
   };
 }

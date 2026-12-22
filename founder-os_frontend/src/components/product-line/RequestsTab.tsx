@@ -68,9 +68,9 @@ export function RequestsTab({ isFull, products }: { isFull: boolean; products: K
             ? "Requests from procurement: approve a spec change or a new product."
             : "Ask management to change a concluded product's spec or add a new product."}
         </p>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto">
           <button type="button" className={ghostBtn} onClick={() => void load()} disabled={busy} aria-label="Refresh"><RefreshCw size={13} /></button>
-          <button type="button" className={primaryBtn} onClick={() => setCreating((v) => !v)}><Plus size={13} /> Raise request</button>
+          <button type="button" className={`${primaryBtn} flex-1 sm:flex-none`} onClick={() => setCreating((v) => !v)}><Plus size={13} /> Raise request</button>
         </div>
       </div>
 
@@ -80,7 +80,7 @@ export function RequestsTab({ isFull, products }: { isFull: boolean; products: K
       {creating ? (
         <div className={`${panel} p-3 space-y-2`}>
           <div className="flex flex-wrap items-end gap-2">
-            <div className="w-44">
+            <div className="w-full sm:w-44">
               <span className={label}>Kind</span>
               <select className={field} value={kind} onChange={(e) => setKind(e.target.value as any)}>
                 <option value="modify_spec">Change a spec</option>
@@ -88,7 +88,7 @@ export function RequestsTab({ isFull, products }: { isFull: boolean; products: K
               </select>
             </div>
             {kind === "modify_spec" ? (
-              <div className="min-w-56 flex-1">
+              <div className="min-w-0 flex-1 basis-full sm:min-w-56 sm:basis-auto">
                 <span className={label}>Product</span>
                 <select className={field} value={productId} onChange={(e) => setProductId(e.target.value)}>
                   <option value="">Select a product…</option>
@@ -96,7 +96,7 @@ export function RequestsTab({ isFull, products }: { isFull: boolean; products: K
                 </select>
               </div>
             ) : (
-              <div className="min-w-56 flex-1">
+              <div className="min-w-0 flex-1 basis-full sm:min-w-56 sm:basis-auto">
                 <span className={label}>Proposed product name</span>
                 <input className={field} value={productName} onChange={(e) => setProductName(e.target.value)} />
               </div>
@@ -106,9 +106,9 @@ export function RequestsTab({ isFull, products }: { isFull: boolean; products: K
             <span className={label}>What do you need?</span>
             <textarea className={`${field} h-24`} value={noteText} onChange={(e) => setNoteText(e.target.value)} placeholder="Describe the change (specs, reason)…" />
           </div>
-          <div className="flex gap-2">
-            <button type="button" className={primaryBtn} disabled={busy} onClick={() => void submit()}>Send to management</button>
-            <button type="button" className={ghostBtn} onClick={() => { setCreating(false); setErr(null); }}>Cancel</button>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <button type="button" className={`${primaryBtn} w-full sm:w-auto`} disabled={busy} onClick={() => void submit()}>Send to management</button>
+            <button type="button" className={`${ghostBtn} w-full sm:w-auto`} onClick={() => { setCreating(false); setErr(null); }}>Cancel</button>
           </div>
         </div>
       ) : null}
@@ -120,14 +120,14 @@ export function RequestsTab({ isFull, products }: { isFull: boolean; products: K
               <span className={`rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide ${STATUS_TONE[r.status] ?? ""}`}>{r.status}</span>
               <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{r.kind === "new_product" ? "New product" : "Spec change"}</span>
               <span className="text-[12px] font-bold text-[var(--text-primary)]">{r.productName || r.productId || "—"}</span>
-              <span className="ml-auto text-[10px] text-[var(--text-tertiary)]">{r.requestedBy} · {String(r.createdAt ?? "").slice(0, 10)}</span>
+              <span className="text-[10px] text-[var(--text-tertiary)] sm:ml-auto">{r.requestedBy} · {String(r.createdAt ?? "").slice(0, 10)}</span>
             </div>
             <p className="text-[12px] text-[var(--text-secondary)] whitespace-pre-wrap">{r.note}</p>
             {r.decidedAt ? <p className="text-[10px] text-[var(--text-tertiary)]">{r.status} by {r.decidedBy} · {String(r.decidedAt).slice(0, 10)}{r.decisionNote ? ` · ${r.decisionNote}` : ""}</p> : null}
             {isFull && r.status === "open" ? (
-              <div className="flex gap-2 pt-1">
-                <button type="button" className={ghostBtn} disabled={busy} onClick={() => void decide(r.id, "approved")}><Check size={12} /> Approve</button>
-                <button type="button" className={ghostBtn} disabled={busy} onClick={() => void decide(r.id, "rejected")}><X size={12} /> Reject</button>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="button" className={`${ghostBtn} flex-1 sm:flex-none`} disabled={busy} onClick={() => void decide(r.id, "approved")}><Check size={12} /> Approve</button>
+                <button type="button" className={`${ghostBtn} flex-1 sm:flex-none`} disabled={busy} onClick={() => void decide(r.id, "rejected")}><X size={12} /> Reject</button>
               </div>
             ) : null}
           </div>

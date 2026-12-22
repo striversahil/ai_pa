@@ -170,7 +170,7 @@ export default function QuoteEditDetails({
       <section className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className={LABEL}>Attachments (carried to the Sales Order)</h4>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-card)] px-2.5 py-1.5 text-[11px] font-semibold hover:bg-[var(--bg-input)]">
+          <label className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--border-card)] px-2.5 py-1.5 text-[11px] font-semibold hover:bg-[var(--bg-input)] sm:w-auto">
             <Paperclip className="h-3.5 w-3.5" />
             {uploading ? "Uploading…" : "Add attachment"}
             <input type="file" accept="application/pdf,image/*" className="hidden" disabled={uploading || busy}
@@ -196,8 +196,8 @@ export default function QuoteEditDetails({
         )}
       </section>
 
-      <div className="flex justify-end gap-2">
-        <Button size="sm" variant="primary" disabled={busy} onClick={save}>Save details</Button>
+      <div className="sticky bottom-0 z-10 -mx-4 flex justify-end gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
+        <Button size="sm" variant="primary" disabled={busy} onClick={save} className="w-full sm:w-auto">Save details</Button>
       </div>
     </div>
   );

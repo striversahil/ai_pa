@@ -15,6 +15,7 @@ import { AlertTriangle, CheckCircle2, ClipboardPaste, Copy, History, Plus, Uploa
 import { Drawer } from "@/components/ui";
 import { field, fmtINR, ghostBtn, iconBtn, label, panel, primaryBtn } from "../product-line-dashboard/helpers";
 import { productLineApi } from "@/product-line/api";
+import { RateImportPreviewList } from "./RateImportPreviewList";
 import type { ImportPreview, ImportResult, NewVendorCandidate, VendorDecision, VendorRow } from "@/product-line/types";
 
 const errMsg = (e: unknown) => String((e as any)?.message ?? "import failed");
@@ -166,7 +167,7 @@ export function RateImporter({ vendors, onClose, onChanged, onCopyPrompt, onOpen
               <X size={13} /> Start over
             </button>
           ) : null}
-          <span className="ml-auto text-[10px] text-[var(--text-tertiary)]">one paste is capped at 500 rows</span>
+          <span className="w-full text-[10px] text-[var(--text-tertiary)] sm:ml-auto sm:w-auto">one paste is capped at 500 rows</span>
         </div>
 
         {!preview && !result ? (
@@ -249,7 +250,7 @@ export function RateImporter({ vendors, onClose, onChanged, onCopyPrompt, onOpen
                       </div>
 
                       {choice === "create" ? (
-                        <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
                           <div><span className={label}>Vendor name</span>
                             <input className={field} value={d.name} onChange={(e) => setDraft(v.name, { name: e.target.value })} /></div>
                           <div><span className={label}>City / location</span>
@@ -264,7 +265,7 @@ export function RateImporter({ vendors, onClose, onChanged, onCopyPrompt, onOpen
                             <input className={field} value={d.contactPhone1} onChange={(e) => setDraft(v.name, { contactPhone1: e.target.value })} /></div>
                           <div><span className={label}>Phone 2</span>
                             <input className={field} value={d.contactPhone2} onChange={(e) => setDraft(v.name, { contactPhone2: e.target.value })} /></div>
-                          <div className="col-span-2"><span className={label}>Address</span>
+                          <div className="col-span-1 sm:col-span-2"><span className={label}>Address</span>
                             <input className={field} value={d.address} onChange={(e) => setDraft(v.name, { address: e.target.value })} /></div>
                           <div><span className={label}>Year established</span>
                             <input className={field} inputMode="numeric" value={d.yearEstablished ?? ""}
@@ -290,34 +291,7 @@ export function RateImporter({ vendors, onClose, onChanged, onCopyPrompt, onOpen
             ) : null}
 
             {/* Row resolution */}
-            <div className={`${panel} overflow-hidden`}>
-              <div className="grid grid-cols-[36px_minmax(0,1.3fr)_minmax(0,1fr)_90px_1fr] gap-2 px-3 py-1.5 border-b border-[var(--border-card)] text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
-                <span>#</span><span>Product</span><span>Vendor</span><span className="text-right">Price</span><span>Status</span>
-              </div>
-              <div className="max-h-64 overflow-y-auto divide-y divide-[var(--border-card)]/50">
-                {preview.rows.map((r) => (
-                  <div key={r.index} className="grid grid-cols-[36px_minmax(0,1.3fr)_minmax(0,1fr)_90px_1fr] gap-2 px-3 py-1 items-center">
-                    <span className="text-[10px] tabular-nums text-[var(--text-tertiary)]">{r.index}</span>
-                    <span className="min-w-0">
-                      <span className="block text-[11px] font-bold text-[var(--text-primary)] truncate">{r.productLabel ?? r.productKey ?? "—"}</span>
-                      {r.productKey ? <span className="block text-[9px] font-mono text-[var(--text-tertiary)] truncate">{r.productKey}</span> : null}
-                    </span>
-                    <span className="min-w-0 text-[10.5px] text-[var(--text-secondary)] truncate">
-                      {r.vendor || "—"}
-                      {r.isNewVendor ? <span className="ml-1 text-[9px] font-bold text-amber-600">new</span> : null}
-                    </span>
-                    <span className="text-right text-[10.5px] tabular-nums text-[var(--text-primary)]">{fmtINR(r.price)}</span>
-                    <span className="min-w-0 text-[10px]">
-                      {r.ok ? (
-                        <span className="inline-flex items-center gap-1 font-bold text-emerald-600"><CheckCircle2 size={10} /> ready</span>
-                      ) : (
-                        <span className="block text-[var(--color-danger)] font-semibold truncate" title={r.error}>{r.error}</span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <RateImportPreviewList rows={preview.rows} />
           </>
         ) : null}
 
@@ -337,16 +311,16 @@ export function RateImporter({ vendors, onClose, onChanged, onCopyPrompt, onOpen
                 <div className="px-2.5 py-1.5 text-[9.5px] font-extrabold uppercase tracking-wider text-[var(--color-danger)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] border-b border-[var(--border-card)]">
                   Rejected rows — why
                 </div>
-                <div className="max-h-48 overflow-y-auto divide-y divide-[var(--border-card)]/50">
-                  <div className="grid grid-cols-[28px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.7fr)] gap-2 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-[var(--text-tertiary)]">
+                <div className="max-h-48 divide-y divide-[var(--border-card)]/50 overflow-y-auto">
+                  <div className="hidden grid-cols-[28px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.7fr)] gap-2 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] md:grid">
                     <span>#</span><span>Vendor</span><span>Product</span><span>Reason</span>
                   </div>
                   {result.failed.map((f) => (
-                    <div key={f.row} className="grid grid-cols-[28px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.7fr)] gap-2 px-2.5 py-1 items-start">
-                      <span className="text-[10px] tabular-nums text-[var(--text-tertiary)]">{f.row}</span>
-                      <span className="text-[10.5px] text-[var(--text-secondary)] break-words">{f.vendor || "—"}</span>
-                      <span className="text-[10.5px] text-[var(--text-secondary)] break-words">{f.product || "—"}</span>
-                      <span className="text-[10.5px] font-semibold text-[var(--color-danger)] break-words">{f.error}</span>
+                    <div key={f.row} className="space-y-0.5 px-2.5 py-2 text-[10.5px] md:grid md:grid-cols-[28px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.7fr)] md:gap-2 md:space-y-0 md:py-1 md:items-start">
+                      <span className="text-[10px] tabular-nums text-[var(--text-tertiary)]">#{f.row}</span>
+                      <span className="break-words text-[var(--text-secondary)]">{f.vendor || "—"}</span>
+                      <span className="break-words text-[var(--text-secondary)]">{f.product || "—"}</span>
+                      <span className="break-words font-semibold text-[var(--color-danger)]">{f.error}</span>
                     </div>
                   ))}
                 </div>
@@ -359,20 +333,20 @@ export function RateImporter({ vendors, onClose, onChanged, onCopyPrompt, onOpen
           </div>
         ) : null}
 
-        <div className="flex items-center gap-2 border-t border-[var(--border-card)] pt-3">
+        <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:bg-transparent md:p-0 md:pt-3">
           {!preview && !result ? (
-            <button type="button" className={primaryBtn} disabled={busy || !text.trim()} onClick={() => void preview_()}>
+            <button type="button" className={`${primaryBtn} w-full sm:w-auto`} disabled={busy || !text.trim()} onClick={() => void preview_()}>
               <Upload size={13} /> {busy ? "Checking…" : "Preview rows"}
             </button>
           ) : null}
           {preview && !result ? (
-            <button type="button" className={primaryBtn} disabled={busy || blocked > 0 || importable === 0} onClick={() => void runImport()}>
+            <button type="button" className={`${primaryBtn} w-full sm:w-auto`} disabled={busy || blocked > 0 || importable === 0} onClick={() => void runImport()}>
               <Plus size={13} /> {busy ? "Importing…" : `Import ${importable} row${importable === 1 ? "" : "s"}`}
             </button>
           ) : null}
-          <button type="button" className={ghostBtn} onClick={onClose}>Close</button>
+          <button type="button" className={`${ghostBtn} w-full sm:w-auto`} onClick={onClose}>Close</button>
           {blocked ? (
-            <span className="ml-auto text-[10px] font-semibold text-[var(--color-danger)]">
+            <span className="w-full text-[10px] font-semibold text-[var(--color-danger)] sm:ml-auto sm:w-auto">
               pick an existing vendor for {blocked} “map” decision{blocked === 1 ? "" : "s"}
             </span>
           ) : null}

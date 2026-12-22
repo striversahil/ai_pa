@@ -164,7 +164,7 @@ export default function SalesDispatchPanel() {
               : `Opens on your region (${ownRegion}); pick another region to view its orders. Dispatch dates can be set on your region's orders.`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <span className={`${PILL} border-[var(--border-card)] bg-[var(--surface-sunken)] text-[var(--text-tertiary)]`}>
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
@@ -193,7 +193,7 @@ export default function SalesDispatchPanel() {
       </div>
 
       <div className="space-y-2">
-        <nav className="inline-flex gap-1 rounded-xl border border-[var(--border-card)] bg-[var(--surface-soft)] p-1" aria-label="Dispatch bucket">
+        <nav className="flex w-full gap-1 overflow-x-auto rounded-xl border border-[var(--border-card)] bg-[var(--surface-soft)] p-1 sm:w-fit" aria-label="Dispatch bucket">
           {(["incomplete", "completed"] as SalesBucket[]).map((b) => (
             <button
               key={b}
@@ -210,7 +210,7 @@ export default function SalesDispatchPanel() {
             </button>
           ))}
         </nav>
-        <nav className="flex flex-wrap gap-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1" aria-label="Dispatch status">
+        <nav className="flex gap-1 overflow-x-auto rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1 md:flex-wrap" aria-label="Dispatch status">
           {STATUS_TABS.map((t) => {
             const count = statusCount(t.key, counts);
             return (
@@ -218,7 +218,7 @@ export default function SalesDispatchPanel() {
                 key={t.key}
                 type="button"
                 onClick={() => setStatusView(t.key)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors md:min-h-0 ${
                   statusView === t.key ? "bg-indigo-600 text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-input)]"
                 }`}
               >
@@ -235,7 +235,7 @@ export default function SalesDispatchPanel() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative min-w-[220px] flex-1 max-w-xl">
+        <div className="relative min-w-0 max-w-xl flex-1 basis-full sm:min-w-[220px] sm:basis-auto">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" />
           <input
             value={list.q}
@@ -258,7 +258,7 @@ export default function SalesDispatchPanel() {
           }}
           onDeleteView={saved.remove}
         />
-        <div className="ml-auto text-right text-[11px] text-[var(--text-secondary)]">
+        <div className="w-full text-left text-[11px] text-[var(--text-secondary)] sm:ml-auto sm:w-auto sm:text-right">
           <div>
             <span className="font-semibold text-[var(--text-primary)]">{list.total} order{list.total === 1 ? "" : "s"}</span>
             {" · "}

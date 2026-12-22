@@ -94,7 +94,7 @@ export function SpecFieldGrid({ product, values, onChange, disabled = false, tit
         const isActive = active.has(key);
         const isReq = required.has(key);
         return (
-          <div key={key} className="grid grid-cols-[minmax(0,180px)_1fr] items-center gap-2">
+          <div key={key} className="grid grid-cols-1 items-center gap-1.5 md:grid-cols-[minmax(0,180px)_1fr] md:gap-2">
             <span
               className={`truncate text-[11px] font-semibold ${isActive ? "text-[var(--text-secondary)]" : "text-[var(--text-tertiary)]"}`}
               title={isActive ? key : `${key} — not applicable right now`}

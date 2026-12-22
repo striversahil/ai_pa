@@ -90,7 +90,7 @@ export function SalesOrderCard({
       <button
         type="button"
         onClick={() => onOpen(order, "view")}
-        className="mt-1.5 block w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium text-[var(--text-primary)] underline-offset-2 hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
+        className="mt-1.5 block min-h-10 w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium text-[var(--text-primary)] underline-offset-2 hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
         title="Open the full SO detail"
       >
         {order.customerName || "—"}
@@ -118,7 +118,7 @@ export function SalesOrderCard({
         {canSetDates && (
           <button
             onClick={() => onOpen(order, "schedule")}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-brand-indigo)] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:opacity-90"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--color-brand-indigo)] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:opacity-90 md:min-h-0"
           >
             <CalendarClock className="h-3.5 w-3.5" />
             {committed ? "Update dispatch date" : "Set dispatch date"}

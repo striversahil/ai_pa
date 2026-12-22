@@ -42,25 +42,25 @@ export function Drawer({ title, subtitle, onClose, width = "max-w-2xl", headerRi
       onClick={onClose}
     >
       <aside
-        className={`w-full ${width} h-full overflow-y-auto bg-[var(--bg-card)] border-l border-[var(--border-card)] shadow-2xl`}
+        className={`w-full max-w-none ${width} h-full overflow-y-auto overscroll-contain bg-[var(--bg-card)] border-l border-[var(--border-card)] shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3.5 bg-[var(--bg-card)] border-b border-[var(--border-card)]">
-          <div className="min-w-0">
-            <h3 className="font-extrabold tracking-tight text-[var(--text-primary)] truncate">{title}</h3>
-            {subtitle ? <p className="text-[11px] text-[var(--text-tertiary)] truncate">{subtitle}</p> : null}
+        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:flex-nowrap md:px-5 md:py-3.5">
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate font-extrabold tracking-tight text-[var(--text-primary)]">{title}</h3>
+            {subtitle ? <p className="truncate text-[11px] text-[var(--text-tertiary)]">{subtitle}</p> : null}
           </div>
-          {headerRight ? <div className="ml-auto flex items-center gap-1.5">{headerRight}</div> : null}
+          {headerRight ? <div className="order-3 flex w-full flex-wrap items-center gap-1.5 md:order-none md:ml-auto md:w-auto md:justify-end">{headerRight}</div> : null}
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className={`inline-flex items-center justify-center h-8 w-8 rounded-lg hover:bg-[var(--bg-input)] text-[var(--text-tertiary)] ${headerRight ? "" : "ml-auto"}`}
+            className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--text-tertiary)] hover:bg-[var(--bg-input)] md:h-8 md:w-8 ${headerRight ? "" : "ml-auto"}`}
           >
             <X size={16} />
           </button>
         </header>
-        <div className="px-5 py-4">{children}</div>
+        <div className="px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:px-5">{children}</div>
       </aside>
     </div>
     </OverlayPortal>

@@ -427,11 +427,11 @@ export default function OrderPanel({
     <OverlayPortal>
     <div className={`fixed inset-0 ${OVERLAY_Z} flex justify-end bg-black/40 backdrop-blur-sm`} onClick={onClose}>
       <aside
-        className="flex h-full w-full max-w-3xl flex-col overflow-hidden border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
+        className="flex h-full w-full max-w-none flex-col overflow-hidden border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950 md:max-w-3xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <header className="shrink-0 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
+        <header className="shrink-0 border-b border-zinc-200 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] dark:border-zinc-800 md:px-5 md:py-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -459,11 +459,11 @@ export default function OrderPanel({
                 <span>{order.region ? `${order.region} · ${regionName(order.region)}` : "Region unmapped"}</span>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
               <SoDocumentButton order={full} />
               <button
                 onClick={onClose}
-                className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 md:h-8 md:w-8"
                 aria-label="Close"
               >
                 <X className="h-4 w-4" />
@@ -495,7 +495,7 @@ export default function OrderPanel({
                   key={key}
                   disabled={disabled}
                   onClick={() => setMode(key)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors md:min-h-0 ${
                     mode === key
                       ? "bg-indigo-600 text-white"
                       : "text-zinc-600 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-zinc-800"
@@ -510,7 +510,7 @@ export default function OrderPanel({
         </header>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">
           {/* Client & reference — the reference is the quote this SO came
               from (its EST- number); payment terms are the extracted `terms`
               Payment line, and the addresses come from the per-order detail
@@ -606,7 +606,92 @@ export default function OrderPanel({
             </p>
           )}
 
-          <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
+          <div className="space-y-2 md:hidden">
+            {items.map((it) => {
+              const overdue = isOverdueItem(it as any, today);
+              const due = isDueTodayItem(it as any, today);
+              const removed = !!(it as any).removedAt;
+              const eff = effectiveQty(it as any);
+              const amended = (it as any).amendedQty !== null && (it as any).amendedQty !== undefined && Number((it as any).amendedQty) !== Number(it.qty);
+              const selectable = !removed && (mode === "schedule" ? it.dispatchState !== "dispatched" : it.dispatchState === "scheduled");
+              return (
+                <div key={it.id} className={`space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800 ${removed ? "opacity-60" : ""}`}>
+                  <div className="flex items-start gap-2">
+                    {mode !== "view" && (
+                      <input
+                        type="checkbox"
+                        disabled={!selectable}
+                        checked={picked.has(it.id)}
+                        onChange={() => toggle(it.id)}
+                        className="mt-0.5 h-5 w-5 shrink-0 rounded border-zinc-300 accent-indigo-600 disabled:opacity-30"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className={`break-words font-medium text-zinc-800 dark:text-zinc-100 ${removed ? "line-through" : ""}`}>
+                        {effectiveName(it) || effectiveDescription(it) || "—"}
+                        {(it as any).amendedName && (
+                          <span title={`Original: ${it.name || "—"}`} className="ml-1 rounded-full bg-indigo-500/15 px-1.5 py-px text-[9px] font-bold text-indigo-600 dark:text-indigo-400">renamed</span>
+                        )}
+                        {(it as any).isLocalAdded && (
+                          <span className="ml-1 rounded-full bg-sky-500/15 px-1.5 py-px text-[9px] font-bold text-sky-600 dark:text-sky-400">added on floor</span>
+                        )}
+                      </div>
+                      {effectiveDescription(it) ? (
+                        <div className="mt-0.5 whitespace-pre-wrap break-words text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">
+                          {effectiveDescription(it)}
+                          {(it as any).amendedDescription ? <span className="ml-1 rounded-full bg-indigo-500/15 px-1.5 py-px text-[9px] font-bold text-indigo-600 dark:text-indigo-400">edited</span> : null}
+                        </div>
+                      ) : null}
+                      {it.sku && <div className="font-mono text-[10px] text-zinc-500">{it.sku}</div>}
+                      {(it.media ?? []).length > 0 && <div className="mt-1.5"><ItemMediaStrip media={it.media} /></div>}
+                      {removed && (
+                        <div className="mt-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                          Removed{(it as any).removedBy ? ` by ${(it as any).removedBy}` : ""} — client-confirmed
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-600 dark:text-zinc-300">
+                    <b className="tabular-nums">{eff}{it.unit ? ` ${it.unit}` : ""}</b>
+                    {amended && <span className="text-[10px] text-zinc-400"><s>{it.qty}</s> <span className="font-semibold text-indigo-500">amended</span></span>}
+                    {it.dispatchedQty > 0 && it.dispatchState !== "dispatched" && <span className="text-[10px] text-violet-500">{it.dispatchedQty} out</span>}
+                    <ItemStateChip item={it} overdue={overdue} due={due} />
+                    <span>{dateLabel(it.tentativeDispatchDate)}</span>
+                  </div>
+                  {!salesView && it.delayReason && <div className="text-[10px] text-amber-600 dark:text-amber-400">{it.delayReason}</div>}
+                  {mode !== "view" && picked.has(it.id) && (
+                    mode === "dispatch" ? (
+                      <label className="block space-y-1 text-[10px] font-bold uppercase tracking-wide text-zinc-500">
+                        Qty out
+                        <input
+                          type="number" min={1} max={Math.max(0, eff - it.dispatchedQty)}
+                          placeholder={String(Math.max(0, eff - it.dispatchedQty))}
+                          value={qty[it.id] ?? ""}
+                          onChange={(e) => setQty((p) => ({ ...p, [it.id]: e.target.value }))}
+                          className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-2 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900"
+                        />
+                      </label>
+                    ) : (
+                      <label className="block space-y-1 text-[10px] font-bold uppercase tracking-wide text-zinc-500">
+                        Dispatch date
+                        <input
+                          type="date" min={today} value={dates[it.id] ?? ""}
+                          onChange={(e) => setDates((p) => ({ ...p, [it.id]: e.target.value }))}
+                          className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-2 text-xs outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900"
+                        />
+                      </label>
+                    )
+                  )}
+                </div>
+              );
+            })}
+            {items.length === 0 && (
+              <div className="rounded-xl border border-dashed border-zinc-300 px-3 py-6 text-center text-xs text-zinc-500 dark:border-zinc-700">
+                No line items captured yet — they fill in on the next sync tick.
+              </div>
+            )}
+          </div>
+          <div className="hidden overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800 md:block">
             <table className="w-full text-xs">
               <thead className="bg-zinc-50 text-left text-[10px] uppercase tracking-wide text-zinc-500 dark:bg-zinc-900/60 dark:text-zinc-400">
                 <tr>
@@ -766,13 +851,13 @@ export default function OrderPanel({
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 onClick={() => { setDetailsError(null); setDetailsOpen((v) => !v); }}
-                className="rounded-lg border border-indigo-500/40 px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
+                className="min-h-11 flex-1 rounded-lg border border-indigo-500/40 px-2.5 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400 sm:flex-none md:min-h-0"
               >
                 {detailsOpen ? "Close Edit details" : "Edit details"}
               </button>
               <button
                 onClick={() => { setCancelOpen(!cancelOpen); setCancelError(null); }}
-                className="rounded-lg border border-rose-500/40 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                className="min-h-11 flex-1 rounded-lg border border-rose-500/40 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400 sm:flex-none md:min-h-0"
               >
                 {cancelOpen ? "Close cancel" : "Cancel"}
               </button>
@@ -1012,7 +1097,7 @@ export default function OrderPanel({
 
         {/* Footer */}
         {mode !== "view" && (
-          <footer className="shrink-0 border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">
+          <footer className="shrink-0 border-t border-zinc-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-zinc-800 md:px-5">
             {!check.ok && picked.size > 0 && (
               <p className="mb-2 flex items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="h-3 w-3" /> {check.message}
@@ -1023,21 +1108,21 @@ export default function OrderPanel({
                 <AlertTriangle className="h-3 w-3" /> {actions.error}
               </p>
             )}
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-[11px] text-zinc-500">
                 {picked.size} of {items.length} items selected
               </span>
-              <div className="flex gap-2">
+              <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
                 <button
                   onClick={onClose}
-                  className="rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  className="min-h-11 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 md:min-h-0"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={submit}
                   disabled={!check.ok || actions.busy || picked.size === 0}
-                  className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-600 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
+                  className="min-h-11 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-600 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500 md:min-h-0"
                 >
                   {actions.busy ? "Saving…" : primary}
                 </button>

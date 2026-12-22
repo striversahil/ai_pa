@@ -85,7 +85,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
       width="max-w-6xl"
       headerRight={<Badge tone={quote.status === "accepted" ? "success" : quote.status === "declined" ? "danger" : "brand"}>{quoteStatusLabel(quote)}</Badge>}
     >
-      <div className="space-y-4 p-5">
+      <div className="space-y-4 p-0 md:p-5">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" icon={<Printer size={13} />} onClick={() => { if (!printQuote(doc, detail.template)) setMsg({ tone: "err", text: "Allow pop-ups for this site, then press Print / Save PDF again." }); }}>Print / Save PDF</Button>
           <span className="flex-1" />
@@ -165,7 +165,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
           </div>
 
           <aside className="min-w-0 space-y-4">
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-[var(--border-card)] p-3">
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-2.5 rounded-xl border border-[var(--border-card)] p-3 sm:grid-cols-2">
               <Fact label="Quote no." value={quote.quoteNo} mono />
               {quote.sourceEstimateNumber ? <Fact label="Estimate no." value={quote.sourceEstimateNumber} mono /> : null}
               <Fact label="Region" value={quote.region || "Unmapped"} />

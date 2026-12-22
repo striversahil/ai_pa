@@ -192,7 +192,7 @@ function AppInner() {
 
       <MobileNav activeView={activeView} onNavigate={(v) => navigateTo({ type: "view", view: v })} canView={canView} chatUnread={chatUnread} />
 
-      <main className="flex-1 p-4 md:p-6 lg:p-8 mb-16 md:mb-0">
+      <main className="mb-[calc(4rem+env(safe-area-inset-bottom))] flex-1 p-4 md:mb-0 md:p-6 lg:p-8">
         <ErrorBoundary>
           <div className="mx-auto w-full max-w-[1600px]">
           {viewDenied ? (

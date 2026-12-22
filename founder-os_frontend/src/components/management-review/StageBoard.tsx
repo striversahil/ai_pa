@@ -77,7 +77,7 @@ export default function StageBoard(props: {
           return (
             <button key={f.key} type="button" role="tab" aria-selected={on} title={f.hint}
               onClick={() => onFilter(f.key)}
-              className={`flex items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-extrabold cursor-pointer border-0 transition-colors ${
+              className={`flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-extrabold cursor-pointer border-0 transition-colors md:min-h-0 ${
                 on ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 ring-1 ring-indigo-500/40"
                   : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)]"
               }`}>

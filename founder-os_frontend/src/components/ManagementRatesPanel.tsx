@@ -659,7 +659,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   };
 
   return (
-    <div className="rounded-2xl border border-amber-500/20 bg-[var(--bg-card)] p-4 space-y-4">
+    <div className="rounded-2xl border border-amber-500/20 bg-[var(--bg-card)] p-3 space-y-3 md:p-4 md:space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold text-[var(--text-primary)]">💼 Rate Review — {enquiry.estNumber || "—"}</h3>
         <span className={`px-2 py-0.5 text-[10px] rounded-full font-extrabold uppercase tracking-wide border ${
@@ -699,7 +699,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           Item {i + 1}{it.name ? ` — ${it.name}` : ""}
                         </span>
                         {it.qty && <span className="text-[var(--text-tertiary)] font-semibold">× {it.qty}</span>}
-                        <span className="ml-auto font-mono text-[var(--text-secondary)]">
+                        <span className="font-mono text-[var(--text-secondary)] sm:ml-auto">
                           {it.selectedVendor ? `${it.selectedVendor} · ` : ""}{(selQuote as any)?.size ? `${String((selQuote as any).size).slice(0, 40)} · ` : ""}{vRate !== undefined ? `₹${Number(vRate).toLocaleString("en-IN")} → ` : ""}
                           <span className="font-extrabold text-emerald-400">₹{Number(it.finalRate).toLocaleString("en-IN")}</span>
                         </span>
@@ -753,7 +753,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span className="text-xs font-extrabold text-[var(--text-primary)]">Item {i + 1}{it.name ? ` — ${it.name}` : ""}</span>
                     {it.qty && <span className="text-[11px] text-[var(--text-secondary)] font-semibold">Qty: {it.qty}</span>}
-                    <span className="ml-auto px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30">
+                    <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 sm:ml-auto">
                       Decided · rate available
                     </span>
                   </div>
@@ -780,7 +780,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     {it.qty && (
                       <span className="text-[11px] text-[var(--text-secondary)] font-semibold">Qty: {it.qty}</span>
                     )}
-                    <span className="ml-auto px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-card)]">
+                    <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-[var(--bg-input)] text-[var(--text-secondary)] border-[var(--border-card)] sm:ml-auto">
                       Not available
                     </span>
                   </div>
@@ -825,7 +825,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     {it.qty && (
                       <span className="text-[11px] text-[var(--text-secondary)] font-semibold">Qty: {it.qty}</span>
                     )}
-                    <span className="ml-auto px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-amber-500/10 text-amber-400 border-amber-500/30">
+                    <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-amber-500/10 text-amber-400 border-amber-500/30 sm:ml-auto">
                       Not available requested
                     </span>
                   </div>
@@ -909,7 +909,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     {it.qty && (
                       <span className="text-[11px] text-[var(--text-secondary)] font-semibold">Qty: {it.qty}</span>
                     )}
-                    <span className="ml-auto px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-violet-500/10 text-violet-400 border-violet-500/30">
+                    <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-violet-500/10 text-violet-400 border-violet-500/30 sm:ml-auto">
                       Management rate
                     </span>
                   </div>
@@ -963,9 +963,9 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
               <div key={i} className="rounded-xl border border-[var(--border-card)] p-3 space-y-2">
                 {/* Open queries first — above the item and its rate (founder ask 2026-12-17). */}
                 <ItemQueries itemIndex={i} itemName={it.name} part="open" context={<ItemPriceFacts it={it} />} />
-                <div className="flex items-baseline justify-between gap-2">
-                  <label className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-extrabold text-[var(--text-primary)] truncate">Item {i + 1}{it.name ? ` — ${it.name}` : ""}</span>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <label className="flex min-w-0 items-center gap-2">
+                    <span className="min-w-0 break-words text-xs font-extrabold text-[var(--text-primary)]">Item {i + 1}{it.name ? ` — ${it.name}` : ""}</span>
                   {it.internalRates && (
                     <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-violet-500/10 text-violet-400 border-violet-500/30 flex-shrink-0">
                       Internal
@@ -1032,7 +1032,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                             }}
                             placeholder="Final price ₹"
                             inputMode="decimal"
-                            className="w-32 px-2 py-1 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                            className="w-full px-2 py-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40 sm:w-32 sm:py-1"
                           />
                           {(() => {
                             const dc = computeItem(i, it);
@@ -1216,15 +1216,15 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     </div>
                   ) : (
                   <>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto">
                       <input
                         value={discountInputs[i] ?? ""}
                         onChange={(e) => setDiscountInputs((prev) => ({ ...prev, [i]: e.target.value }))}
                         placeholder="Custom disc. %"
                         title="Customer discount Management offers to Sales — travels to the quotation as a real line discount"
                         inputMode="decimal"
-                        className="w-28 px-2 py-1 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                        className="w-full px-2 py-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 sm:w-28 sm:py-1"
                       />
                       <span className="text-[11px] font-bold text-[var(--text-tertiary)]">% off</span>
                       {ri !== undefined && Number((rates[ri] as any)?.discountPercent) > 0 && (
@@ -1236,26 +1236,26 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         </button>
                       )}
                     </div>
-                    <div className="flex rounded-lg border border-[var(--border-card)] overflow-hidden text-[11px] font-bold">
+                    <div className="flex w-full overflow-hidden rounded-lg border border-[var(--border-card)] text-[11px] font-bold sm:w-auto">
                       <button type="button"
                         onClick={() => setModes((prev) => ({ ...prev, [i]: "percent" }))}
-                        className={`px-2.5 py-1.5 cursor-pointer border-0 ${mode === "percent" ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-tertiary)]"}`}>
+                        className={`flex-1 px-2.5 py-2 cursor-pointer border-0 sm:flex-none sm:py-1.5 ${mode === "percent" ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-tertiary)]"}`}>
                         % Markup
                       </button>
                       <button type="button"
                         onClick={() => setModes((prev) => ({ ...prev, [i]: "final" }))}
-                        className={`px-2.5 py-1.5 border-0 cursor-pointer ${mode === "final" ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-secondary)]"}`}>
+                        className={`flex-1 px-2.5 py-2 border-0 cursor-pointer sm:flex-none sm:py-1.5 ${mode === "final" ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-secondary)]"}`}>
                         Final ₹
                       </button>
                     </div>
                     {mode === "percent" ? (
-                      <div className="flex items-center gap-1">
+                      <div className="flex w-full items-center gap-1 sm:w-auto">
                         <input
                           value={pctInputs[i] ?? ""}
                           onChange={(e) => setPctInputs((prev) => ({ ...prev, [i]: e.target.value }))}
                           placeholder="30"
                           inputMode="decimal"
-                          className="w-20 px-2 py-1 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                          className="w-full px-2 py-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40 sm:w-20 sm:py-1"
                         />
                         <span className="text-[11px] font-bold text-[var(--text-tertiary)]">%</span>
                       </div>
@@ -1265,10 +1265,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         onChange={(e) => setFinalInputs((prev) => ({ ...prev, [i]: e.target.value }))}
                         placeholder="Final price ₹"
                         inputMode="decimal"
-                        className="w-32 px-2 py-1 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                        className="w-full px-2 py-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40 sm:w-32 sm:py-1"
                       />
                     )}
-                    <span className={`ml-auto rounded-lg px-3 py-1.5 text-sm font-extrabold ${preview !== null ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}
+                    <span className={`w-full rounded-lg px-3 py-1.5 text-center text-sm font-extrabold sm:ml-auto sm:w-auto sm:text-left ${preview !== null ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}
                       title={wasRounded ? "Rounded up" : undefined}>
                       {preview !== null ? `Sales price ${fmtINR(preview)}${wasRounded ? " ↑" : ""}` : "Enter markup or final ₹"}
                     </span>
@@ -1331,7 +1331,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">Other actions</p>
                 <div className="flex flex-wrap items-center gap-2">
                   {reqOpen === i ? (
-                    <div className="flex-1 min-w-[12rem] space-y-1.5 rounded-lg border border-dashed border-indigo-500/40 p-2">
+                    <div className="w-full space-y-1.5 rounded-lg border border-dashed border-indigo-500/40 p-2 sm:min-w-[12rem] sm:flex-1">
                       <input
                         value={reqNote}
                         onChange={(e) => setReqNote(e.target.value)}
@@ -1374,7 +1374,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     </button>
                   )}
                   {notAvailableOpen === i ? (
-                    <div className="flex-1 min-w-[12rem] space-y-1.5 rounded-lg border border-dashed border-[var(--border-card)] p-2">
+                    <div className="w-full space-y-1.5 rounded-lg border border-dashed border-[var(--border-card)] p-2 sm:min-w-[12rem] sm:flex-1">
                       <input
                         value={notAvailableReason}
                         onChange={(e) => setNotAvailableReason(e.target.value)}
@@ -1418,11 +1418,11 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="sticky bottom-0 z-10 -mx-3 mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:mt-0 md:border-0 md:bg-transparent md:p-0">
         <button
           onClick={() => void doSave(false)}
           disabled={busy || !hasSavable || (locked && !canSaveLocked)}
-          className="px-4 py-2 rounded-xl text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 disabled:opacity-40"
+          className="min-h-11 flex-1 rounded-xl bg-zinc-100 px-4 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-200 disabled:opacity-40 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 sm:flex-none"
         >
           {busy ? "Saving…" : revisingLocked ? "Save revised rate" : "Save rates"}
         </button>
@@ -1462,7 +1462,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
               onClick={() => setConfirming(true)}
               disabled={busy || !hasSavable || !allDecided}
               title={allDecided || !hasSavable ? undefined : `Decide all ${actionableIdx.length} items first (${decidedCount} of ${actionableIdx.length} decided)`}
-              className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-40"
+              className="min-h-11 flex-1 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-40 sm:flex-none"
             >
               {revisingLocked ? "Finalize revised rate" : "Finalize rates"}
             </button>

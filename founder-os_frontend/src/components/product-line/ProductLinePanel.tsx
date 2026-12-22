@@ -130,7 +130,7 @@ export default function ProductLinePanel({ mode }: { mode: "management" | "procu
               : "Products, specs, vendors and rates. A concluded product is frozen — raise a change request instead."}
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-1.5 flex-wrap justify-end">
+        <div className="flex w-full flex-wrap items-center gap-1.5 md:ml-auto md:w-auto md:justify-end">
           {canEdit ? (
             <button type="button" className={primaryBtn} onClick={openNewRate}><Plus size={13} /> New rate</button>
           ) : null}
@@ -174,15 +174,15 @@ export default function ProductLinePanel({ mode }: { mode: "management" | "procu
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-card)]">
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border-card)] md:flex-wrap">
         {tabs.map((t) => (
           <button key={t.key} type="button" onClick={() => setTab(t.key)}
-            className={`px-3 py-2 text-xs font-bold border-b-2 -mb-px transition-colors ${tab === t.key ? "border-brand-indigo text-[var(--text-primary)]" : "border-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]"}`}>
+            className={`min-h-11 shrink-0 border-b-2 -mb-px px-3 py-2 text-xs font-bold transition-colors md:min-h-0 ${tab === t.key ? "border-brand-indigo text-[var(--text-primary)]" : "border-transparent text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]"}`}>
             {t.label}
             {t.count ? <span className="ml-1.5 text-[10px] text-[var(--text-tertiary)]">{t.count.toLocaleString("en-IN")}</span> : null}
           </button>
         ))}
-        {toast ? <span className="ml-auto pb-1 text-[11px] font-semibold text-[var(--text-tertiary)]">{toast}</span> : null}
+        {toast ? <span className="w-full pb-1 text-[11px] font-semibold text-[var(--text-tertiary)] md:ml-auto md:w-auto">{toast}</span> : null}
       </div>
 
       {tab === "products" ? (
@@ -243,9 +243,9 @@ export default function ProductLinePanel({ mode }: { mode: "management" | "procu
               <textarea className={`${field} h-28`} value={requestNote} onChange={(e) => setRequestNote(e.target.value)} autoFocus placeholder="e.g. add a spec / correct the material / add this product…" />
             </div>
             {requestErr ? <div className="text-xs font-semibold text-[var(--color-danger)]">{requestErr}</div> : null}
-            <div className="flex justify-end gap-2">
-              <button type="button" className={ghostBtn} onClick={() => setRequestFor(null)}><X size={13} /> Cancel</button>
-              <button type="button" className={primaryBtn} disabled={requestBusy} onClick={() => void raiseRequest()}>Send to management</button>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button type="button" className={`${ghostBtn} w-full sm:w-auto`} onClick={() => setRequestFor(null)}><X size={13} /> Cancel</button>
+              <button type="button" className={`${primaryBtn} w-full sm:w-auto`} disabled={requestBusy} onClick={() => void raiseRequest()}>Send to management</button>
             </div>
           </div>
         </Modal>
