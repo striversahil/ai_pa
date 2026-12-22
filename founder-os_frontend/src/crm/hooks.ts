@@ -14,12 +14,12 @@ import type { CrmOrder, ScheduleWindow, View } from "./types";
 /** One tab of orders, 50 per page with a server total + search over every
  *  order; live writes show the "N new changes" banner (never reload under
  *  the user). Counters stay live via useCrmSummary. */
-export function useCrmOrders(view: View, region = "", org = "", surface?: "sales") {
-  return usePagedQuery<CrmOrder, ListResponse>(ORDERS_URL, { events: ["crm"], filters: { view, region, org, surface } });
+export function useCrmOrders(view: View, region = "", org = "", surface?: "sales", bucket = "") {
+  return usePagedQuery<CrmOrder, ListResponse>(ORDERS_URL, { events: ["crm"], filters: { view, region, org, surface, bucket } });
 }
 
-export function useCrmSummary(region = "", org = "", view: View | "" = "") {
-  return useLiveDashboard<SummaryResponse>(() => crmApi.summary(region, org, view), { events: ["crm"], deps: [region, org, view], pollMs: 180_000 });
+export function useCrmSummary(region = "", org = "", view: View | "" = "", bucket = "") {
+  return useLiveDashboard<SummaryResponse>(() => crmApi.summary(region, org, view, bucket), { events: ["crm"], deps: [region, org, view, bucket], pollMs: 180_000 });
 }
 
 /** Scheduled lines in an inclusive IST day window — the floor's floating
@@ -131,7 +131,7 @@ export function useCrmAction(onDone?: (order: CrmOrder) => void) {
   );
 
   const updatePackaging = useCallback(
-    (id: string, payload: { charge: number; note?: string }) =>
+    (id: string, payload: { charge: number; note?: string; gstPct?: number }) =>
       run(() => crmApi.updatePackaging(id, payload)),
     [run],
   );

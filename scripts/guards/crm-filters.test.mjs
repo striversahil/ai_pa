@@ -1,9 +1,8 @@
 // crm-filters.test.mjs — Guard: multi-select region/BU filters + the shared
 // FilterPopover on both dispatch views (2026-12-21).
 //
-// The old region/BU pill walls are gone: one popover carries status + regions
-// + business units as comma-separated any-of filters. This pins the contract
-// and makes sure a future refactor cannot silently drop a facet or a surface.
+// Master filters stay horizontal tabs; sub filters (regions + business units)
+// live in the shared FilterPopover as comma-separated any-of filters.
 //
 // Run: `node --test "scripts/guards/*.test.mjs"`
 import { describe, it } from 'node:test';
@@ -46,23 +45,39 @@ describe('multi-select business-unit filter', () => {
   });
 });
 
-describe('both dispatch surfaces use the one FilterPopover', () => {
-  it('the CRM floor has status + region + BU facets', () => {
+describe('master filters horizontal, sub filters in the shared FilterPopover', () => {
+  it('the CRM floor keeps status tabs horizontal; popover holds regions + BUs only', () => {
+    assert.match(floor, /aria-label="Dispatch status"/);
+    assert.match(floor, /TABS\.map/);
     assert.match(floor, /<FilterPopover/);
-    assert.match(floor, /statusOptions=\{statusOptions\}/);
+    assert.doesNotMatch(floor, /statusOptions=\{statusOptions\}/);
     assert.match(floor, /label: "Regions"/);
     assert.match(floor, /label: "Business units"/);
     assert.match(floor, /ActiveFilterChips/);
     assert.doesNotMatch(floor, /<FilterChips/);
   });
 
-  it('the sales dispatch view has status + region + BU facets', () => {
+  it('the sales dispatch view shows Incomplete/Completed AND CRM status tabs; popover holds regions + BUs', () => {
+    assert.match(sales, /aria-label="Dispatch bucket"/);
+    assert.match(sales, /Incomplete\/Completed|"incomplete", "completed"/);
+    assert.match(sales, /aria-label="Dispatch status"/);
+    assert.match(sales, /STATUS_TABS\.map/);
     assert.match(sales, /<FilterPopover/);
-    assert.match(sales, /statusOptions=\{statusOptions\}/);
+    assert.doesNotMatch(sales, /statusOptions=\{statusOptions\}/);
     assert.match(sales, /label: "Regions"/);
     assert.match(sales, /label: "Business units"/);
     assert.match(sales, /ActiveFilterChips/);
     assert.doesNotMatch(sales, /<FilterChips/);
-    assert.doesNotMatch(sales, /<TabBar/);
+  });
+
+  it('quotes use the same sub-filter popover + wide left search', () => {
+    const quotes = readFileSync(join(FRONTEND_SRC, 'components/core-quote/QuotationBoard.tsx'), 'utf8');
+    assert.match(quotes, /<FilterPopover/);
+    assert.match(quotes, /label: "Regions"/);
+    assert.match(quotes, /label: "Business units"/);
+    assert.match(quotes, /ActiveFilterChips/);
+    assert.doesNotMatch(quotes, /<FilterChips/);
+    assert.match(quotes, /min-w-\[220px\] flex-1 max-w-xl/);
+    assert.doesNotMatch(quotes, /statusOptions=\{statusOptions\}/);
   });
 });

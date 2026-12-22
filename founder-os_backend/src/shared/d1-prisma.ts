@@ -344,6 +344,7 @@ const ID_FIELDS: Record<string, string> = {
   core_quote_item: 'id',
   core_quote_comment: 'id',
   core_quote_so_link: 'quoteId',
+  core_quote_attachment: 'id',
   CrmScheduleEvent: 'id',
   CrmDispatchProof: 'id',
   TelecallerScoreEvent: 'id',
@@ -553,17 +554,18 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
 
 const FLOAT_FIELDS: Record<string, string[]> = {
   // Sales → Quotation (mig 0222). No DATE/BOOL fields: timestamps are ISO TEXT.
-  core_quote: ['gstPctDefault', 'subTotal', 'gstTotal', 'total'],
+  core_quote: ['gstPctDefault', 'subTotal', 'gstTotal', 'total', 'txDiscountValue', 'shippingCharge', 'shippingGstPct', 'roundOff'],
   core_quote_item: ['qty', 'rate', 'discountPct', 'gstPct', 'gstAmount', 'amount'],
   core_quote_comment: [],
   core_quote_so_link: [],
+  core_quote_attachment: [],
   Estimate: ['total'],
   PriceQuote: ['unitPrice'],
   VendorRate: ['pricePerUnit', 'discountPercent', 'baseRate', 'weightPerUnit'],
   SellingRate: ['pricePerUnit'],
   MessageLineage: ['confidence'],
   WaTaskHistory: ['confidence'],
-  CrmSalesOrder: ['value', 'packagingCharge', 'packagingBase'],
+  CrmSalesOrder: ['value', 'packagingCharge', 'packagingBase', 'packagingGstPct', 'txDiscountValue', 'shippingCharge', 'shippingGstPct', 'roundOff'],
   CrmSoItem: ['qty', 'rate', 'itemTotal', 'gstPct', 'dispatchedQty', 'amendedQty'],
   OverrideLog: ['systemConfidence'],
   HumanResourcesSalaryComponent: ['value', 'cap', 'floor'],
@@ -1362,6 +1364,7 @@ export class D1PrismaClient {
   get coreQuoteItem() { return this.model('core_quote_item'); }
   get coreQuoteComment() { return this.model('core_quote_comment'); }
   get coreQuoteSoLink() { return this.model('core_quote_so_link'); }
+  get coreQuoteAttachment() { return this.model('core_quote_attachment'); }
   get coreStageEvent() { return this.model('CoreStageEvent'); }
   get coreDispatchProof() { return this.model('CoreDispatchProof'); }
   get coreAttachment() { return this.model('CoreAttachment'); }

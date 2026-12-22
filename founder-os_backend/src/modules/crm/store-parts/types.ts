@@ -12,6 +12,8 @@ export interface ListArgs {
   region?: string;
   /** Business unit: 'all' (default) | organization code | 'unmapped'. */
   org?: string;
+  /** Optional sales bucket (incomplete | completed) combined with `view`. */
+  bucket?: 'incomplete' | 'completed' | '';
 }
 
 /** One attachment as the SO panel needs it: enough to render a thumbnail and

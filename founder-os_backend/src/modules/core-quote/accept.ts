@@ -20,7 +20,7 @@
 import { allocateCounter } from '../../shared/setting-counter';
 import { istDayKey } from '../enquiries/types';
 import { formatSoNumber, httpError } from './pure';
-import { claimSoLink, dropSoLink, getSoLink, insertComment, listItems, updateQuote } from './store';
+import { claimSoLink, dropSoLink, getSoLink, insertComment, listAttachments, listItems, updateQuote } from './store';
 import { assertAcceptable, assertDispatchContext, buildOrderRows, insertSql } from './accept-rows';
 import { buildQuoteEntry } from './audit';
 import { logStatement } from '../../shared/core-log';
@@ -80,11 +80,22 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
   const rows = buildOrderRows(q, items, {
     id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor,
     dispatchNote: context.note, dispatchRefNo: context.refNo,
-    billingAddress: addresses.billingAddress,
-    shippingAddress: addresses.shippingAddress || q.shipAddress,
+    billingAddress: q.billingAddress || addresses.billingAddress,
+    shippingAddress: q.shipAddress || addresses.shippingAddress,
   });
+  const attachments = await listAttachments(q.id).catch(() => []);
+  const attachmentRows = attachments.filter((a) => a.kvKey).map((a) => ({
+    id: crypto.randomUUID(), soNumber, kind: a.kind || 'other', fileName: a.name,
+    mime: a.mime || 'application/octet-stream', size: a.size || 0, kvKey: a.kvKey,
+    uploadedBy: a.createdBy || actor, createdAt: now,
+  }));
   try {
-    const stmts = [insertSql('CrmSalesOrder', rows.order), ...rows.lines.map((l) => insertSql('CrmSoItem', l)), insertSql('CrmOrderAction', rows.action)];
+    const stmts = [
+      insertSql('CrmSalesOrder', rows.order),
+      ...rows.lines.map((l) => insertSql('CrmSoItem', l)),
+      insertSql('CrmOrderAction', rows.action),
+      ...attachmentRows.map((r) => insertSql('SoAttachment', r)),
+    ];
     // The SO creation and its audit rows commit together (D1 batch = one
     // transaction). LOG-FIRST (OPERATIONS_PLATFORM_PLAN.md §2.1): the two entry
     // rows are the record — the floor trail gets `order.created`, the quote trail

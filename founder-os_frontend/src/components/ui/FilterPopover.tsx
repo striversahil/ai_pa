@@ -97,9 +97,9 @@ export function FilterPopover({
   subtitle?: string;
   triggerLabel?: string;
   statusLabel?: string;
-  statusOptions: FilterStatusOption[];
-  statusValue: string;
-  onStatusChange: (key: string) => void;
+  statusOptions?: FilterStatusOption[];
+  statusValue?: string;
+  onStatusChange?: (key: string) => void;
   groups: FilterGroup[];
   activeCount: number;
   onReset: () => void;
@@ -113,11 +113,12 @@ export function FilterPopover({
   const [saveLabel, setSaveLabel] = useState("");
 
   const save = () => {
-    const label = saveLabel.trim() || `${statusOptions.find((s) => s.key === statusValue)?.label ?? "View"} view`;
+    const label = saveLabel.trim() || `${statusOptions?.find((s) => s.key === statusValue)?.label ?? "View"} view`;
     onSaveView?.(label);
     setSaving(false);
     setSaveLabel("");
   };
+  const showStatus = !!(statusOptions?.length && onStatusChange);
 
   return (
     <Popover
@@ -150,20 +151,21 @@ export function FilterPopover({
           {subtitle ? <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">{subtitle}</p> : null}
         </div>
 
-        <div className="grid gap-3 p-4 md:grid-cols-2">
+        <div className={`grid gap-3 p-4 ${showStatus ? "md:grid-cols-2" : ""}`}>
+          {showStatus ? (
           <section className="rounded-xl border border-zinc-100 p-3 dark:border-zinc-800/80">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">{statusLabel}</span>
               <span className="text-[10px] text-zinc-400">Single select</span>
             </div>
             <div className="space-y-1">
-              {statusOptions.map((opt) => {
+              {statusOptions!.map((opt) => {
                 const active = statusValue === opt.key;
                 return (
                   <button
                     key={opt.key}
                     type="button"
-                    onClick={() => onStatusChange(opt.key)}
+                    onClick={() => onStatusChange?.(opt.key)}
                     className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${
                       active
                         ? "bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300"
@@ -188,6 +190,7 @@ export function FilterPopover({
               })}
             </div>
           </section>
+          ) : null}
 
           {groups.map((group) => {
             const allSelected = group.selected.length === 0;

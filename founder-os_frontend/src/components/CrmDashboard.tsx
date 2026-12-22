@@ -14,9 +14,9 @@
 // survives as search inside "All SOs". Everything here is a view over D1 rows
 // synced from Zoho Books — Zoho stays read-only.
 //
-// Filter UI (2026-12-21): the old tab + BU pill rows are one Filters popover
-// (Status single, Regions + Business units multi) with active chips and local
-// saved views — matching the Quotes board design.
+// Filter UI (2026-12-22): status tabs stay horizontal (master filter); regions
+// + business units live in the shared Filters popover (sub filters) with active
+// chips and local saved views.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useMemo, useState } from "react";
 import {
@@ -115,11 +115,6 @@ export default function CrmDashboard() {
     return out;
   }, [counts, organizations]);
 
-  const statusOptions = useMemo(
-    () => TABS.map((t) => ({ key: t.key, label: t.label, count: viewCount(t.key, counts) })),
-    [counts],
-  );
-
   const groups: FilterGroup[] = [
     { key: "regions", label: "Regions", options: regionOptions, selected: regions, onChange: setRegions },
     ...(organizations.length > 0 || orgOptions.length > 0
@@ -128,9 +123,6 @@ export default function CrmDashboard() {
   ];
 
   const activeChips: ActiveChip[] = [
-    ...(view !== "dispatch-floor"
-      ? [{ key: "status", label: TABS.find((t) => t.key === view)?.label ?? view, onRemove: () => setView("dispatch-floor") }]
-      : []),
     ...regions.map((r) => ({
       key: `region:${r}`,
       label: r === "unmapped" ? "Unmapped region" : `${r}${regionName(r) ? ` · ${regionName(r)}` : ""}`,
@@ -144,7 +136,6 @@ export default function CrmDashboard() {
   const activeCount = activeChips.length;
 
   const resetFilters = () => {
-    setView("dispatch-floor");
     setRegions([]);
     setOrgs([]);
   };
@@ -235,6 +226,31 @@ export default function CrmDashboard() {
         <CrmCashPanel canWrite={canCash} />
       ) : (
         <>
+          <nav className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60" aria-label="Dispatch status">
+            {TABS.map((t) => {
+              const Icon = t.icon;
+              const count = viewCount(t.key, counts);
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setView(t.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    view === t.key ? "bg-indigo-600 text-white shadow-sm" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {t.label}
+                  {count > 0 && (
+                    <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${view === t.key ? "bg-white/20" : "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"}`}>
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative min-w-[220px] flex-1 max-w-xl">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
@@ -247,18 +263,13 @@ export default function CrmDashboard() {
             </div>
             <FilterPopover
               title="Filter Sales Orders"
-              subtitle="Combine status, regions and business units in one place."
-              statusLabel="Status"
-              statusOptions={statusOptions}
-              statusValue={view}
-              onStatusChange={(k) => { setView(k as View); setCashOpen(false); }}
+              subtitle="Combine regions and business units in one place."
               groups={groups}
               activeCount={activeCount}
               onReset={resetFilters}
               savedViews={saved.views}
-              onSaveView={(label) => saved.save(label, { status: view, groups: { regions, orgs } })}
+              onSaveView={(label) => saved.save(label, { status: "", groups: { regions, orgs } })}
               onApplyView={(v) => {
-                setView((v.status as View) || "dispatch-floor");
                 setRegions(Array.isArray(v.groups?.regions) ? v.groups.regions : []);
                 setOrgs(Array.isArray(v.groups?.orgs) ? v.groups.orgs : []);
               }}

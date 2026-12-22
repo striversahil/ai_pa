@@ -6,7 +6,8 @@
 //   • the payable total is value + (charge − source base), so a source charge
 //     already inside value is never double-counted;
 //   • the backend and frontend money helpers agree (mirror);
-//   • the CRM floor + sales panel expose the charge (📦) and never schedule it.
+//   • the CRM floor + sales panel expose the charge (📦) with a per-order GST %
+//     (defaulting from the accepted quote/template) and print base + GST on the SO.
 //
 // Run: `node --test "scripts/guards/*.test.mjs"`
 import { describe, it } from 'node:test';
@@ -45,6 +46,40 @@ describe('packaging & forwarding charge', () => {
     assert.equal(r.order.packagingCharge, 500);
     assert.equal(r.order.packagingBase, 500);
     assert.match(r.order.packagingNote, /Wooden crate/);
+    assert.equal(r.order.packagingGstPct, 0);
+  });
+
+  it('defaults the packaging GST from the accepted quote/template', () => {
+    const withGst = {
+      ...quote,
+      gstPctDefault: 18,
+      txDiscountMode: 'before_tax', txDiscountKind: 'pct', txDiscountValue: 5,
+      shippingCharge: 100, shippingGstPct: 18, roundOff: -0.42, notes: 'Packed well', terms: 'FOB',
+    };
+    const itemsGst = [items[0], { ...items[1], gstPct: 18, gstAmount: 90, amount: 590 }];
+    const r = accept.buildOrderRows(withGst, itemsGst, {
+      id: 'so1', soNumber: 'SO-1', org: quote.org, day: '2026-12-21',
+      now: '2026-12-21T06:00:00Z', actor: 'Agent',
+    });
+    assert.equal(r.order.packagingGstPct, 18);
+    assert.equal(r.order.txDiscountValue, 5);
+    assert.equal(r.order.shippingCharge, 100);
+    assert.equal(r.order.roundOff, -0.42);
+    assert.equal(r.order.notes, 'Packed well');
+    assert.equal(r.order.terms, 'FOB');
+  });
+
+  it('skips quote section headers on accept', () => {
+    const withSection = [
+      { ...items[0], kind: 'section', name: 'Goods', qty: 0, rate: 0, gstAmount: 0, amount: 0 },
+      items[0],
+    ];
+    const r = accept.buildOrderRows({ ...quote, total: 11800 }, withSection, {
+      id: 'so1', soNumber: 'SO-1', org: quote.org, day: '2026-12-21',
+      now: '2026-12-21T06:00:00Z', actor: 'Agent',
+    });
+    assert.equal(r.lines.length, 1);
+    assert.equal(r.lines[0].name, 'Roller');
   });
 
   it('adds only the manual delta to the payable total (no double count)', () => {
@@ -64,11 +99,24 @@ describe('packaging & forwarding charge', () => {
     assert.equal(feTypes.payableOrderValue(edited), pure.payableOrderValue(edited));
   });
 
-  it('is wired through the API + panel as a 📦 charge row', () => {
+  it('is wired through the API + panel as a 📦 charge row with GST %', () => {
     assert.match(crmRoute, /app\.put\('\/api\/crm\/orders\/:id\/packaging'/);
     assert.match(crmRoute, /updatePackaging\(\{/);
-    assert.match(panel, /📦 Packaging &amp; forwarding/);
-    assert.match(panel, /charge · not scheduled/);
+    assert.match(crmRoute, /gstPct:/);
+    assert.match(panel, /📦 Packaging &amp; Forwarding/);
+    assert.match(panel, /GST %/);
+    assert.doesNotMatch(panel, /charge · not scheduled/);
+    assert.doesNotMatch(panel, /Added to the order total and SO sheet/);
     assert.match(panel, /updatePackaging\(order\.id/);
+  });
+
+  it('SO document prints Packaging & Forwarding Title Case with 📦 and GST split', () => {
+    const soDoc = readFileSync(join(FRONTEND_SRC, 'core-quote', 'so-document.ts'), 'utf8');
+    assert.match(soDoc, /Packaging & Forwarding/);
+    assert.match(soDoc, /packagingGstPct/);
+    assert.match(soDoc, /charge: true/);
+    const blocks = readFileSync(join(FRONTEND_SRC, 'core-quote', 'render-blocks.ts'), 'utf8');
+    assert.match(blocks, /charge-icon/);
+    assert.match(blocks, /D83D\\uDCE6/);
   });
 });

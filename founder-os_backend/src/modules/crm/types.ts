@@ -117,8 +117,19 @@ export interface CrmOrderRow {
   packagingNote: string;
   /** The part of `value` that already carried this charge at source. */
   packagingBase: number;
+  /** GST % printed on the Packaging & Forwarding charge (mig 0269). */
+  packagingGstPct: number;
   packagingEditedAt: string | null;
   packagingEditedBy: string | null;
+  /** Accepted quote's charges (mig 0269) so the SO PDF prints the same totals. */
+  txDiscountMode: string;
+  txDiscountKind: string;
+  txDiscountValue: number;
+  shippingCharge: number;
+  shippingGstPct: number;
+  roundOff: number;
+  notes: string;
+  terms: string;
   createdDate: string;
   lifecycle: Lifecycle;
   sourceState: 'active' | 'deleted_source';

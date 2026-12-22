@@ -6,7 +6,7 @@
 // computeTotals — same names, same rounding (guard core-quote-document-parity).
 // ─────────────────────────────────────────────────────────────────────────────
 import { parseItemMedia } from '../../shared/item-media';
-import type { CoreQuoteItem, GstMode, QuoteStatus, QuoteTotals, RateSource } from './types';
+import type { CoreQuoteItem, GstMode, QuoteCharges, QuoteStatus, QuoteTotals, RateSource } from './types';
 
 export const MAX_ITEMS = 200;
 export const MAX_NOTE_CHARS = 2000;
@@ -68,12 +68,58 @@ export function computeLine(input: { qty: number; rate: number; gstPct: number; 
   return { gstAmount, amount: round2(base + gstAmount) };
 }
 
-/** Header totals from the stored lines (never recomputed from rates again). */
-export function computeTotals(items: Array<Pick<CoreQuoteItem, 'gstAmount' | 'amount'>>): QuoteTotals {
-  let gstTotal = 0;
-  let total = 0;
-  for (const it of items) { gstTotal += num(it.gstAmount); total += num(it.amount); }
-  return { subTotal: round2(total - gstTotal), gstTotal: round2(gstTotal), total: round2(total) };
+/** Header totals from the stored lines plus header-level charges (mig 0269).
+ *  MIRROR: founder-os_frontend/src/core-quote/document.ts#computeTotals.
+ *  - before_tax discount reduces the taxable base and GST proportionally;
+ *  - after_tax discount reduces the payable total only;
+ *  - shipping charge is a base amount taxed at shippingGstPct;
+ *  - roundOff is a signed adjustment added to the total. */
+export function computeTotals(items: Array<Pick<CoreQuoteItem, 'gstAmount' | 'amount'>>, charges: QuoteCharges = {}): QuoteTotals {
+  let base = 0;
+  let gst = 0;
+  for (const it of items) {
+    const g = num(it.gstAmount);
+    gst += g;
+    base += num(it.amount) - g;
+  }
+  base = round2(base);
+  gst = round2(gst);
+  const gross = round2(base + gst);
+  const mode = charges.txDiscountMode === 'after_tax' ? 'after_tax' : 'before_tax';
+  const kind = charges.txDiscountKind === 'amount' ? 'amount' : 'pct';
+  const rawVal = Math.max(0, num(charges.txDiscountValue));
+  const val = kind === 'pct' ? Math.min(100, round2(rawVal)) : round2(rawVal);
+  const pool = mode === 'before_tax' ? base : gross;
+  let txDiscount = 0;
+  if (val > 0 && pool > 0) {
+    txDiscount = kind === 'pct' ? round2((pool * val) / 100) : Math.min(val, pool);
+  }
+  let baseAfter = base;
+  let gstAfter = gst;
+  let afterTaxDiscount = 0;
+  if (txDiscount > 0) {
+    if (mode === 'before_tax') {
+      const ratio = base > 0 ? Math.max(0, (base - txDiscount) / base) : 0;
+      baseAfter = round2(base - txDiscount);
+      gstAfter = round2(gst * ratio);
+    } else {
+      afterTaxDiscount = txDiscount;
+    }
+  }
+  const shipBase = round2(Math.max(0, num(charges.shippingCharge)));
+  const shipPct = clampGst(charges.shippingGstPct ?? 0, 0);
+  const shipGst = round2((shipBase * shipPct) / 100);
+  const roundOff = round2(num(charges.roundOff));
+  const subTotal = round2(baseAfter + shipBase);
+  const gstTotal = round2(gstAfter + shipGst);
+  const total = round2(subTotal + gstTotal - afterTaxDiscount + roundOff);
+  return {
+    subTotal, gstTotal, total,
+    txDiscount: round2(txDiscount), txDiscountMode: mode, txDiscountKind: kind, txDiscountValue: val,
+    afterTaxDiscount: round2(afterTaxDiscount),
+    shippingBase: shipBase, shippingGst: shipGst, shippingGstPct: shipPct,
+    roundOff,
+  };
 }
 
 /** "10 pcs" → {qty:10, unit:'pcs'}; "2.5" → {qty:2.5, unit:''}. */
@@ -90,6 +136,14 @@ const SOURCES: RateSource[] = ['management', 'rate-available', 'manual'];
 export function normalizeItem(raw: any, index: number, defaultGst: number, mode: GstMode): CoreQuoteItem {
   const name = txt(raw?.name, 300);
   if (!name) throw httpError(`Item ${index + 1}: name required`, 400);
+  if (raw?.kind === 'section') {
+    return {
+      no: index + 1, itemIndex: -1, kind: 'section', name,
+      description: txt(raw?.description, 1000), media: [],
+      qty: 0, unit: '', rate: 0, discountPct: 0, gstPct: 0, gstAmount: 0, amount: 0,
+      rateSource: 'manual',
+    };
+  }
   const qty = num(raw?.qty);
   const rate = num(raw?.rate);
   if (qty <= 0) throw httpError(`Item ${index + 1} (${name}): qty must be above 0`, 400);
@@ -105,6 +159,7 @@ export function normalizeItem(raw: any, index: number, defaultGst: number, mode:
   return {
     no: index + 1,
     itemIndex: Number.isInteger(raw?.itemIndex) ? Number(raw.itemIndex) : -1,
+    kind: 'item',
     name,
     description: txt(raw?.description, 1000),
     media: parseItemMedia(raw?.media),
@@ -127,16 +182,26 @@ export function normalizeItems(raw: unknown, defaultGst: number, mode: GstMode):
 // ── Change summaries (quote.updated audit note) ─────────────────────────────
 const QUOTE_HEADER_LABELS: Record<string, string> = {
   clientName: 'client name', contactName: 'contact name', contactEmail: 'contact email',
-  contactPhone: 'contact phone', shipAddress: 'ship address',
+  contactPhone: 'contact phone', shipAddress: 'ship address', billingAddress: 'billing address',
+  customerId: 'customer link', notes: 'notes', terms: 'terms',
+  txDiscountMode: 'transaction discount mode', txDiscountKind: 'transaction discount kind',
+  txDiscountValue: 'transaction discount', shippingCharge: 'shipping charge',
+  shippingGstPct: 'shipping GST', roundOff: 'round-off',
 };
 
 /** Human-readable header fields that differ between the stored quote and the
  *  PATCH body (same trim bounds the service writes with). */
 export function changedHeaderLabels(before: Record<string, any>, patch: Record<string, any>): string[] {
   const out: string[] = [];
+  const NUMERIC = new Set(['txDiscountValue', 'shippingCharge', 'shippingGstPct', 'roundOff']);
   for (const [k, label] of Object.entries(QUOTE_HEADER_LABELS)) {
     if (patch?.[k] === undefined) continue;
-    const max = k === 'shipAddress' ? 600 : 300;
+    if (NUMERIC.has(k)) {
+      const next = round2(num(patch[k]));
+      if (next !== round2(num(before?.[k]))) out.push(label);
+      continue;
+    }
+    const max = k === 'shipAddress' || k === 'billingAddress' ? 600 : k === 'notes' || k === 'terms' ? 3000 : 300;
     const next = String(patch[k] ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
     if (next !== String(before?.[k] ?? '')) out.push(label);
   }

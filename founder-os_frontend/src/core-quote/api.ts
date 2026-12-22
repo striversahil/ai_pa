@@ -1,7 +1,7 @@
 // core-quote/api.ts — Sales → Quotation worker calls (the only fetches for
 // this domain; components never fetch). Routes: worker/routes/core-quotes*.ts.
 import type { CrmOrder } from "@/crm/types";
-import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteDetail, QuoteTemplate, ReadyEnquiry } from "./types";
+import type { CoreQuote, CoreQuoteItem, QuoteAttachment, QuoteComment, QuoteDetail, QuoteTemplate, ReadyEnquiry } from "./types";
 
 export const QUOTE_EVENTS = ["core-quotes", "enquiries"];
 
@@ -70,7 +70,12 @@ export const fetchPrefill = (enquiryId: string) =>
     `/api/core-quotes/prefill/${encodeURIComponent(enquiryId)}`,
   );
 export const createQuote = (enquiryId: string, items?: CoreQuoteItem[]) => req<{ quote: CoreQuote }>("/api/core-quotes", json("POST", { enquiryId, items }));
-export const saveQuote = (id: string, patch: Partial<Pick<CoreQuote, "clientName" | "contactName" | "contactEmail" | "contactPhone" | "shipAddress">> & { items?: CoreQuoteItem[] }) =>
+export type QuoteHeaderPatch = Partial<Pick<CoreQuote,
+  "clientName" | "contactName" | "contactEmail" | "contactPhone" | "shipAddress" | "billingAddress" |
+  "customerId" | "notes" | "terms" | "txDiscountMode" | "txDiscountKind" | "txDiscountValue" |
+  "shippingCharge" | "shippingGstPct" | "roundOff"
+>>;
+export const saveQuote = (id: string, patch: QuoteHeaderPatch & { items?: CoreQuoteItem[] }) =>
   req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`, json("PATCH", patch));
 export const addQuoteNote = (id: string, text: string) => req<{ comment: QuoteComment }>(`/api/core-quotes/${encodeURIComponent(id)}/comments`, json("POST", { text }));
 /** Accept carries the mandatory sales → dispatch context (note + reference). */
@@ -80,6 +85,17 @@ export const quoteAction = (id: string, action: "issue" | "send" | "accept" | "d
     `/api/core-quotes/${encodeURIComponent(id)}/${action}`,
     json("POST", { reason, ...(dispatch ? { dispatchNote: dispatch.note ?? "", dispatchRefNo: dispatch.refNo ?? "" } : {}) }),
   );
+
+export interface QuoteAttachmentUpload { key: string; name: string; mime: string; size: number }
+export async function uploadQuoteAttachment(quoteId: string, file: File, kind = "other"): Promise<{ attachment: QuoteAttachment }> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("kind", kind);
+  return req<{ attachment: QuoteAttachment }>(`/api/core-quotes/${encodeURIComponent(quoteId)}/attachments`, { method: "POST", body: form });
+}
+export async function deleteQuoteAttachment(quoteId: string, attachmentId: string): Promise<{ attachments: QuoteAttachment[] }> {
+  return req<{ attachments: QuoteAttachment[] }>(`/api/core-quotes/attachments/${encodeURIComponent(attachmentId)}`, { method: "DELETE" });
+}
 
 export const fetchTemplate = (org = "") =>
   req<{ template: QuoteTemplate }>(`/api/core-quotes/template${org ? `?org=${encodeURIComponent(org)}` : ""}`);

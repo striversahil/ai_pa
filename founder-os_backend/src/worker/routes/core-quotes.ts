@@ -25,7 +25,7 @@ import type { QuoteAction } from '../../modules/core-quote/pure';
 
 /** Signed-in quote user → their active platform name (HR display name →
  *  auth displayName → auth name), never the raw roster/Google fallback. */
-async function actorOr403(c: any): Promise<string> {
+export async function actorOr403(c: any): Promise<string> {
   const viewer = await getViewer(c);
   if (!viewer.me) throw Object.assign(new Error('Authentication required'), { status: 401 });
   if (!canUseQuotes(viewer)) throw Object.assign(new Error('sales access required'), { status: 403 });

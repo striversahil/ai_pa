@@ -2514,8 +2514,18 @@ model CrmSalesOrder {
   packagingCharge         Float     @default(0)
   packagingNote           String    @default("")
   packagingBase           Float     @default(0)
+  packagingGstPct         Float     @default(0)
   packagingEditedAt       DateTime?
   packagingEditedBy       String?
+  // Accepted quote's charges (mig 0269) so the SO PDF prints the same totals.
+  txDiscountMode          String    @default("")
+  txDiscountKind          String    @default("")
+  txDiscountValue         Float     @default(0)
+  shippingCharge          Float     @default(0)
+  shippingGstPct          Float     @default(0)
+  roundOff                Float     @default(0)
+  notes                   String    @default("")
+  terms                   String    @default("")
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
@@ -2973,6 +2983,9 @@ model core_quote {
   contactEmail   String @default("")
   contactPhone   String @default("")
   shipAddress    String @default("")
+  billingAddress String @default("")
+  notes          String @default("")
+  terms          String @default("")
   currency       String @default("INR")
   status         String @default("draft")
   source         String @default("app")
@@ -2981,6 +2994,12 @@ model core_quote {
   subTotal       Float  @default(0)
   gstTotal       Float  @default(0)
   total          Float  @default(0)
+  txDiscountMode String @default("before_tax")
+  txDiscountKind String @default("pct")
+  txDiscountValue Float @default(0)
+  shippingCharge Float  @default(0)
+  shippingGstPct Float  @default(0)
+  roundOff       Float  @default(0)
   issuedAt       String @default("")
   issuedBy       String @default("")
   sentAt         String @default("")
@@ -3004,6 +3023,7 @@ model core_quote_item {
   quoteId     String
   no          Int    @default(0)
   itemIndex   Int    @default(-1)
+  kind        String @default("item")
   name        String @default("")
   description String @default("")
   mediaJson   String @default("[]")
@@ -3037,6 +3057,20 @@ model core_quote_so_link {
   soId      String
   soNumber  String
   createdAt String
+}
+
+model core_quote_attachment {
+  id        String @id
+  quoteId   String
+  name      String @default("")
+  mime      String @default("application/octet-stream")
+  size      Int    @default(0)
+  kvKey     String @default("")
+  kind      String @default("other")
+  createdAt String
+  createdBy String @default("")
+
+  @@index([quoteId])
 }
 
 /// Office geofence for the attendance scanner (migration 0224). One active

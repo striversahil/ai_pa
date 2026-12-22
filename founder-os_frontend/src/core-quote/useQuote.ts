@@ -8,7 +8,7 @@
 // rows, quantities and GST), so the two documents can never disagree.
 import { useCallback } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
-import { addQuoteNote, fetchQuote, fetchQuoteAudit, fetchQuoteOrder, quoteAction, saveQuote } from "./api";
+import { addQuoteNote, deleteQuoteAttachment, fetchQuote, fetchQuoteAudit, fetchQuoteOrder, quoteAction, saveQuote, uploadQuoteAttachment } from "./api";
 import type { DispatchContext, QuoteAuditRow } from "./api";
 import type { CrmOrder } from "@/crm/types";
 import type { CoreQuoteItem, QuoteDetail } from "./types";
@@ -34,6 +34,16 @@ export function useQuote(id: string) {
     audit: audit.data?.rows ?? [],
     saveItems: (items: CoreQuoteItem[]) => after(saveQuote(id, { items })),
     saveHeader: (patch: Parameters<typeof saveQuote>[1]) => after(saveQuote(id, patch)),
+    uploadAttachment: async (file: File, kind = "other") => {
+      const r = await uploadQuoteAttachment(id, file, kind);
+      refresh();
+      return r;
+    },
+    deleteAttachment: async (attachmentId: string) => {
+      const r = await deleteQuoteAttachment(id, attachmentId);
+      refresh();
+      return r;
+    },
     addNote: (text: string) => after(addQuoteNote(id, text)),
     act: (action: "issue" | "send" | "accept" | "decline", reason = "", dispatch?: DispatchContext) =>
       after(quoteAction(id, action, reason, dispatch)),

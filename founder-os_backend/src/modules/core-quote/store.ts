@@ -9,7 +9,9 @@ import { prisma } from '../../shared/prisma';
 import { pagedQuery, searchClause, type PageRequest, type Paged } from '../../shared/paging';
 import { safeJsonParse } from '../../shared/json';
 import { parseItemMedia } from '../../shared/item-media';
-import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteRow, QuoteStatus } from './types';
+import { normalizeRegionFilter } from '../crm/region-filter';
+import { normalizeOrgFilter } from '../sales-organizations/pure';
+import type { CoreQuote, CoreQuoteItem, QuoteAttachment, QuoteComment, QuoteRow, QuoteStatus } from './types';
 
 const db = () => prisma as any;
 const s = (v: unknown) => String(v ?? '');
@@ -19,9 +21,13 @@ export function toQuote(r: any): QuoteRow {
   return {
     id: s(r.id), quoteNo: s(r.quoteNo), enquiryId: s(r.enquiryId), customerId: s(r.customerId), org: s(r.org),
     clientName: s(r.clientName), contactName: s(r.contactName), contactEmail: s(r.contactEmail),
-    contactPhone: s(r.contactPhone), shipAddress: s(r.shipAddress), currency: s(r.currency) || 'INR',
+    contactPhone: s(r.contactPhone), shipAddress: s(r.shipAddress), billingAddress: s(r.billingAddress),
+    notes: s(r.notes), terms: s(r.terms), currency: s(r.currency) || 'INR',
     status: (s(r.status) || 'draft') as QuoteStatus, source: 'app',
     gstPctDefault: n(r.gstPctDefault), subTotal: n(r.subTotal), gstTotal: n(r.gstTotal), total: n(r.total),
+    txDiscountMode: s(r.txDiscountMode) || 'before_tax', txDiscountKind: s(r.txDiscountKind) || 'pct',
+    txDiscountValue: n(r.txDiscountValue), shippingCharge: n(r.shippingCharge),
+    shippingGstPct: n(r.shippingGstPct), roundOff: n(r.roundOff),
     issuedAt: s(r.issuedAt), issuedBy: s(r.issuedBy), sentAt: s(r.sentAt), acceptedAt: s(r.acceptedAt),
     declinedAt: s(r.declinedAt), soId: s(r.soId), soNumber: s(r.soNumber),
     region: s(r.region), createdBy: s(r.createdBy), createdAt: s(r.createdAt), updatedAt: s(r.updatedAt),
@@ -32,7 +38,8 @@ export function toQuote(r: any): QuoteRow {
 }
 
 const toItem = (r: any): CoreQuoteItem => ({
-  no: n(r.no), itemIndex: n(r.itemIndex), name: s(r.name), description: s(r.description),
+  no: n(r.no), itemIndex: n(r.itemIndex), kind: s(r.kind) === 'section' ? 'section' : 'item',
+  name: s(r.name), description: s(r.description),
   media: parseItemMedia(safeJsonParse(r.mediaJson, [])), qty: n(r.qty),
   unit: s(r.unit), rate: n(r.rate), discountPct: n(r.discountPct), gstPct: n(r.gstPct),
   gstAmount: n(r.gstAmount), amount: n(r.amount),
@@ -42,6 +49,12 @@ const toItem = (r: any): CoreQuoteItem => ({
 const toComment = (r: any): QuoteComment => ({
   id: s(r.id), quoteId: s(r.quoteId), author: s(r.author), text: s(r.text),
   kind: s(r.kind) === 'status' ? 'status' : 'note', at: s(r.at),
+});
+
+const toAttachment = (r: any): QuoteAttachment => ({
+  id: s(r.id), quoteId: s(r.quoteId), name: s(r.name), mime: s(r.mime) || 'application/octet-stream',
+  size: n(r.size), kvKey: s(r.kvKey), kind: s(r.kind) || 'other',
+  createdAt: s(r.createdAt), createdBy: s(r.createdBy), url: `/api/core-quotes/files/${s(r.id)}`,
 });
 
 /** The board's "last note" column — one lookup, no cross-domain joins. */
@@ -88,12 +101,20 @@ function quoteWhere(f: ListFilters, q: string, omit?: 'status' | 'region' | 'org
     binds.push(...f.status);
   }
   if (omit !== 'region' && f.region) {
-    where.push(`cq.region = ?`);
-    binds.push(f.region === 'unmapped' ? '' : f.region);
+    const region = normalizeRegionFilter(f.region);
+    if (region !== 'all') {
+      const vals = region.split(',').map((t) => (t === 'unmapped' ? '' : t));
+      where.push(`cq.region IN (${vals.map(() => '?').join(',')})`);
+      binds.push(...vals);
+    }
   }
   if (omit !== 'org' && f.org) {
-    if (f.org === 'unmapped') where.push(`COALESCE(cq.org, '') = ''`);
-    else { where.push(`cq.org = ?`); binds.push(f.org); }
+    const org = normalizeOrgFilter(f.org);
+    if (org !== 'all') {
+      const vals = org.split(',').map((t) => (t === 'unmapped' ? '' : t));
+      where.push(`COALESCE(cq.org, '') IN (${vals.map(() => '?').join(',')})`);
+      binds.push(...vals);
+    }
   }
   // Mirror of the FE's istDayOf: the stored instant's IST calendar day.
   if (f.from) { where.push(`date(cq.createdAt, '+330 minutes') >= ?`); binds.push(f.from); }
@@ -186,6 +207,11 @@ export async function listComments(quoteId: string): Promise<QuoteComment[]> {
   return (rows as any[]).map(toComment);
 }
 
+export async function listAttachments(quoteId: string): Promise<QuoteAttachment[]> {
+  const rows = await db().coreQuoteAttachment.findMany({ where: { quoteId }, orderBy: { createdAt: 'desc' } });
+  return (rows as any[]).map(toAttachment);
+}
+
 /** A quotation that still owns the enquiry (anything but declined). */
 export async function liveQuoteForEnquiry(enquiryId: string): Promise<CoreQuote | null> {
   // Backfilled history (zohoEstimateId <> '') never blocks a new quote: the desk
@@ -250,7 +276,8 @@ export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, En
 }
 
 const itemRow = (quoteId: string, it: CoreQuoteItem, now: string) => ({
-  id: crypto.randomUUID(), quoteId, no: it.no, itemIndex: it.itemIndex, name: it.name, description: it.description,
+  id: crypto.randomUUID(), quoteId, no: it.no, itemIndex: it.itemIndex, kind: it.kind === 'section' ? 'section' : 'item',
+  name: it.name, description: it.description,
   mediaJson: JSON.stringify(it.media ?? []),
   qty: it.qty, unit: it.unit, rate: it.rate, discountPct: it.discountPct, gstPct: it.gstPct,
   gstAmount: it.gstAmount, amount: it.amount,

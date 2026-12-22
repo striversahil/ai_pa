@@ -6,6 +6,7 @@
 // layout, no second money model — buildQuoteDocument carries the math.
 import type { CrmItem, CrmOrder } from "@/crm/types";
 import { buildQuoteDocument, round2, type QuoteCoreLine, type QuoteDocument } from "./document";
+import { amountInWords } from "./words";
 import type { CoreQuote, QuoteTemplate } from "./types";
 
 /** Effective line qty (a client-confirmed amendment wins). */
@@ -56,7 +57,7 @@ function soLine(it: CrmItem, i: number, impliedPct: number): QuoteCoreLine {
   const base = round2(Number(it.itemTotal) || 0);
   const gstAmount = round2((base * gstPct) / 100);
   return {
-    no: i + 1, itemIndex: -1, name: it.amendedName || it.name, description: it.description, media: it.media ?? [],
+    no: i + 1, itemIndex: -1, kind: "item", name: it.amendedName || it.name, description: it.description, media: it.media ?? [],
     qty: lineQty(it), unit: it.unit, rate: printedRate(it), discountPct: 0, gstPct, gstAmount,
     amount: round2(base + gstAmount), rateSource: "manual",
   };
@@ -66,22 +67,27 @@ export function buildSoDocument(order: CrmOrder, items: CrmItem[], template: Quo
   const open = (items ?? []).filter((it) => !it.removedAt);
   const impliedPct = effectiveGstPct(order, items);
   const lines = open.map((it, i) => soLine(it, i, impliedPct));
-  // Packaging & forwarding is a non-dispatchable custom charge: print it as
-  // one 0%-GST line when set (mig 0268).
+  // Packaging & Forwarding is a non-dispatchable custom charge: print it as
+  // a GST-bearing charge row (base + GST split) marked with the 📦 icon.
   const pkg = round2(Number(order.packagingCharge) || 0);
+  const pkgPct = Math.min(100, Math.max(0, round2(Number(order.packagingGstPct) || 0)));
   if (pkg > 0) {
+    const base = pkgPct > 0 ? round2(pkg / (1 + pkgPct / 100)) : pkg;
+    const gst = round2(pkg - base);
     lines.push({
       no: lines.length + 1,
       itemIndex: -1,
-      name: "Packaging & forwarding",
+      kind: "item",
+      charge: true,
+      name: "Packaging & Forwarding",
       description: order.packagingNote || "",
       media: [],
       qty: 1,
       unit: "",
-      rate: pkg,
+      rate: base,
       discountPct: 0,
-      gstPct: 0,
-      gstAmount: 0,
+      gstPct: pkgPct,
+      gstAmount: gst,
       amount: pkg,
       rateSource: "manual",
     });
@@ -90,8 +96,17 @@ export function buildSoDocument(order: CrmOrder, items: CrmItem[], template: Quo
   // The order as a quote-shaped header: same parties, SO number + SO date.
   const header: CoreQuote = {
     id: order.id, quoteNo: order.soNumber, enquiryId: order.referenceNumber, org: order.org,
+    customerId: order.customerId || "",
     clientName: order.customerName, contactName: "", contactEmail: "", contactPhone: "",
-    shipAddress: order.shippingAddress, currency: order.currency || "INR", status: "accepted", source: "app",
+    shipAddress: order.shippingAddress, billingAddress: order.billingAddress || "",
+    notes: order.notes || "", terms: order.terms || "",
+    txDiscountMode: order.txDiscountMode || "before_tax",
+    txDiscountKind: order.txDiscountKind || "pct",
+    txDiscountValue: Number(order.txDiscountValue) || 0,
+    shippingCharge: Number(order.shippingCharge) || 0,
+    shippingGstPct: Number(order.shippingGstPct) || 0,
+    roundOff: Number(order.roundOff) || 0,
+    currency: order.currency || "INR", status: "accepted", source: "app",
     gstPctDefault: template.defaultGstPct, subTotal: 0, gstTotal: 0, total: payable,
     issuedAt: order.createdDate, issuedBy: order.salesperson, sentAt: "", acceptedAt: order.createdDate,
     declinedAt: "", soId: order.id, soNumber: order.soNumber, region: order.region,
@@ -99,7 +114,7 @@ export function buildSoDocument(order: CrmOrder, items: CrmItem[], template: Quo
   };
   const doc = buildQuoteDocument(header, lines, template);
   const validLabel = template.design?.meta?.labels?.validTill ?? "Valid till";
-  return {
+  let finalDoc: QuoteDocument = {
     ...doc,
     title: "Sales Order",
     validTill: "",
@@ -109,4 +124,14 @@ export function buildSoDocument(order: CrmOrder, items: CrmItem[], template: Quo
       .map((m) => (m.value === order.soNumber ? { label: "Sales Order No", value: m.value } : m)),
     fileName: `${order.soNumber || "Sales Order"} - ${order.customerName || "client"}.pdf`.replace(/[\\/:*?"<>|]+/g, "-"),
   };
+  const diff = round2(payable - finalDoc.total);
+  if (Math.abs(diff) > 0.009) {
+    finalDoc = {
+      ...finalDoc,
+      roundOff: round2(finalDoc.roundOff + diff),
+      total: payable,
+      amountInWords: amountInWords(payable, finalDoc.currency),
+    };
+  }
+  return finalDoc;
 }

@@ -7,10 +7,11 @@ import { isChargeLine } from '../crm/store-parts/pure';
 import type { CoreQuote, CoreQuoteItem } from './types';
 
 /** Refuse an SO that could never be dispatched. */
-export function assertAcceptable(q: Pick<CoreQuote, 'status'>, items: Array<Pick<CoreQuoteItem, 'qty' | 'rate' | 'name'>>): void {
+export function assertAcceptable(q: Pick<CoreQuote, 'status'>, items: Array<Pick<CoreQuoteItem, 'qty' | 'rate' | 'name' | 'kind'>>): void {
   if (!canTransition(q.status, 'accept')) throw httpError(`A ${q.status} quotation cannot be accepted`, 409);
-  if (!items.length) throw httpError('Add at least one item before accepting', 400);
-  const bad = items.find((it) => !(Number(it.qty) > 0) || !(Number(it.rate) >= 0));
+  const priced = items.filter((it) => it.kind !== 'section');
+  if (!priced.length) throw httpError('Add at least one item before accepting', 400);
+  const bad = priced.find((it) => !(Number(it.qty) > 0) || !(Number(it.rate) >= 0));
   if (bad) throw httpError(`Item "${bad.name}" needs a qty above 0 and a rate`, 400);
 }
 
@@ -29,8 +30,12 @@ export function assertDispatchContext(note: unknown, refNo: unknown): { note: st
  *  custom charge (with `packagingBase` = the amount already inside the quote
  *  total) so the dispatch floor never dates or ships them. */
 export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string; dispatchNote?: string; dispatchRefNo?: string; billingAddress?: string; shippingAddress?: string }) {
-  const chargeLines = items.filter((it) => isChargeLine(it.name, it.description));
+  const priced = items.filter((it) => it.kind !== 'section');
+  const chargeLines = priced.filter((it) => isChargeLine(it.name, it.description));
   const packagingCharge = round2(chargeLines.reduce((sum, it) => sum + (Number(it.amount) || 0), 0));
+  const packagingGstPct = chargeLines.length
+    ? round2(Number(chargeLines[0].gstPct ?? q.gstPctDefault ?? 0))
+    : round2(Number(q.gstPctDefault ?? 0));
   const packagingNote = chargeLines
     .map((it) => String(it.description || it.name || '').trim())
     .filter(Boolean)
@@ -43,14 +48,22 @@ export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: s
     referenceNumber: q.quoteNo, region: q.region,
     billingAddress: String(so.billingAddress ?? '').slice(0, 600),
     shippingAddress: String(so.shippingAddress || q.shipAddress || '').slice(0, 600),
-    packagingCharge, packagingNote, packagingBase: packagingCharge,
+    packagingCharge, packagingNote, packagingBase: packagingCharge, packagingGstPct,
+    txDiscountMode: q.txDiscountMode || 'before_tax',
+    txDiscountKind: q.txDiscountKind || 'pct',
+    txDiscountValue: round2(Number(q.txDiscountValue ?? 0)),
+    shippingCharge: round2(Number(q.shippingCharge ?? 0)),
+    shippingGstPct: round2(Number(q.shippingGstPct ?? 0)),
+    roundOff: round2(Number(q.roundOff ?? 0)),
+    notes: String(q.notes ?? '').slice(0, 3000),
+    terms: String(q.terms ?? '').slice(0, 3000),
     createdDate: so.day,
     lifecycle: 'unscheduled', sourceState: 'active', fingerprint: '', missCount: 0,
     firstSeenAt: so.now, lastSeenAt: so.now, localCreatedAt: so.now, localCreatedBy: so.actor,
     dispatchNote: String(so.dispatchNote ?? ''), dispatchRefNo: String(so.dispatchRefNo ?? ''),
     createdAt: so.now, updatedAt: so.now,
   };
-  const lines = items.filter((it) => !isChargeLine(it.name, it.description)).map((it) => {
+  const lines = priced.filter((it) => !isChargeLine(it.name, it.description)).map((it) => {
     // The quotation line stores a LIST rate + discount; the floor bills the
     // discounted base. Store the net unit rate so `rate × qty = itemTotal`
     // stays true on every accepted order (founder ask 2026-12-17).

@@ -96,6 +96,7 @@ function visibleColumns(design: QuoteTemplateDesign) {
 }
 
 function rowHeight(row: QuoteDocRow, design: QuoteTemplateDesign, tableWidth: number): number {
+  if (row.section) return design.table.padding * 2 + design.table.fontSize * 1.5 * PT_MM + 2.4;
   const cols = visibleColumns(design);
   const sum = cols.reduce((s, c) => s + c.width, 0) || 1;
   const nameCol = cols.find((c) => c.key === "name" && !c.compute);
@@ -113,13 +114,15 @@ const tableHeadHeight = (design: QuoteTemplateDesign): number =>
 function totalsHeight(doc: QuoteDocument, design: QuoteTemplateDesign): number {
   if (!design.totals.enabled) return 0;
   const rows = 2 + doc.slabs.length + (design.totals.showTotalQty ? 1 : 0)
-    + (design.totals.showAmountInWords ? 1 : 0) + (design.totals.showDiscount && doc.discount > 0 ? 1 : 0);
+    + (design.totals.showAmountInWords ? 1 : 0) + (design.totals.showDiscount && doc.discount > 0 ? 1 : 0)
+    + (doc.txDiscount > 0 ? 1 : 0) + (doc.shippingGst > 0 ? 1 : 0) + (doc.roundOff !== 0 ? 1 : 0);
   return 5 + rows * 5.2;
 }
 
 function partyHeight(doc: QuoteDocument, design: QuoteTemplateDesign, width: number): number {
   const p = design.parties;
-  const bill = p.showBillTo && doc.billTo.length ? doc.billTo.length * 4 + 6 : 0;
+  const addrLines = String(doc.billingAddress || "").split("\n").map((l) => l.trim()).filter(Boolean).length;
+  const bill = p.showBillTo && doc.billTo.length ? (doc.billTo.length + addrLines) * 4 + 6 : 0;
   const ship = p.showShipTo && doc.shipTo && p.fields.address ? 4 * 4 + 6 : 0;
   const meta = doc.meta.length ? Math.ceil(doc.meta.length / 2) * 4 + 4 : 0;
   return Math.max(bill, ship, meta, 12);
@@ -181,10 +184,12 @@ export function planPages(doc: QuoteDocument, design: QuoteTemplateDesign): Page
     used += h;
   }
 
-  const addText = (key: "notes" | "bank" | "terms", sec: TemplateSection, fallback: string) => {
-    const parsed = sectionLines(sec, tableWidth, fallback);
+  const addText = (key: "notes" | "bank" | "terms", sec: TemplateSection, fallback: string, override?: string) => {
+    const text = String(override ?? "").trim();
+    const effective: TemplateSection = text ? { ...sec, enabled: true, text } : sec;
+    const parsed = sectionLines(effective, tableWidth, fallback);
     if (!parsed) return;
-    const lh = sec.fontSize * 1.35 * PT_MM;
+    const lh = effective.fontSize * 1.35 * PT_MM;
     const queue = [...parsed.lines];
     let first = true;
     while (queue.length) {
@@ -193,16 +198,16 @@ export function planPages(doc: QuoteDocument, design: QuoteTemplateDesign): Page
         list.push(queue.shift()!);
       }
       if (!list.length) { newPage(spill); continue; }
-      page.extras.push({ key, label: parsed.label, lines: list, first, signature: false, section: sec });
+      page.extras.push({ key, label: parsed.label, lines: list, first, signature: false, section: effective });
       used += 5 + list.length * lh;
       first = false;
       if (queue.length) newPage(spill);
     }
   };
 
-  addText("notes", design.other.notes, "Notes");
+  addText("notes", design.other.notes, "Notes", doc.notesOverride);
   addText("bank", design.other.bank, "Bank Details");
-  addText("terms", design.other.terms, "Terms & Conditions");
+  addText("terms", design.other.terms, "Terms & Conditions", doc.termsOverride);
 
   const sig = design.other.signature;
   if (sig.enabled) {

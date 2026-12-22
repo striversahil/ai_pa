@@ -8,6 +8,10 @@ export type GstMode = "exclusive" | "inclusive";
 export interface CoreQuoteItem {
   no: number;
   itemIndex: number;
+  /** `item` = priced line; `section` = non-priced group header row. */
+  kind?: "item" | "section";
+  /** Marks a charge row (packaging) so the document prints the 📦 icon. */
+  charge?: boolean;
   name: string;
   description: string;
   /** Client attachments carried from the Lead Engine item. */
@@ -36,13 +40,22 @@ export interface CoreQuote {
   contactEmail: string;
   contactPhone: string;
   shipAddress: string;
+  billingAddress: string;
+  notes: string;
+  terms: string;
+  txDiscountMode: string;
+  txDiscountKind: string;
+  txDiscountValue: number;
+  shippingCharge: number;
+  shippingGstPct: number;
+  roundOff: number;
+  subTotal: number;
+  gstTotal: number;
+  total: number;
   currency: string;
   status: QuoteStatus;
   source: "app";
   gstPctDefault: number;
-  subTotal: number;
-  gstTotal: number;
-  total: number;
   issuedAt: string;
   issuedBy: string;
   sentAt: string;
@@ -72,6 +85,15 @@ export interface CoreQuote {
   sourceEnquiryNumber?: string;
 }
 
+export interface QuoteCharges {
+  txDiscountMode?: string;
+  txDiscountKind?: string;
+  txDiscountValue?: number;
+  shippingCharge?: number;
+  shippingGstPct?: number;
+  roundOff?: number;
+}
+
 export interface QuoteComment {
   id: string;
   quoteId: string;
@@ -79,6 +101,19 @@ export interface QuoteComment {
   text: string;
   kind: "note" | "status";
   at: string;
+}
+
+export interface QuoteAttachment {
+  id: string;
+  quoteId: string;
+  name: string;
+  mime: string;
+  size: number;
+  kvKey: string;
+  kind: string;
+  createdAt: string;
+  createdBy: string;
+  url: string;
 }
 
 export interface QuoteColumnLabels {
@@ -296,6 +331,7 @@ export interface QuoteDetail {
   items: CoreQuoteItem[];
   comments: QuoteComment[];
   template: QuoteTemplate;
+  attachments?: QuoteAttachment[];
 }
 
 export interface ReadyEnquiry {

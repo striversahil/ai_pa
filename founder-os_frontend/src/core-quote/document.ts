@@ -8,7 +8,7 @@
 // MONEY MIRROR: founder-os_backend/src/modules/core-quote/pure.ts#computeLine /
 // #computeTotals / #clampGst — same names, same rounding. The server stores the
 // derived amounts; this copy prices the editor's live preview before a save.
-import type { CoreQuote, CoreQuoteItem, GstMode, QuoteColumnLabels, QuoteTemplate, TemplateColumn } from "./types";
+import type { CoreQuote, CoreQuoteItem, GstMode, QuoteCharges, QuoteColumnLabels, QuoteTemplate, TemplateColumn } from "./types";
 import { normalizeColumns } from "./template";
 import { amountInWords } from "./words";
 
@@ -50,11 +50,56 @@ export function computeLine(input: { qty: number; rate: number; gstPct: number; 
   return { gstAmount, amount: round2(base + gstAmount) };
 }
 
-export function computeTotals(items: Array<Pick<CoreQuoteItem, "gstAmount" | "amount">>): { subTotal: number; gstTotal: number; total: number } {
-  let gstTotal = 0;
-  let total = 0;
-  for (const it of items) { gstTotal += num(it.gstAmount); total += num(it.amount); }
-  return { subTotal: round2(total - gstTotal), gstTotal: round2(gstTotal), total: round2(total) };
+export function computeTotals(items: Array<Pick<CoreQuoteItem, "gstAmount" | "amount">>, charges: QuoteCharges = {}): {
+  subTotal: number; gstTotal: number; total: number;
+  txDiscount: number; txDiscountMode: string; txDiscountKind: string; txDiscountValue: number;
+  afterTaxDiscount: number; shippingBase: number; shippingGst: number; shippingGstPct: number; roundOff: number;
+} {
+  let base = 0;
+  let gst = 0;
+  for (const it of items) {
+    const g = num(it.gstAmount);
+    gst += g;
+    base += num(it.amount) - g;
+  }
+  base = round2(base);
+  gst = round2(gst);
+  const gross = round2(base + gst);
+  const mode = charges.txDiscountMode === "after_tax" ? "after_tax" : "before_tax";
+  const kind = charges.txDiscountKind === "amount" ? "amount" : "pct";
+  const rawVal = Math.max(0, num(charges.txDiscountValue));
+  const val = kind === "pct" ? Math.min(100, round2(rawVal)) : round2(rawVal);
+  const pool = mode === "before_tax" ? base : gross;
+  let txDiscount = 0;
+  if (val > 0 && pool > 0) {
+    txDiscount = kind === "pct" ? round2((pool * val) / 100) : Math.min(val, pool);
+  }
+  let baseAfter = base;
+  let gstAfter = gst;
+  let afterTaxDiscount = 0;
+  if (txDiscount > 0) {
+    if (mode === "before_tax") {
+      const ratio = base > 0 ? Math.max(0, (base - txDiscount) / base) : 0;
+      baseAfter = round2(base - txDiscount);
+      gstAfter = round2(gst * ratio);
+    } else {
+      afterTaxDiscount = txDiscount;
+    }
+  }
+  const shipBase = round2(Math.max(0, num(charges.shippingCharge)));
+  const shipPct = clampGst(charges.shippingGstPct ?? 0, 0);
+  const shipGst = round2((shipBase * shipPct) / 100);
+  const roundOff = round2(num(charges.roundOff));
+  const subTotal = round2(baseAfter + shipBase);
+  const gstTotal = round2(gstAfter + shipGst);
+  const total = round2(subTotal + gstTotal - afterTaxDiscount + roundOff);
+  return {
+    subTotal, gstTotal, total,
+    txDiscount: round2(txDiscount), txDiscountMode: mode, txDiscountKind: kind, txDiscountValue: val,
+    afterTaxDiscount: round2(afterTaxDiscount),
+    shippingBase: shipBase, shippingGst: shipGst, shippingGstPct: shipPct,
+    roundOff,
+  };
 }
 
 /** Move `from` to the drop position `before`/`after` another row (quote item
@@ -113,6 +158,10 @@ export interface QuoteDocRow {
   gross: number;
   /** Optional per-line cell overrides (keyed by column id). */
   align: Record<string, "left" | "center" | "right">;
+  /** Non-priced group header row (prints full-width, no numbers). */
+  section?: boolean;
+  /** Charge row (packaging) — prints the larger 📦 in the # column. */
+  charge?: boolean;
 }
 
 export interface QuoteDocument {
@@ -130,6 +179,7 @@ export interface QuoteDocument {
   validTill: string;
   meta: Array<{ label: string; value: string }>;
   billTo: string[];
+  billingAddress: string;
   shipTo: string;
   salesperson: string;
   region: string;
@@ -140,13 +190,27 @@ export interface QuoteDocument {
   rows: QuoteDocRow[];
   slabs: Array<{ pct: number; taxable: number; gst: number }>;
   subTotal: number;
+  /** Taxable base before a before-tax transaction discount (Sub total row). */
+  preDiscountSubTotal: number;
   discount: number;
   gstTotal: number;
   total: number;
+  txDiscount: number;
+  txDiscountMode: string;
+  txDiscountKind: string;
+  txDiscountValue: number;
+  afterTaxDiscount: number;
+  shippingBase: number;
+  shippingGst: number;
+  shippingGstPct: number;
+  roundOff: number;
   totalQty: number;
   amountInWords: string;
   bankDetails: string;
+  notes: string[];
+  notesOverride?: string;
   terms: string[];
+  termsOverride?: string;
   footer: string;
   fileName: string;
 }
@@ -163,19 +227,52 @@ export function lineDiscount(pct: unknown, qty: number, rate: number): { discoun
 /** Quotation + its lines + the sales-head template → the printable document. */
 export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], template: QuoteTemplate): QuoteDocument {
   const dated = quote.issuedAt || quote.createdAt;
-  const rows: QuoteDocRow[] = items.map((it, i) => ({
-    no: i + 1, name: it.name, description: it.description, rate: it.rate, qty: it.qty, unit: it.unit,
-    gstPct: it.gstPct, gstAmount: it.gstAmount, amount: it.amount, align: {},
-    ...lineDiscount(it.discountPct, it.qty, it.rate),
-  }));
+  let lineNo = 0;
+  const rows: QuoteDocRow[] = items.map((it) => {
+    if (it.kind === "section") {
+      return {
+        no: 0, name: it.name, description: it.description, rate: 0, qty: 0, unit: "",
+        gstPct: 0, gstAmount: 0, amount: 0, discount: 0, discountPct: 0, gross: 0, align: {}, section: true,
+      };
+    }
+    lineNo += 1;
+    return {
+      no: lineNo, name: it.name, description: it.description, rate: it.rate, qty: it.qty, unit: it.unit,
+      gstPct: it.gstPct, gstAmount: it.gstAmount, amount: it.amount, align: {},
+      ...lineDiscount(it.discountPct, it.qty, it.rate),
+      ...(it.charge ? { charge: true } : {}),
+    };
+  });
+  const pricedRows = rows.filter((r) => !r.section);
   const bySlab = new Map<number, { taxable: number; gst: number }>();
-  for (const r of rows) {
+  for (const r of pricedRows) {
     const s = bySlab.get(r.gstPct) ?? { taxable: 0, gst: 0 };
     s.taxable = round2(s.taxable + r.amount - r.gstAmount);
     s.gst = round2(s.gst + r.gstAmount);
     bySlab.set(r.gstPct, s);
   }
-  const totals = computeTotals(rows);
+  const charges: QuoteCharges = {
+    txDiscountMode: quote.txDiscountMode, txDiscountKind: quote.txDiscountKind,
+    txDiscountValue: quote.txDiscountValue, shippingCharge: quote.shippingCharge,
+    shippingGstPct: quote.shippingGstPct, roundOff: quote.roundOff,
+  };
+  const totals = computeTotals(pricedRows, charges);
+  // A before-tax transaction discount scales each GST slab proportionally.
+  let slabs = [...bySlab.entries()].sort((a, b) => a[0] - b[0]).map(([pct, s]) => ({ pct, ...s }));
+  if (totals.txDiscount > 0 && totals.txDiscountMode === "before_tax") {
+    const base = slabs.reduce((sum, s) => sum + s.taxable, 0);
+    const ratio = base > 0 ? Math.max(0, (base - totals.txDiscount) / base) : 0;
+    slabs = slabs.map((s) => ({ pct: s.pct, taxable: round2(s.taxable * ratio), gst: round2(s.gst * ratio) }));
+    const baseDiff = round2(totals.subTotal - totals.shippingBase - slabs.reduce((sum, s) => sum + s.taxable, 0));
+    const gstDiff = round2(totals.gstTotal - totals.shippingGst - slabs.reduce((sum, s) => sum + s.gst, 0));
+    if (slabs.length) {
+      slabs[slabs.length - 1] = {
+        ...slabs[slabs.length - 1],
+        taxable: round2(slabs[slabs.length - 1].taxable + baseDiff),
+        gst: round2(slabs[slabs.length - 1].gst + gstDiff),
+      };
+    }
+  }
   const design = template.design;
   const labels = design?.meta?.labels ?? {
     quoteNo: "Quotation No", date: "Date", validTill: "Valid till", reference: "Reference", salesperson: "Prepared by",
@@ -188,11 +285,13 @@ export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], tem
     { key: "reference" as const, label: labels.reference, value: quote.enquiryId },
     { key: "salesperson" as const, label: labels.salesperson, value: quote.createdBy },
   ];
-  const totalQty = rows.reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
+  const totalQty = pricedRows.reduce((sum, r) => sum + (Number(r.qty) || 0), 0);
   const tableColumns: QuoteDocColumn[] = normalizeColumns(design?.table?.columns)
     .filter((c) => c.visible)
     .map((c) => ({ key: c.key, compute: c.compute, label: c.label, width: c.width, align: c.align || "" }));
-  const discount = round2(rows.reduce((s, r) => s + r.discount, 0));
+  const discount = round2(pricedRows.reduce((s, r) => s + r.discount, 0));
+  const qNotes = String(quote.notes ?? "").trim();
+  const qTerms = String(quote.terms ?? "").trim();
   // The template's currency wins; a quotation saved with its own code still
   // prints in that code when the template was never touched.
   const currency = String(design?.totals?.currency || quote.currency || "INR").toUpperCase();
@@ -212,6 +311,7 @@ export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], tem
       .filter((m) => on?.[m.key] !== false && String(m.value || "").trim())
       .map(({ label, value }) => ({ label, value: String(value) })),
     billTo: [quote.clientName, quote.contactName, quote.contactPhone, quote.contactEmail].filter((v) => String(v || "").trim()),
+    billingAddress: String(quote.billingAddress ?? ""),
     shipTo: quote.shipAddress,
     salesperson: quote.createdBy,
     region: quote.region,
@@ -219,13 +319,17 @@ export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], tem
     tableColumns,
     gstMode: template.gstMode,
     rows,
-    slabs: [...bySlab.entries()].sort((a, b) => a[0] - b[0]).map(([pct, s]) => ({ pct, ...s })),
+    slabs,
     ...totals,
+    preDiscountSubTotal: round2(totals.subTotal + (totals.txDiscountMode === "before_tax" ? totals.txDiscount : 0)),
     discount,
     totalQty,
     amountInWords: amountInWords(totals.total, String(design?.totals?.currency || quote.currency || "INR")),
     bankDetails: template.bankDetails,
-    terms: template.terms.split("\n").map((t) => t.trim()).filter(Boolean),
+    notes: qNotes ? qNotes.split("\n").map((t) => t.trim()).filter(Boolean) : [],
+    notesOverride: qNotes,
+    terms: (qTerms || template.terms).split("\n").map((t) => t.trim()).filter(Boolean),
+    termsOverride: qTerms,
     footer: template.footer,
     fileName: `${quote.quoteNo || "Quotation"} - ${quote.clientName || "client"}.pdf`.replace(/[\\/:*?"<>|]+/g, "-"),
   };

@@ -6,14 +6,14 @@
 import { acceptQuote, type AcceptResult } from './accept';
 import { allocateQuoteNo, getTemplate } from './admin';
 import { defaultOrgCode } from '../sales-organizations/admin';
-import { canEditQuote, canTransition, changedHeaderLabels, cleanNote, computeTotals, describeItemChanges, httpError, normalizeItems, quoteChangeSummary, type QuoteAction } from './pure';
+import { canEditQuote, canTransition, changedHeaderLabels, clampGst, cleanNote, computeTotals, describeItemChanges, httpError, normalizeItems, quoteChangeSummary, round2, type QuoteAction } from './pure';
 import { isQuotableItem, isReadyToQuote, prefillItems } from './queues';
 import { logQuote } from './audit';
 import { mirrorQuoteToEstimate } from './estimate-mirror';
 import {
-  getQuote, insertComment, insertQuote, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds, replaceItems, updateQuote,
+  getQuote, insertComment, insertQuote, listAttachments, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds, replaceItems, updateQuote,
 } from './store';
-import { resolveRegionForEnquiry } from '../sales-regions/region-sync';
+import { customerRegionInfo, resolveRegionForEnquiry } from '../sales-regions/region-sync';
 import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteTemplate } from './types';
 
 const s = (v: unknown, max = 300) => String(v ?? '').trim().slice(0, max);
@@ -114,12 +114,21 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
   // Region comes from the linked Customer Master row's state (never the agent).
   const { customerId, region } = await resolveRegionForEnquiry(d1, s(e.id));
   const now = new Date().toISOString();
+  const charges = {
+    txDiscountMode: 'before_tax', txDiscountKind: 'pct', txDiscountValue: 0,
+    shippingCharge: 0, shippingGstPct: tpl.defaultGstPct, roundOff: 0,
+  };
+  const totals = computeTotals(items, charges);
   const header = {
     id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: s(e.id), customerId, org,
     clientName: s(body?.clientName) || s(e.clientCompany) || s(e.contactName), contactName: s(body?.contactName) || s(e.contactName),
     contactEmail: s(body?.contactEmail) || s(e.contactEmail), contactPhone: s(body?.contactPhone) || s(e.contactPhone),
-    shipAddress: s(body?.shipAddress, 600) || s(e.location, 600), currency: 'INR', status: 'sent' as const, source: 'app' as const,
-    itemsJson: JSON.stringify(items), gstPctDefault: tpl.defaultGstPct, ...computeTotals(items),
+    shipAddress: s(body?.shipAddress, 600) || s(e.location, 600), billingAddress: s(body?.billingAddress, 600),
+    notes: s(body?.notes, 3000), terms: s(body?.terms, 3000),
+    currency: 'INR', status: 'sent' as const, source: 'app' as const,
+    itemsJson: JSON.stringify(items), gstPctDefault: tpl.defaultGstPct,
+    subTotal: totals.subTotal, gstTotal: totals.gstTotal, total: totals.total,
+    ...charges,
     issuedAt: now, issuedBy: actor, sentAt: now,
     acceptedAt: '', declinedAt: '', soId: '', soNumber: '', region,
     createdBy: actor, createdAt: now, updatedAt: now, zohoEstimateId: '', zohoStatus: '',
@@ -141,11 +150,18 @@ async function mustQuote(d1: any, id: string): Promise<CoreQuote> {
 export async function quoteDetail(d1: any, id: string) {
   const quote = await getQuote(d1, id);
   if (!quote) throw httpError('quotation not found', 404);
-  const [items, comments, template] = await Promise.all([listItems(id), listComments(id), getTemplate(quote.org)]);
-  return { quote, items, comments, template };
+  const [items, comments, template, attachments] = await Promise.all([
+    listItems(id), listComments(id), getTemplate(quote.org), listAttachments(id),
+  ]);
+  return { quote, items, comments, template, attachments };
 }
 
-const HEADER_KEYS = ['clientName', 'contactName', 'contactEmail', 'contactPhone', 'shipAddress'] as const;
+const HEADER_KEYS = [
+  'clientName', 'contactName', 'contactEmail', 'contactPhone', 'shipAddress', 'billingAddress',
+  'customerId', 'notes', 'terms',
+] as const;
+const LONG_HEADER_KEYS = new Set(['shipAddress', 'billingAddress', 'notes', 'terms']);
+const NUMERIC_HEADER_KEYS = ['txDiscountValue', 'shippingCharge', 'shippingGstPct', 'roundOff'] as const;
 
 /** Header + individual item edits — only while draft/issued (plan §5). */
 export async function patchQuote(d1: any, id: string, body: any, actor: string) {
@@ -154,18 +170,75 @@ export async function patchQuote(d1: any, id: string, body: any, actor: string) 
   const now = new Date().toISOString();
   const data: Record<string, unknown> = { updatedAt: now };
   const changedHeader = changedHeaderLabels(q as any, body ?? {});
-  for (const k of HEADER_KEYS) if (body?.[k] !== undefined) data[k] = s(body[k], k === 'shipAddress' ? 600 : 300);
+  for (const k of HEADER_KEYS) {
+    if (body?.[k] === undefined) continue;
+    data[k] = s(body[k], LONG_HEADER_KEYS.has(k) ? 3000 : 300);
+  }
+  if (data.billingAddress !== undefined) data.billingAddress = s(data.billingAddress, 600);
+  if (data.shipAddress !== undefined) data.shipAddress = s(data.shipAddress, 600);
+  if (data.customerId !== undefined) {
+    const cid = s(data.customerId, 120);
+    data.customerId = cid;
+    if (cid) {
+      const info = await customerRegionInfo(d1, cid).catch(() => null);
+      if (info) data.region = info.region || '';
+      const cust: any = await d1.prepare(
+        `SELECT COALESCE(NULLIF(TRIM(displayName), ''), companyName) AS name, phonesJson, emailsJson, billingAddress, shippingAddress
+           FROM core_customer WHERE id = ? LIMIT 1`,
+      ).bind(cid).first().catch(() => null);
+      if (cust) {
+        const jsonList = (raw: unknown): string[] => {
+          try { const v = JSON.parse(String(raw ?? '[]')); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
+        };
+        if (body?.clientName === undefined && cust.name) data.clientName = s(cust.name, 300);
+        if (body?.contactPhone === undefined) {
+          const phone = jsonList(cust.phonesJson)[0] ?? '';
+          if (phone) data.contactPhone = s(phone, 300);
+        }
+        if (body?.contactEmail === undefined) {
+          const email = jsonList(cust.emailsJson)[0] ?? '';
+          if (email) data.contactEmail = s(email, 300);
+        }
+        if (body?.billingAddress === undefined && cust.billingAddress) data.billingAddress = s(cust.billingAddress, 600);
+        if (body?.shipAddress === undefined && cust.shippingAddress) data.shipAddress = s(cust.shippingAddress, 600);
+      }
+    }
+  }
+  if (body?.txDiscountMode !== undefined) {
+    data.txDiscountMode = String(body.txDiscountMode) === 'after_tax' ? 'after_tax' : 'before_tax';
+  }
+  if (body?.txDiscountKind !== undefined) {
+    data.txDiscountKind = String(body.txDiscountKind) === 'amount' ? 'amount' : 'pct';
+  }
+  for (const k of NUMERIC_HEADER_KEYS) {
+    if (body?.[k] === undefined) continue;
+    const v = Number(body[k]);
+    if (!Number.isFinite(v)) throw httpError(`${k} must be a number`, 400);
+    if (k === 'shippingGstPct') data[k] = clampGst(v, 0);
+    else if (k === 'roundOff') data[k] = round2(v);
+    else data[k] = Math.max(0, round2(v));
+  }
+  const beforeItems = await listItems(id);
+  let items = beforeItems;
   let itemNote = '';
   if (Array.isArray(body?.items)) {
-    const beforeItems = await listItems(id);
     const tpl = await getTemplate(q.org);
-    const items = normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode);
-    if (!items.length) throw httpError('A quotation needs at least one item', 400);
+    items = normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode);
+    if (!items.some((it) => it.kind !== 'section')) throw httpError('A quotation needs at least one item', 400);
     itemNote = describeItemChanges(beforeItems, items);
     await replaceItems(id, items, now);
-    Object.assign(data, computeTotals(items));
     data.itemsJson = JSON.stringify(items);
   }
+  const charges = {
+    txDiscountMode: String(data.txDiscountMode ?? q.txDiscountMode ?? 'before_tax'),
+    txDiscountKind: String(data.txDiscountKind ?? q.txDiscountKind ?? 'pct'),
+    txDiscountValue: Number(data.txDiscountValue ?? q.txDiscountValue ?? 0),
+    shippingCharge: Number(data.shippingCharge ?? q.shippingCharge ?? 0),
+    shippingGstPct: Number(data.shippingGstPct ?? q.shippingGstPct ?? 0),
+    roundOff: Number(data.roundOff ?? q.roundOff ?? 0),
+  };
+  const totals = computeTotals(items, charges);
+  Object.assign(data, { subTotal: totals.subTotal, gstTotal: totals.gstTotal, total: totals.total });
   await updateQuote(id, data);
   const { note, changes } = quoteChangeSummary(changedHeader, itemNote);
   await logQuote({

@@ -34,7 +34,7 @@ import { istToday, useCrmOrders, useCrmSummary } from "@/crm/hooks";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { useSavedFilterViews } from "@/hooks/useSavedFilterViews";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
-import type { CrmOrder, SalesBucket } from "@/crm/types";
+import type { CrmOrder, CrmSummary, SalesBucket, View } from "@/crm/types";
 import { REGIONS } from "@/telecalling/regions";
 import { ActiveFilterChips, ChangesBanner, FilterPopover, Pager, type ActiveChip, type FilterGroup, type FilterOption } from "@/components/ui";
 import { BTN, CARD, LABEL, PILL } from "@/components/telecalling/surface";
@@ -42,10 +42,33 @@ import { BTN, CARD, LABEL, PILL } from "@/components/telecalling/surface";
 
 
 const regionName = (id: string) => REGIONS.find((r) => r.id === id)?.name ?? "";
+const STATUS_TABS: Array<{ key: View; label: string }> = [
+  { key: "all", label: "All SOs" },
+  { key: "dispatch-floor", label: "Today's Dispatches" },
+  { key: "unscheduled", label: "To Schedule" },
+  { key: "scheduled", label: "Scheduled" },
+  { key: "dispatched", label: "Dispatched" },
+  { key: "cancelled", label: "Cancelled" },
+  { key: "source-deleted", label: "Source Deleted" },
+];
+function statusCount(view: View, counts?: CrmSummary): number {
+  if (!counts) return 0;
+  switch (view) {
+    case "dispatch-floor": return counts.tabFloor ?? 0;
+    case "unscheduled": return counts.tabUnscheduled ?? 0;
+    case "scheduled": return counts.tabScheduled ?? 0;
+    case "dispatched": return counts.tabDispatched ?? 0;
+    case "cancelled": return counts.tabCancelled ?? 0;
+    case "source-deleted": return counts.deletedSource ?? 0;
+    case "all": return counts.total ?? 0;
+    default: return 0;
+  }
+}
 
 export default function SalesDispatchPanel() {
   const today = istToday();
   const [bucket, setBucket] = useState<SalesBucket>("incomplete");
+  const [statusView, setStatusView] = useState<View>("all");
   const [regions, setRegions] = useState<string[]>([]);
   const [orgs, setOrgs] = useState<string[]>([]);
   const [panel, setPanel] = useState<{ order: CrmOrder; mode: PanelMode } | null>(null);
@@ -55,8 +78,8 @@ export default function SalesDispatchPanel() {
   // 50 per page; search runs on the server over every order in scope.
   // `surface=sales` asks the server for the sales-safe projection (no CRM
   // internal notes/reasons/audit) — enforced server-side for non-managers too.
-  const list = useCrmOrders(bucket, regionParam, orgParam, "sales");
-  const summary = useCrmSummary(regionParam, orgParam, bucket);
+  const list = useCrmOrders(statusView, regionParam, orgParam, "sales", bucket);
+  const summary = useCrmSummary(regionParam, orgParam, statusView, bucket);
   const orgsLive = useLiveQuery(fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000 });
   const organizations = orgsLive.data?.organizations ?? [];
   const saved = useSavedFilterViews("sales-dispatch-filter-views");
@@ -106,10 +129,6 @@ export default function SalesDispatchPanel() {
     return out;
   }, [organizations, orgFacets, counts, bucket]);
 
-  const statusOptions = [
-    { key: "incomplete", label: "Incomplete", count: counts?.incomplete ?? 0 },
-    { key: "completed", label: "Completed", count: counts?.completed ?? 0 },
-  ];
   const groups: FilterGroup[] = [
     { key: "regions", label: "Regions", options: regionOptions, selected: regions, onChange: setRegions },
     ...(organizations.length > 0 || orgOptions.length > 0
@@ -117,9 +136,6 @@ export default function SalesDispatchPanel() {
       : []),
   ];
   const activeChips: ActiveChip[] = [
-    ...(bucket !== "incomplete"
-      ? [{ key: "status", label: "Completed", onRemove: () => setBucket("incomplete") }]
-      : []),
     ...regions.map((r) => ({
       key: `region:${r}`,
       label: r === "unmapped" ? "Unmapped region" : `${r}${regionName(r) ? ` · ${regionName(r)}` : ""}`,
@@ -131,7 +147,6 @@ export default function SalesDispatchPanel() {
     }),
   ];
   const resetFilters = () => {
-    setBucket("incomplete");
     setRegions([]);
     setOrgs([]);
   };
@@ -177,6 +192,48 @@ export default function SalesDispatchPanel() {
         <Kpi label="Overdue" value={counts?.overdue ?? 0} icon={AlertTriangle} accent="text-rose-600 dark:text-rose-400" />
       </div>
 
+      <div className="space-y-2">
+        <nav className="inline-flex gap-1 rounded-xl border border-[var(--border-card)] bg-[var(--surface-soft)] p-1" aria-label="Dispatch bucket">
+          {(["incomplete", "completed"] as SalesBucket[]).map((b) => (
+            <button
+              key={b}
+              type="button"
+              onClick={() => setBucket(b)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                bucket === b ? "bg-indigo-600 text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-input)]"
+              }`}
+            >
+              {b === "incomplete" ? "Incomplete" : "Completed"}
+              <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${bucket === b ? "bg-white/20" : "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"}`}>
+                {b === "incomplete" ? counts?.incomplete ?? 0 : counts?.completed ?? 0}
+              </span>
+            </button>
+          ))}
+        </nav>
+        <nav className="flex flex-wrap gap-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1" aria-label="Dispatch status">
+          {STATUS_TABS.map((t) => {
+            const count = statusCount(t.key, counts);
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setStatusView(t.key)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  statusView === t.key ? "bg-indigo-600 text-white shadow-sm" : "text-[var(--text-secondary)] hover:bg-[var(--bg-input)]"
+                }`}
+              >
+                {t.label}
+                {count > 0 && (
+                  <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${statusView === t.key ? "bg-white/20" : "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"}`}>
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative min-w-[220px] flex-1 max-w-xl">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" />
@@ -189,18 +246,13 @@ export default function SalesDispatchPanel() {
         </div>
         <FilterPopover
           title="Filter Dispatch"
-          subtitle="Combine bucket, regions and business units in one place."
-          statusLabel="Bucket"
-          statusOptions={statusOptions}
-          statusValue={bucket}
-          onStatusChange={(k) => setBucket(k as SalesBucket)}
+          subtitle="Combine regions and business units in one place."
           groups={groups}
           activeCount={activeChips.length}
           onReset={resetFilters}
           savedViews={saved.views}
-          onSaveView={(label) => saved.save(label, { status: bucket, groups: { regions, orgs } })}
+          onSaveView={(label) => saved.save(label, { status: "", groups: { regions, orgs } })}
           onApplyView={(v) => {
-            setBucket((v.status as SalesBucket) || "incomplete");
             setRegions(Array.isArray(v.groups?.regions) ? v.groups.regions : []);
             setOrgs(Array.isArray(v.groups?.orgs) ? v.groups.orgs : []);
           }}

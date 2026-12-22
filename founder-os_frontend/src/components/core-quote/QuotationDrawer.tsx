@@ -17,12 +17,11 @@ import { buildSoDocument } from "@/core-quote/so-document";
 import { printQuote } from "@/core-quote/print";
 import { quoteStatusLabel } from "@/core-quote/queue";
 import { useQuote } from "@/core-quote/useQuote";
-import type { CoreQuoteItem } from "@/core-quote/types";
 import { LIFECYCLE_META } from "@/crm/types";
 import QuoteAuditTrail from "./QuoteAuditTrail";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import QuoteDocumentView from "./QuoteDocumentView";
-import QuoteItemEditor from "./QuoteItemEditor";
+import QuoteEditDetails from "./QuoteEditDetails";
 import QuoteNotes from "./QuoteNotes";
 
 type Pane = "document" | "items";
@@ -41,7 +40,6 @@ function Fact({ label, value, mono }: { label: string; value?: string; mono?: bo
 export default function QuotationDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuote(id);
   const [pane, setPane] = useState<Pane>("document");
-  const [draft, setDraft] = useState<CoreQuoteItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"accept" | "decline" | null>(null);
@@ -59,8 +57,8 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
   const doc = useMemo(() => {
     if (!detail) return null;
     if (order && detail.quote.soId) return buildSoDocument(order, order.items ?? [], detail.template);
-    return buildQuoteDocument(detail.quote, draft ?? detail.items, detail.template);
-  }, [detail, draft, order]);
+    return buildQuoteDocument(detail.quote, detail.items, detail.template);
+  }, [detail, order]);
   const editable = !!detail && (detail.quote.status === "draft" || detail.quote.status === "issued" || detail.quote.status === "sent");
 
   /** fn may return its own success text (e.g. the created SO number). */
@@ -132,16 +130,20 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-3">
             {editable ? (
-              <TabBar<Pane> size="sm" variant="segmented" items={[{ key: "document", label: "Document" }, { key: "items", label: "Edit items" }]} active={pane} onChange={setPane} />
+              <TabBar<Pane> size="sm" variant="segmented" items={[{ key: "document", label: "Document" }, { key: "items", label: "Edit Details" }]} active={pane} onChange={setPane} />
             ) : null}
             {pane === "items" && editable ? (
-              <div className="space-y-2">
-                <QuoteItemEditor items={draft ?? detail.items} onChange={setDraft} labels={detail.template.columnLabels} gstMode={detail.template.gstMode} defaultGst={detail.template.defaultGstPct} />
-                <div className="flex justify-end gap-2">
-                  <Button size="sm" variant="ghost" disabled={!draft || busy} onClick={() => setDraft(null)}>Discard</Button>
-                  <Button size="sm" variant="primary" disabled={!draft || busy} onClick={() => run(async () => { await q.saveItems(draft!); setDraft(null); }, "Items saved.")}>Save items</Button>
-                </div>
-              </div>
+              <QuoteEditDetails
+                detail={detail}
+                busy={busy}
+                onSave={async (patch) => { await run(() => q.saveHeader(patch), "Details saved."); }}
+                onPickCustomer={async (hit) => {
+                  const res = await q.saveHeader({ customerId: hit.id, clientName: hit.name });
+                  return res?.quote ?? null;
+                }}
+                onUploadAttachment={(file) => q.uploadAttachment(file)}
+                onDeleteAttachment={(attId) => q.deleteAttachment(attId)}
+              />
             ) : (
               <>
                 <QuoteDocumentView doc={doc} template={detail.template} />

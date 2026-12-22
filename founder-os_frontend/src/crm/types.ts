@@ -167,8 +167,12 @@ export interface CrmOrder {
   packagingCharge: number;
   packagingNote: string;
   packagingBase: number;
+  packagingGstPct: number;
   packagingEditedAt: string | null;
   packagingEditedBy: string | null;
+  txDiscountMode?: string; txDiscountKind?: string; txDiscountValue?: number;
+  shippingCharge?: number; shippingGstPct?: number; roundOff?: number;
+  notes?: string; terms?: string;
   createdDate: string;
   lifecycle: Lifecycle;
   sourceState: "active" | "deleted_source";
@@ -234,13 +238,8 @@ export interface CrmSummary {
   /** Per-business-unit facet counts — same rule as `regions`. Key '' = none. */
   orgs?: Record<string, { incomplete: number; completed: number; total: number }>;
   /** Filter-popover facets for the selected status view (mig 2026-12-21). */
-  facets?: {
-    view?: string;
-    regionCounts?: Record<string, number>;
-    orgCounts?: Record<string, number>;
-  };
+  facets?: { view?: string; bucket?: string; regionCounts?: Record<string, number>; orgCounts?: Record<string, number> };
 }
-
 /** Server-resolved viewer contract for the Sales → Dispatch panel. */
 export interface CrmViewerMeta {
   staffId: string | null;
@@ -276,7 +275,6 @@ export function payableOrderValue(order: { value?: number; packagingCharge?: num
 }
 
 // ── Dispatch cash ledger (moved to the floor from Accounts, 2026-11-26) ──
-
 /** One in/out cash row; `runningBalance` is computed server-side in day order. */
 export interface CashEntry {
   id: string;
@@ -302,7 +300,6 @@ export interface CashSummary {
   closing: number;
   count: number;
 }
-
 /** Result of an expense paste — counts only; the ledger is refetched live. */
 export interface CashImportResult {
   created: number;

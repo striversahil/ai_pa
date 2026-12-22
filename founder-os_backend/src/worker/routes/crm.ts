@@ -245,6 +245,11 @@ async function sanitizeOrder(c: any, v: Viewer, order: any): Promise<any> {
   return safe;
 }
 
+function bucketQuery(c: any): 'incomplete' | 'completed' | '' {
+  const b = String(c.req.query('bucket') ?? '').trim();
+  return b === 'completed' ? 'completed' : b === 'incomplete' ? 'incomplete' : '';
+}
+
 function fail(c: any, e: unknown) {
   if (e instanceof CrmError) return c.json({ error: e.message, code: e.code }, e.status as any);
   throw e;
@@ -272,10 +277,11 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const view = normalizeView(c.req.query('view'));
     const region = scopedRegion(c);
     const org = scopedOrg(c);
+    const bucket = bucketQuery(c);
     try {
-      const paged = await listOrdersPaged({ view, region, org }, parsePageQuery((k) => c.req.query(k)));
+      const paged = await listOrdersPaged({ view, region, org, bucket }, parsePageQuery((k) => c.req.query(k)));
       const rows = await sanitizeOrders(c, v, paged.rows);
-      return c.json({ ...paged, rows, view, region, org, viewer: viewerMeta(v) });
+      return c.json({ ...paged, rows, view, region, org, bucket, viewer: viewerMeta(v) });
     } catch (e) {
       return fail(c, e);
     }
@@ -291,8 +297,9 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
       // The region + BU facets feed every reader's filter popover (both are
       // viewable). `view` scopes the facet counts to the selected status.
       const view = normalizeView(c.req.query('view'));
-      const counts = await dispatchSummary(undefined, region, org, view);
-      return c.json({ counts, region, org, view, viewer: viewerMeta(v) });
+      const bucket = bucketQuery(c);
+      const counts = await dispatchSummary(undefined, region, org, view, bucket);
+      return c.json({ counts, region, org, view, bucket, viewer: viewerMeta(v) });
     } catch (e) {
       return fail(c, e);
     }
@@ -633,6 +640,7 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
         idOrSo: c.req.param('id'),
         charge: Number(body?.charge ?? 0),
         note: body?.note === undefined || body?.note === null ? '' : String(body.note),
+        gstPct: body?.gstPct === undefined || body?.gstPct === null ? undefined : Number(body.gstPct),
         actor: v.name,
       });
       notifyLive(c, { type: 'crm', action: 'packaging_updated', so: res.order?.soNumber });

@@ -80,6 +80,10 @@ table.items th:last-child, table.items td:last-child { text-align: right; }
 .sig-img { width: auto; object-fit: contain; }
 .sig-name { font-size: 7.5pt; font-weight: 600; margin-top: 1.2mm; }
 .total-table tr.discount td { color: #64748B; }
+.charge-icon { font-size: 1.55em; line-height: 1; display: inline-block; }
+table.items tr.charge-row td { background: #FFFBEB !important; }
+table.items tr.section-row td { background: #F1F5F9 !important; font-weight: 700; }
+.section-row .item-desc { font-weight: 400; }
 table.items th.num { text-align: right; }
 .extra-row { display: flex; align-items: flex-start; gap: 6mm; margin-top: 4mm; page-break-inside: avoid; }
 .extra-row .extra { margin-top: 0; flex: 1 1 auto; min-width: 0; }

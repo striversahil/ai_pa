@@ -21,6 +21,8 @@ export type GstMode = 'exclusive' | 'inclusive';
 export interface CoreQuoteItem {
   no: number;
   itemIndex: number;
+  /** `item` is a priced line; `section` is a non-priced group header row. */
+  kind?: 'item' | 'section';
   name: string;
   description: string;
   /** Client attachments carried from the Lead Engine item (photos / PDFs). */
@@ -44,6 +46,25 @@ export interface QuoteTotals {
   subTotal: number;
   gstTotal: number;
   total: number;
+  /** Header-level adjustments (mig 0269); absent on legacy line-only totals. */
+  txDiscount?: number;
+  txDiscountMode?: string;
+  txDiscountKind?: string;
+  txDiscountValue?: number;
+  afterTaxDiscount?: number;
+  shippingBase?: number;
+  shippingGst?: number;
+  shippingGstPct?: number;
+  roundOff?: number;
+}
+
+export interface QuoteCharges {
+  txDiscountMode?: string;
+  txDiscountKind?: string;
+  txDiscountValue?: number;
+  shippingCharge?: number;
+  shippingGstPct?: number;
+  roundOff?: number;
 }
 
 export interface CoreQuote extends QuoteTotals {
@@ -58,6 +79,15 @@ export interface CoreQuote extends QuoteTotals {
   contactEmail: string;
   contactPhone: string;
   shipAddress: string;
+  billingAddress: string;
+  notes: string;
+  terms: string;
+  txDiscountMode: string;
+  txDiscountKind: string;
+  txDiscountValue: number;
+  shippingCharge: number;
+  shippingGstPct: number;
+  roundOff: number;
   currency: string;
   status: QuoteStatus;
   source: 'app';
@@ -100,6 +130,19 @@ export interface QuoteComment {
   text: string;
   kind: 'note' | 'status';
   at: string;
+}
+
+export interface QuoteAttachment {
+  id: string;
+  quoteId: string;
+  name: string;
+  mime: string;
+  size: number;
+  kvKey: string;
+  kind: string;
+  createdAt: string;
+  createdBy: string;
+  url: string;
 }
 
 export interface QuoteColumnLabels {
@@ -327,6 +370,16 @@ export interface QuoteHeaderPatch {
   contactEmail?: string;
   contactPhone?: string;
   shipAddress?: string;
+  billingAddress?: string;
+  customerId?: string;
+  notes?: string;
+  terms?: string;
+  txDiscountMode?: string;
+  txDiscountKind?: string;
+  txDiscountValue?: number;
+  shippingCharge?: number;
+  shippingGstPct?: number;
+  roundOff?: number;
 }
 
 export interface QuoteActor {

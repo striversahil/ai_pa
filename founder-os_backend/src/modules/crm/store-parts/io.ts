@@ -185,11 +185,13 @@ export async function selectOrders(args: ListArgs): Promise<CrmOrderRow[]> {
   const searching = q !== '';
   const region = normalizeRegionFilter(args.region);
   const org = normalizeOrgFilter(args.org);
+  const bucket = args.bucket === 'completed' ? 'completed' : args.bucket === 'incomplete' ? 'incomplete' : '';
   const filtered = orders.filter((o) => {
     // Past the source-deleted early return above, deleted rows never render.
     if (o.sourceState === 'deleted_source') return false;
     if (!regionMatches(o.region, region)) return false;
     if (!orgMatches(o.org, org)) return false;
+    if (bucket && salesBucket(o as ViewOrder) !== bucket) return false;
     if (!searching && !matchesView(o, view, today)) return false;
     if (!q) return true;
     // Sales hand-off text (dispatch ref no. + note) searches with the rest, so
@@ -1115,6 +1117,7 @@ export async function updatePackaging(args: {
   idOrSo: string;
   charge: number;
   note?: string | null;
+  gstPct?: number | null;
   actor?: string | null;
   today?: string;
 }): Promise<{ order: (CrmOrderRow & { events: any[] }) | null }> {
@@ -1126,6 +1129,11 @@ export async function updatePackaging(args: {
     throw new CrmError('Packaging & forwarding charge must be a number of 0 or more.', 400, 'bad_packaging_charge');
   }
   const charge = Math.round(raw * 100) / 100;
+  const rawGst = Number(args.gstPct ?? num(orderRow.packagingGstPct));
+  if (!Number.isFinite(rawGst) || rawGst < 0 || rawGst > 100) {
+    throw new CrmError('Packaging GST % must be between 0 and 100.', 400, 'bad_packaging_gst');
+  }
+  const gstPct = Math.round(rawGst * 100) / 100;
   const note = str(args.note).trim().slice(0, 300);
   const now = new Date();
   await prisma.crmSalesOrder.update({
@@ -1133,6 +1141,7 @@ export async function updatePackaging(args: {
     data: {
       packagingCharge: charge,
       packagingNote: note,
+      packagingGstPct: gstPct,
       packagingEditedAt: now,
       packagingEditedBy: str(args.actor) || '',
       updatedAt: now,
@@ -1144,7 +1153,7 @@ export async function updatePackaging(args: {
     kind: 'packaging_updated',
     qty: charge,
     reason: charge > 0
-      ? `Packaging & forwarding ₹${charge}${note ? ` — ${note}` : ''}`
+      ? `Packaging & forwarding ₹${charge}${gstPct ? ` (GST ${gstPct}%)` : ''}${note ? ` — ${note}` : ''}`
       : 'Packaging & forwarding charge cleared',
     actor: args.actor,
     day: today,
@@ -2161,14 +2170,16 @@ export async function dispatchSummary(
   regionFilter: unknown = 'all',
   orgFilter: unknown = 'all',
   viewFilter: unknown = 'all',
+  bucketFilter: unknown = '',
 ): Promise<Record<string, any>> {
   const region = normalizeRegionFilter(regionFilter);
   const org = normalizeOrgFilter(orgFilter);
   const view = String(viewFilter ?? 'all') as View;
+  const bucketWant = String(bucketFilter ?? '') === 'completed' ? 'completed' : String(bucketFilter ?? '') === 'incomplete' ? 'incomplete' : '';
   // Counter compute reuses the shared cached floor scan (see ./cache.ts) —
   // a summary hit costs zero D1 reads. Cached per region+BU+view filter; every
   // floor write invalidates eagerly via mirrorOrderTouch/syncOrders.
-  return cachedFloorSummary(`${region}|${org}|${view}`, async () => {
+  return cachedFloorSummary(`${region}|${org}|${view}|${bucketWant}`, async () => {
   const { rows, items } = await cachedFloorRows(scanFloor);
   const counts: Record<string, any> = {
     total: 0,
@@ -2236,11 +2247,12 @@ export async function dispatchSummary(
       sourceState: str(r.sourceState) === 'deleted_source' ? 'deleted_source' : 'active',
       items: rowItems,
     } as unknown as ViewOrder;
-    if (inOrg && orderMatchesView(viewShape, view, today)) {
+    const bucketOk = !bucketWant || bucket === bucketWant;
+    if (inOrg && bucketOk && orderMatchesView(viewShape, view, today)) {
       const key = str(r.region) || '';
       regionFacets[key] = (regionFacets[key] ?? 0) + 1;
     }
-    if (inRegion && orderMatchesView(viewShape, view, today)) {
+    if (inRegion && bucketOk && orderMatchesView(viewShape, view, today)) {
       const key = str(r.org) || '';
       orgFacets[key] = (orgFacets[key] ?? 0) + 1;
     }
@@ -2276,7 +2288,7 @@ export async function dispatchSummary(
   }
   counts.regions = regions;
   counts.orgs = orgs;
-  counts.facets = { view, regionCounts: regionFacets, orgCounts: orgFacets };
+  counts.facets = { view, bucket: bucketWant, regionCounts: regionFacets, orgCounts: orgFacets };
   return counts;
   });
 }

@@ -14,8 +14,9 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Clock, FileText, RefreshCw, Search, Send, Wallet, type LucideIcon } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
+import { useSavedFilterViews } from "@/hooks/useSavedFilterViews";
 import { usePagedQuery } from "@/hooks/usePagedQuery";
-import { ChangesBanner, ErrorState, FilterChips, Pager } from "@/components/ui";
+import { ActiveFilterChips, ChangesBanner, ErrorState, FilterPopover, Pager, type ActiveChip, type FilterGroup, type FilterOption } from "@/components/ui";
 import { inrShort } from "@/lib/format";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import { OPEN_QUOTE_STATUSES, UNMAPPED, UNMAPPED_ORG, quoteRow, type QuoteListTab } from "@/core-quote/queue";
@@ -34,21 +35,25 @@ const TABS: Array<{ key: QuoteListTab; label: string }> = [
   { key: "declined", label: "Declined" },
 ];
 const regionName = (id: string) => REGIONS.find((r) => r.id === id)?.name ?? "";
+const UNMAPPED_KEY = UNMAPPED;
 
 export default function QuotationBoard() {
   const [tab, setTab] = useState<QuoteListTab>("open");
-  const [region, setRegion] = useState("");
-  const [org, setOrg] = useState("");
+  const [regions, setRegions] = useState<string[]>([]);
+  const [orgs, setOrgs] = useState<string[]>([]);
   const [openQuote, setOpenQuote] = useState<string | null>(null);
+  const saved = useSavedFilterViews("quotes-board-filter-views");
 
+  const region = regions.join(",");
+  const org = orgs.join(",");
   const statusParam = tab === "open" ? OPEN_QUOTE_STATUSES.join(",") : tab;
   const list = usePagedQuery<CoreQuote, QuotePage>("/core-quotes", {
     events: ["core-quotes"],
     filters: { status: statusParam, region, org },
     limit: PAGE,
   });
-  const orgs = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000, staleMs: 300_000 });
-  const organizations = orgs.data?.organizations ?? [];
+  const orgsLive = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000, staleMs: 300_000 });
+  const organizations = orgsLive.data?.organizations ?? [];
   const facets = list.data?.facets;
   const statusCounts = facets?.statusCounts ?? {};
   const tabCounts: Record<QuoteListTab, number> = {
@@ -66,16 +71,38 @@ export default function QuotationBoard() {
   const loading = list.loading && !list.hasData;
   if (!loading && list.error && !list.hasData) return <ErrorState message="Could not load quotes." onRetry={list.refresh} />;
 
-  const chips = [
-    { key: "", label: "All regions" },
-    ...REGIONS.map((r) => ({ key: r.id as string, label: r.id as string })),
-    { key: UNMAPPED, label: "Unmapped" },
+  const regionOptions: FilterOption[] = [
+    ...REGIONS.map((r) => ({
+      key: r.id as string, label: r.id as string,
+      count: facets?.regionCounts?.[r.id] ?? 0, title: r.name,
+    })),
+    { key: UNMAPPED_KEY, label: "Unmapped", count: facets?.regionCounts?.[UNMAPPED_KEY] ?? facets?.regionCounts?.[""] ?? 0 },
   ];
-  const orgChips = [
-    { key: "", label: "All business units" },
-    ...organizations.map((o) => ({ key: o.code, label: o.shortName || o.name || o.code })),
-    { key: UNMAPPED_ORG, label: "Unmapped" },
+  const orgOptions: FilterOption[] = [
+    ...organizations.map((o) => ({
+      key: o.code, label: o.shortName || o.name || o.code,
+      count: facets?.orgCounts?.[o.code] ?? 0,
+    })),
+    { key: UNMAPPED_ORG, label: "Unmapped", count: facets?.orgCounts?.[UNMAPPED_ORG] ?? facets?.orgCounts?.[""] ?? 0 },
   ];
+  const groups: FilterGroup[] = [
+    { key: "regions", label: "Regions", options: regionOptions, selected: regions, onChange: setRegions },
+    ...(organizations.length > 0 || orgs.length > 0
+      ? [{ key: "orgs", label: "Business units", options: orgOptions, selected: orgs, onChange: setOrgs }]
+      : []),
+  ];
+  const activeChips: ActiveChip[] = [
+    ...regions.map((r) => ({
+      key: `region:${r}`,
+      label: r === UNMAPPED_KEY ? "Unmapped region" : `${r}${regionName(r) ? ` · ${regionName(r)}` : ""}`,
+      onRemove: () => setRegions((prev) => prev.filter((x) => x !== r)),
+    })),
+    ...orgs.map((o) => {
+      const label = organizations.find((x) => x.code === o)?.shortName || organizations.find((x) => x.code === o)?.name || o;
+      return { key: `org:${o}`, label, onRemove: () => setOrgs((prev) => prev.filter((x) => x !== o)) };
+    }),
+  ];
+  const resetFilters = () => { setRegions([]); setOrgs([]); };
 
   return (
     <div className="space-y-5 text-zinc-900 dark:text-zinc-100">
@@ -104,64 +131,69 @@ export default function QuotationBoard() {
         <Kpi label="Open value" value={inrShort(facets?.openValue ?? 0)} icon={Wallet} accent="text-zinc-700 dark:text-zinc-200" />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
-          {TABS.map(({ key, label }) => {
-            const count = tabCounts[key];
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTab(key)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  tab === key ? "bg-indigo-600 text-white shadow-sm" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                }`}
-              >
-                {label}
-                {count > 0 && (
-                  <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${tab === key ? "bg-white/20" : "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"}`}>
-                    {count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-400" />
+      <nav className="flex flex-wrap gap-1 rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60" aria-label="Quote status">
+        {TABS.map(({ key, label }) => {
+          const count = tabCounts[key];
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                tab === key ? "bg-indigo-600 text-white shadow-sm" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              }`}
+            >
+              {label}
+              {count > 0 && (
+                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${tab === key ? "bg-white/20" : "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"}`}>
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[220px] flex-1 max-w-xl">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
           <input
             value={list.q}
             onChange={(e) => list.setQ(e.target.value)}
             placeholder="Quote no., EST no., client, contact, agent…"
-            className="w-80 rounded-lg border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-xs outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/60"
+            className="w-full rounded-xl border border-zinc-200 bg-white py-2 pl-9 pr-3 text-xs shadow-sm outline-none focus:border-indigo-500 dark:border-zinc-800 dark:bg-zinc-900/60"
           />
+        </div>
+        <FilterPopover
+          title="Filter Quotes"
+          subtitle="Combine regions and business units in one place."
+          groups={groups}
+          activeCount={activeChips.length}
+          onReset={resetFilters}
+          savedViews={saved.views}
+          onSaveView={(label) => saved.save(label, { status: "", groups: { regions, orgs } })}
+          onApplyView={(v) => {
+            setRegions(Array.isArray(v.groups?.regions) ? v.groups.regions : []);
+            setOrgs(Array.isArray(v.groups?.orgs) ? v.groups.orgs : []);
+          }}
+          onDeleteView={saved.remove}
+        />
+        <div className="ml-auto text-right text-[11px] text-zinc-500">
+          {list.total > 0 ? (
+            <div>
+              <span className="font-semibold text-zinc-700 dark:text-zinc-200">{list.total} quote{list.total === 1 ? "" : "s"}</span>
+              {" · "}
+              <span className="font-semibold text-indigo-600 dark:text-indigo-400">{inrShort(facets?.openValue ?? 0)} open</span>
+              {facets?.stale ? <> · <span className="font-semibold text-amber-600 dark:text-amber-400">{facets.stale} due</span></> : null}
+            </div>
+          ) : null}
+          {list.q.trim() ? (
+            <div className="text-[10px] text-zinc-400">Searching every quote · {list.total} match{list.total === 1 ? "" : "es"}</div>
+          ) : null}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <FilterChips
-          ariaLabel="Region"
-          chips={chips.map((c) => ({ ...c, count: facets?.regionCounts?.[c.key] ?? 0 }))}
-          active={region}
-          onPick={setRegion}
-          titleOf={(k) => (k && k !== UNMAPPED ? regionName(k) : undefined)}
-        />
-        {list.total > 0 ? (
-          <span className="ml-auto text-[11px] text-zinc-500">
-            {list.total} quote{list.total === 1 ? "" : "s"} · {inrShort(facets?.openValue ?? 0)} open
-            {facets?.stale ? <> · <span className="font-semibold text-amber-600 dark:text-amber-400">{facets.stale} due</span></> : null}
-          </span>
-        ) : null}
-      </div>
-
-      {organizations.length > 0 ? (
-        <FilterChips
-          ariaLabel="Business unit"
-          chips={orgChips.map((c) => ({ ...c, count: facets?.orgCounts?.[c.key] ?? 0 }))}
-          active={org}
-          onPick={setOrg}
-        />
-      ) : null}
+      <ActiveFilterChips chips={activeChips} onClearAll={resetFilters} />
 
       <ChangesBanner count={list.changes} onRefresh={list.refresh} />
 
