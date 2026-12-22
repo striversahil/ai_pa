@@ -1100,4 +1100,14 @@ label:has(input[type="radio"]) {
 @media (max-width: 767px) {
   input, select, textarea { font-size: 16px !important; }
   body { overflow-x: hidden; }
+  /* Management panels use dense desktop typography; on phones bump the
+     smallest labels/body copy so drawer details stay comfortably readable. */
+  .mobile-readable { font-size: 14px; line-height: 1.55; }
+  .mobile-readable [class~="text-[9px]"],
+  .mobile-readable [class~="text-[10px]"],
+  .mobile-readable [class~="text-[11px]"],
+  .mobile-readable .text-xs { font-size: 13px !important; line-height: 1.5; }
+  .mobile-readable .text-sm { font-size: 15px !important; line-height: 1.45; }
+  .mobile-readable p { line-height: 1.55; }
+  .mobile-readable .min-h-9 { min-height: 2.75rem; }
 }

@@ -71,18 +71,18 @@ export default function StageBoard(props: {
           default and lists every pending row in the stage; the others are
           lenses over the same stage split. */}
       <div role="tablist" aria-label={`${STAGE_LABEL[stage]} filters`}
-        className="flex gap-1 overflow-x-auto rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1.5">
+        className="flex flex-wrap gap-1.5 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1.5">
         {REVIEW_FILTERS.map((f) => {
           const on = filter === f.key;
           return (
             <button key={f.key} type="button" role="tab" aria-selected={on} title={f.hint}
               onClick={() => onFilter(f.key)}
-              className={`flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-extrabold cursor-pointer border-0 transition-colors md:min-h-0 ${
-                on ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 ring-1 ring-indigo-500/40"
+              className={`flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-extrabold cursor-pointer border-0 transition-colors sm:flex-none md:min-h-9 ${
+                on ? "bg-indigo-500 text-white shadow-sm"
                   : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-input)]"
               }`}>
               {f.label}
-              <span className={`rounded-full px-2 py-0.5 text-[11px] ${on ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[11px] ${on ? "bg-white/25 text-white" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}>
                 {counts[f.key]}
               </span>
             </button>

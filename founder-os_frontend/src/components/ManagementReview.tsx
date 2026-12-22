@@ -18,7 +18,7 @@ import { isManagementPending } from "./management-review/helpers";
 import ReviewDrawer from "./management-review/ReviewDrawer";
 import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
 import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
-import { enquiryStage, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
+import { enquiryStage, STAGE_HINT, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
 import { filterBucket, filterReviewRows, reviewFilterCounts, type ReviewFilter } from "@/enquiry/review-filter";
 import StageBoard, { StageSummary } from "./management-review/StageBoard";
 import { useQueriedEnquiries } from "@/enquiry-threads/useQueriedEnquiries";
@@ -775,7 +775,7 @@ export default function ManagementReview() {
   ].filter(([, v]) => v) as Array<[string, string]>) : [];
 
   return (
-    <div className="space-y-3">
+    <div className="mobile-readable space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold font-heading text-zinc-900 dark:text-white">Review Queue</h1>
         {/* Review counts read in red (founder ask 2026-12-17). */}
@@ -834,25 +834,43 @@ export default function ManagementReview() {
                 )}
             </section>
           ) : (<>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(["lead", "quote"] as ReviewStage[]).map((s) => {
-              const rows = s === "lead" ? leadStage : quoteStage;
-              const qc = queryCountFor(rows);
-              const on = s === reviewStage;
-              return (
-                <button key={s} type="button" onClick={() => setReviewStage(s)}
-                  className={"cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-extrabold transition " +
-                    (on ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/40" : "bg-transparent text-[var(--text-secondary)] border-[var(--border-card)] hover:bg-[var(--bg-input)]")}>
-                  {STAGE_LABEL[s]}
-                  {/* Counts in red so pending work stands out (2026-12-17). */}
-                  <span className={`ml-2 rounded-full px-1.5 py-0.5 text-[10px] ${rows.length > 0 ? "bg-red-500 text-white" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}>{rows.length}</span>
-                  {qc > 0 && (
-                    <span className="ml-1 rounded-full bg-red-500/15 px-1.5 py-0.5 text-[10px] text-red-600 dark:text-red-400" title="Open queries">{qc} quer{qc === 1 ? "y" : "ies"}</span>
-                  )}
-                </button>
-              );
-            })}
-            <span className="w-full sm:ml-auto sm:w-auto"><StageSummary rows={reviewStage === "lead" ? leadStage : quoteStage} /></span>
+          <div className="space-y-2">
+            <div role="tablist" aria-label="Review stage" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {(["lead", "quote"] as ReviewStage[]).map((s) => {
+                const rows = s === "lead" ? leadStage : quoteStage;
+                const qc = queryCountFor(rows);
+                const on = s === reviewStage;
+                return (
+                  <button key={s} type="button" role="tab" aria-selected={on} onClick={() => setReviewStage(s)}
+                    className={`group flex min-h-[72px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left transition-all ${
+                      on
+                        ? "border-indigo-500 bg-indigo-500/10 shadow-[0_2px_14px_rgba(99,102,241,0.18)]"
+                        : "border-[var(--border-card)] bg-[var(--bg-card)] hover:border-indigo-500/40 hover:bg-[var(--bg-input)]/60"
+                    }`}>
+                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-lg ${
+                      on ? "bg-indigo-500 text-white" : "bg-[var(--bg-input)] text-[var(--text-secondary)]"
+                    }`} aria-hidden>{s === "lead" ? "📋" : "📄"}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className={`text-sm font-extrabold tracking-tight md:text-base ${
+                          on ? "text-indigo-700 dark:text-indigo-300" : "text-[var(--text-primary)]"
+                        }`}>{STAGE_LABEL[s]}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
+                          rows.length > 0 ? "bg-red-500 text-white" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"
+                        }`}>{rows.length}</span>
+                        {qc > 0 && (
+                          <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-xs font-bold text-violet-600 dark:text-violet-300" title="Open queries">
+                            {qc} quer{qc === 1 ? "y" : "ies"}
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-0.5 block text-xs font-medium text-[var(--text-secondary)]">{STAGE_HINT[s]}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <StageSummary rows={reviewStage === "lead" ? leadStage : quoteStage} />
           </div>
           {(() => {
             return (
@@ -913,8 +931,6 @@ export default function ManagementReview() {
           key={sel.id}
           sel={sel}
           info={info}
-          preferred={drawerPreferred}
-          threads={managementQueryThreads}
           revisePending={revisePending}
           concludeBusy={concludeBusy}
           reviseError={reviseError}

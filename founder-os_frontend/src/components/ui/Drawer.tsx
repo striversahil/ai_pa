@@ -42,7 +42,7 @@ export function Drawer({ title, subtitle, onClose, width = "max-w-2xl", headerRi
       onClick={onClose}
     >
       <aside
-        className={`w-full max-w-none ${width} h-full overflow-y-auto overscroll-contain bg-[var(--bg-card)] border-l border-[var(--border-card)] shadow-2xl`}
+        className={`w-full ${width} h-full overflow-y-auto overscroll-contain bg-[var(--bg-card)] border-l border-[var(--border-card)] shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:flex-nowrap md:px-5 md:py-3.5">

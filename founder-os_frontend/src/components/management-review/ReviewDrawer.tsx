@@ -5,23 +5,19 @@
 // Client facts on top, then the item split (Pending from Sales / Procurement /
 // Management / Decided — the queue view it was opened from first), then the
 // rates panel scoped to that split. Saves still build from every item.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Enquiry, EnquiryItem } from "@/types";
 import { enquiryLabel } from "@/types";
 import { Drawer } from "@/components/ui/Drawer";
 import ManagementRatesPanel from "@/components/ManagementRatesPanel";
 import EnquiryThreadsProvider from "@/components/enquiry-threads/EnquiryThreadsProvider";
-import { defaultBucket, itemBuckets, type ItemBucket, type ItemThreadShape } from "@/enquiry/item-desk";
 import { fetchCaptureByEnquiry } from "@/lead-engine/api";
 import { CaptureLeadBlock } from "./CaptureDisclosure";
-import ItemDeskTabs from "./ItemDeskTabs";
 import ClientAttachments from "./ClientAttachments";
 
 export interface ReviewDrawerProps {
   sel: Enquiry;
   info: Array<[string, string]>;
-  preferred: ItemBucket | "all" | null;
-  threads: readonly ItemThreadShape[];
   revisePending: unknown[];
   concludeBusy: boolean;
   reviseError: string | null;
@@ -34,11 +30,6 @@ const btn = "px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:o
 
 export default function ReviewDrawer(p: ReviewDrawerProps) {
   const { sel } = p;
-  const items = sel.items ?? [];
-  const buckets = useMemo(() => itemBuckets(sel, p.threads, "management"), [sel, p.threads]);
-  const [pick, setPick] = useState<ItemBucket | "all" | null>(null);
-  const active = pick ?? (p.preferred === "all" ? "all" : defaultBucket(buckets, p.preferred));
-  const shown = active === "all" ? null : new Set(buckets[active]);
   const revising = !!(sel as any).sentRevisionAt;
   // Lead Engine capture: the original unstructured text hides behind the
   // lead id instead of printing openly (2026-12-15).
@@ -73,7 +64,7 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
       subtitle={`${enquiryLabel(sel)}${sel.clientCompany ? ` · ${sel.clientCompany}` : ""}${sel.estNumber ? ` · ${sel.estNumber}` : ""}`}
       headerRight={headerRight}
     >
-      <div className="space-y-4">
+      <div className="mobile-readable space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border ${
             sel.priority === "high" ? "bg-red-500/10 text-red-500 border-red-500/30"
@@ -129,23 +120,11 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
           </div>
         )}
 
-        {items.length > 0 && (
-          <div className="sticky top-[64px] z-[5] -mx-4 bg-[var(--bg-card)] px-4 py-2 md:top-[57px] md:-mx-5 md:px-5">
-            <ItemDeskTabs buckets={buckets} items={items} active={active}
-              preferred={p.preferred === "all" ? null : p.preferred} onPick={setPick} />
-          </div>
-        )}
-        {shown && shown.size === 0 && (
-          <p className="rounded-xl border border-dashed border-[var(--border-card)] p-6 text-center text-xs font-semibold text-[var(--text-secondary)]">
-            No items in this section.
-          </p>
-        )}
         <EnquiryThreadsProvider desk="management" enquiryId={sel.id}>
           <ManagementRatesPanel
             enquiry={sel}
             onSave={p.onSave}
-            itemFilter={shown ? (i) => shown.has(i) : undefined}
-            closedSummary={active === "all"}
+            closedSummary
             captureLeadNo={capture?.leadNo ?? ""}
           />
         </EnquiryThreadsProvider>

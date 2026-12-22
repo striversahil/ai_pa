@@ -3,12 +3,14 @@
 import { useState, useEffect } from "react";
 import type { EnquiryItem, EnquiryItemRate, EnquiryMedia } from "@/types";
 import { parseMoneyInput, parseSignedMoneyInput, historyDateChip } from "@/types";
-import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, round2, shareKey, rowFinalFromDraft, sharedDraftsFromItems, listRateFromNet, selectedQuoteRow, vendorDiscountOf, type RowPriceDraft } from "@/enquiry/pricing";
+import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, listRateFromNet, type RowPriceDraft } from "@/enquiry/pricing";
 import { isOpenSpecFlag, isSpecDraftPendingManagement, isSpecForwardedToSales } from "@/enquiry/queue";
 import LoopCards from "@/components/LoopCards";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import ItemPriceFacts from "@/components/management-rates-panel/ItemPriceFacts";
+import PriceBreakdown from "@/components/management-rates-panel/PriceBreakdown";
+import { enquiryStage } from "@/enquiry/stage";
 import KnownRatesPicker from "@/components/KnownRatesPicker";
 import type { KnownRateRow as KnownPick } from "@/enquiry/api";
 import { openLoops } from "@/enquiry/loops";
@@ -55,7 +57,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   const [finalInputs, setFinalInputs] = useState<Record<number, string>>({});
   const [discountInputs, setDiscountInputs] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedTick, setSavedTick] = useState(false);
   // Rate-requests back to procurement (incorrect quote / different vendor
@@ -84,8 +85,9 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   const [revise, setRevise] = useState<Record<number, boolean>>({});
   const [notAvailableOpen, setNotAvailableOpen] = useState<number | null>(null);
   const [notAvailableReason, setNotAvailableReason] = useState("");
-  // Decided-rates summary: collapsed "Closed" dropdown above the item cards.
-  const [showClosed, setShowClosed] = useState(false);
+  // Decided-rates summary: open by default in Quote Stage so management sees
+  // closed / decision-made lines first; collapsed elsewhere.
+  const [showClosed, setShowClosed] = useState(() => enquiryStage(enquiry) === "quote");
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
   const openLightbox = (url: string, list?: string[], idx?: number) => {
     const images = Array.isArray(list) && list.length > 0 ? list.filter(Boolean) : [url].filter(Boolean);
@@ -150,7 +152,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     setReqOpen(null);
     setReqNote("");
     setRevise({});
-    setConfirming(false);
     setStagedRates({});
     setShowKnown({});
     setSharedInputs(sharedDraftsFromItems(items));
@@ -654,12 +655,11 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       setSaveError(e?.message || "Save failed — please retry.");
     } finally {
       setBusy(false);
-      setConfirming(false);
     }
   };
 
   return (
-    <div className="rounded-2xl border border-amber-500/20 bg-[var(--bg-card)] p-3 space-y-3 md:p-4 md:space-y-4">
+    <div className="mobile-readable rounded-2xl border border-amber-500/20 bg-[var(--bg-card)] p-3 space-y-3 md:p-4 md:space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold text-[var(--text-primary)]">💼 Rate Review — {enquiry.estNumber || "—"}</h3>
         <span className={`px-2 py-0.5 text-[10px] rounded-full font-extrabold uppercase tracking-wide border ${
@@ -678,51 +678,59 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
         if (decided.length === 0 || !closedSummary) return null;
         return (
           <div className="rounded-xl border border-[var(--border-card)] overflow-hidden">
-            <div className="px-3 py-2.5 bg-[var(--surface-sunken)]">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
-                Closed — decision made ({decided.length})
+            <button type="button" onClick={() => setShowClosed((v) => !v)}
+              aria-expanded={showClosed}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-[var(--surface-sunken)] px-3 py-2.5 text-left">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Closed — decision made
+                </span>
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">{decided.length}</span>
               </span>
-            </div>
+              <span className="text-[11px] font-bold text-[var(--text-tertiary)]">{showClosed ? "Hide ▴" : "Show ▾"}</span>
+            </button>
+            {showClosed && (
               <ul className="border-t border-[var(--border-card)] divide-y divide-[var(--border-card)]">
                 {decided.map(({ it, i }) => {
                   const selRow = typeof (it as any).selectedRateIdx === "number"
                     ? (it.rates ?? [])[(it as any).selectedRateIdx]
                     : undefined;
                   const selQuote: any = selRow ?? (it.rates ?? []).find((r) => r.vendor === (it.selectedVendor ?? ""));
-                  const vRate = selQuote?.rate;
-                  const vDisc = vendorDiscountOf(it);
-                  const cDisc = Number((it as any).finalDiscountPercent) || 0;
+                  const rev = !!revise[i];
                   return (
-                    <li key={i} className="px-3 py-2 space-y-1 text-[11px]">
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="font-extrabold text-[var(--text-primary)]">
-                          Item {i + 1}{it.name ? ` — ${it.name}` : ""}
-                        </span>
-                        {it.qty && <span className="text-[var(--text-tertiary)] font-semibold">× {it.qty}</span>}
-                        <span className="font-mono text-[var(--text-secondary)] sm:ml-auto">
-                          {it.selectedVendor ? `${it.selectedVendor} · ` : ""}{(selQuote as any)?.size ? `${String((selQuote as any).size).slice(0, 40)} · ` : ""}{vRate !== undefined ? `₹${Number(vRate).toLocaleString("en-IN")} → ` : ""}
-                          <span className="font-extrabold text-emerald-400">₹{Number(it.finalRate).toLocaleString("en-IN")}</span>
-                        </span>
-                        {vDisc > 0 && (
-                          <span className="text-[var(--text-tertiary)]">
-                            {vDisc}% vendor off{vRate ? ` (base ₹${round2(Number(vRate) * (1 - vDisc / 100)).toLocaleString("en-IN")})` : ""}
+                    <li key={i} className="space-y-2 px-3 py-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="block text-xs font-extrabold text-[var(--text-primary)]">
+                            Item {i + 1}{it.name ? ` — ${it.name}` : ""}
                           </span>
-                        )}
-                        {cDisc > 0 ? (
-                          <span className="text-[var(--text-tertiary)]">{cDisc}% customer off · list ₹{listRateFromNet(Number(it.finalRate), cDisc).toLocaleString("en-IN")}</span>
-                        ) : vDisc > 0 ? (
-                          <span className="text-amber-600 dark:text-amber-400 font-semibold">customer discount not recorded</span>
-                        ) : null}
-                        {it.finalizedAt && (
-                          <span className="text-[var(--text-tertiary)]">{historyDateChip(it.finalizedAt)}</span>
-                        )}
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-[var(--text-tertiary)]">
+                            {it.qty ? <span>Qty {it.qty}</span> : null}
+                            {it.selectedVendor ? <span>{it.selectedVendor}</span> : null}
+                            {(selQuote as any)?.size ? <span>{String((selQuote as any).size).slice(0, 40)}</span> : null}
+                            {it.finalizedAt ? <span>{historyDateChip(it.finalizedAt)}</span> : null}
+                          </span>
+                        </div>
+                        <div className="inline-flex overflow-hidden rounded-lg border border-[var(--border-card)] text-[11px] font-bold"
+                          title="Keep keeps this decided rate — Revise unlocks the item to override with another quote">
+                          <button type="button" onClick={() => setRevise((prev) => ({ ...prev, [i]: false }))}
+                            className={`min-h-9 cursor-pointer border-0 px-3 py-1.5 ${!rev ? "bg-emerald-600 text-white" : "bg-transparent text-[var(--text-tertiary)]"}`}>
+                            {`Keep ₹${Number(it.finalRate).toLocaleString("en-IN")}`}
+                          </button>
+                          <button type="button" onClick={() => setRevise((prev) => ({ ...prev, [i]: true }))}
+                            className={`min-h-9 cursor-pointer border-0 px-3 py-1.5 ${rev ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-tertiary)]"}`}>
+                            {rev ? "Revising…" : "Revise"}
+                          </button>
+                        </div>
                       </div>
+                      <PriceBreakdown item={it} />
                       {it.spec && <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed" />}
                       <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                     </li>
                   );
                 })}
               </ul>
+            )}
           </div>
         );
       })()}
@@ -743,7 +751,11 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             </p>
           )}
           {items.map((it, i) => {
-            if (itemFilter && !itemFilter(i)) return null; // item split (ItemDeskTabs)
+            if (itemFilter && !itemFilter(i)) return null; // optional item split filter
+            // Decided lines live in the Closed section above (with price
+            // breakdown + Keep/Revise). Revise re-opens the editable card.
+            if (closedSummary && it.finalRate !== undefined && it.finalRate !== null
+              && !it.rateAvailable && !(it as any).notAvailable && !revise[i]) return null;
             // Rate available = decided automatically (founder ask 2026-12-17):
             // the item stays VISIBLE as a read-only decided card instead of a
             // "skipped" line, so management sees every line of the enquiry.
@@ -766,7 +778,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed" />
                   )}
                   <ItemMediaStrip media={it.media} onOpen={openLightbox} />
-                  <ItemQueries itemIndex={i} itemName={it.name} />
+                  <ItemQueries itemIndex={i} itemName={it.name} part="open" context={<ItemPriceFacts it={it} />} />
                 </div>
               );
             }
@@ -807,7 +819,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     onReject={(id) => loopRejectNow(i, id)}
                     onOpenLightbox={openLightbox}
                   />
-                  <ItemQueries itemIndex={i} itemName={it.name} />
+                  <ItemQueries itemIndex={i} itemName={it.name} part="open" context={<ItemPriceFacts it={it} />} />
                   <button type="button" onClick={() => handleClearNotAvailable(i)} disabled={flagBusy}
                     className="px-2.5 py-1.5 bg-transparent border border-[var(--border-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)] font-bold text-[11px] rounded-lg cursor-pointer disabled:opacity-50">
                     ↩ Clear — available again
@@ -843,7 +855,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     onReject={(id) => loopRejectNow(i, id)}
                     onOpenLightbox={openLightbox}
                   />
-                  <ItemQueries itemIndex={i} itemName={it.name} />
+                  <ItemQueries itemIndex={i} itemName={it.name} part="open" context={<ItemPriceFacts it={it} />} />
                   {notAvailableOpen === i ? (
                     <div className="space-y-1.5 rounded-lg border border-dashed border-[var(--border-card)] p-2">
                       <input
@@ -938,7 +950,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                       </span>
                     )}
                   </div>
-                  <ItemQueries itemIndex={i} itemName={it.name} />
+                  <ItemQueries itemIndex={i} itemName={it.name} part="open" context={<ItemPriceFacts it={it} />} />
                   <button type="button" onClick={() => toggleInternal(i, false)}
                     className="px-2 py-1 bg-transparent border-0 text-[11px] font-bold text-violet-400 hover:text-violet-300 cursor-pointer">
                     ← Return to procurement
@@ -1159,18 +1171,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% customer off (list ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")})` : ""}
                         {(it as any).rateUnit ? ` · Unit: ${String((it as any).rateUnit)}` : ""}
                       </p>
-                      {(() => {
-                        const vd = vendorDiscountOf(it);
-                        const c = Number((it as any).finalDiscountPercent) || 0;
-                        const sr0: any = ri !== undefined ? rates[ri] : rates.find((r) => r.vendor === (it.selectedVendor ?? ""));
-                        return vd > 0 || c > 0 ? (
-                          <p className="text-[10px] text-[var(--text-secondary)]">
-                            {sr0?.rate !== undefined ? `Vendor ₹${Number(sr0.rate).toLocaleString("en-IN")}` : ""}
-                            {vd > 0 ? `${sr0?.rate !== undefined ? " · " : ""}${vd}% vendor off${sr0?.rate !== undefined ? ` = base ₹${round2(Number(sr0.rate) * (1 - vd / 100)).toLocaleString("en-IN")}` : ""}` : ""}
-                            {c > 0 ? `${sr0?.rate !== undefined || vd > 0 ? " · " : ""}${c}% quoted to customer · list ₹${listRateFromNet(Number(it.finalRate), c).toLocaleString("en-IN")} → ₹${Number(it.finalRate).toLocaleString("en-IN")}` : vd > 0 ? " · customer discount not recorded" : ""}
-                          </p>
-                        ) : null;
-                      })()}
+                      <PriceBreakdown item={it} />
                       {(() => {
                         const sr: any = ri !== undefined ? rates[ri] : rates.find((r) => r.vendor === (it.selectedVendor ?? ""));
                         const n = sr?.salesNote ? String(sr.salesNote).trim() : "";
@@ -1195,7 +1196,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           </>
                         );
                       })()}
-                      <p className="text-[10px] text-[var(--text-tertiary)]">Committed — sales sees this price.{(it as any).finalDiscountPercent ? ` List ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")} − ${String((it as any).finalDiscountPercent)}% customer discount.` : ""}{vendorDiscountOf(it) > 0 && !(Number((it as any).finalDiscountPercent) > 0) ? ` ${vendorDiscountOf(it)}% vendor discount was not recorded for the customer.` : ""}</p>
+                      <p className="text-[10px] text-[var(--text-tertiary)]">Committed — sales sees this price.</p>
                       {/* Keep / Revise flag: Keep confirms the committed rate,
                           Revise unlocks the vendor list + margin to override
                           with another quote. One Save applies + re-stamps. */}
@@ -1411,7 +1412,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                 />
                 </div>
                 )}
-                <ItemQueries itemIndex={i} itemName={it.name} part="actions" />
               </div>
             );
           })}
@@ -1429,7 +1429,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
         {(!locked || canSaveLocked) && actionableIdx.length > 0 && (
           <span className={`text-[11px] font-bold ${allDecided ? "text-emerald-400" : "text-[var(--text-tertiary)]"}`}>
             Decided {decidedCount} of {actionableIdx.length}
-            {allDecided ? " — ready to finalize." : " — decide every item to unlock Finalize."}
+            {allDecided ? " — Save finalizes the rate." : " — Save now, decide the rest later."}
           </span>
         )}
         {saveError && (
@@ -1438,36 +1438,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
         {savedTick && !saveError && (
           <span className="text-[11px] font-extrabold text-emerald-400">Saved ✓</span>
         )}
-        {(!locked || canSaveLocked) ? (
-          confirming ? (
-            <>
-              <button
-                onClick={() => void doSave(true)}
-                disabled={busy || !allDecided}
-                title={allDecided ? undefined : `Decide all ${actionableIdx.length} items first (${decidedCount} of ${actionableIdx.length} decided)`}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-40"
-              >
-                Confirm finalize
-              </button>
-              <button
-                onClick={() => setConfirming(false)}
-                disabled={busy}
-                className="px-3 py-2 rounded-xl text-xs font-semibold text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-              >
-                Cancel
-              </button>
-            </>
-          ) : (
-            <button
-              onClick={() => setConfirming(true)}
-              disabled={busy || !hasSavable || !allDecided}
-              title={allDecided || !hasSavable ? undefined : `Decide all ${actionableIdx.length} items first (${decidedCount} of ${actionableIdx.length} decided)`}
-              className="min-h-11 flex-1 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-40 sm:flex-none"
-            >
-              {revisingLocked ? "Finalize revised rate" : "Finalize rates"}
-            </button>
-          )
-        ) : (
+        {(locked && !canSaveLocked) && (
           <span className="text-[11px] text-emerald-400 font-semibold">
             {sent ? "Sent to client — locked." : "Rates finalized — Sales sees them live."}
           </span>
