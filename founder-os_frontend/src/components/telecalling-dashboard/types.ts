@@ -127,17 +127,6 @@ export interface UnmappedItem {
   lastSync?: string | null;
 }
 
-export interface UnmappedAcceptedItem {
-  estimateId: string;
-  estimateNumber?: string | null;
-  customerName?: string | null;
-  total?: number | null;
-  status?: string | null;
-  date?: string | null;
-  generatedBy?: string | null;
-  hasCreator?: boolean;
-}
-
 export interface DashData {  meta: { day: string; requestedDay?: string; unassignedSent: number; activeCount: number; telecallerCount: number; generatedAt: string; period?: string; periodLabel?: string; periodFrom?: string | null; periodTo?: string | null; workingDays?: number; periodKind?: "day" | "preset" | "custom"; periodClamped?: boolean; targets?: { connectedCallsPerDay: number; leadsPerAgentPerDay: number }; conversionTarget?: { perDay: number; goldPerDay: number; workingDays: number; target: number; gold: number; value: number; pct: number; status: "below" | "hit" | "gold" }; agents?: { id: string; name: string; active: boolean }[]; selfAgentId?: string | null; canManage?: boolean; taxonomy?: { id: string; name: string; tl: string; states: string[] }[]; epoch?: string | null; viewer?: { staffId: string | null; name: string | null; region: string | null; tlLevel: string | null } | null; teamTarget?: TeamTarget | null; };
   /** Winning-value buckets that can never win a region target (server-computed). */
   direct?: BoardBucket | null;
@@ -186,8 +175,6 @@ export interface DashData {  meta: { day: string; requestedDay?: string; unassig
   unmappedStaff?: LeaderRow[];
   /** Unmapped open estimates (managers only). */
   unmapped?: { count: number; value: number; items: UnmappedItem[] } | null;
-  /** Accepted estimates with no lead region (managers only). */
-  unmappedAccepted?: { count: number; value: number; points: number; items: UnmappedAcceptedItem[] } | null;
   /** History reset epoch — points read only from this day onward. */
   epoch?: string | null;
   /**

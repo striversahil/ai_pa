@@ -51,7 +51,7 @@ function Pen({
               <div className="text-[10px] font-semibold text-[var(--text-tertiary)]">
                 {kind === "direct"
                   ? "Counted in the total · never against a region target"
-                  : "Accepted with no roster creator — map it to a region to make it count"}
+                  : "Accepted with no roster creator — link/fix the client in Customer Master to make it count"}
               </div>
             </div>
           </div>
@@ -94,7 +94,7 @@ function Pen({
             onClick={onOpenUnlinked}
             className={`mt-2 inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-300 ${FOCUS}`}
           >
-            Map in Controller
+            Fix in Customer Master
             <MoveRight className="h-3 w-3" aria-hidden="true" />
           </button>
         )}

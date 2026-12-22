@@ -1,14 +1,14 @@
-// estimate-segment-pin.test.mjs — one estimate can be pinned consumer/reseller.
+// estimate-segment-pin.test.mjs — historical per-estimate segment pins.
 //
 // The Controller marks a CLIENT (ClientSegment, keyed by normalised name). A
-// deal that is not its client's type needed a per-ESTIMATE correction, stored
-// in the SAME table under `EST:<estimateId>` (segment-override.ts) so the
-// client-wide reads never see it. This locks the invariants that keep the
-// dashboard honest:
+// one-off deal could once be pinned per ESTIMATE from the Controller's
+// Re-home estimates section, stored under `EST:<estimateId>`
+// (segment-override.ts) so client-wide reads never see it. The section and
+// its write endpoint were deleted 2026-12-22 (work moved to Customer Master
+// edits), so this guard now locks the surviving read contract:
 //   - the pin key can never collide with a normalised client name
-//   - a pin outranks the client decision everywhere (Analyzer + leaderboard)
-//   - clearing it hands the estimate back to the client
-//   - only consumer/reseller/'' are accepted, and only sales-head/root write
+//   - existing pins still outrank the client decision in Analyzer + leaderboard
+//   - the Controller write endpoint / UI are gone and no new pins are written
 //
 // Run: node --test scripts/guards/*.test.mjs
 import { describe, it } from 'node:test';
@@ -63,26 +63,15 @@ describe('estimate segment pin', () => {
     assert.deepEqual(withoutId, [], 'no segOf call may skip the estimate id');
   });
 
-  it('clearing the pin deletes the row and restores the client decision', () => {
-    assert.ok(/if \(!segment\) \{[\s\S]*DELETE FROM ClientSegment WHERE clientKey = \?/.test(overrideSrc), 'clear deletes');
-    assert.ok(overrideSrc.includes('cleared: !segment'), 'reports the clear');
+  it('the per-estimate write path and Controller section are retired', () => {
+    assert.ok(!overrideSrc.includes('setEstimateSegment'), 'no estimate-segment writer remains');
+    assert.ok(!overrideSrc.includes('DELETE FROM ClientSegment'), 'historical pins are read-only');
+    assert.ok(!routeSrc.includes('/api/telecalling/estimate-segments'), 'write route removed');
+    assert.ok(!routeSrc.includes('/api/telecalling/estimates'), 'Re-home search route removed');
   });
 
-  it('both write paths bust the caches the dashboard reads', () => {
-    for (const src of [overrideSrc, queueIo]) {
-      assert.ok(src.includes("cacheDelPrefix('telecalling:dashboard:')"), 'leaderboard cache');
-      assert.ok(src.includes("cacheDelPrefix('zoho:segments')"), 'analyzer cache');
-    }
-  });
-
-  it('the write is sales-head/root only and validated', () => {
-    const route = routeSrc.slice(routeSrc.indexOf("app.put('/api/telecalling/estimate-segments'"));
-    assert.ok(route.length > 0, 'route exists');
-    const body = route.slice(0, route.indexOf("app.put('/api/telecalling/client-type-rules'"));
-    assert.ok(body.includes('requireSalesManager(c)'), 'sales manager gate');
-    assert.ok(body.includes("error: 'sales-head or root only'") || body.includes('sales-head or root only'), '403 message');
-    assert.ok(body.includes('setEstimateSegment'), 'delegates to the module');
-    assert.ok(overrideSrc.includes('isValidSegment(segment)'), 'only consumer/reseller/empty');
-    assert.ok(overrideSrc.includes("estimateId is required"), 'an empty id is refused');
+  it('client-wide writes still bust the caches the dashboard reads', () => {
+    assert.ok(queueIo.includes("cacheDelPrefix('telecalling:dashboard:')"), 'leaderboard cache');
+    assert.ok(queueIo.includes("cacheDelPrefix('zoho:segments')"), 'analyzer cache');
   });
 });

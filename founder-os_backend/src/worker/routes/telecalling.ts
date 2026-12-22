@@ -15,7 +15,6 @@ import {
   setEstimateCallTag,
   invalidateRiskCache,
   deleteCloseHistory,
-  isValidRegion,
   listSalesHolidays,
   markSalesHoliday,
   unmarkSalesHoliday,
@@ -25,10 +24,6 @@ import {
   setManualSegment,
   setTypeRule,
 } from '../../automations/telecalling/client-segments';
-import { loadSegmentOverrides, setEstimateSegment } from '../../modules/estimates/segment-override';
-import { linkEstimateToCustomer, EstimateRegionError } from '../../modules/estimates/client-region';
-import { syncEstimateLinkRegion } from '../../modules/sales-regions/region-sync';
-import { getEstimateSegments } from '../../modules/estimates/segments';
 import { requireViewer } from '../viewer';
 import { listActiveTelecallers } from '../../modules/telecalling/self-roster';
 import { readBody } from '../http';
@@ -115,97 +110,6 @@ export function registerTelecallingRoutes(app: Hono<{ Bindings: Bindings }>): vo
       }),
     );
     return c.json({ telecallers: withCounts });
-  });
-
-  // ── Estimate region search (sales-head): find ANY active/past deal ───
-  // The Controller uses this to re-home an estimate by number/customer across
-  // sent, accepted (incl. confirmed) and declined — the region is authoritative
-  // for points/wins regardless of status.
-  app.get('/api/telecalling/estimates', async (c) => {
-    if (!(await requireSalesManager(c))) {
-      return c.json({ error: 'sales-head or root only' }, 403);
-    }
-    const q = String(c.req.query('q') ?? '').trim();
-    const statusRaw = String(c.req.query('status') ?? 'all').trim().toLowerCase();
-    const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 50) || 50));
-    const where: string[] = [];
-    const params: unknown[] = [];
-    if (statusRaw === 'accepted') {
-      where.push("status IN ('accepted','confirmed')");
-    } else if (statusRaw === 'sent' || statusRaw === 'declined' || statusRaw === 'confirmed') {
-      where.push('status = ?');
-      params.push(statusRaw);
-    } else if (statusRaw !== 'all' && statusRaw !== '') {
-      return c.json({ error: 'status must be all, sent, accepted or declined' }, 400);
-    } else {
-      where.push("status IN ('sent','accepted','confirmed','declined')");
-    }
-    if (q) {
-      where.push('(estimateNumber LIKE ? OR customerName LIKE ?)');
-      params.push(`%${q}%`, `%${q}%`);
-    }
-    params.push(limit);
-    const sql = `SELECT e.estimateId, e.estimateNumber, e.customerName, e.total, e.status, e.region, e.createdBy,
-        e.organizationId, e.date, e.lastSyncTime,
-        (SELECT l.customerId FROM ClientLink l WHERE l.kind = 'estimate' AND l.refId = e.estimateId AND l.customerId <> '' LIMIT 1) AS customerId,
-        (SELECT COALESCE(NULLIF(TRIM(c.displayName), ''), TRIM(c.companyName), '') FROM ClientLink l JOIN core_customer c ON c.id = l.customerId
-          WHERE l.kind = 'estimate' AND l.refId = e.estimateId AND l.customerId <> '' LIMIT 1) AS linkedCustomerName
-      FROM "Estimate" e
-      WHERE ${where.map((w) => w.replace(/\b(estimateNumber|customerName|status)\b/g, 'e.$1')).join(' AND ')}
-      ORDER BY e.lastSyncTime DESC, e.estimateNumber DESC
-      LIMIT ?`;
-    try {
-      const { results } = await c.env.DB.prepare(sql).bind(...params).all();
-      // Each hit carries the type it counts as RIGHT NOW (client decision, or
-      // the estimate's own pin) so the Controller can show it and pre-fill the
-      // picker beside the region — one resolver, never a second rule.
-      const rows = (results ?? []) as any[];
-      const [segments, pins] = await Promise.all([getEstimateSegments(), loadSegmentOverrides()]);
-      const items = rows.map((r) => ({
-        ...r,
-        segment: segments[r.estimateId] ?? '',
-        segmentSource: pins.has(r.estimateId) ? 'manual' : 'client',
-      }));
-      return c.json({ items });
-    } catch (e: any) {
-      return c.json({ error: e?.message || 'estimate search failed' }, 500);
-    }
-  });
-
-  // ── Region mapping (sales-head): link an estimate to an ACTIVE client ─────
-  // Region always derives from the Customer Master client's district/state;
-  // region-only assignment is refused (it gives no client input).
-  app.put('/api/estimates/:id/region', async (c) => {
-    if (!(await requireSalesManager(c))) {
-      return c.json({ error: 'sales-head or root can set estimate regions' }, 403);
-    }
-    const me: any = await requireViewer(c).catch(() => null);
-    const actor = { id: String(me?.user?.id ?? ''), name: String(me?.user?.name ?? me?.user?.email ?? '') };
-    const body = await readBody(c);
-    const estimateId = c.req.param('id');
-    if (!String(body?.customerId ?? '').trim()) {
-      return c.json({ error: 'Map an active Customer Master client first — region alone is not accepted' }, 400);
-    }
-    try {
-      const result = await linkEstimateToCustomer(c.env.DB, estimateId, body.customerId, actor);
-      await syncEstimateLinkRegion(c.env.DB, estimateId, result.customerId).catch(() => null);
-      try { await invalidateRiskCache(); } catch { /* non-fatal */ }
-      try {
-        const { mirrorSales } = await import('../../modules/core/sales');
-        await mirrorSales([estimateId]);
-      } catch { /* non-fatal */ }
-      try {
-        const { mirrorLeadsForEstimates } = await import('../../modules/core/leads');
-        await mirrorLeadsForEstimates([estimateId]);
-      } catch { /* non-fatal */ }
-      notifyLive(c, { type: LiveEvent.Telecalling });
-      notifyLive(c, { type: LiveEvent.MasterData, action: 'estimate-linked', id: result.customerId });
-      notifyLive(c, { type: LiveEvent.Estimates });
-      return c.json({ ...result, estimateId, region: result.region, wasUnmapped: result.wasUnmapped });
-    } catch (e) {
-      if (e instanceof EstimateRegionError) return c.json({ error: e.message }, e.status as any);
-      return c.json({ error: (e as any)?.message || 'estimate region mapping failed' }, 500);
-    }
   });
 
   // ── History reset (root only, founder-approved): purge close credits ──
@@ -313,27 +217,6 @@ export function registerTelecallingRoutes(app: Hono<{ Bindings: Bindings }>): vo
       return c.json({ ok: true, ...result });
     } catch (e: any) {
       return c.json({ error: e?.message || 'failed to save client segment' }, 400);
-    }
-  });
-
-  // Per-ESTIMATE segment pin (Controller): one deal that is not its client's
-  // type. Same sales-head/root gate as the client-wide mark; '' clears it.
-  app.put('/api/telecalling/estimate-segments', async (c) => {
-    if (!(await requireSalesManager(c))) {
-      return c.json({ error: 'sales-head or root only' }, 403);
-    }
-    const me: any = await requireViewer(c).catch(() => null);
-    const body = await readBody(c);
-    try {
-      const result = await setEstimateSegment(body?.estimateId, body?.segment, {
-        decidedBy: String((me as any)?.user?.id ?? ''),
-        decidedByName: String((me as any)?.user?.name ?? (me as any)?.user?.email ?? ''),
-      });
-      notifyLive(c, { type: LiveEvent.Telecalling });
-      notifyLive(c, { type: LiveEvent.Estimates });
-      return c.json({ ok: true, ...result });
-    } catch (e: any) {
-      return c.json({ error: e?.message || 'failed to save the estimate segment' }, 400);
     }
   });
 

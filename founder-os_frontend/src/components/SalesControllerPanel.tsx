@@ -5,7 +5,6 @@ import { useLiveQuery } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { useAuth } from "@/auth/AuthContext";
 import AutoDialerSection from "@/components/telecalling/auto-dialer/AutoDialerSection";
-import RehomeEstimateSection from "@/components/telecalling/RehomeEstimateSection";
 import SalesHolidaysSection from "@/components/telecalling/SalesHolidaysSection";
 import ClientCategoryMapperSection from "./sales-controller-panel/ClientCategoryMapperSection";
 import CustomerSchemaSection from "@/components/telecalling/CustomerSchemaSection";
@@ -20,7 +19,6 @@ import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import { type RosterRow } from "./TelecallingDashboard";
 import { workspaceDataUrl } from "@/workspaces/api";
 import { hasSalesManagerAccess, TELECALLING_EVENTS } from "./sales-controller-panel/helpers";
-import { UnmappedSection } from "./sales-controller-panel/UnmappedSection";
 import { HistoryResetSection } from "./sales-controller-panel/HistoryResetSection";
 import { ExportDataSection } from "./sales-controller-panel/ExportDataSection";
 import { EnquiryNumberingSection } from "./sales-controller-panel/EnquiryNumberingSection";
@@ -35,7 +33,7 @@ export default function SalesControllerPanel() {
   const [busy, setBusy] = useState(false);
   const [rosterError, setRosterError] = useState<string | null>(null);
 
-  // Period-free telecalling read: unmapped bucket + epoch (never the leaderboard).
+  // Period-free telecalling read: history-reset epoch (never the leaderboard).
   const tele = useLiveQuery<any>(
     async () => {
       const res = await fetch(workspaceDataUrl("telecalling"));
@@ -44,8 +42,6 @@ export default function SalesControllerPanel() {
     },
     { events: TELECALLING_EVENTS, clearOnError: true },
   );
-  const unmapped = tele.data?.unmapped ?? null;
-  const unmappedAccepted = tele.data?.unmappedAccepted ?? null;
   const epoch = tele.data?.epoch ?? null;
 
   // Read-only roster for the Export section (the roster editor retired
@@ -87,7 +83,7 @@ export default function SalesControllerPanel() {
         <h3 className="mb-1 text-lg font-bold">🎛️ Controller</h3>
         <p className="mb-0 text-xs text-zinc-500 dark:text-zinc-400">
           Root/sales-head control — seat people on the Sales chart and assign
-          their regions, map client type categories, link unmapped estimates, reset history.
+          their regions, map client type categories, reset history.
         </p>
       </section>
       <ClientCategoryMapperSection refreshAll={refreshAll} />
@@ -111,24 +107,10 @@ export default function SalesControllerPanel() {
         )}
         <OrganizationTab department="Sales" chartEditable={false} />
       </section>
-      <UnmappedSection
-        unmapped={unmapped}
-        unmappedAccepted={unmappedAccepted}
-        busy={busy}
-        setBusy={setBusy}
-        setError={setRosterError}
-        refreshAll={refreshAll}
-      />
       <EnquiryNumberingSection />
       {organizations.data && <BusinessUnitsSection data={organizations.data} onChanged={() => organizations.refresh()} />}
       <QuotationTemplateSection organizations={organizations.data?.organizations ?? []} />
       <AutoDialerSection />
-      <RehomeEstimateSection
-        busy={busy}
-        setBusy={setBusy}
-        setError={setRosterError}
-        refreshAll={refreshAll}
-      />
       <CustomerSchemaSection />
       <SalesHolidaysSection refreshAll={refreshAll} />
       <HistoryResetSection

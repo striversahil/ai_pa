@@ -122,7 +122,6 @@ Query params: `date=YYYY-MM-DD` (default today IST),
 
 - `GET/POST /api/telecallers`, `PUT/DELETE /api/telecallers/:id` — roster CRUD
   (tlLevel/region validation, MIS + sales-head write).
-- `PUT /api/estimates/:id/region` — link unmapped estimates (MIS+).
 - `POST /api/telecalling/reset-history` (`?dry=1`) — epoch purge.
 - `PUT /api/estimates/:id/call-tag` + `/next-step` — region-scoped writes.
 - `POST /api/trigger/telecalling` — daily conversion sweep (02:30 UTC cron).
@@ -131,4 +130,6 @@ Query params: `date=YYYY-MM-DD` (default today IST),
 Frontend: `founder-os_frontend/src/components/TelecallingDashboard.tsx`
 (merged region board with open telecaller children, week-by-week carry ledger
 expander, Direct/Unlinked rows, at-risk panel; region drill via `?agent=`,
-unmapped link + roster + reset-history modals, daily + estimates CSV exports).
+roster + reset-history modals, daily + estimates CSV exports). Controller
+estimate re-home / unmapped queue sections retired 2026-12-22 — region work
+now happens on Customer Master edits.

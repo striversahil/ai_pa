@@ -1,8 +1,8 @@
 "use client";
 
-// ClientSearchPicker — shared active Customer Master picker for Sales
-// Controller estimate mapping. Region is always derived from the client's
-// district/state on the server; this component only picks the client.
+// ClientSearchPicker — shared active Customer Master picker (Quote Edit
+// Details client link). Region is always derived from the client's district/
+// state on the server; this component only picks the client.
 import { useState } from "react";
 import { Plus, Search } from "lucide-react";
 import { useClientSearch } from "@/client-link/hooks";

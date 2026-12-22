@@ -310,7 +310,6 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `RegionModal.tsx` — —
 - `SalesRegionsSection.tsx` — —
 - `SeriesNumberingCards.tsx` — components: `SeriesNumberingCards`
-- `UnmappedSection.tsx` — components: `UnmappedSection`
 - `helpers.ts` — functions/values: `TELECALLING_EVENTS`, `hasSalesManagerAccess`, `downloadCsv`, `EXPORT_PERIODS`
 
 ### `components/settings/ai-gateway/`

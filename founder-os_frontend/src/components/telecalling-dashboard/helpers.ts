@@ -229,7 +229,6 @@ export function adaptDashData(d: any): DashData {
     tlTargets: Array.isArray(d?.tlTargets) ? d.tlTargets : [],
     unmappedStaff: (d?.unmappedStaff ?? []).map((s: any) => adaptLeaderRow(s, null, targets)),
     unmapped: d?.unmapped ?? null,
-    unmappedAccepted: d?.unmappedAccepted ?? null,
     epoch: d?.meta?.epoch ?? null,
   };
 }

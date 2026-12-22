@@ -111,21 +111,23 @@ describe('migrations + quote customer link', () => {
     assert.match(accept, /customerId: q\.customerId \|\| ''/);
     assert.ok(!/customerId: ''/.test(accept), 'local SO carries the customer link');
   });
-  it('estimate region mapping requires an active client; direct region-only is refused', () => {
+  it('Controller Unmapped estimates + Re-home estimates are deleted end to end', () => {
     const route = be('src', 'worker', 'routes', 'telecalling.ts');
-    assert.match(route, /linkEstimateToCustomer\(c\.env\.DB, estimateId, body\.customerId/);
-    assert.ok(!/isValidRegion\(body\.region\)/.test(route), 'region-only payload is rejected');
-    const svc = be('src', 'modules', 'estimates', 'client-region.ts');
-    assert.match(svc, /LIVE_ACTIVE/);
-    assert.match(svc, /region alone is not accepted/);
-    assert.match(svc, /estimate\.client_linked/);
-    const unmapped = fe('components', 'sales-controller-panel', 'UnmappedSection.tsx');
-    assert.match(unmapped, /ClientSearchPicker/);
-    assert.match(unmapped, /CreateCustomerModal/);
-    assert.ok(!/REGIONS\.map/.test(unmapped), 'UnmappedSection has no raw region selector');
-    const rehome = fe('components', 'telecalling', 'RehomeEstimateSection.tsx');
-    assert.match(rehome, /ClientSearchPicker/);
-    assert.ok(!/REGIONS\.map/.test(rehome), 'Rehome has no raw region selector');
+    assert.ok(!route.includes('/api/telecalling/estimates'), 'estimate search route removed');
+    assert.ok(!route.includes('/api/estimates/:id/region'), 'estimate region route removed');
+    assert.ok(!route.includes('/api/telecalling/estimate-segments'), 'estimate segment route removed');
+    assert.ok(!existsSync(join(BACKEND_DIR, 'src', 'modules', 'estimates', 'client-region.ts')), 'client-region service removed');
+    assert.ok(!existsSync(join(FRONTEND_SRC, 'components', 'sales-controller-panel', 'UnmappedSection.tsx')), 'UnmappedSection removed');
+    assert.ok(!existsSync(join(FRONTEND_SRC, 'components', 'telecalling', 'RehomeEstimateSection.tsx')), 'RehomeEstimateSection removed');
+    const panel = fe('components', 'SalesControllerPanel.tsx');
+    assert.ok(!panel.includes('UnmappedSection'), 'Controller no longer mounts Unmapped estimates');
+    assert.ok(!panel.includes('RehomeEstimateSection'), 'Controller no longer mounts Re-home estimates');
+    // The working moved to Customer Master edits, whose district propagation still reaches linked estimates.
+    const sync = be('src', 'modules', 'sales-regions', 'region-sync.ts');
+    assert.match(sync, /syncLinkedRowsForCustomer/);
+    assert.match(sync, /kind = 'estimate'/);
+    const catalog = be('src', 'shared', 'audit-catalog.ts');
+    assert.match(catalog, /key: 'estimate\.client_linked'[\s\S]*?status: 'retired'/, 'historical audit key retired, not dropped');
   });
   it('estimate + CRM region writers use the customer link, not staff roster', () => {
     const est = be('src', 'modules', 'enquiries', 'estimate-link.ts');
@@ -221,7 +223,7 @@ describe('client category mapper + audit coverage', () => {
     assert.match(segAudit, /customer\.type_category_changed/);
     assert.match(segAudit, /customer\.segment_changed/);
     const seg = be('src', 'modules', 'estimates', 'segment-override.ts');
-    assert.match(seg, /customer\.segment_changed/);
+    assert.ok(!/setEstimateSegment|customer\.segment_changed/.test(seg), 'retired per-estimate segment writer no longer audits');
     const catalog = be('src', 'shared', 'audit-catalog.ts');
     for (const key of ['customer.region_updated', 'customer.type_category_changed', 'customer.segment_changed', 'estimate.client_linked', 'sales.region_district_sequence_updated']) {
       assert.ok(catalog.includes(`'${key}'`), `catalog missing ${key}`);
