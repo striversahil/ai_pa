@@ -4,7 +4,7 @@
 // here is pure (no React): final-rate computation, bulk-split, share keys.
 // The panel component keeps ONLY staged-input state + rendering.
 import { parseMoneyInput, parseSignedMoneyInput } from "@/types";
-import type { EnquiryItem } from "@/types";
+import type { EnquiryItem, EnquiryItemRate } from "@/types";
 
 export const RATE_STATUS_LABEL: Record<string, string> = {
   "": "Rate Pending",
@@ -112,6 +112,25 @@ export function marginFromFinal(vendorRate: number, discountPercent: number | un
   const base = vendorRate * (1 - d / 100);
   if (!(base > 0) || !(finalRate >= 0)) return null;
   return ((finalRate - base) / base) * 100;
+}
+
+/** The management-chosen quote row (index first, else vendor name).
+ *  MIRROR: backend modules/enquiries/discount-audit.ts#selectedRateOf. */
+export function selectedQuoteRow(it: any): EnquiryItemRate | undefined {
+  const rows: EnquiryItemRate[] = Array.isArray(it?.rates) ? it.rates : [];
+  const idx = Number(it?.selectedRateIdx);
+  if (Number.isInteger(idx) && idx >= 0 && rows[idx]) return rows[idx];
+  const vendor = String(it?.selectedVendor ?? "");
+  return vendor ? rows.find((r) => r && r.vendor === vendor) : undefined;
+}
+
+/** Vendor discount the decided rate carries (snapshot first, then the quote
+ *  row). MIRROR: backend #vendorDiscountOf. */
+export function vendorDiscountOf(it: any): number {
+  const snap = Number(it?.finalVendorDiscountPercent);
+  if (Number.isFinite(snap) && snap > 0) return snap;
+  const d = Number(selectedQuoteRow(it)?.discountPercent);
+  return Number.isFinite(d) && d > 0 ? d : 0;
 }
 
 /** Share-toggle key: vendor+rate identity so appended/dropped rows can't

@@ -33,7 +33,7 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
   return (items as any[]).map((it: any, idx: number) => {
     const stored = storedItems[idx] ?? {};
     // Markup + discount decisions + finalize (+ its timestamp) are Management-only.
-    const { selectedVendor, markup, finalRate, finalDiscountPercent, finalizedAt, ...rest } = it;
+    const { selectedVendor, markup, finalRate, finalDiscountPercent, finalVendorDiscountPercent, discountReviewSkippedAt, finalizedAt, ...rest } = it;
     const base: any = privileged ? it : rest;
     // AI-intake pairing + catalogue product identity are server-owned and
     // survive echoes; procurement-surface saves always keep the stored values.
@@ -171,6 +171,8 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       base.markup = stored.markup;
       base.finalRate = stored.finalRate;
       base.finalDiscountPercent = stored.finalDiscountPercent;
+      base.finalVendorDiscountPercent = stored.finalVendorDiscountPercent;
+      base.discountReviewSkippedAt = stored.discountReviewSkippedAt;
       base.finalizedAt = stored.finalizedAt;
       // The sales-facing rate unit is Management-owned (founder 2026-12-03):
       // sales and procurement echoes follow the stored text instead of
@@ -235,7 +237,31 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
         base.markup = stored.markup;
         base.finalRate = stored.finalRate;
         base.finalDiscountPercent = stored.finalDiscountPercent;
+        base.finalVendorDiscountPercent = stored.finalVendorDiscountPercent;
+        base.discountReviewSkippedAt = stored.discountReviewSkippedAt;
         base.finalizedAt = stored.finalizedAt;
+      } else if (incomingDecision) {
+        // Omission is never a wipe (founder report 2026-12-22: a stale save
+        // carrying the decision without the discount erased the customer
+        // discount). Explicit 0 clears; an absent key keeps the stored value.
+        if (base.finalDiscountPercent === 0) delete base.finalDiscountPercent;
+        else if (base.finalDiscountPercent === undefined && stored.finalDiscountPercent !== undefined) {
+          base.finalDiscountPercent = stored.finalDiscountPercent;
+        }
+        if (base.finalVendorDiscountPercent === 0) delete base.finalVendorDiscountPercent;
+        else if (base.finalVendorDiscountPercent === undefined && stored.finalVendorDiscountPercent !== undefined) {
+          base.finalVendorDiscountPercent = stored.finalVendorDiscountPercent;
+        }
+        if (base.discountReviewSkippedAt === undefined && stored.discountReviewSkippedAt !== undefined) {
+          base.discountReviewSkippedAt = stored.discountReviewSkippedAt;
+        }
+      }
+      // A decided line is never a rate-available bypass (stale Sales/old-UI
+      // saves used to set both; the bypass branch then hid the decided card).
+      if (Number(base.finalRate) > 0 && base.rateAvailable === true) {
+        base.rateAvailable = false;
+        delete base.rateAvailableNote;
+        delete base.rateAvailableAt;
       }
     }
     if (lockIdentity) {
@@ -349,6 +375,14 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       }
       base.media = applyMediaRemovals(base.media as any[]);
       if ((base.media as any[]).length === 0) delete (base as any).media;
+    }
+    // A decided line is never a rate-available bypass. Any writer (stale
+    // Sales echo, old UI, procurement toggle) trying to set it on a line
+    // that already carries a final rate is ignored — decided wins.
+    if (Number(base.finalRate) > 0 && base.rateAvailable === true) {
+      base.rateAvailable = false;
+      delete base.rateAvailableNote;
+      delete base.rateAvailableAt;
     }
     // ── Amendment marker (management panel stage strip) ──────────────────
     // A spec change on a line that ALREADY carried a vendor rate is

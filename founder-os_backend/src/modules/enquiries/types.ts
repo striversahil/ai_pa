@@ -120,6 +120,13 @@ export interface EnquiryItem {
    * only — never a vendor, rate or markup. */
   rateUnit?: string;
   finalDiscountPercent?: number;
+  /** Vendor's discount % snapshot when the decision was saved (management
+   *  only). Kept so the decided rate can always show what discount the quote
+   *  carried even if the quote row is later edited. */
+  finalVendorDiscountPercent?: number;
+  /** Set when management reviewed a missing customer discount and chose not
+   *  to pass the vendor discount on (hides the item from the review list). */
+  discountReviewSkippedAt?: string;
   finalizedAt?: string;
   rateAvailable?: boolean;
   /** Why the rate is available without vendor quotes (Procurement's

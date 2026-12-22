@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import type { EnquiryItem, EnquiryItemRate, EnquiryMedia } from "@/types";
 import { parseMoneyInput, parseSignedMoneyInput, historyDateChip } from "@/types";
-import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, listRateFromNet, type RowPriceDraft } from "@/enquiry/pricing";
+import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, round2, shareKey, rowFinalFromDraft, sharedDraftsFromItems, listRateFromNet, selectedQuoteRow, vendorDiscountOf, type RowPriceDraft } from "@/enquiry/pricing";
 import { isOpenSpecFlag, isSpecDraftPendingManagement, isSpecForwardedToSales } from "@/enquiry/queue";
 import LoopCards from "@/components/LoopCards";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
@@ -128,6 +128,14 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
         if (!hasPositiveVendorRate(it)) m[i] = "final";
       }
       if (disc !== undefined && disc !== null && String(disc).trim() !== "" && Number(disc) !== 0) d[i] = String(disc);
+      // Auto-fill the customer discount from the selected quote's vendor
+      // discount when the decision has none yet (founder ask 2026-12-22):
+      // a 31% vendor discount can no longer silently vanish from the quote.
+      else {
+        const picked: any = s[i] !== undefined ? (it.rates ?? [])[s[i]] : (it.rates ?? []).find((r: any) => r.vendor === (it.selectedVendor ?? ""));
+        const vd = Number(picked?.discountPercent);
+        if (Number.isFinite(vd) && vd > 0) d[i] = String(vd);
+      }
       const selRate: any = (it.rates ?? []).find((r: any) => r.vendor === (it.selectedVendor ?? ""));
       if (selRate?.salesNote) sn[i] = String(selRate.salesNote);
       if ((it as any).rateUnit) ru[i] = String((it as any).rateUnit);
@@ -174,6 +182,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       if ((it.rates ?? []).length === 1) {
         patch[i] = 0;
         changed = true;
+        const vd = Number((it.rates ?? [])[0]?.discountPercent);
+        if (Number.isFinite(vd) && vd > 0) {
+          setDiscountInputs((prev) => (prev[i] !== undefined ? prev : { ...prev, [i]: String(vd) }));
+        }
       }
     });
     if (changed) setSel((prev) => ({ ...prev, ...patch }));
@@ -362,11 +374,21 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       const discVal = discRaw !== undefined && discRaw.trim() !== "" ? Number(discRaw.trim()) : ((it as any).finalDiscountPercent ?? undefined);
       const discNum = discVal !== undefined && discVal !== null && String(discVal).trim() !== "" ? Number(String(discVal).trim()) : undefined;
       const finalDisc = discNum !== undefined && Number.isFinite(discNum) && discNum >= 0 && discNum <= 100 && discNum !== 0 ? Math.round(discNum * 100) / 100 : undefined;
-      if (finalDisc !== undefined) (out as any).finalDiscountPercent = finalDisc;
-      else delete (out as any).finalDiscountPercent;
+      // Explicit 0 clears (omission means "keep stored" server-side since
+      // 2026-12-22 — a stale save must never wipe the discount).
+      (out as any).finalDiscountPercent = finalDisc ?? 0;
+      const pickedVd = Number(picked?.discountPercent);
+      (out as any).finalVendorDiscountPercent = Number.isFinite(pickedVd) && pickedVd > 0 ? Math.round(pickedVd * 100) / 100 : 0;
+      delete (out as any).discountReviewSkippedAt;
       if (c) {
         out.markup = c.markup;
         out.finalRate = c.finalRate;
+        // A decided line is never a rate-available bypass.
+        if (c.finalRate > 0 && out.rateAvailable) {
+          out.rateAvailable = false;
+          delete out.rateAvailableNote;
+          delete out.rateAvailableAt;
+        }
         if (finalize) out.finalizedAt = new Date().toISOString();
       }
       // A changed management decision is a fresh decision: stamp finalizedAt
@@ -413,6 +435,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     const at = (baseItems[i]?.rates?.length ?? 0) + (stagedRates[i]?.length ?? 0);
     setStagedRates((prev) => ({ ...prev, [i]: [...(prev[i] ?? []), mapped] }));
     setSel((prev) => ({ ...prev, [i]: at }));
+    setDiscountInputs((prev) => ({ ...prev, [i]: r.discountPercent && r.discountPercent > 0 ? String(r.discountPercent) : "" }));
     setShowKnown((prev) => ({ ...prev, [i]: false }));
   };
 
@@ -665,7 +688,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   const selRow = typeof (it as any).selectedRateIdx === "number"
                     ? (it.rates ?? [])[(it as any).selectedRateIdx]
                     : undefined;
-                  const vRate = (selRow ?? (it.rates ?? []).find((r) => r.vendor === (it.selectedVendor ?? "")))?.rate;
+                  const selQuote: any = selRow ?? (it.rates ?? []).find((r) => r.vendor === (it.selectedVendor ?? ""));
+                  const vRate = selQuote?.rate;
+                  const vDisc = vendorDiscountOf(it);
+                  const cDisc = Number((it as any).finalDiscountPercent) || 0;
                   return (
                     <li key={i} className="px-3 py-2 space-y-1 text-[11px]">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -674,11 +700,18 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         </span>
                         {it.qty && <span className="text-[var(--text-tertiary)] font-semibold">× {it.qty}</span>}
                         <span className="ml-auto font-mono text-[var(--text-secondary)]">
-                          {it.selectedVendor ? `${it.selectedVendor} · ` : ""}{(selRow as any)?.size ? `${String((selRow as any).size).slice(0, 40)} · ` : ""}{vRate !== undefined ? `₹${Number(vRate).toLocaleString("en-IN")} → ` : ""}
+                          {it.selectedVendor ? `${it.selectedVendor} · ` : ""}{(selQuote as any)?.size ? `${String((selQuote as any).size).slice(0, 40)} · ` : ""}{vRate !== undefined ? `₹${Number(vRate).toLocaleString("en-IN")} → ` : ""}
                           <span className="font-extrabold text-emerald-400">₹{Number(it.finalRate).toLocaleString("en-IN")}</span>
                         </span>
-                        {(it as any).finalDiscountPercent ? (
-                          <span className="text-[var(--text-tertiary)]">{String((it as any).finalDiscountPercent)}% off · list ₹{listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")}</span>
+                        {vDisc > 0 && (
+                          <span className="text-[var(--text-tertiary)]">
+                            {vDisc}% vendor off{vRate ? ` (base ₹${round2(Number(vRate) * (1 - vDisc / 100)).toLocaleString("en-IN")})` : ""}
+                          </span>
+                        )}
+                        {cDisc > 0 ? (
+                          <span className="text-[var(--text-tertiary)]">{cDisc}% customer off · list ₹{listRateFromNet(Number(it.finalRate), cDisc).toLocaleString("en-IN")}</span>
+                        ) : vDisc > 0 ? (
+                          <span className="text-amber-600 dark:text-amber-400 font-semibold">customer discount not recorded</span>
                         ) : null}
                         {it.finalizedAt && (
                           <span className="text-[var(--text-tertiary)]">{historyDateChip(it.finalizedAt)}</span>
@@ -714,7 +747,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             // Rate available = decided automatically (founder ask 2026-12-17):
             // the item stays VISIBLE as a read-only decided card instead of a
             // "skipped" line, so management sees every line of the enquiry.
-            if (it.rateAvailable) {
+            if (it.rateAvailable && !(Number(it.finalRate) > 0)) {
               return (
                 <div key={i} className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-2">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -1029,6 +1062,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           title={!(Number(r.rate) > 0) ? "₹0 vendor rates are not valid prices" : undefined}
                           onChange={() => {
                             setSel((prev) => ({ ...prev, [i]: rj }));
+                            const vd = Number((r as any)?.discountPercent);
+                            setDiscountInputs((prev) => ({ ...prev, [i]: Number.isFinite(vd) && vd > 0 ? String(vd) : "" }));
                             // Switching rows drops the other row's note draft —
                             // otherwise it would stamp onto this row at save.
                             setSalesNotes((prev) => {
@@ -1121,9 +1156,21 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 space-y-1.5">
                       <p className="text-[11px] font-extrabold text-emerald-400">
                         {it.internalRates ? "Management final price" : !it.selectedVendor && (it.rates ?? []).length === 0 ? "Direct final (no vendor quote)" : "Rate Received"}: ₹{Number(it.finalRate).toLocaleString("en-IN")}
-                        {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% off (list ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")})` : ""}
+                        {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% customer off (list ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")})` : ""}
                         {(it as any).rateUnit ? ` · Unit: ${String((it as any).rateUnit)}` : ""}
                       </p>
+                      {(() => {
+                        const vd = vendorDiscountOf(it);
+                        const c = Number((it as any).finalDiscountPercent) || 0;
+                        const sr0: any = ri !== undefined ? rates[ri] : rates.find((r) => r.vendor === (it.selectedVendor ?? ""));
+                        return vd > 0 || c > 0 ? (
+                          <p className="text-[10px] text-[var(--text-secondary)]">
+                            {sr0?.rate !== undefined ? `Vendor ₹${Number(sr0.rate).toLocaleString("en-IN")}` : ""}
+                            {vd > 0 ? `${sr0?.rate !== undefined ? " · " : ""}${vd}% vendor off${sr0?.rate !== undefined ? ` = base ₹${round2(Number(sr0.rate) * (1 - vd / 100)).toLocaleString("en-IN")}` : ""}` : ""}
+                            {c > 0 ? `${sr0?.rate !== undefined || vd > 0 ? " · " : ""}${c}% quoted to customer · list ₹${listRateFromNet(Number(it.finalRate), c).toLocaleString("en-IN")} → ₹${Number(it.finalRate).toLocaleString("en-IN")}` : vd > 0 ? " · customer discount not recorded" : ""}
+                          </p>
+                        ) : null;
+                      })()}
                       {(() => {
                         const sr: any = ri !== undefined ? rates[ri] : rates.find((r) => r.vendor === (it.selectedVendor ?? ""));
                         const n = sr?.salesNote ? String(sr.salesNote).trim() : "";
@@ -1148,7 +1195,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           </>
                         );
                       })()}
-                      <p className="text-[10px] text-[var(--text-tertiary)]">Committed — sales sees this price.{(it as any).finalDiscountPercent ? ` List ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")} − ${String((it as any).finalDiscountPercent)}% discount.` : ""}</p>
+                      <p className="text-[10px] text-[var(--text-tertiary)]">Committed — sales sees this price.{(it as any).finalDiscountPercent ? ` List ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")} − ${String((it as any).finalDiscountPercent)}% customer discount.` : ""}{vendorDiscountOf(it) > 0 && !(Number((it as any).finalDiscountPercent) > 0) ? ` ${vendorDiscountOf(it)}% vendor discount was not recorded for the customer.` : ""}</p>
                       {/* Keep / Revise flag: Keep confirms the committed rate,
                           Revise unlocks the vendor list + margin to override
                           with another quote. One Save applies + re-stamps. */}

@@ -101,6 +101,10 @@ export interface EnquiryItem {
   /** Management-decided discount % to pass to customer (0-100). Applied
    *  on the vendor rate before markup: discountedBase = rate*(1-discount/100). */
   finalDiscountPercent?: number;
+  /** Vendor discount % snapshot at decision time (management-only). */
+  finalVendorDiscountPercent?: number;
+  /** Management reviewed the missing discount and chose not to pass it on. */
+  discountReviewSkippedAt?: string;
   /** ISO instant the item was finalized. */
   finalizedAt?: string;
   /** Rate availability: true = rate already available, the item skips the

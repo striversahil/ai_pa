@@ -124,6 +124,9 @@ export function stripMarginFields<T extends Record<string, any>>(enquiry: T, opt
       if (opts?.hideRequests) {
         delete (rest as any).ratesRequested;
         delete (rest as any).ratesRequestedAt;
+        // Vendor discount snapshot + internal review marker are management-only.
+        delete (rest as any).finalVendorDiscountPercent;
+        delete (rest as any).discountReviewSkippedAt;
       }
       if (Array.isArray((rest as any).rates)) {
         (rest as any).rates = (rest as any).rates.map((r: any) => {

@@ -110,6 +110,8 @@ export function toEnquiry(raw: any): Enquiry {
         finalRate: r?.finalRate !== undefined && r?.finalRate !== null && r?.finalRate !== "" ? Number(r.finalRate) : undefined,
         rateUnit: r?.rateUnit ? String(r.rateUnit).slice(0, 24) : undefined,
         finalDiscountPercent: (r as any)?.finalDiscountPercent !== undefined && (r as any)?.finalDiscountPercent !== null && (r as any)?.finalDiscountPercent !== "" ? Number((r as any).finalDiscountPercent) : undefined,
+        finalVendorDiscountPercent: (r as any)?.finalVendorDiscountPercent !== undefined && (r as any)?.finalVendorDiscountPercent !== null && (r as any)?.finalVendorDiscountPercent !== "" ? Number((r as any).finalVendorDiscountPercent) : undefined,
+        discountReviewSkippedAt: (r as any)?.discountReviewSkippedAt ? String((r as any).discountReviewSkippedAt) : undefined,
         finalizedAt: r?.finalizedAt ? String(r.finalizedAt) : undefined,
         rateAvailable: r?.rateAvailable === true,
         rateAvailableNote: (r as any)?.rateAvailableNote ? String((r as any).rateAvailableNote) : undefined,

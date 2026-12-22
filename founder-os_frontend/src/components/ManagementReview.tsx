@@ -22,6 +22,7 @@ import { enquiryStage, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
 import { filterBucket, filterReviewRows, reviewFilterCounts, type ReviewFilter } from "@/enquiry/review-filter";
 import StageBoard, { StageSummary } from "./management-review/StageBoard";
 import { useQueriedEnquiries } from "@/enquiry-threads/useQueriedEnquiries";
+import DiscountAudit from "./management-rates-panel/DiscountAudit";
 
 /** Union of the open sets by id, most-recent activity first. The server
  *  partitions (unprocessed/active/spec-held/rates-awaited) OVERLAP by design —
@@ -742,6 +743,8 @@ export default function ManagementReview() {
           {pending.length} enquir{pending.length === 1 ? "y" : "ies"} · {pendingItemCount} awaiting decision
         </span>
       </div>
+
+      <DiscountAudit onChanged={() => refreshAllRef.current()} />
 
       {pending.length === 0 && historyTotal === 0 && salesBucket.length === 0 && procurementBucket.length === 0 && managementQueryThreads.length === 0 && inbox.resolved.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-10 text-center">
