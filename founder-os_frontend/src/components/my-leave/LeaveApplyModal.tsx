@@ -6,6 +6,7 @@
 import React, { useState } from "react";
 import Modal from "@/components/Modal";
 import { applyLeaveRequest } from "@/hr/api";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { todayIST } from "@/hr/format";
 import {
   LEAVE_DURATIONS, LEAVE_DURATION_LABEL, LEAVE_TYPES, LEAVE_TYPE_LABEL,
@@ -33,6 +34,10 @@ export default function LeaveApplyModal({ selfName, onClose, onSaved }: {
 
   const ranged = durationType === "full_day";
   const timed = durationType !== "full_day";
+  const dirty =
+    durationType !== "full_day" || leaveType !== "casual" || startDate !== today ||
+    endDate !== today || !!fromTime || !!toTime || !!reason.trim();
+  useUnsavedWork("leave-apply", dirty && !busy);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

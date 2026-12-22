@@ -7,9 +7,9 @@
  *    the app shell, so the PWA works offline after first load.
  */
 import { rm, readdir, writeFile, stat, readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readBuildMeta } from './build-meta.mjs';
 
 const OUT = new URL('../out/', import.meta.url);
 const OUT_PATH = fileURLToPath(OUT);
@@ -75,30 +75,74 @@ if (runtimes.length !== 1 || usedRuntime.length !== 1 || runtimes[0] !== usedRun
 // chunks and fonts are cached at runtime the first time a view asks for them.
 const precache = [...new Set(['/', '/manifest.webmanifest', ...referenced])].filter((p) => p === '/' || assetSet.has(p));
 
-// Build fingerprint: hash the PRECACHE LIST, not the clock. Every Next.js chunk
-// name already embeds its content hash, so an unchanged build produces an
-// identical VERSION and the browser never sees a "new" worker — no forced
-// reload, no cache churn. Previously this was `Date.now()`, which meant EVERY
-// build (even a no-op rebuild) handed all open tabs a new worker; combined with
-// skipWaiting() + clients.claim() + the reload-on-controllerchange listener
-// that was the "dashboard reloads itself" bug.
-const BUILD_ID = createHash('sha256').update(precache.join('\n')).digest('hex').slice(0, 12);
+// Release identity comes from prebuild/build-meta.mjs (same id the client
+// bundle inlined as NEXT_PUBLIC_BUILD_ID). version.json is deployed beside the
+// assets and read by the Pages Function GET /api/app-version.
+const meta = readBuildMeta();
+const BUILD_ID = String(meta.buildId);
+const SAFE_ID = BUILD_ID.replace(/[^a-zA-Z0-9_-]/g, '_');
+const BUILD_EPOCH = Number.isFinite(Date.parse(meta.builtAt)) ? Date.parse(meta.builtAt) : Date.now();
+const VERSION = `fos-${BUILD_EPOCH}-${SAFE_ID}`;
+
+const versionInfo = {
+  version: meta.version || '0.0.0',
+  buildId: BUILD_ID,
+  builtAt: meta.builtAt,
+  commit: meta.commit || '',
+  ...(process.env.APP_UPDATE_MANDATORY === '1' || process.env.APP_UPDATE_MANDATORY === 'true' ? { mandatory: true } : {}),
+  ...(process.env.APP_MIN_VERSION ? { minVersion: String(process.env.APP_MIN_VERSION) } : {}),
+};
+await writeFile(new URL('../out/version.json', import.meta.url), JSON.stringify(versionInfo, null, 2) + '\n', 'utf8');
 
 const sw = `/* PWA service worker — generated at build time by scripts/postbuild.mjs */
-const VERSION = 'fos-v${BUILD_ID}';
+const VERSION = ${JSON.stringify(VERSION)};
+const BUILD_EPOCH = ${BUILD_EPOCH};
 const PRECACHE = ${JSON.stringify(precache)};
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_CACHE_AGE_MS = 7 * DAY_MS;
+const MAX_OLD_CACHES = 4;
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(VERSION).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting())
-  );
+  // Never skipWaiting here: a new worker waits until the deployment manager
+  // asks it to take over. Existing tabs are not yanked out from under users.
+  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(PRECACHE)));
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())
-  );
+  event.waitUntil((async () => {
+    // Keep recent previous build caches so tabs still running an older bundle
+    // (or another window) can keep loading their chunks during the grace
+    // window. Legacy fos-v* caches stay untouched (bounded, one scheme).
+    const keys = await caches.keys();
+    const timed = keys
+      .map((k) => {
+        const m = /^fos-(\\d+)-/.exec(k);
+        return m ? { k, ts: Number(m[1]) } : null;
+      })
+      .filter(Boolean)
+      .filter((x) => x.k !== VERSION)
+      .sort((a, b) => b.ts - a.ts);
+    const drop = new Set();
+    timed.forEach((x, i) => {
+      if (BUILD_EPOCH - x.ts > MAX_CACHE_AGE_MS || i >= MAX_OLD_CACHES) drop.add(x.k);
+    });
+    if (drop.size) await Promise.all([...drop].map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
 });
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+});
+
+function cacheableAsset(res, pathname) {
+  if (!res || !res.ok) return false;
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/html')) return false;
+  if (pathname.endsWith('.js') && !ct.includes('javascript')) return false;
+  if (pathname.endsWith('.css') && !ct.includes('text/css')) return false;
+  return true;
+}
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
@@ -106,6 +150,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (event.request.method !== 'GET') return;
   if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname === '/version.json') return;
 
   // Navigations: network-first, fall back to cached shell when offline.
   if (event.request.mode === 'navigate') {
@@ -124,17 +169,20 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Hashed Next.js assets are immutable: serve a cache hit immediately and
-  // only touch the network on a miss. Revalidating every cached chunk on every
-  // view switch wasted bandwidth and D1/Pages requests for bytes that can
-  // never change at the same URL.
+  // only touch the network on a miss. Never cache a Pages SPA-fallback HTML
+  // response under a chunk URL (it breaks module loading permanently).
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
         if (cached) return cached;
         return fetch(event.request).then((res) => {
-          if (res && res.ok) {
+          if (cacheableAsset(res, url.pathname)) {
             const copy = res.clone();
             caches.open(VERSION).then((c) => c.put(event.request, copy)).catch(() => {});
+            return res;
+          }
+          if (res && res.ok) {
+            return new Response('', { status: 504, statusText: 'Chunk missing' });
           }
           return res;
         });
@@ -148,7 +196,7 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       const network = fetch(event.request)
         .then((res) => {
-          if (res && res.ok) {
+          if (cacheableAsset(res, url.pathname)) {
             const copy = res.clone();
             caches.open(VERSION).then((c) => c.put(event.request, copy)).catch(() => {});
           }
@@ -166,4 +214,4 @@ self.addEventListener('fetch', (event) => {
 `;
 
 await writeFile(new URL('../out/sw.js', import.meta.url), sw, 'utf8');
-console.log(`postbuild: wrote out/sw.js (precaching ${precache.length} assets)`);
+console.log(`postbuild: wrote version.json buildId=${BUILD_ID} and sw.js (precaching ${precache.length} assets)`);

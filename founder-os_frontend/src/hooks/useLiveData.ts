@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { APP_UPDATE_EVENT } from "@/api/app-version";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // useLiveData — ONE modular file that makes every dashboard number live.
@@ -225,7 +226,7 @@ export function useLiveQuery<T>(
         ? matcher.includes(e.type)
         : typeof matcher === "function"
         ? matcher(e)
-        : true;
+        : e.type !== APP_UPDATE_EVENT;
       if (!matches) return;
       if (typeof document !== "undefined" && document.hidden) {
         pendingRefresh.current = true;

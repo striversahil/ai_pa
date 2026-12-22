@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import PwaRegister from "@/components/PwaRegister";
+import AppUpdateBanner from "@/components/AppUpdateBanner";
 import { DEFAULT_THEME, LIGHT_THEME_IDS, THEME_IDS } from "@/theme/presets";
 import "./globals.css";
 
@@ -68,6 +69,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         {children}
         <PwaRegister />
+        <AppUpdateBanner />
       </body>
     </html>
   );

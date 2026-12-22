@@ -4,9 +4,26 @@ import type { PagesFunction } from '@cloudflare/workers-types';
 export const onRequest: PagesFunction = async ({ request, env }) => {
   const target = (env.API_WORKER_URL as string) || 'https://founder-os-worker.connect-bui2.workers.dev';
   const url = new URL(request.url);
+  // Release version comes from THIS deployment's static /version.json, so a
+  // Pages rollback automatically rolls back the reported version.
+  if (url.pathname === '/api/app-version') {
+    try {
+      const assetRes = await env.ASSETS.fetch(new Request(new URL('/version.json', url).toString()));
+      const headers = new Headers(assetRes.headers);
+      headers.set('Content-Type', 'application/json');
+      headers.set('Cache-Control', 'no-store');
+      return new Response(assetRes.body, { status: assetRes.status, headers });
+    } catch {
+      return new Response(JSON.stringify({ error: 'version unavailable' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      });
+    }
+  }
   const dest = new URL('/api' + url.pathname.replace(/^\/api/, '') + url.search, target);
   const upstream = new Request(dest.toString(), request);
   upstream.headers.set('origin', target);
+  if (env.STAGING_PROXY_SECRET) upstream.headers.set('x-fos-proxy-secret', env.STAGING_PROXY_SECRET as string);
   const res = await fetch(upstream);
   // LIVE HUB (GET /api/events): a WebSocket upgrade answers 101 with the socket
   // on `res.webSocket`. That response CANNOT be rebuilt — `new Response(body,

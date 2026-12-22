@@ -760,9 +760,10 @@ Management Panel's four tabs are mobile-native (desktop unchanged): every fixed 
 ### 7.4 Build, export and deploy artifacts
 
 - `next.config.ts` uses `output: "export"` in production (`images.unoptimized`), and rewrites to `localhost:5000` only in dev. Production and dev builds MUST use webpack (`next build --webpack`); Turbopack drops nested dynamic chunks and OOMs in dev.
-- `scripts/prebuild.mjs` clears `out/`. `scripts/postbuild.mjs` then: removes `out/404.html` (its presence disables the Pages SPA fallback) and fails if it survived, fails if `out/index.html` is missing, fails if any asset `index.html` references is absent, fails if more than one `webpack-*.js` runtime exists, and generates `out/sw.js` with a content-hash `VERSION` (never a timestamp).
-- `public/_redirects` ends with `/*    /index.html   200`, so a refresh on any deep link serves the shell while `/api/*` still reaches the Pages Function. Guard `pages-spa`.
-- `scripts/deploy.mjs` builds, publishes with `wrangler pages deploy out --project-name founder-os-frontend`, then asserts `/`, `/automations`, `/leave`, `/session/leaderboard`, `/crm` return the shell, `/api/status` returns JSON, and `/404.html` is not Next's page. Never publish `out/` by hand.
+- `scripts/prebuild.mjs` clears `out/` and writes `.build-meta.json` (`buildId`, `version`, `builtAt`, `commit`; CI supplies `BUILD_ID`/`BUILD_COMMIT`); `next.config.ts` inlines `NEXT_PUBLIC_BUILD_ID`/`NEXT_PUBLIC_APP_VERSION` into the client. `scripts/postbuild.mjs` then removes `out/404.html` and fails if it survived, fails if `out/index.html` is missing, fails if any asset `index.html` references is absent, fails if more than one `webpack-*.js` runtime exists, writes `out/version.json` with the same identity, and generates `out/sw.js` with that build id in its cache name. The generated SW no longer calls `skipWaiting()` on install: it keeps recent previous caches for 7 days (max 4), activates on `SKIP_WAITING` from the client update manager, validates `Content-Type` before caching `/_next/static/*` (never caches SPA HTML fallback as JS), and bypasses `/api/*` and `/version.json`.
+- `public/_redirects` ends with `/*    /index.html   200`, so a refresh on any deep link serves the shell while `/api/*` still reaches the Pages Function. `public/_headers` caches `/_next/static/*` immutable (1y), entry HTML `no-cache`, `/sw.js` and `/version.json` no-store. Guard `pages-spa` + `release-pipeline`.
+- The Pages Function handles `GET /api/app-version` from `env.ASSETS` (`/version.json`, `no-store`) so a Pages rollback rolls the version back with the assets; other `/api/*` still proxy to the Worker (with `x-fos-proxy-secret` when the staging proxy secret is configured).
+- `scripts/deploy.mjs` builds (or uses an artifact with `PAGES_SKIP_BUILD=1`), publishes with `wrangler pages deploy out`, then asserts `/`, `/automations`, `/leave`, `/session/leaderboard`, `/crm` return the shell, `/api/status` returns JSON, and `/404.html` is not Next's page; `scripts/verify-release.mjs` additionally checks `/api/app-version` buildId, `/api/auth/me` 401, `/api/auth/google` redirect and the staging Worker proxy lock. Never publish `out/` by hand.
 
 ### 7.5 Frontend invariants
 
@@ -885,15 +886,20 @@ Management Panel's four tabs are mobile-native (desktop unchanged): every fixed 
 
 Guard CI (`.github/workflows/guards.yml`) also runs the Worker build on every push/PR, so a Node-only import in a shared module fails before deploy.
 
-### 8.5 Deploy (standing policy: deploy immediately, backend first)
+### 8.5 Deploy pipeline (GitHub Actions only)
 
-1. Run the checks above; the pre-commit hook runs `core-guard.mjs` and is never bypassed (`--no-verify` is forbidden).
-2. Backend: `cd founder-os_backend && node scripts/build-worker.mjs && node scripts/smoke-worker.mjs && npx wrangler deploy`.
-3. Frontend, only after the backend is serving: `cd founder-os_frontend && node scripts/deploy.mjs` (build → publish → deep-link assertions).
-4. Live check: `curl -s https://<worker>/health` and `/api/status`; open the affected view and confirm the write took.
+1. `.github/workflows/release.yml` runs on every push to `main` (or manual dispatch): `verify` (guards, core-guard, worker build+smoke, FE tsc, webpack build) uploads the exact `out/` + `dist-worker/` artifacts.
+2. `staging` refreshes `waba-worker-staging` from R2 `founder-os-db-backups/latest.sql.gz` via `scripts/staging-clone.mjs` (restore with `scripts/db-restore-sql.js`, pending branch migrations via `scripts/apply-migrations.mjs`, staging sanitize clearing `AuthSession`/outbound provider settings), deploys the staging Worker (`wrangler deploy --env staging`) and Pages project, then verifies deep links/version/auth + Worker proxy lock. Staging is isolated: separate D1/KV/R2/DO, `crons = []`, no production outbound secrets; its Pages Function forwards `x-fos-proxy-secret` and the Worker returns 403 without it. Staging login uses the same Google OAuth client with `AUTH_PUBLIC_ORIGIN=https://founder-os-frontend-staging.pages.dev` (the staging callback URL must be listed in the OAuth client; cloned `AuthUser`/role rows keep user permissions, sessions are cleared).
+3. `production` is gated by the GitHub `production` environment approval, then runs `scripts/apply-migrations.mjs --db waba-worker` (creates/seeds `_applied_migrations` from `migrations/ledger-baseline.txt` once, applies later files in order, refuses destructive SQL unless explicitly allowed), deploys the Worker, verifies health, promotes the same frontend artifact through `scripts/deploy.mjs`, runs `scripts/verify-release.mjs`, and POSTs `/api/internal/app-update` (`requireSecret`) to broadcast the reserved EventHub `app-update` event.
+4. Rollback: `rollback.yml` → `scripts/rollback-release.mjs` rolls Pages back via the Cloudflare API + Worker version via `wrangler rollback` and sends `app-update`; D1 schema is never auto-reverted (expand–contract; time-travel/backup runbook §6.5 for data). `refresh-staging-db.yml` re-clones staging after every successful backup.
 5. Never `source ../.env`; read only the variables a command needs (`grep`/`cut`), because the file's shell content is not safe to execute.
 
-Migration order matters: apply the SQL before deploying code that reads the new column, and never edit an applied migration — add the next number (the commit relies on the numbering, the lock and the review trail).
+Migration order matters: pending SQL runs before deploying code that reads the new column, and never edit an applied migration — add the next number (the commit relies on the numbering, the lock and the review trail).
+
+### 8.6 Controlled client updates
+
+- `GET /api/app-version` returns `out/version.json` (`buildId`, `version`, `builtAt`, `commit`, optional `mandatory`/`minVersion`). `src/lib/app-update.ts` polls it (60s visible, on focus/visibility/online) and listens for the EventHub `app-update` push; `useLiveData` excludes that reserved event from generic dashboard refetches.
+- `AppUpdateBanner` never reloads a visible tab: user chooses Update now/Later; a hidden clean tab or clean idle tab (10 min no input) may auto-apply. `useUnsavedWork` plus the global in-flight `POST/PUT/PATCH/DELETE` fetch counter block reloads and install a `beforeunload` guard; "Reload anyway" is explicit. Chunk-load failures are detected in `ErrorBoundary` + `unhandledrejection`, trigger a version check and show the update banner instead of reloading in a loop. `PwaRegister` only registers the SW (`updateViaCache: none`); no controllerchange reload.
 
 ### 8.6 Reporting a change
 

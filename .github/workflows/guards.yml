@@ -20,3 +20,25 @@ jobs:
 
       - name: Worker still builds (refactor must not break the edge bundle)
         run: node founder-os_backend/scripts/build-worker.mjs
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: founder-os_frontend/package-lock.json
+      - name: Install frontend deps
+        working-directory: founder-os_frontend
+        run: npm ci --legacy-peer-deps
+      - name: Frontend typecheck
+        working-directory: founder-os_frontend
+        run: npx tsc --noEmit
+      - name: Frontend production build (webpack)
+        working-directory: founder-os_frontend
+        env:
+          BUILD_ID: ci-${{ github.sha }}
+        run: npm run build

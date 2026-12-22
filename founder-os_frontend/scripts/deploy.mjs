@@ -12,24 +12,34 @@
  * defaults to main, PAGES_PROD_URL to https://founder-os-frontend.pages.dev.
  */
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
-const PROJECT = "founder-os-frontend";
-const PROD = process.env.PAGES_PROD_URL || "https://founder-os-frontend.pages.dev";
+const PROJECT = process.env.PAGES_PROJECT || "founder-os-frontend";
+const PROD = process.env.PAGES_PROD_URL || (PROJECT === "founder-os-frontend" ? "https://founder-os-frontend.pages.dev" : `https://${PROJECT}.pages.dev`);
 const BRANCH = process.env.PAGES_BRANCH || "main";
+const SKIP_BUILD = process.env.PAGES_SKIP_BUILD === "1";
 // Every view is a History-API path, so each of these must serve the app shell.
 const DEEP_LINKS = ["/", "/automations", "/leave", "/session/leaderboard", "/crm"];
 const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
 const NPX = process.platform === "win32" ? "npx.cmd" : "npx";
 
-execFileSync(NPM, ["run", "build"], { stdio: "inherit" });
+if (!SKIP_BUILD) execFileSync(NPM, ["run", "build"], { stdio: "inherit" });
+else if (!existsSync(new URL("../out/index.html", import.meta.url))) {
+  console.error("deploy: PAGES_SKIP_BUILD=1 but out/index.html is missing — build artifact was not downloaded");
+  process.exit(1);
+}
 execFileSync(NPX, ["wrangler", "pages", "deploy", "out", "--project-name", PROJECT,
   "--branch", BRANCH, "--commit-dirty=true"], { stdio: "inherit" });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SHELL_MARK = "app/page-";
 
+const ACCESS_HEADERS = process.env.CF_ACCESS_CLIENT_ID && process.env.CF_ACCESS_CLIENT_SECRET
+  ? { "CF-Access-Client-Id": process.env.CF_ACCESS_CLIENT_ID, "CF-Access-Client-Secret": process.env.CF_ACCESS_CLIENT_SECRET }
+  : {};
+
 async function get(path) {
-  const res = await fetch(PROD + path, { headers: { "cache-control": "no-cache" } });
+  const res = await fetch(PROD + path, { headers: { "cache-control": "no-cache", ...ACCESS_HEADERS } });
   return { status: res.status, body: await res.text() };
 }
 

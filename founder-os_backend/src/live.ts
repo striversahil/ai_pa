@@ -100,6 +100,9 @@ export const LiveEvent = {
   Notifications: "notifications",
   /** Lead ledger writes (Phase 7): qualify/drop + new unqualified rows. */
   Leads: "leads",
+  /** Frontend deployment notification (reserved infrastructure event — never
+   *  triggers business dashboard refetches). Client fetches /api/app-version. */
+  AppUpdate: "app-update",
 } as const;
 
 export type LiveEventType = (typeof LiveEvent)[keyof typeof LiveEvent];

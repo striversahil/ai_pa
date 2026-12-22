@@ -9,6 +9,7 @@ import { Paperclip, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui";
 import ClientSearchPicker from "@/components/sales-controller-panel/ClientSearchPicker";
 import type { ClientSearchHit } from "@/client-link/api";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { computeTotals, round2 } from "@/core-quote/document";
 import type { CoreQuote, CoreQuoteItem, QuoteDetail } from "@/core-quote/types";
 import type { QuoteHeaderPatch } from "@/core-quote/api";
@@ -79,6 +80,15 @@ export default function QuoteEditDetails({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quote.id, quote.updatedAt]);
 
+  const dirty = useMemo(
+    () => JSON.stringify({ header, charges, items }) !== JSON.stringify({
+      header: headerFrom(quote),
+      charges: chargesFrom(quote, template.defaultGstPct),
+      items: detail.items,
+    }),
+    [header, charges, items, quote, template.defaultGstPct, detail.items],
+  );
+  useUnsavedWork(`quote-edit:${quote.id}`, dirty && !busy);
   const chargesObj = useMemo(() => chargesPatch(charges), [charges]);
   const live = useMemo(() => computeTotals(items, chargesObj), [items, chargesObj]);
   const baseForRound = useMemo(() => computeTotals(items, { ...chargesObj, roundOff: 0 }), [items, chargesObj]);

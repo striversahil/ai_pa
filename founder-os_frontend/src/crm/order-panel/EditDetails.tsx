@@ -20,6 +20,7 @@ import QuoteItemEditor from "@/components/core-quote/QuoteItemEditor";
 import QuoteChargesEditor from "@/components/core-quote/QuoteChargesEditor";
 import QuoteNotesTermsEditor from "@/components/core-quote/QuoteNotesTermsEditor";
 import { ReasonBox } from "./ReasonBox";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import type { CrmOrder } from "../types";
 import { anyLineDispatched, headerMoneyChanged, impliedGstPct } from "../details";
 import { validateDetailsEdit } from "../lifecycle";
@@ -101,7 +102,9 @@ export default function SoEditDetails({
     () => validateDetailsEdit({ items, currentHeader, header, reason, ...payload }),
     [items, currentHeader, header, reason, payload],
   );
-  const canSave = hasDetailsChanges(payload, headerDiffers) && check.ok && !busy;
+  const dirty = headerDiffers || hasDetailsChanges(payload, headerDiffers);
+  useUnsavedWork(`so-edit:${order.id}`, dirty && !busy);
+  const canSave = dirty && check.ok && !busy;
 
   const save = async () => {
     if (!check.ok) { setErr(check.message); return; }

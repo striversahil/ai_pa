@@ -1,0 +1,18 @@
+# Cloudflare Pages cache policy (static assets + Functions).
+# Hashed Next.js assets never change at a URL → cache in the browser forever.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Entry HTML revalidates so a new deploy is seen on the next navigation.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+
+# Service worker + version metadata must always be fetched fresh.
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+/version.json
+  Cache-Control: no-store
+/api/*
+  Cache-Control: no-store

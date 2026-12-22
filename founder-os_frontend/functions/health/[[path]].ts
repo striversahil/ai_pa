@@ -4,5 +4,6 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   const url = new URL(request.url);
   const dest = new URL('/health' + url.pathname.replace(/^\/health/, '') + url.search, target);
   const upstream = new Request(dest.toString(), request);
+  if (env.STAGING_PROXY_SECRET) upstream.headers.set('x-fos-proxy-secret', env.STAGING_PROXY_SECRET as string);
   return fetch(upstream);
 };

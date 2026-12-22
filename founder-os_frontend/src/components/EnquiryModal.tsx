@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { Agent, Enquiry, EnquiryItem } from "../types";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
@@ -97,6 +98,29 @@ export default function EnquiryModal({
     if (editingEnquiry || formOrg || !organizations.length) return;
     setFormOrg(defaultOrganizationCode(organizations));
   }, [editingEnquiry, formOrg, organizations]);
+
+  const formSnapshot = useMemo(
+    () => JSON.stringify({
+      formCompany, formContactName, formContactEmail, formContactPhone, formDescription,
+      formSource, formChannel, formFieldStaffId, formItems, formOrg, clientLink,
+    }),
+    [formCompany, formContactName, formContactEmail, formContactPhone, formDescription,
+      formSource, formChannel, formFieldStaffId, formItems, formOrg, clientLink],
+  );
+  const baselineRef = useRef<string>("");
+  const [formDirty, setFormDirty] = useState(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    baselineRef.current = formSnapshot;
+    setFormDirty(false);
+    // Re-baseline only when the modal opens for a different record.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, editingEnquiry?.id]);
+  useEffect(() => {
+    if (!isOpen || !baselineRef.current) return;
+    setFormDirty(formSnapshot !== baselineRef.current);
+  }, [isOpen, formSnapshot]);
+  useUnsavedWork(`enquiry-modal:${editingEnquiry?.id || pre?.captureLeadId || "new"}`, isOpen && formDirty && !isSaving);
 
   if (!isOpen) return null;
 

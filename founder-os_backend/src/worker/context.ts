@@ -44,6 +44,9 @@ export type Bindings = {
   /** Shared `crm` queue producer (attendance scanner events). */
   ATTENDANCE_QUEUE?: any;
   SHARED_SECRET?: string;
+  /** When set (staging only), direct Worker requests must carry this secret
+   *  from the Pages proxy (`x-fos-proxy-secret`); browsers hit Pages. */
+  STAGING_PROXY_SECRET?: string;
   ALLOWED_ORIGINS?: string;
   TOKEN_WEBHOOK_KEY?: string;
   LINKEDIN_CLIENT_ID?: string;
@@ -276,6 +279,8 @@ export const AUTH_EXEMPT = [
   // Same model: the `fl_` device token is the credential; handlers in routes/
   // field-logger.ts verify it (authenticateFieldDevice) themselves.
   '/api/field-logger/',
+  // Release pipeline internal endpoints enforce requireSecret() in-handler.
+  '/api/internal/',
 ];
 export function isAuthExempt(path: string): boolean {
   return AUTH_EXEMPT.some((p) => path.startsWith(p));
@@ -441,6 +446,16 @@ export function background(c: any, work: Promise<unknown>): void {
 // ── App factory (middleware + boot + auth gate) ─────────────────────────────
 export function createApp(): Hono<{ Bindings: Bindings }> {
   const app = new Hono<{ Bindings: Bindings }>();
+  // Staging isolation: a staging Worker only accepts requests forwarded by its
+  // Pages Function (which attaches the proxy secret). Direct workers.dev hits
+  // get 403, so a cloned production-data database is never exposed directly.
+  app.use('*', async (c, next) => {
+    const expected = String(c.env.STAGING_PROXY_SECRET || '');
+    if (expected && c.req.header('x-fos-proxy-secret') !== expected) {
+      return c.json({ error: 'Staging Worker is reachable through its Pages proxy only' }, 403);
+    }
+    await next();
+  });
   // Server-Timing: expose total Worker time (auth + handler + D1/KV waits) so
   // slow-load reports can be split from network/transport time with curl.
   app.use('*', async (c, next) => {
@@ -490,7 +505,7 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     // X-Api-Key is required: server-to-server webhooks (WA Engine Pro) send
     // it, and any browser preflight that lists it fails without it here.
-    allowHeaders: ['Content-Type', 'Authorization', 'X-Api-Key', 'Cookie'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Api-Key', 'Cookie', 'X-App-Build'],
     credentials: true,
     maxAge: 86400,
   }));

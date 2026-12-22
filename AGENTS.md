@@ -26,12 +26,11 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 - Duplication: `node scripts/dup-audit.mjs .` (+ `jscpd` for the full report).
 - Other verifiers: `scripts/{workspace-parity,route-parity,session-e2e}.mjs`, UI in `scripts/e2e/`.
 
-## Deploy (standing instruction: do not ask)
-- Deploy every change immediately.
-- Backend: `cd founder-os_backend && node scripts/build-worker.mjs && node scripts/smoke-worker.mjs && npx wrangler deploy`
-- Frontend: `cd founder-os_frontend && node scripts/deploy.mjs` (never publish `out/` by hand).
-- Both changed → backend first.
-- Exception: ambiguous money/access changes → ask before building.
+## Deploy (GitHub Actions only)
+- Deploys run from `.github/workflows/release.yml` on push to `main`: verify → staging (fresh clone of the latest verified production backup) → production (GitHub `production` environment approval). Never `wrangler deploy` from a laptop; never publish `out/` by hand.
+- Migrations go through `scripts/apply-migrations.mjs` (ledger `_applied_migrations`, baseline `migrations/ledger-baseline.txt`); additive first. Rollback via the `Rollback Release` workflow; never auto-revert schema.
+- Staging is isolated (separate Worker/D1/KV/R2/DO, no cron, no outbound secrets, Pages proxy secret). Staging login uses the same Google client with `AUTH_PUBLIC_ORIGIN=https://founder-os-frontend-staging.pages.dev`.
+- Frontend releases are versioned: `/api/app-version` reads `version.json`; tabs never auto-reload while visible or dirty — unsaved forms register with `useUnsavedWork`.
 
 ## Cron and runners
 - ONE trigger `* * * * *`. `src/worker/cron.ts` dispatches `workflow_dispatch` by UTC minute alignment (`inputs.slot` gates, `all` = manual).

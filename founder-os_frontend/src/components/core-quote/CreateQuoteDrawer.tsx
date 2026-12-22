@@ -7,6 +7,7 @@
 import React, { useCallback, useState } from "react";
 import { FilePlus2 } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { Button, Drawer } from "@/components/ui";
 import { SkeletonCard } from "@/components/ui";
 import { ErrorState } from "@/components/ui";
@@ -27,6 +28,7 @@ export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
   const [err, setErr] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const lines = items ?? pre.data?.items ?? [];
+  useUnsavedWork(`quote-create:${enquiry.id}`, items !== null && !busy);
   const tpl = pre.data?.template;
   const totals = computeTotals(lines);
 

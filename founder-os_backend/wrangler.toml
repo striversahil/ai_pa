@@ -89,3 +89,64 @@ enabled = true
 #                         (groq/openrouter/deepseek/together/openai/omniroute;
 #                         legacy GROQ_API_KEYS / LLM_API_KEY / OMNIROUTE_* also merged)
 #   GOOGLE_SERVICE_ACCOUNT_JSON — GSheets service account (if needed)
+# ── Staging (isolated production-like clone) ─────────────────────────────────
+# Separate Worker, D1, KV, R2 and Durable Objects. No cron triggers and no
+# production outbound secrets. The staged DB is refreshed from the latest R2
+# production backup by scripts/staging-clone.mjs; requests are accepted only
+# from the staging Pages proxy (STAGING_PROXY_SECRET header).
+[env.staging]
+name = "founder-os-worker-staging"
+workers_dev = true
+
+[env.staging.vars]
+AUTH_PUBLIC_ORIGIN = "https://founder-os-frontend-staging.pages.dev"
+
+[env.staging.triggers]
+crons = []
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "waba-worker-staging"
+database_id = "bdbb31c4-8c0a-4739-af15-50ca5843a5b3"
+
+[[env.staging.kv_namespaces]]
+binding = "CHAT_FILES"
+id = "a1e1d310037e4c9f96826b4bfd5f303a"
+
+[[env.staging.kv_namespaces]]
+binding = "CACHE_KV"
+id = "80e24db1bafd4fe98ddb53d70b374445"
+
+[[env.staging.r2_buckets]]
+binding = "CALL_RECORDINGS"
+bucket_name = "founder-os-staging"
+
+[[env.staging.r2_buckets]]
+binding = "FIELD_RECEIPTS"
+bucket_name = "founder-os-staging"
+
+[[env.staging.r2_buckets]]
+binding = "ENQUIRY_FILES"
+bucket_name = "founder-os-staging"
+
+[env.staging.durable_objects]
+bindings = [
+  { name = "EVENT_HUB", class_name = "EventHub" },
+  { name = "ASYNC_RUNNER", class_name = "AsyncTaskRunner" },
+  { name = "CHAT_ROOM", class_name = "ChatRoomDO" },
+]
+
+[[env.staging.migrations]]
+tag = "v1"
+new_sqlite_classes = ["EventHub"]
+
+[[env.staging.migrations]]
+tag = "v2"
+new_sqlite_classes = ["AsyncTaskRunner"]
+
+[[env.staging.migrations]]
+tag = "v3"
+new_sqlite_classes = ["ChatRoomDO"]
+
+[env.staging.observability]
+enabled = true
