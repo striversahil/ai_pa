@@ -24,6 +24,7 @@ const beQueues = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/
 const fe = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'crm/lifecycle.ts'), { alias: { '@': FRONTEND_SRC } })).href);
 const feDetails = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'crm/details.ts'), { alias: { '@': FRONTEND_SRC } })).href);
 const feQueues = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'crm/queue.ts'), { alias: { '@': FRONTEND_SRC } })).href);
+const feAdapter = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'crm/item-adapter.ts'), { alias: { '@': FRONTEND_SRC } })).href);
 
 const read = (...p) => readFileSync(join(...p), 'utf8');
 const io = read(BACKEND_DIR, 'src/modules/crm/store-parts/details-io.ts');
@@ -229,6 +230,22 @@ describe('Edit Details — UI', () => {
     assert.match(adapter, /function diffEditorItems/);
     assert.match(sharedCharges, /Packaging &amp; Forwarding \(₹\)/);
     assert.match(sharedNotes, /Customer Notes &amp; Terms/);
+  });
+
+  it('round-trips an untouched order without inventing changes', () => {
+    const legacy = [
+      { id: 'l1', kind: 'item', dispatchState: 'unscheduled', name: 'Roller', description: '', qty: 2, unit: 'pcs', rate: 500, itemTotal: 1000, gstPct: 0, dispatchedQty: 0, media: [] },
+    ];
+    const implied = feDetails.impliedGstPct({ value: 1180, shippingCharge: 0, shippingGstPct: 0 }, legacy);
+    const drafts = feAdapter.toEditorItems(legacy, implied);
+    assert.equal(drafts[0].gstPct, implied, 'the editor shows the rate the sheet prints');
+    const payload = feAdapter.diffEditorItems(legacy, drafts, implied);
+    assert.equal(feAdapter.hasDetailsChanges(payload, false), false, 'untouched legacy order is not a money edit');
+    // Editing the qty keeps the blended rate instead of dropping it to 0.
+    drafts[0].qty = 3;
+    const changed = feAdapter.diffEditorItems(legacy, drafts, implied);
+    assert.deepEqual(changed.qtyChanges, [{ itemId: 'l1', qty: 3 }]);
+    assert.equal(changed.gstChanges.length, 0);
   });
 
   it('locks the shipped money in the UI too', () => {

@@ -20,14 +20,16 @@ import type { ItemLike } from "./lifecycle";
 /** Editor row = a quotation line + the SO row id it came from. */
 export type SoEditorItem = CoreQuoteItem & { __itemId?: string };
 
-export function toEditorItems(items: readonly CrmItem[] | null | undefined, defaultGst: number): SoEditorItem[] {
+export function toEditorItems(items: readonly CrmItem[] | null | undefined, gstBaseline: number): SoEditorItem[] {
   // Lines already removed on the floor are history (their audit trail stays) —
   // the editor only ever works on what is still on the order.
   return (items || []).filter((it) => !it.removedAt).map((it, i) => {
     const kind = it.kind === "section" ? "section" : "item";
     const qty = kind === "section" ? 0 : effectiveQty(it as ItemLike);
     const rate = kind === "section" ? 0 : netRateOf(it as ItemLike);
-    const gstPct = kind === "section" ? 0 : (effectiveGstPct(it as ItemLike) || defaultGst);
+    // The rate the SHEET prints: a line with no tax of its own shows the one
+    // blended rate the document reconciles with (0 on a mixed order).
+    const gstPct = kind === "section" ? 0 : (effectiveGstPct(it as ItemLike) || gstBaseline);
     const base = kind === "section" ? 0 : round2(qty * rate);
     const gstAmount = round2((base * gstPct) / 100);
     return {
@@ -79,6 +81,7 @@ const eq = (a: unknown, b: unknown) => String(a ?? "").trim() === String(b ?? ""
 export function diffEditorItems(
   original: readonly CrmItem[] | null | undefined,
   drafts: readonly SoEditorItem[],
+  gstBaseline = 0,
 ): SoDetailsPayload {
   const out: SoDetailsPayload = {
     qtyChanges: [], nameChanges: [], descriptionChanges: [], unitChanges: [],
@@ -115,7 +118,11 @@ export function diffEditorItems(
     if (!eq(draft.unit, effectiveUnit(lite))) out.unitChanges.push({ itemId: id, unit: String(draft.unit ?? "").trim() });
     if (Number(draft.qty) !== effectiveQty(lite)) out.qtyChanges.push({ itemId: id, qty: Number(draft.qty) || 0 });
     if (round2(Number(draft.rate)) !== round2(netRateOf(lite))) out.rateChanges.push({ itemId: id, rate: Number(draft.rate) || 0 });
-    if (round2(Number(draft.gstPct)) !== round2(effectiveGstPct(lite))) out.gstChanges.push({ itemId: id, gstPct: Number(draft.gstPct) || 0 });
+    // Compared against what the SHEET printed for that line, so an untouched
+    // legacy line (no stored tax, blended rate) is not re-written on every save.
+    if (round2(Number(draft.gstPct)) !== round2(effectiveGstPct(lite) || gstBaseline)) {
+      out.gstChanges.push({ itemId: id, gstPct: Number(draft.gstPct) || 0 });
+    }
   }
   for (const it of original || []) {
     if (kept.has(it.id)) continue;

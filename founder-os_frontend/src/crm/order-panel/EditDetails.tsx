@@ -63,8 +63,11 @@ export default function SoEditDetails({
   onClose: () => void;
 }) {
   const items = order.items || [];
+  // A legacy order (no per-line tax) prints one blended GST rate; the editor
+  // shows that same rate so its total equals the sheet the client receives.
+  const implied = useMemo(() => impliedGstPct(order as any, items), [order, items]);
   const defaultGst = Number(order.shippingGstPct) || 18;
-  const [drafts, setDrafts] = useState<SoEditorItem[]>(() => toEditorItems(items, defaultGst));
+  const [drafts, setDrafts] = useState<SoEditorItem[]>(() => toEditorItems(items, implied));
   const [charges, setCharges] = useState<ChargesDraft>(() => chargesFrom(order as any, defaultGst));
   const [notes, setNotes] = useState(order.notes ?? "");
   const [terms, setTerms] = useState(order.terms ?? "");
@@ -93,7 +96,7 @@ export default function SoEditDetails({
     notes !== (order.notes ?? "") ||
     terms !== (order.terms ?? "");
 
-  const payload = useMemo(() => diffEditorItems(items, drafts), [items, drafts]);
+  const payload = useMemo(() => diffEditorItems(items, drafts, implied), [items, drafts, implied]);
   const check = useMemo(
     () => validateDetailsEdit({ items, currentHeader, header, reason, ...payload }),
     [items, currentHeader, header, reason, payload],
@@ -109,10 +112,6 @@ export default function SoEditDetails({
       setErr(String(e?.message || "Save failed"));
     }
   };
-
-  // A legacy order (lines with no tax column) prints one blended GST rate; show
-  // it so the editor's total matches the sheet the client receives.
-  const implied = impliedGstPct(order as any, items);
 
   return (
     <div className="mt-3 space-y-3 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3">
