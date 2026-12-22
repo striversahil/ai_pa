@@ -343,6 +343,15 @@ describe('Import customer master shows its JSON schema in the modal', () => {
     assert.match(MODAL, /title="Import customer master"/);
   });
 
+  it('opens closed by default and explains re-import overwrite/delete rules inside', () => {
+    assert.doesNotMatch(SCHEMA, /<details\s+open/);
+    assert.match(SCHEMA, /How re-import affects existing clients/);
+    assert.match(SCHEMA, /Matching Customer ID updates the existing client/);
+    assert.match(SCHEMA, /never deleted/);
+    assert.match(SCHEMA, /A field key absent from a row keeps its stored value/);
+    assert.match(SCHEMA, /Region is always re-derived/);
+  });
+
   it('documents both top-level shapes, the required row keys and field spellings', () => {
     assert.match(SCHEMA, /"summary":/);
     assert.match(SCHEMA, /"regions": \{ "R1"/);

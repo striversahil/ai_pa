@@ -182,6 +182,14 @@ const SCHEMA_GROUPS: Array<{
   },
 ];
 
+const IMPORT_RULES = [
+  "Matching Customer ID updates the existing client; a new ID inserts a new client. Clients missing from the file are never deleted.",
+  "A field key absent from a row keeps its stored value. A key present in the row overwrites it — even when blank or an empty list (e.g. \"Notes\": \"\" clears notes, \"Emails\": [] clears emails).",
+  "Region is always re-derived from the effective District / State / Pincode; a Region value in the file is ignored. Blank geography keys can clear the stored geography and make the client Unmapped.",
+  "Rows missing a valid Customer ID or a name are skipped. Matching is only by Customer ID, never by company name.",
+  "Business history, call logs and outstanding receivables are never touched by an import.",
+];
+
 const SAMPLE_JSON = `{
   "customers": [
     {
@@ -212,14 +220,29 @@ const SAMPLE_JSON = `{
 
 export default function ImportSchema() {
   return (
-    <details open className="rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-soft)]">
-      <summary className="cursor-pointer select-none px-3 py-2.5 text-label font-semibold text-[var(--text-primary)]">
-        Import JSON schema
-        <span className="ml-2 text-[11px] font-normal text-[var(--text-secondary)]">
-          .json only · every row needs an ID and a name
+    <details className="group rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--surface-soft)]">
+      <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 px-3 py-2.5 text-label font-semibold text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
+        <span>
+          Import JSON schema &amp; update rules
+          <span className="ml-2 text-[11px] font-normal text-[var(--text-secondary)]">
+            .json only · every row needs an ID and a name
+          </span>
         </span>
+        <span className="text-[11px] font-normal text-[var(--text-secondary)] group-open:hidden">Show</span>
+        <span className="hidden text-[11px] font-normal text-[var(--text-secondary)] group-open:inline">Hide</span>
       </summary>
       <div className="space-y-3 border-t border-[var(--border-card)] px-3 py-3">
+        <div className="space-y-1">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
+            How re-import affects existing clients
+          </p>
+          <ul className="list-disc space-y-1 pl-4 text-[11px] text-[var(--text-secondary)]">
+            {IMPORT_RULES.map((rule) => (
+              <li key={rule}>{rule}</li>
+            ))}
+          </ul>
+        </div>
+
         <div className="space-y-1">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
             Accepted top-level shapes
