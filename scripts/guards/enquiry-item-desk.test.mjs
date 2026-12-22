@@ -53,14 +53,13 @@ describe('enquiry item desk split', () => {
     assert.match(read('components', 'ManagementRatesPanel.tsx'), /<SalesClarification item=\{it\} \/>/);
   });
 
-  it('Management Review opens the enquiry in the shared Drawer without the horizontal item bucket tabs (2026-12-22)', () => {
+  it('Management Review keeps the item bucket tabs in Lead Stage and drops them in Quote Stage (2026-12-22)', () => {
     const drawer = read('components', 'management-review', 'ReviewDrawer.tsx');
     assert.match(drawer, /import \{ Drawer \} from "@\/components\/ui\/Drawer"/);
-    // The horizontal Pending from Management / Open queries / … strip was
-    // removed: all items render directly and the closed section is always on.
-    assert.doesNotMatch(drawer, /ItemDeskTabs/);
-    assert.doesNotMatch(drawer, /itemFilter=/);
-    assert.match(drawer, /closedSummary/);
+    assert.match(drawer, /enquiryStage\(sel\) === "lead"/);
+    assert.match(drawer, /<ItemDeskTabs /);
+    assert.match(drawer, /itemFilter=\{shown \? \(i\) => shown\.has\(i\) : undefined\}/);
+    assert.match(drawer, /closedSummary=\{!showTabs \|\| active === "all"\}/);
     const review = read('components', 'ManagementReview.tsx');
     assert.doesNotMatch(review, /<Modal/);
     assert.match(review, /<ItemDeskSummary/);

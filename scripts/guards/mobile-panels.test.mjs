@@ -60,34 +60,41 @@ describe('Review Queue mobile fallbacks', () => {
     assert.match(s, /hidden md:block/);
   });
 
-  it('ReviewDrawer stacks facts, drops the horizontal item bucket tabs and uses mobile-readable spacing', () => {
+  it('ReviewDrawer keeps Lead Stage item tabs, drops them in Quote Stage and uses mobile-readable spacing', () => {
     const s = read('components', 'management-review', 'ReviewDrawer.tsx');
     assert.match(s, /grid-cols-1[\s\S]{0,120}sm:grid-cols-2 lg:grid-cols-4/);
-    assert.doesNotMatch(s, /ItemDeskTabs/);
-    assert.doesNotMatch(s, /itemFilter/);
+    assert.match(s, /enquiryStage\(sel\) === "lead"/);
+    assert.match(s, /\{showTabs && items\.length > 0 && \(/);
+    assert.match(s, /<ItemDeskTabs /);
+    assert.match(s, /itemFilter=\{shown \? \(i\) => shown\.has\(i\) : undefined\}/);
+    assert.match(s, /closedSummary=\{!showTabs \|\| active === "all"\}/);
     assert.match(s, /mobile-readable/);
   });
 
-  it('ManagementReview redesigns stage tabs/cards and passes no bucket props to the drawer', () => {
+  it('ManagementReview redesigns stage tabs/cards and passes the Lead Stage bucket props to the drawer', () => {
     const s = read('components', 'ManagementReview.tsx');
     assert.match(s, /role="tablist" aria-label="Review stage" className="grid grid-cols-1 gap-2 sm:grid-cols-2"/);
     assert.match(s, /STAGE_HINT\[s\]/);
     assert.match(s, /mobile-readable/);
-    assert.doesNotMatch(s, /threads=\{managementQueryThreads\}/);
-    assert.doesNotMatch(s, /preferred=\{drawerPreferred\}/);
+    assert.match(s, /threads=\{managementQueryThreads\}/);
+    assert.match(s, /preferred=\{drawerPreferred\}/);
     const board = read('components', 'management-review', 'StageBoard.tsx');
     assert.match(board, /flex flex-wrap gap-1\.5 rounded-2xl/);
     assert.doesNotMatch(board, /overflow-x-auto/);
   });
 
-  it('ManagementRatesPanel stacks pricing controls, closed breakdown, single Save and sticky mobile action bar', () => {
+  it('ManagementRatesPanel keeps single Save, green discount visibility, vendor rates in Closed and sticky mobile action bar', () => {
     const s = read('components', 'ManagementRatesPanel.tsx');
     assert.match(s, /flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center/);
     assert.match(s, /sticky bottom-0 z-10[\s\S]{0,220}md:static/);
     assert.match(s, /w-full[\s\S]{0,240}sm:w-28/);
-    // Closed/decision-made is the quote-stage default and shows a structured breakdown.
+    // Closed/decision-made is the Quote Stage default with green discount lines and no Keep/Revise controls.
     assert.match(s, /enquiryStage\(enquiry\) === "quote"/);
-    assert.match(s, /PriceBreakdown/);
+    assert.doesNotMatch(s, /PriceBreakdown/);
+    assert.match(s, /Vendor discount received/);
+    assert.match(s, /Customer discount quoted/);
+    assert.match(s, /Vendor rates \(\{rates\.length\}\)/);
+    assert.doesNotMatch(s, /customer discount not recorded/);
     // Duplicate Management actions removed.
     assert.doesNotMatch(s, /part="actions"/);
     assert.doesNotMatch(s, /Finalize rates/);
@@ -95,15 +102,6 @@ describe('Review Queue mobile fallbacks', () => {
     assert.doesNotMatch(s, /Ask a query/);
     // Open queries render only when an item actually has one, with header facts.
     assert.match(s, /part="open" context=\{<ItemPriceFacts it=\{it\} \/>\}/);
-  });
-
-  it('PriceBreakdown separates vendor quote, discounts, base, markup and quoted price', () => {
-    const s = read('components', 'management-rates-panel', 'PriceBreakdown.tsx');
-    for (const label of ['Vendor quote', 'Vendor discount', 'Customer discount', 'Base after discount', 'Markup', 'Quoted to customer']) {
-      assert.match(s, new RegExp(label));
-    }
-    assert.match(s, /vendorDiscountOf/);
-    assert.match(s, /selectedQuoteRow/);
   });
 
   it('DiscountAudit actions go full-width on phones', () => {

@@ -5,19 +5,24 @@
 // Client facts on top, then the item split (Pending from Sales / Procurement /
 // Management / Decided — the queue view it was opened from first), then the
 // rates panel scoped to that split. Saves still build from every item.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Enquiry, EnquiryItem } from "@/types";
 import { enquiryLabel } from "@/types";
 import { Drawer } from "@/components/ui/Drawer";
 import ManagementRatesPanel from "@/components/ManagementRatesPanel";
 import EnquiryThreadsProvider from "@/components/enquiry-threads/EnquiryThreadsProvider";
+import { defaultBucket, itemBuckets, type ItemBucket, type ItemThreadShape } from "@/enquiry/item-desk";
+import { enquiryStage } from "@/enquiry/stage";
 import { fetchCaptureByEnquiry } from "@/lead-engine/api";
 import { CaptureLeadBlock } from "./CaptureDisclosure";
+import ItemDeskTabs from "./ItemDeskTabs";
 import ClientAttachments from "./ClientAttachments";
 
 export interface ReviewDrawerProps {
   sel: Enquiry;
   info: Array<[string, string]>;
+  preferred: ItemBucket | "all" | null;
+  threads: readonly ItemThreadShape[];
   revisePending: unknown[];
   concludeBusy: boolean;
   reviseError: string | null;
@@ -30,6 +35,14 @@ const btn = "px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:o
 
 export default function ReviewDrawer(p: ReviewDrawerProps) {
   const { sel } = p;
+  // Lead Stage keeps the item desk split (founder ask 2026-12-22): Quote Stage
+  // shows Closed / decision made first with no bucket strip.
+  const showTabs = enquiryStage(sel) === "lead";
+  const items = sel.items ?? [];
+  const buckets = useMemo(() => itemBuckets(sel, p.threads, "management"), [sel, p.threads]);
+  const [pick, setPick] = useState<ItemBucket | "all" | null>(null);
+  const active = showTabs ? (pick ?? (p.preferred === "all" ? "all" : defaultBucket(buckets, p.preferred))) : "all";
+  const shown = showTabs && active !== "all" ? new Set(buckets[active]) : null;
   const revising = !!(sel as any).sentRevisionAt;
   // Lead Engine capture: the original unstructured text hides behind the
   // lead id instead of printing openly (2026-12-15).
@@ -120,11 +133,23 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
           </div>
         )}
 
+        {showTabs && items.length > 0 && (
+          <div className="sticky top-[64px] z-[5] -mx-4 bg-[var(--bg-card)] px-4 py-2 md:top-[57px] md:-mx-5 md:px-5">
+            <ItemDeskTabs buckets={buckets} items={items} active={active}
+              preferred={p.preferred === "all" ? null : p.preferred} onPick={setPick} />
+          </div>
+        )}
+        {shown && shown.size === 0 && (
+          <p className="rounded-xl border border-dashed border-[var(--border-card)] p-6 text-center text-xs font-semibold text-[var(--text-secondary)]">
+            No items in this section.
+          </p>
+        )}
         <EnquiryThreadsProvider desk="management" enquiryId={sel.id}>
           <ManagementRatesPanel
             enquiry={sel}
             onSave={p.onSave}
-            closedSummary
+            itemFilter={shown ? (i) => shown.has(i) : undefined}
+            closedSummary={!showTabs || active === "all"}
             captureLeadNo={capture?.leadNo ?? ""}
           />
         </EnquiryThreadsProvider>

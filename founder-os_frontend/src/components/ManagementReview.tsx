@@ -931,6 +931,8 @@ export default function ManagementReview() {
           key={sel.id}
           sel={sel}
           info={info}
+          preferred={drawerPreferred}
+          threads={managementQueryThreads}
           revisePending={revisePending}
           concludeBusy={concludeBusy}
           reviseError={reviseError}

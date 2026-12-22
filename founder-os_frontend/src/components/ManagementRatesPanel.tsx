@@ -3,13 +3,12 @@
 import { useState, useEffect } from "react";
 import type { EnquiryItem, EnquiryItemRate, EnquiryMedia } from "@/types";
 import { parseMoneyInput, parseSignedMoneyInput, historyDateChip } from "@/types";
-import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, listRateFromNet, type RowPriceDraft } from "@/enquiry/pricing";
+import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, listRateFromNet, round2, vendorDiscountOf, type RowPriceDraft } from "@/enquiry/pricing";
 import { isOpenSpecFlag, isSpecDraftPendingManagement, isSpecForwardedToSales } from "@/enquiry/queue";
 import LoopCards from "@/components/LoopCards";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import ItemPriceFacts from "@/components/management-rates-panel/ItemPriceFacts";
-import PriceBreakdown from "@/components/management-rates-panel/PriceBreakdown";
 import { enquiryStage } from "@/enquiry/stage";
 import KnownRatesPicker from "@/components/KnownRatesPicker";
 import type { KnownRateRow as KnownPick } from "@/enquiry/api";
@@ -85,9 +84,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   const [revise, setRevise] = useState<Record<number, boolean>>({});
   const [notAvailableOpen, setNotAvailableOpen] = useState<number | null>(null);
   const [notAvailableReason, setNotAvailableReason] = useState("");
+  const quoteStage = enquiryStage(enquiry) === "quote";
   // Decided-rates summary: open by default in Quote Stage so management sees
   // closed / decision-made lines first; collapsed elsewhere.
-  const [showClosed, setShowClosed] = useState(() => enquiryStage(enquiry) === "quote");
+  const [showClosed, setShowClosed] = useState(quoteStage);
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
   const openLightbox = (url: string, list?: string[], idx?: number) => {
     const images = Array.isArray(list) && list.length > 0 ? list.filter(Boolean) : [url].filter(Boolean);
@@ -692,38 +692,87 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             {showClosed && (
               <ul className="border-t border-[var(--border-card)] divide-y divide-[var(--border-card)]">
                 {decided.map(({ it, i }) => {
-                  const selRow = typeof (it as any).selectedRateIdx === "number"
-                    ? (it.rates ?? [])[(it as any).selectedRateIdx]
-                    : undefined;
-                  const selQuote: any = selRow ?? (it.rates ?? []).find((r) => r.vendor === (it.selectedVendor ?? ""));
-                  const rev = !!revise[i];
+                  const rates = it.rates ?? [];
+                  const selectedIdx = typeof (it as any).selectedRateIdx === "number"
+                    ? Number((it as any).selectedRateIdx)
+                    : rates.findIndex((r) => r.vendor === (it.selectedVendor ?? ""));
+                  const selQuote: any = selectedIdx >= 0 ? rates[selectedIdx] : undefined;
+                  const vRate = selQuote?.rate;
+                  const vDisc = vendorDiscountOf(it);
+                  const cDisc = Number((it as any).finalDiscountPercent) || 0;
+                  const vBase = vRate !== undefined && vDisc > 0
+                    ? round2(Number(vRate) * (1 - vDisc / 100))
+                    : null;
                   return (
-                    <li key={i} className="space-y-2 px-3 py-3">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="block text-xs font-extrabold text-[var(--text-primary)]">
-                            Item {i + 1}{it.name ? ` — ${it.name}` : ""}
-                          </span>
-                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-[var(--text-tertiary)]">
-                            {it.qty ? <span>Qty {it.qty}</span> : null}
-                            {it.selectedVendor ? <span>{it.selectedVendor}</span> : null}
-                            {(selQuote as any)?.size ? <span>{String((selQuote as any).size).slice(0, 40)}</span> : null}
-                            {it.finalizedAt ? <span>{historyDateChip(it.finalizedAt)}</span> : null}
-                          </span>
-                        </div>
-                        <div className="inline-flex overflow-hidden rounded-lg border border-[var(--border-card)] text-[11px] font-bold"
-                          title="Keep keeps this decided rate — Revise unlocks the item to override with another quote">
-                          <button type="button" onClick={() => setRevise((prev) => ({ ...prev, [i]: false }))}
-                            className={`min-h-9 cursor-pointer border-0 px-3 py-1.5 ${!rev ? "bg-emerald-600 text-white" : "bg-transparent text-[var(--text-tertiary)]"}`}>
-                            {`Keep ₹${Number(it.finalRate).toLocaleString("en-IN")}`}
-                          </button>
-                          <button type="button" onClick={() => setRevise((prev) => ({ ...prev, [i]: true }))}
-                            className={`min-h-9 cursor-pointer border-0 px-3 py-1.5 ${rev ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-tertiary)]"}`}>
-                            {rev ? "Revising…" : "Revise"}
-                          </button>
-                        </div>
+                    <li key={i} className="space-y-1.5 px-3 py-2.5 text-[11px]">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="font-extrabold text-[var(--text-primary)]">
+                          Item {i + 1}{it.name ? ` — ${it.name}` : ""}
+                        </span>
+                        {it.qty && <span className="text-[var(--text-tertiary)] font-semibold">× {it.qty}</span>}
+                        <span className="ml-auto font-mono text-[var(--text-secondary)]">
+                          {it.selectedVendor ? `${it.selectedVendor} · ` : ""}{(selQuote as any)?.size ? `${String((selQuote as any).size).slice(0, 40)} · ` : ""}{vRate !== undefined ? `₹${Number(vRate).toLocaleString("en-IN")} → ` : ""}
+                          <span className="font-extrabold text-emerald-400">₹{Number(it.finalRate).toLocaleString("en-IN")}</span>
+                        </span>
+                        {it.finalizedAt && (
+                          <span className="text-[var(--text-tertiary)]">{historyDateChip(it.finalizedAt)}</span>
+                        )}
                       </div>
-                      <PriceBreakdown item={it} />
+                      {(vDisc > 0 || cDisc > 0) && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                          {vDisc > 0 && (
+                            <span>
+                              Vendor discount received: {vDisc}% off{vBase !== null ? ` · base ₹${vBase.toLocaleString("en-IN")}` : ""}
+                            </span>
+                          )}
+                          {cDisc > 0 && (
+                            <span>
+                              Customer discount quoted: {cDisc}% off · list ₹{listRateFromNet(Number(it.finalRate), cDisc).toLocaleString("en-IN")} → ₹{Number(it.finalRate).toLocaleString("en-IN")}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {rates.length > 1 && (
+                        <div className="space-y-1 rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)]/30 p-2">
+                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">
+                            Vendor rates ({rates.length})
+                          </p>
+                          {rates.map((r, rj) => {
+                            const picked = rj === selectedIdx;
+                            return (
+                              <div key={rj}
+                                className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-1.5 py-1 ${
+                                  picked ? "bg-indigo-500/10 ring-1 ring-indigo-500/30" : ""
+                                }`}>
+                                <span className="font-semibold text-[var(--text-primary)]">
+                                  {r.vendor}{(r as any)?.size ? <span className="font-semibold text-[var(--text-secondary)]"> · {String((r as any).size).slice(0, 60)}</span> : null}
+                                </span>
+                                <span className="font-mono text-[var(--text-secondary)]">₹{Number(r.rate).toLocaleString("en-IN")}</span>
+                                {(r as any).discountPercent !== undefined && (r as any).discountPercent !== null && (
+                                  <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                                    {String((r as any).discountPercent)}% vendor off
+                                  </span>
+                                )}
+                                {picked && (
+                                  <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
+                                    Quoted ✓
+                                  </span>
+                                )}
+                                {r.specSame === false && (
+                                  <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                                    Spec differs
+                                  </span>
+                                )}
+                                {(r as any).salesNote && (
+                                  <span className="basis-full whitespace-pre-wrap text-[10px] leading-relaxed text-[var(--text-secondary)]">
+                                    <span className="font-bold">For sales: </span>{String((r as any).salesNote)}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                       {it.spec && <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed" />}
                       <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                     </li>
@@ -752,9 +801,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
           )}
           {items.map((it, i) => {
             if (itemFilter && !itemFilter(i)) return null; // optional item split filter
-            // Decided lines live in the Closed section above (with price
-            // breakdown + Keep/Revise). Revise re-opens the editable card.
-            if (closedSummary && it.finalRate !== undefined && it.finalRate !== null
+            // Quote Stage: decided lines live inside the Closed section above
+            // (summary + vendor rates). Lead Stage keeps every item visible in
+            // its desk buckets as before.
+            if (quoteStage && closedSummary && it.finalRate !== undefined && it.finalRate !== null
               && !it.rateAvailable && !(it as any).notAvailable && !revise[i]) return null;
             // Rate available = decided automatically (founder ask 2026-12-17):
             // the item stays VISIBLE as a read-only decided card instead of a
@@ -1171,7 +1221,25 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% customer off (list ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")})` : ""}
                         {(it as any).rateUnit ? ` · Unit: ${String((it as any).rateUnit)}` : ""}
                       </p>
-                      <PriceBreakdown item={it} />
+                      {(() => {
+                        const vd = vendorDiscountOf(it);
+                        const c = Number((it as any).finalDiscountPercent) || 0;
+                        const sr0: any = ri !== undefined ? rates[ri] : rates.find((r) => r.vendor === (it.selectedVendor ?? ""));
+                        const base = sr0?.rate !== undefined && vd > 0
+                          ? round2(Number(sr0.rate) * (1 - vd / 100))
+                          : null;
+                        if (!(vd > 0 || c > 0)) return null;
+                        return (
+                          <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            {vd > 0 && (
+                              <span>Vendor discount received: {vd}% off{base !== null ? ` · base ₹${base.toLocaleString("en-IN")}` : ""}</span>
+                            )}
+                            {c > 0 && (
+                              <span>Customer discount quoted: {c}% off · list ₹{listRateFromNet(Number(it.finalRate), c).toLocaleString("en-IN")} → ₹{Number(it.finalRate).toLocaleString("en-IN")}</span>
+                            )}
+                          </p>
+                        );
+                      })()}
                       {(() => {
                         const sr: any = ri !== undefined ? rates[ri] : rates.find((r) => r.vendor === (it.selectedVendor ?? ""));
                         const n = sr?.salesNote ? String(sr.salesNote).trim() : "";
