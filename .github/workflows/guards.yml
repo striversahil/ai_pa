@@ -2,8 +2,8 @@ name: Guards (Phase-0 refactor tripwires)
 
 # Unlike cron-*.yml (Worker-dispatched, heavy AI), this workflow runs on every
 # push/PR and needs NO secrets: the guards use fake data + static parsing.
-# esbuild comes from `npx -y esbuild@0.28.2` (pinned) when the backend
-# node_modules/.bin copy is absent (stock runners never install deps).
+# Backend dependencies (esbuild + zod for bundling shared modules) are installed
+# on the runner; stock runners have no node_modules.
 
 on:
   push:
@@ -12,8 +12,15 @@ on:
 jobs:
   guards:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install worker/guard deps
+        working-directory: founder-os_backend
+        run: npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.28.2
 
       - name: Guard suite (node --test, zero-dep)
         run: node --test "scripts/guards/*.test.mjs"
