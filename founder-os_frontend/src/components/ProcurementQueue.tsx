@@ -256,6 +256,28 @@ export default function ProcurementQueue() {
     void patchItems(enquiryId, (items) => items.map((it, i) =>
       i === itemIdx ? { ...it, rates: (it.rates ?? []).map((r, j) => (j === rateIdx ? rate : r)) } : it)), [patchItems]);
 
+  // Delete one vendor quote using the explicit removal contract (never by
+  // omission): sends `removedRates: ["vendor|rate"]` alongside the filtered list.
+  const handleRemoveRate = useCallback((enquiryId: string, itemIdx: number, rateIdx: number) =>
+    void patchItems(enquiryId, (items) => items.map((it, i) => {
+      if (i !== itemIdx) return it;
+      const gone = (it.rates ?? [])[rateIdx];
+      if (!gone) return it;
+      const key = `${String(gone.vendor ?? '')}|${Number(gone.rate)}`;
+      return {
+        ...it,
+        rates: (it.rates ?? []).filter((_, j) => j !== rateIdx),
+        removedRates: [...(((it as any).removedRates as string[] | undefined) ?? []), key],
+      } as any;
+    })), [patchItems]);
+
+  // Escalate an unquoted item to Management for a final-price-only decision.
+  // The server stamps internalRatesAt + the audit note; procurement can never
+  // clear it (Management returns it via "Return to procurement").
+  const handleRequestManagementRate = useCallback((enquiryId: string, itemIdx: number) =>
+    void patchItems(enquiryId, (items) => items.map((it, i) =>
+      i === itemIdx ? { ...it, internalRates: true } as any : it)), [patchItems]);
+
   // Refer to price list (founder ask 2026-12-17): the item is priced from the
   // shared price list instead of a vendor quote, so it bypasses the whole
   // procurement→management loop and reads rate-available with a reason. Undo
@@ -733,6 +755,8 @@ export default function ProcurementQueue() {
                         onLoopWithdraw={(id) => handleLoopWithdraw(selEnquiry.id, itemIdx, id)}
                         onOpenLightbox={handleOpenLightbox}
                         onAddItemMedia={(media) => handleAddItemMedia(selEnquiry.id, itemIdx, media)}
+                        onRemoveRate={(ri) => handleRemoveRate(selEnquiry.id, itemIdx, ri)}
+                        onRequestManagementRate={() => handleRequestManagementRate(selEnquiry.id, itemIdx)}
                         onReferPriceList={(!submitted || isFreshQuotableItem(item)) ? (refer) => handleReferPriceList(selEnquiry.id, itemIdx, refer) : undefined}
                         readOnly={!!(item as any).notAvailable || openLoops(item, 'not_available').length > 0}
                       />

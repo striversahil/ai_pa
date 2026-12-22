@@ -356,7 +356,10 @@ export function applyLoopOps(
   const vw = verb((it as any)?.loopWithdraw);
   if (vw && typeof vw.id === 'string' && vw.id) {
     const rec = findOpen(vw.id);
-    if (rec && rec.openedBy === w.desk) {
+    // AI spec flags are server-opened as Management but belong to the
+    // procurement desk; procurement can withdraw them from its dashboard.
+    if (rec && (rec.openedBy === w.desk
+      || (w.desk === 'procurement' && rec.kind === 'spec' && rec.origin === 'ai'))) {
       touch();
       Object.assign(rec, { status: 'withdrawn' as LoopStatus, closedAt: nowIso });
     }

@@ -32,7 +32,8 @@ Sales (tracker) ──items[]──▶ Procurement (quotes vendor rates[]) ─�
         └──────────── spec fix / variationRequest / rateAvailable (sales bypass) ────────────────┘
 ```
 
-- **Per-item flags** drive the queues: `rates[]`, `specIssue` (procurement hold), `rateAvailable` (sales bypass), `internalRates` (management self-quote), `variationRequest` (alternate make, no approval).
+- **Per-item flags** drive the queues: `rates[]`, `specIssue` (procurement hold), `rateAvailable` (sales bypass), `internalRates` (management self-quote / procurement → Management final-price escalation), `variationRequest` (alternate make, no approval).
+- **Procurement dashboard actions (2026-12-22):** **Management rate** completes an unquoted line from Procurement and sends it to Management for a final-price-only input; Procurement can withdraw open **AI spec flags** from the item card; and Procurement can delete a single vendor quote using the explicit `removedRates` trail (hidden on decided/escalated lines).
 - **Money:** `₹`/`1,200.50` → `1200.50`; junk amounts are `400` with a message, never silent.
 - **Thread:** `EnquiryComment` (`sales`/`procurement` scope) + `item.thread[]` (flag/fix/request/quoted) — copilot reads it, UI shows it.
 

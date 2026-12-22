@@ -12,7 +12,6 @@ import ItemPriceFacts from "@/components/management-rates-panel/ItemPriceFacts";
 import KnownRatesPicker from "@/components/KnownRatesPicker";
 import type { KnownRateRow as KnownPick } from "@/enquiry/api";
 import { openLoops } from "@/enquiry/loops";
-import ItemRateForm from "@/components/ItemRateForm";
 import Lightbox from "@/components/Lightbox";
 import { SpecPara } from "@/components/management-review/CaptureDisclosure";
 import SalesClarification from "./management-rates-panel/SalesClarification";
@@ -431,20 +430,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       }),
       false,
     );
-  };
-
-  // Management-internal sourcing: add the internally-obtained rate directly
-  // (vendor = management's own source). Markup + finalize continue as usual.
-  const addInternalRate = async (i: number, rate: EnquiryItemRate) => {
-    setSaveError(null);
-    try {
-      await onSave(
-        items.map((it, j) => (j === i ? { ...it, rates: [...(it.rates ?? []), rate] } : it)),
-        false,
-      );
-    } catch (e: any) {
-      setSaveError(e?.message || "Save failed — please retry.");
-    }
   };
 
   // Return a legacy internal item to procurement (exit path only — marking
@@ -878,10 +863,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                 <p className="mt-1 text-[var(--text-tertiary)]">Sent {historyDateChip(forwardedSpec.forwarded?.at ?? forwardedSpec.openedAt) || "recently"} · Sales is fixing the spec; rates remain actionable.</p>
               </div>
             ) : null;
-            // Legacy internal rows with no rate yet: enter the sourced rate
-            // here, then mark up + finalize as usual. (Marking NEW items
-            // internal is removed — everything flows through procurement.)
-            if (it.internalRates && (it.rates ?? []).length === 0 && !locked) {
+            // Procurement escalated this unquoted item to Management: the
+            // only input Management owes is the final price Sales will see.
+            if (it.internalRates && (it.rates ?? []).length === 0 && (it.finalRate === undefined || it.finalRate === null)) {
+              const previewFinal = computeItem(i, it);
               return (
                 <div key={i} className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-3 space-y-2">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -892,32 +877,38 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                       <span className="text-[11px] text-[var(--text-secondary)] font-semibold">Qty: {it.qty}</span>
                     )}
                     <span className="ml-auto px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-violet-500/10 text-violet-400 border-violet-500/30">
-                      Internal — management
+                      Management rate
                     </span>
                   </div>
                   {it.spec && (
                     <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed" />
                   )}
                   <ItemMediaStrip media={it.media} onOpen={openLightbox} />
-                  <LoopCards
-                    item={it}
-                    mode="management"
-                    onOpen={(kind, text, media) => saveLoopItems(i, (x: any) => ({ ...x, loopOpen: { kind, text, media } }))}
-                    onAnswer={(id, text, media) => loopAnswerNow(i, id, text, media)}
-                    onForward={(id, to) => loopForwardNow(i, id, to)}
-                    onWithdraw={(id) => loopWithdrawNow(i, id)}
-                    onReject={(id) => loopRejectNow(i, id)}
-                    onOpenLightbox={openLightbox}
-                  />
+                  <div className="rounded-lg border border-violet-500/25 bg-violet-500/5 p-2.5 text-[11px] leading-relaxed">
+                    <p className="font-extrabold text-violet-500 uppercase tracking-wide text-[10px]">Escalated by Procurement — final price only</p>
+                    <p className="mt-0.5 text-[var(--text-secondary)]">Procurement completed its part. Enter the final price Sales should see; no vendor quote or markup is needed.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={finalInputs[i] ?? ""}
+                      onChange={(e) => {
+                        setFinalInputs((prev) => ({ ...prev, [i]: e.target.value }));
+                        setModes((prev) => ({ ...prev, [i]: "final" }));
+                      }}
+                      placeholder="Final price ₹"
+                      inputMode="decimal"
+                      className="w-36 px-2.5 py-1.5 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+                    />
+                    {previewFinal && (
+                      <span className="text-[11px] font-extrabold text-emerald-400">
+                        Final: {fmtINR(previewFinal.finalRate)}{previewFinal.unrounded !== previewFinal.finalRate ? " (rounded ↑)" : ""}
+                      </span>
+                    )}
+                  </div>
                   <ItemQueries itemIndex={i} itemName={it.name} />
-                  <ItemRateForm
-                    submitLabel="Add internal rate"
-                    onAdd={(rate) => void addInternalRate(i, rate)}
-                  />
-                  <p className="text-[10px] text-[var(--text-tertiary)]">Rate sourced by management — markup and finalize continue below once added.</p>
                   <button type="button" onClick={() => toggleInternal(i, false)}
                     className="px-2 py-1 bg-transparent border-0 text-[11px] font-bold text-violet-400 hover:text-violet-300 cursor-pointer">
-                    ← Return to procurement instead
+                    ← Return to procurement
                   </button>
                 </div>
               );
@@ -1129,7 +1120,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   {isItemLocked ? (
                     <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 space-y-1.5">
                       <p className="text-[11px] font-extrabold text-emerald-400">
-                        {it.internalRates ? "Rate available internally" : !it.selectedVendor && (it.rates ?? []).length === 0 ? "Direct final (no vendor quote)" : "Rate Received"}: ₹{Number(it.finalRate).toLocaleString("en-IN")}
+                        {it.internalRates ? "Management final price" : !it.selectedVendor && (it.rates ?? []).length === 0 ? "Direct final (no vendor quote)" : "Rate Received"}: ₹{Number(it.finalRate).toLocaleString("en-IN")}
                         {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% off (list ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")})` : ""}
                         {(it as any).rateUnit ? ` · Unit: ${String((it as any).rateUnit)}` : ""}
                       </p>

@@ -24,6 +24,10 @@ interface ProcurementItemCardProps {
   /** Procurement bypass: mark this line priced-from-price-list (true) or undo
    *  it (false). Sets rateAvailable + the "Refer to price list" note. */
   onReferPriceList?: (refer: boolean) => void;
+  /** Delete one vendor quote — sends its explicit removedRates key. */
+  onRemoveRate?: (rateIdx: number) => void;
+  /** Escalate this unquoted item to Management for a final-price decision. */
+  onRequestManagementRate?: () => void;
   /** History rendering: given rates visible, all mutation UI hidden. */
   readOnly?: boolean;
   /** Late-quote window: the row is finalized (committed) but still accepting
@@ -39,7 +43,7 @@ interface ProcurementItemCardProps {
 // vendor rates while Sales fixes the spec — they queue until the fix clears.
 export default function ProcurementItemCard({
   item, itemIdx, onAddRate, onEditRate, onLoopOpen, onLoopAnswer, onLoopWithdraw, onOpenLightbox, onAddItemMedia,
-  onReferPriceList,
+  onReferPriceList, onRemoveRate, onRequestManagementRate,
   readOnly = false,
   lateQuote = false,
 }: ProcurementItemCardProps) {
@@ -57,6 +61,11 @@ export default function ProcurementItemCard({
   // audit trail, never a hold.
   const flagged = isOpenSpecFlag(item);
   const specDraft = isSpecDraftPendingManagement(item);
+  const hasFinalRate = item.finalRate !== undefined && item.finalRate !== null;
+  const canRequestManagementRate = !readOnly && !lateQuote && !!onRequestManagementRate
+    && !item.rateAvailable && !(item as any).notAvailable && !item.internalRates
+    && !flagged && !hasFinalRate && rates.length === 0
+    && openLoops(item, 'not_available').length === 0;
   const openQuery = openLoops(item, 'query')[0];
   const alternateRequested = !!openQuery;
   const alternateFromMgmt = openQuery?.holder === 'management';
@@ -119,7 +128,7 @@ export default function ProcurementItemCard({
           <span className="text-[10px] font-bold text-[var(--text-secondary)]">Qty: {item.qty}</span>
         )}
         <span className={`ml-auto px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap ${
-          item.rateAvailable
+          item.rateAvailable || item.internalRates
             ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
             : flagged
             ? "bg-red-500/10 text-red-500 border-red-500/30"
@@ -129,14 +138,14 @@ export default function ProcurementItemCard({
               ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30"
               : "bg-zinc-500/10 text-zinc-500 border-zinc-500/30"
         }`}>
-          {/* Rate available = decided automatically (2026-12-17). */}
-          {item.rateAvailable ? "Decided · rate available" : specDraft ? "Fix spec requested — with management" : flagged ? "Awaiting sales fix" : alternateRequested ? (alternateFromMgmt ? "Query with management" : "Alternate requested") : rates.length === 0 ? "Needs rates" : `${rates.length} rate${rates.length === 1 ? "" : "s"}`}
+          {/* Rate available = decided automatically; internalRates = procurement
+              completed and Management owes the final price. */}
+          {item.rateAvailable
+            ? "Decided · rate available"
+            : item.internalRates
+              ? (hasFinalRate ? "Completed — Management priced" : "Completed — sent to Management")
+              : specDraft ? "Fix spec requested — with management" : flagged ? "Awaiting sales fix" : alternateRequested ? (alternateFromMgmt ? "Query with management" : "Alternate requested") : rates.length === 0 ? "Needs rates" : `${rates.length} rate${rates.length === 1 ? "" : "s"}`}
         </span>
-        {item.internalRates && (
-          <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-violet-500/10 text-violet-500 border-violet-500/30">
-            Internal — management
-          </span>
-        )}
         {(item as any).notAvailable && (
           <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full border whitespace-nowrap bg-[var(--surface-soft)] text-[var(--text-secondary)] border-[var(--border-card)]">
             Not available
@@ -210,6 +219,19 @@ export default function ProcurementItemCard({
         </div>
       )}
 
+      {item.internalRates && (
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 text-[11px] leading-relaxed">
+          <p className="font-extrabold text-emerald-600 dark:text-emerald-400 uppercase tracking-wide text-[10px]">
+            {hasFinalRate ? "Completed — Management priced" : "Completed — sent to Management"}
+          </p>
+          <p className="mt-0.5 text-[var(--text-secondary)]">
+            {hasFinalRate
+              ? "Management has entered the final price for Sales. Procurement is done on this item."
+              : "Procurement work on this item is complete. Management will enter the final price."}
+          </p>
+        </div>
+      )}
+
       {item.rateAvailable && item.rateAvailableNote && (
         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 text-[11px] leading-relaxed">
           <p className="font-extrabold text-emerald-600 dark:text-emerald-400 uppercase tracking-wide text-[10px]">
@@ -277,6 +299,11 @@ export default function ProcurementItemCard({
                       title="Add another quote from this vendor — different size, spec or terms"
                       className="text-brand-indigo hover:opacity-80 font-extrabold cursor-pointer bg-transparent border-0 flex-shrink-0 px-0.5">+</button>
                   )}
+                  {!readOnly && !lateQuote && !hasFinalRate && !item.internalRates && onRemoveRate && (
+                    <button type="button" onClick={() => onRemoveRate(ri)}
+                      title="Delete this vendor rate"
+                      className="text-[var(--text-tertiary)] hover:text-red-400 font-bold cursor-pointer bg-transparent border-0 flex-shrink-0 px-0.5">×</button>
+                  )}
                 </div>
               )}
               {editingRate !== ri && r.description && (
@@ -332,7 +359,7 @@ export default function ProcurementItemCard({
         </ul>
       )}
 
-      {(!readOnly || lateQuote) && (
+      {(!readOnly || lateQuote) && !item.internalRates && (
         <div className="space-y-2 pt-0.5">
           <div className="flex flex-wrap items-center gap-2">
             {!showKnown && (
@@ -350,6 +377,14 @@ export default function ProcurementItemCard({
                 title="Mark this line rate available from the price list — no vendor quote needed, skips the management loop"
                 className="px-2.5 py-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 whitespace-nowrap">
                 📋 Refer to price list
+              </button>
+            )}
+            {canRequestManagementRate && (
+              <button type="button"
+                onClick={() => onRequestManagementRate?.()}
+                title="Complete this item from procurement and ask Management to enter the final price"
+                className="px-2.5 py-1.5 bg-violet-500/10 text-violet-600 dark:text-violet-400 hover:bg-violet-500/20 font-bold text-[11px] rounded-lg cursor-pointer border-0 whitespace-nowrap">
+                Management rate
               </button>
             )}
             {showKnown && (

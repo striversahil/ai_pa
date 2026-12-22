@@ -4,7 +4,8 @@
 // management). Deterministic records replace the old free-form thread:
 // each card is one ask with an explicit holder (who must act) and status.
 // Actions are scoped by surface: only the holder can answer, only the opener
-// can withdraw, only management forwards or rejects.
+// can withdraw (Procurement may also withdraw AI spec flags), only management
+// forwards or rejects.
 import React, { useState } from "react";
 import type { EnquiryItem, EnquiryMedia, LoopKind, LoopParty, LoopRecord, LoopStatus } from "@/types";
 import { openLoops, allLoops } from "@/enquiry/loops";
@@ -173,7 +174,8 @@ export default function LoopCards({
       {records.map((l) => {
         const open = l.status === "open";
         const mine = open && l.holder === mode;
-        const canWithdraw = open && l.openedBy === mode && !!onWithdraw && !readOnly;
+        const canWithdraw = open && !!onWithdraw && !readOnly
+          && (l.openedBy === mode || (mode === "procurement" && l.kind === "spec" && l.origin === "ai"));
         if (!open) {
           // Closed loops are the audit trail: WHO flagged WHAT and WHO answered
           // with WHAT, side by side. Shared by sales / procurement / management
@@ -298,7 +300,7 @@ export default function LoopCards({
                 {canWithdraw && (
                   <button type="button" onClick={() => onWithdraw(l.id)}
                     className="px-2 py-1 bg-transparent border-0 text-[10px] font-bold text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer">
-                    Withdraw
+                    {l.origin === "ai" ? "Withdraw AI flag" : "Withdraw"}
                   </button>
                 )}
               </div>

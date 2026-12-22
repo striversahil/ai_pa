@@ -265,17 +265,18 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       // availability above.
       base.expectedRate = numOrUndefined(stored.expectedRate);
       base.expectedNote = stored.expectedNote ? String(stored.expectedNote).slice(0, 500) : undefined;
-      // Internal handling is Management-only: procurement and sales writes
-      // follow the stored flag so neither surface can claim or drop it.
+      // Procurement may escalate an unquoted item to Management for a final
+      // price (`internalRates: true`). It can never clear an existing
+      // escalation; sales is pinned further below.
       if (!privileged) {
-        base.internalRates = stored.internalRates === true;
+        base.internalRates = stored.internalRates === true || base.internalRates === true;
         base.internalRatesAt = stored.internalRatesAt ?? undefined;
       }
       // Loop auto-answers that need the merged-rates diff are applied in the
       // loop pass at the end of this function (answerOpen on rates/query
       // records); this branch only pins non-loop fields.
     }
-    if (!privileged && !restricted) {
+    if (!privileged && !lockIdentity) {
       base.internalRates = stored.internalRates === true;
       base.internalRatesAt = stored.internalRatesAt ?? undefined;
     } else {
@@ -535,12 +536,13 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
       }
     }
     // Server-authored audit notes (visible, same as the old trail remarks).
-    if (privileged) {
+    {
       const internalSet = !stored.internalRates && base.internalRates;
       const internalCleared = !!stored.internalRates && !base.internalRates;
       if (internalSet) {
         base.internalRatesAt = base.internalRatesAt || nowIso;
-        note('Taken up internally by management');
+        if (role === 'procurement') note('Escalated to Management for final price', true);
+        else note('Taken up internally by management');
       }
       if (internalCleared) {
         base.internalRatesAt = undefined;
@@ -982,10 +984,13 @@ export function applyRateLifecycles(updates: any, ctx: RateWriteCtx): void {
         (updates as any).rateStatus = 'rates_received';
       }
     } else {
-      const loop = merged.filter((it) => !openSpec(it) && !it?.rateAvailable && !(it as any)?.notAvailable && !it?.internalRates);
+      // internalRates stays in the loop until a finalRate is present: a
+      // procurement escalation ("Management rate") is pending from Management,
+      // not a reason to auto-finalize the enquiry before Management prices it.
+      const loop = merged.filter((it) => !openSpec(it) && !it?.rateAvailable && !(it as any)?.notAvailable);
       const done = loop.filter((it) =>
         it?.finalRate !== undefined && it?.finalRate !== null && Number.isFinite(Number(it?.finalRate)));
-      // Empty loop means every item is either rate-available / not-available, internal, or
+      // Empty loop means every item is either rate-available / not-available or
       // flagged+bypass — nothing left to decide, so the enquiry is
       // considered decided (previous `loop.length > 0` guard blocked this and
       // kept `sent` disabled after a flag→available toggle).
