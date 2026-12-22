@@ -332,3 +332,29 @@ describe('large imports stay inside one Worker request', () => {
     assert.match(MODAL, /Math\.max\(total\.regions, res\.regions\)/);
   });
 });
+
+describe('Import customer master shows its JSON schema in the modal', () => {
+  const MODAL = fe('components', 'master-data', 'ImportModal.tsx');
+  const SCHEMA = fe('components', 'master-data', 'ImportSchema.tsx');
+
+  it('the schema block is rendered inside Import customer master', () => {
+    assert.match(MODAL, /import ImportSchema from "\.\/ImportSchema"/);
+    assert.match(MODAL, /<ImportSchema \/>/);
+    assert.match(MODAL, /title="Import customer master"/);
+  });
+
+  it('documents both top-level shapes, the required row keys and field spellings', () => {
+    assert.match(SCHEMA, /"summary":/);
+    assert.match(SCHEMA, /"regions": \{ "R1"/);
+    assert.match(SCHEMA, /"customers": \[/);
+    for (const key of [
+      'Customer ID (Zoho)', 'zohoCustomerId', 'Display Name', 'Company Name',
+      'Customer Types', 'Contact Person', 'Phones', 'Emails', 'GSTIN',
+      'Country', 'State', 'District', 'Pincode', 'Zone',
+      'Billing Address', 'Shipping Address', 'Office Address', 'Factory Address',
+      'Additional Contact Persons', 'Additional information',
+    ]) {
+      assert.ok(SCHEMA.includes(key), `schema block is missing ${key}`);
+    }
+  });
+});

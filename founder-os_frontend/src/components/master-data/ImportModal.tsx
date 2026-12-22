@@ -9,6 +9,7 @@ import { useMemo, useRef, useState } from "react";
 import { importMasterData } from "@/master-data/api";
 import type { MasterImportResult } from "@/master-data/types";
 import { Modal, PrimaryButton } from "./ui";
+import ImportSchema from "./ImportSchema";
 
 interface Preview {
   customers: number;
@@ -181,6 +182,7 @@ export default function ImportModal({
       onClose={close}
       title="Import customer master"
       subtitle="A matching Customer ID overwrites the record from the file — business history, call logs and outstanding are never touched."
+      wide
       dismissable={!busy}
       footer={
         result ? (
@@ -251,6 +253,8 @@ export default function ImportModal({
               onChange={(e) => void pick(e.target.files?.[0] ?? null)}
             />
           </label>
+
+          <ImportSchema />
 
           {parseError && (
             <p className="rounded-[var(--radius-control)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] px-3 py-2 text-label text-[var(--color-danger)]">{parseError}</p>
