@@ -93,8 +93,12 @@ describe('Review Queue mobile fallbacks', () => {
     assert.doesNotMatch(s, /PriceBreakdown/);
     assert.match(s, /Vendor discount received/);
     assert.match(s, /Customer discount quoted/);
-    assert.match(s, /Vendor rates \(\{rates\.length\}\)/);
+    // Full vendor-rate detail lives inside a closed-by-default <details> dropdown.
+    assert.match(s, /<details className="group rounded-lg border/);
+    assert.match(s, /vendor rates &amp; details \(\{rates\.length\}\)/);
     assert.doesNotMatch(s, /customer discount not recorded/);
+    // The discount-review panel is gone from the Review Queue.
+    assert.doesNotMatch(read('components', 'ManagementReview.tsx'), /DiscountAudit/);
     // Duplicate Management actions removed.
     assert.doesNotMatch(s, /part="actions"/);
     assert.doesNotMatch(s, /Finalize rates/);
@@ -104,11 +108,6 @@ describe('Review Queue mobile fallbacks', () => {
     assert.match(s, /part="open" context=\{<ItemPriceFacts it=\{it\} \/>\}/);
   });
 
-  it('DiscountAudit actions go full-width on phones', () => {
-    const s = read('components', 'management-rates-panel', 'DiscountAudit.tsx');
-    assert.match(s, /flex-col gap-2[\s\S]{0,80}sm:flex-row/);
-    assert.match(s, /min-h-11 w-full/);
-  });
 });
 
 describe('Quotes mobile fallbacks', () => {

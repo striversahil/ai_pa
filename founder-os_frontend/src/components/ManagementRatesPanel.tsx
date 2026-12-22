@@ -703,6 +703,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   const vBase = vRate !== undefined && vDisc > 0
                     ? round2(Number(vRate) * (1 - vDisc / 100))
                     : null;
+                  const selectedVendor = it.selectedVendor || selQuote?.vendor || "";
                   return (
                     <li key={i} className="space-y-1.5 px-3 py-2.5 text-[11px]">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -711,7 +712,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                         </span>
                         {it.qty && <span className="text-[var(--text-tertiary)] font-semibold">× {it.qty}</span>}
                         <span className="ml-auto font-mono text-[var(--text-secondary)]">
-                          {it.selectedVendor ? `${it.selectedVendor} · ` : ""}{(selQuote as any)?.size ? `${String((selQuote as any).size).slice(0, 40)} · ` : ""}{vRate !== undefined ? `₹${Number(vRate).toLocaleString("en-IN")} → ` : ""}
+                          {selectedVendor ? `${selectedVendor} · ` : ""}{(selQuote as any)?.size ? `${String((selQuote as any).size).slice(0, 40)} · ` : ""}{vRate !== undefined ? `₹${Number(vRate).toLocaleString("en-IN")} → ` : ""}
                           <span className="font-extrabold text-emerald-400">₹{Number(it.finalRate).toLocaleString("en-IN")}</span>
                         </span>
                         {it.finalizedAt && (
@@ -732,49 +733,95 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           )}
                         </div>
                       )}
-                      {rates.length > 1 && (
-                        <div className="space-y-1 rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)]/30 p-2">
-                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-tertiary)]">
-                            Vendor rates ({rates.length})
-                          </p>
-                          {rates.map((r, rj) => {
-                            const picked = rj === selectedIdx;
-                            return (
-                              <div key={rj}
-                                className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md px-1.5 py-1 ${
-                                  picked ? "bg-indigo-500/10 ring-1 ring-indigo-500/30" : ""
-                                }`}>
-                                <span className="font-semibold text-[var(--text-primary)]">
-                                  {r.vendor}{(r as any)?.size ? <span className="font-semibold text-[var(--text-secondary)]"> · {String((r as any).size).slice(0, 60)}</span> : null}
-                                </span>
-                                <span className="font-mono text-[var(--text-secondary)]">₹{Number(r.rate).toLocaleString("en-IN")}</span>
-                                {(r as any).discountPercent !== undefined && (r as any).discountPercent !== null && (
-                                  <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
-                                    {String((r as any).discountPercent)}% vendor off
-                                  </span>
-                                )}
-                                {picked && (
-                                  <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
-                                    Quoted ✓
-                                  </span>
-                                )}
-                                {r.specSame === false && (
-                                  <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                                    Spec differs
-                                  </span>
-                                )}
-                                {(r as any).salesNote && (
-                                  <span className="basis-full whitespace-pre-wrap text-[10px] leading-relaxed text-[var(--text-secondary)]">
-                                    <span className="font-bold">For sales: </span>{String((r as any).salesNote)}
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })}
+                      <details className="group rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)]/20">
+                        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-2 font-bold text-[var(--text-secondary)]">
+                          <span>Item {i + 1} — vendor rates &amp; details ({rates.length})</span>
+                          <span className="text-[var(--text-tertiary)] group-open:hidden">Show ▾</span>
+                          <span className="hidden text-[var(--text-tertiary)] group-open:inline">Hide ▴</span>
+                        </summary>
+                        <div className="space-y-2 border-t border-[var(--border-card)] p-2.5">
+                          {it.spec && <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed" />}
+                          <ItemMediaStrip media={it.media} onOpen={openLightbox} />
+                          {rates.length === 0 ? (
+                            <p className="text-[var(--text-tertiary)] italic">Direct final price — no vendor quote.</p>
+                          ) : (
+                            <div className="space-y-1">
+                              {rates.map((r, rj) => {
+                                const picked = rj === selectedIdx;
+                                const refs: any[] = r.references ?? [];
+                                return (
+                                  <label key={rj}
+                                    className={`flex items-start gap-2 rounded-lg border p-2 ${
+                                      picked ? "border-indigo-500/40 bg-indigo-500/5" : "border-transparent"
+                                    }`}>
+                                    <input
+                                      type="radio"
+                                      checked={picked}
+                                      disabled
+                                      readOnly
+                                      className="accent-indigo-500 mt-0.5 disabled:opacity-60"
+                                    />
+                                    <span className="min-w-0 flex-1 space-y-1">
+                                      <span className="flex flex-wrap items-center gap-2">
+                                        <span className="font-semibold text-[var(--text-primary)]">
+                                          {r.vendor}{(r as any)?.size ? <span className="font-semibold text-[var(--text-secondary)]"> · {String((r as any).size).slice(0, 60)}</span> : null}
+                                        </span>
+                                        {r.specSame === false && (
+                                          <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                                            Spec differs
+                                          </span>
+                                        )}
+                                        <span className="font-mono text-[var(--text-secondary)]">₹{Number(r.rate).toLocaleString("en-IN")}</span>
+                                        {(r as any).discountPercent !== undefined && (r as any).discountPercent !== null && (
+                                          <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                                            {String((r as any).discountPercent)}% vendor off
+                                          </span>
+                                        )}
+                                        {picked && (
+                                          <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
+                                            Quoted ✓
+                                          </span>
+                                        )}
+                                      </span>
+                                      {r.description && (
+                                        <span className="block whitespace-pre-wrap leading-relaxed text-[var(--text-tertiary)]">{r.description}</span>
+                                      )}
+                                      {(r as any).salesNote && (
+                                        <span className="block whitespace-pre-wrap border-l-2 border-emerald-500/30 pl-2 leading-relaxed text-emerald-600 dark:text-emerald-400">
+                                          <span className="font-bold">For sales: </span>{String((r as any).salesNote)}
+                                        </span>
+                                      )}
+                                      {r.specSame === false && r.specDiff && (
+                                        <span className="block whitespace-pre-wrap leading-relaxed text-amber-600 dark:text-amber-400">
+                                          <span className="font-bold">Their spec: </span>{r.specDiff}
+                                        </span>
+                                      )}
+                                      {refs.length > 0 && (
+                                        <span className="flex flex-wrap gap-1.5 pt-0.5">
+                                          {refs.map((m, mi) => {
+                                            const list = refs.filter((x: any) => x.type !== "video" && x.type !== "pdf").map((x: any) => x.url);
+                                            return m.type === "video" ? (
+                                              <video key={mi} src={m.url} controls preload="metadata" className="h-12 w-20 rounded-lg border border-[var(--border-card)] bg-black object-cover" />
+                                            ) : m.type === "pdf" ? (
+                                              <a key={mi} href={m.url} download={m.name || `vendor-ref-${mi + 1}.pdf`} onClick={(e) => e.stopPropagation()}
+                                                className="max-w-[8rem] truncate rounded-lg border border-[var(--border-card)] bg-red-500/10 px-2 py-1.5 text-[10px] font-bold text-[var(--text-primary)]">
+                                                {m.name || "PDF"}
+                                              </a>
+                                            ) : (
+                                              // eslint-disable-next-line @next/next/no-img-element
+                                              <img key={mi} src={m.url} alt={`Vendor reference ${mi + 1}`} className="h-12 w-12 cursor-zoom-in rounded-lg border border-[var(--border-card)] object-cover" onClick={() => openLightbox(m.url, list, Math.max(0, list.indexOf(m.url)))} loading="lazy" decoding="async" />
+                                            );
+                                          })}
+                                        </span>
+                                      )}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                      )}
-                      {it.spec && <SpecPara spec={it.spec} raw={(it as any).aiPending === true} leadNo={captureLeadNo} className="text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed" />}
-                      <ItemMediaStrip media={it.media} onOpen={openLightbox} />
+                      </details>
                     </li>
                   );
                 })}

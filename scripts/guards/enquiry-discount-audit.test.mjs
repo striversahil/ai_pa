@@ -164,7 +164,7 @@ describe('discount audit helpers and repair', () => {
 });
 
 describe('frontend mirrors and decided-rate visibility', () => {
-  const it = () => ({
+  const sampleItem = () => ({
     rates: [
       { vendor: 'M/S PREM INDUSTRIAL CORPORATION', rate: 108, discountPercent: 31 },
       { vendor: 'ARUN TRADING CORPORATION', rate: 88 },
@@ -174,7 +174,7 @@ describe('frontend mirrors and decided-rate visibility', () => {
   });
 
   it('selectedQuoteRow / vendorDiscountOf mirror backend', () => {
-    const row = it();
+    const row = sampleItem();
     assert.equal(pricing.selectedQuoteRow(row).rate, 108);
     assert.equal(pricing.vendorDiscountOf(row), 31);
     assert.equal(pricing.vendorDiscountOf({ ...row, finalVendorDiscountPercent: 12 }), 12);
@@ -187,7 +187,8 @@ describe('frontend mirrors and decided-rate visibility', () => {
     assert.match(panel, /finalVendorDiscountPercent/);
     assert.match(panel, /finalDiscountPercent = finalDisc \?\? 0/);
     assert.match(panel, /it\.rateAvailable && !\(Number\(it\.finalRate\) > 0\)/);
-    assert.match(panel, /customer discount not recorded/);
+    assert.match(panel, /Vendor discount received/);
+    assert.match(panel, /Customer discount quoted/);
   });
 
   it('Sales-facing card shows customer discount only and never the vendor snapshot', () => {
@@ -197,9 +198,8 @@ describe('frontend mirrors and decided-rate visibility', () => {
     assert.doesNotMatch(sales, /discountReviewSkippedAt/);
   });
 
-  it('DiscountAudit is mounted on the Review Queue and repair logs an audit note', () => {
-    assert.match(fe('components', 'ManagementReview.tsx'), /DiscountAudit/);
-    assert.match(fe('components', 'management-rates-panel', 'DiscountAudit.tsx'), /discount-repair/);
+  it('Discount review panel is removed from the Review Queue while repair API stays', () => {
+    assert.doesNotMatch(fe('components', 'ManagementReview.tsx'), /DiscountAudit/);
     const routes = be('worker', 'routes', 'enquiries.ts');
     assert.match(routes, /app\.get\('\/api\/enquiries\/discount-audit'/);
     assert.match(routes, /app\.post\('\/api\/enquiries\/:id\/discount-repair'/);
