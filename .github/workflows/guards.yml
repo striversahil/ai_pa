@@ -18,6 +18,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install frontend deps (guard bundles import frontend modules)
+        working-directory: founder-os_frontend
+        run: npm ci --legacy-peer-deps
       - name: Install worker/guard deps
         working-directory: founder-os_backend
         run: npm install --no-save --no-package-lock --no-audit --no-fund esbuild@0.28.2
