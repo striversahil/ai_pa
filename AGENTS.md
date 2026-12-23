@@ -27,7 +27,8 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 - Other verifiers: `scripts/{workspace-parity,route-parity,session-e2e}.mjs`, UI in `scripts/e2e/`.
 
 ## Deploy (GitHub Actions only)
-- Deploys run from `.github/workflows/release.yml` on push to `main`: verify → staging (fresh clone of the latest verified production backup) → production (GitHub `production` environment approval). Never `wrangler deploy` from a laptop; never publish `out/` by hand.
+- Deploys run from `.github/workflows/release.yml` on push to `main`: verify → staging → production (GitHub `production` environment approval). Never `wrangler deploy` from a laptop; never publish `out/` by hand.
+- Staging uses the active isolated clone (`waba-worker-staging`); `refresh-staging-db.yml` re-clones it from the latest production backup after each successful backup (manual dispatch can force a clone). Release applies pending branch migrations to staging before deploying.
 - Migrations go through `scripts/apply-migrations.mjs` (ledger `_applied_migrations`, baseline `migrations/ledger-baseline.txt`); additive first. Rollback via the `Rollback Release` workflow; never auto-revert schema.
 - Staging is isolated (separate Worker/D1/KV/R2/DO, no cron, no outbound secrets, Pages proxy secret). Staging login uses the same Google client with `AUTH_PUBLIC_ORIGIN=https://founder-os-frontend-staging.pages.dev`.
 - Frontend releases are versioned: `/api/app-version` reads `version.json`; tabs never auto-reload while visible or dirty — unsaved forms register with `useUnsavedWork`.
