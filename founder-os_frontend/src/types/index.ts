@@ -98,8 +98,8 @@ export interface EnquiryItem {
    * Management override the card prints with the shared rate. Empty = the
    * decided quote's own `size` (today's default). Text only. */
   rateUnit?: string;
-  /** Management-decided discount % to pass to customer (0-100). Applied
-   *  on the vendor rate before markup: discountedBase = rate*(1-discount/100). */
+  /** Management-decided customer discount % (0-100), shown to Sales with the
+   *  final price. Disclosure-only: never reduces the vendor base or markup. */
   finalDiscountPercent?: number;
   /** Vendor discount % snapshot at decision time (management-only). */
   finalVendorDiscountPercent?: number;

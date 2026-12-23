@@ -56,6 +56,13 @@ describe('quote prefill forwards the discount', () => {
     assert.equal(line.discountPct, 0);
   });
 
+  it('discount is disclosure-only in Management pricing math (never reduces vendor base)', () => {
+    assert.equal(pricing.finalFromMargin(850, 30, 30), 1105);
+    assert.equal(pricing.marginFromFinal(850, 30, 1105), 30);
+    assert.equal(pricing.rowFinalFromDraft(850, 30, { mode: 'percent', pct: '30', final: '' }, null), null);
+    assert.equal(pricing.rowFinalFromDraft(850, 30, { mode: 'final', pct: '', final: '750' }, null), 750);
+  });
+
   it('the full prefill→normalize round-trip keeps Management\'s net (real rows)', () => {
     for (const [net, d] of [[1680, 20], [950, 28], [1845, 40], [735, 35], [715, 35], [430, 28]]) {
       const [seed] = queues.prefillItems([{ name: 'x', qty: '1', finalRate: net, finalDiscountPercent: d }], 18);
@@ -124,11 +131,12 @@ describe('the screens carry the discount', () => {
     assert.match(sales, /% off \(list/);
   });
 
-  it('Management labels it as the customer discount and offers the vendor value', () => {
+  it('Management labels it as the customer discount, requires Final ₹, and never auto-fills vendor discount', () => {
     const mgmt = feSrc('components', 'ManagementRatesPanel.tsx');
-    assert.match(mgmt, /Custom disc\. %/);
-    assert.match(mgmt, /Use vendor/);
-    assert.match(mgmt, /Sales sees: list/);
+    assert.match(mgmt, /Customer disc\. %/);
+    assert.doesNotMatch(mgmt, /Use vendor/);
+    assert.match(mgmt, /Final ₹ required/);
+    assert.match(mgmt, /Sales sees: final/);
   });
 
   it('quote creation + editing expose the Disc % field and persist it', () => {

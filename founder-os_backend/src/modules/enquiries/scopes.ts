@@ -230,14 +230,29 @@ export function validateRatesInput(items: unknown, storedItems?: unknown): strin
         if (!legacyZero) return `Item ${i + 1}: final rate must be greater than ₹0`;
       }
     }
+    const bypass = item?.rateAvailable === true || item?.notAvailable === true;
+    let finalDiscountPct = 0;
     const fd = item?.finalDiscountPercent;
     if (fd !== undefined && fd !== null && fd !== '') {
       const n = Number(String(fd).trim());
       if (!Number.isFinite(n) || n < 0 || n > 100) return `Item ${i + 1}: discount must be 0–100%`;
+      finalDiscountPct = n;
+    }
+    // Customer discount is disclosure-only, so Final ₹ is mandatory with it.
+    // A procurement save omits finalRate (its payload strips the margin), so an
+    // omitted field falls back to the stored final; an explicit blank/clear can
+    // never leave a discount without a final price.
+    if (finalDiscountPct > 0 && !bypass) {
+      const rawFinal = item?.finalRate;
+      const finalAmt = rawFinal === undefined || rawFinal === null || rawFinal === '' ? undefined : normalizeMoneyInput(rawFinal);
+      const storedHasFinal = rawFinal === undefined && storedPairs.some(({ s, si }) =>
+        sameItem(s, si) && (normalizeMoneyInput(s?.finalRate) ?? 0) > 0);
+      if (!(finalAmt !== undefined && finalAmt > 0) && !storedHasFinal) {
+        return `Item ${i + 1}: final price is required when a customer discount is entered`;
+      }
     }
     const rates = item?.rates;
     if (!Array.isArray(rates)) continue;
-    const bypass = item?.rateAvailable === true || item?.notAvailable === true;
     for (let j = 0; j < rates.length; j++) {
       const r = rates[j] as any;
       const vendor = String(r?.vendor ?? '').trim();
@@ -262,19 +277,20 @@ export function validateRatesInput(items: unknown, storedItems?: unknown): strin
       // Per-alternate sales final (management may price each shared quote
       // individually). Same money validation as every other rate field.
       const sf = r?.sharedFinalRate;
-      if (sf !== undefined && sf !== null && sf !== '') {
-        const sfAmt = normalizeMoneyInput(sf);
-        if (sfAmt === undefined) {
-          return `Item ${i + 1}, quote ${j + 1}: "${String(sf)}" is not a valid shared final rate — use digits only`;
+      const sfAmt = sf === undefined || sf === null || sf === '' ? undefined : normalizeMoneyInput(sf);
+      if (sfAmt === undefined && sf !== undefined && sf !== null && sf !== '') {
+        return `Item ${i + 1}, quote ${j + 1}: "${String(sf)}" is not a valid shared final rate — use digits only`;
+      }
+      if (sfAmt === 0) {
+        const storedSame = storedPairs.some(({ s, si }) => sameItem(s, si) && (Array.isArray(s?.rates) ? s.rates : []).some(
+          (sr: any) => String(sr?.vendor ?? '').trim() === vendor && normalizeMoneyInput(sr?.sharedFinalRate) === 0,
+        ));
+        if (!storedSame && !bypass) {
+          return `Item ${i + 1}, quote ${j + 1}: shared final rate must be greater than ₹0`;
         }
-        if (sfAmt === 0) {
-          const storedSame = storedPairs.some(({ s, si }) => sameItem(s, si) && (Array.isArray(s?.rates) ? s.rates : []).some(
-            (sr: any) => String(sr?.vendor ?? '').trim() === vendor && normalizeMoneyInput(sr?.sharedFinalRate) === 0,
-          ));
-          if (!storedSame && !bypass) {
-            return `Item ${i + 1}, quote ${j + 1}: shared final rate must be greater than ₹0`;
-          }
-        }
+      }
+      if (finalDiscountPct > 0 && r?.sharedWithSales === true && !bypass && !(sfAmt !== undefined && sfAmt > 0)) {
+        return `Item ${i + 1}, quote ${j + 1}: shared final rate is required when a customer discount is entered`;
       }
     }
   }

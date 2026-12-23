@@ -69,27 +69,29 @@ the backend still honors stored flags so old rows never brick.
   send it); a filtered array alone removes nothing. Guard test:
   `scripts/guards/enquiry-rates-union.test.mjs` (stale saves × all 3 roles).
 
-## Customer discount + vendor discount (2026-12-22)
+## Customer discount + vendor discount (2026-12-23)
 - The selected quote's **vendor discount** (`rates[].discountPercent`) is a
-  management-visible input, never shown to Sales. Selecting a quote with one
-  auto-fills the **customer discount** (`finalDiscountPercent`, editable /
-  clearable); `buildItems` snapshots it as `finalVendorDiscountPercent`.
+  Procurement/Management input, never shown to Sales. It does **not** auto-fill
+  the customer discount; the two are independent. `buildItems` still snapshots
+  the selected vendor discount as `finalVendorDiscountPercent` for internal
+  history.
+- The **customer discount** (`finalDiscountPercent`) is disclosure-only and
+  never reduces the vendor base or feeds markup math. Entering it in Management
+  automatically switches the row to `Final ₹`, disables `% Markup`, and makes a
+  positive `finalRate` mandatory (UI save block + `validateRatesInput`); shared
+  alternates also require `sharedFinalRate`. Sales sees `Final ₹F · d% off
+  (list ₹L)` and the quotation line still prints real `rate` (list) +
+  `discountPct` so `list − discount = final`.
 - A privileged save that omits `finalDiscountPercent` keeps the stored value;
   explicit `0` clears it. `finalVendorDiscountPercent` and
   `discountReviewSkippedAt` are management-only and stripped from Sales
   payloads (`stripMarginFields`).
 - **Decided wins over bypass:** a line with `finalRate > 0` can never stay
   `rateAvailable: true`; normalize clears the bypass note/time.
-- **Discount review:** `modules/enquiries/discount-audit.ts` finds decided
-  lines whose selected quote carried a vendor discount but recorded no customer
-  discount. Management applies (recomputes markup over `rate × (1 − d/100)`,
-  clears bypass, logs vendor rate / vendor discount / discounted base / markup /
-  customer discount / list / final) or skips (`discountReviewSkippedAt`).
-  `DiscountAudit.tsx` renders it above the Review Queue.
-- Decided cards/closed summary show vendor rate + vendor discount → discounted
-  base, then customer discount + list → final, and warn "customer discount not
-  recorded" when a vendor discount was not passed on. Guard
-  `scripts/guards/enquiry-discount-audit.test.mjs`.
+- The old discount-review module/endpoints and discounted-base workflow are
+  retired. Decided cards/closed summary show vendor discount internally and
+  `Final ₹F · d% off (list ₹L)` for the customer discount. Guards
+  `scripts/guards/enquiry-discount-audit.test.mjs` + `quote-discount.test.mjs`.
 
 ## Code map (maintainability)
 Backend: `modules/enquiries/queues.ts` (predicates), `scopes.ts`

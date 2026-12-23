@@ -604,7 +604,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                           <div className="mt-1.5 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-2 space-y-1.5">
                             {hasRate && (
                               <p className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
-                                {it.internalRates ? "Rate available internally" : "Rate Received"}: ₹{Number(it.finalRate).toLocaleString("en-IN")}
+                                {it.internalRates ? "Rate available internally" : "Rate Received"} — Final ₹{Number(it.finalRate).toLocaleString("en-IN")}
                                 {/* Management's unit wins; with no override sales keeps
                                     the decided quote's own size (today's default). */}
                                 {(it as any).rateUnit
@@ -654,7 +654,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                   return (
                                   <div key={ai} className="space-y-0.5">
                                     <p className="text-[11px] font-bold text-[var(--text-primary)]">
-                                      Alternate option {ai + 1} · <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">₹{altFinal.toLocaleString("en-IN")}</span>{altDiscount > 0 ? ` · ${altDiscount}% off (list ₹${listRateFromNet(altFinal, altDiscount).toLocaleString("en-IN")})` : ""}{(a as any)?.size ? ` · ${String((a as any).size).slice(0, 60)}` : ""}
+                                      Alternate option {ai + 1} · <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">Final ₹{altFinal.toLocaleString("en-IN")}</span>{altDiscount > 0 ? ` · ${altDiscount}% off (list ₹${listRateFromNet(altFinal, altDiscount).toLocaleString("en-IN")})` : ""}{(a as any)?.size ? ` · ${String((a as any).size).slice(0, 60)}` : ""}
                                     </p>
                                     {(a as any)?.salesNote && (
                                       <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">{String((a as any).salesNote)}</p>

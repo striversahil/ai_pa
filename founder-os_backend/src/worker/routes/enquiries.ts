@@ -22,7 +22,6 @@ import { applyClientLink, planClientLink } from '../../modules/client-link/servi
 import { logEnquiry } from '../../modules/enquiries/audit';
 import { unqualifyEnquiry } from '../../modules/enquiries/unqualify';
 import { LiveEvent, broadcastLive } from '../../live';
-import { discountAuditRows, applyDiscountRepair } from '../../modules/enquiries/discount-audit';
 
 /** Actor name for the audit trail (login name, else email). */
 function actorOf(me: any): string {
@@ -282,36 +281,6 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
       return c.json({ error: e?.message ?? 'queues failed' }, 500);
     }
   });
-  // ── Discount audit (2026-12-22): decided lines whose selected quote
-  // carried a vendor discount but the decision recorded NO customer discount.
-  // Management-only; repair applies (records the % + keeps the net) or skips.
-  app.get('/api/enquiries/discount-audit', async (c) => {
-    const me = await enquiryMe(c);
-    if (!me) return c.json({ error: 'Authentication required' }, 401);
-    if (!canManageRates(me as any)) return c.json({ error: 'Management access only' }, 403);
-    const all = await getManagementQueues(createEnquiryStore(c.env), (p) => background(c, p));
-    const rows = discountAuditRows([...all.unprocessed, ...all.history]);
-    return c.json({ rows });
-  });
-  app.post('/api/enquiries/:id/discount-repair', async (c) => {
-    const me = await enquiryMe(c);
-    if (!me) return c.json({ error: 'Authentication required' }, 401);
-    if (!canManageRates(me as any)) return c.json({ error: 'Management access only' }, 403);
-    const store = createEnquiryStore(c.env);
-    const id = c.req.param('id') ?? '';
-    const body = await readBody(c);
-    const current = await store.getEnquiry(id).catch(() => null);
-    if (!current) return c.json({ error: 'Enquiry not found' }, 404);
-    const res = applyDiscountRepair(current.items ?? [], Number(body?.itemIndex), body?.action === 'skip' ? 'skip' : 'apply', body?.discount, new Date().toISOString());
-    if (!res.ok) return c.json({ error: res.error }, 400);
-    const r = await EnquiryRoutes.enquiryUpdate(store, me, id, { items: res.items, itemBase: current.items });
-    if (r.status !== 200) return c.json(r.body, r.status as any);
-    await logEnquiry({ enquiryId: id, enquiryNumber: String((r.body as any)?.enquiryNumber ?? ''), eventType: 'enquiry.updated', actorName: actorOf(me), source: 'UI', note: res.note }).catch(() => {});
-    bustQueues(c);
-    try { const { LiveEvent, broadcastLive } = await import('../../live'); broadcastLive(c, LiveEvent.Enquiries, { action: 'updated', id }); } catch {}
-    return c.json({ ok: true, enquiry: r.body });
-  });
-
   app.get('/api/enquiries/agents', async (c) => {
     const me = await enquiryMe(c);
     if (!me) return c.json({ error: 'Authentication required' }, 401);

@@ -121,10 +121,10 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       // Auto-select when only one vendor rate exists — faster processing, no extra click.
       // Resolved flags don't block (audit trail only).
       else if (!isOpenSpecFlag(it) && !it.rateAvailable && (it.rates ?? []).length === 1) s[i] = 0;
-      // Markup % was stored over discounted base; reverse with same base.
+      // Margin % is stored over the vendor rate; discount is disclosure-only.
       const rate = (it.rates ?? []).find((r) => r.vendor === (it.selectedVendor ?? ""))?.rate;
       const disc = (it as any).finalDiscountPercent;
-      const base = rate !== undefined && disc !== undefined && disc !== null ? rate * (1 - Number(disc) / 100) : rate;
+      const base = rate;
       if (it.markup !== undefined && it.markup !== null && base) {
         const pct = (Number(it.markup) / base) * 100;
         if (Number.isFinite(pct)) p[i] = String(Math.round(pct * 100) / 100);
@@ -136,14 +136,11 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
         // so it keeps computing as decided — never as a markup over ₹0.
         if (!hasPositiveVendorRate(it)) m[i] = "final";
       }
-      if (disc !== undefined && disc !== null && String(disc).trim() !== "" && Number(disc) !== 0) d[i] = String(disc);
-      // Auto-fill the customer discount from the selected quote's vendor
-      // discount when the decision has none yet (founder ask 2026-12-22):
-      // a 31% vendor discount can no longer silently vanish from the quote.
-      else {
-        const picked: any = s[i] !== undefined ? (it.rates ?? [])[s[i]] : (it.rates ?? []).find((r: any) => r.vendor === (it.selectedVendor ?? ""));
-        const vd = Number(picked?.discountPercent);
-        if (Number.isFinite(vd) && vd > 0) d[i] = String(vd);
+      if (disc !== undefined && disc !== null && String(disc).trim() !== "" && Number(disc) !== 0) {
+        d[i] = String(disc);
+        // A customer discount is disclosure-only: it forces Final ₹ mode and
+        // never discounts the vendor base or feeds markup math.
+        if (Number(disc) > 0) m[i] = "final";
       }
       const selRate: any = (it.rates ?? []).find((r: any) => r.vendor === (it.selectedVendor ?? ""));
       if (selRate?.salesNote) sn[i] = String(selRate.salesNote);
@@ -214,10 +211,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       if ((it.rates ?? []).length === 1) {
         patch[i] = 0;
         changed = true;
-        const vd = Number((it.rates ?? [])[0]?.discountPercent);
-        if (Number.isFinite(vd) && vd > 0) {
-          setDiscountInputs((prev) => (prev[i] !== undefined ? prev : { ...prev, [i]: String(vd) }));
-        }
       }
     });
     if (changed) setSel((prev) => ({ ...prev, ...patch }));
@@ -258,10 +251,9 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     if (raw !== undefined && raw.trim() !== "") return parseSignedMoneyInput(raw);
     const ri = selRateIdx(i, it);
     const rate = ri === undefined ? undefined : (it.rates ?? [])[ri]?.rate;
-    const discount = discountFor(i, it);
-    const base = rate !== undefined && Number.isFinite(discount) ? rate * (1 - discount / 100) : undefined;
-    if (it.markup !== undefined && it.markup !== null && base) {
-      const p = (Number(it.markup) / base) * 100;
+    // Margin is always over the real vendor rate — the customer discount is disclosure-only.
+    if (it.markup !== undefined && it.markup !== null && rate) {
+      const p = (Number(it.markup) / rate) * 100;
       return Number.isFinite(p) ? p : null;
     }
     return null;
@@ -287,7 +279,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
 
   const discountFor = (i: number, it: EnquiryItem): number => {
     const raw = discountInputs[i];
-    if (raw !== undefined && raw.trim() !== "") {
+    if (raw !== undefined) {
+      if (raw.trim() === "") return 0;
       const n = Number(raw.trim());
       if (Number.isFinite(n) && n >= 0 && n <= 100) return n;
       return NaN;
@@ -300,11 +293,32 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     return 0;
   };
 
+  const focusFinalInput = (i: number): void => {
+    if (typeof window === "undefined") return;
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById(`mgmt-final-${enquiry.id}-${i}`);
+      if (el instanceof HTMLInputElement) el.focus();
+    });
+  };
+
+  /** Customer discount is disclosure-only: writing one snaps the row to the
+   *  mandatory Final ₹ input and never discounts the vendor base. */
+  const changeDiscount = (i: number, value: string): void => {
+    setDiscountInputs((prev) => ({ ...prev, [i]: value }));
+    const raw = value.trim();
+    const n = raw === "" ? 0 : Number(raw);
+    if (Number.isFinite(n) && n > 0) {
+      setModes((prev) => ({ ...prev, [i]: "final" }));
+      focusFinalInput(i);
+    }
+  };
+
   /** Effective { markup, finalRate } for item i under its current mode.
-   *  Discount (procurement's vendor offer is info-only; management's final
-   *  discount is applied on the selected vendor rate before markup):
-   *    discountedBase = rate * (1 - finalDiscount/100)
-   *    final = finalRound(discountedBase * (1 + markup%/100)) or direct final
+   *  The customer discount is disclosure-only: it never discounts the vendor
+   *  base. When a discount is entered the mode is always Final ₹ and an
+   *  explicit positive final price is mandatory.
+   *    percent: final = finalRound(rate * (1 + markup%/100))
+   *    final:   final = finalRound(typed/stored final)
    *  finalRound = ceil5 >=100, rupee-round <100. Null when nothing entered
    *  and nothing stored (preserve as-is). */
   const computeItem = (i: number, it: EnquiryItem): { markup: number; finalRate: number; unrounded: number; discount: number } | null => {
@@ -312,8 +326,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     const rate = ri === undefined ? undefined : (it.rates ?? [])[ri]?.rate;
     const discount = discountFor(i, it);
     if (!Number.isFinite(discount) || discount < 0 || discount > 100) return null;
-    const base = rate !== undefined ? rate * (1 - discount / 100) : undefined;
-    const mode: MarkupMode = modes[i] ?? "percent";
+    const base = rate !== undefined ? rate : undefined;
+    const mode: MarkupMode = discount > 0 ? "final" : (modes[i] ?? "percent");
     if (mode === "final") {
       const raw = finalInputs[i];
       const f = raw !== undefined && raw.trim() !== ""
@@ -348,6 +362,31 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   // Only a row with nothing actionable AND nothing decided is unsavable
   // (all rate-available / not-available bypasses).
   const hasSavable = actionableCount > 0 || decidedCount > 0;
+  // Customer discount is disclosure-only, so Final ₹ is mandatory whenever one
+  // is entered. Saving is blocked until the required price exists.
+  const discountValidationError = (() => {
+    for (const i of actionableIdx) {
+      const d = discountFor(i, items[i]);
+      if (!Number.isFinite(d) || d < 0 || d > 100) {
+        return `Item ${i + 1}: customer discount must be 0–100%`;
+      }
+      if (d > 0 && computeItem(i, items[i]) === null) {
+        return `Item ${i + 1}: enter the final price — mandatory when a customer discount is set`;
+      }
+      if (d > 0) {
+        const it = items[i];
+        const selected = selRateIdx(i, it);
+        const rates = it.rates ?? [];
+        for (let k = 0; k < rates.length; k++) {
+          if (k === selected || !rowShared(i, rates[k])) continue;
+          if (rowFinal(i, it, k) === undefined) {
+            return `Item ${i + 1}: enter a final price for alternate option ${k + 1} — mandatory when a customer discount is set`;
+          }
+        }
+      }
+    }
+    return null;
+  })();
 
   const buildItems = (finalize: boolean): EnquiryItem[] =>
     items.map((it, i) => {
@@ -400,10 +439,13 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       // is sent IMMEDIATELY via sendFlagNow (not staged) — see below. Items
       // arriving here already carry the stored request, which spreads through
       // untouched (withdrawing uses withdrawFlagNow's explicit "").
-      // Final customer discount % (0–100) — management's decided giveaway on
-      // this item's vendor rate (before markup). Empty/0 = no discount.
+      // Final customer discount % (0–100) — disclosure shown to Sales with the
+      // final price only; it never discounts the vendor base or feeds markup.
+      // Empty draft = explicit 0 (clear); undefined draft = keep stored.
       const discRaw = discountInputs[i];
-      const discVal = discRaw !== undefined && discRaw.trim() !== "" ? Number(discRaw.trim()) : ((it as any).finalDiscountPercent ?? undefined);
+      const discVal = discRaw !== undefined
+        ? (discRaw.trim() === "" ? 0 : Number(discRaw.trim()))
+        : ((it as any).finalDiscountPercent ?? undefined);
       const discNum = discVal !== undefined && discVal !== null && String(discVal).trim() !== "" ? Number(String(discVal).trim()) : undefined;
       const finalDisc = discNum !== undefined && Number.isFinite(discNum) && discNum >= 0 && discNum <= 100 && discNum !== 0 ? Math.round(discNum * 100) / 100 : undefined;
       // Explicit 0 clears (omission means "keep stored" server-side since
@@ -467,7 +509,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     const at = (baseItems[i]?.rates?.length ?? 0) + (stagedRates[i]?.length ?? 0);
     setStagedRates((prev) => ({ ...prev, [i]: [...(prev[i] ?? []), mapped] }));
     setSel((prev) => ({ ...prev, [i]: at }));
-    setDiscountInputs((prev) => ({ ...prev, [i]: r.discountPercent && r.discountPercent > 0 ? String(r.discountPercent) : "" }));
     setShowKnown((prev) => ({ ...prev, [i]: false }));
   };
 
@@ -660,6 +701,11 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   };
 
   const doSave = async (finalize: boolean) => {
+    if (discountValidationError) {
+      setSaveError(discountValidationError);
+      setSavedTick(false);
+      return;
+    }
     setBusy(true);
     setSaveError(null);
     setSavedTick(false);
@@ -672,7 +718,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       // otherwise the cleared mode would read them as undecided.
       const m: Record<number, MarkupMode> = {};
       built.forEach((b, i) => {
-        if (b.finalRate !== undefined && b.finalRate !== null && !b.selectedVendor && ((b.rates ?? []).length === 0)) m[i] = "final";
+        if (b.finalRate !== undefined && b.finalRate !== null
+          && ((!b.selectedVendor && ((b.rates ?? []).length === 0)) || Number((b as any).finalDiscountPercent) > 0)) m[i] = "final";
       });
       setPctInputs({});
       setFinalInputs({});
@@ -761,7 +808,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           )}
                           {cDisc > 0 && (
                             <span>
-                              Customer discount quoted: {cDisc}% off · list ₹{listRateFromNet(Number(it.finalRate), cDisc).toLocaleString("en-IN")} → ₹{Number(it.finalRate).toLocaleString("en-IN")}
+                              Customer discount quoted: {cDisc}% off · final ₹{Number(it.finalRate).toLocaleString("en-IN")} (list ₹{listRateFromNet(Number(it.finalRate), cDisc).toLocaleString("en-IN")})
                             </span>
                           )}
                         </div>
@@ -1096,7 +1143,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             const hasVendorRate = vendorRates.length > 0;
             const ri = selRateIdx(i, it);
             const rate = ri === undefined ? undefined : rates[ri]?.rate;
-            const mode: MarkupMode = modes[i] ?? "percent";
+            const customerDiscount = discountFor(i, it);
+            const mode: MarkupMode = customerDiscount > 0 ? "final" : (modes[i] ?? "percent");
             const computed = computeItem(i, it);
             const preview = computed ? computed.finalRate : null;
             const wasRounded = !!computed && computed.unrounded !== computed.finalRate;
@@ -1204,8 +1252,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           title={!(Number(r.rate) > 0) ? "₹0 vendor rates are not valid prices" : undefined}
                           onChange={() => {
                             setSel((prev) => ({ ...prev, [i]: rj }));
-                            const vd = Number((r as any)?.discountPercent);
-                            setDiscountInputs((prev) => ({ ...prev, [i]: Number.isFinite(vd) && vd > 0 ? String(vd) : "" }));
+                            // Vendor discount stays internal; the customer
+                            // discount is Management's own disclosure input.
                             // Switching rows drops the other row's note draft —
                             // otherwise it would stamp onto this row at save.
                             setSalesNotes((prev) => {
@@ -1315,7 +1363,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                               <span>Vendor discount received: {vd}% off{base !== null ? ` · base ₹${base.toLocaleString("en-IN")}` : ""}</span>
                             )}
                             {c > 0 && (
-                              <span>Customer discount quoted: {c}% off · list ₹{listRateFromNet(Number(it.finalRate), c).toLocaleString("en-IN")} → ₹{Number(it.finalRate).toLocaleString("en-IN")}</span>
+                              <span>Customer discount quoted: {c}% off · final ₹{Number(it.finalRate).toLocaleString("en-IN")} (list ₹{listRateFromNet(Number(it.finalRate), c).toLocaleString("en-IN")})</span>
                             )}
                           </p>
                         );
@@ -1369,26 +1417,25 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto">
                       <input
                         value={discountInputs[i] ?? ""}
-                        onChange={(e) => setDiscountInputs((prev) => ({ ...prev, [i]: e.target.value }))}
-                        placeholder="Custom disc. %"
-                        title="Customer discount Management offers to Sales — travels to the quotation as a real line discount"
+                        onChange={(e) => changeDiscount(i, e.target.value)}
+                        placeholder="Customer disc. %"
+                        title="Customer discount shown to Sales with the final price — it does not change the final price"
                         inputMode="decimal"
                         className="w-full px-2 py-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-emerald-500/40 sm:w-28 sm:py-1"
                       />
                       <span className="text-[11px] font-bold text-[var(--text-tertiary)]">% off</span>
-                      {ri !== undefined && Number((rates[ri] as any)?.discountPercent) > 0 && (
-                        <button type="button"
-                          onClick={() => setDiscountInputs((prev) => ({ ...prev, [i]: String(Number((rates[ri] as any).discountPercent)) }))}
-                          title="Use the vendor's own discount as Management's customer discount"
-                          className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 text-[10px] font-extrabold cursor-pointer border-0 whitespace-nowrap">
-                          Use vendor {String((rates[ri] as any).discountPercent)}%
-                        </button>
+                      {customerDiscount > 0 && (
+                        <span className="px-2 py-1 rounded-lg bg-amber-500/10 text-amber-500 text-[10px] font-extrabold whitespace-nowrap">
+                          Final ₹ required
+                        </span>
                       )}
                     </div>
                     <div className="flex w-full overflow-hidden rounded-lg border border-[var(--border-card)] text-[11px] font-bold sm:w-auto">
                       <button type="button"
-                        onClick={() => setModes((prev) => ({ ...prev, [i]: "percent" }))}
-                        className={`flex-1 px-2.5 py-2 cursor-pointer border-0 sm:flex-none sm:py-1.5 ${mode === "percent" ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-tertiary)]"}`}>
+                        onClick={() => { if (!(customerDiscount > 0)) setModes((prev) => ({ ...prev, [i]: "percent" })); }}
+                        disabled={customerDiscount > 0}
+                        title={customerDiscount > 0 ? "Remove the customer discount to use % markup" : undefined}
+                        className={`flex-1 px-2.5 py-2 border-0 sm:flex-none sm:py-1.5 ${customerDiscount > 0 ? "cursor-not-allowed opacity-40" : "cursor-pointer"} ${mode === "percent" ? "bg-indigo-600 text-white" : "bg-transparent text-[var(--text-tertiary)]"}`}>
                         % Markup
                       </button>
                       <button type="button"
@@ -1410,44 +1457,39 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                       </div>
                     ) : (
                       <input
+                        id={`mgmt-final-${enquiry.id}-${i}`}
                         value={finalInputs[i] ?? ""}
                         onChange={(e) => setFinalInputs((prev) => ({ ...prev, [i]: e.target.value }))}
-                        placeholder="Final price ₹"
+                        placeholder={customerDiscount > 0 ? "Final price ₹ (required)" : "Final price ₹"}
                         inputMode="decimal"
                         className="w-full px-2 py-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-xs text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-indigo-500/40 sm:w-32 sm:py-1"
                       />
                     )}
                     <span className={`w-full rounded-lg px-3 py-1.5 text-center text-sm font-extrabold sm:ml-auto sm:w-auto sm:text-left ${preview !== null ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"}`}
                       title={wasRounded ? "Rounded up" : undefined}>
-                      {preview !== null ? `Sales price ${fmtINR(preview)}${wasRounded ? " ↑" : ""}` : "Enter markup or final ₹"}
+                      {preview !== null ? `Sales price ${fmtINR(preview)}${wasRounded ? " ↑" : ""}` : customerDiscount > 0 ? "Enter final ₹ (required)" : "Enter markup or final ₹"}
                     </span>
                   </div>
-                  {(() => {
-                    const disc = discountFor(i, it);
-                    const discBase = rate !== undefined ? rate * (1 - (disc || 0) / 100) : undefined;
-                    return (
-                      <>
-                        {disc > 0 && rate !== undefined && discBase !== undefined && (
-                          <p className="text-[10px] text-emerald-400/80">{fmtINR(rate)} − {disc}% = {fmtINR(discBase)} discounted base</p>
-                        )}
-                        {mode === "percent" && discBase !== undefined && preview !== null && computed && (
-                          <p className="text-[10px] text-[var(--text-tertiary)]">
-                            {fmtINR(discBase)} + {fmtINR(computed.markup)} markup{disc > 0 ? " (after discount)" : ""}
-                          </p>
-                        )}
-                        {mode === "final" && discBase !== undefined && preview !== null && computed && (
-                          <p className="text-[10px] text-[var(--text-tertiary)]">
-                            Markup derived: {fmtINR(computed.markup)} over {fmtINR(discBase)}{disc > 0 ? " (discounted)" : ""}
-                          </p>
-                        )}
-                        {disc > 0 && preview !== null && (
-                          <p className="text-[10px] font-semibold text-indigo-400">
-                            Sales sees: list {fmtINR(listRateFromNet(preview, disc))} − {disc}% = {fmtINR(preview)} net
-                          </p>
-                        )}
-                      </>
-                    );
-                  })()}
+                  {customerDiscount > 0 && preview === null && (
+                    <p className="text-[10px] font-semibold text-amber-400">
+                      Enter final price — mandatory when a customer discount is set.
+                    </p>
+                  )}
+                  {customerDiscount > 0 && preview !== null && (
+                    <p className="text-[10px] font-semibold text-indigo-400">
+                      Sales sees: final {fmtINR(preview)} · {customerDiscount}% off (list {fmtINR(listRateFromNet(preview, customerDiscount))})
+                    </p>
+                  )}
+                  {mode === "percent" && preview !== null && computed && rate !== undefined && (
+                    <p className="text-[10px] text-[var(--text-tertiary)]">
+                      {fmtINR(rate)} + {fmtINR(computed.markup)} margin
+                    </p>
+                  )}
+                  {mode === "final" && customerDiscount === 0 && preview !== null && computed && rate !== undefined && (
+                    <p className="text-[10px] text-[var(--text-tertiary)]">
+                      Margin vs vendor {fmtINR(rate)}: {fmtINR(computed.markup)}
+                    </p>
+                  )}
                   {ri !== undefined && (
                     <SalesExtras
                       unit={rateUnits[i] ?? (it as any).rateUnit ?? ""}
@@ -1569,7 +1611,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       <div className="sticky bottom-0 z-10 -mx-3 mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:mt-0 md:border-0 md:bg-transparent md:p-0">
         <button
           onClick={() => void doSave(false)}
-          disabled={busy || !hasSavable || (locked && !canSaveLocked)}
+          disabled={busy || !hasSavable || (locked && !canSaveLocked) || !!discountValidationError}
           className="min-h-11 flex-1 rounded-xl bg-zinc-100 px-4 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-200 disabled:opacity-40 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 sm:flex-none"
         >
           {busy ? "Saving…" : revisingLocked ? "Save revised rate" : "Save rates"}
@@ -1580,8 +1622,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
             {allDecided ? " — Save finalizes the rate." : " — Save now, decide the rest later."}
           </span>
         )}
-        {saveError && (
-          <span className="text-[11px] font-semibold text-red-400">{saveError}</span>
+        {(discountValidationError || saveError) && (
+          <span className="text-[11px] font-semibold text-red-400">{discountValidationError || saveError}</span>
         )}
         {savedTick && !saveError && (
           <span className="text-[11px] font-extrabold text-emerald-400">Saved ✓</span>

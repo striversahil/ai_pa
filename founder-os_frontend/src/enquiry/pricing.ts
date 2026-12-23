@@ -47,12 +47,11 @@ export function discountAmountFromNet(net: number, discountPct: number | undefin
   return round2(gross - n);
 }
 
-/** Final customer rate: vendor rate → vendor discount → management margin →
- *  finalRound (ceil5 >=100, rupee-round <100). Mirrors the backend decision math (same order, same rounding). */
-export function finalFromMargin(vendorRate: number, discountPercent: number | undefined, marginPercent: number): number {
-  const d = discountPercent !== undefined && Number.isFinite(discountPercent) ? discountPercent : 0;
-  const discounted = vendorRate * (1 - d / 100);
-  return finalRound(discounted * (1 + marginPercent / 100));
+/** Final customer rate: vendor rate → management margin → finalRound
+ *  (ceil5 >=100, rupee-round <100). The customer discount is disclosure-only
+ *  and never reduces the vendor base. */
+export function finalFromMargin(vendorRate: number, _discountPercent: number | undefined, marginPercent: number): number {
+  return finalRound(vendorRate * (1 + marginPercent / 100));
 }
 
 /** Per-alternate price draft: each shared quote may carry its own margin %
@@ -64,7 +63,9 @@ export interface RowPriceDraft {
 }
 
 /** Final for one shared quote. `fallbackPct` is the item's margin %, used
- *  until management types a per-row override. */
+ *  until management types a per-row override. When a customer discount is
+ *  present only an explicit Final ₹ is valid — the discount is disclosure-only
+ *  and never changes the vendor base. */
 export function rowFinalFromDraft(
   vendorRate: number,
   discountPercent: number | undefined,
@@ -72,16 +73,16 @@ export function rowFinalFromDraft(
   fallbackPct: number | null,
 ): number | null {
   const d = discountPercent !== undefined && Number.isFinite(discountPercent) ? discountPercent : 0;
-  const base = vendorRate * (1 - d / 100);
-  if (!Number.isFinite(base)) return null;
-  if (draft?.mode === "final") {
+  if (!Number.isFinite(vendorRate)) return null;
+  if (d > 0 || draft?.mode === "final") {
+    if (draft?.mode !== "final") return null;
     const f = draft.final.trim() ? parseMoneyInput(draft.final) : null;
     return f !== null && Number.isFinite(f) && f >= 0 ? finalRound(f) : null;
   }
   const typed = draft?.pct.trim() ? parseSignedMoneyInput(draft.pct) : null;
   const pct = typed !== null && Number.isFinite(typed) ? typed : fallbackPct;
   if (pct === null || !Number.isFinite(pct)) return null;
-  return finalRound(base * (1 + pct / 100));
+  return finalRound(vendorRate * (1 + pct / 100));
 }
 
 /** Draft inputs for every stored shared alternate, keyed item|row. Existing
@@ -106,16 +107,15 @@ export function sharedDraftsFromItems(items: EnquiryItem[]): Record<string, RowP
   return out;
 }
 
-/** Margin % implied by a direct final-₹ entry (for display/validation). */
-export function marginFromFinal(vendorRate: number, discountPercent: number | undefined, finalRate: number): number | null {
-  const d = discountPercent !== undefined && Number.isFinite(discountPercent) ? discountPercent : 0;
-  const base = vendorRate * (1 - d / 100);
+/** Margin % implied by a direct final-₹ entry (for display/validation). The
+ *  customer discount is disclosure-only — margin is always over the vendor rate. */
+export function marginFromFinal(vendorRate: number, _discountPercent: number | undefined, finalRate: number): number | null {
+  const base = vendorRate;
   if (!(base > 0) || !(finalRate >= 0)) return null;
   return ((finalRate - base) / base) * 100;
 }
 
-/** The management-chosen quote row (index first, else vendor name).
- *  MIRROR: backend modules/enquiries/discount-audit.ts#selectedRateOf. */
+/** The management-chosen quote row (index first, else vendor name). */
 export function selectedQuoteRow(it: any): EnquiryItemRate | undefined {
   const rows: EnquiryItemRate[] = Array.isArray(it?.rates) ? it.rates : [];
   const idx = Number(it?.selectedRateIdx);

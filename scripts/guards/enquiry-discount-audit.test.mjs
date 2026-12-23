@@ -1,6 +1,6 @@
-// Guard: decided customer discount survives stale saves, stays hidden from
-// Sales, and the discount audit can repair historical lines (founder report
-// 2026-12-22: Enquiry No 11 Item 3 lost a 31% vendor discount).
+// Guard: the customer discount survives stale saves, is disclosure-only
+// (never discounts the vendor base), requires an explicit Final ₹, and the
+// vendor-discount snapshot stays hidden from Sales.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,7 +9,6 @@ import { BACKEND_DIR, FRONTEND_SRC, bundleToFile } from './_bundle.mjs';
 
 const update = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'update-parts', 'pure.ts')));
 const scopes = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'scopes.ts')));
-const audit = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'discount-audit.ts')));
 const pricing = await import(bundleToFile(join(FRONTEND_SRC, 'enquiry', 'pricing.ts'), { alias: { '@': FRONTEND_SRC } }));
 const read = (...p) => readFileSync(join(...p), 'utf8');
 const be = (...p) => read(BACKEND_DIR, 'src', ...p);
@@ -70,6 +69,7 @@ describe('management-only discount fields never leak to Sales', () => {
     const sales = scopes.stripMarginFields(row, { hideRequests: true });
     assert.equal('finalVendorDiscountPercent' in sales.items[0], false);
     assert.equal('discountReviewSkippedAt' in sales.items[0], false);
+    assert.equal(sales.items[0].finalDiscountPercent, 31, 'customer discount stays Sales-visible');
     const mgmt = scopes.stripMarginFields(row, { hideRequests: false });
     assert.equal(mgmt.items[0].finalVendorDiscountPercent, 31);
   });
@@ -88,78 +88,41 @@ describe('decided wins over the rate-available bypass', () => {
   });
 });
 
-describe('discount audit helpers and repair', () => {
-  const line = () => ({
-    name: 'MS Bucket · 8 Inch · 150 Pcs', qty: '150',
-    rates: [
-      { vendor: 'M/S PREM INDUSTRIAL CORPORATION', rate: 108, discountPercent: 31 },
-      { vendor: 'ARUN TRADING CORPORATION', rate: 88 },
-    ],
-    selectedVendor: 'M/S PREM INDUSTRIAL CORPORATION', selectedRateIdx: 0,
-    finalRate: 105, markup: -3, rateAvailable: true, rateAvailableNote: 'stale', rateAvailableAt: '2026-12-22T09:46:13Z',
+describe('customer discount requires a final price', () => {
+  it('refuses a discount without a positive finalRate', () => {
+    const bad = scopes.validateRatesInput([{ name: 'Bucket', qty: '1', finalDiscountPercent: 30 }]);
+    assert.match(String(bad), /final price is required/i);
+    const ok = scopes.validateRatesInput([{ name: 'Bucket', qty: '1', finalDiscountPercent: 30, finalRate: 100 }]);
+    assert.equal(ok, null);
   });
 
-  it('resolves selected quote and vendor discount from snapshot or quote', () => {
-    const it = line();
-    assert.equal(audit.selectedRateOf(it).vendor, 'M/S PREM INDUSTRIAL CORPORATION');
-    assert.equal(audit.selectedRateOf({ rates: it.rates, selectedVendor: 'ARUN TRADING CORPORATION' }).rate, 88);
-    assert.equal(audit.vendorDiscountOf(it), 31);
-    assert.equal(audit.vendorDiscountOf({ ...it, finalVendorDiscountPercent: 12 }), 12);
-    assert.equal(audit.vendorDiscountOf({ rates: it.rates, selectedVendor: 'ARUN TRADING CORPORATION' }), 0);
+  it('a procurement payload that omits finalRate keeps the stored final valid', () => {
+    const stored = [{ name: 'Bucket', qty: '1', finalDiscountPercent: 30, finalRate: 100 }];
+    assert.equal(scopes.validateRatesInput([{ name: 'Bucket', qty: '1', finalDiscountPercent: 30 }], stored), null);
+    const explicitClear = scopes.validateRatesInput([{ name: 'Bucket', qty: '1', finalDiscountPercent: 30, finalRate: '' }], stored);
+    assert.match(String(explicitClear), /final price is required/i);
   });
 
-  it('missingCustomerDiscount flags decided lines without a recorded discount', () => {
-    assert.equal(audit.missingCustomerDiscount(line()), true);
-    assert.equal(audit.missingCustomerDiscount({ ...line(), finalDiscountPercent: 31 }), false);
-    assert.equal(audit.missingCustomerDiscount({ ...line(), discountReviewSkippedAt: '2026-12-22T10:00:00Z' }), false);
-    assert.equal(audit.missingCustomerDiscount({ ...line(), finalRate: undefined }), false);
-    assert.equal(audit.missingCustomerDiscount({ rates: [], selectedVendor: '', finalRate: 105 }), false);
+  it('allows a discounted bypass line and validates a shared alternate final', () => {
+    assert.equal(scopes.validateRatesInput([{ name: 'X', finalDiscountPercent: 10, rateAvailable: true }]), null);
+    const bad = scopes.validateRatesInput([{
+      name: 'X', finalDiscountPercent: 10, finalRate: 100,
+      rates: [{ vendor: 'V', rate: 200, sharedWithSales: true }],
+    }]);
+    assert.match(String(bad), /shared final rate is required/i);
+    const ok = scopes.validateRatesInput([{
+      name: 'X', finalDiscountPercent: 10, finalRate: 100,
+      rates: [{ vendor: 'V', rate: 200, sharedWithSales: true, sharedFinalRate: 100 }],
+    }]);
+    assert.equal(ok, null);
   });
 
-  it('discountAuditRows lists affected decided lines once', () => {
-    const rows = audit.discountAuditRows([
-      { id: 'e1', estNumber: 'EST-1', clientCompany: 'Sourcewell Flours Pvt Ltd', items: [line(), { name: 'ok', finalRate: 10 }] },
-      { id: 'e1', items: [line()] },
-    ]);
-    assert.equal(rows.length, 1);
-    assert.equal(rows[0].enquiryId, 'e1');
-    assert.equal(rows[0].itemIndex, 0);
-    assert.equal(rows[0].vendorDiscount, 31);
-    assert.equal(rows[0].finalRate, 105);
-  });
-
-  it('apply recomputes markup over the discounted base, snapshots vendor discount, clears bypass and logs full breakdown', () => {
-    const res = audit.applyDiscountRepair([line()], 0, 'apply', 31, '2026-12-22T12:00:00.000Z');
-    assert.equal(res.ok, true);
-    const it = res.items[0];
-    assert.equal(it.finalDiscountPercent, 31);
-    assert.equal(it.finalVendorDiscountPercent, 31);
-    assert.equal(it.markup, 30.48);
-    assert.equal(it.rateAvailable, false);
-    assert.equal(it.rateAvailableNote, undefined);
-    assert.match(res.note, /vendor ₹108/);
-    assert.match(res.note, /discounted base ₹74\.52/);
-    assert.match(res.note, /markup ₹30\.48/);
-    assert.match(res.note, /list ₹152\.17/);
-    assert.match(res.note, /final ₹105/);
-    assert.equal(audit.missingCustomerDiscount(it), false);
-  });
-
-  it('skip marks the review, clears bypass and leaves the discount unrecorded', () => {
-    const res = audit.applyDiscountRepair([line()], 0, 'skip', 31, '2026-12-22T12:00:00.000Z');
-    assert.equal(res.ok, true);
-    const it = res.items[0];
-    assert.equal(it.discountReviewSkippedAt, '2026-12-22T12:00:00.000Z');
-    assert.equal(it.finalVendorDiscountPercent, 31);
-    assert.equal(it.finalDiscountPercent, undefined);
-    assert.equal(it.rateAvailable, false);
-    assert.match(res.note, /vendor ₹108/);
-    assert.equal(audit.missingCustomerDiscount(it), false);
-  });
-
-  it('rejects bad indexes and discounts', () => {
-    assert.equal(audit.applyDiscountRepair([line()], 9, 'apply', 10, 'now').ok, false);
-    assert.equal(audit.applyDiscountRepair([line()], 0, 'apply', 101, 'now').ok, false);
+  it('pricing math never discounts the vendor base', () => {
+    assert.equal(pricing.finalFromMargin(850, 30, 30), 1105);
+    assert.equal(pricing.marginFromFinal(850, 30, 1105), 30);
+    assert.equal(pricing.rowFinalFromDraft(850, 30, { mode: 'final', pct: '', final: '750' }, null), 750);
+    assert.equal(pricing.rowFinalFromDraft(850, 30, { mode: 'percent', pct: '30', final: '' }, null), null);
+    assert.equal(pricing.rowFinalFromDraft(850, 0, { mode: 'percent', pct: '30', final: '' }, null), 1105);
   });
 });
 
@@ -173,19 +136,22 @@ describe('frontend mirrors and decided-rate visibility', () => {
     finalRate: 105, markup: -3,
   });
 
-  it('selectedQuoteRow / vendorDiscountOf mirror backend', () => {
+  it('selectedQuoteRow / vendorDiscountOf resolve the chosen quote internals', () => {
     const row = sampleItem();
     assert.equal(pricing.selectedQuoteRow(row).rate, 108);
     assert.equal(pricing.vendorDiscountOf(row), 31);
     assert.equal(pricing.vendorDiscountOf({ ...row, finalVendorDiscountPercent: 12 }), 12);
   });
 
-  it('ManagementRatesPanel auto-fills discount, snapshots it, and decided card beats bypass', () => {
+  it('ManagementRatesPanel forces Final ₹ on discount and never auto-fills from vendor discount', () => {
     const panel = fe('components', 'ManagementRatesPanel.tsx');
     assert.match(panel, /vendorDiscountOf/);
-    assert.match(panel, /Auto-fill the customer discount/);
+    assert.doesNotMatch(panel, /Auto-fill the customer discount/);
+    assert.doesNotMatch(panel, /Use vendor/);
+    assert.doesNotMatch(panel, /discounted base/);
     assert.match(panel, /finalVendorDiscountPercent/);
     assert.match(panel, /finalDiscountPercent = finalDisc \?\? 0/);
+    assert.match(panel, /discountValidationError/);
     assert.match(panel, /it\.rateAvailable && !\(Number\(it\.finalRate\) > 0\)/);
     assert.match(panel, /Vendor discount received/);
     assert.match(panel, /Customer discount quoted/);
@@ -194,15 +160,15 @@ describe('frontend mirrors and decided-rate visibility', () => {
   it('Sales-facing card shows customer discount only and never the vendor snapshot', () => {
     const sales = fe('components', 'SpecificationsSection.tsx');
     assert.match(sales, /finalDiscountPercent/);
+    assert.match(sales, /Final ₹/);
     assert.doesNotMatch(sales, /finalVendorDiscountPercent/);
     assert.doesNotMatch(sales, /discountReviewSkippedAt/);
   });
 
-  it('Discount review panel is removed from the Review Queue while repair API stays', () => {
+  it('Discount audit/repair endpoints and panel are fully retired', () => {
     assert.doesNotMatch(fe('components', 'ManagementReview.tsx'), /DiscountAudit/);
     const routes = be('worker', 'routes', 'enquiries.ts');
-    assert.match(routes, /app\.get\('\/api\/enquiries\/discount-audit'/);
-    assert.match(routes, /app\.post\('\/api\/enquiries\/:id\/discount-repair'/);
-    assert.match(routes, /logEnquiry\([\s\S]{0,400}res\.note/);
+    assert.doesNotMatch(routes, /discount-audit/);
+    assert.doesNotMatch(routes, /discount-repair/);
   });
 });

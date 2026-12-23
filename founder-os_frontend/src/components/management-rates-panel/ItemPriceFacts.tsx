@@ -33,9 +33,9 @@ export default function ItemPriceFacts({ it }: { it: EnquiryItem }) {
   const pq = purchaseQuote(it);
   const quoted = Number(it.finalRate) > 0 ? Number(it.finalRate) : null;
   const unit = it.rateUnit || pq?.q.size || "";
-  // `it.markup` is stored as a rupee AMOUNT (final − discounted purchase),
-  // never a percentage — derive the true % with the shared pricing helper
-  // (was printing the rupee amount with a % sign: "₹85" → "85%").
+  // `it.markup` is stored as a rupee AMOUNT (final − vendor rate), never a
+  // percentage — derive the true % with the shared pricing helper. Customer
+  // discount is disclosure-only and never changes the purchase base.
   const markupPct = pq && quoted ? marginFromFinal(Number(pq.q.rate), it.finalDiscountPercent, quoted) : null;
   return (
     <div className="grid gap-2 rounded-xl border border-violet-500/30 bg-violet-500/5 p-2 sm:grid-cols-3">
@@ -43,7 +43,7 @@ export default function ItemPriceFacts({ it }: { it: EnquiryItem }) {
         value={pq ? inr(pq.q.rate) : "No vendor quote yet"}
         sub={pq ? [pq.q.vendor, pq.q.size, pq.q.discountPercent ? `${pq.q.discountPercent}% vendor discount` : ""].filter(Boolean).join(" · ") : undefined} />
       <Fact label="Quoted to sales" value={quoted ? inr(quoted) : "Not decided yet"} strong
-        sub={quoted ? [unit && `per ${unit}`, it.finalDiscountPercent ? `${it.finalDiscountPercent}% discount` : ""].filter(Boolean).join(" · ") || undefined : undefined} />
+        sub={quoted ? [unit && `per ${unit}`, it.finalDiscountPercent ? `${it.finalDiscountPercent}% customer off` : ""].filter(Boolean).join(" · ") || undefined : undefined} />
       <Fact label="Markup" value={markupPct != null ? `${round2(markupPct)}%` : "—"}
         sub={pq && quoted ? `${inr(quoted - pq.q.rate)} over purchase` : undefined} />
     </div>
