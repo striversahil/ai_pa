@@ -77,11 +77,13 @@ the backend still honors stored flags so old rows never brick.
   history.
 - The **customer discount** (`finalDiscountPercent`) is disclosure-only and
   never reduces the vendor base or feeds markup math. Entering it in Management
-  automatically switches the row to `Final ₹`, disables `% Markup`, and makes a
+  automatically switches the row to `Final ₹` (focus stays in the discount field
+  so multi-digit typing is uninterrupted), disables `% Markup`, and makes a
   positive `finalRate` mandatory (UI save block + `validateRatesInput`); shared
-  alternates also require `sharedFinalRate`. Sales sees `Final ₹F · d% off
-  (list ₹L)` and the quotation line still prints real `rate` (list) +
-  `discountPct` so `list − discount = final`.
+  alternates also require `sharedFinalRate`. Management's `finalRate` IS the
+  Sales rate/list — never inflated into a derived list: the quote line gets
+  `rate = finalRate` and `discountPct = finalDiscountPercent`, and the discount
+  applies directly to that rate. Sales sees `Final ₹F · d% off`.
 - A privileged save that omits `finalDiscountPercent` keeps the stored value;
   explicit `0` clears it. `finalVendorDiscountPercent` and
   `discountReviewSkippedAt` are management-only and stripped from Sales

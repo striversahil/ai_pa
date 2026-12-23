@@ -13,7 +13,6 @@ import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import { openLoops, allLoops } from "@/enquiry/loops";
 import { enquiryRateState } from "@/enquiry/rate-state";
 import { orderBriefFor } from "@/enquiry/brief";
-import { listRateFromNet } from "@/enquiry/pricing";
 import { filesToUploadedMedia, dragHasFiles } from "../lib/imageFiles";
 import type { SpecificationsSectionProps } from "./specifications-section/types";
 import { MAX_MEDIA_BYTES } from "./specifications-section/helpers";
@@ -615,9 +614,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                     never the net alone. */}
                                 {(() => {
                                   const fd = Number((it as any).finalDiscountPercent) || 0;
-                                  if (!fd) return "";
-                                  const net = Number(it.finalRate) || 0;
-                                  return ` · ${fd}% off (list ₹${listRateFromNet(net, fd).toLocaleString("en-IN")})`;
+                                  return fd ? ` · ${fd}% off` : "";
                                 })()}
                               </p>
                             )}
@@ -654,7 +651,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
                                   return (
                                   <div key={ai} className="space-y-0.5">
                                     <p className="text-[11px] font-bold text-[var(--text-primary)]">
-                                      Alternate option {ai + 1} · <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">Final ₹{altFinal.toLocaleString("en-IN")}</span>{altDiscount > 0 ? ` · ${altDiscount}% off (list ₹${listRateFromNet(altFinal, altDiscount).toLocaleString("en-IN")})` : ""}{(a as any)?.size ? ` · ${String((a as any).size).slice(0, 60)}` : ""}
+                                      Alternate option {ai + 1} · <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">Final ₹{altFinal.toLocaleString("en-IN")}</span>{altDiscount > 0 ? ` · ${altDiscount}% off` : ""}{(a as any)?.size ? ` · ${String((a as any).size).slice(0, 60)}` : ""}
                                     </p>
                                     {(a as any)?.salesNote && (
                                       <p className="text-xs text-[var(--text-secondary)] whitespace-pre-wrap leading-relaxed">{String((a as any).salesNote)}</p>

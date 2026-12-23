@@ -5,7 +5,7 @@ import { SaveConflict } from "../enquiry/item-base";
 import { useState, useEffect, useRef } from "react";
 import type { EnquiryItem, EnquiryItemRate, EnquiryMedia } from "@/types";
 import { parseMoneyInput, parseSignedMoneyInput, historyDateChip } from "@/types";
-import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, listRateFromNet, round2, vendorDiscountOf, type RowPriceDraft } from "@/enquiry/pricing";
+import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, round2, vendorDiscountOf, type RowPriceDraft } from "@/enquiry/pricing";
 import { isOpenSpecFlag, isSpecDraftPendingManagement, isSpecForwardedToSales } from "@/enquiry/queue";
 import LoopCards from "@/components/LoopCards";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
@@ -800,7 +800,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           )}
                           {cDisc > 0 && (
                             <span>
-                              Customer discount quoted: {cDisc}% off · final ₹{Number(it.finalRate).toLocaleString("en-IN")} (list ₹{listRateFromNet(Number(it.finalRate), cDisc).toLocaleString("en-IN")})
+                              Customer discount quoted: {cDisc}% off · final ₹{Number(it.finalRate).toLocaleString("en-IN")}
                             </span>
                           )}
                         </div>
@@ -1338,7 +1338,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                     <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2.5 space-y-1.5">
                       <p className="text-[11px] font-extrabold text-emerald-400">
                         {it.internalRates ? "Management final price" : !it.selectedVendor && (it.rates ?? []).length === 0 ? "Direct final (no vendor quote)" : "Rate Received"}: ₹{Number(it.finalRate).toLocaleString("en-IN")}
-                        {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% customer off (list ₹${listRateFromNet(Number(it.finalRate), Number((it as any).finalDiscountPercent)).toLocaleString("en-IN")})` : ""}
+                        {(it as any).finalDiscountPercent ? ` · ${(it as any).finalDiscountPercent}% customer off` : ""}
                         {(it as any).rateUnit ? ` · Unit: ${String((it as any).rateUnit)}` : ""}
                       </p>
                       {(() => {
@@ -1355,7 +1355,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                               <span>Vendor discount received: {vd}% off{base !== null ? ` · base ₹${base.toLocaleString("en-IN")}` : ""}</span>
                             )}
                             {c > 0 && (
-                              <span>Customer discount quoted: {c}% off · final ₹{Number(it.finalRate).toLocaleString("en-IN")} (list ₹{listRateFromNet(Number(it.finalRate), c).toLocaleString("en-IN")})</span>
+                              <span>Customer discount quoted: {c}% off · final ₹{Number(it.finalRate).toLocaleString("en-IN")}</span>
                             )}
                           </p>
                         );
@@ -1468,7 +1468,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                   )}
                   {customerDiscount > 0 && preview !== null && (
                     <p className="text-[10px] font-semibold text-indigo-400">
-                      Sales sees: final {fmtINR(preview)} · {customerDiscount}% off (list {fmtINR(listRateFromNet(preview, customerDiscount))})
+                      Sales sees: final {fmtINR(preview)} · {customerDiscount}% off
                     </p>
                   )}
                   {mode === "percent" && preview !== null && computed && rate !== undefined && (

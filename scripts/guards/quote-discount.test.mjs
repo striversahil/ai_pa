@@ -1,16 +1,14 @@
 // Guard: a Management customer discount travels to Sales as a real quotation
-// line discount (founder ask 2026-12-17).
+// line discount (founder ask 2026-12-17; final-rate-is-list correction 2026-12-23).
 //
-// The old rule ("a discount is management's, never the sales view's") collapsed
-// the discount into the net final rate, so a ₹2100 vendor line at 20% off
-// reached Sales as ₹1680 with no discount field anywhere. The new rule keeps
-// Management's committed net (`finalRate`) but forwards `finalDiscountPercent`:
+// Management's entered final rate IS the quote line rate/list — never inflated
+// into a derived list. The customer discount applies directly to that rate:
 //
 //   enquiry: finalRate 1680, finalDiscountPercent 20
-//   quote:   rate 2100 (list), discountPct 20 → taxable 1680
+//   quote:   rate 1680 (list), discountPct 20 → taxable 1344
 //
-// This guard locks the money mirror (list-from-net, computeLine), the prefill,
-// the persistence shape and the accept→SO net-rate handoff.
+// This guard locks the money mirror (computeLine), the prefill, the
+// persistence shape and the accept→SO net-rate handoff.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -40,14 +38,14 @@ describe('list rate from the committed net', () => {
 });
 
 describe('quote prefill forwards the discount', () => {
-  it('seeds list + discount and still nets Management\'s final rate', () => {
+  it('passes Management\'s final rate straight as the quote line rate and applies the discount to it', () => {
     const [line] = queues.prefillItems([{
       name: 'Chain Lock', qty: '1', spec: '12B1', finalRate: 1680, finalDiscountPercent: 20,
     }], 18);
-    assert.equal(line.rate, 2100);
+    assert.equal(line.rate, 1680);
     assert.equal(line.discountPct, 20);
     const money = be.computeLine({ qty: 1, rate: line.rate, discountPct: line.discountPct, gstPct: line.gstPct }, 'exclusive');
-    assert.equal(be.round2(money.amount - money.gstAmount), 1680);
+    assert.equal(be.round2(money.amount - money.gstAmount), 1344);
   });
 
   it('leaves an undiscounted line exactly as before', () => {
@@ -63,19 +61,20 @@ describe('quote prefill forwards the discount', () => {
     assert.equal(pricing.rowFinalFromDraft(850, 30, { mode: 'final', pct: '', final: '750' }, null), 750);
   });
 
-  it('the full prefill→normalize round-trip keeps Management\'s net (real rows)', () => {
-    for (const [net, d] of [[1680, 20], [950, 28], [1845, 40], [735, 35], [715, 35], [430, 28]]) {
-      const [seed] = queues.prefillItems([{ name: 'x', qty: '1', finalRate: net, finalDiscountPercent: d }], 18);
+  it('the full prefill→normalize round-trip keeps Management\'s rate as list and discounts it', () => {
+    for (const [rate, d] of [[1680, 20], [950, 28], [1845, 40], [735, 35], [715, 35], [430, 28]]) {
+      const [seed] = queues.prefillItems([{ name: 'x', qty: '1', finalRate: rate, finalDiscountPercent: d }], 18);
       const line = be.normalizeItem(seed, 0, 18, 'exclusive');
-      assert.equal(be.round2(line.amount - line.gstAmount), net, `net ${net} at ${d}%`);
+      assert.equal(line.rate, rate, `list stays Management's rate ${rate}`);
+      assert.equal(be.round2(line.amount - line.gstAmount), be.round2(rate * (1 - d / 100)), `net for ${rate} at ${d}%`);
       assert.equal(line.discountPct, d);
     }
   });
 
-  it('a 100% discount never invents a list rate', () => {
+  it('a 100% discount applies to Management\'s rate instead of inventing or dropping it', () => {
     const [line] = queues.prefillItems([{ name: 'Free', qty: '1', finalRate: 500, finalDiscountPercent: 100 }], 18);
     assert.equal(line.rate, 500);
-    assert.equal(line.discountPct, 0);
+    assert.equal(line.discountPct, 100);
   });
 });
 
@@ -124,11 +123,12 @@ describe('accept hands the net price to the floor', () => {
 });
 
 describe('the screens carry the discount', () => {
-  it('the Sales enquiry card renders it (no management-only gate)', () => {
+  it('the Sales enquiry card renders final rate + discount without inflating a list', () => {
     const sales = feSrc('components', 'SpecificationsSection.tsx');
     assert.doesNotMatch(sales, /discount hidden in enquiry-tracker/);
-    assert.match(sales, /listRateFromNet/);
-    assert.match(sales, /% off \(list/);
+    assert.doesNotMatch(sales, /listRateFromNet/);
+    assert.match(sales, /Final ₹/);
+    assert.match(sales, /% off/);
   });
 
   it('Management labels it as the customer discount, requires Final ₹, and never auto-fills vendor discount', () => {
@@ -137,6 +137,7 @@ describe('the screens carry the discount', () => {
     assert.doesNotMatch(mgmt, /Use vendor/);
     assert.match(mgmt, /Final ₹ required/);
     assert.match(mgmt, /Sales sees: final/);
+    assert.doesNotMatch(mgmt, /listRateFromNet/);
   });
 
   it('quote creation + editing expose the Disc % field and persist it', () => {

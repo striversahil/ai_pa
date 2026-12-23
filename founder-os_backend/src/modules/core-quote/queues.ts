@@ -5,11 +5,12 @@
 // MIRROR: founder-os_frontend/src/core-quote/queue.ts (guard core-quote-queue).
 //
 // Price visibility (plan §5): the prefill projects ONLY the decided sales price
-// (`finalRate`) plus Management's customer discount percentage. `rates[]`,
-// `selectedVendor`, `markup` and vendor identity are never read into the
-// output — a sales viewer gets a list/discount/net, not a margin.
+// (`finalRate`) plus Management's customer discount percentage. Management's
+// final rate IS the quote line rate/list — discount applies directly to it.
+// `rates[]`, `selectedVendor`, `markup` and vendor identity are never read into
+// the output — a sales viewer gets a rate/discount/net, not a margin.
 // ─────────────────────────────────────────────────────────────────────────────
-import { clampDiscount, listRateFromNet, parseQty, round2 } from './pure';
+import { clampDiscount, parseQty, round2 } from './pure';
 import { parseItemMedia, type ItemMedia } from '../../shared/item-media';
 import type { CoreQuoteItem, QuoteStatus, RateSource } from './types';
 
@@ -58,9 +59,9 @@ export function hasLocalQuote(
 
 /** Per-item prefill: management final + customer discount → rate-available
  *  (agent's own price, starts blank) — qty/unit parsed from the enquiry, spec
- *  as description. The discounted line nets exactly to Management's final:
- *  list = final ÷ (1 − d), so a ₹2100 vendor line at 20% off seeds
- *  rate 2100 · discount 20% → ₹1680. */
+ *  as description. Management's final rate IS the quote line rate/list — never
+ *  inflated into a derived list. The discount applies to that rate directly:
+ *  rate 100 · 20% off → taxable base 80. */
 export function prefillItems(items: ItemShape[] | null | undefined, gstPct: number): Array<Omit<CoreQuoteItem, 'gstAmount' | 'amount'>> {
   const out: Array<Omit<CoreQuoteItem, 'gstAmount' | 'amount'>> = [];
   (Array.isArray(items) ? items : []).forEach((it, itemIndex) => {
@@ -68,11 +69,8 @@ export function prefillItems(items: ItemShape[] | null | undefined, gstPct: numb
     const { qty, unit } = parseQty(it.qty);
     const priced = Number(it.finalRate) > 0;
     const rateSource: RateSource = priced ? 'management' : 'rate-available';
-    const net = priced ? round2(Number(it.finalRate)) : 0;
-    // 100% off has no recoverable list rate (and a ₹0 line already expresses
-    // it); keep those lines net with no discount rather than printing ∞.
-    const asked = priced ? clampDiscount(it.finalDiscountPercent) : 0;
-    const discountPct = asked > 0 && asked < 100 ? asked : 0;
+    const rate = priced ? round2(Number(it.finalRate)) : 0;
+    const discountPct = priced ? clampDiscount(it.finalDiscountPercent) : 0;
     out.push({
       no: out.length + 1,
       itemIndex,
@@ -81,7 +79,7 @@ export function prefillItems(items: ItemShape[] | null | undefined, gstPct: numb
       media: parseItemMedia(it.media),
       qty: qty > 0 ? qty : 1,
       unit: String(it.rateUnit ?? '').trim().slice(0, 24) || unit,
-      rate: priced ? listRateFromNet(net, discountPct) : 0,
+      rate,
       discountPct,
       gstPct,
       rateSource,
