@@ -293,23 +293,15 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     return 0;
   };
 
-  const focusFinalInput = (i: number): void => {
-    if (typeof window === "undefined") return;
-    window.requestAnimationFrame(() => {
-      const el = document.getElementById(`mgmt-final-${enquiry.id}-${i}`);
-      if (el instanceof HTMLInputElement) el.focus();
-    });
-  };
-
   /** Customer discount is disclosure-only: writing one snaps the row to the
-   *  mandatory Final ₹ input and never discounts the vendor base. */
+   *  mandatory Final ₹ input and never discounts the vendor base. Focus stays
+   *  in the discount field so multi-digit discounts can be typed uninterrupted. */
   const changeDiscount = (i: number, value: string): void => {
     setDiscountInputs((prev) => ({ ...prev, [i]: value }));
     const raw = value.trim();
     const n = raw === "" ? 0 : Number(raw);
     if (Number.isFinite(n) && n > 0) {
       setModes((prev) => ({ ...prev, [i]: "final" }));
-      focusFinalInput(i);
     }
   };
 
@@ -1457,7 +1449,6 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                       </div>
                     ) : (
                       <input
-                        id={`mgmt-final-${enquiry.id}-${i}`}
                         value={finalInputs[i] ?? ""}
                         onChange={(e) => setFinalInputs((prev) => ({ ...prev, [i]: e.target.value }))}
                         placeholder={customerDiscount > 0 ? "Final price ₹ (required)" : "Final price ₹"}
