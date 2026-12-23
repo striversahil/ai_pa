@@ -9,7 +9,7 @@ import { isMyTurn } from "@/enquiry-threads/types";
 import { Table, thClass, tdClass } from "@/components/ui/Table";
 import type { Enquiry } from "@/types";
 import { enquiryLabel, historyDateChip } from "@/types";
-import { itemNeedsDecision, isOpenSpecFlag, isManagementPendingEnquiry, isManagementHistoryEnquiry, isZohoClosedStatus, hasOpenQuery, hasResolvedQuery, isSpecDraftPendingManagement } from "@/enquiry/queue";
+import { itemNeedsDecision, isOpenSpecFlag, isManagementPendingEnquiry, isManagementHistoryEnquiry, isDeadRequirement, hasOpenQuery, hasResolvedQuery, isSpecDraftPendingManagement } from "@/enquiry/queue";
 import { matchesEnquiryQuery } from "@/enquiry/search";
 import { revisionUndecidedItems } from "@/enquiry/revise";
 import { toEnquiry } from "@/enquiry/normalize";
@@ -335,7 +335,7 @@ export default function ManagementReview() {
   const emptyEnquiries = useMemo(
     () => {
       const base = [...(queues.data?.empty ?? [])]
-        .filter((e) => (e.items ?? []).length === 0 && !isZohoClosedStatus((e as any)?.zohoStatus))
+        .filter((e) => (e.items ?? []).length === 0 && !isDeadRequirement(e as any))
         .sort(byActivity);
       const q = searchQuery.trim();
       return q ? base.filter((e) => matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)])) : base;

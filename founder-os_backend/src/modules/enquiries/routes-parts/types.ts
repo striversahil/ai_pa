@@ -45,6 +45,8 @@ export interface RedactOpts {
 }
 
 export interface ProcQueueOpts {
+  /** waitUntil: store the refreshed copy after the response. */
+  defer?: (work: Promise<unknown>) => void;
   queue: 'pending' | 'history';
   cursor?: string;
   limit?: number;

@@ -30,8 +30,8 @@ const { applySentRevision, revisionIncomplete } = await import(
 );
 const revise = await import(bundleToFile(join(FRONTEND_SRC, "enquiry", "revise.ts"), { alias: { "@": FRONTEND_SRC } }));
 
-const sentCtx = { storedRateStatus: "sent", storedRevision: "", storedZohoStatus: "sent", privileged: false };
-const revisingCtx = { storedRateStatus: "finalized", storedRevision: "2026-12-02T09:00:00.000Z", storedZohoStatus: "sent", privileged: false };
+const sentCtx = { storedRateStatus: "sent", storedRevision: "", privileged: false };
+const revisingCtx = { storedRateStatus: "finalized", storedRevision: "2026-12-02T09:00:00.000Z", privileged: false };
 
 const item = (over = {}) => ({ name: "Line", rates: [{ vendor: "Acme", rate: 100 }], ...over });
 

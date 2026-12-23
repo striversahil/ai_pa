@@ -815,7 +815,7 @@ export function applyLateQuoteReopen(
  */
 export function applySentRevision(
   updates: any,
-  ctx: { storedRateStatus: string; storedRevision?: string; storedZohoStatus?: string; privileged: boolean },
+  ctx: { storedRateStatus: string; storedRevision?: string; privileged: boolean },
 ): string | null {
   if ((updates as any).rateStatus === 'sent') {
     (updates as any).sentRevisionAt = '';
@@ -827,7 +827,7 @@ export function applySentRevision(
   if ((updates as any).concludeRevision === true) {
     delete (updates as any).concludeRevision;
     if (!String(ctx.storedRevision ?? '').trim()) return 'This enquiry is not under revision';
-    // A row Zoho already reads as non-draft must be re-sent, not re-stamped:
+    // A quoted row must be re-sent, not re-stamped:
     // `sent` on a still-revision-marked row keeps the "under revision" chip.
     (updates as any).rateStatus = 'sent';
     (updates as any).sentRevisionAt = '';
@@ -842,13 +842,10 @@ export function applySentRevision(
   delete (updates as any).reviseSent;
   void ctx.privileged;
   const storedSent = String(ctx.storedRateStatus ?? '') === 'sent';
-  const zohoSent = !!String(ctx.storedZohoStatus ?? '').trim() && String(ctx.storedZohoStatus ?? '').trim().toLowerCase() !== 'draft';
-  // A Zoho-sent row may still store finalized: the DB promotion runs in a
-  // fire-and-forget waitUntil and can be dropped, while the UI correctly
-  // offers Reopen off the derived Zoho status. Rejecting those rows was the
-  // "Only sent enquiries can be revised" dead end on an apparently sent row.
+  // A quoted row may still store finalized (legacy rows whose sent stamp was
+  // dropped), so finalized rows are accepted too.
   const storedFinalized = String(ctx.storedRateStatus ?? '') === 'finalized';
-  if (!storedSent && !zohoSent && !storedFinalized) return 'Only sent enquiries can be revised';
+  if (!storedSent && !storedFinalized) return 'Only sent enquiries can be revised';
   reopenSentRevision(updates);
   return null;
 }

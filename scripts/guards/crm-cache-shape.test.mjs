@@ -34,6 +34,8 @@ writeFileSync(
   rewrite(join(SRC, 'shared', 'cache.ts'), `from './logger-stub.mjs'`, `from './logger'`),
 );
 writeFileSync(join(TMP, 'logger-stub.mjs'), `export const logger = { warn(){}, debug(){}, info(){}, error(){} };\n`);
+// Both use the plain request-sharing helper, which has no imports.
+writeFileSync(join(TMP, 'single-flight.ts'), readFileSync(join(SRC, 'shared', 'single-flight.ts'), 'utf8'));
 // cache.ts imports its database-backed invalidation sibling (no D1 bound here
 // → plain TTL semantics, which is what this shape guard exercises).
 writeFileSync(

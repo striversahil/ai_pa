@@ -59,7 +59,7 @@ export async function dispatchGitHubWorkflow(workflowFile: string, token: string
 //   02:30 (08:00 IST) → telecalling-distribution + morning-brief
 //   13:30 (19:00 IST) → eod-summary
 //   19:30 (01:00 IST) → baseline-freeze
-//   21:30 (03:00 IST) → data-retention + linkedin-daily (5 founder drafts)
+//   21:30 (03:00 IST) → data-retention + data-health (Slack) + linkedin-daily (5 founder drafts)
 //   22:00 (03:30 IST) → db-backup (D1 export → R2; D1-only so quiet hours
 //     never gate it, same as the other native/D1 jobs)
 // The workflow gates each job on `inputs.slot` (default 'all' = manual runs

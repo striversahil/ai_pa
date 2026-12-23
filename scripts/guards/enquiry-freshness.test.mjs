@@ -26,7 +26,8 @@ test('freshness: queue cache is rebuilt when the revision moved, never on a time
   const src = read('founder-os_backend/src/modules/enquiries/queues-cache.ts');
   assert.match(src, /const rev = store\.dataRevision \? await store\.dataRevision\(\) : null;/);
   // Revision is read BEFORE the scan and stored on the copy.
-  assert.match(src, /computeManagementQueues\(store, rev\)/);
+  assert.match(src, /partitionQueues\(await scanRows\(store\), rev\)/);
+  assert.match(src, /refreshRows\(store, c\)\) \?\? \(await scanRows\(store\)\), rev\)/);
   assert.match(src, /c\.rev >= rev\)\) return c;/);
   assert.doesNotMatch(src, /QUEUES_COALESCE_MS|QUEUES_DIRTY_KEY/, 'timer/flag based staleness is gone');
   const io = read('founder-os_backend/src/modules/enquiries/store-parts/io.ts');

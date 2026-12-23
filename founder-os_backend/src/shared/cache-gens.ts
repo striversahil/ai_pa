@@ -24,6 +24,7 @@
  * the cache keeps its plain TTL semantics.
  */
 import { logger } from './logger';
+import { pollUntil } from './single-flight';
 
 export type Gens = Record<string, number>;
 
@@ -32,7 +33,10 @@ interface D1Like {
 }
 
 let db: D1Like | null = null;
-const pending = new Set<Promise<unknown>>();
+/** Bumps in progress, as plain records: another request's promise may never
+ *  settle once that request is cancelled, so nobody awaits it. */
+const pending = new Set<{ startedAt: number; done: boolean }>();
+const SETTLE_MAX_MS = 5000;
 const MAX_CANDIDATES = 90; // D1 bound-parameter cap is 100 per statement
 
 export function initCacheGens(binding: unknown): void {
@@ -92,20 +96,23 @@ export function sameGens(a: Gens, b: Gens | null): boolean {
  *  write responses can wait for it (settleInvalidations). Never throws. */
 export function bumpGen(k: string): Promise<void> {
   if (!db) return Promise.resolve();
-  const p = db
+  const entry = { startedAt: Date.now(), done: false };
+  pending.add(entry);
+  return db
     .prepare('INSERT INTO CacheGen (k, gen) VALUES (?, 1) ON CONFLICT(k) DO UPDATE SET gen = gen + 1')
     .bind(k)
     .run()
     .then(() => undefined)
-    .catch((e: any) => { logger.warn({ err: e?.message, k }, 'cache generation bump failed'); });
-  pending.add(p);
-  void p.finally(() => pending.delete(p));
-  return p;
+    .catch((e: any) => { logger.warn({ err: e?.message, k }, 'cache generation bump failed'); })
+    .finally(() => { entry.done = true; pending.delete(entry); });
 }
 
 /** Wait for every invalidation started in this isolate. Called before a live
  *  broadcast is sent and before a write's response is returned, so no client
  *  can reload before the invalidation is visible. */
 export async function settleInvalidations(): Promise<void> {
-  if (pending.size) await Promise.allSettled([...pending]);
+  const waitFor = [...pending];
+  const live = () => waitFor.filter((e) => !e.done && Date.now() - e.startedAt < SETTLE_MAX_MS);
+  if (live().length) await pollUntil(() => live().length === 0, SETTLE_MAX_MS, 5);
+  for (const e of waitFor) if (!e.done && Date.now() - e.startedAt >= SETTLE_MAX_MS) pending.delete(e);
 }

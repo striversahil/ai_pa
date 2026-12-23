@@ -156,7 +156,6 @@ export function toEnquiry(raw: any): Enquiry {
     imageUrls,
     additionalRequirements,
     items,
-    zohoStatus: (raw as any).zohoStatus ? String((raw as any).zohoStatus) : null,
     zohoCustomerName: (raw as any).zohoCustomerName ? String((raw as any).zohoCustomerName) : null,
     quoteStatus: (raw as any).quoteStatus ? String((raw as any).quoteStatus) : null,
     quoteNo: (raw as any).quoteNo ? String((raw as any).quoteNo) : null,

@@ -162,65 +162,6 @@ export async function reconcileEstimateCreator(estNumber: unknown, organizationI
   }
 }
 
-/** Batch Zoho status lookup for the enquiry list (single query, fail-open).
- *  Attached pre-redaction in `enquiryList` so the procurement payload keeps
- *  `zohoStatus` even though `estNumber` itself is blanked below. On a
- *  cross-org number clash the row whose org matches the enquiry wins;
- *  untagged enquiries ('' org) read the most-recent creation date (BUI/DPG rule).
- *  Returns BOTH `org||number` keys (every tagged enquiry) and legacy bare
- *  `number` keys (first org wins, unchanged fallback) — callers must look up
- *  the org-scoped key first so two enquiries sharing one number with
- *  different orgs (BUI + DPG share the EST series) each get their own org's
- *  status. */
-export async function estimateStatusByNumbers(
-  nums: unknown[],
-  orgByNum?: Map<string, string>,
-): Promise<Map<string, { status: string; customerName: string }>> {
-  const out = new Map<string, { status: string; customerName: string }>();
-  const uniq = [...new Set((nums as any[]).map(normalizeEstNumber).filter(Boolean))];
-  if (!uniq.length) return out;
-  try {
-    // D1 caps bound SQL variables per statement (100) — chunk the IN query.
-    const rows: any[] = [];
-    for (let i = 0; i < uniq.length; i += 80) {
-      const part = await (prisma as any).estimate.findMany({
-        where: { estimateNumber: { in: uniq.slice(i, i + 80) } },
-        select: { estimateNumber: true, status: true, customerName: true, organizationId: true, date: true, lastSyncTime: true },
-      });
-      for (const r of ((part as any[]) ?? [])) rows.push(r);
-    }
-    // Index rows by number → per-org, so duplicate numbers across orgs keep
-    // every org's status instead of collapsing to one.
-    const byNumOrg = new Map<string, Map<string, any>>();
-    for (const r of ((rows as any[]) ?? [])) {
-      const num = String((r as any)?.estimateNumber ?? '');
-      const org = String((r as any)?.organizationId ?? '');
-      if (!byNumOrg.has(num)) byNumOrg.set(num, new Map());
-      const m = byNumOrg.get(num)!;
-      if (!m.has(org)) m.set(org, r);
-    }
-    for (const num of uniq) {
-      const m = byNumOrg.get(num);
-      if (!m || !m.size) continue;
-      for (const [org, hit] of m) {
-        out.set(`${org}||${num}`, {
-          status: String((hit as any)?.status ?? ''),
-          customerName: String((hit as any)?.customerName ?? ''),
-        });
-      }
-      const matches = [...m.values()];
-      const wantOrg = String(orgByNum?.get(num) ?? '').trim();
-      // Untagged/conflict fallback: most-recent creation date wins (BUI/DPG rule).
-      const hit = (wantOrg && matches.find((r) => String((r as any)?.organizationId ?? '') === wantOrg)) || pickLatestEstimate(matches);
-      out.set(num, {
-        status: String((hit as any)?.status ?? ''),
-        customerName: String((hit as any)?.customerName ?? ''),
-      });
-    }
-  } catch { /* fail-open: rows simply carry no zohoStatus */ }
-  return out;
-}
-
 /** Lookup for the B2B EST-No. check button. On a cross-org number clash every
  *  matching org row is returned — the agent picks one at claim time. */
 export async function lookupEstimateStatus(estNumber: unknown): Promise<{
@@ -427,39 +368,4 @@ export async function enquiryAgentByEstNumber(estimateNumbers: string[]): Promis
     }
   } catch { /* fail-open: engine falls back to createdBy/comment inference */ }
   return out;
-}
-
-/** Live Zoho status (Estimate.status from the 5-min sync) rides each row in
- *  BOTH views: attached pre-redaction so the procurement payload keeps
- *  `zohoStatus` even though `estNumber` itself is blanked. Only the status
- *  travels redacted — `zohoCustomerName` stays full-view-only. Fail-open,
- *  never throws. Moved verbatim from routes.ts enquiryList (Phase-1 split). */
-export async function attachZohoStatuses(enquiries: any[]): Promise<void> {
-  try {
-    const nums = (enquiries as any[]).map((e) => String((e as any)?.estNumber ?? '').trim()).filter(Boolean);
-    if (nums.length) {
-      // Org-preferring chip: on a cross-org number clash the row whose org
-      // matches the enquiry wins (untagged enquiries read first-match).
-      const orgByNum = new Map<string, string>();
-      for (const e of enquiries as any[]) {
-        const n = String((e as any)?.estNumber ?? '').trim();
-        const o = String((e as any)?.organizationId ?? '').trim();
-        if (n && o && !orgByNum.has(n)) orgByNum.set(n, o);
-      }
-      const byNum = await estimateStatusByNumbers(nums, orgByNum);
-      for (const e of enquiries as any[]) {
-        const n = String((e as any)?.estNumber ?? '').trim();
-        const o = String((e as any)?.organizationId ?? '').trim();
-        // Org-scoped key first: two enquiries sharing one EST number with
-        // different orgs (BUI + DPG share the series) each read their own
-        // org's status; fall back to the legacy bare key for untagged rows.
-        const hit = (o && byNum.get(`${o}||${n}`)) || byNum.get(n);
-        (e as any).zohoStatus = hit ? hit.status : null;
-      }
-    } else {
-      for (const e of enquiries as any[]) (e as any).zohoStatus = null;
-    }
-  } catch {
-    for (const e of enquiries as any[]) if ((e as any).zohoStatus === undefined) (e as any).zohoStatus = null;
-  }
 }

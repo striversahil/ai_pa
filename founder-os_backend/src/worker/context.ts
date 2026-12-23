@@ -15,6 +15,7 @@ import { createAuthStore } from '../modules/auth/store';
 import { authEnabled, getMe, isApproved, requireScope } from '../modules/auth/service';
 import { AuthError } from '../modules/auth/types';
 import { readSessionCookie } from '../modules/auth/session';
+import { pollUntil } from '../shared/single-flight';
 import { createChatStore, resolveLinkedSender } from '../modules/chat/store';
 import * as ChatRoutes from '../modules/chat/routes';
 import { createEnquiryStore } from '../modules/enquiries/store';
@@ -134,6 +135,9 @@ export const deps = () => {
 // proceeds immediately. A failed/hung init is RETRYABLE by the next request.
 export const BOOT_PATH_RE = /^\/api\/(trigger|automations|session|status|health)(\/|$)/;
 const BOOT_TIMEOUT_MS = 20000;
+// A boot whose request ended (or was cancelled) never finishes and never
+// reports it: past this age it is abandoned and the next request boots again.
+const BOOT_ABANDONED_MS = 6000;
 // A read path must never pay for a cold automation registry. 15s here was the
 // real cause of "the Sales leaderboard takes ages to load": every
 // /api/session|automations|status request blocked on the registry load even
@@ -145,12 +149,19 @@ const BOOT_WAIT_TRIGGER_MS = 15000;
 const BOOT_MAX_ATTEMPTS = 5;
 let bootAttempts = 0;
 let bootSucceeded = false;
-let bootPromise: Promise<void> | null = null;
+/** The boot in progress / finished. A plain record, never a shared promise. */
+let boot: { startedAt: number; done: boolean } | null = null;
+
+function currentBoot(): typeof boot {
+  if (boot && !boot.done && Date.now() - boot.startedAt > BOOT_ABANDONED_MS) boot = null;
+  return boot;
+}
 
 export function ensureBoot(): Promise<void> {
-  if (bootPromise) return bootPromise;
   const attempt = ++bootAttempts;
-  bootPromise = (async () => {
+  const mine = { startedAt: Date.now(), done: false };
+  boot = mine;
+  return (async () => {
     const { SchedulerService } = deps();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -159,14 +170,15 @@ export function ensureBoot(): Promise<void> {
       });
       await Promise.race([SchedulerService.init(), timeout]);
       bootSucceeded = true;
+      bootAttempts = 0;
+      mine.done = true;
     } catch (e: any) {
       console.log(`Boot automation load failed (attempt ${attempt}):`, e?.message);
-      bootPromise = null; // retryable — next automations request re-kicks boot
+      if (boot === mine) boot = null; // retryable — next automations request re-kicks boot
     } finally {
       if (timer) clearTimeout(timer);
     }
   })();
-  return bootPromise;
 }
 
 export function bootStatus(): { attempts: number; automationsLoaded: number; healthy: boolean } {
@@ -554,17 +566,18 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     bootstrapEnv(c.env);
     const path = new URL(c.req.url).pathname;
     if (BOOT_PATH_RE.test(path)) {
-      if (!bootPromise && bootAttempts >= BOOT_MAX_ATTEMPTS) resetBootAttemptsIfEmpty();
-      if (!bootPromise && shouldTriggerBoot()) void ensureBoot();
-      if (bootPromise) {
+      if (!currentBoot() && bootAttempts >= BOOT_MAX_ATTEMPTS) resetBootAttemptsIfEmpty();
+      if (!currentBoot() && shouldTriggerBoot()) background(c, ensureBoot());
+      const booting = currentBoot();
+      if (booting && !booting.done) {
         // Trigger routes run a handler and MUST have the registry; dashboards
         // only resolve their own entry (self-healing on demand), so they wait
         // briefly and never block a cached payload behind a cold boot.
         const waitMs = path.startsWith('/api/trigger') ? BOOT_WAIT_TRIGGER_MS : BOOT_WAIT_MS;
-        await Promise.race([bootPromise, new Promise((r) => setTimeout(r, waitMs))]);
+        await pollUntil(() => booting.done || boot !== booting, waitMs);
       }
-    } else if (!bootPromise && shouldTriggerBoot()) {
-      void ensureBoot(); // opportunistic warm-up on any other request
+    } else if (!currentBoot() && shouldTriggerBoot()) {
+      background(c, ensureBoot()); // opportunistic warm-up, kept alive past the response
     }
     await next();
   });

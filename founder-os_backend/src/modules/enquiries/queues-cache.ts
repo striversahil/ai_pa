@@ -10,14 +10,16 @@
 //
 // Cost contract:
 //   - Per render: one 1-row D1 read (data revision) + one cache read.
-//   - Per TTL window (60s): at most ONE full scan per isolate when idle.
-//   - After any Enquiry/Estimate write: the next read rebuilds (never serves
-//     a copy older than the database). See readQueues.
+//   - After any Enquiry / quotation write: the next read refreshes ONLY the
+//     enquiries that changed (mig 0275) and never serves a copy older than the
+//     database. See readQueues / refreshRows.
+//   - Full scan: cold cache, or more than REFRESH_MAX changed enquiries.
 //
 // Frontend mirror: `ManagementReview.tsx` reads Active/Unprocessed whole and
 // History whole (`GET /api/enquiries/queues?queue=history&all=1`).
 // Queue semantics live in `queues.ts` — this file only caches + partitions.
 import { cached, cacheSet } from '../../shared/cache';
+import { shareFlight, type Flight } from '../../shared/single-flight';
 import {
   isManagementPendingEnquiry,
   isManagementHistoryEnquiry,
@@ -31,8 +33,13 @@ import {
 import type { EnquiryStore } from './types';
 import { attachLocalQuoteState } from './quote-state';
 
-export const MGMT_QUEUES_KEY = 'enquiries:queues:v5';
+export const MGMT_QUEUES_KEY = 'enquiries:queues:v6';
 export const MGMT_QUEUES_TTL_MS = 60_000;
+/** With the database revision the copy is verified on every read, so its age
+ *  only bounds how often the table is re-read from scratch. */
+const VERIFIED_TTL_MS = 30 * 60_000;
+/** Above this many changed enquiries a full scan is cheaper. */
+const REFRESH_MAX = 180;
 const SALES_QUOTED_CAP = 100;
 
 export interface ManagementQueues {
@@ -83,12 +90,31 @@ interface CachedQueues {
   rev: number | null;
 }
 
-async function computeManagementQueues(store: EnquiryStore, rev: number | null): Promise<CachedQueues> {
-  // Newest-first (store contract) — every queue below inherits the order.
-  const all = await store.listEnquiries();
-  // Review stage + quote chip need the platform's quotation link on every
-  // row (Quote Stage = an actual quotation exists, never merely ready).
-  await attachLocalQuoteState(all as any[]);
+/** Every live enquiry, newest first, with its quotation state: Quote Stage and
+ *  the dead-requirement rule both read it, so a failed quotation read fails the
+ *  build (the previous copy is served) instead of caching rows without it. */
+async function scanRows(store: EnquiryStore): Promise<any[]> {
+  const all = (await store.listEnquiries()) as any[];
+  await attachLocalQuoteState(all, { strict: true });
+  return all;
+}
+
+/** The previous copy with only the changed enquiries re-read, or null when a
+ *  full scan is needed. Same rows and order as `scanRows`. */
+async function refreshRows(store: EnquiryStore, prev: CachedQueues): Promise<any[] | null> {
+  if (typeof prev.rev !== 'number' || !store.changedEnquiryIds || !store.listEnquiriesByIds) return null;
+  const ids = await store.changedEnquiryIds(prev.rev, REFRESH_MAX + 1);
+  if (!ids || ids.length > REFRESH_MAX) return null;
+  if (ids.length === 0) return Object.values(prev.byId);
+  const fresh = (await store.listEnquiriesByIds(ids)) as any[];
+  await attachLocalQuoteState(fresh, { strict: true });
+  const byId: Record<string, any> = { ...prev.byId };
+  for (const k of ids) delete byId[k]; // deleted enquiries simply do not come back
+  for (const e of fresh) byId[String(e.id)] = e;
+  return Object.values(byId).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+function partitionQueues(all: any[], rev: number | null): CachedQueues {
   // Same partition as the frontend (`ManagementReview.tsx`): pending ⊂ open,
   // history disjoint, unprocessed = every non-history row carrying items,
   // empty = item-less rows that are NOT concluded (terminal rows live in
@@ -138,12 +164,10 @@ async function computeManagementQueues(store: EnquiryStore, rev: number | null):
 
 /** Cached read: at most one full scan per TTL no matter how many viewers.
  *  Expands the store-once KV value back into row arrays (same shapes as
- *  before — consumers are untouched).
- *  Coalesced busts (see invalidateManagementQueues): a dirty flag only forces
- *  a recompute when the cached compute is older than COALESCE_MS, so a burst
- *  of N saves in one minute costs one rescan, not N. */
-export async function getManagementQueues(store: EnquiryStore): Promise<ManagementQueues> {
-  const c = await readQueues(store);
+ *  before — consumers are untouched). `defer` (waitUntil) stores the
+ *  refreshed copy after the response instead of before it. */
+export async function getManagementQueues(store: EnquiryStore, defer?: Defer): Promise<ManagementQueues> {
+  const c = await readQueues(store, defer);
   const rows = (keys: string[]) => keys.map((k) => c.byId[k]).filter(Boolean);
   return {
     active: rows(c.active),
@@ -170,26 +194,23 @@ export async function getManagementQueues(store: EnquiryStore): Promise<Manageme
 // from an older revision is rebuilt before it is served. The revision is read
 // BEFORE the scan, so a write landing mid-scan leaves the copy marked older
 // and the next read rebuilds again — a stale copy can never pass as current.
-const rebuilding = new Map<number, Promise<CachedQueues>>();
+const rebuilding = new Map<string, Flight>();
+type Defer = (work: Promise<unknown>) => void;
 
-async function readQueues(store: EnquiryStore): Promise<CachedQueues> {
+async function readQueues(store: EnquiryStore, defer?: Defer): Promise<CachedQueues> {
   const rev = store.dataRevision ? await store.dataRevision() : null;
-  const c = await cached<CachedQueues>(MGMT_QUEUES_KEY, MGMT_QUEUES_TTL_MS, () =>
-    computeManagementQueues(store, rev),
-  );
+  const ttl = rev === null ? MGMT_QUEUES_TTL_MS : VERIFIED_TTL_MS;
+  const c = await cached<CachedQueues>(MGMT_QUEUES_KEY, ttl, async () => partitionQueues(await scanRows(store), rev));
   // No revision available (non-D1 runtime): plain TTL semantics.
   if (rev === null || (typeof c.rev === 'number' && c.rev >= rev)) return c;
-  // Single-flight per isolate and revision: concurrent readers share one scan.
-  let p = rebuilding.get(rev);
-  if (!p) {
-    p = (async () => {
-      const fresh = await computeManagementQueues(store, rev);
-      await cacheSet(MGMT_QUEUES_KEY, fresh, MGMT_QUEUES_TTL_MS);
-      return fresh;
-    })().finally(() => rebuilding.delete(rev));
-    rebuilding.set(rev, p);
-  }
-  return p;
+  // Concurrent readers of one revision share one refresh (single-flight.ts).
+  return shareFlight(rebuilding, String(rev), async () => {
+    const fresh = partitionQueues((await refreshRows(store, c)) ?? (await scanRows(store)), rev);
+    const saved = cacheSet(MGMT_QUEUES_KEY, fresh, ttl);
+    if (defer) defer(saved);
+    else await saved;
+    return fresh;
+  });
 }
 
 /** Kept for existing callers (Worker routes, cron, frozen Express). Queue

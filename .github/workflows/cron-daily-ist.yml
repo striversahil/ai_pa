@@ -44,6 +44,25 @@ jobs:
         run: |
           curl -fsS -X POST "${{ secrets.WORKER_URL }}/api/trigger/data-retention" -H "Authorization: Bearer ${{ secrets.SHARED_SECRET }}" || true
 
+  data-health:
+    # 21:30 UTC = 03:00 IST — is any enquiry, quotation or order missing or
+    # mismatched? Posts to Slack only when it finds something new.
+    if: github.event.inputs.slot == 'all' || github.event.inputs.slot == '21:30'
+    runs-on: ubuntu-latest
+    env:
+      WORKER_URL: ${{ secrets.WORKER_URL }}
+      SHARED_SECRET: ${{ secrets.SHARED_SECRET }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: data-health (missing or mismatched records)
+        run: node scripts/data-health-runner.js
+      - name: Slack alert when the check itself could not run
+        if: failure() && env.SLACK_WEBHOOK_URL != ''
+        run: |
+          curl -fsS -X POST "$SLACK_WEBHOOK_URL" -H 'Content-Type: application/json' \
+            --data "{\"text\":\"❌ Nightly data check could not run. Logs: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" || true
+
   telecalling-distribution:
     # 8:00 AM IST round-robin rotation: every active "sent" estimate is dealt
     # across active telecallers (Estimate.assignedTelecallerId is the single

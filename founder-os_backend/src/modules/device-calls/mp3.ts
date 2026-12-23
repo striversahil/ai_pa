@@ -36,8 +36,8 @@ export async function pendingMp3(db: Db, limit: number): Promise<Mp3Job[]> {
   const n = Math.max(1, Math.min(Number(limit) || 20, MP3_BATCH_MAX));
   const res: any = await db.prepare(
     `SELECT id, recordingKey, recordingBytes FROM DeviceCall
-      WHERE recordingState = 'uploaded' AND recordingKey != '' AND lower(recordingKey) NOT LIKE '%.mp3'
-        AND recordingMp3Error = ''
+      WHERE recordingState = 'uploaded' AND recordingKey <> '' AND recordingMp3Error = ''
+        AND substr(lower(recordingKey), -4) <> '.mp3'
       ORDER BY attemptAt DESC LIMIT ?`,
   ).bind(n).all();
   return ((res?.results ?? []) as any[]).map((r) => ({

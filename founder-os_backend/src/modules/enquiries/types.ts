@@ -324,6 +324,11 @@ export interface EnquiryStore {
   /** Database-maintained change counter (mig 0251 triggers on Enquiry +
    *  Estimate). Null when unavailable (non-D1 runtimes / table missing). */
   dataRevision?(): Promise<number | null>;
+  /** Enquiries written (or whose quotation was) after `rev`, at most `max`
+   *  ids (mig 0275 triggers). Null = unknown, read the whole table. */
+  changedEnquiryIds?(rev: number, max: number): Promise<string[] | null>;
+  /** Live rows for these ids; deleted ones are simply absent. */
+  listEnquiriesByIds?(ids: string[]): Promise<Enquiry[]>;
   listEnquiriesPaged(offset: number, limit: number): Promise<{ rows: Enquiry[]; total: number }>;
   /** Keyset page newest-first: rows strictly older than the cursor
    *  (createdAt, id). Null cursor = first page. nextCursor null = exhausted.

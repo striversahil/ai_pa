@@ -24,6 +24,7 @@ import { logger } from './logger';
 import {
   initCacheGens, readGens, sameGens, bumpGen, genKeyForPrefix, type Gens,
 } from './cache-gens';
+import { shareFlight, type Flight } from './single-flight';
 export { settleInvalidations } from './cache-gens';
 
 const NS = 'kvx'; // namespace prefix so cache keys can't collide with chat files
@@ -276,7 +277,7 @@ export async function cacheKeys(prefix: string, cap = 1000): Promise<string[]> {
  * only the first caller re-scans the DB; the rest await the same result. This
  * prevents cache stampedes on shared dashboards.
  */
-const inFlight = new Map<string, Promise<unknown>>();
+const inFlight = new Map<string, Flight>();
 
 export async function cached<T>(key: string, ttlMs: number, compute: () => Promise<T>): Promise<T> {
   return (await cachedWithStatus(key, ttlMs, compute)).value;
@@ -298,10 +299,8 @@ export async function cachedWithStatus<T>(
   // Single-flight per generation: a compute started before a write is never
   // shared with a reader that arrives after it.
   const flightKey = gens ? `${key}#${JSON.stringify(gens)}` : key;
-  const existing = inFlight.get(flightKey);
-  if (existing) return { value: (await existing) as T, hit: false };
-
-  const job = (async (): Promise<T> => {
+  // Waiters never await another request's promise (see single-flight.ts).
+  const value = await shareFlight(inFlight, flightKey, async (): Promise<T> => {
     try {
       const computed = await compute();
       await cacheSet(key, computed, ttlMs, gens);
@@ -314,13 +313,9 @@ export async function cachedWithStatus<T>(
         return stale;
       }
       throw e;
-    } finally {
-      inFlight.delete(flightKey);
     }
-  })();
-
-  inFlight.set(flightKey, job);
-  return { value: await job, hit: false };
+  });
+  return { value, hit: false };
 }
 
 /** Upper bound for stale-on-error fallback: past this age the failure must

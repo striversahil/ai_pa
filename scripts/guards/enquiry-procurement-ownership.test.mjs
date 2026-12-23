@@ -2,7 +2,7 @@
 //
 // Procurement owns an enquiry until THEY conclude it
 // (`procurementSubmittedAt`, the "Enquiry Concluded" button). Estimate status
-// and Zoho's draft/sent state are not locks: they may keep adding vendor
+// being drafted or sent is not a lock: they may keep adding vendor
 // quotes (several per vendor, and late quotes after management finalized)
 // right up to that click.
 //
@@ -31,7 +31,6 @@ const endedRow = (over = {}) => ({
   id: 'e1',
   items: [item()],
   rateStatus: '',
-  zohoStatus: 'draft',
   ...over,
 });
 
@@ -41,7 +40,7 @@ describe('procurement queue ownership', () => {
   const history = (row) => [be.isProcurementHistoryEnquiry(row), fe.isProcurementHistoryEnquiry(row)];
 
   it('keeps a SENT estimate in the Active queue until procurement concludes it', () => {
-    const row = endedRow({ rateStatus: 'sent', zohoStatus: 'sent' });
+    const row = endedRow({ rateStatus: 'sent', quoteStatus: 'sent' });
     assert.deepEqual(pending(row), [true, true]);
     assert.deepEqual(history(row), [false, false]);
   });
@@ -52,14 +51,14 @@ describe('procurement queue ownership', () => {
   });
 
   it('keeps a fully quoted row in Active so late quotes can still be added', () => {
-    const row = endedRow({ rateStatus: 'sent', zohoStatus: 'sent', items: [item({ finalRate: 900, rates: [{ vendor: 'A', rate: 900 }] })] });
+    const row = endedRow({ rateStatus: 'sent', quoteStatus: 'sent', items: [item({ finalRate: 900, rates: [{ vendor: 'A', rate: 900 }] })] });
     assert.deepEqual(pending(row), [true, true]);
   });
 
   it('moves to History only on the manual conclude stamp', () => {
     const row = endedRow({
       rateStatus: 'sent',
-      zohoStatus: 'sent',
+      quoteStatus: 'sent',
       procurementSubmittedAt: '2026-11-21T10:00:00.000Z',
       items: [item({ finalRate: 900, rates: [{ vendor: 'A', rate: 900 }] })],
     });
@@ -73,7 +72,7 @@ describe('procurement queue ownership', () => {
     // sitting invisible in History (no rate, no owner).
     const row = endedRow({
       rateStatus: 'sent',
-      zohoStatus: 'sent',
+      quoteStatus: 'sent',
       procurementSubmittedAt: '2026-11-21T10:00:00.000Z',
       items: [
         item({ finalRate: 900, rates: [{ vendor: 'A', rate: 900 }] }),
@@ -95,11 +94,11 @@ describe('procurement queue ownership', () => {
     assert.equal(fe.procurementSubmittable(row).ok, false);
   });
 
-  it('treats a dead requirement (cancelled / client-accepted) as History without a stamp', () => {
-    for (const zohoStatus of ['cancelled', 'declined', 'void', 'rejected', 'accepted']) {
-      const row = endedRow({ zohoStatus });
-      assert.deepEqual(pending(row), [false, false], `${zohoStatus} must not be Active`);
-      assert.deepEqual(history(row), [true, true], `${zohoStatus} must be History`);
+  it('treats a dead requirement (our quotation declined / accepted) as History without a stamp', () => {
+    for (const quoteStatus of ['declined', 'accepted']) {
+      const row = endedRow({ quoteStatus });
+      assert.deepEqual(pending(row), [false, false], `${quoteStatus} must not be Active`);
+      assert.deepEqual(history(row), [true, true], `${quoteStatus} must be History`);
     }
   });
 
@@ -121,9 +120,9 @@ describe('procurement queue ownership', () => {
   it('never lists a row in both tabs', () => {
     const rows = [
       endedRow(),
-      endedRow({ rateStatus: 'sent', zohoStatus: 'sent' }),
+      endedRow({ rateStatus: 'sent', quoteStatus: 'sent' }),
       endedRow({ rateStatus: 'finalized', items: [item({ finalRate: 100 })] }),
-      endedRow({ zohoStatus: 'accepted' }),
+      endedRow({ quoteStatus: 'accepted' }),
       endedRow({ procurementSubmittedAt: '2026-11-21T10:00:00.000Z' }),
     ];
     for (const row of rows) {

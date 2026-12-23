@@ -24,7 +24,7 @@ export function itemNeedsRates(it: ItemRateShape): boolean {
 
 /** Sent-revision marker: management reopened a `sent` enquiry for additional
  *  scope (revise flow). While set, the row loops procurement → management →
- *  sent again — Zoho non-draft does NOT hold it terminal. Mirrors backend. */
+ *  sent again. Mirrors backend. */
 export function isSentReopened(e: { sentRevisionAt?: string }): boolean {
   return !!String((e as any)?.sentRevisionAt ?? "").trim();
 }
@@ -105,23 +105,13 @@ export function hasPendingNotAvailableWork(e: Pick<Enquiry, "items">): boolean {
   return (e.items ?? []).some((it) => !isBypassedItem(it) && openLoops(it, 'not_available').length > 0);
 }
 
-/** Zoho-cancelled requirement (client side): declined / void / cancelled /
- *  rejected. Dead rows never sit in Active — they conclude automatically.
- *  Mirrors `founder-os_backend/src/modules/enquiries/queues.ts` — keep in sync. */
-export function isZohoCancelledStatus(s: unknown): boolean {
-  const v = String(s ?? '').toLowerCase().trim();
-  if (!v) return false;
-  return v.includes('declin') || v.includes('cancel') || v === 'void' || v.includes('reject');
-}
-
-/** Zoho-closed requirement: cancelled-like OR client-accepted. Both are
- *  terminal client decisions — procurement quoting is over. `sent` is NOT
- *  closed (estimate awaiting decision; concludes only once quotable work is
- *  done — see the conditional stamp in worker/routes/enquiries.ts). */
-export function isZohoClosedStatus(s: unknown): boolean {
-  const v = String(s ?? '').toLowerCase().trim();
-  if (!v) return false;
-  return isZohoCancelledStatus(v) || v.includes('accept');
+/** Dead requirement: the client already answered the platform's own quotation —
+ *  accepted (order placed) or declined — so quoting it is pointless. Reopening
+ *  the enquiry for revision brings it back to life.
+ *  mirror: founder-os_backend/src/modules/enquiries/queues.ts (guard `enquiry-nothing-disappears`). */
+export function isDeadRequirement(e: { quoteStatus?: string | null; sentRevisionAt?: string } | null | undefined): boolean {
+  const s = String(e?.quoteStatus ?? '').trim().toLowerCase();
+  return (s === 'accepted' || s === 'declined') && !isSentReopened((e ?? {}) as any);
 }
 
 /**
@@ -130,14 +120,14 @@ export function isZohoClosedStatus(s: unknown): boolean {
  * FOUNDER DECISION 2026-11-21 (supersedes 2026-09-23 "Zoho not draft →
  * procurement done"): procurement owns an enquiry until they CONCLUDE it
  * themselves (`procurementSubmittedAt`, the "Enquiry Concluded" stamp).
- * Estimate status and Zoho's draft/sent state are NOT locks — they may keep
+ * The quotation being drafted or sent is NOT a lock — they may keep
  * adding vendor quotes (including several quotes from the same vendor, and
  * late quotes after management finalized).
  *
  * The two exceptions are not locks but facts about the row:
  *   • no items yet — nothing to quote;
- *   • the requirement is dead in Zoho (cancelled/declined/rejected or
- *     client-accepted = order placed).
+ *   • the requirement is dead: the client accepted or declined our
+ *     quotation (`isDeadRequirement`) — quoting it is pointless.
  *
  * History is the exact complement, so every row is in exactly one tab.
  * mirror: founder-os_backend/src/modules/enquiries/queues.ts — change both
@@ -147,7 +137,7 @@ export function isProcurementPendingEnquiry(e: EnquiryShape): boolean {
   const items = e.items ?? [];
   if (items.length === 0) return false;
   // Dead requirement (client cancelled / already accepted): nothing to quote.
-  if (isZohoClosedStatus((e as any).zohoStatus)) return false;
+  if (isDeadRequirement(e as any)) return false;
   // A live procurement-held ask reopens a row they already concluded.
   if (hasPendingProcurementLoop(e as any)) return true;
   // Concluded by procurement = the way out of the working queue, but only for
@@ -162,7 +152,7 @@ export function isProcurementPendingEnquiry(e: EnquiryShape): boolean {
 export function isProcurementHistoryEnquiry(e: EnquiryShape): boolean {
   const items = e.items ?? [];
   if (items.length === 0) return false;
-  if (isZohoClosedStatus((e as any).zohoStatus)) return true;
+  if (isDeadRequirement(e as any)) return true;
   if (hasPendingProcurementLoop(e as any)) return false;
   // Same fresh-work exception as Active: History is the exact complement.
   if (isSubmitted(e)) return !hasFreshUnquotedWork(e as any);
@@ -174,8 +164,6 @@ export function isManagementPendingEnquiry(e: EnquiryShape): boolean {
   const items = e.items ?? [];
   const reopened = isSentReopened(e as any);
   if (!reopened && String((e as any).rateStatus ?? '') === 'sent') return false;
-  const zs = String((e as any).zohoStatus ?? '').trim().toLowerCase();
-  if (!reopened && zs && zs !== 'draft') return false;
   // Any item needing a decision appears here instantly (correct spec, quoted
   // or internal, not yet finalized) — plus open not-available asks awaiting
   // approval on a non-bypassed item. A bypassed item runs no quoting loop,
@@ -265,7 +253,7 @@ export function ratesCoverage(e: Pick<Enquiry, "items">): { total: number; rated
   };
 }
 
-/** Any open loop record: survives concluded/zoho filters until answered.
+/** Any open loop record: survives concluded filters until answered.
  *  Answered records linger (audit) but are NOT open. Mirror backend queues.ts. */
 export function hasOpenLoop(e: Pick<Enquiry, "items">): boolean {
   return (e.items ?? []).some((it: any) => openLoops(it).length > 0);
@@ -290,23 +278,17 @@ export function hasOpenSalesLoop(e: Pick<Enquiry, "items">): boolean {
 export function isManagementHistoryEnquiry(e: Pick<Enquiry, "items" | "rateStatus">): boolean {
   const items = e.items ?? [];
   if (isManagementPendingEnquiry(e as any)) return false;
-  // Terminal Zoho/sent rows are concluded even with undecided items — the
-  // estimate already left draft (sent/accepted/declined…), so there is no
-  // decision left to make. Mirrors the sales/procurement auto-conclude
-  // (maybePromoteEnquiriesSent in worker/routes/enquiries.ts): flags and
-  // unquoted items never block it. Open sent-revisions stay exempt.
-  // Zero-item rows are included too: a non-draft estimate with nothing logged
+  // Quoted rows (`rateStatus='sent'`) are concluded even with undecided items:
+  // the quotation is out, so there is no decision left to make. Open revisions
+  // stay exempt, and a row merely carrying a quotation record is NOT hidden.
+  // Zero-item rows are included too: a quoted enquiry with nothing logged
   // has nothing to quote or decide — it belongs in History, not Empty.
   // Mirror: backend/.../queues.ts — change both together.
-  if (!isSentReopened(e as any)) {
-    const sent = String((e as any)?.rateStatus ?? '') === 'sent';
-    const zs = String((e as any)?.zohoStatus ?? '').trim().toLowerCase();
-    if (sent || (zs && zs !== 'draft')) return true;
-  }
+  if (!isSentReopened(e as any) && String((e as any)?.rateStatus ?? '') === 'sent') return true;
   if (items.length === 0) return false;
   // Open spec flags hold a draft row out of History: sales still owes fixes
   // (Pending from Sales), even when every non-held item is already decided.
-  // Sent / Zoho-terminal rows returned above — concluded estimates never
+  // Quoted rows returned above — concluded estimates never
   // reopen on stale flags. Mirror: backend/.../queues.ts.
   if (items.some((it) => openLoops(it, 'spec').length > 0)) return false;
   const relevant = items.filter((it) => openLoops(it, 'spec').length === 0

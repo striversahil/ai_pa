@@ -1,5 +1,6 @@
 // Extracted verbatim from client-segments.ts by scripts/refactor/split-module.mjs.
 // client-segments.ts re-exports everything public here, so existing imports keep working.
+import { shareFlight, type Flight } from '../../../shared/single-flight';
 import { getD1Database } from "../../../shared/prisma-d1";
 import { logger } from "../../../shared/logger";
 import { getAllowedTypeBases } from "../../../modules/master-data/type-bases";
@@ -52,7 +53,8 @@ export async function loadManuals(): Promise<Map<string, any>> {
 // (2026-12-08). One lean query is 35 ms / 1.5 MB, and parallel computes in the
 // same isolate share it for MASTER_MEMO_MS.
 const MASTER_MEMO_MS = 60_000;
-let masterMemo: { at: number; rows: Promise<MasterEntry[]> } | null = null;
+let masterMemo: { at: number; rows: MasterEntry[] } | null = null;
+const masterFlights = new Map<string, Flight>();
 
 async function readMasterEntries(): Promise<MasterEntry[]> {
   const db = getD1Database() as any;
@@ -80,12 +82,12 @@ async function readMasterEntries(): Promise<MasterEntry[]> {
 
 export async function loadMasterEntries(): Promise<MasterEntry[]> {
   if (masterMemo && Date.now() - masterMemo.at < MASTER_MEMO_MS) return masterMemo.rows;
-  const memo = { at: Date.now(), rows: readMasterEntries() };
-  masterMemo = memo;
   try {
-    return await memo.rows;
+    const at = Date.now();
+    const rows = await shareFlight(masterFlights, 'master', readMasterEntries);
+    masterMemo = { at, rows };
+    return rows;
   } catch (e: any) {
-    if (masterMemo === memo) masterMemo = null; // never pin a failed read
     logger.warn({ err: e?.message }, 'client-segments: master list read failed');
     return [];
   }

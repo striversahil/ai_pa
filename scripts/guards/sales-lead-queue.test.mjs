@@ -26,7 +26,8 @@ describe('sales pending predicate', () => {
   it('quoted is not pending; under revision is', () => {
     assert.equal(pending({ rateStatus: 'sent' }), false);
     assert.equal(pending({ rateStatus: 'finalized', sentRevisionAt: '2026-12-17T00:00:00Z' }), true);
-    assert.equal(pending({ rateStatus: 'finalized', zohoStatus: 'sent' }), false);
+    // The retired Zoho status hides nothing.
+    assert.equal(pending({ rateStatus: 'finalized', zohoStatus: 'sent' }), true);
   });
   it('won and lost leave the queue', () => {
     assert.equal(pending({ rateStatus: '', status: 'won' }), false);

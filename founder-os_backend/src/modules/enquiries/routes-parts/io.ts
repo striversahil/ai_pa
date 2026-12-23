@@ -110,7 +110,7 @@ export async function procurementQueueList(
   opts: ProcQueueOpts,
 ): Promise<EnquiryResult> {
   const { getManagementQueues } = await import('../queues-cache');
-  const all = await getManagementQueues(store);
+  const all = await getManagementQueues(store, opts.defer);
   const rows = (opts.queue === 'pending' ? all.procPending : all.procHistory) as any[];
   let page: any[];
   const meta: Record<string, unknown> = {};
@@ -488,7 +488,6 @@ async function updateOnce(store: EnquiryStore, me: MeResponse, id: string, body:
     const reviseErr = applySentRevision(updates, {
       storedRateStatus: String((storedForItems as any)?.rateStatus ?? ''),
       storedRevision: String((storedForItems as any)?.sentRevisionAt ?? ''),
-      storedZohoStatus: String((storedForItems as any)?.zohoStatus ?? ''),
       privileged,
     });
     if (reviseErr) return json(403, { error: reviseErr });

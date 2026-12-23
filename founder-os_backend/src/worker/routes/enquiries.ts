@@ -2,7 +2,7 @@
 // routes/enquiries.ts — live sales-pipeline enquiry tracker.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
-import { enquiryMe, enquirySend, EnquiryRoutes, createEnquiryStore, deps, getEstimatesPayload, adminGuard, type Bindings } from '../context';
+import { background, enquiryMe, enquirySend, EnquiryRoutes, createEnquiryStore, deps, getEstimatesPayload, adminGuard, type Bindings } from '../context';
 import { chatTurn, clearSalesChat, executeProposal } from '../../modules/enquiries/chat';
 import { cacheDel } from '../../shared/cache';
 import { gatewayForRequest } from './ai-shared';
@@ -54,8 +54,8 @@ function bustQueues(c: any): void {
   } catch { /* best-effort */ }
 }
 
-// Write-time AI. Handlers either await it (additional-requirements) or hand
-// it to waitUntil (create/PATCH). Intake runs FIRST: the split is the sales
+// Write-time AI. Handlers hand it to waitUntil; the 15-min intake sweep
+// (cron.ts) retries a split that was cut off. Intake runs FIRST: the split is the sales
 // user's visible action, and a 20-90 s extraction pass ahead of it is what
 // starved the create path — waitUntil is cancelled seconds after the
 // response, so the split never even started. Never throws: a failed AI pass
@@ -231,6 +231,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
           limit: Number(c.req.query('limit')),
           aiConfigured: await aiConfigured(c),
           all: c.req.query('all') === '1',
+          defer: (p) => background(c, p),
         });
         return c.json(r.body, r.status as any);
       } catch (e: any) {
@@ -252,7 +253,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     }
     if (!canManageRates(me as any)) return c.json({ error: 'Management access only' }, 403);
     try {
-      const all = await getManagementQueues(createEnquiryStore(c.env));
+      const all = await getManagementQueues(createEnquiryStore(c.env), (p) => background(c, p));
       if (c.req.query('queue') === 'history') {
         // Sorting + a date window over the COMPLETE history (not the page).
         const { historyView } = await import('../../modules/enquiries/queue-sort');
@@ -288,7 +289,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const me = await enquiryMe(c);
     if (!me) return c.json({ error: 'Authentication required' }, 401);
     if (!canManageRates(me as any)) return c.json({ error: 'Management access only' }, 403);
-    const all = await getManagementQueues(createEnquiryStore(c.env));
+    const all = await getManagementQueues(createEnquiryStore(c.env), (p) => background(c, p));
     const rows = discountAuditRows([...all.unprocessed, ...all.history]);
     return c.json({ rows });
   });
@@ -530,8 +531,9 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const r = await EnquiryRoutes.enquiryAddRequirement(createEnquiryStore(c.env), me, c.req.param('id') ?? '', await readBody(c));
     enquirySend(c, r);
     if ((r as any).status === 201) {
-      // Requirement arrives as an aiPending raw item — split inline, same as Add-via-AI.
-      await runEnquiryAi(c, String(c.req.param('id') ?? ''), true);
+      // Saved as an aiPending raw item; the AI split runs after the response
+      // and reaches every screen through its live event, like PATCH.
+      background(c, runEnquiryAi(c, String(c.req.param('id') ?? ''), true));
       bustQueues(c);
     }
     return c.json(r.body, r.status as any);

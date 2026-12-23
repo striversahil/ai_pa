@@ -239,19 +239,24 @@ export interface EnquiryQuoteState { id: string; status: QuoteStatus; quoteNo: s
  *  point is to read the platform's own quote, not the retired Zoho status.
  *  Prefers a live (app-created) quote, then the furthest-along status; ties go
  *  to the most recently touched row. Batched (D1 binds ≤100 vars → 80 ids/query). */
-export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, EnquiryQuoteState>> {
+/** Above this many enquiries one read of the (narrow) quotation columns beats
+ *  one query per 80 ids. */
+const QUOTE_STATE_SCAN_FROM = 400;
+export async function quoteStateByEnquiry(ids: string[], opts: { strict?: boolean } = {}): Promise<Map<string, EnquiryQuoteState>> {
   const uniq = [...new Set((ids ?? []).map((v) => s(v)).filter(Boolean))];
   const out = new Map<string, EnquiryQuoteState>();
   if (!uniq.length) return out;
-  const chunks: string[][] = [];
-  for (let i = 0; i < uniq.length; i += 80) chunks.push(uniq.slice(i, i + 80));
+  const wanted = new Set(uniq);
+  const chunks: Array<string[] | null> = [];
+  if (uniq.length > QUOTE_STATE_SCAN_FROM) chunks.push(null);
+  else for (let i = 0; i < uniq.length; i += 80) chunks.push(uniq.slice(i, i + 80));
   // D1 binds cap at 100 params/statement: one query per 80 ids, all in
   // parallel (a 100-row enquiry page used to await its chunks one by one).
   const parts = await Promise.all(chunks.map((chunk) =>
     db().coreQuote.findMany({
-      where: { enquiryId: { in: chunk } },
+      ...(chunk ? { where: { enquiryId: { in: chunk } } } : {}),
       select: { id: true, enquiryId: true, status: true, quoteNo: true, zohoEstimateId: true, updatedAt: true },
-    }).catch(() => []),
+    }).catch((e: unknown) => { if (opts.strict) throw e; return []; }),
   ));
   const rows: any[] = [];
   for (const part of parts as any[]) for (const r of (part ?? [])) rows.push(r);
@@ -259,7 +264,7 @@ export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, En
   const byId = new Map<string, any[]>();
   for (const r of rows) {
     const id = s(r.enquiryId);
-    if (!id) continue;
+    if (!wanted.has(id)) continue;
     const list = byId.get(id) ?? [];
     list.push(r);
     byId.set(id, list);

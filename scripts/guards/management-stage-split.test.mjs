@@ -93,7 +93,7 @@ describe('review stage split requires an actual quotation for Quote', () => {
   it('management queue rows carry the quote link that drives the stage', () => {
     const cache = read(BACKEND_DIR, 'src', 'modules', 'enquiries', 'queues-cache.ts');
     assert.match(cache, /attachLocalQuoteState\(all/);
-    assert.match(cache, /MGMT_QUEUES_KEY = 'enquiries:queues:v5'/);
+    assert.match(cache, /MGMT_QUEUES_KEY = 'enquiries:queues:v6'/);
     const io = read(BACKEND_DIR, 'src', 'modules', 'enquiries', 'routes-parts', 'io.ts');
     assert.ok((io.match(/attachLocalQuoteState\(/g) ?? []).length >= 4, 'list + both single reads + PATCH echo');
   });

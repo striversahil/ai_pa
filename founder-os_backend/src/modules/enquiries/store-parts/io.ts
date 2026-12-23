@@ -162,7 +162,7 @@ export class D1EnquiryStore implements EnquiryStore {
         `SELECT * ${base} AND (TRIM(COALESCE(sentRevisionAt, '')) <> '' OR COALESCE(rateStatus, '') <> 'sent') ORDER BY createdAt DESC, id DESC`,
       ).all(),
       this.db.prepare(
-        `SELECT * ${base} AND TRIM(COALESCE(sentRevisionAt, '')) = '' AND COALESCE(rateStatus, '') = 'sent' ORDER BY updatedAt DESC, id DESC LIMIT ?`,
+        `SELECT * ${base} AND TRIM(COALESCE(sentRevisionAt, '')) = '' AND rateStatus = 'sent' ORDER BY updatedAt DESC, id DESC LIMIT ?`,
       ).bind(lim).all(),
     ]);
     return {
@@ -176,6 +176,23 @@ export class D1EnquiryStore implements EnquiryStore {
       const n = Number(r?.rev);
       return Number.isFinite(n) ? n : null;
     } catch { return null; }
+  }
+  async changedEnquiryIds(rev: number, max: number) {
+    try {
+      const { results } = await this.db.prepare('SELECT enquiryId FROM EnquiryRowRev WHERE rev > ? LIMIT ?').bind(rev, max).all();
+      return ((results || []) as any[]).map((r) => String(r.enquiryId));
+    } catch { return null; }
+  }
+  async listEnquiriesByIds(ids: string[]) {
+    const out: Enquiry[] = [];
+    for (let i = 0; i < ids.length; i += 90) {
+      const part = ids.slice(i, i + 90);
+      const { results } = await this.db.prepare(
+        `SELECT * FROM Enquiry WHERE id IN (${part.map(() => '?').join(',')}) AND ${LIVE}`,
+      ).bind(...part).all();
+      out.push(...(((results || []) as any[]).map(mapEnquiry).filter(Boolean) as Enquiry[]));
+    }
+    return out;
   }
   async listEnquiriesPaged(offset: number, limit: number) {
     const off = Math.max(0, Math.floor(offset));

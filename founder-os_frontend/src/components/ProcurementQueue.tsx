@@ -14,12 +14,18 @@ import Lightbox from "@/components/Lightbox";
 import { Table, thClass, tdClass } from "@/components/ui/Table";
 import type { Enquiry, EnquiryItem, EnquiryItemRate, LoopKind } from "@/types";
 import { enquiryLabel, historyDateChip } from "@/types";
-import { itemNeedsRates, isOpenSpecFlag, isProcurementHistoryEnquiry, isSubmitted, isFreshQuotableItem, isZohoCancelledStatus, isZohoClosedStatus, procurementSubmittable, hasOpenSalesLoop, openLoops } from "@/enquiry/queue";
+import { itemNeedsRates, isOpenSpecFlag, isProcurementHistoryEnquiry, isSubmitted, isFreshQuotableItem, isDeadRequirement, procurementSubmittable, hasOpenSalesLoop, openLoops } from "@/enquiry/queue";
 import { matchesEnquiryQuery } from "@/enquiry/search";
 import { toEnquiry } from "@/enquiry/normalize";
 import { isProcurementPending, byNewest, fmtDate } from "./procurement-queue/helpers";
 import type { EnquiryList } from "./procurement-queue/types";
 import { EnquiryStatus } from "./procurement-queue/EnquiryStatus";
+
+/** Why a dead requirement left the Active queue, in the platform's own words. */
+const deadRequirementText = (e: unknown): string =>
+  String((e as any)?.quoteStatus ?? '').toLowerCase() === 'accepted'
+    ? "Quotation accepted — order won. No further quoting needed."
+    : "Quotation declined by the client. No further quoting needed.";
 
 // Pieces split into ./procurement-queue/ (importable on their own); re-exported for compat.
 export { isProcurementPending } from "./procurement-queue/helpers";
@@ -196,7 +202,7 @@ export default function ProcurementQueue() {
     // Local-filtered with the query like every other section (server matches
     // already exclude item-less rows, so in server mode this simply empties).
     () => {
-      const base = [...enquiries].filter((e) => (e.items ?? []).length === 0 && !isZohoClosedStatus((e as any)?.zohoStatus)).sort(byNewest);
+      const base = [...enquiries].filter((e) => (e.items ?? []).length === 0 && !isDeadRequirement(e as any)).sort(byNewest);
       const q = searchQuery.trim();
       return q ? base.filter((e) => matchesEnquiryQuery(e, q)) : base;
     },
@@ -654,17 +660,12 @@ export default function ProcurementQueue() {
                   </div>
                 );
               }
-              // Auto-concluded rows (Zoho declined/accepted/…) name the
+              // Auto-concluded rows (quotation accepted/declined) name the
               // reason — terminal client decisions need no further quoting.
-              const closed = isZohoClosedStatus((selEnquiry as any)?.zohoStatus);
-              const accepted = closed && !isZohoCancelledStatus((selEnquiry as any)?.zohoStatus);
+              const closed = isDeadRequirement(selEnquiry as any);
               return (
                 <p className={`rounded-xl border px-3 py-2 text-[11px] font-bold ${closed ? "border-zinc-500/30 bg-zinc-500/5 text-[var(--text-secondary)]" : "border-emerald-500/30 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400"}`}>
-                  {accepted
-                    ? `Auto-concluded — Zoho estimate ${String((selEnquiry as any)?.zohoStatus ?? 'accepted')} (order won). No further quoting needed.`
-                    : closed
-                      ? `Auto-concluded — Zoho estimate ${String((selEnquiry as any)?.zohoStatus ?? 'declined')} (requirement cancelled client-side). No further quoting needed.`
-                      : "Enquiry Concluded — vendor rates locked. Management sees the live quotes already; late quotes reopen via a management rate request."}
+                  {closed ? deadRequirementText(selEnquiry) : "Enquiry Concluded — vendor rates locked. Management sees the live quotes already; late quotes reopen via a management rate request."}
                 </p>
               );
             }
@@ -676,16 +677,12 @@ export default function ProcurementQueue() {
               );
             }
             const gate = procurementSubmittable(selEnquiry);
-            // Closed requirement (terminal Zoho state): no conclude click
-            // needed — it is already out of Active (auto-conclude stamps the
-            // handoff in the background).
-            if (isZohoClosedStatus((selEnquiry as any)?.zohoStatus)) {
-              const accepted = !isZohoCancelledStatus((selEnquiry as any)?.zohoStatus);
+            // Closed requirement (client accepted or declined our quotation): no conclude click
+            // needed — it is already out of Active.
+            if (isDeadRequirement(selEnquiry as any)) {
               return (
                 <p className="rounded-xl border border-zinc-500/30 bg-zinc-500/5 px-3 py-2 text-[11px] font-bold text-[var(--text-secondary)]">
-                  {accepted
-                    ? `Auto-concluded — Zoho estimate ${String((selEnquiry as any)?.zohoStatus ?? 'accepted')} (order won). No further quoting needed.`
-                    : `Auto-concluded — Zoho estimate ${String((selEnquiry as any)?.zohoStatus ?? 'declined')} (requirement cancelled client-side). No further quoting needed.`}
+                  {deadRequirementText(selEnquiry)}
                 </p>
               );
             }

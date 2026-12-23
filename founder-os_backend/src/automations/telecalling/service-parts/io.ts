@@ -17,6 +17,7 @@ const LEADS_PER_AGENT_PER_DAY = 10;
 import type { AutomationContext } from "../../../modules/automation/types";
 import { DATE_RE, istDate } from "../util";
 import { cached, cacheGet, cacheSet, cacheRevs, cachedWithStatus } from "../../../shared/cache";
+import { riskBlock, scopeBoard, type BoardScopeSource } from "./board-scope";
 import { resolveDrillScope, buildRegionDrill, buildAllRegionFollowUps, loadRoster } from "./drill";
 import { isValidRegion, REGIONS, tlRegions, DAILY_TL_RESELLER_TARGET, TL_LEVELS } from "../regions";
 import { loadSalesRegions } from "../../../modules/sales-regions/regions";
@@ -30,7 +31,7 @@ import type { ClientSegmentKind } from "../client-segments";
 import { getRiskItems } from "../risk";
 import { DEFAULT_TARGET_START, TARGET_START_KEY, weekStartOf, buildRegionTargets, workingDaysBetweenExcluding, DAILY_REGION_TARGET, isSunday } from "../targets";
 import type { RegionTarget } from "../targets";
-import { istDayOf, UNATTRIBUTED_LEADS_KEY, listDays, UNATTRIBUTED_CLOSE_KEY, weekdayOf, resolvePeriod, periodPrefix, RISK_LIST_CAP } from "./pure";
+import { istDayOf, UNATTRIBUTED_LEADS_KEY, listDays, UNATTRIBUTED_CLOSE_KEY, weekdayOf, resolvePeriod, periodPrefix } from "./pure";
 import type { TelecallingDailyRow, SalesHoliday } from "./types";
 
 const TELE_LAST_TTL_MS = 30 * 60 * 1000;
@@ -310,13 +311,13 @@ export async function getTelecallingDashboardData(ctx?: AutomationContext): Prom
   const win = resolvePeriod(q, istDate());
   const periodToken = win ? (win.kind === 'custom' ? `${win.from}:${win.to}` : period) : 'today';
   const agent = typeof q.agent === 'string' && q.agent ? q.agent : '';
-  // Include selfAgentId so a scoped staff member never receives a cached
-  // team-wide (managed) payload — each user's view is isolated in the cache.
+  // Set for NON-managers only. One team board is cached for everyone and
+  // `scopeBoard` narrows it, so a staff member never receives the managed one.
   const selfAgentId = typeof q.selfAgentId === 'string' && q.selfAgentId ? q.selfAgentId : '';
   const wantDaily = String(q.daily ?? '') === '1' || String(q.daily ?? '').toLowerCase() === 'true';
   const wantFollowUps = String(q.follow_ups ?? '') === '1' || String(q.follow_ups ?? '').toLowerCase() === 'true';
-  const cacheKey = `telecalling:dashboard:v3:${revs}:${periodToken}:${requestedDay}:${agent}:${selfAgentId}:${wantDaily ? 'daily' : ''}`;
-  const lastBaseKey = `telecalling-swr:dashboard:${periodToken}:${requestedDay}:${agent}:${selfAgentId}:${wantDaily ? 'daily' : ''}`;
+  const cacheKey = `telecalling:dashboard:v4:${revs}:${periodToken}:${requestedDay}:${agent}:${wantDaily ? 'daily' : ''}`;
+  const lastBaseKey = `telecalling-swr:dashboard:v4:${periodToken}:${requestedDay}:${agent}:${wantDaily ? 'daily' : ''}`;
   const waitUntil = ctx?.waitUntil;
   const followUpsFor = async (scopeKey: string, allowed: string[] | null) => {
     const got = await swrCached<Record<string, any>>(
@@ -338,7 +339,7 @@ export async function getTelecallingDashboardData(ctx?: AutomationContext): Prom
     ? followUpsFor('all', null).catch(() => null)
     : null;
   const baseRes = await basePromise;
-  const base = baseRes.value;
+  const base = scopeBoard(baseRes.value, selfAgentId);
   let swrPending = baseRes.stale;
   const payload: any = {
     ...base,
@@ -1324,11 +1325,8 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
   }));
 
   // ── Recent activity ──────────────────────────────────────────────────────────
-  // Viewer scope: the route injects `selfAgentId` for NON-admin users only, so
-  // its absence means root/sales-head. `canManage` and the at-risk/recent
-  // filters below hang off it. (Region drills do not reach this code — they are
-  // served by service-parts/drill.ts.)
-  const selfAgentId = typeof q.selfAgentId === 'string' && q.selfAgentId ? q.selfAgentId : null;
+  // The board is computed for the whole team; board-scope.ts narrows at-risk,
+  // recent and unmapped to the viewer on the way out of the cache.
   const recentRows = await prisma.estimate.findMany({
     where: { status: { in: ['sent', 'accepted', 'confirmed', 'declined'] } },
     orderBy: { lastSyncTime: 'desc' },
@@ -1346,25 +1344,6 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     status: e.status,
     region: String(e.region ?? ''),
   }));
-
-  // Can-manage: the route only injects selfAgentId for NON-admin users, so
-  // its absence means the viewer is root/sales-head.
-  const canManage = !selfAgentId;
-  const selfStaff = selfAgentId ? staffRows.get(selfAgentId) ?? null : null;
-  const selfRegion = selfStaff?.region ?? '';
-
-  // Non-managing staff are scoped to their OWN region(s): the team leaderboard
-  // (region cards) stays visible, but at-risk/recent lists carry only their
-  // region's rows. A person holding any number of regions sees ALL of them.
-  const selfRegions: string[] = selfStaff ? tlRegions(selfStaff) : [];
-  const inSelfRegions = (r: string): boolean =>
-    selfRegions.length === 0 ? !r : selfRegions.includes(r);
-  const scopedRiskItems = canManage
-    ? riskItems
-    : riskItems.filter((r) => inSelfRegions(r.region));
-  const scopedRecent = canManage
-    ? recent
-    : recent.filter((r) => inSelfRegions(String(r.region ?? '')));
 
   // Phase 3d sales shadow (leaderboard-only, log-only): compare core_sale vs
   // live Estimate headers. Served values never change — diffs log as
@@ -1402,7 +1381,6 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
       // Sales taxonomy: the region table first-class in the payload.
       taxonomy: regionDefs.map((r) => ({ id: r.id, name: r.name, tl: r.tl, states: r.states })),
       tlLevels: TL_LEVELS,
-      canManage,
       unmatchedSentCount: unmappedCount,
       unmappedSentCount: unmappedCount,
       telecallerCount: telecallers.length,
@@ -1424,13 +1402,6 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
       // gone on purpose — two competing bars made every number arguable.
       teamTarget,
       workingDays,
-      selfAgentId: selfAgentId ?? null,
-      viewer: {
-        staffId: selfAgentId ?? null,
-        name: selfStaff?.name ?? null,
-        region: selfRegion || null,
-        tlLevel: selfStaff?.tlLevel ?? null,
-      },
       // History epoch (founder-approved live reset): points read start here.
       epoch,
       epochKey: EPOCH_SETTING_KEY,
@@ -1438,22 +1409,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     kpi,
     // Founder pre-warning over the open pipeline (informational): no-activity
     // or stale next-step estimates, sorted by value.
-    risk: {
-      counts: {
-        open: scopedRiskItems.length,
-        ok: scopedRiskItems.filter((r) => r.risk === 'ok').length,
-        pending: scopedRiskItems.filter((r) => r.risk === 'pending').length,
-        red: scopedRiskItems.filter((r) => r.risk === 'red').length,
-        zombie: scopedRiskItems.filter((r) => r.risk === 'zombie').length,
-      },
-      valueAtRisk: scopedRiskItems
-        .filter((r) => r.risk === 'red' || r.risk === 'zombie')
-        .reduce((s, r) => s + r.total, 0),
-      atRisk: scopedRiskItems
-        .filter((r) => r.risk === 'red' || r.risk === 'zombie')
-        .sort((a, b) => b.total - a.total)
-        .slice(0, RISK_LIST_CAP),
-    },
+    risk: riskBlock(riskItems),
     // Region cards — the heart of the sales leaderboard.
     regions,
     // TL1 reseller targets (founder 2026-11-05): one row per TL1 with a region
@@ -1464,13 +1420,11 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     unmappedStaff,
     // Unmapped estimates (region '') across sent/accepted/confirmed/declined —
     // privileged only.
-    ...(canManage ? {
-      unmapped: {
-        count: unmappedCount,
-        value: Math.round(unmappedValue),
-        items: unmappedSent,
-      },
-    } : {}),
+    unmapped: {
+      count: unmappedCount,
+      value: Math.round(unmappedValue),
+      items: unmappedSent,
+    },
     // Accepted value no region can claim — visible to EVERYONE, because these
     // rows are the answer to "why don't the region cards add up to the total?".
     // direct   = Sales Head / HQ remainder (resolved rows are re-homed: consumer
@@ -1487,7 +1441,12 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
       rehomedValue: directReValue,
     },
     unlinked: { ...roundAgg(wonSnapshot.unlinked), items: wonSnapshot.unlinked.items, label: 'Needs region mapping', kind: 'unlinked' },
-    recent: scopedRecent,
+    recent,
+    _scope: {
+      risk: riskItems,
+      recent,
+      staff: Object.fromEntries([...staffRows].map(([id, r]) => [id, { name: r.name, region: r.region ?? '', regions: tlRegions(r), tlLevel: r.tlLevel ?? null }])),
+    } satisfies BoardScopeSource,
     // Manager daily breakdown (only when ?daily=1 in period mode): per-day ×
     // per-staff closes w/ estimate tags, calls, leads. Absent otherwise so
     // dashboard loads stay light.

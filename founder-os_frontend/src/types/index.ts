@@ -213,8 +213,7 @@ export {
   isFreshQuotableItem,
   isProcurementPendingEnquiry,
   isProcurementHistoryEnquiry,
-  isZohoCancelledStatus,
-  isZohoClosedStatus,
+  isDeadRequirement,
   isManagementPendingEnquiry,
   procurementSubmittable,
   isManagementHistoryEnquiry,
@@ -269,10 +268,6 @@ export interface Enquiry {
   /** Conclude-revision verb (PATCH body only, never stored): closes an under-revision
    *  enquiry back to `sent` once every revision item is decided. */
   concludeRevision?: boolean;
-  /** Live Zoho status for the linked estimate (from Estimate table, 5-min sync).
-   *  Enriched by GET /api/enquiries list/single — no extra Zoho read, no AI.
-   *  Legacy: the platform's OWN quote state below is the source of truth. */
-  zohoStatus?: string | null;
   /** The platform's own quotation state for this enquiry (draft/issued/sent/
    *  accepted/declined). Enriched by the enquiry read; drives the status chip. */
   quoteStatus?: string | null;
