@@ -91,8 +91,8 @@ bars, and the separate "individual leaderboard" ranking.
 
 ## Dashboard
 
-`GET /api/automations/telecalling/data` (5-min KV-cached, converters
-shortcut). Payload:
+`GET /api/automations/telecalling/data` (approved login required since
+2026-12-23; 5-min KV-cached, converters shortcut). Payload:
 
 - `meta` — period/labels, workingDays, viewer region restriction via scope,
   epoch, unmapped lead count, `teamTarget` (team roll-up of the four region

@@ -608,8 +608,8 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
     }
   }, []);
 
-  const deleteEnquiry = useCallback(async (id: string) => {
-    await persist('DELETE', `/api/enquiries/${id}`);
+  const deleteEnquiry = useCallback(async (id: string, remark: string) => {
+    await persist('DELETE', `/api/enquiries/${id}`, { remark });
     setEnquiriesSynced(enquiriesRef.current.filter((x) => x.id !== id));
     setComments((prev) => prev.filter((c) => c.enquiryId !== id));
   }, []);

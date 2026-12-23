@@ -250,8 +250,8 @@ export default function EnquiryTracker({ createTrigger = null, externalOpenId = 
     setLightbox({ images, index });
   }, []);
 
-  const handleDeleteEnquiry = useCallback(async (id: string) => {
-    await deleteEnquiry(id);
+  const handleDeleteEnquiry = useCallback(async (id: string, remark: string) => {
+    await deleteEnquiry(id, remark);
     if (selectedId === id) setSelectedId(null);
   }, [selectedId, deleteEnquiry]);
 
@@ -340,7 +340,7 @@ export default function EnquiryTracker({ createTrigger = null, externalOpenId = 
           onClassifyItem={(id, idx, productId) => handleClassifyItem(id, idx, productId)}
           onMarkSent={(id) => handleMarkSent(id)}
           onConcludeRevision={(id) => handleConcludeRevision(id)}
-          onDeleteEnquiry={(id) => void handleDeleteEnquiry(id)}
+          onDeleteEnquiry={handleDeleteEnquiry}
           onOpenEdit={(e) => { setEditingEnquiry(e); setIsAddModalOpen(true); }}
           onBack={() => setSelectedId(null)}
           onOpenLightbox={handleOpenLightbox}

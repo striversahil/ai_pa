@@ -567,20 +567,6 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
   };
 }
 
-export async function enquiryDelete(store: EnquiryStore, me: MeResponse, id: string): Promise<EnquiryResult> {
-  const doomed = await store.getEnquiry(id).catch(() => null);
-  await store.deleteEnquiry(id);
-  // Unlink: the deleted row's EST No. must not keep a stale By behind.
-  try {
-    const num = String((doomed as any)?.estNumber ?? '').trim();
-    if (num) {
-      const { reconcileEstimateCreator } = await import('../estimate-link');
-      await reconcileEstimateCreator(num);
-    }
-  } catch { /* fail-open */ }
-  return { status: 200, body: { ok: true }, live: { type: LiveEvent.Enquiries, extra: { action: "deleted", id } } };
-}
-
 /**
  * Scoped single-row read for live merge: the broadcast carries ids only, so
  * each view fetches the one changed row (server-scoped) instead of the full

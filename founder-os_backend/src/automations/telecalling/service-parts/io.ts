@@ -75,9 +75,10 @@ export async function getEnquiryLeadCounts(from: string, to: string): Promise<Ma
     // stored value is odd (they are skipped either way).
     const rows = await prisma.enquiry.findMany({
       where: { createdAt: { gte: `${from}T00:00:00`, lte: `${to}T23:59:59.999Z` } },
-      select: { assignedAgentId: true, createdAt: true },
+      select: { assignedAgentId: true, createdAt: true, unqualifiedAt: true },
     });
     for (const r of (rows as any[]) ?? []) {
+      if (r?.unqualifiedAt) continue; // deleted enquiries are not leads
       const d = istDayOf(r?.createdAt);
       if (!d || d < from || d > to) continue;
       const agent = String(r?.assignedAgentId ?? '').trim();

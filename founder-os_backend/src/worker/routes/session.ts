@@ -7,8 +7,7 @@
 //
 // Read-only and never touches the automation registry (enable/pause/config
 // live in routes/automations.ts). Viewer scoping: modules/workspaces/scoping.ts.
-// The two founder-approved publicData workspaces are AUTH_EXEMPT on the data
-// path (context.ts, derived from the catalog); everything else needs a session.
+// Every path needs a session; no workspace data is public (founder 2026-12-23).
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
 import { deps, type Bindings } from '../context';

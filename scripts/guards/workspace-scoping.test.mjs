@@ -35,7 +35,7 @@ function resolvers(viewer, over = {}) {
 const run = (slug, viewer, query = {}, over) => sc.scopeWorkspaceQuery(slug, query, resolvers(viewer, over));
 
 describe('telecalling', () => {
-  it('drops client selfAgentId for anonymous viewers (public endpoint)', async () => {
+  it('drops client selfAgentId when no viewer resolves (auth off in dev)', async () => {
     assert.deepEqual(await run('telecalling', null, { selfAgentId: 'evil', converters: '1' }), { ok: true, query: { converters: '1' } });
   });
   it('injects the agent roster id for a plain telecaller', async () => {

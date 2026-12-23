@@ -468,17 +468,6 @@ app.post('/api/enquiries/:id/additional-requirements', async (req, res) => {
     try { void runEnquiryExtractionLocal(String(req.params.id)); } catch { /* ignore */ }
   }
 });
-app.delete('/api/enquiries/:id', async (req, res) => {
-  const me = await enquiryMe(req);
-  if (!me) return res.status(401).json({ error: 'Authentication required' });
-  const r = await EnquiryRoutes.enquiryDelete(enquiryStore, me, req.params.id);
-  if (r.status === 200) {
-    try { await cacheDel(`enquiry:redacted:${req.params.id}`); } catch { /* best-effort */ }
-    try { await cacheDel('enquiry-tracker:data'); } catch { /* best-effort */ }
-    try { await EnquiryRoutes.invalidateManagementQueues(); } catch { /* best-effort */ }
-  }
-  res.status(r.status).json(r.body);
-});
 // Management Review queues (KV-cached, root-only) — mirror of the Worker
 // GET /api/enquiries/queues. Must stay above `/api/enquiries/:id`.
 app.get('/api/enquiries/queues', async (req, res) => {

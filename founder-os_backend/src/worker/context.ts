@@ -27,7 +27,7 @@ import { getViewerMe } from './viewer';
 import { setGatewayMetricSink } from '../shared/ai-gateway-parts/metrics';
 import { recordKeyCall } from './ai-gateway-health';
 import { readViewAsCookie, isReadOnlyViewAsRequest, clearViewAsCookieHeader } from '../modules/auth/view-as-pure';
-import { publicDataPaths } from '../modules/workspaces/catalog';
+import { isSalesDataPath } from '../modules/auth/sales-data-gate';
 
 export type Bindings = {
   DB: D1Database;
@@ -216,7 +216,6 @@ export function isSecure(c: any): boolean {
   return new URL(c.req.url).protocol === 'https:';
 }
 export const AUTH_EXEMPT = [
-  '/api/debug/',
   '/api/auth/',
   '/api/runner/',
   '/api/trigger/',
@@ -225,12 +224,6 @@ export const AUTH_EXEMPT = [
   '/api/status',
   '/webhook',
   '/dashboard',
-  // Team-performance dashboards are safe to view without a session (the login
-  // cookie is host-scoped, so preview subdomains would otherwise see 401).
-  // Derived from the workspace catalog (`publicData: true` entries) — the
-  // legacy alias path and the canonical /session path stay in lockstep.
-  ...publicDataPaths('/api/automations'),
-  ...publicDataPaths('/api/session/workspaces'),
   // LinkedIn explainer visuals: public-by-design marketing diagrams (UUID ids
   // unguessable). <img> subrequests can't carry auth reliably — see
   // routes/linkedin.ts header. Draft text + actions stay gated.
@@ -586,6 +579,7 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
       if (c.req.header('upgrade')?.toLowerCase() === 'websocket') return c.body(null, 401);
       return c.json({ error: 'Authentication required' }, 401);
     }
+    if (isSalesDataPath(path) && !isApproved(me)) return c.json({ error: 'Approval required' }, 403);
     await next();
   });
 

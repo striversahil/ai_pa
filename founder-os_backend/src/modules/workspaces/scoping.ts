@@ -13,7 +13,7 @@
 //
 // Rules preserved on purpose (do not "simplify"):
 //  • telecalling deletes client-supplied `selfAgentId` FIRST, always — the
-//    endpoint is publicData, so the query string is untrusted.
+//    query string is untrusted.
 //  • telecalling/accounts/digital-marketing/human-resources swallow lookup
 //    errors (unscoped), as before.
 //  • accounts denies signed-in viewers without the workspace grant (403).

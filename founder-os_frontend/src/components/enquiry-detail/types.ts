@@ -24,7 +24,7 @@ export interface EnquiryDetailProps {
   /** Last save failure from useEnquiryData (bannered — never a silent revert). */
   saveError?: string | null;
   onDismissSaveError?: () => void;
-  onDeleteEnquiry: (id: string) => void;
+  onDeleteEnquiry: (id: string, remark: string) => Promise<void>;
   onOpenEdit: (enq: Enquiry) => void;
   onBack: () => void;
   onOpenLightbox: (url: string, list?: string[], idx?: number) => void;

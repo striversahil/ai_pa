@@ -39,7 +39,7 @@ export default function LeadRow({ lead, onCreateEnquiry, onLink, onEdit, onUnqua
           </p>
         ) : null}
         {lead.stage === "unqualified" && lead.reasonDetail ? (
-          <p className="whitespace-pre-wrap text-[var(--text-tertiary)]">Not worked — {lead.reasonDetail}</p>
+          <p className="whitespace-pre-wrap text-[var(--text-tertiary)]">{lead.unqualifiedBy ? `Enquiry deleted by ${lead.unqualifiedBy}` : "Not worked"} — {lead.reasonDetail}</p>
         ) : null}
       </div>
       {isNew ? (

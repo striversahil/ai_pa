@@ -16,6 +16,7 @@ import { resolveCaller } from '../../modules/core/permissions';
 import { getViewerMe } from '../viewer';
 import { readBody } from '../http';
 import { tlRegions } from '../../automations/telecalling/regions';
+import { withUnqualifiedCounts, withUnqualifiedStage } from '../../modules/enquiries/unqualify';
 
 function shapeLead(r: any): any {
   return {
@@ -45,6 +46,7 @@ function shapeLead(r: any): any {
     stage: String((r as any).stage ?? ''),
     leadNo: String((r as any).leadNo ?? ''),
     rawText: String((r as any).rawText ?? ''),
+    unqualifiedBy: String((r as any).unqualifiedBy ?? ''),
   };
 }
 
@@ -233,7 +235,11 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const q = String(c.req.query('q') ?? '');
       const page = Math.max(1, Number(c.req.query('page') ?? 1) || 1);
       const limit = Math.min(100, Math.max(1, Number(c.req.query('limit') ?? 50) || 50));
-      const rows = await listCaptureLeads(db, { stage, q, limit: 2000 });
+      // A deleted enquiry's capture reads Unqualified, so those two stages are
+      // filtered after the overlay, not in SQL.
+      const overlaid = stage === 'qualified' || stage === 'unqualified';
+      const all = await withUnqualifiedStage(db, await listCaptureLeads(db, { stage: overlaid ? 'all' : stage, q, limit: 2000 }));
+      const rows = overlaid ? all.filter((r) => r.stage === stage) : all;
       const scoped = captureScoped(p, v.me, caller, ros, rows);
       const total = scoped.length;
       const totalPages = Math.max(1, Math.ceil(total / limit));
@@ -252,7 +258,7 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
     if (v.error) return v.error;
     try {
       const { captureCounts } = await import('../../modules/core/leads');
-      return c.json(await captureCounts(c.env.DB));
+      return c.json(await withUnqualifiedCounts(c.env.DB, await captureCounts(c.env.DB)));
     } catch (e: any) {
       return c.json({ error: e?.message ?? 'counts unavailable' }, 500);
     }

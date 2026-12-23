@@ -21,6 +21,8 @@ export interface CaptureLead {
   expectedRateAmount: number | null;
   disqualifyReason: string;
   reasonDetail: string;
+  /** Who deleted the linked enquiry; '' when marked unqualified in Quick Capture. */
+  unqualifiedBy: string;
   qualifiedBy: string;
   qualifiedAt: string;
   enquiryId: string;

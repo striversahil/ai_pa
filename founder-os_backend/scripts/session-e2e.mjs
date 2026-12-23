@@ -86,15 +86,32 @@ check('master-data refused without grant (403)', r.status === 403);
 r = await call('/api/session/workspaces/stock/data');
 check('non-public workspace data needs a session (401)', r.status === 401);
 r = await call('/api/session/workspaces/telecalling/data');
-check('telecalling data stays public (founder decision)', r.status === 200);
+check('telecalling data needs a session (401)', r.status === 401, String(r.status));
+r = await call('/api/automations/telecalling/data');
+check('telecalling data alias needs a session (401)', r.status === 401, String(r.status));
+// Signed in but never approved (no scope, no role): no sales data at all.
+for (const p of ['/api/session/workspaces/telecalling/data', '/api/automations/telecalling/data', '/api/enquiries', '/api/enquiries/x', '/api/leads/capture', '/api/core-quotes', '/api/estimates']) {
+  r = await call(p, 'nobody');
+  check(`unapproved login refused: ${p} (403)`, r.status === 403, String(r.status));
+}
+r = await call('/api/session/workspaces/telecalling/data', 'stockkeeper');
+check('approved login reads telecalling data', r.status === 200, String(r.status));
+for (const [who, want] of [[undefined, 401], ['nobody', 403], ['stockkeeper', 403]]) {
+  r = await call('/api/debug/egress', who);
+  check(`debug routes refuse ${who ?? 'anonymous'} (${want})`, r.status === want, String(r.status));
+}
+for (const [who, want] of [[undefined, 401], ['nobody', 403], ['stockkeeper', 403], ['root', 200]]) {
+  r = await call('/api/master-data/export/fields', who);
+  check(`customer export: ${who ?? 'anonymous'} → ${want}`, r.status === want, String(r.status));
+}
 
 r = await call('/api/estimates/movement');
 check('movement needs a session (401)', r.status === 401);
-r = await call('/api/estimates/movement?from=2026-11-01&to=2026-11-14', 'nobody');
+r = await call('/api/estimates/movement?from=2026-11-01&to=2026-11-14', 'stockkeeper');
 check('movement signed-in → 200 + shape', r.status === 200 && r.body?.salesOrders && r.body?.byRegion && r.body?.from === '2026-11-01', String(r.status));
 r = await call('/api/estimates/segments');
 check('segments needs a session (401)', r.status === 401);
-r = await call('/api/estimates/segments', 'nobody');
+r = await call('/api/estimates/segments', 'stockkeeper');
 check('segments signed-in → 200 + map', r.status === 200 && r.body && typeof r.body === 'object', String(r.status));
 // District round-trip: book row → paged list filters on it + summary lists it.
 await db.prepare("INSERT INTO core_customer (id, zohoCustomerId, displayName, region, state, district, status) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -109,7 +126,7 @@ r = await call('/api/master-data/summary?region=R1&state=Uttar+Pradesh', 'nobody
 check('master-data summary refused without grant (403)', r.status === 403, String(r.status));
 r = await call('/api/master-data/summary?region=R1&state=Uttar+Pradesh', 'root');
 check('master-data summary shape', r.status === 200 && Array.isArray(r.body?.options?.districts) && typeof r.body?.summary?.total === 'number' && typeof r.body?.byRegion === 'object', String(r.status));
-r = await call('/api/estimates/movement?from=junk&region=R9', 'nobody');
+r = await call('/api/estimates/movement?from=junk&region=R9', 'stockkeeper');
 check('movement clamps bad range/region', r.status === 200 && r.body?.from === r.body?.to && r.body?.region === 'all', JSON.stringify({ from: r.body?.from, to: r.body?.to, region: r.body?.region }));
 
 console.log(fail ? `\n${fail} FAILED` : '\nall session checks passed');

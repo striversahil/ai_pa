@@ -20,6 +20,8 @@ import { requireSalesManager } from './sales-access';
 import { readBody, writeError } from '../http';
 import { applyClientLink, planClientLink } from '../../modules/client-link/service';
 import { logEnquiry } from '../../modules/enquiries/audit';
+import { unqualifyEnquiry } from '../../modules/enquiries/unqualify';
+import { LiveEvent, broadcastLive } from '../../live';
 import { discountAuditRows, applyDiscountRepair } from '../../modules/enquiries/discount-audit';
 
 /** Actor name for the audit trail (login name, else email). */
@@ -534,19 +536,20 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     }
     return c.json(r.body, r.status as any);
   });
+  // Delete = mark its Quick Capture unqualified with a mandatory remark. The
+  // enquiry is kept (founder decision 2026-12-23, modules/enquiries/unqualify.ts).
   app.delete('/api/enquiries/:id', async (c) => {
     const me = await enquiryMe(c);
     if (!me) return c.json({ error: 'Authentication required' }, 401);
-    const r = await EnquiryRoutes.enquiryDelete(createEnquiryStore(c.env), me, c.req.param('id') ?? '');
-    enquirySend(c, r);
-    if ((r as any).status === 200) {
-      await logEnquiry({ enquiryId: String(c.req.param('id') ?? ''), eventType: 'enquiry.deleted', actorName: actorOf(me), source: 'UI' }).catch(() => {});
-      try {
-        await cacheDel(`enquiry:redacted:${c.req.param('id') ?? ''}`);
-      } catch { /* best-effort */ }
+    const id = c.req.param('id') ?? '';
+    const r = await unqualifyEnquiry(c.env.DB, id, (await readBody(c))?.remark, actorOf(me));
+    if (r.status !== 200) return c.json({ error: r.error }, r.status);
+    if (r.changed) {
+      enquirySend(c, { live: { type: LiveEvent.Enquiries, extra: { action: 'deleted', id } } });
+      broadcastLive(c, LiveEvent.Leads, {});
       bustQueues(c);
     }
-    return c.json(r.body, r.status as any);
+    return c.json({ ok: true });
   });
   // Scoped single-row read for live merge (see enquiryGet): the broadcast
   // carries ids only, so views fetch the one changed row. Restricted
@@ -626,6 +629,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     }
   });
   app.post('/api/debug/chat-test', async (c) => {
+    const denied = await adminGuard(c); if (denied) return denied;
     const body = await readBody(c);
     const msg = String(body?.message ?? 'ping').slice(0, 500);
     try {
@@ -637,6 +641,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     }
   });
   app.get('/api/debug/chat-test', async (c) => {
+    const denied = await adminGuard(c); if (denied) return denied;
     const msg = String(c.req.query('message') ?? 'ping').slice(0, 500);
     // ?provider=…&model=… — per-provider health/latency probe (owner testing).
     const provider = String(c.req.query('provider') ?? '').trim() || undefined;
@@ -652,6 +657,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
   });
   // Debug: worker egress identity.
   app.get('/api/debug/egress', async (c) => {
+    const denied = await adminGuard(c); if (denied) return denied;
     try {
       const r = await fetch('https://www.cloudflare.com/cdn-cgi/trace', { signal: AbortSignal.timeout(10000) });
       const text = await r.text();
@@ -662,8 +668,9 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
       return c.json({ ok: false, error: String(e?.message ?? e).slice(0, 300) }, 500);
     }
   });
-  // Debug: vision intake without auth (owner testing — parses image+text, no GH Actions)
+  // Debug: vision intake, root only (owner testing — parses image+text, no GH Actions)
   app.post('/api/debug/vision-intake/:id', async (c) => {
+    const denied = await adminGuard(c); if (denied) return denied;
     const id = c.req.param('id') ?? '';
     // ?provider= pins one chain leg (bulk backfills — no failover).
     const forceProvider = (c.req.query('provider') ?? '').trim() || undefined;
@@ -677,12 +684,13 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
       return c.json({ ok: false, error: String(e?.message ?? e).slice(0, 1000), stack: String(e?.stack ?? '').slice(0, 800) }, 500);
     }
   });
-  // Debug: real copilot without auth (for owner testing only — no PII leak, just this enquiry)
+  // Debug: real copilot, root only (owner testing)
   app.post('/api/debug/enquiry-chat/:id', async (c) => {
+    const denied = await adminGuard(c); if (denied) return denied;
     const id = c.req.param('id') ?? '';
     const body = await readBody(c);
     const message = String(body?.message ?? 'Say hello').slice(0, 500);
-    // Mock privileged user (bypasses Google OAuth for debug)
+    // Runs as a mock privileged user; adminGuard above is the gate
     const me: any = { user: { email: 'debug@local', id: 'debug' }, scopes: ['admin','sales','enquiry-tracker'] };
     try {
       const { chatTurn } = await import('../../modules/enquiries/chat');

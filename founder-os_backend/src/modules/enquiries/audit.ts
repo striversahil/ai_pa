@@ -4,10 +4,10 @@
 // (enquiry.*). Called from the enquiry route handlers (create/update/delete/conclude)
 // where the actor is known. Best-effort: writeLog never throws, so an audit hiccup
 // never fails a save.
-import { writeLog, type EventSource } from '../../shared/core-log';
+import { writeLog, type EventSource, type LogEntry } from '../../shared/core-log';
 import { getD1Database } from '../../shared/prisma-d1';
 
-export async function logEnquiry(a: {
+export interface EnquiryLogInput {
   enquiryId: string;
   enquiryNumber?: string;
   eventType: string;
@@ -16,8 +16,10 @@ export async function logEnquiry(a: {
   note?: string;
   from?: string;
   to?: string;
-}): Promise<void> {
-  await writeLog(getD1Database(), {
+}
+
+export function enquiryLogEntry(a: EnquiryLogInput): LogEntry {
+  return {
     domain: 'enquiry',
     entityType: 'enquiry',
     entityId: String(a.enquiryId),
@@ -31,5 +33,9 @@ export async function logEnquiry(a: {
     toValue: a.to ?? null,
     note: a.note ?? null,
     correlationId: String(a.enquiryId),
-  });
+  };
+}
+
+export async function logEnquiry(a: EnquiryLogInput): Promise<void> {
+  await writeLog(getD1Database(), enquiryLogEntry(a));
 }

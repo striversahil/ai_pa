@@ -14,6 +14,7 @@ import { isOpenSpecFlag } from "@/enquiry/queue";
 import { enquiryRateState } from "@/enquiry/rate-state";
 import DetailHeader from "./enquiry-detail/DetailHeader";
 import AddItemsModal from "./enquiry-detail/AddItemsModal";
+import DeleteEnquiryDialog from "./enquiry-detail/DeleteEnquiryDialog";
 import EnquiryThreadsProvider from "./enquiry-threads/EnquiryThreadsProvider";
 import type { EnquiryDetailProps } from "./enquiry-detail/types";
 
@@ -188,14 +189,13 @@ export default function EnquiryDetail({
         }}
       />
 
-      <ConfirmDialog
-        open={confirmDelete}
-        title="Delete enquiry?"
-        confirmLabel="Delete"
-        message={<><span className="font-mono font-semibold">{ref}</span>{selectedEnquiry.title ? ` — ${selectedEnquiry.title}` : ""} and its comments will be permanently removed. This cannot be undone.</>}
-        onCancel={() => setConfirmDelete(false)}
-        onConfirm={() => { setConfirmDelete(false); onDeleteEnquiry(selectedEnquiry.id); }}
-      />
+      {confirmDelete && (
+        <DeleteEnquiryDialog
+          label={`${ref}${selectedEnquiry.title ? ` — ${selectedEnquiry.title}` : ""}`}
+          onCancel={() => setConfirmDelete(false)}
+          onDelete={(remark) => onDeleteEnquiry(selectedEnquiry.id, remark)}
+        />
+      )}
 
       {itemsOpen && (
         <AddItemsModal

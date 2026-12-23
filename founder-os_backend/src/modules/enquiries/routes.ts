@@ -28,7 +28,7 @@ import { asRedactedViewCache, redactCommentList, redactEnquiryRows, stripQueueMe
 
 // Pieces split into ./routes-parts/ (importable on their own); re-exported for compat.
 export type { EnquiryResult, RedactOpts, ProcQueueOpts } from "./routes-parts/types";
-export { enquiryList, procurementQueueList, enquiryGetRedacted, enquiryCreate, enquiryAddRequirement, enquiryUpdate, enquiryDelete, enquiryGet, enquiryComments, enquiryIntake, enquiryAddComment } from "./routes-parts/io";
+export { enquiryList, procurementQueueList, enquiryGetRedacted, enquiryCreate, enquiryAddRequirement, enquiryUpdate, enquiryGet, enquiryComments, enquiryIntake, enquiryAddComment } from "./routes-parts/io";
 
 export {
   isRestrictedViewer,

@@ -194,9 +194,7 @@ export async function getMe(store: AuthStore, sessionId: string | null): Promise
     getMeCache.delete(sessionId);
   }
   // Cross-isolate KV cache (60s): a cold isolate used to re-read session +
-  // user + scopes + roles from D1 on every dashboard request (the Sales
-  // workspace data path is publicData/AUTH_EXEMPT, so its scoper resolves the
-  // viewer). Invalidate on logout + role/scope saves below.
+  // user + scopes + roles from D1 on every dashboard request. Invalidate on logout + role/scope saves below.
   const me = await cached<MeResponse | null>(authMeKey(sessionId), AUTH_ME_TTL_MS, async () => {
     const sess = await store.getSession(sessionId);
     if (!sess) return null;

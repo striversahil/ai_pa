@@ -111,7 +111,7 @@ System prompts `chat.ts:340/459`:
 - Sales scope: `Reply in Hinglish (Hindi + English mix, Roman script) — telecaller style… Keep specs/prices in English` + `You are the sales staff helper — you work ON BEHALF of the BUI telecaller… push the enquiry toward price-ready.`
 - Procurement never sees client PII/final rates, management sees full detail.
 
-Manual `Edit` / `Fill spec` and copilot `spec_fix` both preserve `kyp*` until the next `vision-intake` (re-intake via `aiPending` or `POST /api/debug/vision-intake/:id`).
+Manual `Edit` / `Fill spec` and copilot `spec_fix` both preserve `kyp*` until the next `vision-intake` (re-intake via `aiPending` or `POST /api/debug/vision-intake/:id`, root only).
 
 ---
 

@@ -820,6 +820,11 @@ model Enquiry {
   // item names/specs/vendors. The search path LIKEs this tight column instead
   // of sweeping the items blob. Never served to clients.
   searchText             String           @default("")
+  // Deleted = marked unqualified, never removed (mig 0274, enquiries/unqualify.ts).
+  // '' = live. Every list, queue and search reads live rows only.
+  unqualifiedAt          String           @default("")
+  unqualifiedBy          String           @default("")
+  unqualifiedRemark      String           @default("")
   comments               EnquiryComment[]
 
   @@index([organizationId])

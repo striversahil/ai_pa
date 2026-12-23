@@ -56,7 +56,7 @@ export async function listInbox(db: D1, desk: ThreadDesk, status: ThreadStatus, 
     .prepare(
       `SELECT t.*, e.dailyNo AS dailyNo, e.createdAt AS eCreatedAt, e.source AS source
          FROM EnquiryThread t LEFT JOIN Enquiry e ON e.id = t.enquiryId
-        WHERE (${visibility(desk, 't.')}) AND t.status = ?
+        WHERE (${visibility(desk, 't.')}) AND t.status = ? AND COALESCE(e.unqualifiedAt, '') = ''
         ORDER BY t.updatedAt DESC LIMIT ?`,
     )
     .bind(status, Math.min(500, Math.max(1, limit))).all();
@@ -69,7 +69,8 @@ export async function countOpenByEnquiry(db: D1, desk: ThreadDesk): Promise<Arra
     .prepare(
       `SELECT enquiryId, SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open,
               SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS resolved
-         FROM EnquiryThread WHERE (${visibility(desk)}) GROUP BY enquiryId`,
+         FROM EnquiryThread WHERE (${visibility(desk)})
+          AND enquiryId NOT IN (SELECT id FROM Enquiry WHERE unqualifiedAt <> '') GROUP BY enquiryId`,
     )
     .all();
   return ((res?.results ?? []) as any[]).map((r) => ({ enquiryId: String(r.enquiryId), open: Number(r.open) || 0, resolved: Number(r.resolved) || 0 }));
@@ -101,7 +102,7 @@ export async function readMemberName(db: D1, email: string): Promise<string> {
 /** Item name snapshot without loading the (multi-MB) items blob. */
 export async function readItemName(db: D1, enquiryId: string, itemIndex: number): Promise<{ exists: boolean; name: string; rateStatus: string | null; items: unknown }> {
   const r = await db
-    .prepare(`SELECT id, rateStatus, items, json_extract(items, '$[' || CAST(? AS INTEGER) || '].name') AS name FROM Enquiry WHERE id = ?`)
+    .prepare(`SELECT id, rateStatus, items, json_extract(items, '$[' || CAST(? AS INTEGER) || '].name') AS name FROM Enquiry WHERE id = ? AND unqualifiedAt = ''`)
     .bind(Math.max(0, Math.floor(itemIndex)), enquiryId).first();
   let items: unknown = [];
   try { items = JSON.parse(String(r?.items ?? '[]')); } catch { items = []; }

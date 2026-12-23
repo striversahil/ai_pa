@@ -3,7 +3,7 @@
 //
 // 1. The derived DASHBOARD_SLUGS equals the hand-written set it replaced
 //    (frozen below) — a refactor must not add/drop a "View Dashboard" button.
-// 2. Public data paths are exactly the two founder-approved ones.
+// 2. No workspace data is public (founder 2026-12-23; guard `public-surface`).
 // 3. When the frontend mirror exists, its alias table equals the backend's.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,10 +29,8 @@ describe('workspace catalog', () => {
     assert.deepEqual([...cat.dashboardSlugSet()].sort(), [...LEGACY_DASHBOARD_SLUGS].sort());
   });
 
-  it('only the founder-approved workspace is public', () => {
-    assert.deepEqual(cat.publicDataPaths('/api/automations').sort(), [
-      '/api/automations/telecalling/data',
-    ]);
+  it('no workspace is public', () => {
+    assert.deepEqual(cat.WORKSPACES.filter((w) => 'publicData' in w), []);
   });
 
   it('resolves legacy aliases', () => {

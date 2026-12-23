@@ -25,9 +25,6 @@ export interface WorkspaceDef {
   navAliases?: readonly string[];
   /** Data provider only — no own tile/renderer (read by another workspace). */
   headless?: boolean;
-  /** Data readable without a session (founder decision; mirrors the legacy
-   *  AUTH_EXEMPT entries). Do not add more without an explicit decision. */
-  publicData?: boolean;
 }
 
 export const WORKSPACES: readonly WorkspaceDef[] = [
@@ -56,7 +53,7 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
   // Generic sheet-analysis renderer (SheetAnalysisDashboard fallback).
   { slug: 'telecalling-agent-analysis' },
   // Headless providers read by the Sales workspace panels.
-  { slug: 'telecalling', headless: true, publicData: true },
+  { slug: 'telecalling', headless: true },
   { slug: 'master-data', headless: true },
   // Product Line: its dashboard dissolved 2026-12-16 into the Procurement and
   // Management panels (Product Line tab). Kept as a headless DATA provider so
@@ -104,11 +101,6 @@ export function dashboardSlugSet(): Set<string> {
 export function hasOwnDashboard(slug: string): boolean {
   const w = BY_SLUG.get(slug);
   return !!w && !w.headless;
-}
-
-/** `<prefix>/<slug>/data` for every publicData workspace (AUTH_EXEMPT input). */
-export function publicDataPaths(prefix: string): string[] {
-  return WORKSPACES.filter((w) => w.publicData).map((w) => `${prefix}/${w.slug}/data`);
 }
 
 /** Every alias (data + nav) → canonical target; mirrored on the frontend. */

@@ -60,7 +60,7 @@ async function existingEnquiryId(db: SqlDb, phone: string): Promise<string> {
   if (!phone) return '';
   const digits = phone.replace(/[^0-9]/g, '').slice(-10);
   const hit = await db
-    .prepare('SELECT "id" FROM "Enquiry" WHERE "contactPhone" IN (?, ?) ORDER BY "createdAt" DESC LIMIT 1')
+    .prepare(`SELECT "id" FROM "Enquiry" WHERE "contactPhone" IN (?, ?) AND "unqualifiedAt" = '' ORDER BY "createdAt" DESC LIMIT 1`)
     .bind(phone, digits)
     .first<{ id: string }>();
   return String(hit?.id ?? '');

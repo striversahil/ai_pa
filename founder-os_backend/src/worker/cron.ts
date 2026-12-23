@@ -148,7 +148,7 @@ async function sweepStuckIntake(env: Bindings): Promise<void> {
     let ids: Array<{ id: string; updatedAt: string }>;
     try {
       const res: any = await db.prepare(
-        `SELECT id, updatedAt FROM Enquiry WHERE updatedAt >= ? AND updatedAt < ? ORDER BY updatedAt DESC LIMIT 40`,
+        `SELECT id, updatedAt FROM Enquiry WHERE updatedAt >= ? AND updatedAt < ? AND unqualifiedAt = '' ORDER BY updatedAt DESC LIMIT 40`,
       ).bind(since, settled).all();
       ids = ((res as any)?.results ?? []).map((r: any) => ({ id: String(r?.id ?? ''), updatedAt: String(r?.updatedAt ?? '') })).filter((r: any) => r.id);
     } catch (e: any) {

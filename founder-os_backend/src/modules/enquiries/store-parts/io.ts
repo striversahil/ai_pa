@@ -121,10 +121,6 @@ export class MemoryEnquiryStore implements EnquiryStore {
     this.enquiries[i] = { ...this.enquiries[i], ...updates, updatedAt: new Date().toISOString() };
     return this.enquiries[i];
   }
-  async deleteEnquiry(id: string) {
-    this.enquiries = this.enquiries.filter((e) => e.id !== id);
-    this.comments = this.comments.filter((c) => c.enquiryId !== id);
-  }
   async listComments(enquiryId: string) {
     return this.comments.filter((c) => c.enquiryId === enquiryId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
@@ -138,17 +134,20 @@ export class MemoryEnquiryStore implements EnquiryStore {
   }
 }
 
+/** Deleted enquiries stay in the table (unqualify.ts); no read here returns them. */
+const LIVE = "unqualifiedAt = ''";
+
 // ── D1 (Cloudflare Worker) ───────────────────────────────────────────────────
 export class D1EnquiryStore implements EnquiryStore {
   constructor(private db: any) {}
 
   async listEnquiries() {
-    const { results } = await this.db.prepare("SELECT * FROM Enquiry ORDER BY createdAt DESC").all();
+    const { results } = await this.db.prepare(`SELECT * FROM Enquiry WHERE ${LIVE} ORDER BY createdAt DESC`).all();
     return ((results || []) as any[]).map(mapEnquiry).filter(Boolean) as Enquiry[];
   }
   async listSalesQueue(quotedLimit = 100) {
     const lim = Math.min(200, Math.max(1, Math.floor(quotedLimit)));
-    const base = `FROM Enquiry WHERE LOWER(COALESCE(status, '')) NOT IN ('won', 'lost')`;
+    const base = `FROM Enquiry WHERE LOWER(COALESCE(status, '')) NOT IN ('won', 'lost') AND ${LIVE}`;
     // Same predicate as isSalesPendingEnquiry after Zoho retirement: a
     // reopened (revision) row always loops back, otherwise every rate stage
     // except sent is pending. Only these rows (typically tens) leave D1; the
@@ -177,8 +176,8 @@ export class D1EnquiryStore implements EnquiryStore {
     const off = Math.max(0, Math.floor(offset));
     const lim = Math.min(100, Math.max(1, Math.floor(limit)));
     const [page, count] = await Promise.all([
-      this.db.prepare("SELECT * FROM Enquiry ORDER BY createdAt DESC LIMIT ? OFFSET ?").bind(lim, off).all(),
-      this.db.prepare("SELECT COUNT(*) AS total FROM Enquiry").first(),
+      this.db.prepare(`SELECT * FROM Enquiry WHERE ${LIVE} ORDER BY createdAt DESC LIMIT ? OFFSET ?`).bind(lim, off).all(),
+      this.db.prepare(`SELECT COUNT(*) AS total FROM Enquiry WHERE ${LIVE}`).first(),
     ]);
     return {
       rows: (((page as any).results || []) as any[]).map(mapEnquiry).filter(Boolean) as Enquiry[],
@@ -191,12 +190,12 @@ export class D1EnquiryStore implements EnquiryStore {
     const res = cursor
       ? await this.db
           .prepare(
-            "SELECT * FROM Enquiry WHERE (createdAt < ? OR (createdAt = ? AND id < ?)) ORDER BY createdAt DESC, id DESC LIMIT ?",
+            `SELECT * FROM Enquiry WHERE ${LIVE} AND (createdAt < ? OR (createdAt = ? AND id < ?)) ORDER BY createdAt DESC, id DESC LIMIT ?`,
           )
           .bind(cursor.createdAt, cursor.createdAt, cursor.id, take)
           .all()
       : await this.db
-          .prepare("SELECT * FROM Enquiry ORDER BY createdAt DESC, id DESC LIMIT ?")
+          .prepare(`SELECT * FROM Enquiry WHERE ${LIVE} ORDER BY createdAt DESC, id DESC LIMIT ?`)
           .bind(take)
           .all();
     const slice = (((res as any).results || []) as any[]).map(mapEnquiry).filter(Boolean) as Enquiry[];
@@ -228,7 +227,7 @@ export class D1EnquiryStore implements EnquiryStore {
     const take = lim + 1;
     const { results } = await this.db
       .prepare(
-        `SELECT * FROM Enquiry WHERE (${conds.join(" OR ")})${scope.length ? ` AND ${scope.join(" AND ")}` : ""} ORDER BY createdAt DESC, id DESC LIMIT ?`,
+        `SELECT * FROM Enquiry WHERE ${LIVE} AND (${conds.join(" OR ")})${scope.length ? ` AND ${scope.join(" AND ")}` : ""} ORDER BY createdAt DESC, id DESC LIMIT ?`,
       )
       .bind(...binds, take)
       .all();
@@ -323,7 +322,7 @@ export class D1EnquiryStore implements EnquiryStore {
     };
   }
   async getEnquiry(id: string) {
-    const row = await this.db.prepare("SELECT * FROM Enquiry WHERE id = ?").bind(id).first();
+    const row = await this.db.prepare(`SELECT * FROM Enquiry WHERE id = ? AND ${LIVE}`).bind(id).first();
     return mapEnquiry(row);
   }
   async createEnquiry(data: Omit<Enquiry, "id" | "createdAt" | "updatedAt">) {
@@ -358,10 +357,6 @@ export class D1EnquiryStore implements EnquiryStore {
       )
       .run();
     return merged;
-  }
-  async deleteEnquiry(id: string) {
-    await this.db.prepare("DELETE FROM EnquiryComment WHERE enquiryId = ?").bind(id).run();
-    await this.db.prepare("DELETE FROM Enquiry WHERE id = ?").bind(id).run();
   }
   async listComments(enquiryId: string) {
     const { results } = await this.db.prepare("SELECT * FROM EnquiryComment WHERE enquiryId = ? ORDER BY createdAt ASC").bind(enquiryId).all();

@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = join(HERE, '..', '..');
@@ -40,4 +41,29 @@ export function bundleToFile(entry, { alias = {}, extraArgs = [], external = [],
   args.push(...extraArgs);
   execFileSync(bin[0], [...bin.slice(1), ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
   return out;
+}
+
+/** Bundle backend modules the way production runs them: Node-only shared modules
+ *  are swapped for their Worker twins (same rule as REDIRECTS in
+ *  founder-os_backend/scripts/build-worker.mjs), so a guard can run real
+ *  persistence code against a D1 stand-in. `exports` = [[names, src-relative path]]. */
+const WORKER_TWINS = { 'shared/prisma': 'shared/prisma-d1.ts', 'shared/logger': 'shared/logger-worker.ts', config: 'config-worker.ts', 'config/index': 'config-worker.ts' };
+export async function bundleWorkerToFile(exports) {
+  const { build } = createRequire(join(BACKEND_DIR, 'package.json'))('esbuild');
+  const src = join(BACKEND_DIR, 'src');
+  const outfile = join(mkdtempSync(join(tmpdir(), 'guard-worker-')), 'bundle.mjs');
+  await build({
+    stdin: { contents: exports.map(([names, file]) => `export { ${names} } from ${JSON.stringify('./' + file)};`).join('\n'), resolveDir: src, loader: 'ts' },
+    bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error',
+    plugins: [{
+      name: 'worker-twins',
+      setup(b) {
+        b.onResolve({ filter: /^\./ }, (args) => {
+          const rel = join(args.resolveDir, args.path).slice(src.length + 1).replace(/\\/g, '/').replace(/\.ts$/, '');
+          return WORKER_TWINS[rel] ? { path: join(src, WORKER_TWINS[rel]) } : undefined;
+        });
+      },
+    }],
+  });
+  return outfile;
 }

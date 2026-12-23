@@ -250,9 +250,6 @@ export class PrismaEnquiryStore implements EnquiryStore {
     const row = await this.prisma.enquiry.update({ where: { id }, data }).catch(() => null);
     return row ? mapEnquiry(row) : null;
   }
-  async deleteEnquiry(id) {
-    await this.prisma.enquiry.delete({ where: { id } }).catch(() => {});
-  }
   async listComments(enquiryId: string) {
     const rows = await this.prisma.enquiryComment.findMany({
       where: { enquiryId },

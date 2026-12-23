@@ -349,7 +349,6 @@ export interface EnquiryStore {
   getEnquiry(id: string): Promise<Enquiry | null>;
   createEnquiry(data: Omit<Enquiry, "id" | "createdAt" | "updatedAt">): Promise<Enquiry>;
   updateEnquiry(id: string, updates: Partial<Omit<Enquiry, "id" | "createdAt">>): Promise<Enquiry | null>;
-  deleteEnquiry(id: string): Promise<void>;
   listComments(enquiryId: string): Promise<EnquiryComment[]>;
   addComment(data: Omit<EnquiryComment, "id" | "createdAt">): Promise<EnquiryComment>;
   listAllComments(): Promise<EnquiryComment[]>;

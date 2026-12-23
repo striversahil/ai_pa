@@ -10,6 +10,7 @@ Rules and design: AGENTS.md ("Automation vs Session boundary", "Coding practices
 1. Telecalling workspace data stays readable without login on the new
    `/api/session/workspaces/<slug>/data` path, same as the old `/api/automations/<slug>/data`.
    Encoded as `publicData: true` in `modules/workspaces/catalog.ts`; only `telecalling`.
+   **Superseded 2026-12-23: no sales data is public** (architecture.md §3.4).
 2. Admins (`me.isAdmin`) land on `/automations` at `/`; everyone else lands on `/session`.
 3. Nav label for `/session` is **Workspace**.
 
