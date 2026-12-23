@@ -55,6 +55,7 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 - A `String @id @default(uuid())` model created via `prisma.create()` without an explicit id MUST be in `ID_FIELDS` (SQLite accepts `id NULL`, then the read-back throws).
 - Migrations: `founder-os_backend/migrations/NNNN_*.sql`, applied with `wrangler d1 execute waba-worker --remote --file ...`.
 - Roles/permissions saves use `ON CONFLICT DO UPDATE`, never `INSERT OR REPLACE` (it cascade-wipes assignments).
+- Never hard-delete an `Enquiry`: delete = `modules/enquiries/unqualify.ts` with a saved remark. Every new `Enquiry` list/lookup filters `unqualifiedAt = ''` (guard `enquiry-unqualify`).
 
 ## Audit
 - **`core_log` is the only audit table.** Business events go through `src/shared/core-log.ts` and must be declared in `src/shared/audit-catalog.ts`.
@@ -71,6 +72,7 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 - Screens never replace a row with an older copy (`enquiry/merge.ts#isOlderCopy`, `hooks/useHeldSaves`). Never keep a failed optimistic row: roll it back before resyncing.
 
 ## Auth and scopes
+- No sales data is public: never add a sales path to `AUTH_EXEMPT`; new sales route prefixes go in `modules/auth/sales-data-gate.ts`. Customer Master export is root-only (guard `public-surface`).
 - `AUTH_EXEMPT` skips OAuth. Runners use `requireSecret`. Management-root actions use `requireAdminScope`. Sales roster/config writes use `requireSalesManager`.
 - Sales-dashboard readers may edit an SO's billing/shipping address, amend lines (name, description, qty, unit, net rate, GST) and cancel lines/order across regions (`requireSalesDetailWrite`); scheduling/promise/reschedule/dispatch stay own-region. Discounts, Packaging & Forwarding (`shippingCharge` + `shippingGstPct`), round-off, notes and terms live in quote/dispatch **Edit Details** only — never a dispatch action or an item; shipped money (rate/GST, charges) is locked.
 - Delegation is top-down and hidden. A non-root user sees only their own scopes. Never touch the root user. Never grant `admin` / `user-admin` (root-only).
