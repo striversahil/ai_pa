@@ -9,6 +9,7 @@
  * never enriched: every new/edited enquiry stayed `redactedPending` for
  * procurement forever. Both runtimes now call this same function.
  */
+import { mutateEnquiry } from './fresh-write';
 import type { EnquiryStore } from "./store";
 import { normalizeVisibility } from "./store";
 import {
@@ -111,15 +112,19 @@ export async function runEnquiryExtraction(env: Record<string, unknown>, store: 
         await cacheSet(redactedCacheKey(id), entry, REDACTED_CACHE_TTL_MS);
       } catch { /* best-effort */ }
     }
-    const updates: Record<string, any> = {};
-    if (!enquiry.title && extracted.title) updates.title = extracted.title;
-    if (!enquiry.sourceLead && extracted.sourceLead) updates.sourceLead = extracted.sourceLead;
-    if (!enquiry.location && extracted.location) updates.location = extracted.location;
-    if (!enquiry.clientCompany && extracted.company) updates.clientCompany = extracted.company;
-    if (!enquiry.contactName && extracted.contactName) updates.contactName = extracted.contactName;
-    if (!enquiry.contactEmail && extracted.contactEmail) updates.contactEmail = extracted.contactEmail;
-    if (!enquiry.contactPhone && extracted.contactPhone) updates.contactPhone = extracted.contactPhone;
-    if (Object.keys(updates).length) await store.updateEnquiry(id, updates);
+    // Fill only what is STILL blank: somebody may have typed it while the AI read.
+    await mutateEnquiry(store, id, (row) => {
+      const updates: Record<string, any> = {};
+      const fill = (field: string, value: unknown) => { if (!row[field] && value) updates[field] = value; };
+      fill('title', extracted.title);
+      fill('sourceLead', extracted.sourceLead);
+      fill('location', extracted.location);
+      fill('clientCompany', extracted.company);
+      fill('contactName', extracted.contactName);
+      fill('contactEmail', extracted.contactEmail);
+      fill('contactPhone', extracted.contactPhone);
+      return updates;
+    });
   } catch (e: any) {
     try { console.error('enquiry extraction failed:', e?.message); } catch { /* noop */ }
   }

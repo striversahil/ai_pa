@@ -6,7 +6,8 @@ export type MarkupMode = "percent" | "final";
 
 export interface ManagementRatesPanelProps {
   enquiry: Enquiry;
-  onSave: (items: EnquiryItem[], finalize: boolean) => Promise<void> | void;
+  /** `from` = the items the edit started from (default: the ones shown). */
+  onSave: (items: EnquiryItem[], finalize: boolean, from?: EnquiryItem[]) => Promise<void> | void;
   /** Item split inside the enquiry (ItemDeskTabs): render only these item
    *  cards. Omitted = every item. Saves still build from ALL items. */
   itemFilter?: (index: number) => boolean;

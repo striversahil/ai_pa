@@ -3,6 +3,7 @@
 // Extracted from store.ts (no behavior change). Everything here is pure
 // (no I/O): media/rate/thread parsing, money/quantity/ISO coercion, and the
 // JSON-column parsers for items + requirements.
+import { withLineIds } from "./line-id";
 import type {
   Enquiry,
   EnquiryItem,
@@ -137,7 +138,7 @@ export function parseItems(raw: string | null): EnquiryItem[] {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed
+    return withLineIds(parsed
       .map((r: any) => ({
         name: String(r?.name ?? '').slice(0, 300),
         qty: normalizeQty(r?.qty).slice(0, 120),
@@ -180,7 +181,7 @@ export function parseItems(raw: string | null): EnquiryItem[] {
         expectedNote: r?.expectedNote ? String(r.expectedNote).slice(0, 500) : undefined,
       }))
       .filter((r: EnquiryItem) => r.name.trim() || r.qty.trim() || r.spec.trim() || r.media.length > 0 || (r.rates ?? []).length > 0)
-      .slice(0, 100);
+      .slice(0, 100));
   } catch {
     return [];
   }
@@ -250,6 +251,7 @@ export function pickEnquiryFields(data: any): Partial<Enquiry> | null {
         selectedRateIdx: rateIdxOrUndefined(r?.selectedRateIdx),
         markup: signedNumOrUndefined(r?.markup),
         finalRate: numOrUndefined(r?.finalRate),
+        rateUnit: parseRateUnit(r?.rateUnit),
         finalDiscountPercent: parseDiscount(r?.finalDiscountPercent),
         finalVendorDiscountPercent: parseDiscount(r?.finalVendorDiscountPercent),
         discountReviewSkippedAt: isoOrUndefined(r?.discountReviewSkippedAt),

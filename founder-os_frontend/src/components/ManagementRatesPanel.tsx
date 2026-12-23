@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { decisionSeed, useDraftsFollowLines, withSeedDecision, type DecisionSeed } from "./management-rates-panel/drafts";
+import { SaveConflict } from "../enquiry/item-base";
+import { useState, useEffect, useRef } from "react";
 import type { EnquiryItem, EnquiryItemRate, EnquiryMedia } from "@/types";
 import { parseMoneyInput, parseSignedMoneyInput, historyDateChip } from "@/types";
 import { RATE_STATUS_LABEL, fmtINR, ceil5, finalRound, shareKey, rowFinalFromDraft, sharedDraftsFromItems, listRateFromNet, round2, vendorDiscountOf, type RowPriceDraft } from "@/enquiry/pricing";
@@ -96,7 +98,11 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     setLightbox({ images, index });
   };
 
-  useEffect(() => {
+  // The stored decisions the drafts below were filled from (drafts.ts).
+  const seedRef = useRef<DecisionSeed>({});
+  const [reseed, setReseed] = useState<string[]>([]);
+  const lineOf = (it: EnquiryItem) => String((it as any).lineId ?? "");
+  const draftsFor = (only?: string[]) => {
     const s: Record<number, number> = {};
     const m: Record<number, MarkupMode> = {};
     const p: Record<number, string> = {};
@@ -105,6 +111,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     const sn: Record<number, string> = {};
     const ru: Record<number, string> = {};
     items.forEach((it, i) => {
+      if (only && !only.includes(lineOf(it))) return;
       // Stored vendor NAME resolves to its first matching row (backwards
       // compatible); a deleted vendor leaves the item unselected to pick fresh.
       if (it.selectedVendor) {
@@ -142,6 +149,12 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       if (selRate?.salesNote) sn[i] = String(selRate.salesNote);
       if ((it as any).rateUnit) ru[i] = String((it as any).rateUnit);
     });
+    return { s, m, p, f, d, sn, ru };
+  };
+
+  useEffect(() => {
+    const { s, m, p, f, d, sn, ru } = draftsFor();
+    seedRef.current = decisionSeed(baseItems);
     setSel(s);
     setModes(m);
     setPctInputs(p);
@@ -157,6 +170,24 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     setSharedInputs(sharedDraftsFromItems(items));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enquiry.id]);
+
+  // A refused save: show the latest decision on the lines that clashed, keep
+  // everything typed on the others.
+  useEffect(() => {
+    if (reseed.length === 0) return;
+    const { s, m, p, f, d, sn, ru } = draftsFor(reseed);
+    const slots = new Set(items.flatMap((it, i) => (reseed.includes(lineOf(it)) ? [String(i)] : [])));
+    const put = <T,>(set: React.Dispatch<React.SetStateAction<Record<number, T>>>, next: Record<number, T>) =>
+      set((prev) => ({ ...Object.fromEntries(Object.entries(prev).filter(([k]) => !slots.has(k))), ...next }));
+    put(setSel, s); put(setModes, m); put(setPctInputs, p); put(setFinalInputs, f);
+    put(setDiscountInputs, d); put(setSalesNotes, sn); put(setRateUnits, ru);
+    seedRef.current = { ...seedRef.current, ...decisionSeed(baseItems.filter((it) => reseed.includes(lineOf(it)))) };
+    setReseed([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reseed]);
+  useDraftsFollowLines(enquiry.id, baseItems, [
+    setStagedRates, setShowKnown, setSel, setModes, setPctInputs, setFinalInputs, setDiscountInputs, setSalesNotes, setRateUnits, setRevise,
+  ], () => { setReqOpen(null); setSharedInputs(sharedDraftsFromItems(items)); });
 
   const finalized = enquiry.rateStatus === "finalized";
   // Sent to client = committed quotes: fully locked, like finalized.
@@ -634,7 +665,8 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
     setSavedTick(false);
     try {
       const built = buildItems(finalize);
-      await onSave(built, finalize);
+      await onSave(built, finalize, withSeedDecision(baseItems, seedRef.current));
+      seedRef.current = decisionSeed(built);
       // Success: drop the just-saved drafts so the panel shows stored truth.
       // Direct finals (blank vendor, no rates) reopen in Final ₹ mode —
       // otherwise the cleared mode would read them as undecided.
@@ -652,6 +684,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       setRevise({});
       setSavedTick(true);
     } catch (e: any) {
+      if (e instanceof SaveConflict) setReseed(e.lineIds);
       setSaveError(e?.message || "Save failed — please retry.");
     } finally {
       setBusy(false);

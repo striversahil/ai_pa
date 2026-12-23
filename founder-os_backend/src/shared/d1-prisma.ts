@@ -1198,10 +1198,15 @@ class D1Model {
     return sel ? deserialize(this.model, sel) : null;
   }
 
-  async deleteMany(args: any = {}): Promise<{ count: number }> {
+  /** The DELETE a caller composes into a batch (see createStatement). */
+  deleteManyStatement(args: any = {}): { sql: string; params: any[] } {
     const { sql, params } = buildWhere(this.model, args.where);
-    const query = `DELETE FROM ${this.table()} WHERE ${sql}`;
-    const { meta } = await this.db.prepare(query).bind(...params).run();
+    return { sql: `DELETE FROM ${this.table()} WHERE ${sql}`, params };
+  }
+
+  async deleteMany(args: any = {}): Promise<{ count: number }> {
+    const { sql, params } = this.deleteManyStatement(args);
+    const { meta } = await this.db.prepare(sql).bind(...params).run();
     return { count: meta.changes };
   }
 

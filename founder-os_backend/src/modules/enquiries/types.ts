@@ -348,7 +348,10 @@ export interface EnquiryStore {
   setDailyNos(rows: Array<{ id: string; dailyNo: number }>): Promise<void>;
   getEnquiry(id: string): Promise<Enquiry | null>;
   createEnquiry(data: Omit<Enquiry, "id" | "createdAt" | "updatedAt">): Promise<Enquiry>;
-  updateEnquiry(id: string, updates: Partial<Omit<Enquiry, "id" | "createdAt">>): Promise<Enquiry | null>;
+  /** `expect` = the `updatedAt` the change was computed from; a row that moved
+   *  since throws StaleWriteError. Items are only ever written with it
+   *  (fresh-write.ts). */
+  updateEnquiry(id: string, updates: Partial<Omit<Enquiry, "id" | "createdAt">>, opts?: { expect?: string }): Promise<Enquiry | null>;
   listComments(enquiryId: string): Promise<EnquiryComment[]>;
   addComment(data: Omit<EnquiryComment, "id" | "createdAt">): Promise<EnquiryComment>;
   listAllComments(): Promise<EnquiryComment[]>;

@@ -3,6 +3,7 @@
 // ai-resolve.ts) plus the live required-spec check; no heuristic matcher.
 // Dry-run computes the diff only; apply rewrites changed items, replaces AI
 // spec flags that belonged to a wrong product and recomputes completeness.
+import { mutateEnquiry } from './fresh-write';
 import { resolveCatalogue, type ResolveResult } from '../../automations/product-line/ai-resolve';
 import { mergeAiSpecFlags, aiSpecProgress, type RequiredSpecQuestion } from './ai-spec-flags';
 import { evaluateSpecCheck, listRequiredQuestions, specCheckRemark } from './spec-check';
@@ -199,9 +200,13 @@ export async function reclassifyEnquiries(
     let applied = false;
     if (apply && changedEntries.length > 0) {
       const changedByItemIdx = new Map(changedEntries.map(({ p, fi }) => [p.itemIdx, { p, fi }]));
-      const mergedItems = d.items.map((item: any, itemIdx: number) => {
+      // Onto the row as it is now: only lines nobody has edited since the AI read them.
+      const readAt = new Map<string, number>(d.items.map((it: any, i: number) => [String(it.lineId), i]));
+      const remap = (item: any) => {
+        const itemIdx = readAt.get(String(item.lineId)) ?? -1;
         const hit = changedByItemIdx.get(itemIdx);
-        if (!hit) return item;
+        const read = d.items[itemIdx];
+        if (!hit || read.name !== item.name || read.spec !== item.spec || read.productId !== item.productId) return item;
         const { p, fi } = hit;
         const ev = evalByFlat.get(fi) ?? emptyEval();
         let loops = Array.isArray(item?.loops) ? [...item.loops] : [];
@@ -249,9 +254,8 @@ export async function reclassifyEnquiries(
           delete next.aiSpecCheckedAt;
         }
         return next;
-      });
-      await store.updateEnquiry(d.id, { items: mergedItems }).catch(() => null);
-      applied = true;
+      };
+      applied = !!(await mutateEnquiry(store, d.id, (row) => ({ items: (row.items ?? []).map(remap) })));
     }
     results.push({
       id: d.id,

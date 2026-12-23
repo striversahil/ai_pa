@@ -3,15 +3,18 @@
 // (Quick Capture enquiry → quotation → PDF → notes → Accept/Decline).
 // Routes stay thin: parse → scope → one call here → broadcast.
 // ─────────────────────────────────────────────────────────────────────────────
+import { logStatement } from '../../shared/core-log';
 import { acceptQuote, type AcceptResult } from './accept';
 import { allocateQuoteNo, getTemplate } from './admin';
 import { defaultOrgCode } from '../sales-organizations/admin';
 import { canEditQuote, canTransition, changedHeaderLabels, clampGst, cleanNote, computeTotals, describeItemChanges, httpError, normalizeItems, quoteChangeSummary, round2, type QuoteAction } from './pure';
 import { isQuotableItem, isReadyToQuote, prefillItems } from './queues';
-import { logQuote } from './audit';
+import { buildQuoteEntry } from './audit';
+import { commitQuote, insertComment, insertHeader, insertItems, replaceItems, stillCurrent, stillUnquoted, updateHeader } from './commit';
+import { nextStamp, rateStatusStatement } from '../enquiries/fresh-write';
 import { mirrorQuoteToEstimate } from './estimate-mirror';
 import {
-  getQuote, insertComment, insertQuote, listAttachments, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds, replaceItems, updateQuote,
+  getQuote, listAttachments, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds,
 } from './store';
 import { customerRegionInfo, resolveRegionForEnquiry } from '../sales-regions/region-sync';
 import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteTemplate } from './types';
@@ -100,7 +103,7 @@ export async function readyEnquiries(list: any[]) {
 
 const statusNote = (quoteId: string, author: string, text: string, at: string): QuoteComment => ({ id: crypto.randomUUID(), quoteId, author, text, kind: 'status', at });
 
-export async function createFromEnquiry(d1: any, e: any, body: any, actor: string): Promise<CoreQuote> {
+export async function createFromEnquiry(d1: any, e: any, body: any, actor: string, mark?: { rateStatus: string }): Promise<CoreQuote> {
   if (!e) throw httpError('enquiry not found', 404);
   const live = await liveQuoteForEnquiry(s(e.id));
   if (live) throw Object.assign(httpError(`Quotation ${live.quoteNo} already exists for this enquiry`, 409), { quoteId: live.id });
@@ -133,9 +136,14 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
     acceptedAt: '', declinedAt: '', soId: '', soNumber: '', region,
     createdBy: actor, createdAt: now, updatedAt: now, zohoEstimateId: '', zohoStatus: '',
   };
-  await insertQuote(header, items);
-  await insertComment(statusNote(header.id, actor, `Quote ${header.quoteNo} created and sent to the client`, now));
-  await logQuote({ quoteId: header.id, quoteNo: header.quoteNo, eventType: 'quote.created', actorName: actor, source: 'UI', correlationId: s(e.id) }).catch(() => {});
+  const entry = buildQuoteEntry({ quoteId: header.id, quoteNo: header.quoteNo, eventType: 'quote.created', actorName: actor, source: 'UI', correlationId: s(e.id) });
+  await commitQuote(d1, stillUnquoted(d1, header.enquiryId), entry, [
+    insertHeader(d1, header),
+    ...insertItems(d1, header.id, items, now),
+    insertComment(d1, statusNote(header.id, actor, `Quote ${header.quoteNo} created and sent to the client`, now)),
+    // Same transaction: a quoted enquiry never stays behind in the Lead stage.
+    ...(mark ? [rateStatusStatement(d1, header.enquiryId, mark.rateStatus, nextStamp(e.updatedAt))] : []),
+  ]);
   const created = (await getQuote(d1, header.id)) ?? (header as CoreQuote);
   await mirrorQuoteToEstimate(created); // leaderboard still reads Estimate (never throws)
   return created;
@@ -167,8 +175,9 @@ const NUMERIC_HEADER_KEYS = ['txDiscountValue', 'shippingCharge', 'shippingGstPc
 export async function patchQuote(d1: any, id: string, body: any, actor: string) {
   const q = await mustQuote(d1, id);
   if (!canEditQuote(q.status)) throw httpError(`A ${q.status} quotation can no longer be edited`, 409);
-  const now = new Date().toISOString();
+  const now = nextStamp(q.updatedAt);
   const data: Record<string, unknown> = { updatedAt: now };
+  const lineWrites: any[] = [];
   const changedHeader = changedHeaderLabels(q as any, body ?? {});
   for (const k of HEADER_KEYS) {
     if (body?.[k] === undefined) continue;
@@ -226,7 +235,7 @@ export async function patchQuote(d1: any, id: string, body: any, actor: string) 
     items = normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode);
     if (!items.some((it) => it.kind !== 'section')) throw httpError('A quotation needs at least one item', 400);
     itemNote = describeItemChanges(beforeItems, items);
-    await replaceItems(id, items, now);
+    lineWrites.push(...replaceItems(d1, id, items, now));
     data.itemsJson = JSON.stringify(items);
   }
   const charges = {
@@ -239,12 +248,11 @@ export async function patchQuote(d1: any, id: string, body: any, actor: string) 
   };
   const totals = computeTotals(items, charges);
   Object.assign(data, { subTotal: totals.subTotal, gstTotal: totals.gstTotal, total: totals.total });
-  await updateQuote(id, data);
   const { note, changes } = quoteChangeSummary(changedHeader, itemNote);
-  await logQuote({
+  await commitQuote(d1, stillCurrent(d1, q), buildQuoteEntry({
     quoteId: id, quoteNo: q.quoteNo, eventType: 'quote.updated', actorName: actor, source: 'UI',
     note: note || undefined, changes,
-  }).catch(() => {});
+  }), [...lineWrites, updateHeader(d1, id, data)]);
   const detail = await quoteDetail(d1, id);
   await mirrorQuoteToEstimate(detail.quote);
   return detail;
@@ -268,21 +276,20 @@ export async function transitionQuote(
     return { quote: accepted, so };
   }
   if (!canTransition(q.status, action)) throw httpError(`A ${q.status} quotation cannot be ${STAMP[action].label.toLowerCase()}`, 409);
-  const now = new Date().toISOString();
+  const now = nextStamp(q.updatedAt);
   const data: Record<string, unknown> = { status: STAMP[action].status, [STAMP[action].at]: now, updatedAt: now };
   if (action === 'issue') {
     const items = await listItems(id);
     if (!items.length) throw httpError('Add at least one item before issuing', 400);
     Object.assign(data, { issuedBy: actor, itemsJson: JSON.stringify(items) });
   }
-  await updateQuote(id, data);
   const why = s(reason, 500);
-  await insertComment(statusNote(id, actor, why ? `${STAMP[action].label} — ${why}` : STAMP[action].label, now));
-  await logQuote({
+  const said = statusNote(id, actor, why ? `${STAMP[action].label} — ${why}` : STAMP[action].label, now);
+  await commitQuote(d1, stillCurrent(d1, q), buildQuoteEntry({
     quoteId: id, quoteNo: q.quoteNo,
     eventType: action === 'issue' ? 'quote.issued' : action === 'send' ? 'quote.sent' : 'quote.declined',
     actorName: actor, source: 'UI', from: q.status, to: STAMP[action].status, note: why || undefined,
-  }).catch(() => {});
+  }), [updateHeader(d1, id, data), insertComment(d1, said)]);
   const moved = (await getQuote(d1, id))!;
   await mirrorQuoteToEstimate(moved);
   return { quote: moved };
@@ -293,7 +300,9 @@ export async function addNote(d1: any, id: string, text: unknown, actor: string)
   const q = await getQuote(d1, id);
   if (!q) throw httpError('quotation not found', 404);
   const comment: QuoteComment = { id: crypto.randomUUID(), quoteId: id, author: actor, text: cleanNote(text), kind: 'note', at: new Date().toISOString() };
-  await insertComment(comment);
-  await logQuote({ quoteId: id, quoteNo: q.quoteNo, eventType: 'quote.comment_added', actorName: actor, source: 'UI', note: comment.text }).catch(() => {});
+  await d1.batch([
+    logStatement(d1, buildQuoteEntry({ quoteId: id, quoteNo: q.quoteNo, eventType: 'quote.comment_added', actorName: actor, source: 'UI', note: comment.text })),
+    insertComment(d1, comment),
+  ]);
   return { comment };
 }

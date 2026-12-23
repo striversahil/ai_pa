@@ -5,6 +5,6 @@
 export interface AuthResult {
   status: number;
   body?: any;
-  setCookie?: string;
+  setCookie?: string | string[];
   redirect?: string;
 }

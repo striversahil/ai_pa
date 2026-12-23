@@ -10,8 +10,9 @@
 //            second Accept loses here and replays the winner's SO
 //  5 batch:  CrmSalesOrder + CrmSoItem×n + CrmOrderAction in one D1 batch
 //            (released link on failure, so a retry starts clean)
-//  6 stamp:  core_quote accepted + soId/soNumber, then the core mirror + floor
-//            cache bust (mirrorOrderTouch)
+//            core_quote accepted + soId/soNumber + its note ride in the SAME
+//            batch: never an order whose quotation still reads "sent"
+//  6 mirror: the core mirror + floor cache bust (mirrorOrderTouch)
 //
 // The order is `localCreatedAt`-stamped and its lines carry `local:` keys, so
 // a legacy source sync never tombstones it nor touches its lines. Lifecycle
@@ -19,8 +20,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { allocateCounter } from '../../shared/setting-counter';
 import { istDayKey } from '../enquiries/types';
-import { formatSoNumber, httpError } from './pure';
-import { claimSoLink, dropSoLink, getSoLink, insertComment, listAttachments, listItems, updateQuote } from './store';
+import { canTransition, formatSoNumber, httpError } from './pure';
+import { claimSoLink, dropSoLink, getSoLink, listAttachments, listItems } from './store';
+import { asConflict, insertComment, stillCurrent, updateHeader } from './commit';
+import { nextStamp } from '../enquiries/fresh-write';
 import { assertAcceptable, assertDispatchContext, buildOrderRows, insertSql } from './accept-rows';
 import { buildQuoteEntry } from './audit';
 import { logStatement } from '../../shared/core-log';
@@ -59,21 +62,51 @@ async function clientAddresses(d1: any, q: CoreQuote): Promise<{ billingAddress:
   }
 }
 
+/** A claim this old with no order behind it belongs to an Accept that died. */
+const STUCK_CLAIM_MS = 60_000;
+
+const orderExists = async (d1: any, soId: string): Promise<boolean> =>
+  !!(await d1.prepare('SELECT 1 AS n FROM "CrmSalesOrder" WHERE id = ? LIMIT 1').bind(soId).first());
+
+const acceptedWrites = (d1: any, q: CoreQuote, actor: string, so: { soId: string; soNumber: string; now: string }) => [
+  updateHeader(d1, q.id, { status: 'accepted', acceptedAt: so.now, soId: so.soId, soNumber: so.soNumber, updatedAt: so.now }),
+  insertComment(d1, {
+    id: crypto.randomUUID(), quoteId: q.id, author: actor,
+    text: `Accepted — Sales Order ${so.soNumber} created (unscheduled)`,
+    kind: 'status', at: so.now,
+  }),
+];
+
+/** The order an earlier Accept made, or null when that one never finished. */
+async function replayAccept(d1: any, q: CoreQuote, actor: string, prior: { soId: string; soNumber: string; createdAt: string }): Promise<AcceptResult | null> {
+  const { soId, soNumber } = prior;
+  if (await orderExists(d1, soId)) {
+    // Before 2026-12-23 the quotation was stamped separately and could be missed: heal it.
+    if (canTransition(q.status, 'accept')) await d1.batch(acceptedWrites(d1, q, actor, { soId, soNumber, now: nextStamp(q.updatedAt) }));
+    return { soId, soNumber, replay: true };
+  }
+  // A link without its order: another Accept is running, or one died half way.
+  if (Date.now() - (Date.parse(prior.createdAt) || 0) < STUCK_CLAIM_MS) throw httpError('Accept is already in progress — try again', 409);
+  await dropSoLink(q.id);
+  return null;
+}
+
 export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch?: { note?: unknown; refNo?: unknown }): Promise<AcceptResult> {
   const prior = await getSoLink(q.id);
-  if (prior) return { ...prior, replay: true };
+  const replayed = prior && await replayAccept(d1, q, actor, prior);
+  if (replayed) return replayed;
   const items = await listItems(q.id);
   assertAcceptable(q, items);
   // Accept hands the order to dispatch: the note + reference are MANDATORY and
   // travel onto the order so the floor sees the sales context in the UI.
   const context = assertDispatchContext(dispatch?.note, dispatch?.refNo);
-  const now = new Date().toISOString();
+  const now = nextStamp(q.updatedAt);
   const day = istDayKey(new Date());
   const soNumber = formatSoNumber(day, await allocateCounter(SO_COUNTER_KEY));
   const soId = crypto.randomUUID();
   if (!(await claimSoLink(q.id, soId, soNumber, now))) {
     const won = await getSoLink(q.id);
-    if (won) return { ...won, replay: true };
+    if (won && await orderExists(d1, won.soId)) return { soId: won.soId, soNumber: won.soNumber, replay: true };
     throw httpError('Accept is already in progress — try again', 409);
   }
   const addresses = await clientAddresses(d1, q);
@@ -83,7 +116,7 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
     billingAddress: q.billingAddress || addresses.billingAddress,
     shippingAddress: q.shipAddress || addresses.shippingAddress,
   });
-  const attachments = await listAttachments(q.id).catch(() => []);
+  const attachments = await listAttachments(q.id);
   const attachmentRows = attachments.filter((a) => a.kvKey).map((a) => ({
     id: crypto.randomUUID(), soNumber, kind: a.kind || 'other', fileName: a.name,
     mime: a.mime || 'application/octet-stream', size: a.size || 0, kvKey: a.kvKey,
@@ -101,6 +134,7 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
     // rows are the record — the floor trail gets `order.created`, the quote trail
     // gets `quote.accepted` naming the SO — and the derived order rows follow.
     await d1.batch([
+      stillCurrent(d1, q),
       logStatement(d1, {
         domain: 'crm-dispatch', entityType: 'sales_order', entityId: soId, refLabel: soNumber,
         action: 'create', eventType: 'order.created', actorName: actor, source: 'UI', correlationId: soId,
@@ -110,17 +144,12 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
         actorName: actor, source: 'UI', to: soNumber,
       })),
       ...stmts.map((s) => d1.prepare(s.sql).bind(...s.binds)),
+      ...acceptedWrites(d1, q, actor, { soId, soNumber, now }),
     ]);
   } catch (e) {
     await dropSoLink(q.id);
-    throw e;
+    throw asConflict(e);
   }
-  await updateQuote(q.id, { status: 'accepted', acceptedAt: now, soId, soNumber, updatedAt: now });
-  await insertComment({
-    id: crypto.randomUUID(), quoteId: q.id, author: actor,
-    text: `Accepted — Sales Order ${soNumber} created (unscheduled)`,
-    kind: 'status', at: now,
-  });
   try {
     const { mirrorOrderTouch } = await import('../crm/store-parts/io');
     await mirrorOrderTouch(soId);

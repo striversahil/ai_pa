@@ -23,6 +23,8 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
   const [isAddReqOpen, setIsAddReqOpen] = useState(false);
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [draft, setDraft] = useState<EnquiryItem>({ name: "", qty: "", spec: "" });
+  /** The item as it was when the edit box opened. */
+  const [opened, setOpened] = useState<EnquiryItem>(draft);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [rateError, setRateError] = useState<string | null>(null);
   // Sales "Negotiate — set client-expected price" editor retired 2026-11-21
@@ -163,6 +165,7 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
   const startEdit = (idx: number) => {
     setEditingIdx(idx);
     setDraft({ ...items[idx] });
+    setOpened(items[idx]);
   };
   const saveEdit = () => {
     if (editingIdx === null || !onUpdateItems) return;
@@ -171,13 +174,28 @@ export default function SpecificationsSection({ selectedEnquiry, onOpenLightbox,
     // action never overwrites a hand-corrected item.
     const { aiPending, ...draftRest } = draft as any;
     void aiPending;
-    saveItems((prev) => prev.map((it, i) => (i === editingIdx ? { ...draftRest, media: it.media ?? [] } : it)));
+    const line = (draftRest as any).lineId;
+    // Only what was edited here: a rate or photo saved meanwhile stays.
+    const edit: Record<string, unknown> = {};
+    const editedFrom: Record<string, unknown> = {};
+    for (const k of ["name", "qty", "spec", "rateAvailable", "rateAvailableNote", "rateAvailableAt"]) {
+      if ((draftRest as any)[k] === (opened as any)[k]) continue;
+      edit[k] = (draftRest as any)[k];
+      editedFrom[k] = (opened as any)[k];
+    }
+    saveItems((prev) => prev.map((it, i) => {
+      if (line ? (it as any).lineId !== line : i !== editingIdx) return it;
+      const { aiPending: pending, ...rest } = it as any;
+      void pending;
+      return { ...rest, ...edit, editedFrom };
+    }));
     setEditingIdx(null);
   };
   const deleteItem = (idx: number) => {
     if (!onUpdateItems) return;
-    saveItems((prev) => prev.filter((_, i) => i !== idx));
-    if (editingIdx === idx) setEditingIdx(null);
+    const line = (items[idx] as any)?.lineId;
+    saveItems((prev) => prev.filter((it, i) => (line ? (it as any).lineId !== line : i !== idx)));
+    setEditingIdx(null);
   };
   const copyItem = (idx: number) => {
     if (!onUpdateItems) return;

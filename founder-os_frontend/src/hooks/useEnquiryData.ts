@@ -1,4 +1,5 @@
 'use client';
+import { itemBase, saveError as toSaveError, splitEditedFrom } from '../enquiry/item-base';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Enquiry, Comment, Agent, Activity, EnquiryItem } from '../types';
 import { toEnquiry, toComment, initialsOf } from '@/enquiry/normalize';
@@ -553,6 +554,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       // the screen instead of collapsing into a bare "request failed".
       const detail = (data && (data.error || data.message)) || `HTTP ${res.status}`;
       const rid = data && (data as any).requestId ? ` [#${(data as any).requestId}]` : '';
+      if (data?.code === 'stale_item') throw toSaveError(data, detail);
       throw new Error(detail + rid);
     }
     return res.json();
@@ -584,7 +586,8 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
   // Optimistic: applies locally the instant it is made (near-instant UI for
   // high-speed sales work), then reconciles with server truth; a failure
   // resyncs from the server so the UI never sits on a lie.
-  const updateEnquiry = useCallback(async (id: string, updates: Partial<Enquiry>) => {
+  // `itemsFrom` = the items the edit started from; required when it saves items.
+  const updateEnquiry = useCallback(async (id: string, updates: Partial<Enquiry>, itemsFrom?: EnquiryItem[]) => {
     const prev = enquiriesRef.current;
     const current = prev.find((x) => x.id === id);
     setSaveError(null);
@@ -594,7 +597,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
         : x)));
     }
     try {
-      const saved = await persist('PATCH', `/api/enquiries/${id}`, updates);
+      const saved = await persist('PATCH', `/api/enquiries/${id}`, itemsFrom ? { ...updates, itemBase: itemBase(itemsFrom) } : updates);
       setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === id ? preserveItemMedia(x, toEnquiry(saved)) : x)));
       return saved;
     } catch (err) {
@@ -665,17 +668,20 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       // queued write resolved) — never a stale render snapshot. This is what
       // makes rapid add→delete→remark sequences lossless.
       const base = enquiriesRef.current.find((x) => x.id === enquiryId)?.items ?? [];
-      const items = typeof itemsOrFn === "function" ? itemsOrFn(base) : itemsOrFn;
+      const { items, base: startedFrom } = splitEditedFrom(typeof itemsOrFn === "function" ? itemsOrFn(base) : itemsOrFn, base);
       setSaveError(null);
       setEnquiriesSynced(enquiriesRef.current.map((x) =>
         x.id === enquiryId ? { ...x, items: items as EnquiryItem[] } : x));
       try {
-        const saved = await persist('PATCH', `/api/enquiries/${enquiryId}`, surface ? { items, surface } : { items });
+        const saved = await persist('PATCH', `/api/enquiries/${enquiryId}`, { items, itemBase: itemBase(startedFrom), ...(surface ? { surface } : {}) });
         setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === enquiryId ? preserveItemMedia(x, toEnquiry(saved)) : x)));
         return saved;
       } catch (err) {
         console.error('updateItems failed, resyncing:', err);
         setSaveError(err instanceof Error ? err.message : 'Save failed — your change was NOT saved. Retry.');
+        // Put the unsaved change back before the resync (see updateEnquiry).
+        setEnquiriesSynced(enquiriesRef.current.map((x) =>
+          x.id === enquiryId && x.items === items ? { ...x, items: base } : x));
         void fetchEnquiriesRef.current();
         throw err;
       }
@@ -696,7 +702,9 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
   ) => {
     setSaveError(null);
     try {
-      const saved = await persist('POST', `/api/enquiries/${enquiryId}/classify-item`, { itemIndex, ...payload });
+      const saved = await persist('POST', `/api/enquiries/${enquiryId}/classify-item`, {
+        itemIndex, lineId: (enquiriesRef.current.find((x) => x.id === enquiryId)?.items?.[itemIndex] as any)?.lineId, ...payload,
+      });
       if (saved?.enquiry) {
         setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === enquiryId ? preserveItemMedia(x, toEnquiry(saved.enquiry)) : x)));
       } else {

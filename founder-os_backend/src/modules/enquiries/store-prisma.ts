@@ -1,3 +1,4 @@
+import { StaleWriteError } from "./fresh-write";
 import { PrismaClient } from "@prisma/client";
 import { Enquiry, EnquiryComment, EnquiryRequirement, EnquiryStore, parseItems, parseRequirements, istDayKey, istDayBounds, normalizeVisibility } from "./store";
 import { encodeEnquiryCursor, ENQUIRY_CURSOR_MAX } from "./types";
@@ -231,8 +232,9 @@ export class PrismaEnquiryStore implements EnquiryStore {
     });
     return mapEnquiry(row)!;
   }
-  async updateEnquiry(id, updates) {
+  async updateEnquiry(id, updates, opts) {
     const { composeSearchText } = await import('./parse');
+    if (opts?.expect && (await this.getEnquiry(id))?.updatedAt !== opts.expect) throw new StaleWriteError();
     const data: any = { ...updates, updatedAt: new Date() };
     if (data.imageUrls) data.imageUrls = JSON.stringify(data.imageUrls);
     if (data.activities) data.activities = JSON.stringify(data.activities);

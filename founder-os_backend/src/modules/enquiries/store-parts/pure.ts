@@ -4,6 +4,7 @@ import { normalizeEnquirySource } from "../types";
 import type { Enquiry, EnquiryComment } from "../types";
 import { parseRequirements, parseItems, parseAiInferredProducts, parseClassificationMark, normalizeVisibility, isoOrUndefined, normalizeQty, parseItemMedia, parseItemRates, parseRateUnit, rateIdxOrUndefined, signedNumOrUndefined, numOrUndefined, parseDiscountPercent, composeSearchText } from "../parse";
 import { migrateItemLoops, parseLoopRecords } from "../loops";
+import { ensureLineIds } from "../line-id";
 
 export const newId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -87,7 +88,7 @@ export function sanitize(e: any): Enquiry {
     activities: Array.isArray(e.activities) ? e.activities : [],
     additionalRequirements: Array.isArray(e.additionalRequirements) ? e.additionalRequirements : [],
     items: Array.isArray((e as any).items)
-      ? (e as any).items.map((r: any) => ({
+      ? ensureLineIds((e as any).items.map((r: any) => ({
           name: String(r?.name ?? '').slice(0, 300),
           qty: normalizeQty(r?.qty).slice(0, 120),
           spec: String(r?.spec ?? '').slice(0, 2000),
@@ -127,7 +128,7 @@ export function sanitize(e: any): Enquiry {
         aiPending: r?.aiPending === true ? true : undefined,
         expectedRate: numOrUndefined(r?.expectedRate),
         expectedNote: r?.expectedNote ? String(r.expectedNote).slice(0, 500) : undefined,
-        }))
+        })))
       : [],
   };
   // Search identity recomposes from the NORMALIZED row on every sanitize, so

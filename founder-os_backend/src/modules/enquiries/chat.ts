@@ -193,7 +193,7 @@ export async function executeProposal(
       const items = Array.isArray(existing.items) ? [...existing.items] : [];
       if (!items[idx]) return { result: { status: 400, body: { error: 'bad item index' } }, applied: 'none' };
       items[idx] = { ...items[idx], spec };
-      const r = await enquiryUpdate(store, me, enquiryId, { items });
+      const r = await enquiryUpdate(store, me, enquiryId, { items, itemBase: existing.items });
       return { result: r, applied: r.status === 200 ? 'spec_fix' : 'none' };
     } catch (e: any) {
       return { result: { status: 500, body: { error: String(e?.message ?? 'spec fix failed').slice(0, 300) } }, applied: 'none' };
@@ -215,7 +215,7 @@ export async function executeProposal(
         expectedRate: Math.round(price * 100) / 100,
         expectedNote: `AI price · ${String(action?.productName ?? 'catalogue').slice(0, 120)}${conf}${age}`.slice(0, 500),
       };
-      const r = await enquiryUpdate(store, me, enquiryId, { items });
+      const r = await enquiryUpdate(store, me, enquiryId, { items, itemBase: existing.items });
       return { result: r, applied: r.status === 200 ? 'price_quote' : 'none' };
     } catch (e: any) {
       return { result: { status: 500, body: { error: String(e?.message ?? 'price apply failed').slice(0, 300) } }, applied: 'none' };
@@ -231,7 +231,7 @@ export async function executeProposal(
       const items = Array.isArray(existing.items) ? [...existing.items] : [];
       if (!items[idx]) return { result: { status: 400, body: { error: 'bad item index' } }, applied: 'none' };
       items[idx] = { ...items[idx], ratesRequested: 'AI chat · telecaller request', ratesRequestedAt: new Date().toISOString() };
-      const r = await enquiryUpdate(store, me, enquiryId, { items });
+      const r = await enquiryUpdate(store, me, enquiryId, { items, itemBase: existing.items });
       return { result: r, applied: r.status === 200 ? 'fetch_procurement' : 'none' };
     } catch (e: any) {
       return { result: { status: 500, body: { error: String(e?.message ?? 'procurement request failed').slice(0, 300) } }, applied: 'none' };

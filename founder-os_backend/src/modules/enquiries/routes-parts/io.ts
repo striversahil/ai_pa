@@ -1,6 +1,6 @@
 // Extracted verbatim from routes.ts by scripts/refactor/split-module.mjs.
 // routes.ts re-exports everything public here, so existing imports keep working.
-import { decodeEnquiryCursor, encodeEnquiryCursor, normalizeEnquirySource, nextDailyNo, enquiryLabelText } from "../types";
+import { decodeEnquiryCursor, encodeEnquiryCursor, normalizeEnquirySource, enquiryLabelText } from "../types";
 import type { EnquiryStore } from "../types";
 import type { MeResponse } from "../../auth/types";
 import { canManageRates, canSeeProcurementRequests, stripMarginFields, validateRatesInput, summarizeEnquiry, isRestrictedViewer, canConcludeProcurement } from "../scopes";
@@ -14,6 +14,8 @@ import { cacheGet } from "../../../shared/cache";
 import { attachLocalQuoteState } from "../quote-state";
 import type { RedactOpts, EnquiryResult, ProcQueueOpts } from "./types";
 import { json } from "./pure";
+import { StaleWriteError, pinnedStore, retryStale } from "../fresh-write";
+import { mergeActivities, mergeItems, type ItemMerge } from "../item-merge";
 
 export async function enquiryList(store: EnquiryStore, me: MeResponse, opts?: RedactOpts): Promise<EnquiryResult> {
   const page = Math.max(1, Math.floor(Number(opts?.page) || 0));
@@ -217,7 +219,7 @@ export async function enquiryCreate(store: EnquiryStore, me: MeResponse, body: a
   const now = new Date();
   const dailyNo = me.isRoot
     ? null
-    : await store.allocateDailyNo(now).catch(() => nextDailyNo([], now));
+    : await store.allocateDailyNo(now);
   // No Title field in the form: a blank title becomes the enquiry number text.
   const title = String(body?.title ?? "").trim()
     || enquiryLabelText(dailyNo, now.toISOString(), source);
@@ -275,7 +277,8 @@ export async function enquiryCreate(store: EnquiryStore, me: MeResponse, body: a
       const { resolveEnquiryOrg } = await import('../estimate-link');
       createdOrg = await resolveEnquiryOrg(estNumber);
       if (createdOrg) {
-        await store.updateEnquiry(created.id, { organizationId: createdOrg } as any).catch(() => null);
+        await store.updateEnquiry(created.id, { organizationId: createdOrg } as any)
+          .catch((e: any) => console.error(`[enquiries] ${created.id}: organization not saved: ${e?.message}`));
         created.organizationId = createdOrg;
       }
     } catch { /* fail-open */ }
@@ -314,7 +317,25 @@ export async function enquiryCreate(store: EnquiryStore, me: MeResponse, body: a
   };
 }
 
-export async function enquiryAddRequirement(store: EnquiryStore, me: MeResponse, id: string, body: any): Promise<EnquiryResult> {
+/** Run a save on ONE version of the enquiry; if another save lands first, redo
+ *  it on the new version so both survive. */
+async function onCurrentRow(store: EnquiryStore, id: string, save: (pinned: EnquiryStore) => Promise<EnquiryResult>): Promise<EnquiryResult> {
+  try {
+    return await retryStale(async () => {
+      const row = await store.getEnquiry(id);
+      return row ? save(pinnedStore(store, row)) : json(404, { error: "not found" });
+    });
+  } catch (e) {
+    if (e instanceof StaleWriteError) return json(409, { error: e.message, code: "stale" });
+    throw e;
+  }
+}
+
+export function enquiryAddRequirement(store: EnquiryStore, me: MeResponse, id: string, body: any): Promise<EnquiryResult> {
+  return onCurrentRow(store, id, (pinned) => addRequirementOnce(pinned, me, id, body));
+}
+
+async function addRequirementOnce(store: EnquiryStore, me: MeResponse, id: string, body: any): Promise<EnquiryResult> {
   const text = String(body?.text || "").trim();
   const imageUrl = body?.imageUrl ? String(body.imageUrl) : undefined;
   // Multi-photo detail flow sends `imageUrls[]`; single-photo callers send `imageUrl`.
@@ -368,7 +389,11 @@ export async function enquiryAddRequirement(store: EnquiryStore, me: MeResponse,
   };
 }
 
-export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: string, body: any): Promise<EnquiryResult> {
+export function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: string, body: any): Promise<EnquiryResult> {
+  return onCurrentRow(store, id, (pinned) => updateOnce(pinned, me, id, body));
+}
+
+async function updateOnce(store: EnquiryStore, me: MeResponse, id: string, body: any): Promise<EnquiryResult> {
   const picked = pickEnquiryFields(body || {});
   const updates: any = picked ?? {};
   // Business unit (2026-12-16): the agent may re-file the enquiry. Validated
@@ -384,7 +409,7 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
   // as sent (clears sentRevisionAt). Read off `body` — never stored.
   if ((body as any)?.concludeRevision === true) updates.concludeRevision = true;
   if (!Object.keys(updates).length) return json(400, { error: "no valid fields" });
-  const storedForItems = await store.getEnquiry(id).catch(() => null);
+  let storedForItems = await store.getEnquiry(id);
   // Reject junk quote amounts with a message instead of dropping them.
   if (Array.isArray((body as any)?.items)) {
     const rateError = validateRatesInput((body as any).items, (storedForItems as any)?.items);
@@ -434,8 +459,20 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
       }
     }
   }
-  const storedItems: any[] = Array.isArray((storedForItems as any)?.items) ? (storedForItems as any).items : [];
+  let storedItems: any[] = Array.isArray((storedForItems as any)?.items) ? (storedForItems as any).items : [];
+  if (Array.isArray((updates as any).activities)) {
+    (updates as any).activities = mergeActivities((storedForItems as any)?.activities, (updates as any).activities);
+  }
+  let merge: ItemMerge | null = null;
   if (Array.isArray((updates as any).items)) {
+    // Pair lines by id and keep what others saved meanwhile (item-merge.ts).
+    // `storedItems` is re-ordered to match, so everything below can go by slot.
+    const base = Array.isArray(body?.itemBase) ? (pickEnquiryFields({ items: body.itemBase }) as any).items : null;
+    merge = mergeItems((updates as any).items, storedItems, base, { privileged, lockIdentity: restricted || writeSurface === 'procurement' });
+    if (merge.conflicts.length) return json(409, { error: merge.message, code: 'stale_item', conflicts: merge.conflicts });
+    storedItems = merge.stored;
+    storedForItems = { ...(storedForItems as any), items: merge.stored.filter(Boolean) };
+    (updates as any).items = merge.items;
     // Item lifecycles (rates/spec/thread per role) — see update.ts.
     const { normalizeItemWrites } = await import('../update');
     (updates as any).items = normalizeItemWrites((updates as any).items, {
@@ -499,7 +536,7 @@ export async function enquiryUpdate(store: EnquiryStore, me: MeResponse, id: str
   // finalize commitment.
   {
     const { applyImplicitSentRevision } = await import('../update');
-    applyImplicitSentRevision(updates, { stored: storedForItems, surface: writeSurface });
+    applyImplicitSentRevision(updates, { stored: storedForItems, surface: writeSurface, added: merge?.added });
   }
   // Auto-advance the workflow: first vendor rate moves Rate Pending → Received.
   // Finalized is set explicitly by Management (guarded above) — except the

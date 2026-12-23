@@ -6,15 +6,21 @@ import { authStore, publicOrigin, isSecure, AuthRoutes, type Bindings } from '..
 import { readBody } from '../http';
 import { getViewerMe } from '../viewer';
 
+const setCookies = (c: any, v?: string | string[]) => {
+  for (const one of v ? [v].flat() : []) c.header('Set-Cookie', one, { append: true });
+};
+
 export function registerAuthRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/auth/google', async (c) => {
-    const r = await AuthRoutes.authLogin(c.env, publicOrigin(c));
+    const r = await AuthRoutes.authLogin(c.env, publicOrigin(c), c.req.header('cookie') ?? null, isSecure(c));
+    setCookies(c, r.setCookie);
     if (r.redirect) return c.redirect(r.redirect);
     return c.json(r.body, r.status as any);
   });
   app.get('/api/auth/google/callback', async (c) => {
-    const r = await AuthRoutes.authCallback(c.env, authStore(c), c.req.query('code') ?? null, publicOrigin(c), isSecure(c));
-    if (r.setCookie) c.header('Set-Cookie', r.setCookie);
+    const r = await AuthRoutes.authCallback(c.env, authStore(c), c.req.query('code') ?? null, publicOrigin(c), isSecure(c),
+      c.req.query('state') ?? null, c.req.header('cookie') ?? null);
+    setCookies(c, r.setCookie);
     if (r.redirect) return c.redirect(r.redirect);
     return c.json(r.body, r.status as any);
   });
@@ -28,7 +34,7 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Bindings }>): void {
   });
   app.post('/api/auth/logout', async (c) => {
     const r = await AuthRoutes.authLogout(authStore(c), c.req.header('cookie') ?? null, isSecure(c));
-    if (r.setCookie) c.header('Set-Cookie', r.setCookie);
+    setCookies(c, r.setCookie);
     return c.json(r.body, r.status as any);
   });
   app.get('/api/auth/users', async (c) => {

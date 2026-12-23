@@ -1,5 +1,8 @@
 // Extracted verbatim from store.ts by scripts/refactor/split-module.mjs.
 // store.ts re-exports everything public here, so existing imports keep working.
+import { StaleWriteError, nextStamp, retryStale } from "../fresh-write";
+import { lineMoves, moveThreadsStatement } from "../line-id";
+import { changedColumns } from "./columns";
 import { istDayKey, istDayBounds, encodeEnquiryCursor, nextDailyNo, ENQUIRY_CURSOR_MAX } from "../types";
 import type { EnquiryStore, Enquiry, EnquiryComment } from "../types";
 import { composeSearchText, normalizeVisibility } from "../parse";
@@ -115,10 +118,12 @@ export class MemoryEnquiryStore implements EnquiryStore {
     this.enquiries.push(e);
     return e;
   }
-  async updateEnquiry(id: string, updates: Partial<Omit<Enquiry, "id" | "createdAt">>) {
+  async updateEnquiry(id: string, updates: Partial<Omit<Enquiry, "id" | "createdAt">>, opts?: { expect?: string }) {
     const i = this.enquiries.findIndex((e) => e.id === id);
     if (i === -1) return null;
-    this.enquiries[i] = { ...this.enquiries[i], ...updates, updatedAt: new Date().toISOString() };
+    const cur = this.enquiries[i];
+    if (opts?.expect && cur.updatedAt !== opts.expect) throw new StaleWriteError();
+    this.enquiries[i] = { ...cur, ...updates, updatedAt: nextStamp(cur.updatedAt) };
     return this.enquiries[i];
   }
   async listComments(enquiryId: string) {
@@ -252,15 +257,15 @@ export class D1EnquiryStore implements EnquiryStore {
   async allocateDailyNo(now: Date = new Date()): Promise<number> {
     const key = `enquiry:daily:${istDayKey(now)}`;
     const at = new Date().toISOString();
-    await this.db.prepare(
+    // One statement: the number is the one THIS increment produced. Reading the
+    // counter back separately could hand two enquiries the same number.
+    const row: any = await this.db.prepare(
       `INSERT INTO Setting(key, value, updatedAt) VALUES(?, '1', ?) ` +
-      `ON CONFLICT(key) DO UPDATE SET value = CAST(Setting.value AS INTEGER) + 1, updatedAt = excluded.updatedAt`,
-    ).bind(key, at).run();
-    const row: any = await this.db.prepare(`SELECT value FROM Setting WHERE key = ?`).bind(key).first();
-    const n = Number(row?.value ?? 1);
-    if (Number.isFinite(n) && n >= 1) return Math.floor(n);
-    const all = await this.listEnquiries().catch(() => [] as Enquiry[]);
-    return nextDailyNo(all, now);
+      `ON CONFLICT(key) DO UPDATE SET value = CAST(Setting.value AS INTEGER) + 1, updatedAt = excluded.updatedAt RETURNING value`,
+    ).bind(key, at).first();
+    const n = Number(row?.value);
+    if (!Number.isFinite(n) || n < 1) throw new Error("Could not allocate the daily enquiry number — nothing was saved. Please try again.");
+    return Math.floor(n);
   }
   // ── Numbering control (Sales Controller) ─────────────────────────────────
   // The atomic counter above IS the knob: pointing it at next-1 makes the
@@ -341,22 +346,24 @@ export class D1EnquiryStore implements EnquiryStore {
       .run();
     return e;
   }
-  async updateEnquiry(id: string, updates: Partial<Omit<Enquiry, "id" | "createdAt">>) {
-    const existing = await this.getEnquiry(id);
-    if (!existing) return null;
-    const merged: Enquiry = sanitize({ ...existing, ...updates, updatedAt: new Date().toISOString() });
-    await this.db
-      .prepare(
-        "UPDATE Enquiry SET estNumber=?, organizationId=?, dailyNo=?, source=?, enquiryNumber=?, sourceLead=?, location=?, clientCompany=?, contactName=?, contactEmail=?, contactPhone=?, title=?, description=?, priority=?, status=?, rateStatus=?, procurementSubmittedAt=?, sentRevisionAt=?, assignedAgentId=?, fieldStaffId=?, loggedByAgentId=?, updatedAt=?, imageUrls=?, activities=?, additionalRequirements=?, items=?, searchText=? WHERE id=?",
-      )
-      .bind(
-        merged.estNumber, String((merged as any).organizationId ?? ""), merged.dailyNo, merged.source, merged.enquiryNumber, merged.sourceLead, merged.location, merged.clientCompany, merged.contactName, merged.contactEmail, merged.contactPhone, merged.title,
-        merged.description, merged.priority, merged.status, merged.rateStatus, merged.procurementSubmittedAt, String((merged as any).sentRevisionAt ?? ""), merged.assignedAgentId,
-        String((merged as any).fieldStaffId ?? ""), String((merged as any).loggedByAgentId ?? ""), merged.updatedAt, JSON.stringify(merged.imageUrls ?? []), JSON.stringify(merged.activities ?? []),
-        JSON.stringify(merged.additionalRequirements ?? []), JSON.stringify(merged.items ?? []), (merged as any).searchText ?? "", id,
-      )
-      .run();
-    return merged;
+  async updateEnquiry(id: string, updates: Partial<Omit<Enquiry, "id" | "createdAt">>, opts?: { expect?: string }) {
+    return retryStale(async () => {
+      const existing = await this.getEnquiry(id);
+      if (!existing) return null;
+      if (opts?.expect && existing.updatedAt !== opts.expect) throw new StaleWriteError();
+      const merged: Enquiry = sanitize({ ...existing, ...updates, updatedAt: nextStamp(existing.updatedAt) });
+      const { cols, binds } = changedColumns(merged, updates);
+      const write = this.db
+        .prepare(`UPDATE Enquiry SET ${cols.map((c) => `${c}=?`).join(", ")} WHERE id=? AND updatedAt=?`)
+        .bind(...binds, id, existing.updatedAt);
+      const threads = updates.items
+        ? moveThreadsStatement(this.db, id, lineMoves(existing.items ?? [], merged.items ?? []), merged.updatedAt)
+        : null;
+      // One transaction: a line and the queries raised on it move together.
+      const res: any = threads ? (await this.db.batch([write, threads]))[0] : await write.run();
+      if (!(Number(res?.meta?.changes ?? 0) > 0)) throw new StaleWriteError();
+      return merged;
+    }, !!opts?.expect);
   }
   async listComments(enquiryId: string) {
     const { results } = await this.db.prepare("SELECT * FROM EnquiryComment WHERE enquiryId = ? ORDER BY createdAt ASC").bind(enquiryId).all();

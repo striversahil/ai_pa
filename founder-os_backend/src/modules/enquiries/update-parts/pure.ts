@@ -906,7 +906,7 @@ export function revisionIncomplete(items: any[], rateStatus: unknown): number {
  * already decided is cleared. The procurement surface never triggers it: they
  * add quotes to existing lines, not new lines.
  */
-export function applyImplicitSentRevision(updates: any, ctx: { stored: any; surface?: string }): boolean {
+export function applyImplicitSentRevision(updates: any, ctx: { stored: any; surface?: string; added?: number[] }): boolean {
   if (String(ctx?.surface ?? '') === 'procurement') return false;
   if ((updates as any).rateStatus !== undefined) return false;
   const stored = ctx?.stored;
@@ -919,7 +919,7 @@ export function applyImplicitSentRevision(updates: any, ctx: { stored: any; surf
   // Strictly MORE lines = an append. Reorders, edits and deletes keep the count.
   if (!Array.isArray(incoming) || incoming.length <= storedItems.length) return false;
   reopenSentRevision(updates);
-  tagAppendedLines(updates, storedItems.length);
+  tagAppendedLines(updates, storedItems.length, ctx.added);
   return true;
 }
 
@@ -928,10 +928,11 @@ export function applyImplicitSentRevision(updates: any, ctx: { stored: any; surf
  *  at or past `storedCount` are new (reorders and edits keep the count, and a
  *  remove-then-add keeps a line in place). Never overwrites an existing tag:
  *  a line keeps the reason it was first flagged for until it is decided. */
-export function tagAppendedLines(updates: any, storedCount: number): void {
+export function tagAppendedLines(updates: any, storedCount: number, added?: number[]): void {
   const items = (updates as any)?.items;
   if (!Array.isArray(items) || storedCount < 0) return;
-  for (let i = storedCount; i < items.length; i++) {
+  // A copied line sits next to its original, so the merge names the new slots.
+  for (const i of added ?? items.map((_: any, k: number) => k).slice(storedCount)) {
     const it = items[i];
     if (it && !it.variation) it.variation = 'new_line';
   }

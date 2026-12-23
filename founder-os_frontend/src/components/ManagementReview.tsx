@@ -1,5 +1,6 @@
 "use client";
 
+import { itemBase, saveError } from "../enquiry/item-base";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveDashboard, useLiveEvent } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
@@ -511,7 +512,7 @@ export default function ManagementReview() {
   }, []);
   // A queue reload older than a confirmed save never rolls it back on screen.
   const holdSave = useHeldSaves(findRow, spliceRow, [queues.data, hist.data]);
-  const updateEnquiry = useCallback(async (id: string, updates: Partial<Enquiry>) => {
+  const updateEnquiry = useCallback(async (id: string, updates: Partial<Enquiry>, itemsFrom?: Enquiry["items"]) => {
     const run = async () => {
       // 1. Paint instantly from the latest local row (never a stale snapshot).
       const cur = findRow(id);
@@ -521,11 +522,11 @@ export default function ManagementReview() {
         const res = await fetch(`/api/enquiries/${encodeURIComponent(id)}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updates),
+          body: JSON.stringify(itemsFrom ? { ...updates, itemBase: itemBase(itemsFrom) } : updates),
         });
         if (!res.ok) {
           const data = await res.json().catch(() => null);
-          throw new Error((data && (data.error || data.message)) || "request failed");
+          throw saveError(data, "Save failed — your change was NOT saved. Please retry.");
         }
         const saved = await res.json().catch(() => null);
         // 3. Reconcile with server truth (single row — no queue refetch).
@@ -537,7 +538,8 @@ export default function ManagementReview() {
         }
         return saved;
       } catch (err) {
-        // Never sit on a lie — resync, then surface the error.
+        // Never sit on a lie — undo it, resync, then surface the error.
+        if (cur) spliceRow(cur);
         queuesRef.current.refresh();
         histRef.current.refresh();
         throw err;
@@ -554,11 +556,14 @@ export default function ManagementReview() {
     return (agents ?? []).find((a: any) => String(a.id) === String(agentId))?.name || "";
   }, [agents]);
 
-  const handleSaveRates = useCallback(async (id: string, items: Enquiry["items"], finalize: boolean) => {
-    await updateEnquiry(id, { items, ...(finalize ? { rateStatus: "finalized" } : {}) } as Partial<Enquiry>);
-    // Re-read the open row so the next panel save builds on server truth,
-    // never on the pre-save snapshot (stale-snapshot wipe guard).
-    await fetchSelFull(id);
+  const handleSaveRates = useCallback(async (id: string, items: Enquiry["items"], finalize: boolean, itemsFrom: Enquiry["items"]) => {
+    try {
+      await updateEnquiry(id, { items, ...(finalize ? { rateStatus: "finalized" } : {}) } as Partial<Enquiry>, itemsFrom);
+    } finally {
+      // Re-read the open row, saved or refused, so the next panel save builds
+      // on server truth, never on the pre-save snapshot.
+      await fetchSelFull(id);
+    }
   }, [updateEnquiry, fetchSelFull]);
 
   // No manual "Reopen for revision" (2026-12-17): a Sales query on a quoted
@@ -934,7 +939,7 @@ export default function ManagementReview() {
           concludeBusy={concludeBusy}
           reviseError={reviseError}
           onConclude={() => void handleConclude(sel.id)}
-          onSave={(items, finalize) => handleSaveRates(sel.id, items, finalize)}
+          onSave={(items, finalize, from) => handleSaveRates(sel.id, items, finalize, from)}
           onClose={closeDrawer}
         />
       )}

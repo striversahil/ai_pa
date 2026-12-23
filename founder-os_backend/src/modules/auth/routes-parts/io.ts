@@ -2,16 +2,17 @@
 // routes.ts re-exports everything public here, so existing imports keep working.
 import { authEnabled, startLogin, completeLogin, ensureScopesSeeded, ensureRolesSeeded, getMe, invalidateSessionCache, requireUser, requireManager, listUsers, listRoles, roleGrantBlocker, listScopes, createScope as svcCreateScope, deleteScope as svcDeleteScope, setUserScopes as svcSetUserScopes, invalidateAllSessionCaches, createRole as svcCreateRole, deleteRole as svcDeleteRole, updateRole as svcUpdateRole, setUserRoles as svcSetUserRoles, cleanProfilePatch, setUserProfile as svcSetUserProfile, deleteUser as svcDeleteUser } from "../service";
 import { AuthStore } from "../store";
-import { sessionCookieHeader, readSessionCookie, clearSessionCookieHeader } from "../session";
+import { sessionCookieHeader, readSessionCookie, clearSessionCookieHeader, loginState, stateCookieHeader, stateMatches } from "../session";
 import { AuthError } from "../types";
 import type { AuthResult } from "./types";
 import { json, redirect, isRoot, isTargetRoot } from "./pure";
 
 // ── Public routes ─────────────────────────────────────────────────────────────
-export async function authLogin(env: any, publicOrigin: string): Promise<AuthResult> {
+export async function authLogin(env: any, publicOrigin: string, cookieHeader: string | null, secure: boolean): Promise<AuthResult> {
   if (!authEnabled(env)) return json(501, { error: "Google auth not configured" });
-  const { url } = startLogin(env, publicOrigin);
-  return redirect(url);
+  const state = loginState(cookieHeader);
+  const { url } = startLogin(env, publicOrigin, state);
+  return { ...redirect(url), setCookie: stateCookieHeader(state, secure) };
 }
 
 export async function authCallback(
@@ -20,13 +21,16 @@ export async function authCallback(
   code: string | null,
   publicOrigin: string,
   secure: boolean,
+  state: string | null,
+  cookieHeader: string | null,
 ): Promise<AuthResult> {
   if (!code) return json(400, { error: "Missing code" });
+  if (!stateMatches(state, cookieHeader)) return json(400, { error: "This sign-in link has expired. Please open the app and sign in again." });
   try {
     const { sessionId } = await completeLogin(env, store, code, publicOrigin);
     await ensureScopesSeeded(store);
     await ensureRolesSeeded(store);
-    return { status: 302, redirect: "/", setCookie: sessionCookieHeader(sessionId, secure) };
+    return { status: 302, redirect: "/", setCookie: [sessionCookieHeader(sessionId, secure), stateCookieHeader("", secure)] };
   } catch (e: any) {
     const err = e instanceof AuthError ? e : new AuthError("OAUTH_FAILED", e?.message || "login failed");
     return json(err.status, { error: err.message });

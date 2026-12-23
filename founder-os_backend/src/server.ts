@@ -136,9 +136,10 @@ app.use('/api/product-line', productLineRouter);
 
 
 // --- Google Auth (routes + root user management) ---
-app.get('/api/auth/google', (req, res) => sendAuth(res, AuthRoutes.authLogin(config, publicOriginOf(req))));
+app.get('/api/auth/google', async (req, res) => sendAuth(res, await AuthRoutes.authLogin(config, publicOriginOf(req), req.headers.cookie || null, req.secure)));
 app.get('/api/auth/google/callback', async (req, res) =>
-  sendAuth(res, await AuthRoutes.authCallback(config, authStore, (req.query.code as string) || null, publicOriginOf(req), req.secure)),
+  sendAuth(res, await AuthRoutes.authCallback(config, authStore, (req.query.code as string) || null, publicOriginOf(req), req.secure,
+    (req.query.state as string) || null, req.headers.cookie || null)),
 );
 app.get('/api/auth/me', async (req, res) => sendAuth(res, await AuthRoutes.authMe(authStore, req.headers.cookie || null)));
 app.post('/api/auth/logout', async (req, res) => sendAuth(res, await AuthRoutes.authLogout(authStore, req.headers.cookie || null, req.secure)));

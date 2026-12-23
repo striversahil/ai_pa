@@ -275,7 +275,7 @@ export async function quoteStateByEnquiry(ids: string[]): Promise<Map<string, En
   return out;
 }
 
-const itemRow = (quoteId: string, it: CoreQuoteItem, now: string) => ({
+export const itemRow = (quoteId: string, it: CoreQuoteItem, now: string) => ({
   id: crypto.randomUUID(), quoteId, no: it.no, itemIndex: it.itemIndex, kind: it.kind === 'section' ? 'section' : 'item',
   name: it.name, description: it.description,
   mediaJson: JSON.stringify(it.media ?? []),
@@ -283,30 +283,6 @@ const itemRow = (quoteId: string, it: CoreQuoteItem, now: string) => ({
   gstAmount: it.gstAmount, amount: it.amount,
   rateSource: it.rateSource, createdAt: now, updatedAt: now,
 });
-
-/** D1 binds ≤100 params per statement: 17 columns → 5 rows per INSERT. */
-const ITEM_ROWS_PER_INSERT = 5;
-async function insertItems(quoteId: string, items: CoreQuoteItem[], now: string): Promise<void> {
-  const rows = items.map((it) => itemRow(quoteId, it, now));
-  for (let i = 0; i < rows.length; i += ITEM_ROWS_PER_INSERT) {
-    await db().coreQuoteItem.createMany({ data: rows.slice(i, i + ITEM_ROWS_PER_INSERT) });
-  }
-}
-
-export async function insertQuote(header: CoreQuote & { itemsJson: string }, items: CoreQuoteItem[]): Promise<void> {
-  await db().coreQuote.create({ data: header });
-  await insertItems(header.id, items, header.createdAt);
-}
-
-/** Replace the live line rows (the whole list is the edit unit). */
-export async function replaceItems(quoteId: string, items: CoreQuoteItem[], now: string): Promise<void> {
-  await db().coreQuoteItem.deleteMany({ where: { quoteId } });
-  await insertItems(quoteId, items, now);
-}
-
-export async function updateQuote(id: string, data: Record<string, unknown>): Promise<void> {
-  await db().coreQuote.update({ where: { id }, data });
-}
 
 /** Customer-derived region propagation (core_quote writes stay model calls). */
 export async function setQuotesRegion(ids: string[], region: string): Promise<number> {
@@ -339,14 +315,10 @@ export async function setQuotesCustomer(ids: string[], customerId: string): Prom
   return changed;
 }
 
-export async function insertComment(c: QuoteComment): Promise<void> {
-  await db().coreQuoteComment.create({ data: c });
-}
-
 // ── Quotation → Sales Order link (one per quotation, PK = quoteId) ─────────
-export async function getSoLink(quoteId: string): Promise<{ soId: string; soNumber: string } | null> {
-  const r: any = await db().coreQuoteSoLink.findUnique({ where: { quoteId } }).catch(() => null);
-  return r ? { soId: s(r.soId), soNumber: s(r.soNumber) } : null;
+export async function getSoLink(quoteId: string): Promise<{ soId: string; soNumber: string; createdAt: string } | null> {
+  const r: any = await db().coreQuoteSoLink.findUnique({ where: { quoteId } });
+  return r ? { soId: s(r.soId), soNumber: s(r.soNumber), createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : s(r.createdAt) } : null;
 }
 /** Claim the link first: the PK makes a concurrent second Accept fail here. */
 export async function claimSoLink(quoteId: string, soId: string, soNumber: string, now: string): Promise<boolean> {

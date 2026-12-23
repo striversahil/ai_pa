@@ -5,6 +5,8 @@
 // through the shared `product-line/ai-resolve.ts` (exact canonical identity
 // shortcut, else validated active productId from the live catalogue, 0.65
 // confidence gate). No deterministic alias/substring/token/grade matcher.
+import { mutateEnquiry } from '../fresh-write';
+import { newLineId } from '../line-id';
 import { getProductDetail } from "../../../automations/product-line/service";
 import type { EnquiryStore } from "../store";
 import { getGateway, buildVisionUserContent } from "../../../shared/ai-gateway";
@@ -31,12 +33,6 @@ import { runSpecCheckRaw } from "../spec-check";
 const INTAKE_CALL_TIMEOUT_MS = 150_000;
 const INTAKE_TOTAL_TIMEOUT_MS = 300_000;
 
-const newLineId = (): string => {
-  const raw = typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
-  return `li_${raw.replace(/[^a-z0-9]/gi, "").slice(0, 16)}`;
-};
 
 // A failed run must stay retryable. The only marker a failure writes is an
 // EXPIRED claim, which the 15-min intake-sweep reads as "not owned" and
@@ -217,15 +213,12 @@ export async function runVisionIntake(
     // done so the UI stops spinning. Re-read fresh first — the row may have
     // been edited during the vision call and a stale write must not clobber it.
     try {
-      let fresh: any = null;
-      try { fresh = await store.getEnquiry(id); } catch { fresh = null; }
-      const exItems = Array.isArray(fresh?.items) ? fresh.items : [];
       const { applyIntakeBulkResult } = await import('../update');
-      const cleared = (applyIntakeBulkResult as any)(exItems, []);
-      if (cleared) {
-        try { await store.updateEnquiry(id, { items: cleared }).catch(() => null); } catch {}
-      }
-    } catch {}
+      await mutateEnquiry(store, id, (row) => {
+        const cleared = (applyIntakeBulkResult as any)(row.items ?? [], []);
+        return cleared && { items: cleared };
+      });
+    } catch (e: any) { console.error(`[vision-intake] ${id}: could not clear the pending rows: ${e?.message}`); }
     // No done marker on a failed run: "done" means "this row has been
     // processed". Stamping it here is what made a dead pool look finished —
     // a 503 storm marked every fresh enquiry done with zero items, and the
@@ -274,39 +267,48 @@ export async function runVisionIntake(
   // candidates stay empty; the KV shape is unchanged for the sales UI.
   const suggestions: any[] = [];
   const candidates: any[] = [];
-  const existing: any = enquiry;
-  const updates: Record<string, any> = {};
-  for (const f of ['title', 'clientCompany', 'contactName', 'contactEmail', 'contactPhone', 'location', 'sourceLead'] as const) {
-    const v = String((fields as any)[f] ?? '').trim();
-    if (!v || String(existing[f] ?? '').trim()) continue;
-    if (f === 'sourceLead' && /sales|lead\s*of|agent/i.test(v)) continue;
-    (updates as any)[f] = v.slice(0, 300);
-  }
-  const existingItems = Array.isArray(existing.items) ? existing.items : [];
-  if (existingItems.length === 0 && splitItems.length > 0) {
-    (updates as any).items = splitItems.slice(0, 50).map((it: any) => ({
-      name: it.name, qty: it.qty, spec: it.spec, media: [], verbatim: it.verbatim, lineId: it.lineId,
-    }));
-  } else if (existingItems.length > 0) {
-    // NOTE: no `splitItems.length > 0` guard — on zero router lines the helper
-    // clears the aiPending flags (raw items stay) so a spent job can never
-    // wedge the row, per its contract. Null = no pending block, keep as-is.
-    // Category/kyp keys are absent here by construction (phase-2 merges them),
-    // so phase-1 rows read "unclassified" until the second write lands.
-    const { applyIntakeBulkResult } = await import('../update');
-    const merged: any = (applyIntakeBulkResult as any)(existingItems, splitItems);
-    if (merged) (updates as any).items = merged;
-    else console.log(`[vision-intake] ${id}: ${splitItems.length} lines discarded, no aiPending item stored`);
-  }
-  if (String((existing as any)?.rateStatus ?? '') === 'finalized') {
-    const mergedItems = Array.isArray((updates as any).items) ? (updates as any).items : existingItems;
-    const loop = mergedItems.filter((it: any) => !it?.specIssue && !it?.rateAvailable && !it?.internalRates);
-    const done = loop.filter((it: any) => it?.finalRate !== undefined && it?.finalRate !== null && Number.isFinite(Number(it?.finalRate)));
-    const loopDone = loop.length === 0 ? mergedItems.length > 0 : done.length === loop.length;
-    if (!loopDone) (updates as any).rateStatus = 'rates_received';
-  }
-  if (Object.keys(updates).length > 0) {
-    try { await store.updateEnquiry(id, updates).catch(() => null); } catch {}
+  const { applyIntakeBulkResult } = await import('../update');
+  // Merged onto the row as it is NOW, not as it was before the AI read it:
+  // the read-then-write used to erase lines and rates saved in between.
+  const mergeSplit = (existing: any): Record<string, any> => {
+    const updates: Record<string, any> = {};
+    for (const f of ['title', 'clientCompany', 'contactName', 'contactEmail', 'contactPhone', 'location', 'sourceLead'] as const) {
+      const v = String((fields as any)[f] ?? '').trim();
+      if (!v || String(existing[f] ?? '').trim()) continue;
+      if (f === 'sourceLead' && /sales|lead\s*of|agent/i.test(v)) continue;
+      (updates as any)[f] = v.slice(0, 300);
+    }
+    const existingItems = Array.isArray(existing.items) ? existing.items : [];
+    if (existingItems.length === 0 && splitItems.length > 0) {
+      (updates as any).items = splitItems.slice(0, 50).map((it: any) => ({
+        name: it.name, qty: it.qty, spec: it.spec, media: [], verbatim: it.verbatim, lineId: it.lineId,
+      }));
+    } else if (existingItems.length > 0) {
+      // NOTE: no `splitItems.length > 0` guard — on zero router lines the helper
+      // clears the aiPending flags (raw items stay) so a spent job can never
+      // wedge the row, per its contract. Null = no pending block, keep as-is.
+      // Category/kyp keys are absent here by construction (phase-2 merges them),
+      // so phase-1 rows read "unclassified" until the second write lands.
+      const merged: any = (applyIntakeBulkResult as any)(existingItems, splitItems);
+      if (merged) (updates as any).items = merged;
+      else console.log(`[vision-intake] ${id}: ${splitItems.length} lines discarded, no aiPending item stored`);
+    }
+    if (String((existing as any)?.rateStatus ?? '') === 'finalized') {
+      const mergedItems = Array.isArray((updates as any).items) ? (updates as any).items : existingItems;
+      const loop = mergedItems.filter((it: any) => !it?.specIssue && !it?.rateAvailable && !it?.internalRates);
+      const done = loop.filter((it: any) => it?.finalRate !== undefined && it?.finalRate !== null && Number.isFinite(Number(it?.finalRate)));
+      const loopDone = loop.length === 0 ? mergedItems.length > 0 : done.length === loop.length;
+      if (!loopDone) (updates as any).rateStatus = 'rates_received';
+    }
+    return updates;
+  };
+  try {
+    await mutateEnquiry(store, id, mergeSplit);
+  } catch (e: any) {
+    // Not saved: never mark it done. The intake sweep retries.
+    console.error(`[vision-intake] ${id}: split not saved, will retry: ${e?.message}`);
+    await releaseClaim(env, id);
+    return null;
   }
   try {
     await cacheSet(`enquiry:intake:${id}`, {
@@ -486,55 +488,59 @@ export async function runVisionIntake(
     // any row whose snapshot signature changed or that was classified
     // concurrently — a mid-flight user edit is never clobbered.
     const flagNow = new Date().toISOString();
-    const freshNow: any = await store.getEnquiry(id).catch(() => null);
-    const freshItems: any[] = Array.isArray(freshNow?.items) ? freshNow.items : [];
-    const freshMerge = new Map<number, number>();
-    eligibleIdx.forEach((si) => {
-      const orig = storedItems[si];
-      const lid = String(orig?.lineId ?? '');
-      let fi = -1;
-      if (lid) fi = freshItems.findIndex((x: any) => String(x?.lineId ?? '') === lid);
-      else {
-        const cand = freshItems[si];
-        if (cand && String(cand?.lineId ?? '') === '') fi = si;
-      }
-      if (fi < 0) return;
-      const freshIt = freshItems[fi];
-      if (itemSnapshot(freshIt) !== snapshot[si]) return;
-      if (!isEligible(freshIt)) return;
-      freshMerge.set(fi, si);
-    });
     let applied = 0;
     let flagged = 0;
-    const mergedItems = freshItems.map((it: any, fi: number) => {
-      const li = freshMerge.get(fi);
-      if (li === undefined) return it;
-      applied++;
-      const beforeLoops = Array.isArray((it as any)?.loops) ? (it as any).loops : [];
-      const loops = mergeAiSpecFlags(beforeLoops, missingSpecs[li] ?? [], flagNow);
-      flagged += Math.max(0, loops.length - beforeLoops.length);
-      // Re-intake completeness follows the open AI flags: an answered or
-      // withdrawn flag must not be reopened or counted as missing again.
-      const progress = aiSpecProgress(loops);
-      return {
-        ...(it as any),
-        category: cats[li] || 'Uncategorized',
-        kypItem: kypItems[li],
-        productId: productIds[li],
-        aiInferredProducts: productIds[li] ? undefined : inferred[li],
-        classificationMarked: productIds[li] ? undefined : (it as any).classificationMarked,
-        kypMissing: progress ? progress.kypMissing : kypMissing[li],
-        kypComplete: progress ? progress.kypComplete : kypComplete[li],
-        loops,
-      };
+    let freshItems: any[] = [];
+    await mutateEnquiry(store, id, (freshNow) => {
+      applied = 0;
+      flagged = 0;
+      freshItems = Array.isArray(freshNow?.items) ? freshNow.items : [];
+      const freshMerge = new Map<number, number>();
+      eligibleIdx.forEach((si) => {
+        const orig = storedItems[si];
+        const lid = String(orig?.lineId ?? '');
+        let fi = -1;
+        if (lid) fi = freshItems.findIndex((x: any) => String(x?.lineId ?? '') === lid);
+        else {
+          const cand = freshItems[si];
+          if (cand && String(cand?.lineId ?? '') === '') fi = si;
+        }
+        if (fi < 0) return;
+        const freshIt = freshItems[fi];
+        if (itemSnapshot(freshIt) !== snapshot[si]) return;
+        if (!isEligible(freshIt)) return;
+        freshMerge.set(fi, si);
+      });
+      const mergedItems = freshItems.map((it: any, fi: number) => {
+        const li = freshMerge.get(fi);
+        if (li === undefined) return it;
+        applied++;
+        const beforeLoops = Array.isArray((it as any)?.loops) ? (it as any).loops : [];
+        const loops = mergeAiSpecFlags(beforeLoops, missingSpecs[li] ?? [], flagNow);
+        flagged += Math.max(0, loops.length - beforeLoops.length);
+        // Re-intake completeness follows the open AI flags: an answered or
+        // withdrawn flag must not be reopened or counted as missing again.
+        const progress = aiSpecProgress(loops);
+        return {
+          ...(it as any),
+          category: cats[li] || 'Uncategorized',
+          kypItem: kypItems[li],
+          productId: productIds[li],
+          aiInferredProducts: productIds[li] ? undefined : inferred[li],
+          classificationMarked: productIds[li] ? undefined : (it as any).classificationMarked,
+          kypMissing: progress ? progress.kypMissing : kypMissing[li],
+          kypComplete: progress ? progress.kypComplete : kypComplete[li],
+          loops,
+        };
+      });
+      return applied > 0 ? { items: mergedItems } : null;
     });
     if (applied > 0) {
-      await store.updateEnquiry(id, { items: mergedItems }).catch(() => null);
       console.log(`[vision-intake] ${id}: phase-2 classification merged onto ${applied}/${freshItems.length} stored rows${flagged ? ` · ${flagged} AI spec flag(s)` : ''} (${Date.now() - tClass}ms)`);
     } else {
       console.log(`[vision-intake] ${id}: phase-2 classification matched 0 eligible stored rows (drifted?) — leaving split as-is`);
     }
-  } catch { /* phase-2 merge never fails the run */ }
+  } catch (e: any) { console.error(`[vision-intake] ${id}: classification not saved: ${e?.message}`); }
   try {
     await cacheSet(`enquiry:intake:${id}`, {
       at: new Date().toISOString(),

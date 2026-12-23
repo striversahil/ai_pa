@@ -4,6 +4,7 @@
 // the runner; this worker only fetches raw rows and persists results. All
 // endpoints are SHARED_SECRET gated and stay well under the 30s CPU limit.
 // ─────────────────────────────────────────────────────────────────────────────
+import { mutateEnquiry } from '../../modules/enquiries/fresh-write';
 import type { Hono } from 'hono';
 import { deps, requireSecret, notifyLive, broadcastLive, LiveEvent, createEnquiryStore, type Bindings } from '../context';
 import { prisma } from '../../shared/prisma';
@@ -441,57 +442,58 @@ export function registerRunnerRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const enquiryId = String(body?.enquiryId ?? '');
     if (!enquiryId) return c.json({ error: 'enquiryId required' }, 400);
     const store = createEnquiryStore(c.env);
-    const existing: any = await store.getEnquiry(enquiryId).catch(() => null);
-    if (!existing) return c.json({ error: 'not found' }, 404);
-    const updates: Record<string, any> = {};
-    for (const f of ['title', 'clientCompany', 'contactName', 'contactEmail', 'contactPhone', 'location', 'sourceLead']) {
-      const v = String((body.fields as any)?.[f] ?? '').trim();
-      if (!v || String(existing[f] ?? '').trim()) continue;
-      // "Lead of <agent>" is the owning salesperson, not a lead source —
-      // drop anything that smells like an agent reference.
-      if (f === 'sourceLead' && /sales|lead\s*of|agent/i.test(v)) continue;
-      (updates as any)[f] = v.slice(0, 300);
-    }
-    const incomingItems = Array.isArray(body.items) ? body.items : [];
-    const existingItems = Array.isArray(existing.items) ? existing.items : [];
-    if (existingItems.length === 0 && incomingItems.length > 0) {
-      (updates as any).items = incomingItems.slice(0, 50).map((it: any) => ({
-        name: String(it?.name ?? '').slice(0, 300),
-        qty: String(it?.qty ?? '').slice(0, 120),
-        spec: String(it?.spec ?? '').slice(0, 2000),
-        media: [],
-        ...(it?.category ? { category: String(it.category).slice(0, 120) } : {}),
-        ...(it?.verbatim ? { verbatim: String(it.verbatim).slice(0, 500) } : {}),
-      }));
-    } else {
-      // AI bulk-add merge: replace `aiPending` raw items with the
-      // vision-split lines (deduped, photos carried over). Null = none
-      // pending, row untouched.
-      const { applyIntakeBulkResult } = await import('../../modules/enquiries/update');
-      const merged = applyIntakeBulkResult(existingItems, incomingItems);
-      if (merged) (updates as any).items = merged;
-      else if (incomingItems.length > 0 && existingItems.length > 0) {
-        // No aiPending row on the stored enquiry — the router lines are
-        // discarded and the row is untouched. Logs here (not silently)
-        // so a dropped Add-via-AI flag is visible in `wrangler tail`.
-        console.log(`intake-result ${enquiryId}: ${incomingItems.length} lines discarded, no aiPending item stored`);
+    const { applyIntakeBulkResult } = await import('../../modules/enquiries/update');
+    // On the row as it is now; a failed write answers 5xx so the runner retries.
+    let updates: Record<string, any> = {};
+    const existing: any = await mutateEnquiry(store, enquiryId, (existing: any) => {
+      updates = {};
+      for (const f of ['title', 'clientCompany', 'contactName', 'contactEmail', 'contactPhone', 'location', 'sourceLead']) {
+        const v = String((body.fields as any)?.[f] ?? '').trim();
+        if (!v || String(existing[f] ?? '').trim()) continue;
+        // "Lead of <agent>" is the owning salesperson, not a lead source —
+        // drop anything that smells like an agent reference.
+        if (f === 'sourceLead' && /sales|lead\s*of|agent/i.test(v)) continue;
+        (updates as any)[f] = v.slice(0, 300);
       }
-    }
-    // A finalized row given fresh undecided loop items (bulk-split lines
-    // carry no decision) must drop back to rates_received — otherwise the
-    // Management panel stays locked with items nobody can save (Enquiry 5).
-    // Fully-decided rows stay finalized.
-    if (String((existing as any)?.rateStatus ?? '') === 'finalized') {
-      const mergedItems = Array.isArray((updates as any).items) ? (updates as any).items : existingItems;
-      const loop = mergedItems.filter((it: any) => !it?.specIssue && !it?.rateAvailable && !it?.internalRates);
-      const done = loop.filter((it: any) => it?.finalRate !== undefined && it?.finalRate !== null && Number.isFinite(Number(it?.finalRate)));
-      const loopDone = loop.length === 0 ? mergedItems.length > 0 : done.length === loop.length;
-      if (!loopDone) (updates as any).rateStatus = 'rates_received';
-    }
-    let updated: any = existing;
-    if (Object.keys(updates).length > 0) {
-      updated = await store.updateEnquiry(enquiryId, updates).catch(() => null) ?? existing;
-    }
+      const incomingItems = Array.isArray(body.items) ? body.items : [];
+      const existingItems = Array.isArray(existing.items) ? existing.items : [];
+      if (existingItems.length === 0 && incomingItems.length > 0) {
+        (updates as any).items = incomingItems.slice(0, 50).map((it: any) => ({
+          name: String(it?.name ?? '').slice(0, 300),
+          qty: String(it?.qty ?? '').slice(0, 120),
+          spec: String(it?.spec ?? '').slice(0, 2000),
+          media: [],
+          ...(it?.category ? { category: String(it.category).slice(0, 120) } : {}),
+          ...(it?.verbatim ? { verbatim: String(it.verbatim).slice(0, 500) } : {}),
+        }));
+      } else {
+        // AI bulk-add merge: replace `aiPending` raw items with the
+        // vision-split lines (deduped, photos carried over). Null = none
+        // pending, row untouched.
+        const merged = applyIntakeBulkResult(existingItems, incomingItems);
+        if (merged) (updates as any).items = merged;
+        else if (incomingItems.length > 0 && existingItems.length > 0) {
+          // No aiPending row on the stored enquiry — the router lines are
+          // discarded and the row is untouched. Logs here (not silently)
+          // so a dropped Add-via-AI flag is visible in `wrangler tail`.
+          console.log(`intake-result ${enquiryId}: ${incomingItems.length} lines discarded, no aiPending item stored`);
+        }
+      }
+      // A finalized row given fresh undecided loop items (bulk-split lines
+      // carry no decision) must drop back to rates_received — otherwise the
+      // Management panel stays locked with items nobody can save (Enquiry 5).
+      // Fully-decided rows stay finalized.
+      if (String((existing as any)?.rateStatus ?? '') === 'finalized') {
+        const mergedItems = Array.isArray((updates as any).items) ? (updates as any).items : existingItems;
+        const loop = mergedItems.filter((it: any) => !it?.specIssue && !it?.rateAvailable && !it?.internalRates);
+        const done = loop.filter((it: any) => it?.finalRate !== undefined && it?.finalRate !== null && Number.isFinite(Number(it?.finalRate)));
+        const loopDone = loop.length === 0 ? mergedItems.length > 0 : done.length === loop.length;
+        if (!loopDone) (updates as any).rateStatus = 'rates_received';
+      }
+      return updates;
+    });
+    if (!existing) return c.json({ error: 'not found' }, 404);
+    const updated: any = existing;
     try {
       await cacheSet(`enquiry:intake:${enquiryId}`, {
         at: new Date().toISOString(),

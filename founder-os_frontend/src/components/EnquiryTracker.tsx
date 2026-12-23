@@ -205,7 +205,7 @@ export default function EnquiryTracker({ createTrigger = null, externalOpenId = 
         if (original.assignedAgentId !== data.assignedAgentId) changes.push(`Lead changed to ${agents.find((a) => a.id === data.assignedAgentId)?.name || ""}`);
         const activities = [...(original.activities || [])];
         changes.forEach((text) => activities.push(makeActivity("status_change", text, original.assignedAgentId)));
-        await updateEnquiry(original.id, {
+        const edited: Partial<Enquiry> = {
           source: data.source,
           clientCompany: data.clientCompany, contactName: data.contactName, contactEmail: data.contactEmail,
           contactPhone: data.contactPhone, description: data.description,
@@ -213,7 +213,13 @@ export default function EnquiryTracker({ createTrigger = null, externalOpenId = 
           fieldStaffId: data.fieldStaffId || "",
           additionalRequirements, activities, items: data.items || [],
           organizationId: data.organizationId || "",
-        });
+        };
+        // Send only what this form changed: the rest may have moved since.
+        const same = (k: string) => JSON.stringify((original as any)[k] ?? "") === JSON.stringify((edited as any)[k] ?? "");
+        for (const k of Object.keys(edited)) if (same(k)) delete (edited as any)[k];
+        if (Object.keys(edited).length > 0) {
+          await updateEnquiry(original.id, edited, edited.items ? original.items : undefined);
+        }
       } else {
         const saved = await addEnquiry({
           source: data.source || "TL", clientCompany: data.clientCompany, contactName: data.contactName,

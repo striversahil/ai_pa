@@ -118,7 +118,7 @@ export async function ensureRolesSeeded(store: AuthStore): Promise<void> {
   }
 }
 
-export function startLogin(env: any, publicOrigin: string): { url: string } {
+export function startLogin(env: any, publicOrigin: string, state: string): { url: string } {
   const cfg = getGoogleConfig(env);
   if (!cfg) throw new AuthError("OAUTH_FAILED", "Google auth is not configured", 500);
   // Override redirect base with the caller-supplied public origin (handles the
@@ -127,7 +127,6 @@ export function startLogin(env: any, publicOrigin: string): { url: string } {
     ...cfg,
     redirectUri: `${publicOrigin.replace(/\/$/, "")}/api/auth/google/callback`,
   };
-  const state = Math.random().toString(36).slice(2);
   return { url: buildGoogleAuthUrl(cfgWithOrigin, state) };
 }
 

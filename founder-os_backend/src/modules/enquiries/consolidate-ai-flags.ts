@@ -1,6 +1,7 @@
 // consolidate-ai-flags.ts — one-off/idempotent backfill: collapse legacy
 // multiple open AI spec flags per item+product into ONE consolidated flag
 // (specItems line by line). Closed flags stay as history.
+import { mutateEnquiry } from './fresh-write';
 import { aiSpecProgress, mergeAiSpecFlags } from './ai-spec-flags';
 import type { EnquiryStore } from './store';
 
@@ -39,38 +40,42 @@ export async function consolidateAiSpecFlagsInStore(
   let changedEnquiries = 0;
   let changedItems = 0;
   for (const id of ids) {
-    const enquiry: any = await store.getEnquiry(id).catch(() => null);
-    if (!enquiry) continue;
-    const items: any[] = Array.isArray(enquiry.items) ? enquiry.items : [];
-    let docChanged = false;
-    const nextItems = items.map((it: any, idx: number) => {
-      const loops = Array.isArray(it?.loops) ? it.loops : [];
-      if (!loops.some((l: any) => l?.kind === 'spec' && l?.origin === 'ai')) return it;
-      const merged = mergeAiSpecFlags(loops, [], now);
-      if (JSON.stringify(merged) === JSON.stringify(loops)) return it;
-      docChanged = true;
-      changedItems += 1;
-      if (samples.length < 20) {
-        samples.push({
-          enquiryId: id, itemIndex: idx + 1, itemName: String(it?.name ?? ''),
-          before: loops.filter((l: any) => l?.kind === 'spec' && l?.origin === 'ai').length,
-          after: merged.filter((l: any) => l?.kind === 'spec' && l?.origin === 'ai' && l?.status === 'open').length,
-        });
-      }
-      const progress = aiSpecProgress(merged);
-      return {
-        ...it,
-        loops: merged,
-        ...(progress ? {
-          kypMissing: progress.kypMissing.slice(0, 25).map((s) => String(s).slice(0, 500)),
-          kypComplete: progress.kypComplete,
-        } : {}),
-      };
+    let found: ConsolidateResult['samples'] = [];
+    let changedHere = 0;
+    await mutateEnquiry(store, id, (enquiry) => {
+      found = [];
+      changedHere = 0;
+      const items: any[] = Array.isArray(enquiry.items) ? enquiry.items : [];
+      let docChanged = false;
+      const nextItems = items.map((it: any, idx: number) => {
+        const loops = Array.isArray(it?.loops) ? it.loops : [];
+        if (!loops.some((l: any) => l?.kind === 'spec' && l?.origin === 'ai')) return it;
+        const merged = mergeAiSpecFlags(loops, [], now);
+        if (JSON.stringify(merged) === JSON.stringify(loops)) return it;
+        docChanged = true;
+        changedHere += 1;
+        if (samples.length + found.length < 20) {
+          found.push({
+            enquiryId: id, itemIndex: idx + 1, itemName: String(it?.name ?? ''),
+            before: loops.filter((l: any) => l?.kind === 'spec' && l?.origin === 'ai').length,
+            after: merged.filter((l: any) => l?.kind === 'spec' && l?.origin === 'ai' && l?.status === 'open').length,
+          });
+        }
+        const progress = aiSpecProgress(merged);
+        return {
+          ...it,
+          loops: merged,
+          ...(progress ? {
+            kypMissing: progress.kypMissing.slice(0, 25).map((s) => String(s).slice(0, 500)),
+            kypComplete: progress.kypComplete,
+          } : {}),
+        };
+      });
+      return docChanged && apply ? { items: nextItems } : null;
     });
-    if (docChanged) {
-      changedEnquiries += 1;
-      if (apply) await store.updateEnquiry(id, { items: nextItems }).catch(() => null);
-    }
+    if (changedHere > 0) changedEnquiries += 1;
+    changedItems += changedHere;
+    samples.push(...found);
   }
   return { apply, changedEnquiries, changedItems, samples };
 }

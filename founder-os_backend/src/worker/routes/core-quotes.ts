@@ -85,14 +85,11 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const body = await readBody(c);
       const store = createEnquiryStore(c.env);
       const enquiry = await store.getEnquiry(String(body?.enquiryId ?? ''));
-      const quote = await createFromEnquiry(c.env.DB, enquiry, body, actor);
-      // The local quotation IS the client-facing document (Zoho retired): mark
-      // the enquiry sent so its status chip flips to "Sent" without a Zoho
-      // round-trip, and refresh the enquiry list (it derives from the quote).
+      // The local quotation IS the client-facing document (Zoho retired): the
+      // enquiry is marked sent in the same transaction, so its status chip can
+      // never disagree with the quotation.
+      const quote = await createFromEnquiry(c.env.DB, enquiry, body, actor, { rateStatus: 'sent' });
       const enquiryId = String((enquiry as any)?.id ?? quote.enquiryId ?? '');
-      if (enquiryId && String((enquiry as any)?.rateStatus ?? '') !== 'sent') {
-        await store.updateEnquiry(enquiryId, { rateStatus: 'sent' } as any).catch(() => null);
-      }
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'created', id: quote.id });
       notifyLive(c, { type: 'estimates', action: 'quote-created', id: quote.id });
       if (enquiryId) notifyLive(c, { type: LiveEvent.Enquiries, action: 'quoted', id: enquiryId });

@@ -27,7 +27,8 @@ export interface ReviewDrawerProps {
   concludeBusy: boolean;
   reviseError: string | null;
   onConclude: () => void;
-  onSave: (items: EnquiryItem[], finalize: boolean) => Promise<void> | void;
+  /** `from` = the items the edit started from. */
+  onSave: (items: EnquiryItem[], finalize: boolean, from: EnquiryItem[]) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -147,7 +148,7 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
         <EnquiryThreadsProvider desk="management" enquiryId={sel.id}>
           <ManagementRatesPanel
             enquiry={sel}
-            onSave={p.onSave}
+            onSave={(next, finalize, from) => p.onSave(next, finalize, from ?? sel.items ?? [])}
             itemFilter={shown ? (i) => shown.has(i) : undefined}
             closedSummary={!showTabs || active === "all"}
             captureLeadNo={capture?.leadNo ?? ""}

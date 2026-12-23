@@ -303,7 +303,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     if (!current) return c.json({ error: 'Enquiry not found' }, 404);
     const res = applyDiscountRepair(current.items ?? [], Number(body?.itemIndex), body?.action === 'skip' ? 'skip' : 'apply', body?.discount, new Date().toISOString());
     if (!res.ok) return c.json({ error: res.error }, 400);
-    const r = await EnquiryRoutes.enquiryUpdate(store, me, id, { items: res.items });
+    const r = await EnquiryRoutes.enquiryUpdate(store, me, id, { items: res.items, itemBase: current.items });
     if (r.status !== 200) return c.json(r.body, r.status as any);
     await logEnquiry({ enquiryId: id, enquiryNumber: String((r.body as any)?.enquiryNumber ?? ''), eventType: 'enquiry.updated', actorName: actorOf(me), source: 'UI', note: res.note }).catch(() => {});
     bustQueues(c);

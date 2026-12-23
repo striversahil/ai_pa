@@ -70,14 +70,25 @@ export async function threadCounts(db: D1, me: MeResponse | null, rawDesk: unkno
   return { ok: true as const, value: await countOpenByEnquiry(db, g.value) };
 }
 
+/** The list may have moved since the asker loaded it: when the slot holds a
+ *  different item and exactly one line has the asked name, ask on that one. */
+function followItem(item: { name: string; items: unknown }, index: number, asked: unknown): number {
+  const name = String(asked ?? '').trim();
+  if (!name || item.name.trim() === name || !Array.isArray(item.items)) return index;
+  const hits = item.items.flatMap((it: any, i: number) => (String(it?.name ?? '').trim() === name ? [i] : []));
+  return hits.length === 1 ? hits[0] : index;
+}
+
 export async function startThread(db: D1, me: MeResponse | null, body: any): Promise<Res<EnquiryThread>> {
   const g = gate(me, body?.desk);
   if (!g.ok) return g;
   if (!isDesk(body?.to)) return { ok: false, status: 400, error: 'to must be sales | procurement | management' };
   const enquiryId = String(body?.enquiryId ?? '');
-  const itemIndex = Math.max(0, Math.floor(Number(body?.itemIndex) || 0));
-  const item = await readItemName(db, enquiryId, itemIndex);
+  const askedIndex = Math.max(0, Math.floor(Number(body?.itemIndex) || 0));
+  const item = await readItemName(db, enquiryId, askedIndex);
   if (!item.exists) return { ok: false, status: 404, error: 'enquiry not found' };
+  const itemIndex = followItem(item, askedIndex, body?.itemName);
+  if (itemIndex !== askedIndex) item.name = String(body.itemName).trim();
   const quoteState = (await quoteStateByEnquiry([enquiryId])).get(enquiryId);
   const r = createThread({
     enquiryId, itemIndex, itemName: item.name || String(body?.itemName ?? ''),
