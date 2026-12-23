@@ -20,9 +20,10 @@ export interface PriceChatReply {
   rows: PriceChatRow[];
 }
 
-/** Compact catalogue context: label + key + spec keys (+ enum hints). */
+/** Compact catalogue context: label + key + spec keys (+ enum hints).
+ *  Includes the whole active catalogue — never a silent product cap. */
 export function catalogueContext(products: Array<{ label: string; key: string; props: Record<string, { type: string; enum?: string[] }> }>): string {
-  return products.slice(0, 120).map((p) => {
+  return products.map((p) => {
     const specs = Object.entries(p.props).map(([k, v]) => `${k}:${v.type}${v.enum ? `[${v.enum.join('/')}]` : ''}`).join(', ');
     return `- ${p.label} (key ${p.key}) — ${specs}`;
   }).join('\n');
@@ -31,7 +32,7 @@ export function catalogueContext(products: Array<{ label: string; key: string; p
 export function priceChatPrompt(kind: PriceChatKind, context: string): string {
   const priceWord = kind === 'selling' ? 'final SELLING price (what we charge the customer)' : 'vendor rate (what a supplier quoted us)';
   return [
-    `You are the ${kind === 'selling' ? 'sales' : 'vendor'} price engine for a building-materials catalogue.`,
+    `You are the ${kind === 'selling' ? 'sales' : 'vendor'} price engine for a flour-mill spare-parts catalogue.`,
     `Map each request to ONE catalogue product and its exact SPEC values, then give the ${priceWord}.`,
     'Products and their spec keys:',
     context || '(catalogue unavailable)',

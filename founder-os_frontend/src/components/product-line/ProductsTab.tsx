@@ -242,7 +242,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
         <CategoryManager
           categories={catalog?.categories ?? []}
           products={catalog?.products ?? []}
-          canEdit={canEdit}
+          canEdit={isFull}
           mut={mut}
           onClose={() => setManageCats(false)}
           onChanged={onChanged}

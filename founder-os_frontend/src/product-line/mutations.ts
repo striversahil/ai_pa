@@ -44,6 +44,9 @@ export function useProductMutations(
   catRef.current = catalog;
   const payRef = useRef(payload);
   payRef.current = payload;
+  /** Per-guide request sequence so an older response can never overwrite a
+   *  newer edit (or roll back a newer optimistic row). */
+  const guideSeq = useRef<Map<string, number>>(new Map());
 
   /** Paint both datasets, fire ONE request, then reconcile or roll back. */
   const run = useCallback(
@@ -51,6 +54,7 @@ export function useProductMutations(
       patch: (cat: LiveCatalog | null, pay: Payload | null) => { cat: LiveCatalog | null; pay: Payload | null },
       request: () => Promise<unknown>,
       reconcile = false,
+      isCurrent?: () => boolean,
     ) => {
       const prevCat = catRef.current.data;
       const prevPay = payRef.current.data;
@@ -59,12 +63,14 @@ export function useProductMutations(
       payRef.current.setData(next.pay);
       try {
         const res = await request();
-        if (reconcile) {
+        if (reconcile && (!isCurrent || isCurrent())) {
           catRef.current.refresh();
           payRef.current.refresh();
         }
         return res;
       } catch (e) {
+        // A stale failure must not roll back a newer optimistic edit.
+        if (isCurrent && !isCurrent()) throw e;
         // Never sit on a lie: put the previous values back and resync.
         catRef.current.setData(prevCat);
         payRef.current.setData(prevPay);
@@ -84,8 +90,12 @@ export function useProductMutations(
 
   /** Edit an existing spec, or create one (the server owns the new id/key). */
   const saveGuide = useCallback(
-    (productId: string, row: GuideRow | null, body: GuideWrite) =>
-      run(
+    (productId: string, row: GuideRow | null, body: GuideWrite) => {
+      const key = row ? `g:${row.id}` : `new:${productId}`;
+      const seq = (guideSeq.current.get(key) ?? 0) + 1;
+      guideSeq.current.set(key, seq);
+      const isCurrent = () => guideSeq.current.get(key) === seq;
+      return run(
         (cat, pay) => {
           if (!row) return { cat, pay };
           const next = mergeGuideRow(row, body);
@@ -97,14 +107,17 @@ export function useProductMutations(
         async () => {
           if (row) {
             const saved = (await productLineApi.updateGuide(row.id, body)) as unknown as GuideRow;
-            adoptGuide(productId, saved);
+            if (isCurrent()) adoptGuide(productId, saved);
             return saved;
           }
           const created = await productLineApi.createGuide({ ...body, productId });
-          adoptGuide(productId, created as unknown as GuideRow);
+          if (isCurrent()) adoptGuide(productId, created as unknown as GuideRow);
           return created;
         },
-      ),
+        false,
+        isCurrent,
+      );
+    },
     [run, adoptGuide],
   );
 

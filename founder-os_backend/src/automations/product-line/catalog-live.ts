@@ -5,9 +5,9 @@
 // typechecks a quote or exports the KYP JSON reads THIS, not the compiled seed.
 // The compiled `kyp-catalog.ts` remains the import snapshot for a fresh DB.
 //
-// Cached in KV (`product-line:catalog:v4`, 10 min) and invalidated by every
-// product/guide/category write (`update.ts#touched`).
-// v4: exposes conditional field `conditions` (required/optional/active/
+// Cached in KV (`product-line:catalog:v5`, 10 min) and invalidated by every
+// product/guide/category/rate write (`write-common.ts#touchedMany`).
+// v5: exposes conditional field `conditions` (required/optional/active/
 // inactive driven by another spec's answer) alongside the numeric `rules`.
 import { cached, cacheDel, bumpRev } from '../../shared/cache';
 import { RESOLVE_REV_NAME } from './ai-resolve-pure';

@@ -22,6 +22,7 @@
 //  • Admin semantics differ per workspace (sales-head / human-resources).
 // ─────────────────────────────────────────────────────────────────────────────
 import { AuthError } from '../auth/types';
+import { canReadCatalogue } from '../../automations/product-line/capability';
 
 type Me = any;
 type Query = Record<string, any>;
@@ -163,6 +164,21 @@ const reportingSheet: Scoper = async (query, r) => {
   return allow(query);
 };
 
+/** Product Line (headless provider): only the panels that host it may read
+ *  the catalogue payload — Management Panel, `product-line`, `procurement`,
+ *  or root/admin. Anonymous stays allowed for the auth-off dev/smoke runs;
+ *  production is already behind the session gate. */
+const productLine: Scoper = async (query, r) => {
+  try {
+    const me = await r.loadMe();
+    if (!me) return allow(query);
+    if (me.isAdmin || canReadCatalogue(me)) return allow(query);
+    return deny(403, "Requires 'product-line', 'procurement' or 'enquiry-management' permission");
+  } catch {
+    return deny(403, "Requires 'product-line', 'procurement' or 'enquiry-management' permission");
+  }
+};
+
 /** Canonical slug → scoper. Workspaces not listed are served unscoped
  *  (see docs/rewrite-log.md "Open gap"). */
 export const SCOPERS: Readonly<Record<string, Scoper>> = {
@@ -173,6 +189,7 @@ export const SCOPERS: Readonly<Record<string, Scoper>> = {
   'human-resources': humanResources,
   'master-data': masterData,
   'reporting-sheet': reportingSheet,
+  'product-line': productLine,
 };
 
 /** Apply the workspace's scoper (if any) to a COPY of the query. */

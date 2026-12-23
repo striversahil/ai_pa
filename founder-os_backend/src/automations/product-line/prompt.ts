@@ -9,6 +9,7 @@
 // The prompt is editable in the dashboard and stored in the `Setting` table
 // (key `product-line:rate-prompt`) so an edit is shared and survives reloads.
 import { prisma } from '../../shared/prisma';
+import { UNIT_ENUM } from './kyp-schema';
 
 export const RATE_PROMPT_KEY = 'product-line:rate-prompt';
 export const VENDOR_PLACEHOLDER = '{{ACTIVE_VENDORS}}';
@@ -63,7 +64,7 @@ export const DEFAULT_RATE_PROMPT = [
   '- Money is numeric INR per unit — no ₹, no commas. discount_percent is 0–100.',
   '- Dates are YYYY-MM-DD. delivery_max_days must be >= delivery_days.',
   '- A range becomes: lower bound in price_per_unit and delivery_days, upper bound in delivery_max_days.',
-  '- unit must be one of: kg, meter, piece, roll, set, litre, sqm, sqft, box, pair, bundle, ton.',
+  `- unit must be one of: ${UNIT_ENUM.join(', ')}.`,
   '- vendor: when the sheet names a supplier from ACTIVE VENDORS, copy that name exactly and set "is_new_vendor": false.',
   '  Case and punctuation do not matter for the match — the operator reviews it either way.',
   '- If (and only if) the supplier is NOT in ACTIVE VENDORS, keep its real name, set "is_new_vendor": true and fill what the sheet gives: vendor_location (city), contact_person, contact_number_1, contact_number_2, address, year_of_establishment.',

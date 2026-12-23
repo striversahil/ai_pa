@@ -130,7 +130,7 @@ app.use('/api/accounts', accountsRouter);
 // --- Digital Marketing roster + templates + taskbar logging ---
 app.use('/api/digital-marketing', digitalMarketingRouter);
 
-// --- Product Line master CRUD (root-gated) ---
+// --- Product Line catalogue CRUD (legacy Express subset; tiered capability gates) ---
 app.use('/api/product-line', productLineRouter);
 
 

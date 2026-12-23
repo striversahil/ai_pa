@@ -852,9 +852,12 @@ model EnquiryComment {
 // Identity only — the checklist lives in KypGuide (one question per row).
 model ProductItem {
   id        String       @id @default(uuid())
+  key       String? @unique // schema product_key (mig 0157); unique index idx_productitem_key
   category  String
   name      String       @unique
   aliases   String? // JSON array text
+  imageUrl  String? // legacy product media (mig 0047)
+  videoUrl  String? // legacy product media (mig 0047)
   active    Boolean      @default(true)
   /// Management-owned lock on the WHOLE product definition (mig 0245). Once
   /// concluded, procurement may not change name/aliases/category/specs/
@@ -917,18 +920,23 @@ model PriceRequest {
 // Ultimate guide table: one row per checklist question per product.
 // attrKey is a stable slug — never rename it (VendorRate.attrValues keys off it).
 model KypGuide {
-  id         String      @id @default(uuid())
-  productId  String
-  product    ProductItem @relation(fields: [productId], references: [id], onDelete: Cascade)
-  attrKey    String
-  question   String
-  guideNote  String?
-  sortOrder  Int         @default(0)
-  isRequired Boolean     @default(true)
-  condition  String? // JSON text, nullable
-  active     Boolean     @default(true)
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+  id           String      @id @default(uuid())
+  productId    String
+  product      ProductItem @relation(fields: [productId], references: [id], onDelete: Cascade)
+  attrKey      String
+  question     String
+  guideNote    String?
+  sortOrder    Int         @default(0)
+  isRequired   Boolean     @default(true)
+  condition    String? // JSON text, nullable
+  active       Boolean     @default(true)
+  type         String? // spec type (mig 0157)
+  enumJson     String? // JSON array text (mig 0157)
+  minNum       Float? // numeric lower bound (mig 0157)
+  maxNum       Float? // numeric upper bound (mig 0157)
+  defaultValue String? // JSON text default answer (mig 0158)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   @@unique([productId, attrKey])
   @@index([productId, sortOrder])

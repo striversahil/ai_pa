@@ -16,7 +16,7 @@ const errMsg = (e: unknown) => String((e as any)?.message ?? "request failed");
 
 /** The prompt management copies for an AI agent to spec-correct selling prices. */
 export const SALES_RATE_PROMPT = [
-  "You are pricing our building-materials catalogue for the sales team.",
+  "You are pricing our flour-mill spare-parts catalogue for the sales team.",
   "For each item below, map it to ONE catalogue product and its exact SPEC values, then give the final selling price (what we charge the customer).",
   "Reply ONLY as a JSON array of rows:",
   '[{"product":"<product label or key>","attrs":{"<specKey>":"<value>"},"price":<number>,"unit":"<unit>","notes":"<optional>"}]',

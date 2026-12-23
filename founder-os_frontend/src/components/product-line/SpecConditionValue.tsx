@@ -122,14 +122,16 @@ export function SpecConditionValue({ type, op, choices, whenValue, whenValues, o
   }
 
   if (MULTI.includes(op)) {
-    // No declared choices: a typed list (8, 100, 150).
+    // No declared choices: a typed list (8, 100, 150). Uncontrolled so a
+    // trailing comma while typing is preserved; each keystroke updates the
+    // draft rule (the builder debounces + only saves when complete).
     return (
       <input
         key={`${op}:${type}`}
         className={field}
         defaultValue={picked.join(", ")}
         placeholder={isNumeric(type) ? "comma separated, e.g. 8, 100" : "comma separated values"}
-        onBlur={(e) => onChange({ whenValues: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })}
+        onChange={(e) => onChange({ whenValues: e.target.value.split(",").map((s) => s.trim()) })}
       />
     );
   }
@@ -158,13 +160,13 @@ export function SpecConditionValue({ type, op, choices, whenValue, whenValues, o
       key={`${op}:${type}`}
       className={field}
       inputMode={NUMERIC_SINGLE.includes(op) || isNumeric(type) ? "decimal" : "text"}
-      defaultValue={whenValue ?? ""}
+      value={whenValue ?? ""}
       placeholder={
         NUMERIC_SINGLE.includes(op) ? "number"
           : op === "contains" || op === "startswith" ? "text to look for"
           : isNumeric(type) ? "number" : "value"
       }
-      onBlur={(e) => onChange({ whenValue: e.target.value.trim() })}
+      onChange={(e) => onChange({ whenValue: e.target.value })}
     />
   );
 }

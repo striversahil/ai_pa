@@ -7,6 +7,7 @@
 // `product_key → category`, `aliases` default and `specs: {$ref}`.
 import type { LiveCatalog, LiveProduct } from './catalog-live';
 import type { SpecCondition } from './spec-conditions';
+import { UNIT_ENUM } from './kyp-schema';
 
 const INTRO = {
   $schema: 'http://json-schema.org/draft-07/schema#',
@@ -149,7 +150,7 @@ export function buildKypSchema(catalog: LiveCatalog): Record<string, unknown> {
       machine_make_model: { type: ['string', 'null'] },
       unit_of_sale: {
         type: 'string',
-        enum: ['pcs', 'meter', 'sq_meter', 'kg', 'set', 'pair', 'packet', 'box', 'roll', 'bale', 'sheet'],
+        enum: [...UNIT_ENUM],
       },
       moq: { type: 'integer', minimum: 1, default: 1 },
       price_per_unit: { type: 'number', exclusiveMinimum: 0, description: 'Base price per unit in INR (excluding taxes).' },

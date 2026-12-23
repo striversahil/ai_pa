@@ -1,5 +1,5 @@
-// Extracted verbatim from ProductLineDashboard.tsx by scripts/refactor/split-module.mjs.
-// ProductLineDashboard.tsx re-exports everything public here, so existing imports keep working.
+// Shared Product Line dashboard shapes (split out by
+// scripts/refactor/split-module.mjs; kept for the panel imports).
 
 
 // Mirror: founder-os_backend/src/automations/product-line/types.ts

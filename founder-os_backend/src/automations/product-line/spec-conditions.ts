@@ -314,6 +314,10 @@ export function boundsRulesOf(raw: unknown): Record<string, unknown>[] {
  * The `condition` column for a rule edit: stored numeric bounds are preserved
  * and the validated field rules appended.
  * `undefined` = the request touched neither `conditions` nor `condition`.
+ *
+ * An explicit `[]` clears every field rule (bounds are still kept). A
+ * non-empty list with an incomplete/unknown rule is a 400 instead of silently
+ * dropping it (a partial UI draft must never erase the stored condition).
  */
 export function conditionsFor(body: any, ctx: SpecContext, currentRaw: unknown): string | null | undefined {
   if (body?.conditions === undefined && body?.condition === undefined) return undefined;
@@ -321,6 +325,24 @@ export function conditionsFor(body: any, ctx: SpecContext, currentRaw: unknown):
     // Direct `condition` write (bounds API / older callers): unchanged.
     return body.condition === null ? null : JSON.stringify(body.condition).slice(0, 2000);
   }
-  const all = [...boundsRulesOf(currentRaw), ...sanitizeConditions(body.conditions, ctx)];
+  if (!Array.isArray(body.conditions)) {
+    throw Object.assign(new Error('conditions must be an array'), { status: 400 });
+  }
+  const raw = body.conditions;
+  if (raw.length > MAX_CONDITIONS_PER_SPEC) {
+    throw Object.assign(new Error(`at most ${MAX_CONDITIONS_PER_SPEC} conditions per spec`), { status: 400 });
+  }
+  const cleaned = sanitizeConditions(raw, ctx);
+  if (cleaned.length !== raw.length) {
+    const bad = raw.find((item: unknown) => sanitizeConditions([item], ctx).length === 0);
+    const parsed = parseCondition(bad);
+    const reason = !parsed
+      ? 'is incomplete or invalid (fill in the value / list)'
+      : !ctx.keys.has(parsed.key) || !ctx.keys.has(parsed.whenKey)
+        ? 'references an unknown spec'
+        : 'references itself';
+    throw Object.assign(new Error(`condition rule ${reason}`), { status: 400 });
+  }
+  const all = [...boundsRulesOf(currentRaw), ...cleaned];
   return all.length ? JSON.stringify(all).slice(0, MAX_CONDITION_CHARS) : null;
 }

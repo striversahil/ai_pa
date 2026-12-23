@@ -3,11 +3,10 @@
 
 
 // ── Scale path: per-product accessors (no full-table load) ──────────────
-// getProductLineData() above caps rates at 2000 and loads every table — it
-// breaches KV/CPU limits past ~10K. Hot paths (sales chat, intake,
-// knowledge copilot) MUST use these targeted, per-product cached queries
-// instead. The monolith stays ONLY for the dashboard payload until it is
-// paginated (do NOT raise the cap again — paginate instead).
+// The dashboard payload contains products/guide/vendors + counted totals only;
+// quotes page via GET /api/product-line/rates (<=500/page). Hot paths (sales
+// chat, intake, pricing, spec checks) MUST use these targeted, per-product
+// cached queries instead of loading every table.
 
 export interface ProductIndexRow {
   id: string;

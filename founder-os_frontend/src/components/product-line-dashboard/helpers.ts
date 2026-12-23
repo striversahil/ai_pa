@@ -1,5 +1,5 @@
-// Extracted verbatim from ProductLineDashboard.tsx by scripts/refactor/split-module.mjs.
-// ProductLineDashboard.tsx re-exports everything public here, so existing imports keep working.
+// Shared UI tokens/helpers for the Product Line panel (split out by
+// scripts/refactor/split-module.mjs; kept for the panel + stock imports).
 import type { GuideRow, RateRow } from "./types";
 
 /* ── Design tokens live in components/ui/tokens.ts (shared with Stock). ── */

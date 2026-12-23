@@ -100,6 +100,13 @@ export function conditionsFor(condition: unknown, key: string): SpecCondition[] 
   return parseConditions(condition, key).filter((c) => c.key === key);
 }
 
+/** True when a draft rule carries everything the server needs to store it.
+ *  Used by the builder so a partial edit never PATCHes a rule the backend
+ *  would reject (mirror: backend `parseCondition`). */
+export function conditionRuleComplete(raw: unknown, key?: string): boolean {
+  return parseConditions([raw], key).length === 1;
+}
+
 /** Does one rule's trigger match the answers so far? */
 export function conditionMatches(c: SpecCondition, specs: Record<string, unknown>): boolean {
   const v = specs[c.whenKey];

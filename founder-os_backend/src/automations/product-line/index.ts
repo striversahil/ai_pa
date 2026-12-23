@@ -2,9 +2,10 @@ import type { AutomationContext } from '../../modules/automation/types';
 import { getProductLineData } from './service';
 
 /**
- * Product Line automation: the KYP sheet as data (products, guide questions,
- * vendors, quote facts). No schedule — dashboard reads serve the KV-cached
- * payload; root writes go through /api/product-line/* and invalidate it.
+ * Product Line automation: the live KYP catalogue as data (products, guide
+ * questions, vendors, quote facts). No schedule — the panel reads the
+ * KV-cached payload; tiered writes (management full, procurement restricted)
+ * go through /api/product-line/* and invalidate it.
  */
 export async function handler(_ctx: AutomationContext): Promise<void> {
   await getProductLineData();

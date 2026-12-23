@@ -108,6 +108,53 @@ describe('Sales Rate + change requests', () => {
     assert.match(service, /resolveSellingPrice/);
     assert.match(service, /rateSource === 'rate-available'/);
   });
+
+  it('gates Product Line reads and the headless workspace data to the panel scopes', () => {
+    const guards = beRead('src', 'worker', 'routes', 'product-line-guards.ts');
+    assert.match(guards, /export async function requireCatalogueRead/);
+    const routes = beRead('src', 'worker', 'routes', 'product-line.ts');
+    for (const route of ["'/api/product-line/rates'", "'/api/product-line/products/:id'", "'/api/product-line/catalog'", "'/api/product-line/rates/:id'"]) {
+      const block = routes.slice(routes.indexOf(`app.get(${route}`), routes.indexOf(`app.get(${route}`) + 260);
+      assert.match(block, /requireCatalogueRead/, `${route} is read-gated`);
+    }
+    const scoping = beRead('src', 'modules', 'workspaces', 'scoping.ts');
+    assert.match(scoping, /'product-line': productLine/);
+    assert.match(scoping, /canReadCatalogue\(me\)/);
+    assert.equal(capability.canReadCatalogue({ scopes: ['procurement'] }), true);
+    assert.equal(capability.canReadCatalogue({ scopes: ['stock'] }), false);
+  });
+
+  it('product delete refuses while stock variants reference it', () => {
+    const update = beRead('src', 'automations', 'product-line', 'update.ts');
+    const fn = update.slice(update.indexOf('export async function deleteProduct'));
+    assert.match(fn, /StockItem/, 'checks StockItem before deleting');
+    assert.match(fn, /stock variant/);
+    assert.match(fn, /productKey = \?/);
+  });
+
+  it('only full capability sees category edit controls', () => {
+    const productsTab = feRead('components', 'product-line', 'ProductsTab.tsx');
+    assert.match(productsTab, /<CategoryManager[\s\S]*?canEdit=\{isFull\}/);
+    const editor = feRead('components', 'product-line', 'ProductEditor.tsx');
+    assert.match(editor, /title="Rename this category on every product"\s+disabled=\{!isFull\}/);
+  });
+
+  it('the Express mirror uses the same capability helpers (no old root-only guards)', () => {
+    const express = beRead('src', 'routes', 'product-line.ts');
+    assert.match(express, /from '\.\.\/automations\/product-line\/capability'/);
+    assert.match(express, /requireCatalogue/);
+    assert.ok(!/misGuard|quoteGuard|requireScope/.test(express));
+    assert.match(express, /Worker-only by policy/);
+  });
+
+  it('the dead normalize module is gone and price-chat has no silent product cap', () => {
+    let gone = false;
+    try { readFileSync(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'normalize.ts')); } catch { gone = true; }
+    assert.equal(gone, true, 'normalize.ts removed');
+    const chat = beRead('src', 'automations', 'product-line', 'price-chat.ts');
+    assert.ok(!/products\.slice\(/.test(chat), 'no silent product cap in catalogueContext');
+    assert.ok(!/building-materials/.test(chat));
+  });
 });
 
 describe('history sorting + date window', () => {

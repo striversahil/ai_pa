@@ -1,9 +1,13 @@
 import { Router } from 'express';
 import { prisma } from '../shared/prisma';
 import { asyncHandler } from '../middleware/asyncHandler';
-import { requireScope } from '../modules/auth/service';
+import { requireUser } from '../modules/auth/service';
 import { AuthError } from '../modules/auth/types';
 import { PrismaAuthStore } from '../modules/auth/store-prisma';
+import {
+  canReadCatalogue, canWriteCatalogue, catalogueCapability, isFullCatalogue,
+  type CatalogueCapability,
+} from '../automations/product-line/capability';
 import {
   createProduct, updateProduct, deleteProduct,
   createGuide, updateGuide, deleteGuide,
@@ -11,39 +15,45 @@ import {
   createRate, updateRate, setRateActive, deleteRate,
 } from '../automations/product-line/update';
 
+// Legacy Express alt-runtime subset (Express is frozen): the same tiered
+// capability gates as the Worker for these older routes. The newer Product
+// Line panel/import/batch/Sales Rate/request/price-chat/category endpoints are
+// Worker-only by policy — do not mirror them here.
+
 void prisma;
 
 const router = Router();
 const store = new PrismaAuthStore(prisma);
-const misGuard = asyncHandler(async (req, res, next) => {
+
+type Gate = 'read' | 'write' | 'full';
+const requireCatalogue = (mode: Gate) => asyncHandler(async (req: any, res: any, next: any) => {
   try {
-    await requireScope(store as any, req.headers.cookie || null, 'admin');
+    const me = await requireUser(store as any, req.headers.cookie || null);
+    if (mode === 'full') {
+      if (!isFullCatalogue(me)) {
+        throw new AuthError('FORBIDDEN', 'Management Panel (or product-line) access required', 403);
+      }
+      req.catalogueCap = 'full';
+    } else if (mode === 'read') {
+      if (!canReadCatalogue(me)) {
+        throw new AuthError('FORBIDDEN', "Requires 'product-line', 'procurement' or 'enquiry-management' permission", 403);
+      }
+    } else {
+      if (!canWriteCatalogue(me)) {
+        throw new AuthError('FORBIDDEN', 'Requires product-line, procurement or Management Panel access', 403);
+      }
+      req.catalogueCap = catalogueCapability(me);
+    }
     next();
   } catch (e) {
     if (e instanceof AuthError) return res.status(e.status).json({ error: e.message });
     throw e;
   }
 });
-/** Quote writes: whoever holds the `product-line` scope (Admin panel grant),
- *  plus root/admin. Products/guide/vendors stay root-only. */
-const quoteGuard = asyncHandler(async (req, res, next) => {
-  try {
-    await requireScope(store as any, req.headers.cookie || null, 'product-line');
-    return next();
-  } catch (e) {
-    if (!(e instanceof AuthError)) throw e;
-  }
-  try {
-    await requireScope(store as any, req.headers.cookie || null, 'admin');
-    next();
-  } catch (e) {
-    if (e instanceof AuthError) return res.status(e.status).json({ error: e.message });
-    throw e;
-  }
-});
+const capOf = (req: any): CatalogueCapability => (req.catalogueCap === 'restricted' ? 'restricted' : 'full');
 
 // Mirror of worker/routes/product-line-guards.ts#writeError — keep the two in
-// step (Express is the alt runtime, same messages).
+// step (Express is the frozen alt runtime, same messages).
 const writeError = (res: any, e: any) => {
   const raw = e && typeof e === 'object' && 'message' in e ? (e as any).message : e;
   const msg = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || 'write failed';
@@ -56,7 +66,7 @@ const writeError = (res: any, e: any) => {
   res.status(400).json({ error: msg });
 };
 
-router.get('/products/:id', asyncHandler(async (req, res) => {
+router.get('/products/:id', requireCatalogue('read'), asyncHandler(async (req, res) => {
   try {
     const { getProductDetail } = await import('../automations/product-line/service');
     res.json(await getProductDetail(String(req.params.id)));
@@ -68,47 +78,47 @@ router.get('/products/:id', asyncHandler(async (req, res) => {
 router.get('/photos', (_req, res) => res.status(501).json({ error: 'Photo storage is only available on the Cloudflare Worker runtime' }));
 router.post('/photos', (_req, res) => res.status(501).json({ error: 'Photo upload is only available on the Cloudflare Worker runtime' }));
 
-router.post('/products', misGuard, asyncHandler(async (req, res) => {
+router.post('/products', requireCatalogue('full'), asyncHandler(async (req, res) => {
   try { res.status(201).json(await createProduct(req.body || {})); }
   catch (e: any) { writeError(res, e); }
 }));
-router.patch('/products/:id', misGuard, asyncHandler(async (req, res) => {
-  try { res.json(await updateProduct(String(req.params.id), req.body || {})); }
+router.patch('/products/:id', requireCatalogue('write'), asyncHandler(async (req: any, res) => {
+  try { res.json(await updateProduct(String(req.params.id), req.body || {}, capOf(req))); }
   catch (e: any) { writeError(res, e); }
 }));
-router.delete('/products/:id', misGuard, asyncHandler(async (req, res) => {
+router.delete('/products/:id', requireCatalogue('full'), asyncHandler(async (req, res) => {
   try { res.json(await deleteProduct(String(req.params.id))); }
   catch (e: any) { writeError(res, e); }
 }));
-router.post('/guide', misGuard, asyncHandler(async (req, res) => {
-  try { res.status(201).json(await createGuide(req.body || {})); }
+router.post('/guide', requireCatalogue('write'), asyncHandler(async (req: any, res) => {
+  try { res.status(201).json(await createGuide(req.body || {}, undefined, capOf(req))); }
   catch (e: any) { writeError(res, e); }
 }));
-router.patch('/guide/:id', misGuard, asyncHandler(async (req, res) => {
-  try { res.json(await updateGuide(String(req.params.id), req.body || {})); }
+router.patch('/guide/:id', requireCatalogue('write'), asyncHandler(async (req: any, res) => {
+  try { res.json(await updateGuide(String(req.params.id), req.body || {}, undefined, capOf(req))); }
   catch (e: any) { writeError(res, e); }
 }));
-router.delete('/guide/:id', misGuard, asyncHandler(async (req, res) => {
-  try { res.json(await deleteGuide(String(req.params.id))); }
+router.delete('/guide/:id', requireCatalogue('write'), asyncHandler(async (req: any, res) => {
+  try { res.json(await deleteGuide(String(req.params.id), capOf(req))); }
   catch (e: any) { writeError(res, e); }
 }));
-router.post('/vendors', misGuard, asyncHandler(async (req, res) => {
+router.post('/vendors', requireCatalogue('write'), asyncHandler(async (req, res) => {
   try { res.status(201).json(await createVendor(req.body || {})); }
   catch (e: any) { writeError(res, e); }
 }));
-router.patch('/vendors/:id', misGuard, asyncHandler(async (req, res) => {
+router.patch('/vendors/:id', requireCatalogue('write'), asyncHandler(async (req, res) => {
   try { res.json(await updateVendor(String(req.params.id), req.body || {})); }
   catch (e: any) { writeError(res, e); }
 }));
-router.delete('/vendors/:id', misGuard, asyncHandler(async (req, res) => {
+router.delete('/vendors/:id', requireCatalogue('write'), asyncHandler(async (req, res) => {
   try { res.json(await deleteVendor(String(req.params.id))); }
   catch (e: any) { writeError(res, e); }
 }));
-router.post('/rates', quoteGuard, asyncHandler(async (req, res) => {
+router.post('/rates', requireCatalogue('write'), asyncHandler(async (req, res) => {
   try { res.status(201).json(await createRate(req.body || {})); }
   catch (e: any) { writeError(res, e); }
 }));
-router.patch('/rates/:id', quoteGuard, asyncHandler(async (req, res) => {
+router.patch('/rates/:id', requireCatalogue('write'), asyncHandler(async (req, res) => {
   try {
     const body = (req.body || {}) as any;
     if (body?.active !== undefined && Object.keys(body).length === 1) {
@@ -119,7 +129,7 @@ router.patch('/rates/:id', quoteGuard, asyncHandler(async (req, res) => {
   } catch (e: any) { writeError(res, e); }
 }));
 // Hard delete: the quote row is gone completely.
-router.delete('/rates/:id', quoteGuard, asyncHandler(async (req, res) => {
+router.delete('/rates/:id', requireCatalogue('write'), asyncHandler(async (req, res) => {
   try { res.json(await deleteRate(String(req.params.id))); }
   catch (e: any) { writeError(res, e); }
 }));

@@ -127,7 +127,7 @@ export function ProductEditor({ product, guide, categories, canEdit, mut, onClos
                 <select className={field} value={category} onChange={(e) => setCategory(e.target.value)} disabled={!canEdit}>
                   {catOptions.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <button type="button" className={ghostBtn} title="Rename this category on every product" disabled={!canEdit}
+                <button type="button" className={ghostBtn} title="Rename this category on every product" disabled={!isFull}
                   onClick={() => { setRenaming((v) => !v); setRenameTo(category); }}>
                   <Tag size={13} />
                 </button>
@@ -135,7 +135,7 @@ export function ProductEditor({ product, guide, categories, canEdit, mut, onClos
             </div>
           </div>
 
-          {renaming ? (
+          {renaming && isFull ? (
             <div className="flex flex-col gap-2 rounded-xl border border-dashed border-[var(--border-card)] p-2.5 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <span className={label}>Rename “{category}” to</span>

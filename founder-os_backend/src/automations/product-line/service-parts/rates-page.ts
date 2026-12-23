@@ -198,7 +198,15 @@ export async function getRateDetail(id: string) {
         : null,
     },
     product: product
-      ? { id: product.id, key: product.key, label: product.label, category: product.category, props: product.props, required: product.required }
+      ? {
+          id: product.id,
+          key: product.key,
+          label: product.label,
+          category: product.category,
+          props: product.props,
+          required: product.required,
+          conditions: product.conditions ?? [],
+        }
       : null,
   };
 }

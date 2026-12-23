@@ -116,3 +116,23 @@ describe('unscoped workspaces', () => {
     assert.deepEqual(await run('stock', null, { a: '1' }), { ok: true, query: { a: '1' } });
   });
 });
+
+describe('product-line headless provider', () => {
+  it('allows the panels that host it and denies unrelated signed-in viewers', async () => {
+    for (const scope of ['product-line', 'procurement', 'enquiry-management']) {
+      assert.deepEqual(await run('product-line', me([scope])), { ok: true, query: {} }, scope);
+    }
+    assert.deepEqual(await run('product-line', ADMIN), { ok: true, query: {} });
+    assert.deepEqual(await run('product-line', me(['stock'])), {
+      ok: false, status: 403, error: "Requires 'product-line', 'procurement' or 'enquiry-management' permission",
+    });
+  });
+  it('keeps the auth-off anonymous dev/smoke path working', async () => {
+    assert.deepEqual(await run('product-line', null), { ok: true, query: {} });
+  });
+  it('denies on a lookup failure instead of leaking the payload', async () => {
+    assert.deepEqual(await run('product-line', me(['product-line']), {}, { loadMe: async () => { throw new Error('d1 down'); } }), {
+      ok: false, status: 403, error: "Requires 'product-line', 'procurement' or 'enquiry-management' permission",
+    });
+  });
+});

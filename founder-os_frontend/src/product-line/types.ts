@@ -166,6 +166,7 @@ export interface RateDetail {
     category: string;
     props: Record<string, KypSpec>;
     required: string[];
+    conditions?: SpecCondition[];
   } | null;
 }
 

@@ -98,6 +98,7 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
   );
   const specs: Record<string, KypSpec> = product?.props ?? productOfDraft?.props ?? {};
   const required = product?.required ?? productOfDraft?.required ?? [];
+  const conditions = productOfDraft?.conditions ?? product?.conditions;
   const net = useMemo(() => {
     const price = Number(draft.pricePerUnit);
     const disc = Number(draft.discountPercent || 0);
@@ -116,9 +117,9 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
           deliveryDays: draft.deliveryDays === "" ? null : Number(draft.deliveryDays),
           quotedAt: draft.quotedAt,
         },
-        { props: specs, required },
+        { props: specs, required, conditions },
       ),
-    [draft, specs, required],
+    [draft, specs, required, conditions],
   );
 
   const setSpec = (key: string, value: string) => setDraft((d) => ({ ...d, attrValues: { ...d.attrValues, [key]: value } }));
@@ -273,7 +274,7 @@ export function RateDrawer({ rateId, rate, product, products, vendors, loading, 
                 </div>
 
                 <SpecFieldGrid
-                  product={{ props: specs, required, conditions: productOfDraft?.conditions ?? product?.conditions }}
+                  product={{ props: specs, required, conditions }}
                   values={draft.attrValues}
                   onChange={setSpec}
                   disabled={!canEdit}

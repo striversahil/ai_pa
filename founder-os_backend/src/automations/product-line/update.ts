@@ -111,8 +111,23 @@ export async function concludeProduct(id: string, concluded: boolean, actor: str
 
 export async function deleteProduct(id: string): Promise<{ ok: true }> {
   const pid = String(id);
+  const current = await (prisma as any).productItem.findUnique({ where: { id: pid } }).catch(() => null);
+  if (!current) fail('product not found');
   const rates = await (prisma as any).vendorRate.findMany({ where: { productId: pid }, select: { id: true } }).catch(() => []);
   if ((rates as any[]).length > 0) fail(`cannot delete — ${ (rates as any[]).length } vendor rate(s) reference this product (unlink them first)`);
+  // Stock variants are inventory of this product — deleting the product would
+  // orphan their identity/ledger rows. Keep the product (deactivate it instead).
+  const productKey = String((current as any)?.key ?? '');
+  const stockRows = await (prisma as any).$queryRawUnsafe(
+    productKey
+      ? 'SELECT COUNT(*) AS n FROM StockItem WHERE productItemId = ? OR productKey = ?'
+      : 'SELECT COUNT(*) AS n FROM StockItem WHERE productItemId = ?',
+    ...(productKey ? [pid, productKey] : [pid]),
+  ).catch(() => []);
+  const stockCount = Number(((stockRows as any[]) ?? [])[0]?.n ?? 0);
+  if (stockCount > 0) {
+    fail(`cannot delete — ${stockCount} stock variant${stockCount === 1 ? '' : 's'} reference this product (keep the product or deactivate it)`);
+  }
   await (prisma as any).kypGuide.deleteMany({ where: { productId: pid } });
   // Selling rates + change requests hang off the product too (no FK cascade
   // in the D1 shim) — clear them so no orphan rows survive.

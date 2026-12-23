@@ -3,14 +3,15 @@
 // Writes are tiered (2026-12-16, mig 0245): management (`product-line` or
 // Management Panel) has full authority; `procurement` may add vendors + rates
 // and edit a NOT-yet-concluded product's definition (the concluded lock lives in
-// automations/product-line/capability.ts). Reads ride the automation data
-// endpoint (/api/automations/product-line/data).
+// automations/product-line/capability.ts). Reads are scope-gated too
+// (`requireCatalogueRead`); the workspace payload rides
+// /api/session/workspaces/product-line/data (alias /api/automations/product-line/data).
 // Mirror: founder-os_backend/src/routes/product-line.ts (Express alt runtime).
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
 import { background, notifyLive, LiveEvent, type Bindings } from '../context';
 import { readBody } from '../http';
-import { requireCatalogueWrite, requireFullCatalogue, writeError, adminScopeError } from './product-line-guards';
+import { requireCatalogueRead, requireCatalogueWrite, requireFullCatalogue, writeError, adminScopeError } from './product-line-guards';
 import { registerProductLineBatchRoutes } from './product-line-batches';
 import { registerProductLinePanelRoutes } from './product-line-panels';
 
@@ -60,6 +61,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   // &priceMin&priceMax&netMin&netMax&leadMin&leadMax&from&to&missing=1&sort=
   // &batchId=rb_…&spec=brand:PIX&spec=width_mm:>=1000&spec=material:in:ss,gi
   app.get('/api/product-line/rates', async (c) => {
+    try { await requireCatalogueRead(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { listRatesPaged, RATES_PAGE_MAX } = await import('../../automations/product-line/service');
       const { parsePageQuery } = await import('../../shared/paging');
@@ -95,6 +97,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   //    themselves page via /api/product-line/rates?productId= (one product
   //    has 2,400+ quotes — never ship them all to the browser). ──
   app.get('/api/product-line/products/:id', async (c) => {
+    try { await requireCatalogueRead(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { getProductSummary } = await import('../../automations/product-line/service');
       return c.json(await getProductSummary(c.req.param('id') ?? ''));
@@ -169,6 +172,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   // The dashboard edits THIS (not the compiled seed) and the KYP JSON download
   // is generated from it.
   app.get('/api/product-line/catalog', async (c) => {
+    try { await requireCatalogueRead(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { getLiveCatalog } = await import('../../automations/product-line/catalog-live');
       return c.json(await getLiveCatalog());
@@ -264,6 +268,7 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
   });
   // GET /api/product-line/rates/:id — one quote + its product's spec contract.
   app.get('/api/product-line/rates/:id', async (c) => {
+    try { await requireCatalogueRead(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { getRateDetail } = await import('../../automations/product-line/service');
       return c.json(await getRateDetail(c.req.param('id') ?? ''));

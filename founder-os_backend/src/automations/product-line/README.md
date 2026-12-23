@@ -31,33 +31,41 @@ Vendor-quote catalogue built from the founder-authored KYP schema.
 > spec contract (652 → 490 asks; many keys renamed), so no v2 answer survives
 > the new typechecker: `0191` deletes `VendorRateSpec`, `VendorRate`,
 > `RateBatch`, `KypGuide` and `ProductItem` (the `Vendor` master is kept) and
-> `0192` seeds the v3 catalogue. The live-cache key is `product-line:catalog:v4`,
-> so a stale v1/v3 cache is never read after the swap.
+> `0192` seeds the v3 catalogue. The live-cache key is `product-line:catalog:v5`
+> (v3/v4 are deleted on invalidation for rollback), so a stale cache is never
+> read after a swap.
 
 > **Conditional spec fields 2026-12-15.** A selected value decides whether
 > ANOTHER spec is `required` / `optional` / `active` / `inactive`. Rules ride the
 > existing `condition` JSON next to the numeric bounds; no new column (mig
-> `0233` only drops the short-lived `parentKey`). Nothing is hidden, so the
+> `0239` drops the short-lived `parentKey`). Nothing is hidden, so the
 > dashboard, the rate drawer and stock always render the same fields — inactive
 > just means greyed, not editable, not required, and its value is kept and
-> ignored. Write validation (unknown spec / self-reference / bad op) is in
-> `spec-conditions.ts` + `catalog-write.ts`. The KYP export writes
+> ignored. Operators cover numeric ranges, value lists, text matches, choice
+> arrays and "is answered" (`eq|neq|in|notin|gt|gte|lt|lte|between|contains|startswith|has|hasany|notempty`).
+> Write validation (unknown spec / self-reference / bad op / incomplete value)
+> is in `spec-conditions.ts` + `catalog-write.ts`; an invalid non-empty rule is
+> a 400, never a silent `condition: null`. The KYP export writes
 > `x-conditions` per property and `gen-kyp-catalog.mjs` reads them back, so
 > download → commit → regenerate round-trips.
 
 ## Tables
 
 - `ProductItem` — one row per schema product: `id = pi_<product_key>`,
-  `name` = derived label ("Milling Fabric"), `category` from the schema branch
-  (`transmission_belt` seeds under `conveying_accessories`, founder call),
-  `aliases` = the schema's discovery words (Indian mandi + Western OEM names).
+  `key` = schema `product_key`, `name` = derived label ("Milling Fabric"),
+  `category` from the schema branch (`transmission_belt` seeds under
+  `conveying_accessories`, founder call), `aliases` = the schema's discovery
+  words (Indian mandi + Western OEM names, prompt hints only for the AI
+  resolver), `active`, and the management-owned `concluded/concludedAt/
+  concludedBy` lock (mig 0245).
 - `KypGuide` — one row per (product, spec key): `attrKey` is the schema key
   (`width_mm`), `question` its derived label ("Width (mm)"), `isRequired` from
   the definition's `required`, `condition` the flattened `if/then` bounds
   (`[{whenKey, whenValue, key, min, max}]`) **plus** conditional field rules
   (`[{key, whenKey, op, whenValue|whenValues, effect}]`), `sortOrder` the
-  property order. Answers are flat (`attrValues[attrKey]`), so the spec index
-  and `?spec=` are untouched.
+  property order, and typed columns `type/enumJson/minNum/maxNum/defaultValue`.
+  Answers are flat (`attrValues[attrKey]`), so the spec index and `?spec=` are
+  untouched.
 - `Vendor` — supplier master (name, contacts, location, type, year). Brand is
   NOT a vendor: `brand` lives in the quote's spec document.
 - `VendorRate` — **vendor quote, never a selling price.** `pricePerUnit` =
@@ -65,6 +73,13 @@ Vendor-quote catalogue built from the founder-authored KYP schema.
   stored derived net (`price × (1 − d/100)`). Customer price is computed at
   read in `match.ts` (`effectivePrice` → `applyMarkup`, +25%): changing markup
   never rewrites stored rates.
+- `SellingRate` (mig 0245) — management-authored final **selling** price per
+  product/spec ("Sales Rate"), used as the default quote-line rate for a blank
+  rate-available line. Distinct from `VendorRate`.
+- `PriceRequest` (mig 0245) — procurement's change request (`modify_spec` /
+  `new_product`) that management approves or rejects.
+- `RateBatch` — one bulk paste (vendor or `kind='selling'`), with failures and
+  undo (`VendorRate.batchId`).
 
 ## Specs: one JSON column + a typed query index
 
@@ -102,7 +117,7 @@ Everything the export contains is editable in the UI, and D1 is the working copy
 | KYP JSON | `GET /api/product-line/schema.json` | `schema-export.ts` rebuilds v3 from D1, downloads as a file |
 
 `catalog-live.ts` turns those rows into the same contract as the compiled seed (cached in
-`product-line:catalog:v3`, busted by every write) and `rate-specs.ts` typechecks quote writes against it —
+`product-line:catalog:v5`, busted by every write) and `rate-specs.ts` typechecks quote writes against it —
 so an edit changes validation immediately. Guards: `scripts/guards/kyp-schema.test.mjs` (generator parity,
 spec typechecker, export round-trip, filter vocabulary).
 
@@ -119,9 +134,10 @@ spec typechecker, export round-trip, filter vocabulary).
                "specs": { "grade": "GG", "grade_number": 40 } } ] }
 ```
 
-`rate-import.ts` (pure parsing in `rate-import-parse.ts`) resolves the product by key/name/alias, the
-vendor by name (creating it only when the payload asks), then calls `createRate` — the same typechecker,
-`missingSpecs` recompute and spec-index write as the drawer. Rows fail independently.
+`rate-import.ts` (pure parsing in `rate-import-parse.ts`) resolves the product by **exact canonical**
+id/key/name only (no alias or loose matching), the vendor by name (creating it only from an explicit
+operator decision), then validates through the same typechecker, `missingSpecs` recompute and spec-index
+write as the drawer. Rows fail independently.
 
 ## Batches: one paste = one undoable unit (2026-11-23)
 
@@ -145,19 +161,29 @@ MOQ, positive price, 0–100 discount, lead-time range).
 
 ## Reads / writes
 
-Reads: `GET /api/automations/product-line/data` (KV-cached payload —
-products, guide, vendors and COUNTED totals: `rateTotal`, per-product
-`rateCount` + `bestPrice`, per-vendor `rateCount`, all GROUP BY over the
-whole table). Rates are NOT in it (2026-11-21, founder paging standard):
-`GET /api/product-line/rates?page=&limit=&q=&productId=&vendorId=&status=&spec=`
-pages them 50 at a time with whole-table search
-(`service-parts/rates-page.ts` on `shared/paging.ts`; index migration 0150).
-`GET /api/product-line/products/:id` returns `getProductSummary` (identity +
-guide + counts) — the detail screen pages its quotes through the same rates
-endpoint with `productId`.
-Writes: products / guide / vendors are root-only; quote rows need the
-`product-line` scope (or root) under `/api/product-line/*` (worker route
-`src/worker/routes/product-line.ts`).
+Reads: `GET /api/session/workspaces/product-line/data` (the headless
+workspace provider — products, guide, vendors and COUNTED totals: `rateTotal`,
+per-product `rateCount` + `bestPrice`, per-vendor `rateCount`, all GROUP BY
+over the whole table). The same payload is available through the deprecated
+`GET /api/automations/product-line/data` alias. Rates are NOT in it (2026-11-21,
+founder paging standard): `GET /api/product-line/rates?page=&limit=&q=&productId=&vendorId=&status=&spec=`
+pages them server-side (default 100, max 500) with whole-table search and
+filters (`service-parts/rates-page.ts` on `shared/paging.ts`; index migration
+0150). `GET /api/product-line/products/:id` returns `getProductSummary`
+(identity + guide + counts); `GET /api/product-line/rates/:id` returns one
+quote with the live spec contract; `GET /api/product-line/catalog` returns the
+live catalogue. All Product Line reads are scope-gated (`requireCatalogueRead`
++ the `product-line` workspace scoper): root/admin, `product-line`,
+Management Panel (`enquiry-management`) or `procurement`.
+
+Writes (2026-12-16 tiered capability, mig 0245; never express mirrors — Worker
+only): `full` = root/admin, `product-line` or Management Panel; `restricted` =
+`procurement`. `full` only: product create/delete, categories, conclude/reopen,
+Sales Rate, request decisions. `restricted` + `full`: product/guide edits for a
+NOT-concluded product (a concluded product is frozen and raises a
+`PriceRequest`), vendors, vendor rates, prompt, photo uploads, rate import /
+batch undo, price chat. Every write emits `LiveEvent.ProductLine` and busts the
+live catalogue/index/rates caches.
 
 ## Scale path (20K+ rows)
 

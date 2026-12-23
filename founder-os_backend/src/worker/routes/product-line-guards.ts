@@ -4,7 +4,16 @@
 import { adminScopeError } from '../context';
 import { AuthError } from '../../modules/auth/types';
 import { requireViewer } from '../viewer';
-import { canWriteCatalogue, catalogueCapability, isFullCatalogue, type CatalogueCapability } from '../../automations/product-line/capability';
+import { canReadCatalogue, canWriteCatalogue, catalogueCapability, isFullCatalogue, type CatalogueCapability } from '../../automations/product-line/capability';
+
+/** Product Line reads: panels and the headless data provider are scope-gated
+ *  (root/admin, `product-line`, Management Panel or `procurement`). */
+export async function requireCatalogueRead(c: any): Promise<void> {
+  const me = await requireViewer(c);
+  if (!canReadCatalogue(me)) {
+    throw new AuthError('FORBIDDEN', 'Requires product-line, procurement or Management Panel access', 403);
+  }
+}
 
 /**
  * Catalogue writes (2026-12-16): `product-line` (full), Management Panel (full)

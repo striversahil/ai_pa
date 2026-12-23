@@ -34,6 +34,12 @@ export function canWriteCatalogue(me: CapabilityViewer | null | undefined): bool
   return scopesOf(me).includes('procurement');
 }
 
+/** May this viewer read the Product Line surface (panels + headless data)?
+ *  Same scope set as writers: Management Panel, `product-line`, `procurement`. */
+export function canReadCatalogue(me: CapabilityViewer | null | undefined): boolean {
+  return canWriteCatalogue(me);
+}
+
 /** The write tier, once `canWriteCatalogue` is known true. */
 export function catalogueCapability(me: CapabilityViewer | null | undefined): CatalogueCapability {
   return isFullCatalogue(me) ? 'full' : 'restricted';

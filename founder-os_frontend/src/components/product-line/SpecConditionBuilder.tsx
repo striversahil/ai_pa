@@ -12,10 +12,10 @@
 // and the multi-pick `array` type is presented as "choice".
 // Rules live in `KypGuide.condition` next to the numeric bounds (which this
 // never touches — the server merges them back).
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { field, ghostBtn, iconBtn, label } from "../product-line-dashboard/helpers";
-import { MAX_CONDITIONS_PER_SPEC } from "@/product-line/spec-conditions";
+import { MAX_CONDITIONS_PER_SPEC, conditionRuleComplete } from "@/product-line/spec-conditions";
 import { OP_LABEL, SpecConditionValue, opsForType, ruleValueFor } from "./SpecConditionValue";
 import type { ConditionEffect, ConditionOp, SpecCondition, SpecType } from "@/product-line/types";
 import type { GuideWrite } from "@/product-line/api";
@@ -44,19 +44,74 @@ const EFFECT_LABEL: Record<ConditionEffect, string> = {
 
 const EFFECTS: ConditionEffect[] = ["required", "optional", "active", "inactive"];
 
+interface DraftRule {
+  id: string;
+  rule: SpecCondition;
+}
+
+let draftSeq = 0;
+const nextDraftId = () => `c_${(draftSeq += 1)}`;
+
 export function SpecConditionBuilder({ currentKey, triggers, conditions, save }: Props) {
-  const commit = (next: SpecCondition[]) => save({ conditions: next });
-  const replace = (index: number, patch: Partial<SpecCondition>) =>
-    commit(conditions.map((c, i) => (i === index ? ({ ...c, ...patch } as SpecCondition) : c)));
+  // The builder owns the editing draft. A partial rule is kept locally and
+  // NEVER PATCHed (the server rejects/parses only complete rules); once every
+  // rule is valid the draft is persisted after a short debounce.
+  const [draft, setDraft] = useState<DraftRule[]>(() =>
+    conditions.map((rule) => ({ id: nextDraftId(), rule })),
+  );
+  const lastSaved = useRef(JSON.stringify(conditions));
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const currentKeyRef = useRef(currentKey);
+  currentKeyRef.current = currentKey;
+
+  useEffect(() => {
+    const payload = draft.map((d) => d.rule);
+    const serialized = JSON.stringify(payload);
+    if (serialized === lastSaved.current) return;
+    if (!payload.every((r) => conditionRuleComplete(r, currentKeyRef.current))) return;
+    const timer = setTimeout(() => {
+      lastSaved.current = serialized;
+      saveRef.current({ conditions: payload });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [draft]);
+
+  const replace = (index: number, patch: Partial<SpecCondition>) => {
+    const clean = Object.fromEntries(
+      Object.entries(patch).filter(([, v]) => v !== undefined),
+    ) as Partial<SpecCondition>;
+    setDraft((prev) =>
+      prev.map((entry, i) => {
+        if (i !== index) return entry;
+        const rule = { ...entry.rule, ...clean } as SpecCondition;
+        if ("whenValue" in clean) delete rule.whenValues;
+        if ("whenValues" in clean) delete rule.whenValue;
+        return { ...entry, rule };
+      }),
+    );
+  };
 
   const addRule = () => {
     const trigger = triggers[0];
+    if (!trigger) return;
     const op = opsForType(trigger.type)[0];
-    commit([
-      ...conditions,
-      { key: currentKey, whenKey: trigger.key, op, effect: "required", ...ruleValueFor(op, trigger.type, trigger.choices) } as SpecCondition,
+    setDraft((prev) => [
+      ...prev,
+      {
+        id: nextDraftId(),
+        rule: {
+          key: currentKey,
+          whenKey: trigger.key,
+          op,
+          effect: "required",
+          ...ruleValueFor(op, trigger.type, trigger.choices),
+        } as SpecCondition,
+      },
     ]);
   };
+
+  const removeRule = (index: number) => setDraft((prev) => prev.filter((_, i) => i !== index));
 
   return (
     <div className="col-span-2 space-y-2 rounded-xl bg-[var(--bg-input)]/50 p-2">
@@ -65,7 +120,7 @@ export function SpecConditionBuilder({ currentKey, triggers, conditions, save }:
         <button
           type="button"
           className={`${ghostBtn} ml-auto`}
-          disabled={!triggers.length || conditions.length >= MAX_CONDITIONS_PER_SPEC}
+          disabled={!triggers.length || draft.length >= MAX_CONDITIONS_PER_SPEC}
           onClick={addRule}
         >
           <Plus size={13} /> Add condition
@@ -78,16 +133,18 @@ export function SpecConditionBuilder({ currentKey, triggers, conditions, save }:
         </div>
       ) : null}
 
-      {!conditions.length && triggers.length ? (
+      {!draft.length && triggers.length ? (
         <div className="text-[10px] text-[var(--text-tertiary)]">
           Always active; requiredness follows the spec&apos;s own setting.
         </div>
       ) : null}
 
-      {conditions.map((c, index) => {
+      {draft.map((entry, index) => {
+        const c = entry.rule;
         const trigger = triggers.find((t) => t.key === c.whenKey) ?? triggers[0];
         const ops = opsForType(trigger?.type ?? "string");
         const op = ops.includes(c.op) ? c.op : ops[0];
+        const complete = conditionRuleComplete({ ...c, op }, currentKey);
 
         const changeTrigger = (key: string) => {
           const next = triggers.find((t) => t.key === key);
@@ -110,7 +167,7 @@ export function SpecConditionBuilder({ currentKey, triggers, conditions, save }:
         };
 
         return (
-          <div key={index} className="space-y-2 rounded-lg border border-[var(--border-card)] p-2">
+          <div key={entry.id} className="space-y-2 rounded-lg border border-[var(--border-card)] p-2">
             <div className="grid grid-cols-2 gap-2">
               <select className={field} value={c.whenKey} onChange={(e) => changeTrigger(e.target.value)}>
                 {triggers.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
@@ -121,6 +178,7 @@ export function SpecConditionBuilder({ currentKey, triggers, conditions, save }:
             </div>
 
             <SpecConditionValue
+              key={`${entry.id}:${c.whenKey}:${op}:${trigger?.type ?? "string"}`}
               type={trigger?.type ?? "string"}
               op={op}
               choices={trigger?.choices ?? []}
@@ -128,6 +186,11 @@ export function SpecConditionBuilder({ currentKey, triggers, conditions, save }:
               whenValues={c.whenValues}
               onChange={(patch) => replace(index, patch)}
             />
+            {!complete ? (
+              <div className="text-[10px] font-semibold text-[var(--color-warning)]">
+                Fill the trigger value to save this condition.
+              </div>
+            ) : null}
 
             <div className="flex items-center gap-2">
               <select
@@ -141,7 +204,7 @@ export function SpecConditionBuilder({ currentKey, triggers, conditions, save }:
                 type="button"
                 className={iconBtn}
                 title="Remove this condition"
-                onClick={() => commit(conditions.filter((_, i) => i !== index))}
+                onClick={() => removeRule(index)}
               >
                 <Trash2 size={13} />
               </button>

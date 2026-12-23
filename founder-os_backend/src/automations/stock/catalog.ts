@@ -1,6 +1,6 @@
 // catalog.ts — the Product Line catalogue as the stock picker sees it.
 // Reads the SAME live D1 catalogue the Product Line dashboard edits
-// (`product-line/catalog-live.ts`, KV `product-line:catalog:v4`), so a new
+// (`product-line/catalog-live.ts`, KV `product-line:catalog:v5`), so a new
 // product/spec appears in stock without a deploy — nesting and conditional
 // gates included, because stock enforces the same spec contract.
 import { getLiveCatalog, type LiveCatalog, type LiveProduct } from '../product-line/catalog-live';

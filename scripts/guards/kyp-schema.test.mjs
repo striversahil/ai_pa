@@ -370,6 +370,32 @@ describe('missing fields — server and client never disagree', () => {
     assert.deepEqual(beMissing.missingFieldsFor(cases[3].rate, products), []);
     assert.equal(beMissing.missingFieldsFor(cases[0].rate, products).length, 7);
   });
+
+  it('condition-aware missing fields agree and the drawer passes the conditions', () => {
+    const conditional = {
+      props: { ply_variant: { label: 'Ply Variant' }, thickness_mm: { label: 'Thickness (mm)' } },
+      required: ['ply_variant'],
+      conditions: [
+        { key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '4_ply', effect: 'required' },
+        { key: 'thickness_mm', whenKey: 'ply_variant', op: 'in', whenValues: ['2_ply', '6_ply'], effect: 'inactive' },
+      ],
+    };
+    const base = { unit: 'pcs', moq: '1', pricePerUnit: 10, deliveryDays: 5, quotedAt: '2026-12-01' };
+    const needsThickness = { ...base, attrValues: { ply_variant: '4_ply' } };
+    const skipsThickness = { ...base, attrValues: { ply_variant: '2_ply' } };
+    assert.deepEqual(beMissing.missingFieldsFor(needsThickness, conditional), ['Thickness (mm)']);
+    assert.deepEqual(beMissing.missingFieldsFor(skipsThickness, conditional), []);
+    for (const rate of [needsThickness, skipsThickness]) {
+      assert.deepEqual(
+        beMissing.missingFieldsFor(rate, conditional),
+        filters.missingFields(rate, conditional),
+      );
+    }
+    const drawer = readFileSync(join(FRONTEND_SRC, 'components', 'product-line', 'RateDrawer.tsx'), 'utf8');
+    assert.match(drawer, /\{\s*props:\s*specs,\s*required,\s*conditions\s*\}/, 'RateDrawer passes conditions to missingFields');
+    const detail = readFileSync(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'service-parts', 'rates-page.ts'), 'utf8');
+    assert.match(detail, /conditions:\s*product\.conditions/, 'rate detail returns the live conditions');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -746,6 +772,76 @@ describe('write path — rules are validated before D1', () => {
 
   it('a request that touches neither field leaves condition alone', () => {
     assert.equal(cond.conditionsFor({ question: 'x' }, ctx, '[{"min":1}]'), undefined);
+  });
+
+  it('rejects an incomplete non-empty rule instead of silently wiping the stored condition', () => {
+    const stored = [{ whenKey: 'ply_variant', whenValue: '4_ply', key: 'thickness_mm', min: 2 }];
+    assert.throws(
+      () => cond.conditionsFor({ conditions: [{ key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '', effect: 'required' }] }, ctx, stored),
+      /condition rule/i,
+    );
+    assert.throws(
+      () => cond.conditionsFor({ conditions: [{ key: 'ghost', whenKey: 'ply_variant', op: 'notempty', effect: 'required' }] }, ctx, stored),
+      /condition rule/i,
+    );
+    // Explicit [] is the intentional clear-all path; bounds still survive.
+    const cleared = JSON.parse(cond.conditionsFor({ conditions: [] }, ctx, stored));
+    assert.deepEqual(cleared, [stored[0]]);
+  });
+
+  it('a completed non-choice rule persists (eq / gt / list / between)', () => {
+    for (const rule of [
+      { key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '4_ply', effect: 'required' },
+      { key: 'thickness_mm', whenKey: 'ply_variant', op: 'gt', whenValue: '2', effect: 'required' },
+      { key: 'thickness_mm', whenKey: 'notes', op: 'in', whenValues: ['a', 'b'], effect: 'required' },
+      { key: 'thickness_mm', whenKey: 'notes', op: 'between', whenValues: ['2', '5'], effect: 'required' },
+    ]) {
+      const out = JSON.parse(cond.conditionsFor({ conditions: [rule] }, ctx, null));
+      assert.equal(out[0].op, rule.op);
+    }
+  });
+});
+
+describe('conditional draft completeness (frontend mirror)', () => {
+  it('only complete rules are savable — non-choice empty values are not', () => {
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '', effect: 'required' }), false);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'eq', whenValue: '4_ply', effect: 'required' }), true);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'gt', whenValue: '', effect: 'required' }), false);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'gt', whenValue: '2', effect: 'required' }), true);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'gt', whenValue: 'abc', effect: 'required' }), false);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'in', whenValues: [''], effect: 'required' }), false);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'in', whenValues: ['8', '100'], effect: 'required' }), true);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'between', whenValues: ['1', ''], effect: 'required' }), false);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'between', whenValues: ['1', '5'], effect: 'required' }), true);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'has', whenValue: '', effect: 'required' }), false);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'has', whenValue: 'a', effect: 'required' }), true);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'notempty', effect: 'required' }), true);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'thickness_mm', op: 'notempty', effect: 'required' }), false);
+  });
+
+  it('the builder debounces valid-only saves and the value inputs commit on change', () => {
+    const builder = readFileSync(join(FRONTEND_SRC, 'components', 'product-line', 'SpecConditionBuilder.tsx'), 'utf8');
+    assert.ok(builder.includes('conditionRuleComplete'), 'builder gates saves on completeness');
+    assert.ok(builder.includes('setTimeout'), 'builder debounces typing');
+    const value = readFileSync(join(FRONTEND_SRC, 'components', 'product-line', 'SpecConditionValue.tsx'), 'utf8');
+    assert.ok(!value.includes('onBlur'), 'no blur-only saving in the condition value input');
+  });
+});
+
+describe('unit enum is single-sourced', () => {
+  it('prompt and KYP export both read UNIT_ENUM from kyp-schema', () => {
+    const promptSrc = readFileSync(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'prompt.ts'), 'utf8');
+    const exportSrc = readFileSync(join(BACKEND_DIR, 'src', 'automations', 'product-line', 'schema-export.ts'), 'utf8');
+    assert.match(promptSrc, /import \{ UNIT_ENUM \} from '\.\/kyp-schema'/);
+    assert.match(promptSrc, /UNIT_ENUM\.join\(', '\)/);
+    assert.match(exportSrc, /import \{ UNIT_ENUM \} from '\.\/kyp-schema'/);
+    assert.match(exportSrc, /enum:\s*\[\.\.\.UNIT_ENUM\]/);
+    assert.ok(!promptSrc.includes("piece, roll, set, litre"), 'stale unit list is gone');
+    const units = kypMod2.UNIT_ENUM;
+    assert.ok(units.includes('pcs') && units.includes('sq_meter') && units.includes('bale'));
+    for (const unit of units) {
+      assert.equal(kypMod2.validateEnvelope({ unit, moq: '1', pricePerUnit: 10, deliveryDays: 1, quotedAt: '2026-12-01' }).errors.length, 0, unit);
+    }
   });
 });
 

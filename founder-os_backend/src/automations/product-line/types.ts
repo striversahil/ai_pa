@@ -1,4 +1,4 @@
-// types.ts — product-line shapes (mirror: frontend ProductLineDashboard types).
+// types.ts — product-line shapes (mirror: frontend/src/product-line/types.ts).
 export interface ProductRow {
   id: string;
   category: string;
