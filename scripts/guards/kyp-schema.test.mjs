@@ -726,14 +726,41 @@ describe('conditional fields — the operator set per trigger type', () => {
     );
   });
 
+  it('is answered / is not answered match on presence of the trigger answer', () => {
+    const answered = [rule({ op: 'notempty' })];
+    const unanswered = [rule({ op: 'empty' })];
+    for (const blank of [{}, { trigger: '' }, { trigger: '   ' }, { trigger: null }, { trigger: [] }]) {
+      assert.equal(cond.fieldState(answered, 'target', blank, false).required, false);
+      assert.equal(cond.fieldState(unanswered, 'target', blank, false).required, true, JSON.stringify(blank));
+    }
+    for (const value of [{ trigger: '4_ply' }, { trigger: 8 }, { trigger: ['wheat'] }, { trigger: true }]) {
+      assert.equal(cond.fieldState(answered, 'target', value, false).required, true);
+      assert.equal(cond.fieldState(unanswered, 'target', value, false).required, false, JSON.stringify(value));
+    }
+    assert.deepEqual(
+      cond.parseCondition({ key: 'target', whenKey: 'trigger', op: 'empty', effect: 'inactive' }),
+      { key: 'target', whenKey: 'trigger', op: 'empty', effect: 'inactive' },
+    );
+  });
+
+  it('the condition builder offers "is not answered" for every trigger type', () => {
+    const src = readFileSync(join(FRONTEND_SRC, 'components', 'product-line', 'SpecConditionValue.tsx'), 'utf8');
+    assert.match(src, /empty:\s*"is not answered"/);
+    const opsBlock = src.slice(src.indexOf('OPS_BY_TYPE'), src.indexOf('OP_LABEL'));
+    for (const line of opsBlock.split('\n').filter((l) => l.includes('"notempty"'))) {
+      assert.ok(line.includes('"empty"'), `empty is offered next to notempty: ${line.trim()}`);
+    }
+  });
+
   it('the frontend mirror matches every operator', () => {
     const cases = [
       { op: 'gt', whenValue: '8' }, { op: 'gte', whenValue: '8' }, { op: 'lt', whenValue: '8' }, { op: 'lte', whenValue: '8' },
       { op: 'between', whenValues: ['8', '100'] }, { op: 'in', whenValues: ['8', '100'] },
       { op: 'contains', whenValue: 'ms' }, { op: 'startswith', whenValue: 'ss' },
       { op: 'has', whenValue: 'wheat' }, { op: 'hasany', whenValues: ['wheat'] }, { op: 'notin', whenValues: ['4_ply'] },
+      { op: 'notempty' }, { op: 'empty' },
     ];
-    const docs = [{ trigger: 50 }, { trigger: '8' }, { trigger: 'MS plate' }, { trigger: ['wheat'] }, {}, { trigger: null }];
+    const docs = [{ trigger: 50 }, { trigger: '8' }, { trigger: 'MS plate' }, { trigger: ['wheat'] }, {}, { trigger: null }, { trigger: '' }, { trigger: [] }];
     for (const c of cases) {
       const parsedBe = cond.parseCondition({ key: 'target', whenKey: 'trigger', effect: 'required', ...c });
       const parsedFe = condFe.parseConditions([{ key: 'target', whenKey: 'trigger', effect: 'required', ...c }], 'target')[0] ?? null;
@@ -816,6 +843,7 @@ describe('conditional draft completeness (frontend mirror)', () => {
     assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'has', whenValue: '', effect: 'required' }), false);
     assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'has', whenValue: 'a', effect: 'required' }), true);
     assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'notempty', effect: 'required' }), true);
+    assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'ply_variant', op: 'empty', effect: 'required' }), true);
     assert.equal(condFe.conditionRuleComplete({ key: 'thickness_mm', whenKey: 'thickness_mm', op: 'notempty', effect: 'required' }), false);
   });
 
@@ -945,6 +973,10 @@ describe('KYP export round-trips field rules', () => {
     assert.equal(rebuilt.length, 1);
     assert.deepEqual(rebuilt[0].conditions, PLY_RULES);
     assert.deepEqual(rebuilt[0].rules, catalog.products[0].rules);
+    const withEmpty = { ...catalog, products: [{ ...catalog.products[0], conditions: [...PLY_RULES, { key: 'thickness_mm', whenKey: 'ply_variant', op: 'empty', effect: 'inactive' }] }] };
+    assert.deepEqual(gen.build(buildKypSchema(withEmpty))[0].conditions.at(-1), {
+      key: 'thickness_mm', whenKey: 'ply_variant', op: 'empty', effect: 'inactive',
+    });
     assert.equal(rebuilt[0].parents, undefined, 'no parent links anywhere');
     const sql = gen.seedSql(rebuilt);
     assert.ok(sql.includes('"effect":"inactive"'), 'the rule lands in the seed condition column');

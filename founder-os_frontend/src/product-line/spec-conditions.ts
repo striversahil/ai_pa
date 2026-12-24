@@ -7,7 +7,8 @@
 // Operators are per trigger type: numbers compare (gt/gte/lt/lte/between) or
 // take value lists (in/notin of 8, 100), text matches substrings
 // (contains / startswith), and `array` is the multi-pick "choice" type
-// (has / hasany match any selected option).
+// (has / hasany match any selected option), plus "is answered" / "is not
+// answered" (notempty / empty) for any trigger type.
 // mirror: founder-os_backend/src/automations/product-line/spec-conditions.ts
 // (guard `kyp-schema` runs both on the same fixture).
 import type { ConditionEffect, ConditionOp, SpecCondition } from "./types";
@@ -26,7 +27,7 @@ const ALL_OPS = [
   "eq", "neq", "in", "notin",
   "gt", "gte", "lt", "lte", "between",
   "contains", "startswith",
-  "has", "hasany", "notempty",
+  "has", "hasany", "notempty", "empty",
 ];
 
 /** Finite number out of a stored value, else null (never NaN). */
@@ -72,7 +73,7 @@ export function parseConditions(raw: unknown, fallbackKey?: string): SpecConditi
     const values = (Array.isArray(r.whenValues) ? r.whenValues : [])
       .map((x) => String(x ?? "").trim())
       .filter(Boolean);
-    if (op === "notempty") {
+    if (op === "notempty" || op === "empty") {
       out.push({ key, whenKey, op, effect });
       continue;
     }
@@ -113,6 +114,8 @@ export function conditionMatches(c: SpecCondition, specs: Record<string, unknown
   switch (c.op) {
     case "notempty":
       return hasValue(v);
+    case "empty":
+      return !hasValue(v);
     case "eq":
       return !Array.isArray(v) && hasValue(v) && String(v) === String(c.whenValue ?? "");
     case "neq":

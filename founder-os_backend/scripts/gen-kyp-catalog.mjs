@@ -113,10 +113,16 @@ function conditionFromAnnotation(key, a) {
   const effect = String(a.effect ?? '').trim().toLowerCase();
   if (!['required', 'optional', 'active', 'inactive'].includes(effect)) return null;
   const opRaw = String(a.op ?? 'eq').trim().toLowerCase();
-  const op = ['eq', 'neq', 'in', 'notin', 'has', 'hasany', 'notempty'].includes(opRaw) ? opRaw : null;
+  const op = ['eq', 'neq', 'in', 'notin', 'gt', 'gte', 'lt', 'lte', 'between', 'contains', 'startswith', 'has', 'hasany', 'notempty', 'empty'].includes(opRaw) ? opRaw : null;
   if (!op) return null;
   const out = { key, whenKey, op, effect };
-  if (op === 'notempty') return out;
+  if (op === 'notempty' || op === 'empty') return out;
+  if (op === 'between') {
+    const values = (Array.isArray(a.values) ? a.values : []).map((v) => String(v ?? '').trim());
+    if (values.length < 2) return null;
+    out.whenValues = [values[0], values[1]];
+    return out;
+  }
   if (op === 'in' || op === 'notin' || op === 'hasany') {
     const values = (Array.isArray(a.values) ? a.values : a.value !== undefined ? [a.value] : [])
       .map((v) => String(v ?? '').trim())

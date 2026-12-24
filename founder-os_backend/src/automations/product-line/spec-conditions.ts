@@ -10,13 +10,14 @@
 // Rules live in `KypGuide.condition` next to the numeric bounds rules:
 //   { whenKey, op, whenValue? | whenValues?, effect }
 //   op:     eq | neq | in | notin | gt | gte | lt | lte | between |
-//           contains | startswith | has | hasany | notempty
+//           contains | startswith | has | hasany | notempty | empty
 //   effect: required | optional | active | inactive
 //
 // The operator set is per trigger TYPE (the editor only offers the sensible
 // ones): numbers compare (gt/gte/lt/lte/between) and take value lists (in/notin
 // of 8, 100); text matches substrings (contains / startswith); `array` is the
-// multi-pick "choice" type and matches on any selected option (has / hasany).
+// multi-pick "choice" type and matches on any selected option (has / hasany);
+// every type also has "is answered" / "is not answered" (notempty / empty).
 //
 // Precedence: rules for a field are applied IN ORDER; the last matching rule
 // wins for the dimension it sets. Inactive always wins over required.
@@ -30,14 +31,14 @@ export type ConditionOp =
   | 'eq' | 'neq' | 'in' | 'notin'
   | 'gt' | 'gte' | 'lt' | 'lte' | 'between'
   | 'contains' | 'startswith'
-  | 'has' | 'hasany' | 'notempty';
+  | 'has' | 'hasany' | 'notempty' | 'empty';
 export type ConditionEffect = 'required' | 'optional' | 'active' | 'inactive';
 
 export const CONDITION_OPS: ConditionOp[] = [
   'eq', 'neq', 'in', 'notin',
   'gt', 'gte', 'lt', 'lte', 'between',
   'contains', 'startswith',
-  'has', 'hasany', 'notempty',
+  'has', 'hasany', 'notempty', 'empty',
 ];
 /** Ops that carry a LIST of values. */
 const LIST_OPS: ConditionOp[] = ['in', 'notin', 'hasany'];
@@ -110,7 +111,7 @@ export function parseCondition(raw: unknown, fallbackKey?: string): SpecConditio
   const opRaw = String(r.op ?? 'eq').trim().toLowerCase() as ConditionOp;
   if (!CONDITION_OPS.includes(opRaw)) return null;
   const op = opRaw;
-  if (op === 'notempty') return { key, whenKey, op, effect };
+  if (op === 'notempty' || op === 'empty') return { key, whenKey, op, effect };
   if (LIST_OPS.includes(op)) {
     const list = cleanValues(r.whenValues ?? (r.whenValue !== undefined ? [r.whenValue] : []));
     if (!list.length) return null;
@@ -161,6 +162,8 @@ export function conditionMatches(c: SpecCondition, specs: Record<string, unknown
   switch (c.op) {
     case 'notempty':
       return hasValue(v);
+    case 'empty':
+      return !hasValue(v);
     case 'eq':
       return !Array.isArray(v) && hasValue(v) && String(v) === String(c.whenValue ?? '');
     case 'neq':

@@ -42,7 +42,7 @@ Vendor-quote catalogue built from the founder-authored KYP schema.
 > dashboard, the rate drawer and stock always render the same fields — inactive
 > just means greyed, not editable, not required, and its value is kept and
 > ignored. Operators cover numeric ranges, value lists, text matches, choice
-> arrays and "is answered" (`eq|neq|in|notin|gt|gte|lt|lte|between|contains|startswith|has|hasany|notempty`).
+> arrays, "is answered" and "is not answered" (`eq|neq|in|notin|gt|gte|lt|lte|between|contains|startswith|has|hasany|notempty|empty`).
 > Write validation (unknown spec / self-reference / bad op / incomplete value)
 > is in `spec-conditions.ts` + `catalog-write.ts`; an invalid non-empty rule is
 > a 400, never a silent `condition: null`. The KYP export writes

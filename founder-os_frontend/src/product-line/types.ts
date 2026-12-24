@@ -63,7 +63,7 @@ export type ConditionOp =
   | "eq" | "neq" | "in" | "notin"
   | "gt" | "gte" | "lt" | "lte" | "between"
   | "contains" | "startswith"
-  | "has" | "hasany" | "notempty";
+  | "has" | "hasany" | "notempty" | "empty";
 export type ConditionEffect = "required" | "optional" | "active" | "inactive";
 
 /** One rule: when `whenKey` matches, `key` becomes required/optional/active/inactive. */

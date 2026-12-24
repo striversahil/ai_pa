@@ -13,11 +13,11 @@ import { field } from "../product-line-dashboard/helpers";
 import type { ConditionOp, SpecCondition, SpecType } from "@/product-line/types";
 
 export const OPS_BY_TYPE: Record<SpecType, ConditionOp[]> = {
-  string: ["eq", "neq", "in", "notin", "contains", "startswith", "notempty"],
-  number: ["eq", "neq", "in", "notin", "gt", "gte", "lt", "lte", "between", "notempty"],
-  integer: ["eq", "neq", "in", "notin", "gt", "gte", "lt", "lte", "between", "notempty"],
-  boolean: ["eq", "neq", "notempty"],
-  array: ["has", "hasany", "notempty"],
+  string: ["eq", "neq", "in", "notin", "contains", "startswith", "notempty", "empty"],
+  number: ["eq", "neq", "in", "notin", "gt", "gte", "lt", "lte", "between", "notempty", "empty"],
+  integer: ["eq", "neq", "in", "notin", "gt", "gte", "lt", "lte", "between", "notempty", "empty"],
+  boolean: ["eq", "neq", "notempty", "empty"],
+  array: ["has", "hasany", "notempty", "empty"],
 };
 
 export const OP_LABEL: Record<ConditionOp, string> = {
@@ -35,6 +35,7 @@ export const OP_LABEL: Record<ConditionOp, string> = {
   has: "choice includes",
   hasany: "choice includes any of",
   notempty: "is answered",
+  empty: "is not answered",
 };
 
 export const opsForType = (type: SpecType): ConditionOp[] => OPS_BY_TYPE[type] ?? OPS_BY_TYPE.string;
@@ -45,7 +46,7 @@ const NUMERIC_SINGLE: ConditionOp[] = ["gt", "gte", "lt", "lte"];
 
 /** A fresh rule for a given trigger + operator (keeps valid defaults). */
 export function ruleValueFor(op: ConditionOp, type: SpecType, choices: string[], previous: Partial<SpecCondition> = {}): Partial<SpecCondition> {
-  if (op === "notempty") return {};
+  if (op === "notempty" || op === "empty") return {};
   if (op === "between") {
     const [a, b] = previous.whenValues ?? [];
     return { whenValues: [a ?? choices[0] ?? "", b ?? choices[1] ?? choices[0] ?? ""] };
@@ -69,7 +70,7 @@ interface Props {
 }
 
 export function SpecConditionValue({ type, op, choices, whenValue, whenValues, onChange }: Props) {
-  if (op === "notempty") return null;
+  if (op === "notempty" || op === "empty") return null;
   const picked = whenValues ?? [];
 
   // Numbers with a choice list (e.g. hole_count 1/2/4, thickness 6/8/10).
