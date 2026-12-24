@@ -288,9 +288,9 @@ export default function EnquiryTracker({ createTrigger = null, externalOpenId = 
     await updateEnquiry(id, { rateStatus: 'sent' });
   }, [updateEnquiry]);
 
-  // Conclude revision: an under-revision row goes back out as Sent once every
-  // line the revision added is decided — the server re-checks that scope and
-  // refuses with the count while a new line is still unquoted.
+  // Return to Quote Stage: a revised row goes back once every line the
+  // revision added is decided — the server re-checks that scope and refuses
+  // while a new line is still unquoted.
   const handleConcludeRevision = useCallback(async (id: string) => {
     await updateEnquiry(id, { concludeRevision: true } as Partial<Enquiry>);
   }, [updateEnquiry]);

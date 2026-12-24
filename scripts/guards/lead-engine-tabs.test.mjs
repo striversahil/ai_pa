@@ -3,7 +3,9 @@
 //  - The pending list splits into All · Fix Spec (red item count) · Rates Ready
 //    · Queries; the old Queries pane is gone.
 //  - "Rates Ready" uses the SAME gate as the "Create quotation" button, so a
-//    finalized row with a ₹0 / undecided line can never claim ready.
+//    finalized row with a ₹0 / undecided line can never claim ready; a quoted
+//    row back in Lead Stage for revision is ready once every revision line is
+//    decided (Sales can then return it to Quote Stage).
 //  - Itemwise pending chips render on the row; the "not available" badge no
 //    longer masks Fix Spec.
 //  - The management query context prints the markup PERCENT (derived from the
@@ -49,6 +51,12 @@ describe("lead engine filters", () => {
     assert.equal(lf.isRatesReady({ rateStatus: "finalized", items: [{ finalRate: 0, rates: [{ rate: 0 }] }] }), false);
     // Already has a local quote: the affordance hides.
     assert.equal(lf.isRatesReady({ rateStatus: "finalized", quoteStatus: "sent", items: [{ finalRate: 100 }] }), false);
+    // Quoted row back in Lead Stage for revision: ready only when every
+    // revision line is decided.
+    const rev = { rateStatus: "finalized", quoteStatus: "sent", sentRevisionAt: "2026-12-24T00:00:00.000Z" };
+    assert.equal(lf.isRatesReady({ ...rev, items: [{ finalRate: 100 }] }), true);
+    assert.equal(lf.isRatesReady({ ...rev, items: [{ rates: [{ vendor: "V", rate: 5 }], finalRate: null }] }), false);
+    assert.equal(lf.isRatesReady({ ...rev, items: [] }), false);
   });
 
   it("filters rows and counts each lens", () => {

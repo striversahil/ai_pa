@@ -1,11 +1,12 @@
 // enquiry-threads/revision.ts — a Sales query on a QUOTED enquiry is the
 // revision (founder ask 2026-12-17): there is no "Reopen for revision" button
 // any more.
-//  - Sales raises a query on a quoted enquiry → it goes under revision (same
-//    three writes as `reopenSentRevision`), so it is back in the Lead stage.
-//  - Sales resolves the LAST open query → the revision concludes (back to
-//    quoted), but only when every looping item is decided — the same rule as
-//    "Conclude revision" (`revisionIncomplete`).
+//  - Sales raises a query on a quoted enquiry → it moves back to Lead Stage
+//    (same three writes as `reopenSentRevision`), so procurement/management
+//    pick up the revision work.
+//  - Sales resolves the LAST open query → the revision concludes and the row
+//    returns to Quote Stage, but only when every looping item is decided — the
+//    same rule as "Return to Quote Stage" (`revisionIncomplete`).
 // Both are conditional UPDATEs committed in the SAME batch as the thread write
 // and its core_log entry, so a lost race just no-ops.
 import { revisionIncomplete } from '../enquiries/update-parts/pure';
@@ -18,7 +19,7 @@ export function revisesQuote(t: Pick<EnquiryThread, 'channel' | 'openedBy'>): bo
   return t.channel === 'sales' && t.openedBy === 'sales';
 }
 
-/** Quoted (and not already revising) → under revision. No-op otherwise. */
+/** Quoted (and not already revising) → back in Lead Stage. No-op otherwise. */
 export function openRevisionStatement(db: D1, enquiryId: string, now: string) {
   return db.prepare(
     `UPDATE Enquiry SET rateStatus = 'finalized', procurementSubmittedAt = '', sentRevisionAt = ?, updatedAt = ?

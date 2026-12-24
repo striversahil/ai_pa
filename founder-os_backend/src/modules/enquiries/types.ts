@@ -317,7 +317,7 @@ export interface EnquiryComment {
 export interface EnquiryStore {
   listEnquiries(): Promise<Enquiry[]>;
   /** Sales Lead Engine queue, queried narrowly instead of scanning every row:
-   *  every pending enquiry (no quotation yet / under revision) plus the newest
+   *  every Lead Stage enquiry (no quotation yet / back for revision) plus the newest
    *  quoted rows (capped). Mirror of `isSalesPendingEnquiry` + the Sales
    *  "Quotation created" stage; used by `salesQueueList`. */
   listSalesQueue(quotedLimit?: number): Promise<{ pending: Enquiry[]; quoted: Enquiry[] }>;

@@ -34,18 +34,20 @@ export function itemNeedsDecision(it: ItemDecisionShape): boolean {
     && ((it as any)?.finalRate === undefined || (it as any)?.finalRate === null);
 }
 
-/** Sent-revision marker: management reopened a `sent` enquiry for additional
- *  scope (revise flow). While set, the row loops procurement → management →
- *  sent again. Cleared on the next
- *  mark-as-sent. Mirrors `frontend/src/enquiry/queue.ts` — keep in sync. */
+/** Revision marker: a quoted enquiry pulled back to Lead Stage for an
+ *  amendment (Sales query / appended line / late quote). While set, the row
+ *  is in Lead Stage and loops procurement → management → Quote Stage again;
+ *  concluding clears it. Mirrors `frontend/src/enquiry/queue.ts` — keep in
+ *  sync. */
 export function isSentReopened(e: { sentRevisionAt?: string }): boolean {
   return !!String((e as any)?.sentRevisionAt ?? "").trim();
 }
 
-/** Sales Lead Engine work queue (founder ask 2026-12-17): every enquiry that
- *  has no quotation yet, plus any reopened for revision. Quoted, won and lost
- *  rows are found by search only. A quoted row with an OPEN query joins the
- *  sales view on the client (threads live in their own table).
+/** Sales Lead Engine work queue (founder ask 2026-12-17): every enquiry in
+ *  Lead Stage — no quotation yet, or a quoted enquiry back from Quote Stage
+ *  for revision. Quoted, won and lost rows are found by search only. A quoted
+ *  row with an OPEN query joins the sales view on the client (threads live in
+ *  their own table).
  *  mirror: frontend `EnquiryList.tsx` "Lead stage" = !quotationCreated (guard
  *  `sales-lead-queue`). */
 export function isSalesPendingEnquiry(e: { rateStatus?: string | null; status?: string | null; sentRevisionAt?: string }): boolean {
@@ -191,11 +193,13 @@ export function isProcurementHistoryEnquiry(e: EnquiryShape): boolean {
   return false;
 }
 
-/** Review STAGE of an enquiry — `quote` only once a quotation actually exists
- *  (local quote state or legacy `rateStatus='sent'`); `lead` while prices are
- *  still being acquired OR when every line is ready but Sales has not created
- *  the quotation yet (founder correction 2026-12-21: Enquiry No 3 - 16 DEC TL
- *  was priced but unquoted and must not sit in Quote Stage). Mirrors
+/** Review STAGE of an enquiry — `quote` once a quotation actually exists
+ *  (local quote state or legacy `rateStatus='sent'`), unless a revision has
+ *  pulled the row back to `lead`; `lead` while prices are still being acquired,
+ *  when every line is ready but Sales has not created the quotation yet
+ *  (founder correction 2026-12-21: Enquiry No 3 - 16 DEC TL was priced but
+ *  unquoted and must not sit in Quote Stage), or while a revision is open
+ *  (conclude clears the marker and returns it to `quote`). Mirrors
  *  `frontend/src/enquiry/stage.ts#enquiryStage` — change both together
  *  (guard management-stage-split). */
 export function enquiryStage(e: {
@@ -204,7 +208,11 @@ export function enquiryStage(e: {
   quoteStatus?: string | null;
   quoteNo?: string | null;
   quoteId?: string | null;
+  sentRevisionAt?: string | null;
 } | null | undefined): 'lead' | 'quote' {
+  // An open revision moves a quoted enquiry back to Lead Stage; concluding it
+  // clears the marker and the quotation below returns it to Quote Stage.
+  if (isSentReopened((e ?? {}) as any)) return 'lead';
   // Legacy SENT marker: the quotation is prepared even when the row predates
   // local quote links.
   if (String((e as any)?.rateStatus ?? '') === 'sent') return 'quote';

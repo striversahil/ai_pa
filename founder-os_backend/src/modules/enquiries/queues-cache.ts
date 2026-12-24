@@ -59,7 +59,7 @@ export interface ManagementQueues {
    *  answered (Query tab Resolved filter). Same scan, complete sets. */
   query: any[];
   queryResolved: any[];
-  /** Sales Lead Engine work queue (no quotation yet / under revision). */
+  /** Sales Lead Engine work queue (no quotation yet / back in Lead Stage for revision). */
   salesPending: any[];
   /** Newest-touched quoted enquiries ("Quotation created" stage, capped). */
   salesQuoted: any[];

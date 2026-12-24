@@ -86,7 +86,8 @@ export function normalizeStage(v: unknown): ThreadStage | null {
 }
 
 /** Review stage an enquiry is in, for stamping a newly raised query. Quote
- *  only once a quotation exists (local quote state or legacy SENT marker).
+ *  once a quotation exists (local quote state or legacy SENT marker), unless
+ *  a revision has pulled the row back to Lead Stage.
  *  Mirrors `enquiries/queues.ts#enquiryStage` — change both together (guard
  *  management-stage-split). */
 export function stageOf(e: {
@@ -94,7 +95,9 @@ export function stageOf(e: {
   quoteStatus?: string | null;
   quoteNo?: string | null;
   quoteId?: string | null;
+  sentRevisionAt?: string | null;
 } | null | undefined): ThreadStage {
+  if (String(e?.sentRevisionAt ?? '').trim()) return 'lead';
   if (String(e?.rateStatus ?? '') === 'sent') return 'quote';
   return hasLocalQuote(e) ? 'quote' : 'lead';
 }

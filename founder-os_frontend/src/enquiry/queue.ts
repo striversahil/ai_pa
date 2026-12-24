@@ -22,9 +22,9 @@ export function itemNeedsRates(it: ItemRateShape): boolean {
   return !it?.rateAvailable && !(it as any)?.notAvailable && openLoops(it, 'not_available').length === 0 && !it?.internalRates && (((it?.rates ?? []).length === 0) || openLoops(it, 'rates').length > 0);
 }
 
-/** Sent-revision marker: management reopened a `sent` enquiry for additional
- *  scope (revise flow). While set, the row loops procurement → management →
- *  sent again. Mirrors backend. */
+/** Revision marker: a quoted enquiry pulled back to Lead Stage for an
+ *  amendment. While set, the row loops procurement → management → Quote Stage
+ *  again; concluding clears it. Mirrors backend. */
 export function isSentReopened(e: { sentRevisionAt?: string }): boolean {
   return !!String((e as any)?.sentRevisionAt ?? "").trim();
 }

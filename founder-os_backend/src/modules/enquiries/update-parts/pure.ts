@@ -821,14 +821,16 @@ export function applySentRevision(
     (updates as any).sentRevisionAt = '';
   }
   // Conclude revision (sales or management): the revision is re-quoted and
-  // the row goes back out as sent. Only VALID once every revision item is
-  // decided — the handler checks `revisionIncomplete` and the finalize gate
-  // runs on this same write, so a half-decided revision can never close.
+  // the row returns to Quote Stage (marker cleared + re-stamped sent). Only
+  // VALID once every revision item is decided — the handler checks
+  // `revisionIncomplete` and the finalize gate runs on this same write, so a
+  // half-decided revision can never return.
   if ((updates as any).concludeRevision === true) {
     delete (updates as any).concludeRevision;
-    if (!String(ctx.storedRevision ?? '').trim()) return 'This enquiry is not under revision';
-    // A quoted row must be re-sent, not re-stamped:
-    // `sent` on a still-revision-marked row keeps the "under revision" chip.
+    if (!String(ctx.storedRevision ?? '').trim()) return 'This enquiry has no open revision';
+    // A quoted row must be re-sent, not re-stamped: `sent` on a
+    // still-revision-marked row stays in Lead Stage. Clearing the marker
+    // returns the row to Quote Stage (enquiryStage reads the local quote).
     (updates as any).rateStatus = 'sent';
     (updates as any).sentRevisionAt = '';
     delete (updates as any).reviseSent;
@@ -867,10 +869,10 @@ export function reopenSentRevision(updates: any): void {
  *
  * The enquiry-level finalize gate is anonymous: it counts every loop item,
  * including the ones that were already decided on the original send. A
- * revision that appends three lines therefore refuses "Conclude revision"
- * while quoting items this revision never touched, which is what left an
- * under-revision row with no way out. During a revision only the items the
- * revision OPENED (no final rate yet) must be decided.
+ * revision that appends three lines therefore refuses "Return to Quote Stage"
+ * while quoting items this revision never touched, which is what left a
+ * revised row with no way out. During a revision only the items the revision
+ * OPENED (no final rate yet) must be decided.
  *
  * Marked not-available / rate-available lines satisfy the same rule as final
  * rates, exactly like the anonymous gate. `sent` never reaches here.

@@ -31,7 +31,7 @@ describe('implicit sent revision', () => {
     assert.equal(be.applyImplicitSentRevision(updates, { stored: stored() }), true);
     assert.equal(updates.rateStatus, 'finalized');
     assert.equal(updates.procurementSubmittedAt, '');
-    assert.ok(updates.sentRevisionAt, 'stamps the under-revision marker');
+    assert.ok(updates.sentRevisionAt, 'stamps the back-in-Lead-Stage revision marker');
   });
 
   it('never triggers from the procurement surface (they add quotes, not lines)', () => {
@@ -73,7 +73,7 @@ describe('first quote on an unquoted line', () => {
     assert.equal(updates.rateStatus, undefined, 'reopen, not a finalize');
   });
 
-  it('marks an already-sent row under revision', () => {
+  it('moves an already-sent row back to Lead Stage for revision', () => {
     const row = stored({ procurementSubmittedAt: '', items: [bare] });
     const updates = { items: [quoted] };
     be.applyRateLifecycles(updates, rateCtx(row));

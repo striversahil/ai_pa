@@ -23,7 +23,7 @@ describe('sales pending predicate', () => {
   it('no quotation yet is pending, whatever the rate stage', () => {
     for (const rs of ['', 'rate_pending', 'rates_received', 'finalized']) assert.equal(pending({ rateStatus: rs }), true, rs);
   });
-  it('quoted is not pending; under revision is', () => {
+  it('quoted is not pending; back in Lead Stage for revision is', () => {
     assert.equal(pending({ rateStatus: 'sent' }), false);
     assert.equal(pending({ rateStatus: 'finalized', sentRevisionAt: '2026-12-17T00:00:00Z' }), true);
     // The retired Zoho status hides nothing.

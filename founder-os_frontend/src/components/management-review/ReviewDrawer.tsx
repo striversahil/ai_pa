@@ -62,9 +62,9 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
       {revising && (
         <button type="button" className={btn} disabled={p.concludeBusy || p.revisePending.length > 0} onClick={p.onConclude}
           title={p.revisePending.length > 0
-            ? `${p.revisePending.length} line${p.revisePending.length === 1 ? "" : "s"} added under revision still need a decision`
-            : "Close this revision — the enquiry goes back out as Sent"}>
-          {p.concludeBusy ? "Concluding…" : "Conclude revision"}
+            ? `${p.revisePending.length} line${p.revisePending.length === 1 ? "" : "s"} added in this revision still need a decision`
+            : "Return this enquiry to Quote Stage"}>
+          {p.concludeBusy ? "Returning…" : "Return to Quote Stage"}
         </button>
       )}
     </>
@@ -87,9 +87,6 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
           }`}>{sel.priority}</span>
           {sel.status && (
             <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-[var(--bg-input)] text-[var(--text-secondary)] border border-[var(--border-card)]">{sel.status}</span>
-          )}
-          {revising && (
-            <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">Under revision</span>
           )}
         </div>
         {p.reviseError && <p className="text-xs font-semibold text-red-500">{p.reviseError}</p>}

@@ -9,9 +9,9 @@ import { useSessionStorage } from "@/hooks/useSessionStorage";
 import { filterLeadRows, leadFilterCounts, type LeadFilter } from "@/enquiry/lead-filter";
 import type { EnquiryQueryStatus } from "@/enquiry-threads/query-status";
 
-/** Quotation created (local quote, or a legacy sent estimate) and not under
- *  revision — the SAME `sent` the row's status chip reads (2026-12-17: the
- *  stage filter no longer depends on a Zoho "marked as sent"). */
+/** Quotation created (local quote, or a legacy sent estimate) and not back in
+ *  Lead Stage for a revision — the SAME `sent` the row's status chip reads
+ *  (2026-12-17: the stage filter no longer depends on a Zoho "marked as sent"). */
 const quotationCreated = (e: Enquiry): boolean => enquiryRateState(e).sent;
 
 /** Search haystack: EST No. (with or without the EST- prefix, partial digits),
@@ -68,11 +68,12 @@ const LEAD_VIEW_DEFAULTS: LeadListView = {
   searchQuery: "", agentFilter: "all", sourceFilter: "all", leadFilter: "all", page: 1, pageSize: 50,
 };
 
-// Sales Lead Engine list (2026-12-17). The store holds every PENDING enquiry
-// (no quotation yet, or under revision) plus the newest quoted ones. There is
-// no day navigator: anything else — older quotes, won, lost — is found with
-// the search box, which matches loaded rows instantly and searches the whole
-// database in the background (same contract as Management Review).
+// Sales Lead Engine list (2026-12-17). The store holds every Lead Stage
+// enquiry (no quotation yet, or a quoted enquiry back from Quote Stage for a
+// revision) plus the newest quoted ones. There is no day navigator: anything
+// else — older quotes, won, lost — is found with the search box, which matches
+// loaded rows instantly and searches the whole database in the background
+// (same contract as Management Review).
 //
 // View persistence (founder ask 2026-12-18): search, agent/source filters, the
 // stage lens, page and page size live in sessionStorage, so opening an enquiry
@@ -155,7 +156,7 @@ export default function EnquiryList({
   const visibleEnquiries = filteredEnquiries.slice((pageClamped - 1) * pageSize, pageClamped * pageSize);
   const shown = filteredEnquiries.length;
   const searchingDb = !!query && query.length >= 2 && db.searching;
-  const leadNote: Record<LeadFilter, string> = { all: " pending", fixspec: " · fix spec", ratesready: " · rates ready", queries: " · queries" };
+  const leadNote: Record<LeadFilter, string> = { all: " in Lead Stage", fixspec: " · fix spec", ratesready: " · rates ready", queries: " · queries" };
   const viewNote = query
     ? ` matching “${searchQuery.trim()}”${db.capped ? " · top 50 from the database" : ""}`
     : leadNote[leadFilter];
@@ -167,7 +168,7 @@ export default function EnquiryList({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-heading text-section tracking-tight text-[var(--text-primary)]">Lead enquiries</h2>
-          <p className="mt-0.5 text-caption text-[var(--text-secondary)]">Every enquiry still waiting for a quotation, plus any under revision. Search to find any other enquiry.</p>
+          <p className="mt-0.5 text-caption text-[var(--text-secondary)]">Every enquiry in Lead Stage — waiting for a quotation, or back from Quote Stage for a revision. Search to find any other enquiry.</p>
         </div>
         {!redacted && (
           <Button variant="primary" onClick={onOpenCreate} icon={<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>}>
@@ -200,9 +201,9 @@ export default function EnquiryList({
           variant="segmented"
           ariaLabel="Lead stage"
           items={[
-            { key: "all", label: "All", count: counts.all, title: "Every pending enquiry" },
+            { key: "all", label: "All", count: counts.all, title: "Every enquiry in Lead Stage" },
             { key: "fixspec", label: "Fix Spec", count: counts.fixspec, tone: "danger", title: "Items Sales must fix before they can be priced" },
-            { key: "ratesready", label: "Rates Ready", count: counts.ratesready, title: "Every line priced — Create quotation is available" },
+            { key: "ratesready", label: "Rates Ready", count: counts.ratesready, title: "Every line priced — ready to quote, or return to Quote Stage" },
             { key: "queries", label: "Queries", count: counts.queries, title: "Open queries still waiting to be resolved" },
           ]}
           active={leadFilter}

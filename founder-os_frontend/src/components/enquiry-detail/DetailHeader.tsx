@@ -31,8 +31,7 @@ export default function DetailHeader({
   /** Open the existing local quotation (backfilled or app-created). */
   onOpenQuote?: () => void;
   onEdit: () => void;
-  /** Present only when a sent enquiry may be reopened. */
-  /** Present only while a revision is open: closes it back to Sent. */
+  /** Present only while a revision is open: returns the row to Quote Stage. */
   onConcludeRevision?: () => void;
   onToggleCopilot: () => void;
   onDelete: () => void;
@@ -67,7 +66,7 @@ export default function DetailHeader({
             {!redacted && (
               <span title={s.title}>
                 <Badge tone={s.tone} dot>
-                  {s.revising ? "Under revision"
+                  {s.revising ? s.label
                     : s.quoteStatus === "accepted" ? "Accepted"
                     : s.quoteStatus === "declined" ? "Declined"
                     : s.sent ? (s.quoteStatus && enquiry.quoteNo ? `Sent · ${enquiry.quoteNo}` : "Sent")
@@ -97,10 +96,10 @@ export default function DetailHeader({
               onClick={onConcludeRevision}
               disabled={revisionPending.length > 0}
               title={revisionPending.length > 0
-                ? revisionPending.length + " line" + (revisionPending.length === 1 ? "" : "s") + " added under revision still need a decision"
-                : "Close this revision — the enquiry goes back out as Sent"}
+                ? revisionPending.length + " line" + (revisionPending.length === 1 ? "" : "s") + " added in this revision still need a decision"
+                : "Return this enquiry to Quote Stage"}
             >
-              Conclude revision
+              Return to Quote Stage
             </Button>
           )}
           <Button

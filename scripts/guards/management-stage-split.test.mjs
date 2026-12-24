@@ -39,7 +39,8 @@ describe('review stage split requires an actual quotation for Quote', () => {
     ['quoteNo linked', { items: [unpriced('a')], quoteNo: 'QTN-1' }],
     ['quoteId linked', { items: [unpriced('a')], quoteId: 'q-1' }],
     ['legacy SENT marker', { items: [unpriced('a')], rateStatus: 'sent' }],
-    ['quoted under revision (unpriced line)', { items: [unpriced('a')], rateStatus: 'finalized', quoteStatus: 'sent' }],
+    ['quoted with an unpriced amendment line (no revision marker)', { items: [unpriced('a')], rateStatus: 'finalized', quoteStatus: 'sent' }],
+    ['quoted row back in Lead Stage for revision', { items: [unpriced('a')], rateStatus: 'finalized', quoteStatus: 'sent', sentRevisionAt: '2026-12-24T00:00:00.000Z' }],
   ];
 
   it('frontend and backend agree on every shape', () => {
@@ -71,7 +72,7 @@ describe('review stage split requires an actual quotation for Quote', () => {
     assert.equal(regionStage(e), 'lead');
   });
 
-  it('a real quotation moves the row to Quote and amendments never move it back', () => {
+  it('a real quotation moves the row to Quote; an open revision moves it back to Lead and concluding returns it to Quote', () => {
     for (const e of [
       { items: [priced('a')], quoteStatus: 'sent', quoteNo: 'QTN-1' },
       { items: [unpriced('a')], quoteStatus: 'sent' },
@@ -81,6 +82,18 @@ describe('review stage split requires an actual quotation for Quote', () => {
       assert.equal(be.enquiryStage(e), 'quote');
       assert.equal(regionStage(e), be.enquiryStage(e));
     }
+    const revising = {
+      items: [unpriced('a')], rateStatus: 'finalized', quoteStatus: 'sent', quoteNo: 'QTN-1',
+      sentRevisionAt: '2026-12-24T00:00:00.000Z',
+    };
+    assert.equal(fe.enquiryStage(revising), 'lead');
+    assert.equal(be.enquiryStage(revising), 'lead');
+    assert.equal(regionStage(revising), 'lead');
+    // Concluding clears the marker and re-stamps sent → back in Quote Stage.
+    const concluded = { ...revising, sentRevisionAt: '', rateStatus: 'sent' };
+    assert.equal(fe.enquiryStage(concluded), 'quote');
+    assert.equal(be.enquiryStage(concluded), 'quote');
+    assert.equal(regionStage(concluded), 'quote');
   });
 
   it('null and empty enquiries are Lead, never Quote', () => {

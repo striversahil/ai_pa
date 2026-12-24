@@ -15,8 +15,8 @@ import { useAuth } from '@/auth/AuthContext';
 // Row normalization lives in @/enquiry/normalize (single home); queue
 // predicates in @/enquiry/queue; pricing math in @/enquiry/pricing.
 export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?: { pageSize?: number; salesQueue?: boolean }) {
-  // Sales Lead Engine (2026-12-17): the store is the COMPLETE pending queue
-  // (no quotation yet / under revision) plus the newest quoted rows, served
+  // Sales Lead Engine (2026-12-17): the store is the COMPLETE Lead Stage queue
+  // (no quotation yet / back for revision) plus the newest quoted rows, served
   // off the cached scan. No date paging, no "Load older" — search finds the
   // rest. Background refreshes upsert (rows opened from search stay put).
   const salesQueue = !!paging?.salesQueue;

@@ -100,13 +100,18 @@ export async function readMemberName(db: D1, email: string): Promise<string> {
 }
 
 /** Item name snapshot without loading the (multi-MB) items blob. */
-export async function readItemName(db: D1, enquiryId: string, itemIndex: number): Promise<{ exists: boolean; name: string; rateStatus: string | null; items: unknown }> {
+export async function readItemName(db: D1, enquiryId: string, itemIndex: number): Promise<{ exists: boolean; name: string; rateStatus: string | null; sentRevisionAt: string | null; items: unknown }> {
   const r = await db
-    .prepare(`SELECT id, rateStatus, items, json_extract(items, '$[' || CAST(? AS INTEGER) || '].name') AS name FROM Enquiry WHERE id = ? AND unqualifiedAt = ''`)
+    .prepare(`SELECT id, rateStatus, sentRevisionAt, items, json_extract(items, '$[' || CAST(? AS INTEGER) || '].name') AS name FROM Enquiry WHERE id = ? AND unqualifiedAt = ''`)
     .bind(Math.max(0, Math.floor(itemIndex)), enquiryId).first();
   let items: unknown = [];
   try { items = JSON.parse(String(r?.items ?? '[]')); } catch { items = []; }
-  return { exists: !!r, name: String(r?.name ?? ''), rateStatus: r?.rateStatus == null ? null : String(r.rateStatus), items };
+  return {
+    exists: !!r, name: String(r?.name ?? ''),
+    rateStatus: r?.rateStatus == null ? null : String(r.rateStatus),
+    sentRevisionAt: r?.sentRevisionAt == null ? null : String(r.sentRevisionAt),
+    items,
+  };
 }
 
 /** Vendor names quoted on one item — used to scrub procurement-authored text

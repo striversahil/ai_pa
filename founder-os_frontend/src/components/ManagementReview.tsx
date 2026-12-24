@@ -567,13 +567,13 @@ export default function ManagementReview() {
   }, [updateEnquiry, fetchSelFull]);
 
   // No manual "Reopen for revision" (2026-12-17): a Sales query on a quoted
-  // enquiry opens the revision (backend enquiry-threads/revision.ts).
+  // enquiry moves it back to Lead Stage (backend enquiry-threads/revision.ts).
   const [reviseError, setReviseError] = useState<string | null>(null);
 
-  // Conclude the open revision — the same verb and the same scope as the
-  // sales header, offered here because the desk that OPENS a revision is
-  // the desk that usually has to close it (founder report 2026-12-02: the
-  // "Under revision" chip sat next to no action).
+  // Return the revised row to Quote Stage — the same verb and the same scope
+  // as the sales header, offered here because the desk that usually finishes
+  // the revision is also Management (founder report 2026-12-02: the chip sat
+  // next to no action).
   const [concludeBusy, setConcludeBusy] = useState(false);
   const handleConclude = useCallback(async (id: string) => {
     setConcludeBusy(true);
@@ -581,7 +581,7 @@ export default function ManagementReview() {
     try {
       await updateEnquiry(id, { concludeRevision: true } as any);
     } catch (e: any) {
-      setReviseError(e?.message || "Conclude revision failed");
+      setReviseError(e?.message || "Could not return to Quote Stage");
     } finally {
       setConcludeBusy(false);
     }
@@ -801,9 +801,8 @@ export default function ManagementReview() {
               2026-12-21): the old flat button bar could not say where one
               enquiry sat. Quote Stage requires an ACTUAL quotation; a fully
               priced or fully not-available enquiry with no quotation stays in
-              Lead Stage. Amendments never move a row back: a quoted enquiry
-              that gained a line or changed a spec stays in Quote Stage and
-              reports its outstanding work in the strip. */}
+              Lead Stage. A revision moves a quoted enquiry back to Lead Stage
+              until it is concluded; then it returns to Quote Stage. */}
           {/* Stage tabs (horizontal, founder ask 2026-12-17): one stage on
               screen at a time, each tab carrying the count of enquiries AND
               of open queries waiting in it. A Lead query can never render

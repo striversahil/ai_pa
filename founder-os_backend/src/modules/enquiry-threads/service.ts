@@ -99,18 +99,19 @@ export async function startThread(db: D1, me: MeResponse | null, body: any): Pro
     // moves on (founder ask 2026-12-17). Same predicate as the panel.
     stage: stageOf({
       rateStatus: item.rateStatus,
+      sentRevisionAt: item.sentRevisionAt,
       quoteStatus: quoteState?.status ?? null,
       quoteNo: quoteState?.quoteNo ?? null,
       quoteId: quoteState?.id ?? null,
     }),
   });
   if (r.ok) {
-    // A Sales query on a quoted enquiry puts it under revision (no button).
+    // A Sales query on a quoted enquiry moves it back to Lead Stage (no button).
     const revise = revisesQuote(r.value) && await isQuoted(db, enquiryId);
     const entry = threadEntry({
       threadId: r.value.id, enquiryId, itemName: r.value.itemName, category: r.value.category ?? null,
       eventType: 'thread.opened', actorName: r.value.openedBy, source: 'UI',
-      note: revise ? 'Quoted enquiry put under revision by this query' : undefined,
+      note: revise ? 'Quoted enquiry returned to Lead Stage by this query' : undefined,
     });
     const stmts = [insertThreadStatement(db, r.value)];
     if (revise) stmts.push(openRevisionStatement(db, enquiryId, r.value.createdAt));
@@ -165,7 +166,7 @@ export async function actOnThread(db: D1, me: MeResponse | null, id: string, bod
       threadId: next.id, enquiryId: next.enquiryId, itemName: next.itemName, category: next.category ?? null,
       eventType: op === 'reply' ? 'thread.replied' : op === 'resolve' ? 'thread.resolved' : 'thread.reopened',
       actorName: actor.name, source: 'UI',
-      note: concluded ? 'Last open query resolved: revision concluded, back to quoted' : undefined,
+      note: concluded ? 'Last open query resolved: revision concluded, back to Quote Stage' : undefined,
     });
     // Log-first: the thread state, any revision change and the core_log entry commit in ONE batch.
     await commitWith({ DB: db }, [entry], end ? [saveThreadStateStatement(db, next), end] : [saveThreadStateStatement(db, next)], {});

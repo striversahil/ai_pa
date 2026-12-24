@@ -58,10 +58,10 @@ export default function EnquiryDetail({
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(null);
   // No manual "Reopen for revision" (2026-12-17): a Sales query on a quoted
-  // enquiry puts it under revision; resolving the last query concludes it
-  // (backend enquiry-threads/revision.ts).
-  // Conclude revision: an under-revision row goes back out as Sent once every
-  // line the revision added is decided (the server re-checks the same scope).
+  // enquiry moves it back to Lead Stage; resolving the last query returns it
+  // to Quote Stage (backend enquiry-threads/revision.ts).
+  // Return to Quote Stage: allowed once every line the revision added is
+  // decided (the server re-checks the same scope).
   const [confirmConclude, setConfirmConclude] = useState(false);
   const [concludeBusy, setConcludeBusy] = useState(false);
   const [concludeError, setConcludeError] = useState<string | null>(null);
@@ -102,12 +102,6 @@ export default function EnquiryDetail({
         onToggleCopilot={() => toggleCopilot(!copilotOpen)}
         onDelete={() => setConfirmDelete(true)}
       />
-
-      {state.revising && !redacted && (
-        <Banner tone="warning" title="Under revision — add items to re-quote">
-          <p>A query raised on this quoted enquiry put it under revision. Once Management answers, mark the query resolved and it goes back to Quotation created. New items loop procurement → management first; <span className="font-semibold text-[var(--text-primary)]">Conclude revision</span> also puts it back out once they are decided.</p>
-        </Banner>
-      )}
 
       {/* Client panel LEFT (as before the redesign), items right. */}
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
@@ -172,10 +166,10 @@ export default function EnquiryDetail({
         open={confirmConclude}
         danger={false}
         busy={concludeBusy}
-        title="Conclude revision?"
-        confirmLabel="Conclude revision"
+        title="Return to Quote Stage?"
+        confirmLabel="Return to Quote Stage"
         message={<>
-          <span className="font-mono font-semibold">{ref}</span>{selectedEnquiry.title ? ` — ${selectedEnquiry.title}` : ""} goes back out as Sent and the revision closes. Every line added under the revision is already decided; nothing else changes.
+          <span className="font-mono font-semibold">{ref}</span>{selectedEnquiry.title ? ` — ${selectedEnquiry.title}` : ""} returns to Quote Stage. Every line added in this revision is already decided; the quotation itself is unchanged.
           {concludeError && <span className="mt-2 block font-semibold text-[var(--color-danger)]">{concludeError}</span>}
         </>}
         onCancel={() => setConfirmConclude(false)}
@@ -184,7 +178,7 @@ export default function EnquiryDetail({
           setConcludeBusy(true);
           void onConcludeRevision(selectedEnquiry.id)
             .then(() => setConfirmConclude(false))
-            .catch((e: any) => setConcludeError(e?.message || "Conclude revision failed"))
+            .catch((e: any) => setConcludeError(e?.message || "Could not return to Quote Stage"))
             .finally(() => setConcludeBusy(false));
         }}
       />

@@ -6,10 +6,10 @@ import { isOpenSpecFlag } from "@/enquiry/queue";
 
 type RevisionEnquiry = { sentRevisionAt?: string; rateStatus?: string };
 
-/** Open sent-revision: management (or sales, by appending a line) reopened a
- *  `sent` enquiry. While the marker is set the row loops procurement →
- *  management → sent again, and only Sales can close the loop with
- *  "Conclude revision" once every NEW item is decided. */
+/** Open revision: a quoted enquiry was pulled back to Lead Stage (Sales query,
+ *  appended line or late quote). While the marker is set the row loops
+ *  procurement → management again; concluding returns it to Quote Stage once
+ *  every NEW item is decided. */
 export function isUnderRevision(enq: RevisionEnquiry | null | undefined): boolean {
   return !!String(enq?.sentRevisionAt ?? "").trim();
 }
@@ -18,7 +18,7 @@ export function isUnderRevision(enq: RevisionEnquiry | null | undefined): boolea
  * Lines this revision OPENED: in the decision loop (quote is correct, nothing
  * bypasses it) and still without a final rate. Items decided when the
  * enquiry was first sent are NOT revision work — counting them is what made
- * "Conclude revision" unreachable on a mostly-decided enquiry.
+ * "Return to Quote Stage" unreachable on a mostly-decided enquiry.
  * Mirrors `pure.ts#revisionIncomplete` (BE returns the first index, this one
  * the items themselves so the button can name them).
  */

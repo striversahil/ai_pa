@@ -5,23 +5,27 @@
 //
 // Two stages answer where THIS enquiry is and whose move it is:
 //
-//   lead  — no quotation exists yet: prices/spec fixes are still being
-//           acquired, or every line is ready and Sales must create the quote.
-//   quote — a quotation exists: send, amend and close the document.
+//   lead  — no quotation exists yet (prices/spec fixes still being acquired,
+//           or every line is ready and Sales must create the quote), OR a
+//           quoted enquiry was pulled back from Quote Stage for a revision.
+//   quote — a quotation exists and no revision is open: send, amend and close
+//           the document.
 //
 // Quote Stage requires an actual quotation (local quote state or a legacy
 // `rateStatus='sent'`), NEVER merely `isReadyToQuote`. Ready-to-quote rows
 // without a quote stay in Lead Stage; the Sales Lead Engine's "Rates Ready"
 // lens keeps using `canCreateQuote` (isReadyToQuote && !hasLocalQuote).
 //
-// An amendment on a quoted enquiry (client asks about a rate, adds a product,
-// or changes a spec) does NOT move it back to lead: the quotation exists, so
-// it stays in Quote Stage and variationSummary reports the outstanding work.
+// Revision moves a quoted enquiry back to Lead Stage (`sentRevisionAt` marker):
+// Sales queries, appended lines and late quotes open it; concluding it clears
+// the marker and returns the row to Quote Stage. There is no separate "Under
+// revision" status — the row simply sits in Lead Stage and derives its normal
+// lead status from its outstanding work.
 //
 // mirror: founder-os_backend/src/modules/enquiries/queues.ts#enquiryStage
 // (guard management-stage-split) — change both together.
 import { hasLocalQuote } from "@/core-quote/queue";
-import { openLoops } from "./queue";
+import { isSentReopened, openLoops } from "./queue";
 
 export type ReviewStage = "lead" | "quote";
 
@@ -31,7 +35,7 @@ export const STAGE_LABEL: Record<ReviewStage, string> = {
 };
 
 export const STAGE_HINT: Record<ReviewStage, string> = {
-  lead: "No quotation yet — prices, spec fixes and decisions.",
+  lead: "No quotation yet, or back from Quote Stage for revision — prices, spec fixes and decisions.",
   quote: "Quotation created — amend, send and close it.",
 };
 
@@ -41,6 +45,7 @@ type StageEnquiry = {
   quoteStatus?: string | null;
   quoteNo?: string | null;
   quoteId?: string | null;
+  sentRevisionAt?: string | null;
 };
 
 /** Legacy SENT marker: the quotation was prepared even when the row predates
@@ -49,8 +54,10 @@ export function isSent(e: StageEnquiry | null | undefined): boolean {
   return String((e as any)?.rateStatus ?? "") === "sent";
 }
 
-/** Stage of an enquiry: Quote only once a quotation exists. */
+/** Stage of an enquiry: Quote once a quotation exists, unless an open revision
+ *  has moved it back to Lead Stage. */
 export function enquiryStage(e: StageEnquiry | null | undefined): ReviewStage {
+  if (isSentReopened((e ?? {}) as any)) return "lead";
   if (isSent(e)) return "quote";
   return hasLocalQuote(e) ? "quote" : "lead";
 }
