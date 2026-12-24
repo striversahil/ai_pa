@@ -21,14 +21,10 @@ const boundary = read('founder-os_frontend/src/components/ErrorBoundary.tsx');
 const workerCtx = read('founder-os_backend/src/worker/context.ts');
 const live = read('founder-os_backend/src/live.ts');
 const appUpdateRoute = read('founder-os_backend/src/worker/routes/app-update.ts');
-const release = read('.github/workflows/release.yml');
-const refresh = read('.github/workflows/refresh-staging-db.yml');
-const rollbackWf = read('.github/workflows/rollback.yml');
 const guardsWf = read('.github/workflows/guards.yml');
 const applyMigrations = read('scripts/apply-migrations.mjs');
 const stagingClone = read('scripts/staging-clone.mjs');
 const verifyRelease = read('scripts/verify-release.mjs');
-const rollback = read('scripts/rollback-release.mjs');
 const wrangler = read('founder-os_backend/wrangler.toml');
 
 describe('build identity + version endpoint', () => {
@@ -108,18 +104,16 @@ describe('service worker + client update manager', () => {
   });
 });
 
-describe('Actions release pipeline + staging clone', () => {
-  it('release workflow builds once, clones staging DB, deploys staging then gated production', () => {
-    assert.match(release, /push:\s*\n\s*branches: \[main\]/);
-    assert.match(release, /environment: staging/);
-    assert.match(release, /environment: production/);
-    assert.match(release, /node scripts\/staging-clone\.mjs/);
-    assert.match(release, /wrangler@4 deploy --env staging/);
-    assert.match(release, /node scripts\/apply-migrations\.mjs --db waba-worker-staging/);
-    assert.match(release, /node scripts\/apply-migrations\.mjs --db waba-worker/);
-    assert.match(release, /node scripts\/verify-release\.mjs/);
-    assert.match(release, /\/api\/internal\/app-update/);
-    assert.match(release, /upload-artifact/);
+describe('Deployment Manager cutover + staging clone', () => {
+  it('legacy push release/rollback/refresh workflows are retired', () => {
+    assert.equal(exists('.github/workflows/release.yml'), false);
+    assert.equal(exists('.github/workflows/rollback.yml'), false);
+    assert.equal(exists('.github/workflows/refresh-staging-db.yml'), false);
+    assert.equal(exists('scripts/rollback-release.mjs'), false);
+    assert.match(read('AGENTS.md'), /ai_pa-deployment-manager/);
+    assert.match(read('architecture.md'), /ai_pa-deployment-manager/);
+    assert.match(read('founder-os_frontend/scripts/postbuild.mjs'), /versionInfo/);
+    assert.match(read('founder-os_backend/src/worker/routes/app-update.ts'), /AppUpdate/);
   });
 
   it('staging is isolated and its DB clone keeps login tables but clears sessions', () => {
@@ -144,13 +138,7 @@ describe('Actions release pipeline + staging clone', () => {
     assert.ok(baseline.at(-1).endsWith('.sql'));
   });
 
-  it('rollback + staging refresh workflows exist and never auto-revert data', () => {
-    assert.match(refresh, /workflow_run:/);
-    assert.match(refresh, /node scripts\/staging-clone\.mjs/);
-    assert.match(rollbackWf, /node scripts\/rollback-release\.mjs/);
-    assert.match(rollback, /deployments\/\$\{deploymentId\}\/rollback/);
-    assert.match(rollback, /wrangler@4/);
-    assert.doesNotMatch(rollback, /wrangler['"]?,\s*['"]d1|d1 execute|d1 restore/i);
+  it('verify script + guards stay compatible with manager control workflows', () => {
     assert.match(guardsWf, /Frontend typecheck/);
     assert.match(verifyRelease, /\/api\/app-version/);
     assert.match(verifyRelease, /accounts\.google\.com/);

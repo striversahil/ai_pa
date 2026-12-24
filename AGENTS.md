@@ -26,12 +26,12 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 - Duplication: `node scripts/dup-audit.mjs .` (+ `jscpd` for the full report).
 - Other verifiers: `scripts/{workspace-parity,route-parity,session-e2e}.mjs`, UI in `scripts/e2e/`.
 
-## Deploy (GitHub Actions only)
-- Deploys run from `.github/workflows/release.yml` on push to `main`: verify → staging → production (GitHub `production` environment approval). Never `wrangler deploy` from a laptop; never publish `out/` by hand.
-- Staging uses the active isolated clone (`waba-worker-staging`); `refresh-staging-db.yml` re-clones it from the latest production backup after each successful backup (manual dispatch can force a clone). Release applies pending branch migrations to staging before deploying.
-- Migrations go through `scripts/apply-migrations.mjs` (ledger `_applied_migrations`, baseline `migrations/ledger-baseline.txt`); additive first. Rollback via the `Rollback Release` workflow; never auto-revert schema.
-- Staging is isolated (separate Worker/D1/KV/R2/DO, no cron, no outbound secrets, Pages proxy secret). Staging login uses the same Google client with `AUTH_PUBLIC_ORIGIN=https://founder-os-frontend-staging.pages.dev`.
-- Frontend releases are versioned: `/api/app-version` reads `version.json`; tabs never auto-reload while visible or dirty — unsaved forms register with `useUnsavedWork`.
+## Deploy (Deployment Manager only)
+- Deployments run from the separate public repo `striversahil/ai_pa-deployment-manager` (GitHub Pages UI + Cloudflare Worker control plane + stable control workflows). Never `wrangler deploy` from a laptop; never publish `out/` by hand.
+- Two managed branches only: `staging` (integration, auto-deploys on push/PR merge; UI can jump it to any deployable commit with legacy override) and `main` (production, locked; only the Deployment Manager moves it after a successful deploy of the exact SHA). Feature branches are not environment branches.
+- Production requires the exact SHA to have passed staging (override via UI warnings) and typed `production` confirmation; destructive SQL requires a fresh verified D1 backup to R2 plus explicit acknowledgment. Migrations are forward-only via `scripts/apply-migrations.mjs` (`_applied_migrations`, baseline `migrations/ledger-baseline.txt`); schema is never auto-reverted. Roll back by re-deploying a previous commit through the manager.
+- Staging DB refresh runs from the manager UI/control workflow (latest R2 backup via `scripts/staging-clone.mjs`). Staging stays isolated (separate Worker/D1/KV/R2/DO, no cron, no outbound secrets, Pages proxy secret; same Google client with `AUTH_PUBLIC_ORIGIN=https://founder-os-frontend-staging.pages.dev`).
+- Frontend releases are versioned: `/api/app-version` reads `version.json`; tabs never auto-reload while visible or dirty — unsaved forms register with `useUnsavedWork`. The manager control workflow POSTs `/api/internal/app-update` after production deploy when `SHARED_SECRET` is configured.
 
 ## Cron and runners
 - ONE trigger `* * * * *`. `src/worker/cron.ts` dispatches `workflow_dispatch` by UTC minute alignment (`inputs.slot` gates, `all` = manual).
