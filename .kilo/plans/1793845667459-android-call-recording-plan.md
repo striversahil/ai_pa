@@ -161,7 +161,7 @@ Bindings: add `CALL_RECORDINGS?: R2Bucket` to `Bindings`; add `[[r2_buckets]] bi
 - POC: `./gradlew :app:assembleDebug`, install, complete the 10-call matrix, CSV vs system log.
 - Backend: `node scripts/build-worker.mjs && node scripts/smoke-worker.mjs && npx tsc --noEmit` (known pre-existing errors only), then local `wrangler dev` + `adb reverse` + curl pair/log/upload/playback.
 - Frontend: `npm run build` (webpack) + typecheck.
-- Deploy per standing policy: backend first (`build-worker` → `smoke-worker` → `wrangler deploy`), then frontend (`npm run build` → `wrangler pages deploy out --project-name founder-os-frontend`).
+- Deploy through the Deployment Manager only: agents push to `staging`; production promotion is human-only. Never run `wrangler deploy` / `wrangler pages deploy` from a laptop.
 
 ## Open items for the implementer
 

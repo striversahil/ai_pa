@@ -21,13 +21,14 @@ outage was a dead `VITE_API_BASE` compiled into the bundle.
 Device calls authenticate with `Authorization: Bearer <token>`; the token and
 the pairing live in this browser's `localStorage` only.
 
-## Build and deploy
+## Build
 
 ```bash
 npm install
 npm run build          # tsc --noEmit && vite build -> dist/
-npx wrangler pages deploy dist --project-name attendance-system --branch main
 ```
+
+Deploy through the human owner's Cloudflare/Deployment Manager flow; agents never deploy production.
 
 `npm run dev` serves the app on `:5173` and proxies `/api` to the live worker.
 

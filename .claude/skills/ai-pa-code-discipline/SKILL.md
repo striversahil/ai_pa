@@ -54,7 +54,7 @@ Output a short ranked list: *what is duplicated, where, and the proposed single 
 | Backend /session routes | `src/worker/routes/session.ts` (read-only) → `modules/workspaces/{catalog,scoping,service,resolvers}.ts`, `worker/viewer.ts`, `worker/workspace-data.ts` |
 | Backend module pattern | `src/modules/<domain>/` types · parse · queues · scopes · redaction · update · routes · store (reference `modules/enquiries/`) |
 | Checks (no test suite) | `node --test "scripts/guards/*.test.mjs"` (CI: `.github/workflows/guards.yml`) · `cd founder-os_backend && node scripts/build-worker.mjs && node scripts/smoke-worker.mjs` · `npx tsc --noEmit` (known pre-existing errors: `durable/*.ts`, `zoho-sent-analyzer/service.ts`) · frontend `npx tsc --noEmit` + `npm run build` + `npm run lint` · `node founder-os_backend/scripts/core-guard.mjs` |
-| Deploy | Per AGENTS.md: deploy every change, backend first. Never `source .env`. |
+| Deploy | Staging only per AGENTS.md: push to `staging`; NEVER deploy/trigger production (owner-only via Deployment Manager). Never `source .env`. |
 
 ---
 
@@ -95,7 +95,7 @@ Output a short ranked list: *what is duplicated, where, and the proposed single 
 3. **Plan** the smallest change set. If it exceeds about 5 files or mixes refactor and feature, split it into steps.
 4. **Implement** step by step. After each step run the checks in Repo Facts and confirm behavior is unchanged.
 5. **Delete** what the change made obsolete. `rg` the symbol and path before deleting.
-6. **Deploy** per AGENTS.md (backend first, then frontend).
+6. **Deploy to staging only** per AGENTS.md — push to `staging`; never trigger or perform a production deploy (human owner promotes via Deployment Manager).
 7. **Report** in this format:
    - Reused: ...
    - Added (and why nothing existing fit): ...

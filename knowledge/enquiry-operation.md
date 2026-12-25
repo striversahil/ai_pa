@@ -126,8 +126,7 @@ Manual `Edit` / `Fill spec` and copilot `spec_fix` both preserve `kyp*` until th
 
 ## 8. Deploy & Extend
 
-- Backend: `cd founder-os_backend && node scripts/build-worker.mjs && node scripts/smoke-worker.mjs && npx wrangler deploy`
-- Frontend: `cd founder-os_frontend && NODE_ENV=production npm run build --webpack && npx wrangler pages deploy out --project-name founder-os-frontend`
+- Deploys go through the Deployment Manager only. Agents may push to `staging`; production promotion is human-only (see AGENTS.md). Never run `wrangler deploy` / `wrangler pages deploy` from a laptop.
 - After editing `know_your_product_v2.json`: `node scripts/compile-kyp.mjs` then rebuild both; markdown now full (`Markdown.tsx` `katex` `$$`/`$`/`\[...\]`/`> quote`/`---`/`| table |`) `globals.css:3` `@import "katex/dist/katex.min.css"`.
 
 That’s it — free text in, grounded `kypMissing` table out, price only when `kypComplete`, helper speaks Hinglish and drafts on your behalf.

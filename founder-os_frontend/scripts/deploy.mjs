@@ -18,6 +18,13 @@ const PROJECT = process.env.PAGES_PROJECT || "founder-os-frontend";
 const PROD = process.env.PAGES_PROD_URL || (PROJECT === "founder-os-frontend" ? "https://founder-os-frontend.pages.dev" : `https://${PROJECT}.pages.dev`);
 const BRANCH = process.env.PAGES_BRANCH || "main";
 const SKIP_BUILD = process.env.PAGES_SKIP_BUILD === "1";
+
+// AI agents must never deploy to production. Production publishing is
+// human-only through the Deployment Manager control workflow (GitHub Actions).
+if (PROJECT === "founder-os-frontend" && process.env.GITHUB_ACTIONS !== "true") {
+  console.error("deploy: production deploys are human-only through Deployment Manager; local production publishing is disabled");
+  process.exit(1);
+}
 // Every view is a History-API path, so each of these must serve the app shell.
 const DEEP_LINKS = ["/", "/automations", "/leave", "/session/leaderboard", "/crm"];
 const NPM = process.platform === "win32" ? "npm.cmd" : "npm";

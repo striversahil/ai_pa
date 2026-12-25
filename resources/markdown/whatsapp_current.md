@@ -95,7 +95,7 @@ the task queue; no tool ever executes). Everything below is deployed and verifie
 
 ## 6. Ops facts
 
-- Deploy targets: `wrangler deploy` (worker), `wrangler pages deploy out` (frontend), `wrangler d1 execute founder-os --remote --file d1/schema.sql` (migrations; file is fully idempotent)
+- Deploy targets: retired local `wrangler deploy` / `wrangler pages deploy` paths — use Deployment Manager; agents are staging-only and never deploy production (see AGENTS.md).
 - Secrets: worker secrets (`SHARED_SECRET`, `WA_ENGINE_API_KEY`, `OMNIROUTE_*`, …) + repo secrets for GH Actions
 - Runner tuning env: `ASSOC_THRESHOLD`, `TRANSITION_CREATE_THRESHOLD`, `TRANSITION_COMPLETE_THRESHOLD`, `AUTOPILOT_AUTO_CLOSE_DAYS`
 - Known quirk: root `.env` ships empty placeholders (`WORKER_URL=`, `SHARED_SECRET=`, `WA_ENGINE_API_KEY=`) — use `founder-os_backend/.env` for real local values

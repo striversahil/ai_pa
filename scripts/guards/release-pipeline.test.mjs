@@ -116,6 +116,22 @@ describe('Deployment Manager cutover + staging clone', () => {
     assert.match(read('founder-os_backend/src/worker/routes/app-update.ts'), /AppUpdate/);
   });
 
+  it('agents can never deploy to production', () => {
+    const agents = read('AGENTS.md');
+    assert.match(agents, /agents: staging only; production is human-only/i);
+    assert.match(agents, /Never deploy to production/);
+    assert.match(agents, /human owner/);
+    assert.doesNotMatch(agents, /typed `production` confirmation/);
+    assert.doesNotMatch(agents, /deploy every change|deploy \(backend first\)/i);
+    const skill = read('.claude/skills/ai-pa-code-discipline/SKILL.md');
+    assert.match(skill, /Staging only/i);
+    assert.match(skill, /NEVER deploy\/trigger production|never trigger or perform a production deploy/i);
+    assert.doesNotMatch(skill, /deploy every change/i);
+    assert.match(read('architecture.md'), /AI agents must never deploy or promote to production/i);
+    assert.match(read('founder-os_frontend/scripts/deploy.mjs'), /production deploys are human-only/);
+    assert.match(read('scripts/apply-migrations.mjs'), /production DB migrations are human-only/);
+  });
+
   it('staging is isolated and its DB clone keeps login tables but clears sessions', () => {
     assert.match(wrangler, /\[env\.staging\]/);
     assert.match(wrangler, /name = "founder-os-worker-staging"/);

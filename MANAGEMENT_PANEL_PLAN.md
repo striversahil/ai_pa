@@ -195,9 +195,9 @@ For each part:
 - Guards: `node --test "scripts/guards/*.test.mjs"`
 - `node founder-os_backend/scripts/core-guard.mjs`
 - Backend: `npx tsc --noEmit` (no NEW errors; baseline 48), `node scripts/build-worker.mjs`, `node scripts/smoke-worker.mjs`
-- Frontend: `npx tsc --noEmit`, webpack production build via `node scripts/deploy.mjs`
+- Frontend: `npx tsc --noEmit`, webpack production build (`npm run build`)
 - Mobile check at 390×844 and 768×1024 on all four tabs and their drawers/editors: no horizontal overflow, controls reachable, readable prices/discounts.
-- Backend first, then frontend; apply migrations if any.
+- Deploy via Deployment Manager only: agents push to `staging`; production promotion is human-only.
 - Update `architecture.md` / module READMEs for discount behaviour and mobile rules.
 - Add responsive guard where practical (mobile fallbacks present for fixed desktop grids/tables; pages avoid desktop-only min-widths without a mobile card path).
 
@@ -244,4 +244,4 @@ For each part:
 4. Mobile Phase Quotes.
 5. Mobile Phase Product Line.
 6. Mobile Phase Dispatch.
-7. Each phase: guards/tsc/build/smoke → backend deploy first if changed → frontend `node scripts/deploy.mjs` → live verification → report.
+7. Each phase: guards/tsc/build/smoke → push staging → staging verification → report (production deploy is human-only).

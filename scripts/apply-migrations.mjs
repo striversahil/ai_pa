@@ -64,6 +64,11 @@ export function applyPendingMigrations({
   log = console.log,
 } = {}) {
   if (!db) throw new Error('apply-migrations: --db <database> is required');
+  // Production migrations are human-only through Deployment Manager (GitHub
+  // Actions). Local/agent shells must never apply them.
+  if (db === 'waba-worker' && process.env.GITHUB_ACTIONS !== 'true') {
+    throw new Error('apply-migrations: production DB migrations are human-only through Deployment Manager; local production migration is disabled');
+  }
   const localFiles = readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort();
   const localSet = new Set(localFiles);
 

@@ -224,8 +224,8 @@ No `fetch` in components (all via `core-quote/api.ts`), `ui/*` + `lib/format` re
 
 1. Migration **0221** (archive + clear) → verify `Enquiry`=0, archive=927, `Estimate` unchanged; delete KV `enquiries:queues:v2`.
 2. Migration **0222** (`core_quote*` DDL + `CrmSalesOrder.localCreated*`) → `prisma/schema.prisma` + `d1-prisma.ts` registry → verify a `SELECT` through the Worker returns the rows.
-3. Backend `modules/core-quote` + routes + guards → `tsc --noEmit` (no new errors) → `build-worker.mjs` → `smoke-worker.mjs` (89/0) → `npx wrangler deploy`.
-4. Frontend rename + panels → `tsc --noEmit`=0 → build → `node scripts/deploy.mjs` with `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` from `.env`.
+3. Backend `modules/core-quote` + routes + guards → `tsc --noEmit` (no new errors) → `build-worker.mjs` → `smoke-worker.mjs` (89/0) → push staging (Deployment Manager handles deploys; production is human-only).
+4. Frontend rename + panels → `tsc --noEmit`=0 → build → push staging (owner promotes to production via Deployment Manager).
 5. Live verify on e6d6: enquiry → Ready to quote → Create quotation → edit one item → PDF → comment → Accept → CRM **Unscheduled** shows `SAL-…` with the same lines; second Accept is a no-op returning the same SO.
 6. `docs/rewrite-log.md` row + `AGENTS.md` paragraph (rename, clear, `core_quote` model, local-SO rule, template ownership), commit backend first then frontend, push.
 

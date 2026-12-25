@@ -17,13 +17,14 @@ Static Vite build, same-origin `/api/field-logger/*`.
 default `https://founder-os-worker.connect-bui2.workers.dev`). Nothing is
 baked into the build, so the app keeps working when the API host changes.
 
-## Build and deploy
+## Build
 
 ```bash
 npm install
 npm run build          # tsc --noEmit && vite build -> dist/
-npx wrangler pages deploy dist --project-name field-logger --branch main
 ```
+
+Deploy through the human owner's Cloudflare/Deployment Manager flow; agents never deploy production.
 
 `npm run dev` serves the app on `:5174` and proxies `/api` to the live worker.
 
