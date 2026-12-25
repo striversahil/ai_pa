@@ -130,4 +130,24 @@ describe("hiring kit: markdown documents + video walkthrough", () => {
     const writePos = script.indexOf("INSERT INTO HumanResourcesHiringDoc");
     assert.ok(writePos !== -1 && delPos > writePos);
   });
+
+  it("migration 0280 loads all 17 BUI positions and overwrites all three docs", () => {
+    const sql = readFileSync(join(BACKEND_DIR, "migrations/0280_hr_hiring_kit_bui_positions.sql"), "utf8");
+    assert.equal((sql.match(/INSERT OR IGNORE INTO "HumanResourcesHiringPosition"/g) ?? []).length, 1);
+    assert.equal((sql.match(/'hr-hiring-position-\d{4}'/g) ?? []).length, 17);
+    assert.equal((sql.match(/INSERT INTO "HumanResourcesHiringDoc"/g) ?? []).length, 51);
+    assert.equal((sql.match(/ON CONFLICT\("positionId", "kind"\) DO UPDATE SET/g) ?? []).length, 51);
+    for (const name of [
+      "Peon / Office Assistant", "Sales Coordinator / Executive", "Store & Dispatch Manager",
+      "E-Commerce Marketing Executive", "Customer Care Representative", "Purchase Manager",
+      "Senior Accountant", "Junior Accountant", "Operations Manager", "M" + "IS Executive",
+      "Field Sales Executive", "AI Automation Specialist", "Sales Head", "Digital Marketing Head",
+      "Digital Marketing Executive", "HR Manager", "Sales Team Leader",
+    ]) assert.ok(sql.includes(`'${name}'`), name);
+    // Old hiring-kit titles map to the canonical JSON positions without losing
+    // the row id; unchanged exact matches and 5 new roles are inserted safely.
+    assert.match(sql, /SET "name" = 'Sales Coordinator \/ Executive', "nameKey" = 'salescoordinatorexecutive'[\s\S]*?"nameKey" = 'telecaller'/);
+    assert.match(sql, /SET "name" = 'Sales Head', "nameKey" = 'saleshead'[\s\S]*?"nameKey" = 'headsales'/);
+    assert.doesNotMatch(sql, /\b(DELETE FROM|DROP TABLE)\b/);
+  });
 });
