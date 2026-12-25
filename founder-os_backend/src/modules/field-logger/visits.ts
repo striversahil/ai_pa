@@ -85,11 +85,8 @@ export async function buildVisitMapping(clientType: string): Promise<FieldMappin
 
 /** A visit is always filed by its collector, into their posted region/city. */
 export async function submitVisit(
-  db: any, member: any, posting: { region: string; city: string }, input: VisitInput,
+  db: any, member: any, posting: { region: string; city: string } | null, input: VisitInput,
 ) {
-  if (!posting?.region || !posting?.city) {
-    throw new FieldError('You are not posted to a city yet — ask for a posting first');
-  }
   const visitId = cleanVisitId(input?.visitId);
   const day = cleanDay(input?.day);
   const sessionId = String(input?.sessionId ?? '').trim();
@@ -103,14 +100,17 @@ export async function submitVisit(
   if (session.visitId && session.visitId !== visitId) {
     throw new FieldError('A visit is already filed for this check-in', 409);
   }
+  const region = String(session.region || posting?.region || '').trim().toUpperCase();
+  const city = String(session.city || posting?.city || '').trim();
+  if (!region || !city) throw new FieldError('Location not detected — check in again from the client');
   const millName = session.clientName;
   const clientType = String(input?.clientType || session.clientType || '').trim();
   const mapping = await buildVisitMapping(clientType);
 
   const fields: FieldSubmission['fields'] = [
     { key: 'day', label: 'Visit date', type: 'date', value: day },
-    { key: 'region', label: 'Region', type: 'text', value: posting.region },
-    { key: 'city', label: 'City', type: 'text', value: posting.city },
+    { key: 'region', label: 'Region', type: 'text', value: region },
+    { key: 'city', label: 'City', type: 'text', value: city },
     { key: 'millName', label: 'Mill name', type: 'text', value: millName },
     { key: 'keyContact', label: 'Key contact', type: 'text', value: String(input?.keyContact ?? '').slice(0, 200) },
     { key: 'designation', label: 'Designation', type: 'text', value: String(input?.designation ?? '').slice(0, 120) },

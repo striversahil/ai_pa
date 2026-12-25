@@ -9,6 +9,7 @@ import { FieldError } from './pairing';
 import { cleanCapturedAt, cleanCoord } from './location';
 import { logFieldVisit } from '../field-reporting/audit';
 import { employeeDisplayName } from '../../shared/employee-name';
+import { detectDistrictForMember } from './district-detect';
 
 type Db = any;
 
@@ -142,9 +143,6 @@ export async function startVisitSession(
   posting: { region: string; city: string } | null,
   input: CheckInInput,
 ): Promise<{ session: FieldVisitSessionRow; created: boolean }> {
-  if (!posting?.region || !posting?.city) {
-    throw new FieldError('You are not posted to a city yet — ask for a posting first', 403);
-  }
   const sessionId = cleanId(input?.sessionId, 'Visit session id');
   const existing = await getVisitSession(db, sessionId).catch(() => null);
   if (existing) {
@@ -158,6 +156,18 @@ export async function startVisitSession(
   const lat = cleanCoord(input?.lat, -90, 90, 'Latitude');
   const lon = cleanCoord(input?.lon, -180, 180, 'Longitude');
   const accuracy = cleanAccuracy(input?.accuracy);
+  const detected = await detectDistrictForMember(db, member, lat, lon).catch(() => null);
+  let region = detected?.ok ? detected.region : String(posting?.region ?? '').trim().toUpperCase();
+  let city = detected?.ok ? detected.district : String(posting?.city ?? '').trim();
+  if (!region || !city) {
+    if (detected && !detected.ok && detected.reason === 'no-region') {
+      throw new FieldError('No region is assigned to you — ask the Sales Controller to seat you on a region', 403);
+    }
+    if (detected && !detected.ok && detected.reason === 'outside-region') {
+      throw new FieldError('You are outside your assigned region — visit a district in your region', 403);
+    }
+    throw new FieldError('Could not detect your district — capture your location and try again', 422);
+  }
   const now = new Date().toISOString();
   const checkinAt = cleanCapturedAt(input?.capturedAt, now);
 
@@ -170,10 +180,10 @@ export async function startVisitSession(
       `INSERT INTO "FieldVisitSession"
         (id, memberId, deviceId, region, city, clientId, clientName, clientType, status,
          checkinAt, checkinReceivedAt, checkinLat, checkinLon, checkinAccuracy, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
-      sessionId, String(member.id), String(device?.id ?? ''), String(posting.region), String(posting.city),
-      clientId, clientName, clientType, checkinAt, now, lat, lon, accuracy, now, now,
+      sessionId, String(member.id), String(device?.id ?? ''), region, city,
+      clientId, clientName, clientType, 'active', checkinAt, now, lat, lon, accuracy, now, now,
     ).run();
   } catch (e: any) {
     // The partial unique index closes the race between two concurrent check-ins.
@@ -183,7 +193,7 @@ export async function startVisitSession(
     throw e;
   }
   const session = sessionJson({
-    id: sessionId, memberId: member.id, deviceId: device?.id, region: posting.region, city: posting.city,
+    id: sessionId, memberId: member.id, deviceId: device?.id, region, city,
     clientId, clientName, clientType, status: 'active', checkinAt, checkinReceivedAt: now,
     checkinLat: lat, checkinLon: lon, checkinAccuracy: accuracy, createdAt: now, updatedAt: now,
   });

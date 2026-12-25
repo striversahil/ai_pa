@@ -4,13 +4,13 @@
 // and prod). Every call carries the paired `fl_` token; there is no session.
 import type {
   CheckInPayload, CheckOutPayload, ClientChoice, ExpenseInput, ExpenseReceipt, FieldBootstrap,
-  FieldExpense, FieldLocationInput, FieldMe, FieldPairResult, NextVisitResult, SchemaSection,
+  FieldExpense, FieldLocation, FieldLocationInput, FieldMe, FieldPairResult, SchemaSection,
   VisitPayload, VisitSession,
 } from "./types";
 
 export type {
   CheckInPayload, CheckOutPayload, ClientChoice, ExpenseInput, ExpenseReceipt, FieldBootstrap,
-  FieldExpense, FieldLocationInput, FieldMe, FieldPairResult, NextVisitResult, SchemaSection,
+  FieldExpense, FieldLocation, FieldLocationInput, FieldMe, FieldPairResult, SchemaSection,
   VisitPayload, VisitSession,
 };
 
@@ -89,12 +89,14 @@ export function fetchMyVisits(token: string): Promise<{ visits: Array<{ id: stri
   return request(token, "/api/field-logger/visits");
 }
 
-export function sendFieldLocation(token: string, body: FieldLocationInput): Promise<{ ok: true }> {
+export function sendFieldLocation(token: string, body: FieldLocationInput): Promise<{ ok: true; location: FieldLocation }> {
   return request(token, "/api/field-logger/location", { method: "POST", body: JSON.stringify(body) });
 }
 
-export function fetchNextVisit(token: string, body: FieldLocationInput & { exclude?: string[] }): Promise<NextVisitResult> {
-  return request(token, "/api/field-logger/next-visit", { method: "POST", body: JSON.stringify(body) });
+export function fetchDistrictClients(token: string, district: string): Promise<{
+  district: string; region: string; state: string; clients: ClientChoice[];
+}> {
+  return request(token, `/api/field-logger/clients?district=${encodeURIComponent(district)}`);
 }
 
 export function fetchMyExpenses(token: string): Promise<{ rows: FieldExpense[]; total: number }> {
@@ -105,16 +107,25 @@ export function submitExpense(token: string, body: ExpenseInput): Promise<{ expe
   return request(token, "/api/field-logger/expenses", { method: "POST", body: JSON.stringify(body) });
 }
 
-export async function uploadReceipt(token: string, expenseId: string, file: File): Promise<ExpenseReceipt> {
+export async function uploadReceipt(token: string, expenseId: string, head: string, file: File): Promise<ExpenseReceipt> {
   const res = await fetch(`/api/field-logger/expenses/${encodeURIComponent(expenseId)}/receipts`, {
     method: "PUT",
-    headers: { ...auth(token), "content-type": file.type || "application/octet-stream", "x-file-name": file.name },
+    headers: {
+      ...auth(token), "content-type": file.type || "application/octet-stream",
+      "x-file-name": file.name, "x-expense-head": head,
+    },
     body: file,
     cache: "no-store",
   });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(typeof body?.error === "string" && body.error ? body.error : `Upload failed (${res.status})`);
   return body as ExpenseReceipt;
+}
+
+export function finalizeExpense(token: string, expenseId: string): Promise<{ expense: FieldExpense }> {
+  return request(token, `/api/field-logger/expenses/${encodeURIComponent(expenseId)}/submit`, {
+    method: "POST", body: JSON.stringify({}),
+  });
 }
 
 export async function openReceipt(token: string, receiptId: string): Promise<string> {

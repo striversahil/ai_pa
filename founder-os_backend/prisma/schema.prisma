@@ -3297,6 +3297,7 @@ model FieldExpenseReport {
   dealerName     String
   localPaise     Int      @default(0)
   stationPaise   Int      @default(0)
+  faresPaise     Int      @default(0)
   hotelPaise     Int      @default(0)
   mealPaise      Int      @default(0)
   totalPaise     Int      @default(0)
@@ -3318,6 +3319,7 @@ model FieldExpenseReport {
 model FieldExpenseReceipt {
   id         String   @id @default(uuid())
   expenseId  String
+  head       String   @default("")
   r2Key      String   @unique
   name       String
   mime       String

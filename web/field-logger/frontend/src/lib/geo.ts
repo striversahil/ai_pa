@@ -3,11 +3,38 @@
 // Android Chrome only grants geolocation from a secure origin (Pages is HTTPS)
 // after a user gesture. Check-in insists on a fresh high-accuracy fix; check-out
 // and live sharing accept the best available fix without trapping the staffer.
+import type { DistrictChoice } from "./types";
+
 export interface GeoFix {
   lat: number;
   lon: number;
   accuracy: number;
   capturedAt: string;
+}
+
+export interface LocalDistrict extends DistrictChoice {
+  distanceMeters: number;
+}
+
+function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const x = Math.sin(dLat / 2) ** 2
+    + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(x)));
+}
+
+/** Mirror of worker district-detect.ts: nearest assigned district hub, ≤250 km. */
+export function detectLocalDistrict(districts: DistrictChoice[], lat: number, lon: number): LocalDistrict | null {
+  let best: DistrictChoice | null = null;
+  let bestMeters = Number.POSITIVE_INFINITY;
+  for (const stop of districts ?? []) {
+    const meters = haversineMeters(lat, lon, stop.lat, stop.lon);
+    if (meters < bestMeters) { bestMeters = meters; best = stop; }
+  }
+  if (!best || bestMeters > 250000) return null;
+  return { ...best, distanceMeters: Math.round(bestMeters) };
 }
 
 function toFix(pos: GeolocationPosition): GeoFix {

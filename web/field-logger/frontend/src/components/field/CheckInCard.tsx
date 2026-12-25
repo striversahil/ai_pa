@@ -24,11 +24,16 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const detectedDistrict = store.location?.district || "";
+  const districtClients = detectedDistrict
+    ? (store.clientsByDistrict[detectedDistrict] ?? [])
+    : [];
+
   const results = useMemo(() => {
     const term = q.trim().toLowerCase();
     if (term.length < 2 || picked) return [];
-    return store.clients.filter((c) => matchClient(c, term)).slice(0, 20);
-  }, [q, picked, store.clients]);
+    return districtClients.filter((c) => matchClient(c, term)).slice(0, 20);
+  }, [q, picked, districtClients]);
 
   const clientName = picked?.name ?? newName.trim();
 
@@ -36,7 +41,9 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
     setLocating(true);
     setError(null);
     try {
-      setFix(await getFreshFix());
+      const next = await getFreshFix();
+      setFix(next);
+      await store.updateLocation(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read your location");
       setFix(null);
@@ -78,16 +85,19 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
     }
   };
 
-  const city = store.me?.posting?.city ?? "your posted city";
+  const city = detectedDistrict || "detecting district";
+  const areaLabel = [detectedDistrict, store.location?.area, store.location?.state].filter(Boolean).join(" · ");
 
   return (
     <Card className="form-card">
       <div className="form-card-head">
         <div><p className="eyebrow">Step 1 · Check in</p><h3>Which client are you visiting?</h3></div>
-        <Badge tone="teal"><MapPin size={11} /> {city}</Badge>
+        <Badge tone={detectedDistrict ? "teal" : "warning"}><MapPin size={11} /> {city}</Badge>
       </div>
       <p className="muted" style={{ marginBottom: 12 }}>
-        Pick the mill or business, capture your location at the client, then check in. The visit form unlocks after check-in.
+        {detectedDistrict
+          ? `Clients in ${areaLabel || detectedDistrict}. Pick the mill or business, capture your location at the client, then check in.`
+          : "Capture your location first — your current district is detected automatically and its clients appear here."}
       </p>
 
       {picked ? (
@@ -101,15 +111,20 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
         </div>
       ) : (
         <>
+          {!detectedDistrict && (
+            <div className="search-status" style={{ marginBottom: 8 }}>
+              Location is needed to detect your district and load its clients.
+            </div>
+          )}
           <div className="search-box">
             <Search size={16} />
             <input
               className="input"
-              placeholder="Search client name…"
+              placeholder={detectedDistrict ? `Search clients in ${detectedDistrict}…` : "Search client name…"}
               value={isNew ? newName : q}
               onChange={(e) => { setIsNew(false); setQ(e.target.value); setNewName(e.target.value); }}
               enterKeyHint="search"
-              aria-label="Search clients in your posted city"
+              aria-label="Search clients in your detected district"
             />
           </div>
           {!isNew && q.trim().length >= 2 && (

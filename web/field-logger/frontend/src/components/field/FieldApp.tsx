@@ -1,7 +1,7 @@
 // FieldApp — the field staffer's phone. Pair once, then log visits against
-// the posted city. The token lives in this browser only; the offline store
+// the auto-detected district. The token lives in this browser only; the offline store
 // keeps clients, schemas, the active visit and queued writes on the device.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle, Building2, CloudOff, Layers, LogOut, MapPin, RefreshCw, ShieldCheck,
   Smartphone, TriangleAlert, Wallet,
@@ -14,7 +14,6 @@ import { Avatar, Badge, Button, Card, EmptyState, Logo, Modal, Notice, Spinner }
 import PairScreen from "./PairScreen";
 import VisitTab from "./VisitTab";
 import ExpenseTab from "./ExpenseTab";
-import LiveVisitTools from "./LiveVisitTools";
 
 export default function FieldApp() {
   const [device, setDevice] = useState<FieldStoredDevice | null>(() => readDevice());
@@ -25,6 +24,36 @@ export default function FieldApp() {
   const [unpairing, setUnpairing] = useState(false);
   const store = useFieldStore(device);
   const me = store.me;
+  const token = device?.token ?? "";
+  const updateLocation = store.updateLocation;
+
+  // Foreground location while the app is open: detects the current district
+  // and shares the live pin with the Sales Dashboard (no on-demand route UI).
+  useEffect(() => {
+    if (!token || typeof navigator === "undefined" || !navigator.geolocation) return;
+    let lastSentAt = 0;
+    let lastFix: { lat: number; lon: number } | null = null;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude);
+        const lon = Number(pos.coords.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        const moved = !lastFix
+          || Math.abs(lastFix.lat - lat) * 111000 > 100
+          || Math.abs(lastFix.lon - lon) * 111000 * Math.cos((lat * Math.PI) / 180) > 100;
+        if (!moved || Date.now() - lastSentAt <= 30000) return;
+        lastSentAt = Date.now();
+        lastFix = { lat, lon };
+        void updateLocation({
+          lat, lon, accuracy: Number(pos.coords.accuracy || 0),
+          capturedAt: new Date(pos.timestamp || Date.now()).toISOString(),
+        });
+      },
+      () => undefined,
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 },
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [token, updateLocation]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -67,7 +96,7 @@ export default function FieldApp() {
           <h1>{store.authBlocked ? "This phone needs pairing again" : "We could not load your field log"}</h1>
           <p>{store.authBlocked
             ? "This phone was unpaired or revoked. Ask the Sales Controller for a fresh code. Queued offline items stay on this device."
-            : "No offline copy is saved yet. Connect once to load your posting and client list."}</p>
+            : "No offline copy is saved yet. Connect once to load your region, district and client list."}</p>
           <div className="row wrap" style={{ justifyContent: "center" }}>
             <Button icon={<RefreshCw size={16} />} onClick={() => void refresh()}>Try again</Button>
             <Button variant="ghost" onClick={forget}>Use another phone</Button>
@@ -80,7 +109,9 @@ export default function FieldApp() {
 
   const firstName = me.member.name.split(" ")[0] || "there";
   const clientTypes = me.clientTypes ?? [];
-  const token = device.token;
+  const hasRegion = (me.regions?.length ?? 0) > 0 || !!me.posting;
+  const currentDistrict = store.location?.district || me.posting?.city || "";
+  const currentRegion = store.location?.region || me.regions?.[0] || me.posting?.region || "";
   const pendingCount = store.queue.length;
   const syncingFailed = !!store.syncError;
   const bannerTone = !store.online ? "offline" : syncingFailed ? "error" : "";
@@ -105,7 +136,7 @@ export default function FieldApp() {
             <Avatar name={me.member.name} />
             <div>
               <strong>{me.member.name}</strong>
-              <small>{me.posting ? `${me.posting.city} · ${me.posting.region}` : "No posting yet"}</small>
+              <small>{currentDistrict ? `${currentDistrict}${currentRegion ? ` · ${currentRegion}` : ""}` : "Detecting district…"}</small>
             </div>
           </div>
           <button className="icon-btn" onClick={() => void refresh()} disabled={refreshing} aria-label="Refresh field log">
@@ -121,31 +152,31 @@ export default function FieldApp() {
         <p className="eyebrow">{greeting()} · {formatDateLabel(me.today)}</p>
         <h1>Hello, <em>{firstName}.</em></h1>
         <p className="field-sub">
-          {me.posting
-            ? "Check in at the mill, file the visit, then check out. Everything works offline and syncs when the network returns."
-            : "Ask the Sales Controller to post this phone to a city. Visits and expenses unlock as soon as it is set."}
+          {hasRegion
+            ? "Check in at the mill, file the visit, then check out. Your district is detected from location and everything works offline, syncing when the network returns."
+            : "Ask the Sales Controller to seat you on a region. Visits and expenses unlock as soon as it is set."}
         </p>
       </section>
 
       <section className="posting-card">
         <div className="posting-head">
           <div>
-            <p className="eyebrow">Posting · {formatDateLabel(me.today)}</p>
-            <h2>{me.posting ? <>{me.posting.city}<em>.</em></> : "No city posting yet."}</h2>
+            <p className="eyebrow">Today · {formatDateLabel(me.today)}</p>
+            <h2>{currentDistrict ? <>{currentDistrict}<em>.</em></> : "Detecting your district…"}</h2>
           </div>
-          <Badge tone={me.posting ? "teal" : "warning"}>{me.posting ? "Active" : "Awaiting"}</Badge>
+          <Badge tone={hasRegion ? "teal" : "warning"}>{hasRegion ? "Active" : "Awaiting"}</Badge>
         </div>
-        {me.posting ? (
+        {hasRegion ? (
           <div className="posting-meta">
-            <div><span><MapPin size={14} /> Region</span><strong>{me.posting.region}</strong><small>Set by the Sales Controller</small></div>
-            <div><span><Building2 size={14} /> City</span><strong>{me.posting.city}</strong><small>Your customer book scope</small></div>
-            <div><span><Layers size={14} /> Client types</span><strong>{clientTypes.length} available</strong><small>Drives the extra questions</small></div>
-            <div><span><Smartphone size={14} /> Device</span><strong>{me.device.label || device.label || "This phone"}</strong><small>Paired · protected</small></div>
+            <div><span><MapPin size={14} /> Region</span><strong>{currentRegion || "—"}</strong><small>From your Sales seat</small></div>
+            <div><span><Building2 size={14} /> District</span><strong>{currentDistrict || "Detecting…"}</strong><small>Auto-detected from GPS</small></div>
+            <div><span><Layers size={14} /> Area</span><strong>{store.location?.area || store.location?.state || "—"}</strong><small>{store.location?.updatedAt ? `Updated ${relativeTime(store.location.updatedAt)}` : "Location not shared yet"}</small></div>
+            <div><span><Smartphone size={14} /> Client types</span><strong>{clientTypes.length} available</strong><small>Drives the extra questions</small></div>
           </div>
         ) : (
           <div className="posting-warn">
             <TriangleAlert size={16} />
-            <p><strong>Visits and expenses are locked.</strong> Ask the Sales Controller to post this phone to a region and city.</p>
+            <p><strong>Visits and expenses are locked.</strong> Ask the Sales Controller to seat you on a region.</p>
           </div>
         )}
       </section>
@@ -179,9 +210,8 @@ export default function FieldApp() {
         )}
       </div>
 
-      {me.posting ? (
+      {hasRegion ? (
         <div className="stack gap-16">
-          {tab === "visit" && <LiveVisitTools token={token} />}
           {tab === "visit"
             ? <VisitTab store={store} />
             : <ExpenseTab token={token} today={me.today} />}
@@ -190,9 +220,9 @@ export default function FieldApp() {
         <Card className="form-card">
           <EmptyState
             icon={tab === "visit" ? <MapPin size={20} /> : <Wallet size={20} />}
-            title={`${tab === "visit" ? "Visits" : "Expenses"} unlock with a posting`}
+            title={`${tab === "visit" ? "Visits" : "Expenses"} unlock with a region`}
           >
-            Once the Sales Controller posts this phone to a region and city, the {tab === "visit" ? "visit form" : "daily expense form"} opens here.
+            Once the Sales Controller seats you on a region, the {tab === "visit" ? "visit form" : "daily expense form"} opens here.
           </EmptyState>
         </Card>
       )}
@@ -220,7 +250,7 @@ export default function FieldApp() {
             <div className="device-card-icon"><Smartphone size={22} /></div>
             <div>
               <strong>{me.device.label || device.label || "This phone"}</strong>
-              <p className="muted">{me.member.name}{me.posting ? ` · ${me.posting.city}` : ""}</p>
+              <p className="muted">{me.member.name}{currentDistrict ? ` · ${currentDistrict}` : ""}</p>
               <small className="muted">Paired {relativeTime(device.pairedAt)}</small>
             </div>
           </div>

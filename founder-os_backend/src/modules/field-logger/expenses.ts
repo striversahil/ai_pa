@@ -8,8 +8,15 @@
 import { prisma } from '../../shared/prisma';
 import { employeeDisplayName } from '../../shared/employee-name';
 import { FieldError } from './pairing';
+import { detectDistrictForMember } from './district-detect';
+import { getFieldLocation } from './location';
 
-export const EXPENSE_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export const EXPENSE_STATUSES = ['draft', 'pending', 'approved', 'rejected'] as const;
+export const EXPENSE_HEADS = ['fares', 'hotel', 'meal'] as const;
+export type ExpenseHead = (typeof EXPENSE_HEADS)[number];
+export const EXPENSE_HEAD_LABELS: Record<ExpenseHead, string> = {
+  fares: 'Fares', hotel: 'Hotel stay', meal: 'Outstation meal',
+};
 
 /** Server-side cap per head (₹10L): a typo'd extra zero fails loudly. */
 const MAX_HEAD_PAISE = 100000000;
@@ -24,10 +31,13 @@ export interface ExpenseInput {
   fromPlace: string;
   toPlace: string;
   dealerName: string;
+  fares?: unknown;
   localFares?: unknown;
   stationFares?: unknown;
   hotelStay?: unknown;
   outstationMeal?: unknown;
+  lat?: unknown;
+  lon?: unknown;
 }
 
 function rupeesToPaise(value: unknown, label: string): number {
@@ -54,52 +64,117 @@ function cleanText(raw: unknown, label: string, max: number): string {
 }
 
 export function expenseJson(row: any, receipts: any[] = []) {
+  const faresPaise = Number(row.faresPaise ?? (Number(row.localPaise ?? 0) + Number(row.stationPaise ?? 0)));
   return {
     id: String(row.id), memberId: String(row.memberId), day: String(row.day),
     region: String(row.region ?? ''), city: String(row.city ?? ''),
     fromPlace: row.fromPlace ?? '', toPlace: row.toPlace ?? '', dealerName: row.dealerName ?? '',
-    localFares: Number(row.localPaise ?? 0) / 100, stationFares: Number(row.stationPaise ?? 0) / 100,
-    hotelStay: Number(row.hotelPaise ?? 0) / 100, outstationMeal: Number(row.mealPaise ?? 0) / 100,
+    fares: faresPaise / 100,
+    hotelStay: Number(row.hotelPaise ?? 0) / 100,
+    outstationMeal: Number(row.mealPaise ?? 0) / 100,
     total: Number(row.totalPaise ?? 0) / 100,
-    status: String(row.status ?? 'pending'),
+    status: String(row.status ?? 'draft'),
     submittedAt: row.submittedAt ? String(row.submittedAt) : null,
     reviewedByName: row.reviewedByName ?? null,
     reviewedAt: row.reviewedAt ? String(row.reviewedAt) : null,
     reviewNote: row.reviewNote ?? null,
     receipts: receipts.map((r) => ({
       id: String(r.id), name: r.name ?? '', mime: r.mime ?? '', bytes: Number(r.bytes ?? 0),
+      head: String(r.head ?? ''),
     })),
   };
 }
 
-export async function submitExpense(member: any, posting: { region: string; city: string }, input: ExpenseInput) {
-  if (!posting?.region || !posting?.city) throw new FieldError('You are not posted to a city yet');
+function headAmountPaise(row: any, head: ExpenseHead): number {
+  if (head === 'fares') return Number(row.faresPaise ?? (Number(row.localPaise ?? 0) + Number(row.stationPaise ?? 0)));
+  if (head === 'hotel') return Number(row.hotelPaise ?? 0);
+  return Number(row.mealPaise ?? 0);
+}
+
+async function resolveExpensePlace(
+  db: any, member: any, posting: { region: string; city: string } | null, input: ExpenseInput,
+): Promise<{ region: string; city: string }> {
+  const hasCoord = input?.lat !== undefined && input?.lat !== null && String(input.lat).trim() !== ""
+    && input?.lon !== undefined && input?.lon !== null && String(input.lon).trim() !== "";
+  const lat = Number(input?.lat);
+  const lon = Number(input?.lon);
+  let detected: Awaited<ReturnType<typeof detectDistrictForMember>> | null = null;
+  if (hasCoord && Number.isFinite(lat) && Number.isFinite(lon)) {
+    detected = await detectDistrictForMember(db, member, lat, lon).catch(() => null);
+  }
+  if (!detected?.ok) {
+    const loc = await getFieldLocation(db, String(member.id)).catch(() => null);
+    if (loc?.district && loc?.region) return { region: loc.region, city: loc.district };
+    if (loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
+      detected = await detectDistrictForMember(db, member, loc.lat, loc.lon).catch(() => null);
+    }
+  }
+  if (detected?.ok) return { region: detected.region, city: detected.district };
+  if (detected && !detected.ok && detected.reason === 'no-region') {
+    throw new FieldError('No region is assigned to you — ask the Sales Controller to seat you on a region', 403);
+  }
+  if (posting?.region && posting?.city) return { region: posting.region, city: posting.city };
+  throw new FieldError('Share your location first so the expense can be filed in your district', 400);
+}
+
+export async function submitExpense(
+  db: any, member: any, posting: { region: string; city: string } | null, input: ExpenseInput,
+) {
+  const place = await resolveExpensePlace(db, member, posting, input);
   const day = cleanDay(input?.day);
-  const localPaise = rupeesToPaise(input?.localFares, 'Local fares');
-  const stationPaise = rupeesToPaise(input?.stationFares, 'Station fares');
+  const faresPaise = input?.fares !== undefined && input?.fares !== null && String(input.fares) !== ''
+    ? rupeesToPaise(input.fares, 'Fares')
+    : rupeesToPaise(input?.localFares, 'Local fares') + rupeesToPaise(input?.stationFares, 'Station fares');
   const hotelPaise = rupeesToPaise(input?.hotelStay, 'Hotel stay');
   const mealPaise = rupeesToPaise(input?.outstationMeal, 'Outstation meal');
   const data = {
-    memberId: String(member.id), day, region: posting.region, city: posting.city,
+    memberId: String(member.id), day, region: place.region, city: place.city,
     fromPlace: cleanText(input?.fromPlace, 'Starting place', 200),
     toPlace: cleanText(input?.toPlace, 'Destination', 200),
     dealerName: cleanText(input?.dealerName, 'Dealer name', 200),
-    localPaise, stationPaise, hotelPaise, mealPaise,
-    totalPaise: localPaise + stationPaise + hotelPaise + mealPaise,
+    localPaise: 0, stationPaise: 0, faresPaise, hotelPaise, mealPaise,
+    totalPaise: faresPaise + hotelPaise + mealPaise,
+    status: 'draft',
     submittedBy: employeeDisplayName(member) || String(member.id), submittedAt: new Date(),
     updatedAt: new Date(),
   };
   const existing: any = await prisma.fieldExpenseReport.findFirst({
     where: { memberId: String(member.id), day },
   }).catch(() => null);
-  if (existing && existing.status !== 'pending') {
+  if (existing && !['draft', 'pending'].includes(String(existing.status))) {
     throw new FieldError(`This day is already ${existing.status} — it cannot be edited`, 409);
   }
   const row: any = existing
     ? await prisma.fieldExpenseReport.update({ where: { id: existing.id }, data })
-    : await prisma.fieldExpenseReport.create({ data: { ...data, status: 'pending', createdAt: new Date() } });
+    : await prisma.fieldExpenseReport.create({ data: { ...data, createdAt: new Date() } });
   const receipts = await prisma.fieldExpenseReceipt.findMany({ where: { expenseId: String(row.id) } }).catch(() => []);
   return { expense: expenseJson(row, receipts as any[]), created: !existing };
+}
+
+/** Validate mandatory proofs per non-zero head and move draft → pending. */
+export async function finalizeExpense(db: any, expenseId: string, member: any) {
+  const row: any = await prisma.fieldExpenseReport.findFirst({ where: { id: String(expenseId) } })
+    .catch(() => null);
+  if (!row) throw new FieldError('Expense not found', 404);
+  if (String(row.memberId) !== String(member.id)) throw new FieldError('Not your expense', 403);
+  if (row.status === 'approved' || row.status === 'rejected') {
+    throw new FieldError(`This expense is already ${row.status}`, 409);
+  }
+  const receipts: any[] = await prisma.fieldExpenseReceipt.findMany({ where: { expenseId: String(row.id) } })
+    .catch(() => []);
+  const missing = EXPENSE_HEADS.filter((head) => {
+    if (headAmountPaise(row, head) <= 0) return false;
+    return !receipts.some((r) => String(r.head ?? '') === head);
+  });
+  if (missing.length > 0) {
+    throw new FieldError(`Proof required for: ${missing.map((h) => EXPENSE_HEAD_LABELS[h]).join(', ')}`, 400);
+  }
+  const now = new Date();
+  const updated: any = await prisma.fieldExpenseReport.update({
+    where: { id: String(row.id) },
+    data: { status: 'pending', submittedAt: now, updatedAt: now },
+  });
+  return expenseJson(updated, receipts);
 }
 
 export async function listExpenses(filters: {
@@ -165,13 +240,19 @@ function receiptKey(memberId: string, day: string, expenseId: string, ext: strin
 /** One receipt upload: raw bytes, content-type validated, ≤20 MB. */
 export async function uploadReceipt(
   r2: { put(k: string, v: ArrayBuffer, o?: unknown): Promise<unknown> } | undefined | null,
-  expenseId: string, member: any, file: { name: string; mime: string; bytes: ArrayBuffer },
+  expenseId: string, member: any, file: { name: string; mime: string; bytes: ArrayBuffer }, rawHead?: unknown,
 ) {
   if (!r2) throw new FieldError('Receipt storage is not configured', 501);
+  const head = String(rawHead ?? '').trim().toLowerCase();
+  if (!(EXPENSE_HEADS as readonly string[]).includes(head)) {
+    throw new FieldError('Pick the expense head this proof belongs to (fares, hotel or meal)');
+  }
   const row: any = await prisma.fieldExpenseReport.findFirst({ where: { id: String(expenseId) } });
   if (!row) throw new FieldError('Expense not found', 404);
   if (String(row.memberId) !== String(member.id)) throw new FieldError('Not your expense', 403);
-  if (row.status !== 'pending') throw new FieldError(`This expense is already ${row.status}`, 409);
+  if (!['draft', 'pending'].includes(String(row.status))) {
+    throw new FieldError(`This expense is already ${row.status}`, 409);
+  }
   const ext = RECEIPT_MIMES[String(file.mime ?? '').toLowerCase().split(';')[0].trim()];
   if (!ext) throw new FieldError('Receipts must be PDF, JPEG, PNG or WebP');
   if (!file.bytes || file.bytes.byteLength === 0) throw new FieldError('Empty file');
@@ -179,17 +260,17 @@ export async function uploadReceipt(
   const key = receiptKey(String(member.id), String(row.day), String(row.id), ext);
   await r2.put(key, file.bytes, {
     httpMetadata: { contentType: String(file.mime).split(';')[0].trim() },
-    customMetadata: { expenseId: String(row.id), memberId: String(member.id) },
+    customMetadata: { expenseId: String(row.id), memberId: String(member.id), head },
   });
   const saved: any = await prisma.fieldExpenseReceipt.create({
     data: {
-      expenseId: String(row.id), r2Key: key,
+      expenseId: String(row.id), head, r2Key: key,
       name: String(file.name ?? 'receipt').slice(0, 200),
       mime: String(file.mime).split(';')[0].trim(),
       bytes: file.bytes.byteLength, uploadedBy: String(member.id), createdAt: new Date(),
     },
   });
-  return { id: String(saved.id), name: saved.name, mime: saved.mime, bytes: saved.bytes };
+  return { id: String(saved.id), name: saved.name, mime: saved.mime, bytes: saved.bytes, head };
 }
 
 export async function readReceipt(

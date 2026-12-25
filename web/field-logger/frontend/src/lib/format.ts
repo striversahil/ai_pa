@@ -53,7 +53,7 @@ export function titleCase(value: string): string {
 }
 
 const STATUS_TONES: Record<string, string> = {
-  draft: "info",
+  draft: "warning",
   needs_review: "warning",
   pending: "warning",
   approved: "success",

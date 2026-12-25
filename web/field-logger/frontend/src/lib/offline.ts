@@ -3,7 +3,7 @@
 // The app shell is cached by the service worker; this file keeps the staffer's
 // data (posted-city clients, schemas, active visit session, form draft, queued
 // writes) on the device so check-in → visit → check-out works with no signal.
-import type { ClientChoice, FieldMe, SchemaSection, VisitSession } from "./types";
+import type { ClientChoice, FieldLocation, FieldMe, SchemaSection, VisitSession } from "./types";
 
 const DB_NAME = "fos-field-logger";
 const DB_VERSION = 1;
@@ -42,6 +42,8 @@ export interface OfflineState {
   deviceId: string;
   me?: FieldMe;
   clients?: ClientChoice[];
+  clientsByDistrict?: Record<string, ClientChoice[]>;
+  location?: FieldLocation | null;
   schemas?: Record<string, SchemaSection[]>;
   session?: LocalSession | null;
   history?: VisitSession[];

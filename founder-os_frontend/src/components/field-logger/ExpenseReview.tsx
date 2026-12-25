@@ -13,6 +13,8 @@ import {
   fetchConsoleExpenses, reviewConsoleExpense, type FieldExpense,
 } from "@/field-logger/api";
 
+const HEAD_LABELS: Record<string, string> = { fares: "Fares", hotel: "Hotel stay", meal: "Outstation meal" };
+
 export default function ExpenseReview({ regions }: { regions: SalesRegionsData }) {
   const active = regions.regions.filter((r) => r.active);
   const [region, setRegion] = useState(active[0]?.code ?? "");
@@ -79,14 +81,14 @@ export default function ExpenseReview({ regions }: { regions: SalesRegionsData }
               </div>
               <p className="mt-0.5 text-[11px] text-zinc-500">{e.fromPlace} → {e.toPlace} · {e.dealerName}</p>
               <p className="mt-0.5 text-[11px] text-zinc-500">
-                Local ₹{Number(e.localFares).toFixed(2)} · Station ₹{Number(e.stationFares).toFixed(2)} · Hotel ₹{Number(e.hotelStay).toFixed(2)} · Meal ₹{Number(e.outstationMeal).toFixed(2)}
+                Fares ₹{Number(e.fares).toFixed(2)} · Hotel ₹{Number(e.hotelStay).toFixed(2)} · Meal ₹{Number(e.outstationMeal).toFixed(2)}
               </p>
               {e.receipts.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-1">
                   {e.receipts.map((r) => (
                     <a key={r.id} href={`/api/sales/field/receipts/${encodeURIComponent(r.id)}`} target="_blank" rel="noopener noreferrer"
                       className="rounded-full border border-zinc-300 px-2 py-0.5 text-[10px] font-bold text-zinc-600 dark:border-zinc-700 dark:text-zinc-300">
-                      🧾 {r.name}
+                      🧾 {HEAD_LABELS[r.head] ?? r.head ?? "Proof"}: {r.name}
                     </a>
                   ))}
                 </div>

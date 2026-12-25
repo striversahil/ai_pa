@@ -8,7 +8,9 @@ import { notifyLive, LiveEvent, type Bindings } from "../context";
 import { getViewerMe } from "../viewer";
 import { readBody } from "../http";
 import { campaignAccess, canManageRegion } from "../../modules/campaigns/access";
-import { FieldError, authenticateFieldDevice, listFieldPostings } from "../../modules/field-logger/pairing";
+import { FieldError, authenticateFieldDevice, listActiveFieldStaff } from "../../modules/field-logger/pairing";
+import { memberRegions } from "../../modules/field-logger/district-detect";
+import { employeeDisplayName } from "../../shared/employee-name";
 import {
   cancelVisitSession, finishVisitSession, getActiveVisitSession,
   listVisitSessions, listVisitSessionsForMember, startVisitSession,
@@ -38,21 +40,21 @@ export function registerFieldLoggerSessionRoutes(app: Hono<{ Bindings: Bindings 
     const access = await campaignAccess(me).catch(() => null);
     if (!access || (!access.manageAll && !access.canView)) return c.json({ error: "sales-head, team-lead or root only" }, 403);
     try {
-      const postings = await listFieldPostings();
+      const all = await listActiveFieldStaff().catch(() => [] as any[]);
       const visible = access.manageAll
-        ? postings
-        : postings.filter((row: any) => canManageRegion(access, String(row.region ?? "").toUpperCase()));
-      const ids = visible.map((row: any) => String(row.memberId));
+        ? all
+        : all.filter((m) => memberRegions(m).some((r) => canManageRegion(access, r)));
+      const ids = visible.map((m: any) => String(m.id));
       const sessions = await listVisitSessions(c.env.DB, ids, 200);
-      const byId = new Map(postings.map((row: any) => [String(row.memberId), row]));
+      const byId = new Map(visible.map((m: any) => [String(m.id), m]));
       return c.json({
         sessions: sessions.map((session) => {
-          const posting: any = byId.get(session.memberId);
+          const member: any = byId.get(session.memberId);
           return {
             ...session,
-            memberName: String(posting?.member?.name ?? session.memberId),
-            memberRegion: String(session.region || posting?.region || ""),
-            memberCity: String(session.city || posting?.city || ""),
+            memberName: member ? employeeDisplayName(member) : session.memberId,
+            memberRegion: String(session.region || memberRegions(member)[0] || ""),
+            memberCity: String(session.city || ""),
           };
         }),
       });

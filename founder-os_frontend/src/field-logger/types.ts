@@ -70,9 +70,23 @@ export interface FieldStaffLocation {
   name: string;
   region: string;
   city: string;
+  district?: string;
+  state?: string;
+  area?: string;
   lat?: number;
   lon?: number;
   accuracy?: number;
   capturedAt?: string;
   updatedAt?: string;
+}
+
+export interface FieldRegion {
+  code: string;
+  name: string;
+  active: boolean;
+  districts: string[];
+  staff: {
+    teamLeads: Array<{ id: string; name: string }>;
+    members: Array<{ id: string; name: string; type: string }>;
+  };
 }

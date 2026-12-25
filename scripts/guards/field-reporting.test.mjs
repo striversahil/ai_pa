@@ -21,9 +21,9 @@ const readFe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
 describe('phone intake builds safe submissions', () => {
   const visits = readBe('modules/field-logger/visits.ts');
 
-  it('maps phone keys with posting-forced region/city', () => {
+  it('maps phone keys with session-detected region/city', () => {
     assert.ok(visits.includes('buildVisitMapping'), 'no identity mapping for phone keys');
-    assert.ok(visits.includes("value: posting.region") && visits.includes("value: posting.city"), 'region/city are not posting-forced');
+    assert.ok(visits.includes('session.region') && visits.includes('session.city'), 'region/city must come from the detected check-in session');
     assert.ok(!visits.includes('body?.region') && !visits.includes('input?.region'), 'the phone can smuggle a region');
     assert.ok(visits.includes('getAllowedTypeBases'), 'client type is not validated');
   });

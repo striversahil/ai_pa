@@ -6,6 +6,8 @@
 import { getAllowedTypeBases, listTypeSchemas } from '../master-data/type-bases';
 import { sectionsForTypes } from '../master-data/customer-schema';
 import { listCustomerChoicesForCity } from '../field-reporting/customers';
+import { allowedDistrictStops, memberRegions } from './district-detect';
+import { getFieldLocation } from './location';
 import {
   getActiveVisitSession, listVisitSessionsForMember,
 } from './sessions';
@@ -32,24 +34,31 @@ export function schemaSections(schemas: any[], clientType: string): FieldSchemaS
   }));
 }
 
-export async function fieldMePayload(member: any, device: any, posting: any) {
-  const bases = await getAllowedTypeBases().catch(() => []) as Array<{ base: string }>;
+export async function fieldMePayload(db: Db, member: any, device: any, posting: any) {
+  const [bases, stops] = await Promise.all([
+    getAllowedTypeBases().catch(() => []) as Promise<Array<{ base: string }>>,
+    allowedDistrictStops(db, member).catch(() => []),
+  ]);
   return {
     device: { id: String(device.id), label: device.label ?? null },
     member: { id: String(member.id), name: member.name ?? '' },
     posting,
+    regions: memberRegions(member),
+    districts: stops,
     clientTypes: bases.map((b) => String(b.base)),
     today: new Date().toISOString().slice(0, 10),
   };
 }
 
 export async function buildFieldBootstrap(db: Db, member: any, device: any, posting: any) {
-  const me = await fieldMePayload(member, device, posting);
-  const [clients, schemas, active, sessions] = await Promise.all([
+  const me = await fieldMePayload(db, member, device, posting);
+  const [clients, schemas, active, sessions, location] = await Promise.all([
+    // Legacy fallback for an existing posting; new phones fetch by detected district.
     posting?.city ? listCustomerChoicesForCity(String(posting.city)) : Promise.resolve([]),
     listTypeSchemas().catch(() => [] as any[]),
     getActiveVisitSession(db, String(member.id)).catch(() => null),
     listVisitSessionsForMember(db, String(member.id), 20).catch(() => []),
+    getFieldLocation(db, String(member.id)).catch(() => null),
   ]);
   const byType: Record<string, FieldSchemaSection[]> = {};
   for (const type of me.clientTypes) byType[type] = schemaSections(schemas as any[], type);
@@ -59,6 +68,7 @@ export async function buildFieldBootstrap(db: Db, member: any, device: any, post
     schemas: byType,
     active,
     sessions,
+    location,
     generatedAt: new Date().toISOString(),
   };
 }

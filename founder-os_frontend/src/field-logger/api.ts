@@ -4,10 +4,10 @@
 // website now (web/field-logger) and talks to /api/field-logger/* with its
 // paired `fl_` token — nothing in this dashboard touches the phone door.
 import { api } from "@/api/client";
-import type { FieldDeviceRow, FieldPairingCode, FieldPairingIssued, FieldPosting, FieldStaffLocation, FieldVisitSession } from "./types";
+import type { FieldDeviceRow, FieldPairingCode, FieldPairingIssued, FieldRegion, FieldStaffLocation, FieldVisitSession } from "./types";
 
-export function fetchFieldPostings(): Promise<{ postings: FieldPosting[] }> {
-  return api.get<{ postings: FieldPosting[] }>("/api/sales/field/postings");
+export function fetchFieldRegions(): Promise<{ regions: FieldRegion[] }> {
+  return api.get<{ regions: FieldRegion[] }>("/api/sales/field/regions");
 }
 
 export function fetchFieldLocations(): Promise<{ locations: FieldStaffLocation[] }> {
@@ -16,49 +16,6 @@ export function fetchFieldLocations(): Promise<{ locations: FieldStaffLocation[]
 
 export function fetchFieldVisitSessions(): Promise<{ sessions: FieldVisitSession[] }> {
   return api.get<{ sessions: FieldVisitSession[] }>("/api/sales/field/visit-sessions");
-}
-
-export function saveFieldPosting(memberId: string, region: string, city: string): Promise<{ posting: FieldPosting }> {
-  return api.put<{ posting: FieldPosting }>("/api/sales/field/postings", { memberId, region, city });
-}
-
-export function fetchFieldRoute(region: string): Promise<{ region: string; zone: string; districts: string[] }> {
-  return api.get(`/api/sales/field/route?region=${encodeURIComponent(region)}`);
-}
-
-export interface FieldRouteStop {
-  district: string;
-  lat: number;
-  lon: number;
-}
-
-export interface FieldRouteLeg {
-  from: string;
-  to: string;
-  distanceMeters: number;
-  durationSeconds: number;
-}
-
-export interface FieldRouteRoad {
-  road: string;
-  distanceMeters: number;
-  durationSeconds: number;
-}
-
-export interface FieldRouteGeometry {
-  ok: true;
-  region: string;
-  provider: string;
-  stops: FieldRouteStop[];
-  geometry: { type: "LineString"; coordinates: number[][] };
-  distanceMeters: number;
-  durationSeconds: number;
-  legs: FieldRouteLeg[];
-  roadLegend: FieldRouteRoad[];
-}
-
-export function fetchFieldRouteGeometry(region: string): Promise<FieldRouteGeometry> {
-  return api.post<FieldRouteGeometry>("/api/sales/field/route/geometry", { region });
 }
 
 export function fetchFieldCodes(): Promise<{ codes: FieldPairingCode[] }> {
@@ -88,6 +45,7 @@ export interface ExpenseReceipt {
   name: string;
   mime: string;
   bytes: number;
+  head: string;
 }
 
 export interface FieldExpense {
@@ -99,12 +57,11 @@ export interface FieldExpense {
   fromPlace: string;
   toPlace: string;
   dealerName: string;
-  localFares: number;
-  stationFares: number;
+  fares: number;
   hotelStay: number;
   outstationMeal: number;
   total: number;
-  status: "pending" | "approved" | "rejected";
+  status: "draft" | "pending" | "approved" | "rejected";
   submittedAt: string | null;
   reviewedByName: string | null;
   reviewedAt: string | null;

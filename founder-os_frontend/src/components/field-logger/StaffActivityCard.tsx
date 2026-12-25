@@ -2,16 +2,24 @@
 
 // StaffActivityCard — one field staffer's Field Logger activity.
 //
-// Collapsed: posting city + paired status + contribution counts (visits filed,
+// Collapsed: current detected district/area + paired status + contribution counts (visits filed,
 // expense total). Expanded: the shared DraftInbox (staffId-filtered — the one
 // review surface) plus the staffer's expense queue. Counts come from limit-1
 // reads; full lists only mount on expand.
 import { useState } from "react";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
-import { inr } from "@/lib/format";
+import { inr, relAgo } from "@/lib/format";
 import DraftInbox from "@/components/field-reporting/DraftInbox";
 import { fetchDraftList } from "@/field-reporting/api";
 import { fetchConsoleExpenses, type FieldExpense } from "@/field-logger/api";
+import type { FieldStaffLocation } from "@/field-logger/types";
+
+function locationLabel(location: FieldStaffLocation | null): string {
+  if (!location || typeof location.lat !== "number" || typeof location.lon !== "number") return "Location not shared yet";
+  const place = [location.district || location.city, location.area, location.state].filter(Boolean).join(" · ");
+  const when = relAgo(location.updatedAt || location.capturedAt);
+  return `Currently in ${place || "unknown district"}${when ? ` · ${when}` : ""}`;
+}
 
 function ExpenseList({ staffId }: { staffId: string }) {
   const q = useSharedLiveQuery(`field:expenses:${staffId}:1`, () => fetchConsoleExpenses({ staffId, page: 1 }), {
@@ -38,8 +46,8 @@ function ExpenseList({ staffId }: { staffId: string }) {
   );
 }
 
-export default function StaffActivityCard({ staffId, name, city, pairedLabel }: {
-  staffId: string; name: string; city: string | null; pairedLabel: string | null;
+export default function StaffActivityCard({ staffId, name, location, pairedLabel }: {
+  staffId: string; name: string; location: FieldStaffLocation | null; pairedLabel: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const visits = useSharedLiveQuery(`field:draft:${staffId}:pending:1`, () => fetchDraftList({ staffId, status: "pending", limit: 1 }), {
@@ -62,7 +70,7 @@ export default function StaffActivityCard({ staffId, name, city, pairedLabel }: 
         <span className="min-w-0 flex-1">
           <b className="block truncate text-sm text-zinc-900 dark:text-zinc-100">{name}</b>
           <span className="block truncate text-[11px] text-zinc-500">
-            {[city ? `Posted · ${city}` : "Not posted", pairedLabel ? `Paired · ${pairedLabel}` : "No phone"].join(" · ")}
+            {[locationLabel(location), pairedLabel ? `Paired · ${pairedLabel}` : "No phone"].join(" · ")}
           </span>
         </span>
         <span className="shrink-0 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">

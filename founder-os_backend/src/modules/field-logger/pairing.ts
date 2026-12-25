@@ -194,6 +194,16 @@ export async function listFieldPostings() {
   return rows.map((r) => ({ ...postingJson(r), member: byId.get(String(r.memberId)) ?? null }));
 }
 
+/** Active field_staff employees (HR register) — console roster source. */
+export async function listActiveFieldStaff(): Promise<any[]> {
+  const rows: any[] = await (prisma as any).humanResourcesMember.findMany({})
+    .catch(() => []);
+  return (rows as any[]).filter((m) => m
+    && m.deleted !== true && m.deleted !== 1
+    && m.active !== false && m.active !== 0
+    && String(m.salesType ?? '') === 'field_staff');
+}
+
 // ── Phone: redeem + authenticate ──────────────────────────────────────────
 
 export async function redeemFieldCode(rawCode: unknown, meta: { label?: unknown; platform?: unknown }) {

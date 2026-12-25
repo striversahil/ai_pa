@@ -4,9 +4,9 @@
 for field staff. A staffer pairs the phone once with a 6-digit code from the
 Sales Dashboard (Sales → Controller → Field Logger pairing, posted to one
 region + city), then files client visits and daily expenses. The paired phone
-only ever sees its posted city's customers.
+only ever sees the customers in the district auto-detected from its current GPS location.
 
-The Sales Dashboard keeps the console side (pairing, postings, review queues,
+The Sales Dashboard keeps the console side (pairing, live locations, review queues,
 tour map, per-staff activity). This app is the field side. There is no login:
 the `fl_` device token in this browser's `localStorage` is the credential.
 
@@ -30,7 +30,7 @@ Deploy through the human owner's Cloudflare/Deployment Manager flow; agents neve
 
 ## Layout
 
-- `src/components/field/` — pair screen, home (posting + tabs), visit tab, expense tab
+- `src/components/field/` — pair screen, home (district + tabs), visit tab, expense tab
 - `src/components/UI.tsx` — phone primitives ported from the Attendance app
 - `src/styles/` — warm paper + ink + teal theme, ported from `web/Attendence_System/frontend/src/styles/`
 - `src/lib/api.ts` — the only place this app calls the server

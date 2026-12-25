@@ -18,10 +18,34 @@ export interface FieldPairResult {
   posting: FieldPosting | null;
 }
 
+export interface DistrictChoice {
+  district: string;
+  state: string;
+  region: string;
+  lat: number;
+  lon: number;
+}
+
+export interface FieldLocation {
+  memberId: string;
+  lat: number;
+  lon: number;
+  accuracy: number;
+  capturedAt: string;
+  updatedAt: string;
+  deviceId: string;
+  district: string;
+  region: string;
+  state: string;
+  area: string;
+}
+
 export interface FieldMe {
   device: { id: string; label: string | null };
   member: { id: string; name: string };
   posting: FieldPosting | null;
+  regions: string[];
+  districts: DistrictChoice[];
   clientTypes: string[];
   today: string;
 }
@@ -54,26 +78,6 @@ export interface FieldLocationInput {
   lon: number;
   accuracy?: number;
   capturedAt?: string;
-}
-
-export interface NextVisitStop {
-  district: string;
-  lat: number;
-  lon: number;
-  distanceMeters: number;
-  durationSeconds: number;
-}
-
-export interface NextVisitResult {
-  ok: true;
-  provider: string;
-  current: { lat: number; lon: number; accuracy: number; capturedAt: string };
-  currentDistrict: string | null;
-  best: NextVisitStop;
-  next: NextVisitStop[];
-  ordered: NextVisitStop[];
-  excluded: string[];
-  route: { distanceMeters: number; durationSeconds: number };
 }
 
 export interface VisitSession {
@@ -109,6 +113,7 @@ export interface FieldBootstrap {
   schemas: Record<string, SchemaSection[]>;
   active: VisitSession | null;
   sessions: VisitSession[];
+  location?: FieldLocation | null;
   generatedAt: string;
 }
 
@@ -151,6 +156,7 @@ export interface ExpenseReceipt {
   name: string;
   mime: string;
   bytes: number;
+  head: string;
 }
 
 export interface FieldExpense {
@@ -162,12 +168,11 @@ export interface FieldExpense {
   fromPlace: string;
   toPlace: string;
   dealerName: string;
-  localFares: number;
-  stationFares: number;
+  fares: number;
   hotelStay: number;
   outstationMeal: number;
   total: number;
-  status: "pending" | "approved" | "rejected";
+  status: "draft" | "pending" | "approved" | "rejected";
   submittedAt: string | null;
   reviewedByName: string | null;
   reviewedAt: string | null;
@@ -180,8 +185,15 @@ export interface ExpenseInput {
   fromPlace: string;
   toPlace: string;
   dealerName: string;
-  localFares?: string;
-  stationFares?: string;
+  fares?: string;
   hotelStay?: string;
   outstationMeal?: string;
+  lat?: number;
+  lon?: number;
 }
+
+export const EXPENSE_HEADS = ["fares", "hotel", "meal"] as const;
+export type ExpenseHead = (typeof EXPENSE_HEADS)[number];
+export const EXPENSE_HEAD_LABELS: Record<ExpenseHead, string> = {
+  fares: "Fares", hotel: "Hotel stay", meal: "Outstation meal",
+};

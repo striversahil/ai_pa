@@ -47,7 +47,7 @@ export default function PairScreen({ onPaired, notice }: {
           <p className="pair-lead">Pair this phone once and your field days file themselves. Client visits and daily expenses reach the Sales Dashboard for review.</p>
           <div className="pair-points">
             <div><span><KeyRound size={17} /></span><p><strong>Pair once</strong><small>The Sales Controller issues a six-digit code.</small></p></div>
-            <div><span><MapPin size={17} /></span><p><strong>Posted city only</strong><small>You only see the customers in your posting.</small></p></div>
+            <div><span><MapPin size={17} /></span><p><strong>District detected</strong><small>Your current district is detected from GPS for client search.</small></p></div>
             <div><span><ClipboardCheck size={17} /></span><p><strong>Filed for review</strong><small>Visits and expenses arrive as drafts.</small></p></div>
           </div>
         </div>

@@ -465,7 +465,7 @@ Each domain below is a `src/modules/<name>/` core (types · pure · store · ser
 
 ### 5.1d Customer-derived region + district sequence (2026-12-18)
 
-Region R1–R4 of every quotation, estimate and dispatch order is the linked Customer Master row's `district` matched against the Sales Head's ordered `SalesRegion.districts` lists (mig 0258) — `modules/sales-regions/region-policy.ts` (pure) + `region-sync.ts` (link resolution/propagation) + `region-all.ts` (recompute) + `district-sequence.ts` (atomic double-confirmed sequence save) + `district-geography.ts` (geography ownership + reconciliation). Non-domestic clients fall back to `SalesRegion.states`. The India geography map (`SalesGeoState`, mig 0260) is authoritative for district → region: `saveDistrictSequence` refuses a district that contradicts its geography region (or is unknown), `GET /api/sales/regions` returns `districtRegions` and the Sales Controller editor blocks such cross-region drops; same-name districts that geography places in two regions (`Bilaspur` HP/CG, `Hamirpur`, `Pratapgarh`) may sit in both and the client's state disambiguates at resolution. `scripts/reconcile-sales-region-districts.mjs` reconciles the existing travel-order lists to geography (preserving order, moving outliers with least-detour insertion, fixing aliases, removing duplicates, syncing fallback states, auditing and updating customers); `scripts/seed-sales-region-districts.mjs` delegates to it. Sales Controller carries a drag/drop district sequence editor (reorder within a region, move a district to another region; two confirmations; API requires `confirmed:true`); saving recomputes every customer + linked estimate/quote/order and logs old→new region on each affected client trail. Field staff `/api/sales/field/route` and postings read the saved sequence (legacy zone route fallback). The tour map (Leaflet vendored same-origin at `founder-os_frontend/public/vendor/leaflet`, `RouteMap` statically imported — no CDN or lazy chunk) resolves stops with the active region (`route-geo.ts` regenerated region-scoped by `scripts/generate-route-geo.mjs`, so shared names like Bilaspur HP/CG and Pratapgarh RJ/UP never collide) and draws only OSRM road-following geometry from `POST /api/sales/field/route/geometry` (`modules/field-logger/route-geometry.ts`, cached `field-route-geom:`, road legend + distance/time); an unavailable router shows stops with no straight-line connector. Both geometry and next-visit go through `modules/field-logger/routing.ts`: configured `OSRM_BASE_URL` primary, ordered OSRM fallbacks (`routing.openstreetmap.de`, then the public demo only last), custom User-Agent, timeouts and a 403/429 cooldown so a blocked upstream is skipped instead of surfacing HTTP 403. A controlled OSRM/India instance is the durable production primary (`deploy/osrm`). Paired phones share foreground GPS (`POST /api/field-logger/location`, `modules/field-logger/location.ts`, table `FieldStaffLocation` mig 0261, latest row per staffer); the dashboard's `GET /api/sales/field/locations` scopes them by posting region and `RouteMap` shows live staff markers. `POST /api/field-logger/next-visit` uses the latest fix as origin, region district stops from the geography catalog, an OSRM table duration/distance matrix for the nearest 16 candidates and nearest-neighbour + 2-opt (`solveRouteOrder` in `modules/field-logger/next-visit.ts`; optional `OPTIMIZER_URL` wakes the tiny zero-dep container in `deploy/optimizer` — otherwise the Worker solves locally at zero container cost, with a distance fallback if OSRM is down). The phone's `LiveVisitTools` shares foreground GPS (30 s / 100 m throttle), shows the best next district by road + planned order and opens Google Maps navigation; container sleep is 30 s, no cron/pre-warm.
+Region R1–R4 of every quotation, estimate and dispatch order is the linked Customer Master row's `district` matched against the Sales Head's ordered `SalesRegion.districts` lists (mig 0258) — `modules/sales-regions/region-policy.ts` (pure) + `region-sync.ts` (link resolution/propagation) + `region-all.ts` (recompute) + `district-sequence.ts` (atomic double-confirmed sequence save) + `district-geography.ts` (geography ownership + reconciliation). Non-domestic clients fall back to `SalesRegion.states`. The India geography map (`SalesGeoState`, mig 0260) is authoritative for district → region: `saveDistrictSequence` refuses a district that contradicts its geography region (or is unknown), `GET /api/sales/regions` returns `districtRegions` and the Sales Controller editor blocks such cross-region drops; same-name districts that geography places in two regions (`Bilaspur` HP/CG, `Hamirpur`, `Pratapgarh`) may sit in both and the client's state disambiguates at resolution. `scripts/reconcile-sales-region-districts.mjs` reconciles the existing travel-order lists to geography (preserving order, moving outliers with least-detour insertion, fixing aliases, removing duplicates, syncing fallback states, auditing and updating customers); `scripts/seed-sales-region-districts.mjs` delegates to it. Sales Controller carries a drag/drop district sequence editor (reorder within a region, move a district to another region; two confirmations; API requires `confirmed:true`); saving recomputes every customer + linked estimate/quote/order and logs old→new region on each affected client trail. Field staff `/api/sales/field/route` still reads the saved sequence (legacy route fallback for old clients). Field Logger pairing is staffer-scoped (mig 0282; no city posting dependency): the phone shares foreground GPS, the worker matches the fix against the staffer's assigned region district sequences through the India geography catalog (`modules/field-logger/district-detect.ts`), detects the current district/region/state (≤250 km nearest allowed hub, else outside-region) and stores it on `FieldStaffLocation` (mig 0261/0282) with a best-effort OSM Nominatim locality/area; the dashboard's `GET /api/sales/field/locations` returns that live pinpoint scoped by the manager's regions/roster. Client search/bootstrap is district-scoped (`GET /api/field-logger/clients?district=`, validated against the staffer's assigned regions) and offline-cached per district in IndexedDB; the Customer Master primary client type (first `customerTypesJson`, falling back to `customerTypeBase`) is the visit form default. The Field Staff tab's tour map (`RouteMap`, Leaflet + OSM, vendored same-origin, statically imported) shows numbered district stops, the staffer's exact current pin + accuracy circle, and a readable ordered visit-sequence timeline highlighting the current district and next stop. The on-demand road route / next-best visit / optimizer flow was retired (2026-12-25): `live location` remains, while `route-geometry.ts`, `routing.ts`, `next-visit.ts`, `deploy/optimizer` and `deploy/osrm` are deleted and no geometry or road-distance calls run from the phone or dashboard.
 
 Field visits are gated by a client check-in session (mig 0262 `FieldVisitSession`): the staffer picks the client and captures a fresh GPS fix at check-in, the visit form unlocks only while an active session exists, the visit cannot be filed without that session, and checkout closes the session (GPS best-effort). Check-in/out points and times are stored on the session and copied into the `FieldReportDraft` fields (`extra`/`raw`), with audit keys `fieldvisit.checked_in` / `fieldvisit.checked_out`. Phone routes live in `worker/routes/field-logger-sessions.ts` (`/api/field-logger/checkin|checkout|active-visit|visit-sessions|visit-session/cancel` plus console `GET /api/sales/field/visit-sessions`; phone writes use client UUIDs and are idempotent). The phone is offline-first: `GET /api/field-logger/bootstrap` returns the posted-city client index, every client-type schema, active and recent sessions; IndexedDB (`lib/offline.ts`) holds that snapshot, the active session, the in-progress form and an ordered queue (`checkin → visit → checkout`); `hooks/useFieldStore.ts` replays in order on reconnect, keeps failed 4xx items for correction, and the generated service worker (`scripts/build-sw.mjs`, registered from `main.tsx`) caches the app shell and hashed assets while never caching `/api/*`. Foreground geolocation stays on while checked in (screen wake lock); background tracking remains unavailable to web apps. Region console `FieldStaffPanel` shows active/recent check-ins with times and coordinates via `VisitSessionsCard`. Quotes store `customerId` (mig 0255) and copy it to accepted Sales Orders; estimates/orders resolve through ClientLink / EstimateDetail.zohoCustomerId / confident matcher. Region work for estimates and accepted-no-region rows happens through Customer Master edits: a client's district edit / district-sequence change re-derives every linked estimate, quote and order (`syncLinkedRowsForCustomer`); the Controller Unmapped estimates + Re-home estimates sections and their write endpoints (`PUT /api/estimates/:id/region`, `GET /api/telecalling/estimates`, `PUT /api/telecalling/estimate-segments`) were deleted 2026-12-22. Historical `estimate.client_linked` audit rows stay labelled and the catalog key is retired. The route-synced `core_customer.district` is the only district (mig 0256); Zoho city columns are legacy. Customer Master supports up to 10 client types; Sales Controller's small category mapper (`ClientTypeRule`) maps every client type to end consumer/reseller — classification is by client type only (no individual-client queue); for multi-type clients Reseller wins over End consumer; mapper/segment/type changes audit to `core_log`. `scripts/backfill-region-from-customer.mjs` re-derives existing customers/quotes/estimates/orders after a sequence change.
 
@@ -628,45 +628,72 @@ and `millName`.
 Guard `field-reporting`: phone identity mapping, mapping/region/date normalization, safe promotion, new-customer extras, draft integrity, no-form-source pins and the review/provenance mounts.
 ---
 
-### 5.10 Field Logger pairing + city postings (mig 0228)
+### 5.10 Field Logger pairing + auto-detected district (mig 0228, 0262, 0282)
 
 Field staff pair a phone like attendance (6-digit numeric code, single-use, 10
 minutes, max 2 phones) but the console is the **Sales Dashboard**, not HR:
-`modules/field-logger/pairing.ts` (codes · devices · postings) + `worker/routes/field-logger.ts`.
+`modules/field-logger/pairing.ts` (codes · devices · roster) + `worker/routes/field-logger.ts`.
 A sales head manages every region; a team lead manages the regions their roster
-row covers (`campaigns/access#canManageRegion`, same as Manual push).
-Issuing a code AND posting the staffer to one region + city is one console
-action; the city must sit on the region's route (`routeFor(zoneForRegion)` —
-the route JSON is the only list, canonical spelling stored).
+row covers (`campaigns/access#canManageRegion`, same as Manual push). Pairing
+is **staffer-scoped only** — no city posting step; the console issues the code
+directly and shows the staffer's latest detected location. `GET /api/sales/field/regions`
+serves the Field Staff tab's region/staff catalog to any sales viewer.
+`FieldStaffPosting` remains legacy schema/read fallback for old sessions.
 
 Device tokens are namespaced `fl_` (attendance uses `fc_`): a token from one
 family is refused by the other (`authenticateFieldDevice` fails closed on the
 prefix, then hash, revocation, active `field_staff` seat). The phone door
-(`/api/field-logger/{pair,me,unpair}`, `AUTH_EXEMPT`) returns device + member +
-posting; visits/expenses read the posting on every call, so a re-posting
-re-scopes the phone immediately. `FieldStaffPosting` is one row per member
-(`memberId` UNIQUE). Phone visits (`POST /api/field-logger/visits`,
-`modules/field-logger/visits.ts`) file into the same `FieldReportDraft`
-pipeline with an identity mapping — region/city forced from the posting, the
-collector stamped as staff, client search scoped to the posted city.
+(`/api/field-logger/{pair,me,bootstrap,unpair}`, `AUTH_EXEMPT`) returns device +
+member + assigned `regions` + `districts` (from the Sales region sequences
+resolved through the geography catalog) + latest location. Foreground GPS
+(`POST /api/field-logger/location`, 30 s / 100 m throttle) detects the current
+district/region/state/area (`modules/field-logger/district-detect.ts` +
+`reverse-geocode.ts`, best-effort Nominatim with coordinate cache) and saves it
+on `FieldStaffLocation`; a fix outside the assigned regions is rejected with an
+outside-region message. Check-in (`POST /api/field-logger/checkin`,
+`modules/field-logger/sessions.ts`) detects the district from the fresh GPS fix
+and stores region/district on the `FieldVisitSession`; a visit can only be filed
+while an active session exists (mig 0262). Phone visits
+(`POST /api/field-logger/visits`, `modules/field-logger/visits.ts`) file into
+the same `FieldReportDraft` pipeline with an identity mapping — region/city
+come from the check-in session (never the phone body), the collector is
+stamped as staff, and client search/clients are scoped to the auto-detected
+district (`GET /api/field-logger/clients?district=`,
+`GET /api/field-logger/customers/search?district=`, validated against the
+staffer's assigned regions). The phone's offline store caches clients per
+district; the default client type on check-in is the master data primary type.
 A worker-shim rule the pairing console learned the hard way: every model the
 console/door touches needs its `D1PrismaClient` getter (`shared/d1-prisma.ts`)
 or the route 500s on first touch while the gates still answer 401 — the guard
 pins all five field getters. Flow e2e lives in
-`scripts/field-logger-e2e.mjs` (23 checks against the bundled worker).
+`scripts/field-logger-e2e.mjs` (31 checks against the bundled worker).
+
 Daily expenses ride alongside (`FieldExpenseReport`, one/member/day, server
 paise totals, `FieldExpenseReceipt` bytes in R2 `FIELD_RECEIPTS`, console
-approve/reject-with-note, per-staff filter for the dashboard cards).
-The Field Staff tab is region tabs (R1–R4 catalog) → the region's tour map
-(`RouteMap`, Leaflet + OSM, hub + numbered stops, geo vendored from the India
-route JSON) → one `StaffActivityCard` per staffer (posting + paired status,
-cheap limit-1 counts, shared `DraftInbox` + expense queue on expand); the
-legacy FieldVisit book is retired. The Customer Master audit trail already
-reads like the CRM order panel (compact 6 + show-all, old → new) — pinned, not rebuilt.
-The phone moved to its own website (`web/field-logger`, Vite + Pages, same
-`fl_` token — pair screen, Client Visit tab, Expense tab); the in-dashboard
-field mode was cut over on founder direction and the dashboard keeps only the
-console. Guard `field-logger-pairing`.
+approve/reject-with-note, per-staff filter for the dashboard cards). Heads are
+**Fares** (local + station merged into `faresPaise`), **Hotel stay** and
+**Outstation meal**. Every head with a non-zero amount requires at least one
+head-tagged proof (`FieldExpenseReceipt.head`: `fares`/`hotel`/`meal`; multiple
+proofs per head allowed, each ≤20 MB PDF/JPEG/PNG/WebP). Submitting creates a
+`draft`; proofs upload per head; `POST /api/field-logger/expenses/:id/submit`
+(`finalizeExpense`) validates every non-zero head has a proof and moves it to
+`pending` for review; approved/rejected remain immutable.
+
+The Field Staff tab is region tabs (`GET /api/sales/field/regions`, R1–R4
+catalog) → the region's tour map (`RouteMap`, Leaflet + OSM, numbered district
+stops, current-location pin + accuracy circle, readable numbered visit-sequence
+timeline with current/next highlighting; no road geometry or next-best-route
+UI) → `VisitSessionsCard` → one `StaffActivityCard` per staffer (current
+detected district/area + paired status + cheap limit-1 counts + shared
+`DraftInbox` + expense queue on expand); the legacy FieldVisit book is retired.
+The phone shares foreground GPS via `FieldApp` (no `LiveVisitTools` on-demand
+route; `next-visit`, `route-geometry`, `routing`, `deploy/optimizer` removed).
+The Customer Master audit trail already reads like the CRM order panel
+(compact 6 + show-all, old → new) — pinned, not rebuilt. The phone moved to its
+own website (`web/field-logger`, Vite + Pages, same `fl_` token — pair screen,
+Client Visit tab, Expense tab); the in-dashboard field mode was cut over on
+founder direction and the dashboard keeps only the console. Guard
+`field-logger-pairing`.
 ---
 
 ## 6. Scheduled Execution & GitHub Actions Runners

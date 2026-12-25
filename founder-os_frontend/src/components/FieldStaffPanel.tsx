@@ -3,47 +3,31 @@
 // FieldStaffPanel — the Field Staff tab after the Field Logger rebuild.
 //
 // Region tabs (R1–R4 from the catalog, never hardcoded) → the region's tour
-// map → one activity card per field staffer (posting + paired status +
+// map → one activity card per field staffer (current district/area + paired status +
 // contribution counts, DraftInbox + expense queue on expand). The legacy
 // visit/mill/follow-up book (old FieldVisit tables, FieldExpenseCalendar) is
 // retired: visits file from the phone into FieldReportDraft and review in the
 // shared DraftInbox; expenses review in the Controller's ExpenseReview.
-import { useEffect, useMemo, useState } from "react";
-import { useLiveQuery } from "@/hooks/useLiveData";
+import { useMemo, useState } from "react";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
-import { fetchSalesRegions } from "@/sales/regions";
 import DraftInbox from "@/components/field-reporting/DraftInbox";
-import { fetchFieldDevices, fetchFieldLocations, fetchFieldPostings, fetchFieldRoute, fetchFieldVisitSessions } from "@/field-logger/api";
+import { fetchFieldDevices, fetchFieldLocations, fetchFieldRegions, fetchFieldVisitSessions } from "@/field-logger/api";
+import type { FieldStaffLocation } from "@/field-logger/types";
 import StaffActivityCard from "@/components/field-logger/StaffActivityCard";
 import VisitSessionsCard from "@/components/field-logger/VisitSessionsCard";
 import RouteMap from "@/components/field-logger/RouteMap";
 
 export default function FieldStaffPanel() {
-  const regions = useSharedLiveQuery("sales:regions", fetchSalesRegions, { events: ["telecalling"], pollMs: 60000, staleMs: 300_000 });
+  const regions = useSharedLiveQuery("field:regions", fetchFieldRegions, { events: ["telecalling", "human-resources"], pollMs: 60000, staleMs: 300_000 });
   const [tab, setTab] = useState("");
-  const current = tab || regions.data?.regions.find((r) => r.active)?.code
-    || regions.data?.regions[0]?.code || "";
+  const currentRegion = regions.data?.regions.find((r) => r.code === (tab || regions.data?.regions.find((r) => r.active)?.code || regions.data?.regions[0]?.code || ""));
+  const current = currentRegion?.code || "";
+  const routeDistricts = currentRegion?.districts ?? [];
 
-  const postings = useSharedLiveQuery("field:postings", fetchFieldPostings, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
   const devices = useSharedLiveQuery("field:devices", fetchFieldDevices, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
   const locations = useSharedLiveQuery("field:locations", fetchFieldLocations, { events: ["human-resources", "telecalling"], pollMs: 30000, staleMs: 30_000 });
   const visitSessions = useSharedLiveQuery("field:visit-sessions", fetchFieldVisitSessions, { events: ["human-resources", "telecalling"], pollMs: 30000, staleMs: 30_000 });
-  const [route, setRoute] = useState<{ zone: string; districts: string[] } | null>(null);
-  const sequenceKey = useMemo(
-    () => (regions.data?.regions.find((r) => r.code === current)?.districts ?? []).join("|"),
-    [regions.data, current],
-  );
-  useEffect(() => {
-    if (!current) return;
-    setRoute(null);
-    fetchFieldRoute(current).then(setRoute).catch(() => setRoute(null));
-  }, [current, sequenceKey]);
 
-  const postingByMember = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of postings.data?.postings ?? []) map.set(p.memberId, p.city);
-    return map;
-  }, [postings.data]);
   const deviceByMember = useMemo(() => {
     const map = new Map<string, string>();
     for (const d of devices.data?.devices ?? []) {
@@ -51,6 +35,11 @@ export default function FieldStaffPanel() {
     }
     return map;
   }, [devices.data]);
+  const locationByMember = useMemo(() => {
+    const map = new Map<string, FieldStaffLocation>();
+    for (const loc of locations.data?.locations ?? []) map.set(loc.memberId, loc);
+    return map;
+  }, [locations.data]);
 
   const staff = useMemo(() => {
     const region = regions.data?.regions.find((r) => r.code === current);
@@ -60,7 +49,7 @@ export default function FieldStaffPanel() {
   const staffLocations = useMemo(() => {
     const ids = new Set(staff.map((m) => m.id));
     return (locations.data?.locations ?? []).filter((l) =>
-      l.region === current && ids.has(l.memberId) && typeof l.lat === "number" && typeof l.lon === "number");
+      (l.region === current || !l.region) && ids.has(l.memberId) && typeof l.lat === "number" && typeof l.lon === "number");
   }, [locations.data, staff, current]);
 
   if (regions.loading && !regions.data) {
@@ -88,12 +77,12 @@ export default function FieldStaffPanel() {
         ))}
       </div>
 
-      {route && route.districts.length > 0 && (
+      {routeDistricts.length > 0 && (
         <section className="rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-zinc-500">
-            {current} tour · {route.districts.length} stops
+            {current} tour · {routeDistricts.length} stops
           </h2>
-          <RouteMap region={current} districts={route.districts} staffLocations={staffLocations} />
+          <RouteMap region={current} districts={routeDistricts} staffLocations={staffLocations} />
         </section>
       )}
 
@@ -110,7 +99,7 @@ export default function FieldStaffPanel() {
               key={m.id}
               staffId={m.id}
               name={m.name}
-              city={postingByMember.get(m.id) ?? null}
+              location={locationByMember.get(m.id) ?? null}
               pairedLabel={deviceByMember.get(m.id) ?? null}
             />
           ))}

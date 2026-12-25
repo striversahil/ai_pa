@@ -3,53 +3,36 @@
 // PairingConsole — Field Logger pairing inside the Sales Controller.
 //
 // One region tab per sales region (R1–R4, from the catalog — never hardcoded).
-// Per field staffer: current city posting, a city picker fed by that region's
-// route sequence, and one action that saves the posting AND issues the 6-digit
-// phone code. Waiting codes and paired phones live below with cancel/unpair.
-import { useEffect, useMemo, useState } from "react";
+// Per field staffer: current live detected district/area and one action that
+// issues the 6-digit phone code (staffer-scoped pairing, no city posting).
+// Waiting codes and paired phones live below with cancel/unpair.
+import { useMemo, useState } from "react";
 import { Button, ConfirmDialog } from "@/components/ui";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import type { SalesRegionsData } from "@/sales/regions";
 import {
-  cancelFieldCode, fetchFieldCodes, fetchFieldDevices, fetchFieldPostings,
-  fetchFieldRoute, issueFieldCode, revokeFieldDevice, saveFieldPosting,
+  cancelFieldCode, fetchFieldCodes, fetchFieldDevices, fetchFieldLocations,
+  issueFieldCode, revokeFieldDevice,
 } from "@/field-logger/api";
-import type { FieldDeviceRow, FieldPairingCode, FieldPairingIssued, FieldPosting } from "@/field-logger/types";
+import type { FieldDeviceRow, FieldPairingCode, FieldPairingIssued, FieldStaffLocation } from "@/field-logger/types";
 
 export default function PairingConsole({ regions }: { regions: SalesRegionsData }) {
   const [tab, setTab] = useState("");
   const activeRegions = useMemo(() => regions.regions.filter((r) => r.active), [regions]);
   const current = tab || activeRegions[0]?.code || regions.regions[0]?.code || "";
-  const [districts, setDistricts] = useState<Record<string, string[]>>({});
-  const [cityDraft, setCityDraft] = useState<Record<string, string>>({});
   const [issued, setIssued] = useState<FieldPairingIssued | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<FieldDeviceRow | null>(null);
 
-  const postings = useSharedLiveQuery("field:postings", fetchFieldPostings, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
   const devices = useSharedLiveQuery("field:devices", fetchFieldDevices, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
   const codes = useSharedLiveQuery("field:codes", fetchFieldCodes, { events: ["human-resources", "telecalling"], pollMs: 60000, staleMs: 30_000 });
-
-  const postingByMember = useMemo(() => {
-    const map = new Map<string, FieldPosting>();
-    for (const p of postings.data?.postings ?? []) map.set(p.memberId, p);
+  const locations = useSharedLiveQuery("field:locations", fetchFieldLocations, { events: ["human-resources", "telecalling"], pollMs: 30000, staleMs: 30_000 });
+  const locationByMember = useMemo(() => {
+    const map = new Map<string, FieldStaffLocation>();
+    for (const loc of locations.data?.locations ?? []) map.set(loc.memberId, loc);
     return map;
-  }, [postings.data]);
-
-  const sequenceKey = useMemo(
-    () => (regions.regions.find((r) => r.code === current)?.districts ?? []).join("|"),
-    [regions, current],
-  );
-  useEffect(() => {
-    if (!current) return;
-    let alive = true;
-    fetchFieldRoute(current).then(
-      (out) => alive && setDistricts((prev) => ({ ...prev, [current]: out.districts ?? [] })),
-      () => alive && setDistricts((prev) => ({ ...prev, [current]: [] })),
-    );
-    return () => { alive = false; };
-  }, [current, sequenceKey]);
+  }, [locations.data]);
 
   const staff = useMemo(() => {
     const region = regions.regions.find((r) => r.code === current);
@@ -57,14 +40,11 @@ export default function PairingConsole({ regions }: { regions: SalesRegionsData 
   }, [regions, current]);
 
   const pair = async (memberId: string) => {
-    const city = cityDraft[memberId] || postingByMember.get(memberId)?.city || "";
-    if (!city) { setError("Pick the staffer city first — the phone only sees that city."); return; }
     setBusy(true); setError(null); setIssued(null);
     try {
-      await saveFieldPosting(memberId, current, city);
       const out = await issueFieldCode(memberId);
       setIssued(out);
-      postings.refresh(); codes.refresh();
+      codes.refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Pairing failed"); }
     finally { setBusy(false); }
   };
@@ -89,8 +69,8 @@ export default function PairingConsole({ regions }: { regions: SalesRegionsData 
         <div>
           <h4 className="text-sm font-bold">Field Logger pairing</h4>
           <p className="mt-0.5 max-w-2xl text-[11px] text-zinc-500">
-            Post each field staffer to one region + city, then hand them the 6-digit phone code.
-            The phone only ever sees that city's customers.
+            Pair each field staffer once and hand them the 6-digit phone code. The phone detects the
+            staffer&apos;s current district from GPS and shows that district&apos;s customers.
           </p>
         </div>
       </div>
@@ -114,29 +94,18 @@ export default function PairingConsole({ regions }: { regions: SalesRegionsData 
       ) : (
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
           {staff.map((m) => {
-            const posting = postingByMember.get(m.id);
-            const draft = cityDraft[m.id] ?? posting?.city ?? "";
+            const loc = locationByMember.get(m.id);
+            const place = loc ? [loc.district || loc.city, loc.area, loc.state].filter(Boolean).join(" · ") : "";
             return (
               <li key={m.id} className="flex flex-wrap items-center gap-2 py-2.5">
                 <span className="min-w-0 flex-1">
                   <b className="text-sm text-zinc-900 dark:text-zinc-100">{m.name}</b>
                   <span className="block text-[11px] text-zinc-500">
-                    {posting ? `Posted · ${posting.city}` : "Not posted yet"}
+                    {place ? `Current · ${place}` : "Location not shared yet"}
                   </span>
                 </span>
-                <select
-                  value={draft}
-                  onChange={(e) => setCityDraft((prev) => ({ ...prev, [m.id]: e.target.value }))}
-                  className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-xs font-semibold outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950"
-                  aria-label={`City for ${m.name}`}
-                >
-                  <option value="">Pick city…</option>
-                  {(districts[current] ?? []).map((d) => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
-                <Button size="sm" disabled={busy || !draft} onClick={() => void pair(m.id)}>
-                  {busy ? "…" : "Save + Pair"}
+                <Button size="sm" disabled={busy} onClick={() => void pair(m.id)}>
+                  {busy ? "…" : "Pair phone"}
                 </Button>
               </li>
             );

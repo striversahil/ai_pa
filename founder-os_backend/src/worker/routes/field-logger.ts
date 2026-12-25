@@ -11,25 +11,21 @@ import { getViewerMe } from "../viewer";
 import { readBody } from "../http";
 import { deps } from "../context";
 import { campaignAccess, canManageRegion } from "../../modules/campaigns/access";
-import { parseRegionList } from "../../modules/org/types";
-import { searchCustomerChoices } from "../../modules/field-reporting/customers";
+import { searchCustomerChoices, listCustomerChoicesForDistrict } from "../../modules/field-reporting/customers";
 import { listDrafts } from "../../modules/field-reporting/store";
 import { listTypeSchemas } from "../../modules/master-data/type-bases";
+import { employeeDisplayName } from "../../shared/employee-name";
 import {
   FieldError, authenticateFieldDevice, cancelFieldPairingCode, createFieldPairingCode,
-  getFieldPosting, listFieldDevices, listFieldPostings, listPendingFieldCodes,
-  redeemFieldCode, revokeFieldDevice, setFieldPosting,
+  getFieldPosting, listActiveFieldStaff, listFieldDevices, listPendingFieldCodes,
+  redeemFieldCode, revokeFieldDevice,
 } from "../../modules/field-logger/pairing";
 import { submitVisit } from "../../modules/field-logger/visits";
-import {
-  listExpenses, readReceipt, reviewExpense, submitExpense, uploadReceipt,
-} from "../../modules/field-logger/expenses";
 import { loadSalesRegions } from "../../modules/sales-regions/regions";
 import { zoneForRegion } from "../../modules/customer-push/pure";
 import { routeFor } from "../../modules/campaigns/route";
-import { buildFieldRouteGeometry, RouteGeometryError } from "../../modules/field-logger/route-geometry";
 import { saveFieldLocation, getFieldLocation, listFieldLocations } from "../../modules/field-logger/location";
-import { nextBestVisit, NextVisitError } from "../../modules/field-logger/next-visit";
+import { detectDistrictForMember, memberRegions, resolveAllowedDistrict } from "../../modules/field-logger/district-detect";
 import { buildFieldBootstrap, fieldMePayload, schemaSections } from "../../modules/field-logger/bootstrap";
 
 function fieldError(c: any, e: unknown) {
@@ -42,23 +38,40 @@ function touched(c: any) {
   notifyLive(c, { type: LiveEvent.Telecalling });
 }
 
-/** The region that owns this staffer: posting wins, else their first seat region. */
-async function ownerRegion(prisma: any, memberId: string): Promise<string> {
-  const posting = await getFieldPosting(memberId);
-  if (posting?.region) return String(posting.region).toUpperCase();
-  const member: any = await prisma.humanResourcesMember.findFirst({ where: { id: memberId } }).catch(() => null);
-  const [first] = parseRegionList((member as any)?.salesRegions);
-  return String(first ?? "").toUpperCase();
+async function memberFor(prisma: any, memberId: string): Promise<any | null> {
+  return (prisma as any).humanResourcesMember.findFirst({ where: { id: memberId } }).catch(() => null);
 }
 
+/** A staffer is manageable when any assigned region is in the viewer's regions. */
 async function canManageMember(c: any, prisma: any, memberId: string): Promise<boolean> {
   const me = await getViewerMe(c).catch(() => null);
   if (!me) return false;
   const access = await campaignAccess(me).catch(() => null);
   if (!access) return false;
   if (access.manageAll) return true;
-  const region = await ownerRegion(prisma, memberId);
-  return !!region && canManageRegion(access, region);
+  const member = await memberFor(prisma, memberId);
+  const regions = memberRegions(member);
+  if (regions.length === 0) {
+    const posting = await getFieldPosting(memberId);
+    if (posting?.region) regions.push(String(posting.region).toUpperCase());
+  }
+  return regions.some((region) => canManageRegion(access, region));
+}
+
+function isSalesViewer(me: any): boolean {
+  if (!me) return false;
+  if (me.isAdmin || me.isRoot) return true;
+  const scopes = new Set(((me.scopes ?? []) as string[]).map((s) => String(s).toLowerCase()));
+  const roles = new Set(((me.roles ?? []) as string[]).map((r) => String(r).toLowerCase()));
+  return scopes.has("sales-head") || scopes.has("telecalling") || scopes.has("sales")
+    || roles.has("sales-head");
+}
+
+/** Active field staff visible to this console access (manageAll or own regions). */
+async function visibleFieldMembers(access: any): Promise<any[]> {
+  const all = await listActiveFieldStaff().catch(() => [] as any[]);
+  if (access?.manageAll) return all;
+  return all.filter((m) => memberRegions(m).some((r) => canManageRegion(access, r)));
 }
 
 function bearer(c: any): string {
@@ -68,7 +81,7 @@ function bearer(c: any): string {
 }
 
 export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): void {
-  // ── Console: the regional route (city picker source) ────────────────────
+  // ── Console: regional route sequence (legacy compatibility) ─────────────
   app.get("/api/sales/field/route", async (c) => {
     const me = await getViewerMe(c).catch(() => null);
     if (!me) return c.json({ error: "Authentication required" }, 401);
@@ -87,39 +100,30 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e) { return fieldError(c, e); }
   });
 
-  // ── Console: road-following geometry for the saved regional route ────────
-  app.post("/api/sales/field/route/geometry", async (c) => {
+  // ── Console: field-staff region catalog (readable by the Field Staff tab) ─
+  app.get("/api/sales/field/regions", async (c) => {
     const me = await getViewerMe(c).catch(() => null);
     if (!me) return c.json({ error: "Authentication required" }, 401);
-    const body: any = (await readBody(c)) ?? {};
-    const region = String(body?.region ?? c.req.query("region") ?? "").toUpperCase();
-    const access = await campaignAccess(me).catch(() => null);
-    if (!access || (!access.manageAll && !canManageRegion(access, region))) {
-      return c.json({ error: "that region is outside your regions" }, 403);
-    }
+    if (!isSalesViewer(me)) return c.json({ error: "Sales / Field access required" }, 403);
     try {
-      const regions = await loadSalesRegions(deps().prisma as any).catch(() => []);
-      const hit = (regions as any[]).find((r) => String(r.code ?? "").toUpperCase() === region && r.active !== false);
-      if (!hit) return c.json({ error: "unknown region" }, 404);
-      const districts = Array.isArray(hit.districts) && hit.districts.length ? hit.districts : routeFor(zoneForRegion(region));
-      const out = await buildFieldRouteGeometry(c.env.DB, region, districts, c.env.OSRM_BASE_URL);
-      return c.json(out);
-    } catch (e) {
-      if (e instanceof RouteGeometryError) return c.json({ ok: false, error: e.message }, e.status as any);
-      return fieldError(c, e);
-    }
-  });
-
-  // ── Console: postings (region + city) ───────────────────────────────────
-  app.get("/api/sales/field/postings", async (c) => {
-    const me = await getViewerMe(c).catch(() => null);
-    if (!me) return c.json({ error: "Authentication required" }, 401);
-    const access = await campaignAccess(me).catch(() => null);
-    if (!access || (!access.manageAll && !access.canView)) return c.json({ error: "sales-head, team-lead or root only" }, 403);
-    const prisma = deps().prisma;
-    const all = await listFieldPostings().catch(() => []);
-    const rows = access.manageAll ? all : all.filter((r: any) => canManageRegion(access, String(r.region ?? "").toUpperCase()));
-    return c.json({ postings: rows });
+      const [regions, staff] = await Promise.all([
+        loadSalesRegions(deps().prisma as any).catch(() => []),
+        listActiveFieldStaff().catch(() => []),
+      ]);
+      return c.json({
+        regions: (regions as any[]).map((r) => {
+          const code = String(r.code ?? "").toUpperCase();
+          const members = (staff as any[])
+            .filter((m) => memberRegions(m).includes(code))
+            .map((m) => ({ id: String(m.id), name: employeeDisplayName(m), type: "field_staff" }));
+          return {
+            code, name: String(r.name ?? code), active: r.active !== false,
+            districts: Array.isArray(r.districts) ? r.districts : [],
+            staff: { teamLeads: [], members },
+          };
+        }),
+      });
+    } catch (e) { return fieldError(c, e); }
   });
 
   // ── Console: latest live locations for visible region staff ──────────────
@@ -129,45 +133,32 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     const access = await campaignAccess(me).catch(() => null);
     if (!access || (!access.manageAll && !access.canView)) return c.json({ error: "sales-head, team-lead or root only" }, 403);
     try {
-      const postings = await listFieldPostings();
-      const visible = access.manageAll
-        ? postings
-        : postings.filter((row: any) => canManageRegion(access, String(row.region ?? "").toUpperCase()));
-      const locs = await listFieldLocations(c.env.DB, visible.map((row: any) => String(row.memberId)));
+      const members = await visibleFieldMembers(access);
+      const locs = await listFieldLocations(c.env.DB, members.map((m) => String(m.id)));
       const byId = new Map(locs.map((loc) => [loc.memberId, loc]));
-      return c.json({
-        locations: visible.map((row: any) => {
-          const loc = byId.get(String(row.memberId));
-          return {
-            memberId: String(row.memberId),
-            name: String(row.member?.name ?? row.memberId),
-            region: String(row.region ?? ""),
-            city: String(row.city ?? ""),
-            ...(loc ? {
-              lat: loc.lat, lon: loc.lon, accuracy: loc.accuracy,
-              capturedAt: loc.capturedAt, updatedAt: loc.updatedAt,
-            } : {}),
-          };
-        }),
-      });
-    } catch (e) { return fieldError(c, e); }
-  });
-
-  app.put("/api/sales/field/postings", async (c) => {
-    const me = await getViewerMe(c).catch(() => null);
-    if (!me) return c.json({ error: "Authentication required" }, 401);
-    const body: any = (await readBody(c)) ?? {};
-    const prisma = deps().prisma;
-    try {
-      const memberId = String(body?.memberId ?? "");
-      if (!memberId) throw new FieldError("memberId is required");
-      if (!(await canManageMember(c, prisma, memberId))) {
-        return c.json({ error: "that staffer is outside your regions" }, 403);
+      const rows: any[] = [];
+      for (const member of members) {
+        const loc = byId.get(String(member.id));
+        let district = loc?.district ?? "";
+        let region = loc?.region ?? "";
+        let state = loc?.state ?? "";
+        if (loc && !district && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
+          const detected = await detectDistrictForMember(c.env.DB, member, loc.lat, loc.lon).catch(() => null);
+          if (detected?.ok) { district = detected.district; region = detected.region; state = detected.state; }
+        }
+        rows.push({
+          memberId: String(member.id),
+          name: employeeDisplayName(member) || String(member.name ?? member.id),
+          region: region || memberRegions(member)[0] || "",
+          city: district || "",
+          district, state, area: loc?.area ?? "",
+          ...(loc ? {
+            lat: loc.lat, lon: loc.lon, accuracy: loc.accuracy,
+            capturedAt: loc.capturedAt, updatedAt: loc.updatedAt,
+          } : {}),
+        });
       }
-      const actor = String((me as any)?.user?.name ?? (me as any)?.user?.email ?? "sales");
-      const out = await setFieldPosting(memberId, body?.region, body?.city, actor);
-      touched(c);
-      return c.json(out);
+      return c.json({ locations: rows });
     } catch (e) { return fieldError(c, e); }
   });
 
@@ -259,7 +250,7 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
   app.get("/api/field-logger/me", async (c) => {
     try {
       const { device, member, posting } = await authenticateFieldDevice(bearer(c));
-      return c.json(await fieldMePayload(member, device, posting));
+      return c.json(await fieldMePayload(c.env.DB, member, device, posting));
     } catch (e) { return fieldError(c, e); }
   });
 
@@ -291,52 +282,53 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e) { return fieldError(c, e); }
   });
 
-  // ── Phone door: live location + on-demand next-best visit ────────────────
+  // ── Phone door: live location (auto-detects district + area) ─────────────
   app.post("/api/field-logger/location", async (c) => {
     try {
       const { device, member } = await authenticateFieldDevice(bearer(c));
       const body: any = (await readBody(c)) ?? {};
-      const location = await saveFieldLocation(c.env.DB, String(member.id), String(device.id), body);
+      const location = await saveFieldLocation(c.env.DB, String(member.id), String(device.id), body, member);
       notifyLive(c, { type: LiveEvent.HumanResources });
       notifyLive(c, { type: LiveEvent.Telecalling });
       return c.json({ ok: true, location });
     } catch (e) { return fieldError(c, e); }
   });
 
-  app.post("/api/field-logger/next-visit", async (c) => {
+  // ── Phone door: district-scoped clients + visit intake ───────────────────
+  app.get("/api/field-logger/clients", async (c) => {
     try {
-      const { device, member, posting } = await authenticateFieldDevice(bearer(c));
-      if (!posting) return c.json({ error: "You are not posted to a city yet — ask for a posting first" }, 403);
-      const body: any = (await readBody(c)) ?? {};
-      let location = await getFieldLocation(c.env.DB, String(member.id));
-      if (body?.lat !== undefined && body?.lon !== undefined) {
-        location = await saveFieldLocation(c.env.DB, String(member.id), String(device.id), {
-          lat: body.lat, lon: body.lon, accuracy: body.accuracy, capturedAt: body.capturedAt,
-        });
-      }
-      if (!location) return c.json({ error: "Share your location first to get the next best visit" }, 400);
-      const out = await nextBestVisit(
-        c.env.DB, posting as any, body, location,
-        c.env.OSRM_BASE_URL, c.env.OPTIMIZER_URL,
-      );
-      return c.json(out);
-    } catch (e) {
-      if (e instanceof NextVisitError) return c.json({ error: e.message }, e.status as any);
-      return fieldError(c, e);
-    }
+      const { member } = await authenticateFieldDevice(bearer(c));
+      const requested = String(c.req.query("district") ?? "").trim();
+      const stop = requested ? await resolveAllowedDistrict(c.env.DB, member, requested) : null;
+      if (requested && !stop) return c.json({ error: "That district is outside your assigned regions" }, 403);
+      const district = stop?.district ?? "";
+      if (!district) return c.json({ error: "District is required" }, 400);
+      return c.json({
+        district, region: stop?.region ?? "", state: stop?.state ?? "",
+        clients: await listCustomerChoicesForDistrict(district),
+      });
+    } catch (e) { return fieldError(c, e); }
   });
 
-  // ── Phone door: visit intake (same FieldReportDraft pipeline as forms) ──
-  // Region/city always come from the posting, never the phone. The visit
-  // carries its own UUID and a check-in session so it cannot double-record
-  // or bypass the check-in gate.
   app.get("/api/field-logger/customers/search", async (c) => {
     try {
-      const { posting } = await authenticateFieldDevice(bearer(c));
-      const results = await searchCustomerChoices(
-        String(c.req.query("q") ?? ""), String(posting?.city ?? ""),
-      );
-      return c.json({ results });
+      const { member, posting } = await authenticateFieldDevice(bearer(c));
+      const requested = String(c.req.query("district") ?? "").trim();
+      let district = "";
+      if (requested) {
+        const stop = await resolveAllowedDistrict(c.env.DB, member, requested);
+        if (!stop) return c.json({ error: "That district is outside your assigned regions" }, 403);
+        district = stop.district;
+      } else {
+        const loc = await getFieldLocation(c.env.DB, String(member.id));
+        district = String(loc?.district || posting?.city || "");
+        if (district && memberRegions(member).length > 0) {
+          const stop = await resolveAllowedDistrict(c.env.DB, member, district);
+          district = stop?.district ?? "";
+        }
+      }
+      const results = await searchCustomerChoices(String(c.req.query("q") ?? ""), district);
+      return c.json({ results, district });
     } catch (e) { return fieldError(c, e); }
   });
 
@@ -354,7 +346,6 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     const body: any = (await readBody(c)) ?? {};
     try {
       const { member, posting } = await authenticateFieldDevice(bearer(c));
-      if (!posting) return c.json({ error: "You are not posted to a city yet" }, 403);
       const out = await submitVisit(c.env.DB, member, posting, body ?? {});
       touched(c);
       return c.json({ draft: out.draft, created: out.created }, out.created ? 201 : 200);

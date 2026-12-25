@@ -84,8 +84,14 @@ await db.prepare('INSERT INTO HumanResourcesMember (id, name, salesType, salesRe
   .bind('f1', 'Field One', 'field_staff', '["R1"]', 1, 0).run();
 // One book row (a DIFFERENT mill): validates the client-type vocabulary and
 // keeps the e2e visit on the new-customer path.
-await db.prepare('INSERT INTO core_customer (id, companyName, customerTypeBase, status, region, cityVerified, cityZoho, phonesJson) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-  .bind('c1', 'Other Mill', 'Flour Mill', 'active', 'R1', '', '', '[]').run();
+await db.prepare('INSERT INTO core_customer (id, companyName, customerTypeBase, customerTypesJson, status, region, district, cityVerified, cityZoho, phonesJson) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  .bind('c1', 'Other Mill', 'Flour Mill', '["Flour Mill"]', 'active', 'R1', 'Gurugram', '', '', '[]').run();
+await db.prepare('INSERT INTO "SalesRegion" (id, code, states, districts, active) VALUES (?, ?, ?, ?, ?)')
+  .bind('r1', 'R1', '[]', JSON.stringify(['Gurugram']), 1).run();
+await db.prepare('INSERT INTO "SalesGeoState" (stateKey, state, rawState, isUniqueAmongRegion, regions, cityCount, pincodeCount, payload, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  .bind('haryana', 'Haryana', 'Haryana', 0, JSON.stringify(['R1']), 1, 0,
+    JSON.stringify([{ city_hub: { name: 'Gurugram', latitude: 28.46, longitude: 77.03 }, pincode_range: [], region: 'North' }]),
+    now, 'e2e').run();
 
 let n = 0, fail = 0;
 async function call(method, path, { session, token, body, rawBody, headers } = {}) {
@@ -111,13 +117,11 @@ function check(name, cond, extra = '') {
 check('anonymous posting write → 401', (await call('PUT', '/api/sales/field/postings', { body: {} })).status === 401);
 check('outsider console read → 403', (await call('GET', '/api/sales/field/postings', { session: 'nobody' })).status === 403);
 
-// 2. post the staffer (city from the region's own route)
-const route = await call('GET', '/api/sales/field/route?region=R1', { session: 'sh1' });
-check('route serves the city picker', route.status === 200 && (route.json?.districts?.length ?? 0) > 0, JSON.stringify(route.json)?.slice(0, 120));
-const city = route.json.districts[0];
-const posted = await call('PUT', '/api/sales/field/postings', { session: 'sh1', body: { memberId: 'f1', region: 'R1', city } });
-check('posting binds region+city', posted.status === 200 && posted.json?.posting?.city === city, JSON.stringify(posted.json)?.slice(0, 160));
-check('off-route city refused', (await call('PUT', '/api/sales/field/postings', { session: 'sh1', body: { memberId: 'f1', region: 'R1', city: 'Atlantis' } })).status === 400);
+// 2. console reads the region catalog (no city posting needed)
+const regions = await call('GET', '/api/sales/field/regions', { session: 'sh1' });
+check('console lists the field region route', regions.status === 200 && (regions.json?.regions?.[0]?.districts?.length ?? 0) > 0, JSON.stringify(regions.json)?.slice(0, 160));
+check('outsider cannot read field regions', (await call('GET', '/api/sales/field/regions', { session: 'nobody' })).status === 403);
+check('city posting routes retired', (await call('PUT', '/api/sales/field/postings', { session: 'sh1', body: {} })).status === 404);
 
 // 3. pair the phone
 const issued = await call('POST', '/api/sales/field/pairing-codes', { session: 'sh1', body: { memberId: 'f1' } });
@@ -129,41 +133,69 @@ const token = paired.json?.token;
 check('single-use code spent', (await call('POST', '/api/field-logger/pair', { body: { code: issued.json.code } })).status === 400);
 check('attendance-style token refused', (await call('GET', '/api/field-logger/me', { token: 'fc_deadbeef' })).status === 401);
 
-// 4. me + schema + search
+// 4. me + location detection + district-scoped search
 const me = await call('GET', '/api/field-logger/me', { token });
-check('me returns posting + client types', me.status === 200 && me.json?.posting?.region === 'R1' && (me.json?.clientTypes ?? []).includes('Flour Mill'), JSON.stringify(me.json)?.slice(0, 160));
+check('me returns assigned region + districts + client types', me.status === 200
+  && (me.json?.regions ?? []).includes('R1')
+  && (me.json?.districts ?? []).some((d) => d.district === 'Gurugram')
+  && (me.json?.clientTypes ?? []).includes('Flour Mill'), JSON.stringify(me.json)?.slice(0, 200));
 const schema = await call('GET', '/api/field-logger/schema?clientType=Flour%20Mill', { token });
 check('schema serves dynamic fields', schema.status === 200 && Array.isArray(schema.json?.sections));
-const search = await call('GET', '/api/field-logger/customers/search?q=zzz-no-such-mill', { token });
-check('city-scoped search answers', search.status === 200 && Array.isArray(search.json?.results));
+const loc = await call('POST', '/api/field-logger/location', { token, body: { lat: 28.46, lon: 77.03, accuracy: 25 } });
+check('location auto-detects district/region', loc.status === 200 && loc.json?.location?.district === 'Gurugram' && loc.json?.location?.region === 'R1', JSON.stringify(loc.json)?.slice(0, 180));
+const clients = await call('GET', '/api/field-logger/clients?district=Gurugram', { token });
+check('district clients include the master watch client with default type', clients.status === 200
+  && (clients.json?.clients ?? []).some((c) => c.id === 'c1' && c.typeBase === 'Flour Mill'), JSON.stringify(clients.json)?.slice(0, 200));
+check('out-of-region district refused', (await call('GET', '/api/field-logger/clients?district=Atlantis', { token })).status === 403);
+const search = await call('GET', '/api/field-logger/customers/search?q=Other&district=Gurugram', { token });
+check('district-scoped search answers', search.status === 200 && Array.isArray(search.json?.results));
 
-// 5. visits: idempotent, posting-forced
-const visit = { visitId: 'e2e-visit-1', day: '2026-12-01', millName: 'E2E Test Mill', clientType: 'Flour Mill', keyContact: 'Ram', phone: '9811111111', region: 'R9', city: 'Atlantis' };
+// 5. check-in → visit: idempotent, region/district from the detected session
+const sessionPayload = { sessionId: 'e2e-session-1', clientId: 'c1', clientName: 'Other Mill', clientType: 'Flour Mill', lat: 28.46, lon: 77.03, accuracy: 20, capturedAt: now };
+const ci = await call('POST', '/api/field-logger/checkin', { token, body: sessionPayload });
+check('check-in detects region/district', ci.status === 201 && ci.json?.session?.region === 'R1' && ci.json?.session?.city === 'Gurugram', `status=${ci.status} ${JSON.stringify(ci.json)?.slice(0, 180)}`);
+const visit = { visitId: 'e2e-visit-1', sessionId: 'e2e-session-1', day: '2026-12-01', millName: 'E2E Test Mill', clientType: 'Flour Mill', keyContact: 'Ram', phone: '9811111111', region: 'R9', city: 'Atlantis' };
 const v1 = await call('POST', '/api/field-logger/visits', { token, body: visit });
 check('visit filed (201, draft pipeline)', v1.status === 201 && !!v1.json?.draft?.id, `status=${v1.status} ${JSON.stringify(v1.json)?.slice(0, 160)}`);
 const v2 = await call('POST', '/api/field-logger/visits', { token, body: visit });
 check('retry is idempotent, no double record', v2.status === 200 && v2.json?.created === false);
-check('smuggled region/city ignored', v1.json?.draft?.region === 'R1', JSON.stringify(v1.json?.draft)?.slice(0, 200));
+check('smuggled region/city ignored', v1.json?.draft?.region === 'R1' && v1.json?.draft?.mapped?.city === 'Gurugram', JSON.stringify(v1.json?.draft)?.slice(0, 220));
 
-// 6. expenses: server total, receipt, review
-const exp = { day: '2026-12-01', fromPlace: 'A', toPlace: 'B', dealerName: 'E2E Mill', localFares: '100', stationFares: '50', hotelStay: '0', outstationMeal: '25.5' };
+// 6. expenses: merged fares, mandatory proof per head, server total, review
+const exp = { day: '2026-12-01', fromPlace: 'A', toPlace: 'B', dealerName: 'E2E Mill', fares: '150', hotelStay: '0', outstationMeal: '25.5', lat: 28.46, lon: 77.03 };
 const e1 = await call('POST', '/api/field-logger/expenses', { token, body: exp });
-check('expense filed with server total', e1.status === 201 && Number(e1.json?.expense?.total) === 175.5, `status=${e1.status} ${JSON.stringify(e1.json)?.slice(0, 160)}`);
+check('expense draft filed with server total', e1.status === 201 && e1.json?.expense?.status === 'draft' && Number(e1.json?.expense?.total) === 175.5, `status=${e1.status} ${JSON.stringify(e1.json)?.slice(0, 180)}`);
 const expId = e1.json?.expense?.id;
-const up = await call('PUT', `/api/field-logger/expenses/${expId}/receipts`, {
-  token, rawBody: new TextEncoder().encode('fake-png-bytes'),
-  headers: { 'content-type': 'image/png', 'x-file-name': 'bill.png' },
-});
-check('receipt uploaded', up.status === 201, `status=${up.status}`);
+const noProof = await call('POST', `/api/field-logger/expenses/${expId}/submit`, { token, body: {} });
+check('finalize refuses missing proofs per head', noProof.status === 400 && /Proof required/.test(String(noProof.json?.error ?? '')), JSON.stringify(noProof.json)?.slice(0, 160));
+for (const head of ['fares', 'fares', 'meal']) {
+  const up = await call('PUT', `/api/field-logger/expenses/${expId}/receipts`, {
+    token, rawBody: new TextEncoder().encode('fake-png-bytes'),
+    headers: { 'content-type': 'image/png', 'x-file-name': `${head}-bill.png`, 'x-expense-head': head },
+  });
+  check(`receipt uploaded (${head})`, up.status === 201, `status=${up.status} ${JSON.stringify(up.json)?.slice(0, 120)}`);
+}
+const sub = await call('POST', `/api/field-logger/expenses/${expId}/submit`, { token, body: {} });
+check('finalize moves draft to pending with proofs', sub.status === 200 && sub.json?.expense?.status === 'pending', JSON.stringify(sub.json)?.slice(0, 160));
 const list = await call('GET', '/api/sales/field/expenses?staffId=f1', { session: 'sh1' });
-check('console lists the staffer report', list.status === 200 && (list.json?.rows?.length ?? 0) === 1 && (list.json?.rows?.[0]?.receipts?.length ?? 0) === 1, `status=${list.status}`);
+check('console lists the staffer report with head-tagged proofs', list.status === 200 && (list.json?.rows?.length ?? 0) === 1
+  && (list.json?.rows?.[0]?.receipts?.length ?? 0) === 3
+  && (list.json?.rows?.[0]?.receipts ?? []).every((r) => ['fares', 'hotel', 'meal'].includes(r.head)), `status=${list.status} ${JSON.stringify(list.json)?.slice(0, 220)}`);
 const ap = await call('POST', `/api/sales/field/expenses/${expId}/review`, { session: 'sh1', body: { action: 'approve' } });
 check('review approves', ap.status === 200 && ap.json?.expense?.status === 'approved', `status=${ap.status}`);
-check('settled report is final', (await call('POST', '/api/field-logger/expenses', { token, body: { ...exp, localFares: '1' } })).status === 409);
+check('settled report is final', (await call('POST', '/api/field-logger/expenses', { token, body: { ...exp, fares: '1' } })).status === 409);
 const e3 = await call('POST', '/api/field-logger/expenses', { token, body: { ...exp, day: '2026-12-02' } });
-const rej0 = await call('POST', `/api/sales/field/expenses/${e3.json?.expense?.id}/review`, { session: 'sh1', body: { action: 'reject' } });
+const e3id = e3.json?.expense?.id;
+for (const head of ['fares', 'meal']) {
+  await call('PUT', `/api/field-logger/expenses/${e3id}/receipts`, {
+    token, rawBody: new TextEncoder().encode('fake-png-bytes'),
+    headers: { 'content-type': 'image/png', 'x-file-name': `${head}-bill.png`, 'x-expense-head': head },
+  });
+}
+await call('POST', `/api/field-logger/expenses/${e3id}/submit`, { token, body: {} });
+const rej0 = await call('POST', `/api/sales/field/expenses/${e3id}/review`, { session: 'sh1', body: { action: 'reject' } });
 check('reject needs a note', rej0.status === 400);
-const rej1 = await call('POST', `/api/sales/field/expenses/${e3.json?.expense?.id}/review`, { session: 'sh1', body: { action: 'reject', note: 'no dealer stamp' } });
+const rej1 = await call('POST', `/api/sales/field/expenses/${e3id}/review`, { session: 'sh1', body: { action: 'reject', note: 'no dealer stamp' } });
 check('reject with note lands', rej1.status === 200 && rej1.json?.expense?.status === 'rejected');
 
 console.log(`\n${n - fail}/${n} passed`);

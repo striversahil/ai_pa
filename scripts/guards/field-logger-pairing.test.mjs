@@ -90,10 +90,10 @@ describe('console and phone door are wired like the attendance split', () => {
     assert.ok(!door.includes('getViewerMe'), 'door must not read the session');
   });
 
-  it('visits reuse the draft pipeline with posting-forced region/city', () => {
+  it('visits reuse the draft pipeline with session-detected region/city', () => {
     const visits = be('modules/field-logger/visits.ts');
     assert.ok(visits.includes('createDraftFromSubmission'), 'visits bypass the draft pipeline');
-    assert.ok(visits.includes('posting.region') && visits.includes('posting.city'), 'region/city are not posting-forced');
+    assert.ok(visits.includes('session.region') && visits.includes('session.city'), 'region/city must come from the detected check-in session');
     assert.ok(!visits.includes('body?.region') && !visits.includes('input?.region'), 'the phone can smuggle a region');
     assert.ok(visits.includes('buildVisitMapping'), 'no identity mapping for phone keys');
     assert.ok(visits.includes('getAllowedTypeBases'), 'client type is not validated');
@@ -137,11 +137,35 @@ describe('daily expenses (mig 0229)', () => {
 
   it('totals on the server and never rewrites a settled report', () => {
     const expenses = be('modules/field-logger/expenses.ts');
-    assert.ok(expenses.includes('totalPaise: localPaise + stationPaise + hotelPaise + mealPaise'), 'total is not server-computed');
+    assert.ok(expenses.includes('totalPaise: faresPaise + hotelPaise + mealPaise'), 'total is not server-computed');
     assert.ok(!expenses.includes('input?.total'), 'the phone can smuggle a total');
     assert.ok(expenses.includes('already ${existing.status}'), 'settled reports are rewritable');
     assert.ok(expenses.includes('A reject needs a note'), 'reject without a note is allowed');
     assert.ok(expenses.includes('MAX_RECEIPT_BYTES'), 'receipt size is unbounded');
+    assert.ok(expenses.includes('Proof required for:'), 'mandatory proof per non-zero head missing');
+    assert.ok(expenses.includes("'draft'"), 'report draft stage for proof uploads missing');
+    assert.ok(expenses.includes('EXPENSE_HEADS') && expenses.includes('fares'), 'fares/hotel/meal heads missing');
+  });
+
+  it('expense proofs are head-tagged and multi-proof per head', () => {
+    const sql = readFileSync(join(BACKEND_DIR, 'migrations/0282_field_logger_district_and_proofs.sql'), 'utf8');
+    assert.match(sql, /ALTER TABLE "FieldExpenseReport" ADD COLUMN faresPaise/);
+    assert.match(sql, /ALTER TABLE "FieldExpenseReceipt" ADD COLUMN head/);
+    const expenses = be('modules/field-logger/expenses.ts');
+    assert.match(expenses, /finalizeExpense/);
+    assert.match(expenses, /x-expense-head|rawHead/);
+    const routes = be('worker/routes/field-logger-expenses.ts');
+    assert.match(routes, /app\.post\("\/api\/field-logger\/expenses\/:id\/submit"/);
+    assert.match(routes, /x-expense-head/);
+    const tab = web('src/components/field/ExpenseTab.tsx');
+    assert.match(tab, /multiple/);
+    assert.match(tab, /finalizeExpense/);
+    assert.match(tab, /Local \+ station/);
+    const history = web('src/components/field/ExpenseHistoryCard.tsx');
+    assert.match(history, /Submit for review/);
+    assert.match(history, /EXPENSE_HEADS/);
+    const review = fe('components/field-logger/ExpenseReview.tsx');
+    assert.match(review, /Fares ₹/);
   });
 
   it('expense routes register beside pairing', () => {
@@ -173,7 +197,7 @@ describe('field dashboard (region tabs + per-staff activity)', () => {
     assert.ok(!panel.includes('field-staff-panel/'), 'legacy visit cards are still mounted');
     assert.ok(!panel.includes('<FieldExpenseCalendar'), 'legacy expense calendar is still mounted');
     assert.ok(!panel.includes('fetchFieldStaff'), 'legacy check-in book is still read');
-    assert.ok(panel.includes('fetchSalesRegions'), 'region tabs are not catalog-driven');
+    assert.ok(panel.includes('fetchFieldRegions'), 'region tabs are not catalog-driven');
     assert.ok(!panel.includes('"R1"') && !panel.includes("'R1'"), 'region codes are hardcoded');
     assert.ok(panel.includes('StaffActivityCard'), 'no per-staff activity sections');
     assert.ok(panel.includes('DraftInbox'), 'visit review does not reuse DraftInbox');
@@ -229,21 +253,17 @@ describe('tour map (Leaflet + OpenStreetMap)', () => {
     assert.equal(routeGeo.resolveStop('Aurangabad', 'R3').lat, 24.75, 'Bihar Aurangabad stays in R3');
   });
 
-  it('map uses the road-following OSRM geometry + road legend, never a straight-line connector', () => {
+  it('map shows ordered district stops and current location without road geometry', () => {
     const map = fe('components/field-logger/RouteMap.tsx');
-    assert.match(map, /fetchFieldRouteGeometry/);
+    assert.ok(!map.includes('fetchFieldRouteGeometry'), 'road geometry must be removed from the field dashboard');
+    assert.ok(!map.includes('roadLegend'), 'road legend must be removed');
+    assert.ok(!map.includes('Road route unavailable'), 'road route error copy must be removed');
+    assert.ok(!/L\.polyline/.test(map), 'route/straight-line connector returned');
     assert.match(map, /resolveStop\(name, region\)/);
-    assert.match(map, /roadLegend/);
-    assert.match(map, /Road route unavailable/);
-    assert.ok(!/L\.polyline\(pts/.test(map), 'straight-line stop connector returned');
-    const geom = be('modules/field-logger/route-geometry.ts');
-    assert.match(geom, /fetchRoadRoute/);
-    const routing = be('modules/field-logger/routing.ts');
-    assert.match(routing, /geometries=geojson/);
-    assert.match(geom, /type: 'LineString'/);
-    assert.match(geom, /field-route-geom:/);
-    assert.match(geom, /matchGeographyDistricts/);
-    assert.match(be('worker/routes/field-logger.ts'), /app\.post\("\/api\/sales\/field\/route\/geometry"/);
+    assert.match(map, /You are here/);
+    assert.match(map, /Current staff location/);
+    assert.match(map, /Next/);
+    assert.match(map, /staffLocations/);
     // Leaflet is same-origin vendored + RouteMap is statically imported: no CDN
     // or hashed lazy chunk can leave the map container blank.
     assert.match(map, /\/vendor\/leaflet\/leaflet\.js/);
@@ -256,61 +276,79 @@ describe('tour map (Leaflet + OpenStreetMap)', () => {
   });
 });
 
-describe('live field location + next-best visit (mig 0261)', () => {
-  it('stores latest location per staffer and exposes phone/console routes', () => {
-    const sql = readFileSync(join(BACKEND_DIR, 'migrations/0261_field_staff_location.sql'), 'utf8');
-    assert.match(sql, /CREATE TABLE IF NOT EXISTS "FieldStaffLocation"/);
-    assert.match(sql, /memberId\s+TEXT PRIMARY KEY/);
+describe('auto-detected district + live field location (mig 0282)', () => {
+  it('stores latest location with detected district/area and exposes phone/console routes', () => {
+    const sql = readFileSync(join(BACKEND_DIR, 'migrations/0282_field_logger_district_and_proofs.sql'), 'utf8');
+    for (const col of ['district', 'region', 'state', 'area']) {
+      assert.match(sql, new RegExp(`ALTER TABLE "FieldStaffLocation" ADD COLUMN ${col}`), `${col} missing`);
+    }
     const loc = be('modules/field-logger/location.ts');
     assert.match(loc, /ON CONFLICT\(memberId\) DO UPDATE/);
-    assert.match(loc, /cleanCoord/);
+    assert.match(loc, /detectDistrictForMember/);
+    assert.match(loc, /reverseGeocodeArea/);
+    const detect = be('modules/field-logger/district-detect.ts');
+    assert.match(detect, /allowedDistrictStops/);
+    assert.match(detect, /memberRegions/);
+    assert.match(detect, /detectNearestDistrict/);
+    assert.match(detect, /outside-region/);
+    assert.match(detect, /resolveAllowedDistrict/);
     const route = be('worker/routes/field-logger.ts');
     assert.match(route, /app\.post\("\/api\/field-logger\/location"/);
-    assert.match(route, /app\.post\("\/api\/field-logger\/next-visit"/);
+    assert.match(route, /app\.get\("\/api\/field-logger\/clients"/);
     assert.match(route, /app\.get\("\/api\/sales\/field\/locations"/);
-    assert.match(route, /saveFieldLocation/);
-    assert.match(route, /nextBestVisit/);
+    assert.match(route, /app\.get\("\/api\/sales\/field\/regions"/);
+    assert.ok(!route.includes('/api/field-logger/next-visit'), 'next-visit retired');
+    assert.ok(!route.includes('/api/sales/field/route/geometry'), 'road geometry retired');
     assert.match(fe('field-logger/api.ts'), /fetchFieldLocations/);
-  });
-
-  it('next-best visit uses live GPS + region district road matrix (optional optimizer container)', () => {
-    const mod = be('modules/field-logger/next-visit.ts');
-    assert.match(mod, /loadRegionCatalog/);
-    assert.match(mod, /loadGeoCatalog/);
-    assert.match(mod, /resolveRouteStops/);
-    assert.match(mod, /fetchRoadMatrix/);
-    assert.match(be('modules/field-logger/routing.ts'), /table\/v1\/driving/);
-    assert.match(be('modules/field-logger/routing.ts'), /annotations=duration,distance/);
-    assert.match(mod, /solveRouteOrder/);
-    assert.match(mod, /OPTIMIZER_URL|\/optimize/);
-    assert.match(mod, /exclude/);
+    assert.match(fe('field-logger/api.ts'), /fetchFieldRegions/);
     const panel = fe('components/FieldStaffPanel.tsx');
     assert.match(panel, /fetchFieldLocations/);
     assert.match(panel, /staffLocations=/);
-    const map = fe('components/field-logger/RouteMap.tsx');
-    assert.match(map, /staffLocations/);
-    assert.match(map, /Live staff/);
   });
 
-  it('phone shares foreground GPS and shows next-best visit + navigation', () => {
-    const tools = web('src/components/field/LiveVisitTools.tsx');
-    assert.match(tools, /watchPosition/);
-    assert.match(tools, /sendFieldLocation/);
-    assert.match(tools, /fetchNextVisit/);
-    assert.match(tools, /Next best visit/);
-    assert.match(tools, /google\.com\/maps\/dir/);
-    assert.match(web('src/components/field/FieldApp.tsx'), /<LiveVisitTools/);
+  it('pairing is staffer-scoped (no city posting) and district detection scopes client search', () => {
+    const routes = be('worker/routes/field-logger.ts');
+    assert.ok(!routes.includes('/api/sales/field/postings'), 'city posting route retired');
+    const pairing = be('modules/field-logger/pairing.ts');
+    assert.ok(pairing.includes('listActiveFieldStaff'));
+    const sessions = be('modules/field-logger/sessions.ts');
+    assert.match(sessions, /detectDistrictForMember/);
+    const visits = be('modules/field-logger/visits.ts');
+    assert.match(visits, /session\.region/);
+    const customers = be('modules/field-reporting/customers.ts');
+    assert.match(customers, /listCustomerChoicesForDistrict/);
+    assert.match(customers, /customerTypesFromRow/);
+    const consoleUi = fe('components/field-logger/PairingConsole.tsx');
+    assert.match(consoleUi, /Pair phone/);
+    assert.ok(!consoleUi.includes('saveFieldPosting'), 'pairing still saves a city posting');
+    assert.ok(!consoleUi.includes('cityDraft'), 'city picker still present');
+  });
+
+  it('phone shares foreground GPS and detects the district without the on-demand route UI', () => {
+    const app = web('src/components/field/FieldApp.tsx');
+    assert.match(app, /watchPosition/);
+    assert.match(app, /updateLocation/);
+    assert.ok(!app.includes('LiveVisitTools'), 'on-demand route card still mounted');
+    assert.ok(!existsSync(join(REPO_ROOT, 'web/field-logger/frontend/src/components/field/LiveVisitTools.tsx')));
     assert.match(web('src/lib/api.ts'), /\/api\/field-logger\/location/);
-    assert.match(web('src/lib/api.ts'), /\/api\/field-logger\/next-visit/);
+    assert.ok(!web('src/lib/api.ts').includes('/api/field-logger/next-visit'), 'next-visit call still in phone api');
+    assert.match(web('src/lib/api.ts'), /fetchDistrictClients/);
+    const checkin = web('src/components/field/CheckInCard.tsx');
+    assert.match(checkin, /clientsByDistrict/);
+    assert.match(checkin, /updateLocation/);
+    const store = web('src/hooks/useFieldStore.ts');
+    assert.match(store, /detectLocalDistrict/);
+    assert.match(store, /clientsByDistrict/);
+    const geo = web('src/lib/geo.ts');
+    assert.match(geo, /detectLocalDistrict/);
   });
 
-  it('ships the optional zero-dependency optimizer container', () => {
-    assert.ok(existsSync(join(REPO_ROOT, 'deploy/optimizer/server.mjs')));
-    assert.ok(existsSync(join(REPO_ROOT, 'deploy/optimizer/Dockerfile')));
-    const srv = readFileSync(join(REPO_ROOT, 'deploy/optimizer/server.mjs'), 'utf8');
-    assert.match(srv, /\/optimize/);
-    assert.match(srv, /\/health/);
-    assert.match(readFileSync(join(REPO_ROOT, 'deploy/optimizer/README.md'), 'utf8'), /sleepAfter/);
+  it('removes the discarded road-route and optimizer modules', () => {
+    assert.ok(!existsSync(join(BACKEND_DIR, 'src/modules/field-logger/route-geometry.ts')));
+    assert.ok(!existsSync(join(BACKEND_DIR, 'src/modules/field-logger/routing.ts')));
+    assert.ok(!existsSync(join(BACKEND_DIR, 'src/modules/field-logger/next-visit.ts')));
+    assert.ok(!existsSync(join(REPO_ROOT, 'deploy/optimizer')));
+    assert.ok(!existsSync(join(REPO_ROOT, 'deploy/osrm')));
   });
 });
 
@@ -348,21 +386,15 @@ describe('field visit sessions + offline phone + routing failover (mig 0262)', (
     assert.match(readFileSync(join(BACKEND_DIR, 'src/shared/audit-catalog.ts'), 'utf8'), /fieldvisit\.checked_in/);
   });
 
-  it('uses a provider chain with failover instead of the OSRM demo as production default', () => {
-    const routing = be('modules/field-logger/routing.ts');
-    assert.match(routing, /OSRM_BASE_URL|resolveRoadProviders/);
-    assert.match(routing, /routing\.openstreetmap\.de/);
-    assert.match(routing, /User-Agent/);
-    assert.match(routing, /COOLDOWN_AUTH_MS/);
-    assert.match(routing, /AbortSignal\.timeout/);
-    assert.match(routing, /fetchRoadRoute/);
-    assert.match(routing, /fetchRoadMatrix/);
-    const geo = be('modules/field-logger/route-geometry.ts');
-    assert.match(geo, /fetchRoadRoute/);
-    assert.ok(!geo.includes("OSRM_DEFAULT = 'https://router.project-osrm.org'"), 'production geometry still defaults to the demo');
-    const next = be('modules/field-logger/next-visit.ts');
-    assert.match(next, /fetchRoadMatrix/);
-    assert.ok(!next.includes("'https://router.project-osrm.org'"), 'next-visit still defaults to the demo');
+  it('bootstrap carries regions/districts/location so the phone can scope clients offline per district', () => {
+    const bootstrap = be('modules/field-logger/bootstrap.ts');
+    assert.match(bootstrap, /allowedDistrictStops/);
+    assert.match(bootstrap, /regions: memberRegions/);
+    assert.match(bootstrap, /getFieldLocation/);
+    assert.match(bootstrap, /location,/);
+    const store = web('src/hooks/useFieldStore.ts');
+    assert.match(store, /clientsByDistrict/);
+    assert.match(store, /loadDistrictClients/);
   });
 
   it('makes the phone offline-first: shell cache, IDB queue, ordered sync, check-in gate', () => {

@@ -13,7 +13,7 @@ import {
   FieldError, authenticateFieldDevice,
 } from "../../modules/field-logger/pairing";
 import {
-  listExpenses, readReceipt, reviewExpense, submitExpense, uploadReceipt,
+  finalizeExpense, listExpenses, readReceipt, reviewExpense, submitExpense, uploadReceipt,
 } from "../../modules/field-logger/expenses";
 
 function fieldError(c: any, e: unknown) {
@@ -48,8 +48,7 @@ export function registerFieldLoggerExpenseRoutes(app: Hono<{ Bindings: Bindings 
     const body: any = (await readBody(c)) ?? {};
     try {
       const { member, posting } = await authenticateFieldDevice(bearer(c));
-      if (!posting) return c.json({ error: "You are not posted to a city yet" }, 403);
-      const out = await submitExpense(member, posting, body ?? {});
+      const out = await submitExpense(c.env.DB, member, posting, body ?? {});
       notifyLive(c, { type: LiveEvent.HumanResources });
       return c.json(out, out.created ? 201 : 200);
     } catch (e) { return fieldError(c, e); }
@@ -63,8 +62,17 @@ export function registerFieldLoggerExpenseRoutes(app: Hono<{ Bindings: Bindings 
         name: String(c.req.header("x-file-name") ?? "receipt"),
         mime: String(c.req.header("content-type") ?? ""),
         bytes,
-      });
+      }, c.req.header("x-expense-head") ?? c.req.query("head"));
       return c.json(out, 201);
+    } catch (e) { return fieldError(c, e); }
+  });
+
+  app.post("/api/field-logger/expenses/:id/submit", async (c) => {
+    try {
+      const { member } = await authenticateFieldDevice(bearer(c));
+      const expense = await finalizeExpense(c.env.DB, String(c.req.param("id")), member);
+      notifyLive(c, { type: LiveEvent.HumanResources });
+      return c.json({ expense });
     } catch (e) { return fieldError(c, e); }
   });
 

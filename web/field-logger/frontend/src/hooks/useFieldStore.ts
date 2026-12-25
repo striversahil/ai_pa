@@ -6,15 +6,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FieldStoredDevice } from "../lib/storage";
 import {
-  checkInVisit, checkOutVisit, submitVisit, cancelVisitSession, fetchBootstrap, ApiError,
+  checkInVisit, checkOutVisit, submitVisit, cancelVisitSession, fetchBootstrap, fetchDistrictClients,
+  sendFieldLocation, ApiError,
 } from "../lib/api";
-import type { ClientChoice, FieldMe, SchemaSection, VisitPayload, VisitSession } from "../lib/types";
+import type { ClientChoice, FieldLocation, FieldMe, SchemaSection, VisitPayload, VisitSession } from "../lib/types";
 import {
   clearState, enqueue, newId, readQueue, readState, removeQueueItem, removeSessionItems,
   updateQueueItem, writeState, type LocalSession, type OfflineState, type QueueItem,
   type VisitFormState,
 } from "../lib/offline";
-import type { GeoFix } from "../lib/geo";
+import { detectLocalDistrict, type GeoFix } from "../lib/geo";
 
 function localToday(): string {
   const now = new Date();
@@ -42,6 +43,8 @@ export interface FieldStore {
   ready: boolean;
   me: FieldMe | null;
   clients: ClientChoice[];
+  clientsByDistrict: Record<string, ClientChoice[]>;
+  location: FieldLocation | null;
   schemas: Record<string, SchemaSection[]>;
   session: LocalSession | null;
   history: VisitSession[];
@@ -53,6 +56,8 @@ export interface FieldStore {
   authBlocked: boolean;
   lastSyncAt: string | null;
   refreshBootstrap: () => Promise<void>;
+  loadDistrictClients: (district: string) => Promise<void>;
+  updateLocation: (fix: GeoFix) => Promise<void>;
   saveForm: (form: VisitFormState) => void;
   checkIn: (input: { clientId?: string; clientName: string; clientType?: string; fix: GeoFix }) => Promise<void>;
   submitVisitForm: (input: Omit<VisitPayload, "visitId" | "sessionId" | "millName">) => Promise<void>;
@@ -120,6 +125,7 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
       ...prev,
       me: { ...out.me, today: localToday() },
       clients: out.clients ?? [],
+      ...(out.location ? { location: out.location } : {}),
       schemas: out.schemas ?? {},
       history: out.sessions ?? [],
       session,
@@ -130,6 +136,50 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
       lastSyncAt: prev.lastSyncAt,
     }));
   }, [commit]);
+
+  const loadDistrictClients = useCallback(async (district: string) => {
+    const dev = deviceRef.current;
+    const name = String(district ?? "").trim();
+    if (!dev?.token || !name) return;
+    const current = stateRef.current;
+    if (current?.clientsByDistrict?.[name]) return;
+    try {
+      const out = await fetchDistrictClients(dev.token, name);
+      commit((prev) => ({
+        ...prev,
+        clientsByDistrict: { ...(prev.clientsByDistrict ?? {}), [out.district || name]: out.clients ?? [] },
+      }));
+    } catch { /* offline keeps the cached districts */ }
+  }, [commit]);
+
+  const updateLocation = useCallback(async (fix: GeoFix) => {
+    const prev = stateRef.current;
+    if (!prev) return;
+    const local = detectLocalDistrict(prev.me?.districts ?? [], fix.lat, fix.lon);
+    const now = new Date().toISOString();
+    const loc: FieldLocation = {
+      memberId: prev.me?.member.id ?? "", lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy,
+      capturedAt: fix.capturedAt, updatedAt: now, deviceId: prev.me?.device.id ?? "",
+      district: local?.district ?? "",
+      region: local?.region ?? "",
+      state: local?.state ?? "",
+      area: local?.district && prev.location?.district === local.district ? (prev.location?.area ?? "") : "",
+    };
+    commit((cur) => ({ ...cur, location: loc }));
+    if (local?.district) void loadDistrictClients(local.district);
+    const dev = deviceRef.current;
+    if (dev?.token) {
+      try {
+        const out = await sendFieldLocation(dev.token, {
+          lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy, capturedAt: fix.capturedAt,
+        });
+        if (out.location) {
+          commit((cur) => ({ ...cur, location: out.location }));
+          if (out.location.district) void loadDistrictClients(out.location.district);
+        }
+      } catch { /* offline keeps local detection */ }
+    }
+  }, [commit, loadDistrictClients]);
 
   const syncNow = useCallback(async () => {
     const dev = deviceRef.current;
@@ -150,7 +200,9 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
           patchSession(item.sessionId, {
             syncState: "synced",
             checkinReceivedAt: out.session.checkinReceivedAt,
-          });
+            region: out.session.region || undefined,
+            city: out.session.city || undefined,
+          } as Partial<LocalSession>);
         } else if (item.kind === "visit") {
           await submitVisit(dev.token, item.payload as any);
           patchSession(item.sessionId, { visitSync: "synced", visitFiledAt: new Date().toISOString() });
@@ -207,12 +259,13 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
     try {
       const out = await fetchBootstrap(dev.token);
       applyBootstrap(out);
+      if (out.location?.district) void loadDistrictClients(out.location.district);
       setAuthBlocked(false);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAuthBlocked(true);
       throw e;
     }
-  }, [applyBootstrap]);
+  }, [applyBootstrap, loadDistrictClients]);
 
   // Initial load: cached state first, then network bootstrap if available.
   useEffect(() => {
@@ -236,6 +289,7 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
         const out = await fetchBootstrap(dev.token);
         if (!alive) return;
         applyBootstrap(out);
+        if (out.location?.district) void loadDistrictClients(out.location.district);
         setAuthBlocked(false);
       } catch (e) {
         if (alive && e instanceof ApiError && e.status === 401) setAuthBlocked(true);
@@ -287,7 +341,7 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
     const posting = prev.me?.posting;
     const session: LocalSession = {
       id, memberId: prev.me?.member.id ?? "", deviceId: prev.me?.device.id ?? "",
-      region: posting?.region ?? "", city: posting?.city ?? "",
+      region: prev.location?.region ?? posting?.region ?? "", city: prev.location?.district ?? posting?.city ?? "",
       clientId: clientId ?? "", clientName, clientType: clientType ?? "",
       status: "active", checkinAt: fix.capturedAt || now, checkinReceivedAt: "",
       checkinLat: fix.lat, checkinLon: fix.lon, checkinAccuracy: fix.accuracy,
@@ -400,11 +454,14 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
 
   const me: FieldMe | null = state?.me ?? null;
   return {
-    ready, me, clients: state?.clients ?? [], schemas: state?.schemas ?? {},
+    ready, me, clients: state?.clients ?? [],
+    clientsByDistrict: state?.clientsByDistrict ?? {},
+    location: state?.location ?? null,
+    schemas: state?.schemas ?? {},
     session: state?.session ?? null, history: state?.history ?? [],
     form: state?.form ?? null, queue, online, syncing, syncError, authBlocked,
     lastSyncAt: state?.lastSyncAt ?? null,
-    refreshBootstrap, saveForm, checkIn, submitVisitForm,
+    refreshBootstrap, loadDistrictClients, updateLocation, saveForm, checkIn, submitVisitForm,
     checkOut, cancelSession, startNextVisit, retrySync, revertVisit, clearLocal,
   };
 }

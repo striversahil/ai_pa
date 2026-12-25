@@ -62,7 +62,7 @@ export default function VisitForm({ store, session }: { store: FieldStore; sessi
           <Field label="Visit date" required>
             <input type="date" className="input" value={day} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDay(e.target.value)} />
           </Field>
-          <Field label="Client type" required hint={session.clientType ? "Set from the client record." : "Pick the type for this new business."}>
+          <Field label="Client type" required hint={session.clientType || session.clientId ? "Default from Customer Master — change only if needed." : "Pick the type for this new business."}>
             <select className="select" value={clientType} onChange={(e) => { setClientType(e.target.value); setExtra({}); }}>
               <option value="">Pick…</option>
               {(store.me?.clientTypes ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
