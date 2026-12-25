@@ -20,9 +20,13 @@ interface SourcePickerProps {
   onGroup: (v: string) => void;
   onChannel: (v: string) => void;
   error: string | null;
+  /** Sales Quick Capture no longer offers Marketing — digital leads come from
+   *  ap_flow or the Digital Marketing Lead Capture tab. */
+  allowMarketing?: boolean;
 }
 
-export default function SourcePicker({ group, channel, onGroup, onChannel, error }: SourcePickerProps) {
+export default function SourcePicker({ group, channel, onGroup, onChannel, error, allowMarketing = true }: SourcePickerProps) {
+  const options = allowMarketing ? SOURCE_OPTIONS : SOURCE_OPTIONS.filter((s) => s !== "Marketing");
   return (
     <>
       <div className="space-y-1">
@@ -32,7 +36,7 @@ export default function SourcePicker({ group, channel, onGroup, onChannel, error
           onChange={(e) => onGroup(e.target.value)}
           className="w-full px-3.5 py-2.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-xl outline-none focus:border-brand-indigo text-sm font-semibold cursor-pointer text-[var(--text-primary)]"
         >
-          {SOURCE_OPTIONS.map((s) => (
+          {options.map((s) => (
             <option key={s} value={s}>{s}</option>
           ))}
         </select>

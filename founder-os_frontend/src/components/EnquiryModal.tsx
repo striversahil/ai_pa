@@ -6,6 +6,7 @@ import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { defaultOrganizationCode, fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import ItemBoxList from "./ItemBoxList";
 import SourcePicker, { isMarketingChannel } from "./enquiry-modal/source-picker";
+import { enquirySourceForCapture } from "@/digital-marketing/sources";
 import ClientAccountPicker from "./enquiry-modal/ClientAccountPicker";
 import EnquiryClientLink from "./enquiry-modal/EnquiryClientLink";
 import { clientLinkError, type ClientLinkInput } from "@/client-link/api";
@@ -69,7 +70,7 @@ export default function EnquiryModal({
   const [formDescription, setFormDescription] = useState(() => editingEnquiry?.description || pre?.description || "");
   // SourcePicker group: the saved source is always the channel
   // (`Enquiry No 3 - 19 NOV Meta`); legacy `AI` opens as TL.
-  const preSource = !editingEnquiry ? pre?.sourceName || "" : "";
+  const preSource = !editingEnquiry ? enquirySourceForCapture(pre?.sourceName || "") : "";
   const [formSource, setFormSource] = useState<string>(() => {
     const s = editingEnquiry?.source || preSource || "TL";
     return s === "AI" ? "TL" : s;

@@ -145,6 +145,27 @@ function summarizeTaskbar(d: any, kind: string) {
   };
 }
 
+function summarizeDmLeads(d: any) {
+  const c = d?.counts ?? {};
+  const total = num(c.total);
+  const qualified = num(c.qualified);
+  const unattended = num(c.new);
+  const unqualified = num(c.unqualified);
+  const att: string[] = [];
+  if (unattended > 0) att.push(`${unattended} digital leads unattended`);
+  if (unqualified > 0) att.push(`${unqualified} unqualified`);
+  return {
+    headline: `${total} leads · ${qualified} qualified · ${unattended} unattended`,
+    kpis: [
+      { label: 'Leads', value: String(total) },
+      { label: 'Qualified', value: String(qualified) },
+      { label: 'Unattended', value: String(unattended) },
+      { label: 'Unqualified', value: String(unqualified) },
+    ],
+    attention: att.slice(0, 3),
+  };
+}
+
 function summarizeStock(d: any) {
   const totals = d?.totals ?? {};
   const items: any[] = Array.isArray(d?.items) ? d.items : [];
@@ -183,7 +204,7 @@ export const SECTIONS: SectionDef[] = [
     },
   },
   { key: 'accounts', title: 'Accounts', slugs: ['accounts'], linkSlug: 'accounts', build: (r) => section('accounts', 'Accounts', r.accounts?.data, r.accounts?.error, (d) => summarizeTaskbar(d, 'accounts')) },
-  { key: 'digital', title: 'Digital Marketing', slugs: ['digital-marketing'], linkSlug: 'digital-marketing', build: (r) => section('digital-marketing', 'Digital Marketing', r['digital-marketing']?.data, r['digital-marketing']?.error, (d) => summarizeTaskbar(d, 'marketing')) },
+  { key: 'digital', title: 'Digital Marketing', slugs: ['digital-marketing'], linkSlug: 'digital-marketing', build: (r) => section('digital-marketing', 'Digital Marketing', r['digital-marketing']?.data, r['digital-marketing']?.error, summarizeDmLeads) },
   { key: 'stock', title: 'Stock', slugs: ['stock'], linkSlug: 'stock', build: (r) => section('stock', 'Stock', r.stock?.data, r.stock?.error, summarizeStock) },
 ];
 

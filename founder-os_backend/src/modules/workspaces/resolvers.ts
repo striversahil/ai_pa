@@ -16,9 +16,10 @@ export function workspaceResolvers(loadMe: ScopeResolvers['loadMe']): ScopeResol
       const { resolveSelfAccountant } = await import('../../automations/accounts/service');
       return resolveSelfAccountant(as as any, me as any);
     },
-    async resolveSelfDigitalMarketingManager(as, me) {
-      const { resolveSelfDigitalMarketingManager } = await import('../../automations/digital-marketing/service');
-      return resolveSelfDigitalMarketingManager(as as any, me as any);
+    async resolveSelfDigitalMarketingManager() {
+      // DM task lanes are retired — the workspace shows the live digital lead
+      // dashboard to anyone granted the digital-marketing workspace scope.
+      return null;
     },
     async resolveSelfHumanResourcesMember(as, me) {
       const { resolveSelfHumanResourcesMember } = await import('../../automations/human-resources/service');

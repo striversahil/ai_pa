@@ -143,6 +143,11 @@ async function routeEmail(email: CanonicalEmail): Promise<{ ref: string; linked:
 export async function processIngestedRow(ctx: ProcessorContext, id: string): Promise<ProcessOutcome> {
   const row: IngestRow | null = await getRow(ctx.db, id);
   if (!row) return { ok: false, error: 'ingested row not found' };
+  // ap_flow has its own intake: decision model → Sales Quick Capture lead.
+  if (String(row.source ?? '').split(':')[0] === 'ap_flow') {
+    const { processApflowIngestRow } = await import('../ap-flow/service');
+    return processApflowIngestRow(ctx, row);
+  }
   let payload: Record<string, any> = {};
   try {
     payload = JSON.parse(row.rawPayload || '{}');

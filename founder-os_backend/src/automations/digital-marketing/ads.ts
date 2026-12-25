@@ -1,6 +1,7 @@
 import { prisma } from '../../shared/prisma';
 import { cached } from '../../shared/cache';
-import { invalidateDigitalMarketingCache } from './service';
+import { invalidateDigitalMarketingCache } from './cache';
+import { kolkataDayString } from '../../shared/ist-time';
 
 // ── ADS tab: manual ad-run registry (migration 0113) ─────────────────────────
 // Registry-only: the executive creates each run via New Ad Run (type, title,
@@ -45,9 +46,7 @@ const ADS_TTL_MS = 5 * 60 * 1000;
 const ADS_CACHE_KEY = 'digital-marketing:dashboard:ads:registry';
 
 export function istToday(): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date()).slice(0, 10);
+  return kolkataDayString();
 }
 
 function isDay(s: unknown): boolean {

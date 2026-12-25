@@ -105,7 +105,7 @@ async function digitalAutofill(
     93,
     Math.max(7, Math.round((parseDay(istDateStr()).getTime() - parseDay(range.from).getTime()) / 86400000) + 1),
   );
-  const { getDigitalMarketingMetricsSeries } = await import('../../automations/digital-marketing/service');
+  const { getDigitalMarketingMetricsSeries } = await import('../../automations/digital-marketing/metrics');
   const series = await getDigitalMarketingMetricsSeries(needDays);
   const days = (series?.days ?? []).filter((d: any) => d?.date >= range.from && d?.date <= range.to);
   const sum = (pick: (d: any) => unknown) => days.reduce((t: number, d: any) => t + num(pick(d)), 0);

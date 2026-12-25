@@ -1,6 +1,6 @@
 import { prisma } from '../../shared/prisma';
 import { cached } from '../../shared/cache';
-import { invalidateDigitalMarketingCache } from './service';
+import { invalidateDigitalMarketingCache } from './cache';
 
 // ── Open Tasks tab: free-form tasks with start/end + per-day progress (migration 0120) ──
 // Manual status (open|done tick, dates display-only). One editable note per day

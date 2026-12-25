@@ -32,6 +32,12 @@ export function getKolkataHour(date: Date = new Date()): number {
   return getKolkataParts(date).hour;
 }
 
+/** IST calendar day (YYYY-MM-DD) of `date`. */
+export function kolkataDayString(date: Date = new Date()): string {
+  const p = getKolkataParts(date);
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
 /**
  * Returns the UTC instant of 00:00 IST (Asia/Kolkata) for the calendar day
  * that `now` falls on. Used for "created today" boundaries so they align with

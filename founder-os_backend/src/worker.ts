@@ -90,6 +90,7 @@ import { registerIntegrationRoutes } from './worker/routes/integrations';
 import { registerIntegrationsGatewayRoutes } from './worker/routes/integrations-gateway';
 import { registerIntegrationsRunnerRoutes } from './worker/routes/integrations-runner';
 import { registerWebhookRoutes } from './worker/routes/webhooks';
+import { registerApFlowRoutes } from './worker/routes/ap-flow';
 import { registerSalesObjectionsRoutes } from './worker/routes/sales-objections';
 import { registerNotificationRoutes } from './worker/routes/notifications';
 import { registerOpsRoutes } from './worker/routes/ops';
@@ -175,6 +176,7 @@ registerCustomerChangeRoutes(app);
 registerFieldStaffRoutes(app);
 registerFieldReportingRoutes(app);
 // Integration hub: the public webhook door first, then the root-only console.
+registerApFlowRoutes(app);
 registerWebhookRoutes(app);
 registerIngestRoutes(app);
 registerIntegrationRoutes(app);

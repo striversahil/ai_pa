@@ -1,0 +1,161 @@
+// dm-leads.test.mjs — Guard: ap_flow → Digital Marketing → Sales Quick Capture.
+//
+// Locks the connected flow:
+//   · ap_flow webhook signature + payload/decision parsing (pure);
+//   · DM capture source lists mirror backend ↔ frontend;
+//   · accepted ap_flow leads / DM captures create Sales Quick Capture leads
+//     through the locked core's createCaptureLead() and are assigned to the
+//     active Sales Head;
+//   · the DM dashboard reads live capture rows with the shared Sales period
+//     picker; recurring taskbar / Controller / roster backend is retired.
+//
+// Run: `node --test "scripts/guards/*.test.mjs"`
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BACKEND_DIR, FRONTEND_SRC, REPO_ROOT, bundleToFile } from './_bundle.mjs';
+
+const readBe = (p) => readFileSync(join(BACKEND_DIR, p), 'utf8');
+const readFe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
+
+const apPure = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'ap-flow', 'pure.ts')));
+const dmSources = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'dm-leads', 'sources.ts')));
+const feSources = await import(bundleToFile(join(FRONTEND_SRC, 'digital-marketing', 'sources.ts')));
+
+describe('ap_flow webhook intake', () => {
+  it('verifies the X-Apflow-Signature timestamp + "." + rawBody HMAC', async () => {
+    const raw = JSON.stringify({ id: 'evt_1', type: 'lead.created', data: { lead: { id: 'lead_1' } } });
+    const ts = '1766148900';
+    const secret = 'whsec_test';
+    const sig = 'sha256=' + createHmac('sha256', secret).update(ts + '.' + raw).digest('hex');
+    assert.equal(await apPure.verifyApflowSignature(raw, { 'x-apflow-signature': sig, 'x-apflow-timestamp': ts }, secret), true);
+    assert.equal(await apPure.verifyApflowSignature(raw, { 'x-apflow-signature': sig, 'x-apflow-timestamp': ts }, 'wrong'), false);
+    assert.equal(await apPure.verifyApflowSignature(raw + ' ', { 'x-apflow-signature': sig, 'x-apflow-timestamp': ts }, secret), false);
+    assert.equal(await apPure.verifyApflowSignature(raw, {}, secret), false);
+  });
+
+  it('parses a lead.created envelope with the Global Inbox source name', () => {
+    const payload = {
+      id: 'evt_9', type: 'lead.created',
+      data: {
+        lead: {
+          id: 'lead_9', source_name: 'IndiaMART', channel: 'INDIAMART',
+          title: 'Need 500 boxes', description: 'Quotation for corrugated boxes',
+          contact_name: 'Meera', contact_company: 'Meera Foods', contact_phone: '+919876543210',
+          contact_email: 'meera@example.com', created_at: '2026-12-19T10:00:00Z',
+        },
+      },
+    };
+    assert.equal(apPure.apflowExternalId(payload), 'lead_9');
+    const parsed = apPure.parseApflowEvent(payload);
+    assert.equal(parsed.eventType, 'lead.created');
+    assert.equal(parsed.lead.sourceName, 'IndiaMART');
+    assert.equal(parsed.lead.contactName, 'Meera');
+    assert.equal(parsed.lead.company, 'Meera Foods');
+    assert.ok(parsed.lead.rawText.includes('Need 500 boxes'));
+    assert.ok(parsed.lead.rawText.includes('Meera Foods'));
+    const input = apPure.buildCaptureInput(parsed.lead, 'emp-sales-head');
+    assert.equal(input.sourceName, 'IndiaMART');
+    assert.equal(input.assignedAgentId, 'emp-sales-head');
+  });
+
+  it('parses the decision model JSON strictly', () => {
+    assert.deepEqual(apPure.parseApflowDecision({ isLead: true, confidence: 0.92, reason: 'asks for quote' }), { isLead: true, confidence: 0.92, reason: 'asks for quote' });
+    assert.equal(apPure.parseApflowDecision({ isLead: 'false', reason: 'greeting only' }).isLead, false);
+    assert.throws(() => apPure.parseApflowDecision({ confidence: 0.5 }));
+    assert.throws(() => apPure.parseApflowDecision(null));
+    assert.equal(apPure.APFLOW_DECISION_MODEL, 'typesafe/jev-1.16');
+  });
+
+  it('uses the locked core createCaptureLead, Sales Head assignment and idempotent staging', () => {
+    const svc = readBe('src/modules/ap-flow/service.ts');
+    assert.match(svc, /from '\.\.\/core\/leads'/);
+    assert.match(svc, /createCaptureLead\(/);
+    assert.match(svc, /resolveSalesHeadId\(/);
+    assert.match(svc, /findDmLeadByApflowId\(/);
+    assert.match(svc, /recordDmLeadOrigin\(/);
+    assert.match(svc, /APFLOW_DECISION_MODEL/);
+    assert.ok(!/INSERT\s+(OR\s+\w+\s+)?INTO\s+"?core_lead/i.test(svc), 'never writes core_lead directly');
+    const route = readBe('src/worker/routes/ap-flow.ts');
+    assert.match(route, /'\/api\/webhooks\/ap-flow'/);
+    assert.match(route, /verifyApflowSignature\(/);
+    assert.match(route, /insertIngested\(/);
+    assert.match(readBe('src/worker.ts'), /registerApFlowRoutes\(app\)/);
+    assert.match(readBe('src/modules/ingestion/processor.ts'), /ap_flow/);
+    const head = readBe('src/modules/dm-leads/sales-head.ts');
+    assert.match(head, /isSalesHeadTitle/);
+    assert.match(head, /HumanResourcesMember/);
+  });
+});
+
+describe('DM lead capture sources + dashboard', () => {
+  it('source lists mirror backend ↔ frontend', () => {
+    assert.deepEqual([...feSources.MARKETING_SOURCES], [...dmSources.MARKETING_SOURCES]);
+    assert.deepEqual([...feSources.B2B_SOURCES], [...dmSources.B2B_SOURCES]);
+    assert.deepEqual([...feSources.DM_CAPTURE_SOURCES], [...dmSources.DM_CAPTURE_SOURCES]);
+    for (const s of ['Email', 'WhatsApp', 'Meta', 'IndiaMART', 'TradeIndia', 'JustDial', 'Alibaba', 'ExportersIndia']) {
+      assert.ok(dmSources.isDmCaptureSource(s), `missing source ${s}`);
+    }
+  });
+
+  it('maps digital capture sources to valid stored enquiry sources', () => {
+    for (const [raw, want] of [['WhatsApp', 'WhatsApp'], ['Meta Ads', 'Meta'], ['Gmail', 'Email'], ['IndiaMART', 'B2B'], ['Other B2B', 'B2B'], ['TL', 'TL'], ['something', 'Incoming']]) {
+      assert.equal(dmSources.enquirySourceForCapture(raw), want);
+      assert.equal(feSources.enquirySourceForCapture(raw), want);
+    }
+  });
+
+  it('DM capture writes a Quick Capture lead through core and tags hlp_dm_lead', () => {
+    const svc = readBe('src/modules/dm-leads/service.ts');
+    assert.match(svc, /createCaptureLead\(/);
+    assert.match(svc, /recordDmLeadOrigin\(/);
+    assert.match(svc, /resolveSalesHeadId\(/);
+    assert.match(svc, /resolvePeriod\(/);
+    assert.match(svc, /withUnqualifiedStage\(/);
+    const route = readBe('src/worker/routes/digital-marketing.ts');
+    assert.match(route, /'\/api\/digital-marketing\/lead-capture'/);
+    assert.match(route, /createDigitalLeadCapture\(/);
+    const sql = readBe('migrations/0277_hlp_dm_lead.sql');
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS hlp_dm_lead/);
+    assert.match(sql, /apflowLeadId/);
+  });
+
+  it('DM dashboard uses the shared Sales period picker and shows live stages', () => {
+    const dash = readFe('components/DigitalMarketingDashboard.tsx');
+    assert.match(dash, /PeriodRangePicker/);
+    assert.match(dash, /workspaceDataUrl\("digital-marketing"\)/);
+    assert.match(dash, /Lead Capture/);
+    assert.ok(!dash.includes('label: "Controller"') && !dash.includes('key: "controller"'), 'Controller tab is retired');
+    assert.ok(!dash.includes('key: "tasks"') && !dash.includes('label: "Tasks"'), 'Tasks tab is retired');
+    const lead = readFe('components/digital-marketing-dashboard/LeadDashboard.tsx');
+    assert.match(lead, /Enquiry:/);
+    assert.match(lead, /Reason:/);
+    assert.match(lead, /Unattended/);
+    assert.match(readFe('components/telecalling/BoardHeader.tsx'), /PeriodRangePicker/);
+  });
+
+  it('Sales Quick Capture no longer offers Marketing; Enquiry conversion maps digital sources', () => {
+    const modal = readFe('components/lead-engine/NewLeadModal.tsx');
+    assert.match(modal, /allowMarketing=\{false\}/);
+    const picker = readFe('components/enquiry-modal/source-picker.tsx');
+    assert.match(picker, /allowMarketing\?\: boolean/);
+    const enquiry = readFe('components/EnquiryModal.tsx');
+    assert.match(enquiry, /enquirySourceForCapture\(/);
+  });
+
+  it('retires DM taskbar/Controller backend and UI', () => {
+    assert.equal(existsSync(join(BACKEND_DIR, 'src', 'automations', 'digital-marketing', 'service.ts')), false);
+    assert.equal(existsSync(join(FRONTEND_SRC, 'components', 'DigitalMarketingCharts.tsx')), false);
+    assert.equal(existsSync(join(FRONTEND_SRC, 'components', 'digital-marketing-dashboard', 'Controller.tsx')), false);
+    const route = readBe('src/worker/routes/digital-marketing.ts');
+    for (const retired of ["'/api/digital-marketing/roster", "'/api/digital-marketing/templates", "'/api/digital-marketing/export", "'/api/digital-marketing/logs"]) {
+      assert.ok(!route.includes(retired), `retired route still present: ${retired}`);
+    }
+    const idx = readBe('src/automations/digital-marketing/index.ts');
+    assert.ok(!idx.includes('runDailyRollover'));
+    const registry = readBe('src/modules/automation/registry-worker.ts');
+    assert.match(registry, /'digital-marketing':[\s\S]{0,400}trigger: \{ type: 'manual' \}/);
+  });
+});

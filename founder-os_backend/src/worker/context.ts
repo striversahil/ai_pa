@@ -45,6 +45,8 @@ export type Bindings = {
   /** Shared `crm` queue producer (attendance scanner events). */
   ATTENDANCE_QUEUE?: any;
   SHARED_SECRET?: string;
+  /** ap_flow outbound webhook signing secret (X-Apflow-Signature). */
+  AP_FLOW_WEBHOOK_SECRET?: string;
   /** When set (staging only), direct Worker requests must carry this secret
    *  from the Pages proxy (`x-fos-proxy-secret`); browsers hit Pages. */
   STAGING_PROXY_SECRET?: string;

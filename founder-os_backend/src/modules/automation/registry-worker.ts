@@ -107,7 +107,7 @@ const RULES: Record<string, Partial<AutomationDefinition>> = {
     id: 'accounts', name: 'Accounts', description: 'Recurring accounts taskbar: daily/monthly/yearly compliance tasks with senior/junior logging and remarks.', type: 'handler', trigger: { type: 'schedule', cron: '30 3 * * *' }, scope: 'accounts', enabled: true,
   },
   'digital-marketing': {
-    id: 'digital-marketing', name: 'Digital Marketing', description: 'Daily BUI digital marketing taskbar: account sheet, weekly collateral posts (FB/IG/GBP/LI) and daily numeric inputs (Meta Ads, B2B, Whatsapp, Email) with root-managed roster and KRA/KPI.', type: 'handler', trigger: { type: 'schedule', cron: '30 3 * * *' }, scope: 'digital-marketing', enabled: true,
+    id: 'digital-marketing', name: 'Digital Marketing', description: 'Live digital lead dashboard fed by Sales Quick Capture: ap_flow Global Inbox (decision model) and the Digital Marketing → Lead Capture tab, with the Sales date-range filter.', type: 'handler', trigger: { type: 'manual' }, scope: 'digital-marketing', enabled: true,
   },
   'human-resources': {
     id: 'human-resources', name: 'Human Resources', description: 'HR delegation task list with assignees, due date/time, status and remarks, plus a fixed/variable expense tracker with HR/root controls.', type: 'handler', trigger: { type: 'manual' }, scope: 'human-resources', enabled: true,
