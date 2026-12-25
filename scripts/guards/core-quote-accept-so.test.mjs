@@ -57,9 +57,9 @@ describe('order rows', () => {
     assert.equal(r.order.dispatchRemarks, 'LR at the gate');
     assert.match(r.action.reason, /PO-7781/);
   });
-  it('refuses an Accept with no dispatch note, reference or valid Transport & Delivery', () => {
+  it('refuses an Accept with no payment note, reference or valid Transport & Delivery', () => {
     const ok = ['note', 'PO-1', 'transport', 'godown_delivery', 'LR at the gate'];
-    assert.throws(() => accept.assertDispatchContext('', 'PO-1', ...ok.slice(2)), /dispatch note/);
+    assert.throws(() => accept.assertDispatchContext('', 'PO-1', ...ok.slice(2)), /payment note/);
     assert.throws(() => accept.assertDispatchContext('note', '   ', ...ok.slice(2)), /reference/);
     assert.throws(() => accept.assertDispatchContext('note', 'PO-1', '', 'godown_delivery'), /transport category/);
     assert.throws(() => accept.assertDispatchContext('note', 'PO-1', 'transport', ''), /transport method/);

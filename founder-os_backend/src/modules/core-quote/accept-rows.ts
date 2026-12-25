@@ -17,7 +17,7 @@ export function assertAcceptable(q: Pick<CoreQuote, 'status'>, items: Array<Pick
 }
 
 /** Accept is a hand-off to the dispatch floor: the sales team must leave the
- *  reference number, a dispatch note and a nested Transport & Delivery
+ *  reference number, a payment note and a nested Transport & Delivery
  *  category + method. Remarks are optional. Trimmed; missing/invalid refused. */
 export function assertDispatchContext(
   note: unknown,
@@ -28,7 +28,7 @@ export function assertDispatchContext(
 ): { note: string; refNo: string; dispatchCategory: string; dispatchMethod: string; dispatchRemarks: string } {
   const n = String(note ?? '').trim().slice(0, 500);
   const r = String(refNo ?? '').trim().slice(0, 120);
-  if (!n) throw httpError('A dispatch note is required before accepting', 400);
+  if (!n) throw httpError('A payment note is required before accepting', 400);
   if (!r) throw httpError('A reference number is required before accepting', 400);
   const catRaw = String(category ?? '').trim();
   if (!catRaw) throw httpError('A transport category is required before accepting', 400);

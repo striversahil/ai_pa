@@ -122,7 +122,7 @@ export function OrderCard({
       </button>
 
       {/* The sales hand-off ref rides on the SO number itself (SO-…(ref));
-          the full dispatch note lives in the expanded panel's Dispatch note
+          the full payment note lives in the expanded panel's Payment Note
           section. */}
 
       {/* The facts, each with its own label — no dot-separated run-on. */}

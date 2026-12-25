@@ -99,7 +99,7 @@ describe('Accept carries Transport & Delivery onto the order', () => {
 });
 
 describe('Accept popup + CRM dispatch floor UI', () => {
-  it('renders the nested selectors between reference and dispatch note', () => {
+  it('renders the nested selectors between reference and payment note', () => {
     assert.match(drawer, /Reference no\./);
     assert.match(drawer, /Transport &amp; Delivery/);
     assert.match(drawer, /Transport category/);
@@ -109,8 +109,16 @@ describe('Accept popup + CRM dispatch floor UI', () => {
     assert.match(drawer, /DISPATCH_CATEGORIES/);
     const refAt = drawer.indexOf('Reference no.');
     const tdAt = drawer.indexOf('Transport &amp; Delivery</h4>');
-    const noteAt = drawer.indexOf('Dispatch note <span', tdAt);
-    assert.ok(refAt > 0 && tdAt > refAt && noteAt > tdAt, 'reference → Transport & Delivery → dispatch note');
+    const noteAt = drawer.indexOf('Payment Note <span', tdAt);
+    assert.ok(refAt > 0 && tdAt > refAt && noteAt > tdAt, 'reference → Transport & Delivery → payment note');
+  });
+
+  it('reveals method only for multi-child categories, auto-selects a sole child, then remarks', () => {
+    assert.match(drawer, /children\.length === 1 \? children\[0\]\.value : ""/);
+    assert.match(drawer, /dispatchCategory && methodOptions\.length > 1 \?/);
+    assert.match(drawer, /dispatchCategory && dispatchMethod \?/);
+    assert.match(drawer, /Payment Note <span/);
+    assert.doesNotMatch(drawer, /Selected: \{dispatchCategoryLabel/);
   });
 
   it('sends category, method and remarks with Accept', () => {

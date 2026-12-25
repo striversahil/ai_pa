@@ -560,7 +560,7 @@ export default function OrderPanel({
             <section className="mb-4 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 text-xs">
               <div className="mb-1.5 flex flex-wrap items-center gap-2">
                 <h3 className="text-[10px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
-                  {full.dispatchCategory || full.dispatchMethod || full.dispatchRemarks ? "Transport & Delivery" : "Dispatch note"}
+                  {full.dispatchCategory || full.dispatchMethod || full.dispatchRemarks ? "Transport & Delivery" : "Payment Note"}
                 </h3>
                 {full.dispatchRefNo ? <span className="font-mono font-semibold text-zinc-700 dark:text-zinc-200">Ref {full.dispatchRefNo}</span> : null}
               </div>
@@ -592,7 +592,7 @@ export default function OrderPanel({
               {full.dispatchNote ? (
                 <div>
                   {full.dispatchCategory || full.dispatchMethod || full.dispatchRemarks ? (
-                    <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-600/80 dark:text-indigo-300/80">Dispatch note</div>
+                    <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-600/80 dark:text-indigo-300/80">Payment Note</div>
                   ) : null}
                   <p className="whitespace-pre-wrap text-zinc-700 dark:text-zinc-200">{full.dispatchNote}</p>
                 </div>

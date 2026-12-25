@@ -52,7 +52,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"accept" | "decline" | null>(null);
   const [reason, setReason] = useState("");
-  // Accept is the hand-off to dispatch: reference, dispatch note and the
+  // Accept is the hand-off to dispatch: reference, payment note and the
   // nested Transport & Delivery category + method are mandatory; remarks are
   // optional. The server refuses an Accept without them (modules/core-quote/accept.ts).
   const [dispatchNote, setDispatchNote] = useState("");
@@ -61,6 +61,13 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
   const [dispatchMethod, setDispatchMethod] = useState("");
   const [dispatchRemarks, setDispatchRemarks] = useState("");
   const methodOptions = DISPATCH_CATEGORIES.find((c) => c.value === dispatchCategory)?.children ?? [];
+  const pickDispatchCategory = (value: string) => {
+    setDispatchCategory(value);
+    const children = DISPATCH_CATEGORIES.find((c) => c.value === value)?.children ?? [];
+    // A category with one child has no choice to make: default to it.
+    setDispatchMethod(children.length === 1 ? children[0].value : "");
+    setDispatchRemarks("");
+  };
   const dispatchReady =
     dispatchNote.trim() !== "" &&
     dispatchRefNo.trim() !== "" &&
@@ -246,48 +253,46 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
                   ))}
                 </select>
               </label>
-              <label className="block">
-                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Transport method <span className="text-[var(--color-danger)]">*</span></span>
-                <select
-                  value={dispatchMethod}
-                  disabled={!dispatchCategory}
-                  onChange={(e) => setDispatchMethod(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs disabled:opacity-50"
-                >
-                  <option value="">{dispatchCategory ? "Select transport method" : "Select a category first"}</option>
-                  {methodOptions.map((m) => (
-                    <option key={m.value} value={m.value}>{m.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Additional Dispatch Instructions / Remarks</span>
-                <textarea
-                  value={dispatchRemarks}
-                  onChange={(e) => setDispatchRemarks(e.target.value)}
-                  maxLength={DISPATCH_REMARKS_MAX}
-                  rows={2}
-                  placeholder={dispatchRemarksPlaceholder(dispatchCategory, dispatchMethod)}
-                  className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
-                />
-              </label>
+              {dispatchCategory && methodOptions.length > 1 ? (
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Transport method <span className="text-[var(--color-danger)]">*</span></span>
+                  <select
+                    value={dispatchMethod}
+                    onChange={(e) => setDispatchMethod(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
+                  >
+                    <option value="">Select transport method</option>
+                    {methodOptions.map((m) => (
+                      <option key={m.value} value={m.value}>{m.label}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               {dispatchCategory && dispatchMethod ? (
-                <p className="text-[10px] text-[var(--text-tertiary)]">
-                  Selected: {dispatchCategoryLabel(dispatchCategory)} → {dispatchMethodLabel(dispatchCategory, dispatchMethod)}
-                </p>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Additional Dispatch Instructions / Remarks</span>
+                  <textarea
+                    value={dispatchRemarks}
+                    onChange={(e) => setDispatchRemarks(e.target.value)}
+                    maxLength={DISPATCH_REMARKS_MAX}
+                    rows={2}
+                    placeholder={dispatchRemarksPlaceholder(dispatchCategory, dispatchMethod)}
+                    className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
+                  />
+                </label>
               ) : null}
             </div>
             <label className="block">
-              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Dispatch note <span className="text-[var(--color-danger)]">*</span></span>
+              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Payment Note <span className="text-[var(--color-danger)]">*</span></span>
               <textarea
                 value={dispatchNote}
                 onChange={(e) => setDispatchNote(e.target.value)}
                 rows={3}
-                placeholder="What the dispatch team must know — packing, transport, delivery instructions, client contact…"
+                placeholder="Payment details the dispatch team must know — advance received, balance due, payment reference…"
                 className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
               />
             </label>
-            {!dispatchReady ? <p className="text-[11px] text-[var(--text-tertiary)]">Reference, transport category and method, and the dispatch note are required to hand the order to dispatch. Remarks are optional.</p> : null}
+            {!dispatchReady ? <p className="text-[11px] text-[var(--text-tertiary)]">Reference, transport category and method, and the payment note are required to hand the order to dispatch. Remarks are optional.</p> : null}
           </div>
         ) : (
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Why did the client decline? (optional)" className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs" />
