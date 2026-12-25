@@ -22,6 +22,12 @@ import {
   productKeyFor,
 } from './catalog-write';
 import { assertDefinitionEditable, type CatalogueCapability } from './capability';
+import {
+  assertAttachmentEnumValuesKept,
+  assertSpecAttachmentsRemovable,
+  removeProductAttachmentRows,
+  resolveTypeSpecKey,
+} from './attachments';
 
 export { slugAttrKey };
 
@@ -83,6 +89,7 @@ export async function updateProduct(id: string, body: any, cap: CatalogueCapabil
   if (aliases !== null) data.aliases = aliases;
   if (body?.key !== undefined) data.key = productKeyFor(body, String(body?.name ?? ''));
   if (body?.active !== undefined) data.active = body.active !== false;
+  if (body?.typeSpecKey !== undefined) data.typeSpecKey = await resolveTypeSpecKey(String(id), body.typeSpecKey);
   if (Object.keys(data).length === 0) fail('nothing to update');
   // Concluded lock (restricted writers): the whole definition is frozen.
   const current = await (prisma as any).productItem.findUnique({ where: { id: String(id) } }).catch(() => null);
@@ -109,7 +116,7 @@ export async function concludeProduct(id: string, concluded: boolean, actor: str
   return row;
 }
 
-export async function deleteProduct(id: string): Promise<{ ok: true }> {
+export async function deleteProduct(id: string): Promise<{ ok: true; storageKeys: string[] }> {
   const pid = String(id);
   const current = await (prisma as any).productItem.findUnique({ where: { id: pid } }).catch(() => null);
   if (!current) fail('product not found');
@@ -133,9 +140,10 @@ export async function deleteProduct(id: string): Promise<{ ok: true }> {
   // in the D1 shim) — clear them so no orphan rows survive.
   await (prisma as any).sellingRate.deleteMany({ where: { productId: pid } }).catch(() => null);
   await (prisma as any).priceRequest.deleteMany({ where: { productId: pid } }).catch(() => null);
+  const storageKeys = await removeProductAttachmentRows(pid);
   await (prisma as any).productItem.delete({ where: { id: pid } });
   await touched(pid);
-  return { ok: true };
+  return { ok: true, storageKeys };
 }
 
 // ── Guide ───────────────────────────────────────────────────────────────────
@@ -204,6 +212,14 @@ export async function updateGuide(id: string, body: any, defer?: Defer, cap: Cat
   if (body?.active !== undefined) data.active = body.active !== false;
   const typed = guideTypedData(body, false);
   Object.assign(data, typed);
+  if (typed.enumJson !== undefined && cur) {
+    await assertAttachmentEnumValuesKept(
+      String((cur as any).productId ?? ''),
+      String((cur as any).attrKey ?? ''),
+      (cur as any).enumJson,
+      typed.enumJson,
+    );
+  }
   // Conditions need the current row: attrKey is immutable, but the stored
   // `condition` carries the numeric bounds a rule edit must preserve.
   if (body?.conditions !== undefined || body?.condition !== undefined) {
@@ -246,6 +262,7 @@ export async function deleteGuide(id: string, cap: CatalogueCapability = 'full')
   // Deleting a spec that live quotes still answer is blocked, with the count
   // (founder decision 2026-11-23) — the UI surfaces this message verbatim.
   await assertGuideDeletable(cur);
+  await assertSpecAttachmentsRemovable(String((cur as any)?.productId ?? ''), String((cur as any)?.attrKey ?? ''));
   await (prisma as any).kypGuide.delete({ where: { id: gid } });
   await touchedGuide(undefined, (cur as any)?.productId);
   return { ok: true };

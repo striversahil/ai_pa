@@ -155,8 +155,9 @@ export function useProductMutations(
           const aliases = Array.isArray(body.aliases) ? body.aliases.map(String) : current.aliases;
           const label = String(body.name ?? current.label);
           const category = String(body.category ?? current.category);
+          const typeSpecKey = body.typeSpecKey !== undefined ? String(body.typeSpecKey) : current.typeSpecKey;
           return {
-            cat: catalogWithProduct(cat, { ...current, label, category, aliases }),
+            cat: catalogWithProduct(cat, { ...current, label, category, aliases, typeSpecKey }),
             pay: pay
               ? payloadWithProduct(pay, {
                   ...(pay.products ?? []).find((p) => p.id === id)!,

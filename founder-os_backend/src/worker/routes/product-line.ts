@@ -14,10 +14,12 @@ import { readBody } from '../http';
 import { requireCatalogueRead, requireCatalogueWrite, requireFullCatalogue, writeError, adminScopeError } from './product-line-guards';
 import { registerProductLineBatchRoutes } from './product-line-batches';
 import { registerProductLinePanelRoutes } from './product-line-panels';
+import { registerProductLineAttachmentRoutes } from './product-line-attachments';
 
 export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): void {
   registerProductLineBatchRoutes(app);
   registerProductLinePanelRoutes(app);
+  registerProductLineAttachmentRoutes(app);
 
   // ── Product photos (stored in KV file storage, served via /api/chat/files) ──
   const PHOTO_PREFIX = 'product-photo/';
@@ -130,8 +132,11 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     try {
       const { deleteProduct } = await import('../../automations/product-line/update');
       const out = await deleteProduct(c.req.param('id') ?? '');
+      if (out.storageKeys?.length && c.env.ENQUIRY_FILES) {
+        await Promise.all(out.storageKeys.map((key) => c.env.ENQUIRY_FILES!.delete(key).catch(() => {})));
+      }
       notifyLive(c, { type: LiveEvent.ProductLine });
-      return c.json(out);
+      return c.json({ ok: true });
     } catch (e: any) { return writeError(c, e); }
   });
   // ── Guide ──

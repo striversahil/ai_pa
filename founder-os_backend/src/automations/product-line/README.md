@@ -49,6 +49,19 @@ Vendor-quote catalogue built from the founder-authored KYP schema.
 > `x-conditions` per property and `gen-kyp-catalog.mjs` reads them back, so
 > download → commit → regenerate round-trips.
 
+> **Product media attachments (mig 0281, 2026-12-25).** Every product can carry
+> images, PDFs, videos, arbitrary files and pasted links. `ProductItem.typeSpecKey`
+> optionally names one choice spec (for example `coupling_type`) whose enum values
+> become attachment tabs beside **General**. Uploaded bytes live in the private R2
+> bucket (`ENQUIRY_FILES`) under `product-line/`; `ProductAttachment` rows hold
+> metadata. Pasted YouTube / Google Drive / direct image / PDF / video links are
+> parsed by `attachment-links.ts` (FE mirror + guard) into preview, embed and
+> download targets. Uploads are capped at 25 MB; arbitrary files download safely
+> (HTML/SVG never render inline). Deleting a spec with attachments, removing a
+> choice with attachments, or changing the type spec while type-scoped media exists
+> is blocked. Attachments stay editable by catalogue writers after a product is
+> concluded; the type-spec setting follows the concluded definition lock.
+
 ## Tables
 
 - `ProductItem` — one row per schema product: `id = pi_<product_key>`,
@@ -80,6 +93,9 @@ Vendor-quote catalogue built from the founder-authored KYP schema.
   `new_product`) that management approves or rejects.
 - `RateBatch` — one bulk paste (vendor or `kind='selling'`), with failures and
   undo (`VendorRate.batchId`).
+- `ProductAttachment` (mig 0281) — media metadata per product + optional
+  `(specKey, specValue)` type scope; `source='upload'` rows point at R2
+  `storageKey`, `source='link'` rows store `externalUrl` + parsed provider/kind.
 
 ## Specs: one JSON column + a typed query index
 
@@ -181,9 +197,10 @@ only): `full` = root/admin, `product-line` or Management Panel; `restricted` =
 `procurement`. `full` only: product create/delete, categories, conclude/reopen,
 Sales Rate, request decisions. `restricted` + `full`: product/guide edits for a
 NOT-concluded product (a concluded product is frozen and raises a
-`PriceRequest`), vendors, vendor rates, prompt, photo uploads, rate import /
-batch undo, price chat. Every write emits `LiveEvent.ProductLine` and busts the
-live catalogue/index/rates caches.
+`PriceRequest`), vendors, vendor rates, prompt, photo uploads, product media
+attachments (also on concluded products), rate import / batch undo, price chat.
+Every write emits `LiveEvent.ProductLine` and busts the live
+catalogue/index/rates caches.
 
 ## Scale path (20K+ rows)
 

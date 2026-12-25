@@ -46,6 +46,7 @@ interface ProductRow {
   concluded: unknown;
   concludedBy: string | null;
   concludedAt: string | null;
+  typeSpecKey: string | null;
 }
 
 export interface LiveProduct extends KypProduct {
@@ -55,6 +56,8 @@ export interface LiveProduct extends KypProduct {
   concluded: boolean;
   concludedBy: string;
   concludedAt: string | null;
+  /** Optional choice spec grouping product attachments (mig 0280). */
+  typeSpecKey: string;
   /** Field-state rules from `KypGuide.condition` (bounds stay in `rules`). */
   conditions: SpecCondition[];
 }
@@ -123,7 +126,7 @@ async function load(): Promise<LiveCatalog> {
   const db = getD1Database();
   const [prodRes, guideRes] = await db.batch([
     db.prepare(
-      'SELECT id, key, category, name, aliases, active, concluded, concludedBy, concludedAt FROM ProductItem ORDER BY category, name',
+      'SELECT id, key, category, name, aliases, active, concluded, concludedBy, concludedAt, typeSpecKey FROM ProductItem ORDER BY category, name',
     ),
     db.prepare(
       'SELECT productId, attrKey, question, isRequired, sortOrder, condition, type, enumJson, minNum, maxNum, ' +
@@ -182,6 +185,7 @@ async function load(): Promise<LiveCatalog> {
         concluded: p.concluded === 1 || p.concluded === true,
         concludedBy: String(p.concludedBy ?? ''),
         concludedAt: p.concludedAt ? String(p.concludedAt) : null,
+        typeSpecKey: String(p.typeSpecKey ?? ''),
       };
     });
 

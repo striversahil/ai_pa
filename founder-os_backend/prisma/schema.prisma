@@ -858,6 +858,8 @@ model ProductItem {
   aliases   String? // JSON array text
   imageUrl  String? // legacy product media (mig 0047)
   videoUrl  String? // legacy product media (mig 0047)
+  /// Optional choice spec whose values group product attachments (mig 0281).
+  typeSpecKey String     @default("")
   active    Boolean      @default(true)
   /// Management-owned lock on the WHOLE product definition (mig 0245). Once
   /// concluded, procurement may not change name/aliases/category/specs/
@@ -869,8 +871,36 @@ model ProductItem {
   updatedAt DateTime     @updatedAt
   guide     KypGuide[]
   rates     VendorRate[]
+  attachments ProductAttachment[]
 
   @@index([category, active])
+}
+
+// Product Line media attachments (mig 0281). Metadata lives in D1; uploaded
+// bytes live in the private R2 bucket under `product-line/`. Link rows store
+// the normalised external URL. specKey/specValue are empty for General media,
+// else one choice value of ProductItem.typeSpecKey.
+model ProductAttachment {
+  id          String       @id @default(uuid())
+  productId   String
+  product     ProductItem  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  specKey     String       @default("")
+  specValue   String       @default("")
+  title       String       @default("")
+  kind        String       @default("file") // image | video | pdf | file | link
+  source      String       @default("upload") // upload | link
+  fileName    String       @default("")
+  mime        String       @default("application/octet-stream")
+  size        Int          @default(0)
+  storageKey  String       @default("")
+  externalUrl String       @default("")
+  provider    String       @default("") // youtube | drive | direct | generic
+  sortOrder   Int          @default(0)
+  createdBy   String       @default("")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([productId, specKey, specValue, sortOrder])
 }
 
 /// The management-authored final SELLING price per product spec ("Sales Rate").

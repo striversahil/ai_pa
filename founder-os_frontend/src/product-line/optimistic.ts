@@ -223,6 +223,7 @@ export function draftProductRow(id: string, body: Record<string, unknown>, key: 
     guideCount: 0,
     rateCount: 0,
     bestPrice: null,
+    attachmentCount: 0,
   };
 }
 

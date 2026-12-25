@@ -4,7 +4,7 @@
 // spec count, with the KYP JSON download in the header. Row click opens the
 // editor drawer where everything (name, category, aliases, specs) is editable.
 import React, { useMemo, useState } from "react";
-import { ChevronRight, Download, FolderCog, Plus, Search } from "lucide-react";
+import { ChevronRight, Download, FolderCog, Paperclip, Plus, Search } from "lucide-react";
 import { field, fmtINR, ghostBtn, hueFor, label, panel, primaryBtn } from "../product-line-dashboard/helpers";
 import type { ProductMutations } from "@/product-line/hooks";
 import { matchesProductQuery } from "@/product-line/cache";
@@ -52,6 +52,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
         guideCount: payload?.guide?.[p.id]?.length ?? Object.keys(p.props).length,
         rateCount: counts.get(p.id)?.rateCount ?? 0,
         bestPrice: counts.get(p.id)?.bestPrice ?? null,
+        attachmentCount: counts.get(p.id)?.attachmentCount ?? 0,
       }))
       .filter((r) => (cat ? r.product.category === cat : true))
       // Local search over the in-browser catalogue — no query leaves the tab.
@@ -150,7 +151,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
 
       <div className={`${panel} overflow-hidden`}>
         <div className="divide-y divide-[var(--border-card)]/60 md:hidden">
-          {loading && !catalog ? <TableSkeleton rows={6} /> : rows.map(({ product, guideCount, rateCount, bestPrice }) => (
+          {loading && !catalog ? <TableSkeleton rows={6} /> : rows.map(({ product, guideCount, rateCount, bestPrice, attachmentCount }) => (
             <button
               key={product.id}
               type="button"
@@ -178,6 +179,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
                 </span>
                 <span className="text-[var(--text-tertiary)]">· {guideCount} specs{product.required.length ? ` (${product.required.length} req)` : ""}</span>
                 <span className="text-[var(--text-tertiary)]">· {rateCount} quotes</span>
+                {attachmentCount ? <span className="text-[var(--text-tertiary)]">· <Paperclip size={10} className="inline" /> {attachmentCount}</span> : null}
                 <span className="font-bold text-[var(--text-primary)]">· {fmtINR(bestPrice)}</span>
               </span>
               <span className="block text-[10px] text-[var(--text-tertiary)]">
@@ -196,7 +198,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
           </div>
           {loading && !catalog ? <TableSkeleton rows={10} /> : (
             <div className="divide-y divide-[var(--border-card)]/60">
-              {rows.map(({ product, guideCount, rateCount, bestPrice }) => (
+              {rows.map(({ product, guideCount, rateCount, bestPrice, attachmentCount }) => (
                 <button
                   key={product.id}
                   type="button"
@@ -206,6 +208,11 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
                   <span className="min-w-0">
                     <span className="flex items-center gap-1.5">
                       <span className="block text-sm font-bold text-[var(--text-primary)] truncate">{product.label}</span>
+                      {attachmentCount ? (
+                        <span className="shrink-0 inline-flex items-center gap-0.5 rounded bg-[var(--bg-input)] px-1 py-0.5 text-[9px] font-bold text-[var(--text-tertiary)]" title={`${attachmentCount} attachment${attachmentCount === 1 ? "" : "s"}`}>
+                          <Paperclip size={9} /> {attachmentCount}
+                        </span>
+                      ) : null}
                       {product.concluded ? (
                         <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-amber-600 dark:text-amber-400">
                           Concluded
@@ -255,6 +262,7 @@ export function ProductsTab({ payload, catalog, loading, canEdit, mut, onChanged
           guide={payload?.guide?.[open.id] ?? []}
           categories={catalog?.categories ?? []}
           canEdit={canEdit && (!open.concluded || isFull)}
+          canEditAttachments={canEdit}
           mut={mut}
           onClose={() => setOpenId(null)}
           onChanged={onChanged}

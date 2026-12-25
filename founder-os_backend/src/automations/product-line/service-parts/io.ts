@@ -14,7 +14,7 @@ import type { ProductIndexRow, VendorIndexRow } from "./types";
 export async function getProductLineData(): Promise<ProductLineData> {
   return cached(DATA_KEY, DATA_TTL_MS, async () => {
     const db = getD1Database();
-    const [products, guideRows, vendors, byProduct, byVendor, totalRow] = await Promise.all([
+    const [products, guideRows, vendors, byProduct, byVendor, attachmentsByProduct, totalRow] = await Promise.all([
       (prisma as any).productItem.findMany({ orderBy: [{ category: 'asc' }, { name: 'asc' }] }),
       (prisma as any).kypGuide.findMany({ orderBy: [{ productId: 'asc' }, { sortOrder: 'asc' }] }),
       (prisma as any).vendor.findMany({ orderBy: [{ name: 'asc' }] }),
@@ -24,6 +24,7 @@ export async function getProductLineData(): Promise<ProductLineData> {
            FROM VendorRate WHERE productId IS NOT NULL GROUP BY productId`,
       ).all(),
       db.prepare(`SELECT vendorId, COUNT(*) AS n FROM VendorRate GROUP BY vendorId`).all(),
+      db.prepare(`SELECT productId, COUNT(*) AS n FROM ProductAttachment GROUP BY productId`).all(),
       db.prepare(`SELECT COUNT(*) AS n FROM VendorRate`).first(),
     ]);
     const guideCount = new Map<string, number>();
@@ -58,6 +59,8 @@ export async function getProductLineData(): Promise<ProductLineData> {
     }
     const rateCountByVendor = new Map<string, number>();
     for (const r of ((byVendor as any)?.results ?? []) as any[]) rateCountByVendor.set(String(r.vendorId), Number(r.n) || 0);
+    const attachmentCountByProduct = new Map<string, number>();
+    for (const r of ((attachmentsByProduct as any)?.results ?? []) as any[]) attachmentCountByProduct.set(String(r.productId), Number(r.n) || 0);
     const rows: ProductRow[] = ((products as any[]) ?? []).map((p) => ({
       id: String(p.id),
       category: String(p.category ?? ''),
@@ -67,6 +70,7 @@ export async function getProductLineData(): Promise<ProductLineData> {
       guideCount: guideCount.get(String(p.id)) ?? 0,
       rateCount: rateCountByProduct.get(String(p.id)) ?? 0,
       bestPrice: bestByProduct.get(String(p.id)) ?? null,
+      attachmentCount: attachmentCountByProduct.get(String(p.id)) ?? 0,
     }));
     const vendorRows: VendorRow[] = ((vendors as any[]) ?? []).map((v) => ({
       id: String(v.id),
@@ -200,11 +204,12 @@ export async function countActiveRatesForVendor(vendorId: string): Promise<numbe
 export async function getProductDetail(id: string): Promise<ProductDetail> {
   const pid = String(id);
   return cached(`product-line:detail:v1:${pid}`, DETAIL_TTL_MS, async () => {
-    const [product, guideRows, rates, vendors] = await Promise.all([
+    const [product, guideRows, rates, vendors, attachmentCount] = await Promise.all([
       (prisma as any).productItem.findUnique({ where: { id: pid } }),
       (prisma as any).kypGuide.findMany({ where: { productId: pid }, orderBy: [{ sortOrder: 'asc' }] }),
       (prisma as any).vendorRate.findMany({ where: { productId: pid }, orderBy: [{ quotedAt: 'desc' }] }),
       (prisma as any).vendor.findMany({}),
+      (prisma as any).productAttachment.count({ where: { productId: pid } }).catch(() => 0),
     ]);
     if (!product) throw new Error('product not found');
     const vendorName = new Map<string, string>();
@@ -245,6 +250,7 @@ export async function getProductDetail(id: string): Promise<ProductDetail> {
         guideCount: guide.length,
         rateCount: rateRows.length,
         bestPrice: rateRows.reduce<number | null>((m, r) => (r.active && r.pricePerUnit != null && (m == null || r.pricePerUnit < m) ? r.pricePerUnit : m), null),
+        attachmentCount: Number(attachmentCount) || 0,
         createdAt: String((product as any).createdAt ?? ''),
       },
       guide,

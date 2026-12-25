@@ -218,6 +218,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   EnquiryComment: ['createdAt'],
   ProductItem: ['createdAt', 'updatedAt', 'concludedAt'],
   KypGuide: ['createdAt', 'updatedAt'],
+  ProductAttachment: ['createdAt', 'updatedAt'],
   Vendor: ['createdAt', 'updatedAt'],
   VendorRate: ['quotedAt', 'createdAt', 'updatedAt'],
   SellingRate: ['createdAt', 'updatedAt'],
@@ -401,6 +402,7 @@ const ID_FIELDS: Record<string, string> = {
   HumanResourcesTaskLog: 'id',
   ProductItem: 'id',
   KypGuide: 'id',
+  ProductAttachment: 'id',
   Vendor: 'id',
   VendorRate: 'id',
   SellingRate: 'id',
@@ -769,6 +771,10 @@ const RELATIONS: Record<string, Record<string, { model: string; fk: string; one?
   ProductItem: {
     guide: { model: 'KypGuide', fk: 'productId' },
     rates: { model: 'VendorRate', fk: 'productId' },
+    attachments: { model: 'ProductAttachment', fk: 'productId' },
+  },
+  ProductAttachment: {
+    product: { model: 'ProductItem', fk: 'productId', one: true },
   },
   StockItem: {
     movements: { model: 'StockMovement', fk: 'itemId' },
@@ -1452,6 +1458,7 @@ export class D1PrismaClient {
   // Product Line master (migration 0046).
   get productItem() { return this.model('ProductItem'); }
   get kypGuide() { return this.model('KypGuide'); }
+  get productAttachment() { return this.model('ProductAttachment'); }
   get vendor() { return this.model('Vendor'); }
   get vendorRate() { return this.model('VendorRate'); }
   /** Sales Rate + procurement change requests (migration 0245). */

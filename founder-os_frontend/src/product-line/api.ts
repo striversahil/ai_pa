@@ -10,6 +10,7 @@ import type {
   Payload,
   PriceChatReply,
   PriceRequestRow,
+  ProductAttachment,
   ProductRow,
   PromptPayload,
   RateBatchRow,
@@ -29,6 +30,8 @@ export interface CatalogWrite {
   aliases?: string[];
   key?: string;
   active?: boolean;
+  /** Optional choice spec grouping product attachments. */
+  typeSpecKey?: string;
 }
 
 export interface GuideWrite {
@@ -60,6 +63,15 @@ export const productLineApi = {
   deleteProduct: (id: string) => api.del<{ ok: true }>(`${BASE}/products/${id}`),
   concludeProduct: (id: string, concluded: boolean) => api.post<ProductRow>(`${BASE}/products/${id}/conclude`, { concluded }),
   renameCategory: (from: string, to: string) => api.post<{ updated: number }>(`${BASE}/categories/rename`, { from, to }),
+
+  // ── Product media (uploads + pasted links, optionally per type value) ──
+  attachments: (productId: string) =>
+    api.get<{ attachments: ProductAttachment[] }>(`${BASE}/products/${productId}/attachments`),
+  uploadAttachment: (productId: string, form: FormData) =>
+    api.upload<{ attachment: ProductAttachment }>(`${BASE}/products/${productId}/attachments`, form),
+  addAttachmentLink: (productId: string, body: { url: string; title?: string; specKey?: string; specValue?: string }) =>
+    api.post<{ attachment: ProductAttachment }>(`${BASE}/products/${productId}/attachments/link`, body),
+  deleteAttachment: (id: string) => api.del<{ ok: true }>(`${BASE}/attachments/${id}`),
 
   createGuide: (body: GuideWrite) => api.post<GuideRow>(`${BASE}/guide`, body),
   updateGuide: (id: string, body: GuideWrite) => api.patch<GuideRow>(`${BASE}/guide/${id}`, body),

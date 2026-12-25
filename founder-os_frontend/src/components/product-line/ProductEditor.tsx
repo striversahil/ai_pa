@@ -9,6 +9,7 @@ import { ConfirmDialog, Drawer } from "@/components/ui";
 import { dangerBtn, field, ghostBtn, label, primaryBtn } from "../product-line-dashboard/helpers";
 import type { ProductMutations } from "@/product-line/hooks";
 import type { GuideRow, KypProduct } from "@/product-line/types";
+import { ProductAttachments } from "./ProductAttachments";
 import { SpecsEditor } from "./SpecsEditor";
 
 const errMsg = (e: unknown) => String((e as any)?.message ?? "save failed");
@@ -18,6 +19,8 @@ interface Props {
   guide: GuideRow[];
   categories: string[];
   canEdit: boolean;
+  /** Catalogue writers may manage attachments even when the definition is frozen. */
+  canEditAttachments?: boolean;
   mut: ProductMutations;
   onClose: () => void;
   onChanged: () => void;
@@ -30,7 +33,7 @@ interface Props {
   onRequest?: () => void;
 }
 
-export function ProductEditor({ product, guide, categories, canEdit, mut, onClose, onChanged, onDelete, isFull = false, onConclude, onRequest }: Props) {
+export function ProductEditor({ product, guide, categories, canEdit, canEditAttachments = canEdit, mut, onClose, onChanged, onDelete, isFull = false, onConclude, onRequest }: Props) {
   const [name, setName] = useState(product.label);
   const [category, setCategory] = useState(product.category);
   const [aliases, setAliases] = useState<string[]>(product.aliases);
@@ -216,6 +219,15 @@ export function ProductEditor({ product, guide, categories, canEdit, mut, onClos
               />
             )}
           </div>
+
+          <ProductAttachments
+            product={{ ...product, label: name, category, aliases }}
+            guide={guide}
+            canEdit={canEditAttachments}
+            canEditDefinition={canEdit}
+            mut={mut}
+            onChanged={onChanged}
+          />
 
           {product.ask?.length ? (
             <div className="border-t border-[var(--border-card)] pt-3">

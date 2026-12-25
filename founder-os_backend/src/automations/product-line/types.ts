@@ -9,6 +9,8 @@ export interface ProductRow {
   rateCount: number;
   /** Lowest active quoted price (whole table, not a page). */
   bestPrice: number | null;
+  /** Product media count (all scopes), for the catalogue badge. */
+  attachmentCount: number;
 }
 
 export interface GuideRow {

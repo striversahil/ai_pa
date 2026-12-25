@@ -41,6 +41,8 @@ export interface KypProduct {
   concluded?: boolean;
   concludedBy?: string;
   concludedAt?: string | null;
+  /** Optional choice spec grouping product attachments (mig 0280). */
+  typeSpecKey?: string;
 }
 
 export interface LiveCatalog {
@@ -57,6 +59,8 @@ export interface ProductRow {
   guideCount: number;
   rateCount: number;
   bestPrice: number | null;
+  /** Product media count (all scopes), for the catalogue badge. */
+  attachmentCount?: number;
 }
 
 export type ConditionOp =
@@ -91,6 +95,31 @@ export interface GuideRow {
   maxNum?: number | null;
   defaultValue?: string | null;
   active: boolean;
+}
+
+export type AttachmentKind = "image" | "video" | "pdf" | "file" | "link";
+export type AttachmentProvider = "youtube" | "drive" | "direct" | "generic";
+
+/** One product media row (mirror: backend product-line/attachments.ts). */
+export interface ProductAttachment {
+  id: string;
+  productId: string;
+  specKey: string;
+  specValue: string;
+  title: string;
+  kind: AttachmentKind;
+  source: "upload" | "link";
+  fileName: string;
+  mime: string;
+  size: number;
+  provider: AttachmentProvider | "";
+  url: string;
+  previewUrl: string;
+  embedUrl: string;
+  downloadUrl: string;
+  openUrl: string;
+  createdAt: string;
+  createdBy: string;
 }
 
 export interface VendorRow {

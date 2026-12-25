@@ -7,9 +7,10 @@ function joinPath(path: string): string {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const isForm = typeof FormData !== 'undefined' && options?.body instanceof FormData;
   const res = await fetch(joinPath(path), {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
     ...options,
+    headers: isForm ? options?.headers : { 'Content-Type': 'application/json', ...options?.headers },
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -24,4 +25,6 @@ export const api = {
   put: <T>(path: string, body?: any) => request<T>(path, { method: 'PUT', body: body ? JSON.stringify(body) : undefined }),
   patch: <T>(path: string, body?: any) => request<T>(path, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  /** Multipart upload — no JSON Content-Type so the browser sets the boundary. */
+  upload: <T>(path: string, form: FormData) => request<T>(path, { method: 'POST', body: form }),
 };

@@ -22,7 +22,7 @@ import {
 } from "./optimistic";
 import { productLineApi } from "./api";
 import { EMPTY_FILTERS, RATES_PAGE_DEFAULT, toQuery, type RateFilters } from "./filters";
-import type { LiveCatalog, Paged, Payload, PromptPayload, RateBatchRow, RateRow } from "./types";
+import type { LiveCatalog, Paged, Payload, ProductAttachment, PromptPayload, RateBatchRow, RateRow } from "./types";
 
 /**
  * Workspace payload (products + guide + vendors + totals).
@@ -205,6 +205,15 @@ export function usePrompt() {
   }, [load]);
 
   return { data, loading, error, refresh: load, setData };
+}
+
+/** Product media for one product (refreshes on every product-line write). */
+export function useProductAttachments(productId: string | null) {
+  const q = useLiveQuery<{ attachments: ProductAttachment[] }>(
+    () => (productId ? productLineApi.attachments(productId) : Promise.resolve({ attachments: [] })),
+    { events: ["product-line"], deps: [productId] },
+  );
+  return { attachments: q.data?.attachments ?? [], loading: q.loading, refresh: q.refresh };
 }
 
 /** The paste log — live on `product-line` so a new import appears at once. */
