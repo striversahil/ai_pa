@@ -108,8 +108,8 @@ describe('product-line attachments persistence + routes', () => {
   it('upload route stores bytes in R2 with read-back, link route validates, file route streams ranges', () => {
     const route = be('src', 'worker', 'routes', 'product-line-attachments.ts');
     assert.match(route, /registerProductLineAttachmentRoutes/);
-    assert.match(route, /requireCatalogueRead/);
-    assert.match(route, /requireCatalogueWrite/);
+    assert.match(route, /requireAttachmentRead/);
+    assert.match(route, /requireAttachmentWrite/);
     assert.match(route, /ENQUIRY_FILES\.put\(/);
     assert.match(route, /ENQUIRY_FILES\.head\(/);
     assert.match(route, /PREFIX = 'product-line\/'/);
@@ -137,11 +137,13 @@ describe('product-line attachments persistence + routes', () => {
   });
 
   it('Product Editor exposes the media library and confirms deletes', () => {
+    const library = fe('components', 'attachments', 'AttachmentLibrary.tsx');
+    assert.match(library, /ConfirmDialog/);
+    assert.match(library, /Delete this attachment\?/);
+    assert.match(library, /Upload files/);
+    assert.match(library, /Add link/);
     const panel = fe('components', 'product-line', 'ProductAttachments.tsx');
-    assert.match(panel, /ConfirmDialog/);
-    assert.match(panel, /Delete this attachment\?/);
-    assert.match(panel, /Upload files/);
-    assert.match(panel, /Add link/);
+    assert.match(panel, /AttachmentLibrary/);
     assert.match(panel, /useProductAttachments/);
     assert.doesNotMatch(panel, /\bfetch\(/);
     const editor = fe('components', 'product-line', 'ProductEditor.tsx');

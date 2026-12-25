@@ -1,6 +1,6 @@
 "use client";
 
-// AttachmentCard.tsx — one media card in the Product Line attachment gallery.
+// AttachmentCard.tsx — one media card in the shared product attachment gallery.
 import React from "react";
 import { Download, ExternalLink, Eye, File, FileText, Image as ImageIcon, Trash2, Video } from "lucide-react";
 import type { ProductAttachment } from "@/product-line/types";

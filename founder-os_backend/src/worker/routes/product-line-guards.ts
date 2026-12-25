@@ -4,7 +4,15 @@
 import { adminScopeError } from '../context';
 import { AuthError } from '../../modules/auth/types';
 import { requireViewer } from '../viewer';
-import { canReadCatalogue, canWriteCatalogue, catalogueCapability, isFullCatalogue, type CatalogueCapability } from '../../automations/product-line/capability';
+import {
+  canReadCatalogue,
+  canWriteCatalogue,
+  canReadProductAttachments,
+  canWriteProductAttachments,
+  catalogueCapability,
+  isFullCatalogue,
+  type CatalogueCapability,
+} from '../../automations/product-line/capability';
 
 /** Product Line reads: panels and the headless data provider are scope-gated
  *  (root/admin, `product-line`, Management Panel or `procurement`). */
@@ -26,6 +34,21 @@ export async function requireCatalogueWrite(c: any): Promise<CatalogueCapability
     throw new AuthError('FORBIDDEN', 'Requires product-line, procurement or Management Panel access', 403);
   }
   return catalogueCapability(me);
+}
+
+/** Shared product media (Product Line + Digital Marketing Product Database). */
+export async function requireAttachmentRead(c: any): Promise<void> {
+  const me = await requireViewer(c);
+  if (!canReadProductAttachments(me)) {
+    throw new AuthError('FORBIDDEN', 'Requires product-line, procurement, Management Panel or digital-marketing access', 403);
+  }
+}
+
+export async function requireAttachmentWrite(c: any): Promise<void> {
+  const me = await requireViewer(c);
+  if (!canWriteProductAttachments(me)) {
+    throw new AuthError('FORBIDDEN', 'Requires product-line, procurement, Management Panel or digital-marketing access', 403);
+  }
 }
 
 /** Full-only actions: conclude a product, Sales Rate, decide change requests. */

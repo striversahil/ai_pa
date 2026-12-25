@@ -12,6 +12,7 @@ import { getDigitalMarketingAds, createAd, updateAd, deleteAd, createAdAttachmen
 import { getDigitalMarketingOpenTasks, getOpenTaskById, createOpenTask, updateOpenTask, deleteOpenTask, upsertOpenTaskEntry, ensureEntryForDate, createOpenTaskAttachment, getOpenTaskAttachment, deleteOpenTaskAttachment, toOpenTaskAttachmentJson } from '../../automations/digital-marketing/open-tasks';
 import { getViewerMe } from '../viewer';
 import { readBody } from '../http';
+import { registerDigitalMarketingProductDatabaseRoutes } from './digital-marketing-product-database';
 
 async function actorName(c: any): Promise<string | null> {
   try {
@@ -21,6 +22,8 @@ async function actorName(c: any): Promise<string | null> {
 }
 
 export function registerDigitalMarketingRoutes(app: Hono<{ Bindings: Bindings }>): void {
+  registerDigitalMarketingProductDatabaseRoutes(app);
+
   // ── Lead Capture: manual digital lead → Sales Quick Capture ──
   app.post('/api/digital-marketing/lead-capture', async (c) => {
     const me = await getViewerMe(c);

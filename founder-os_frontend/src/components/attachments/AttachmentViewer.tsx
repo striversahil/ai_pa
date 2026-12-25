@@ -1,6 +1,6 @@
 "use client";
 
-// AttachmentViewer.tsx — one Product Line attachment opened large. Reuses the
+// AttachmentViewer.tsx — one product attachment opened large. Reuses the
 // existing Lightbox (images), PdfViewer (PDFs) and Modal (video/embed/generic).
 import React from "react";
 import Lightbox from "@/components/Lightbox";

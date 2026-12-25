@@ -60,7 +60,10 @@ Vendor-quote catalogue built from the founder-authored KYP schema.
 > (HTML/SVG never render inline). Deleting a spec with attachments, removing a
 > choice with attachments, or changing the type spec while type-scoped media exists
 > is blocked. Attachments stay editable by catalogue writers after a product is
-> concluded; the type-spec setting follows the concluded definition lock.
+> concluded; the type-spec setting follows the concluded definition lock. The
+> Digital Marketing workspace's **Product Database** tab reuses the same table,
+> R2 objects and shared `AttachmentLibrary` UI (gated by `digital-marketing`
+> scope for media only, with product definitions read-only there).
 
 ## Tables
 

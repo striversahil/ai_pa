@@ -21,6 +21,28 @@ export interface DmLeadRow {
   unqualifiedBy: string;
 }
 
+/** Product Database tab — read-only catalogue + type choices + media counts. */
+export interface DmProductDatabaseProduct {
+  id: string;
+  key: string;
+  label: string;
+  category: string;
+  aliases: string[];
+  active: boolean;
+  concluded: boolean;
+  typeSpecKey: string;
+  typeSpecLabel: string;
+  typeChoices: string[];
+  attachmentCount: number;
+}
+
+export interface DmProductDatabasePayload {
+  categories: string[];
+  products: DmProductDatabaseProduct[];
+  total: number;
+  generatedAt: string;
+}
+
 export interface DmLeadDashboard {
   meta: {
     from: string;

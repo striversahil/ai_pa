@@ -1,5 +1,10 @@
-// digital-marketing/api.ts — DM lead capture HTTP surface.
+// digital-marketing/api.ts — DM lead capture + Product Database HTTP surface.
+import { api } from "@/api/client";
 import type { DmCaptureSource } from "./sources";
+import type { DmProductDatabasePayload } from "./types";
+
+export const fetchDmProductDatabase = () =>
+  api.get<DmProductDatabasePayload>("/digital-marketing/product-database");
 
 export interface DigitalLeadCaptureInput {
   sourceName: DmCaptureSource | string;

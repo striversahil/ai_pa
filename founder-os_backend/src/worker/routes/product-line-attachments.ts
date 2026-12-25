@@ -11,7 +11,7 @@ import type { Hono } from 'hono';
 import { notifyLive, LiveEvent, type Bindings } from '../context';
 import { readBody } from '../http';
 import { getViewerMe } from '../viewer';
-import { requireCatalogueRead, requireCatalogueWrite, adminScopeError, writeError } from './product-line-guards';
+import { requireAttachmentRead, requireAttachmentWrite, adminScopeError, writeError } from './product-line-guards';
 import { actorLabel } from './hr-route-shared';
 import {
   assertAttachmentScope,
@@ -54,14 +54,14 @@ function fileHeaders(type: string, name: string, download: boolean): Headers {
 
 export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/product-line/products/:id/attachments', async (c) => {
-    try { await requireCatalogueRead(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireAttachmentRead(c); } catch (e) { return adminScopeError(c, e); }
     try {
       return c.json({ attachments: await listProductAttachments(c.req.param('id') ?? '') });
     } catch (e: any) { return writeError(c, e); }
   });
 
   app.post('/api/product-line/products/:id/attachments', async (c) => {
-    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireAttachmentWrite(c); } catch (e) { return adminScopeError(c, e); }
     if (!c.env.ENQUIRY_FILES) return c.json({ error: 'File storage is not configured' }, 501);
     let form: FormData;
     try { form = await c.req.formData(); } catch {
@@ -105,7 +105,7 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
   });
 
   app.post('/api/product-line/products/:id/attachments/link', async (c) => {
-    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireAttachmentWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const body = await readBody(c);
       const attachment = await createLinkAttachment({
@@ -122,7 +122,7 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
   });
 
   app.delete('/api/product-line/attachments/:id', async (c) => {
-    try { await requireCatalogueWrite(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireAttachmentWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const id = c.req.param('id') ?? '';
       const row = await getAttachmentRaw(id);
@@ -137,7 +137,7 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
   });
 
   app.get('/api/product-line/attachments/:id/file', async (c) => {
-    try { await requireCatalogueRead(c); } catch (e) { return adminScopeError(c, e); }
+    try { await requireAttachmentRead(c); } catch (e) { return adminScopeError(c, e); }
     if (!c.env.ENQUIRY_FILES) return c.json({ error: 'File storage is not configured' }, 501);
     const row = await getAttachmentRaw(c.req.param('id') ?? '');
     if (!row?.storageKey) return c.json({ error: 'File not found' }, 404);

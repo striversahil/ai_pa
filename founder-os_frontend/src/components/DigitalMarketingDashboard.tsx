@@ -15,8 +15,9 @@ import LeadDashboard from "./digital-marketing-dashboard/LeadDashboard";
 import LeadCaptureTab from "./digital-marketing-dashboard/LeadCaptureTab";
 import DigitalMarketingAds from "./DigitalMarketingAds";
 import DigitalMarketingOpenTasks from "./DigitalMarketingOpenTasks";
+import { ProductDatabaseTab } from "./digital-marketing/ProductDatabaseTab";
 
-type DmView = "dashboard" | "capture" | "ads" | "open";
+type DmView = "dashboard" | "capture" | "database" | "ads" | "open";
 
 const PERIODS: PeriodOption[] = [
   { key: "today", label: "Today" },
@@ -31,6 +32,7 @@ const PERIODS: PeriodOption[] = [
 const TABS: { key: DmView; label: string; icon: string }[] = [
   { key: "dashboard", label: "Dashboard", icon: "📊" },
   { key: "capture", label: "Lead Capture", icon: "➕" },
+  { key: "database", label: "Product Database", icon: "📦" },
   { key: "ads", label: "ADS", icon: "📢" },
   { key: "open", label: "Open Tasks", icon: "🗂️" },
 ];
@@ -105,6 +107,7 @@ export default function DigitalMarketingDashboard() {
       ) : null}
       {view === "dashboard" && data ? <LeadDashboard data={data} /> : null}
       {view === "capture" ? <LeadCaptureTab onSaved={() => dash.refresh()} /> : null}
+      {view === "database" ? <ProductDatabaseTab /> : null}
       {view === "ads" ? <DigitalMarketingAds /> : null}
       {view === "open" ? <DigitalMarketingOpenTasks /> : null}
     </div>

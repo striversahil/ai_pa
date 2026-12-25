@@ -45,6 +45,21 @@ export function catalogueCapability(me: CapabilityViewer | null | undefined): Ca
   return isFullCatalogue(me) ? 'full' : 'restricted';
 }
 
+/** Product media is shared with the Digital Marketing Product Database tab.
+ *  Product Line readers/writers keep access; `digital-marketing` scope may
+ *  read and manage attachments only (never rates or product definitions). */
+export function canReadProductAttachments(me: CapabilityViewer | null | undefined): boolean {
+  if (me?.isAdmin) return true;
+  if (canReadCatalogue(me)) return true;
+  return scopesOf(me).includes(ScopeKeys.DigitalMarketing);
+}
+
+export function canWriteProductAttachments(me: CapabilityViewer | null | undefined): boolean {
+  if (me?.isAdmin) return true;
+  if (canWriteCatalogue(me)) return true;
+  return scopesOf(me).includes(ScopeKeys.DigitalMarketing);
+}
+
 const isConcluded = (product: any): boolean => product?.concluded === 1 || product?.concluded === true;
 
 /** A concluded product's definition is frozen to restricted writers — they must

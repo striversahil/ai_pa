@@ -16,6 +16,24 @@ Files:
 
 Due grammar same as Accounts: `not_applicable` (daily Mon-Sat), `weekday` (Monday..Thursday for posts), etc. `variable_per_item` never instantiates.
 
+## Product Database tab (2026-12-25)
+
+Digital Marketing has a horizontal **Product Database** tab that reads the live
+Product Line catalogue (active products, categories, aliases and each product's
+optional type-selection choices) without rates or pricing, and reuses the
+shared `ProductAttachment` media library (`components/attachments/AttachmentLibrary.tsx`).
+DM users with the `digital-marketing` scope (and admins) can add/modify/delete
+General and type-wise images, videos, PDFs, files and pasted links; anything
+added here is immediately visible in Product Line and vice versa. Product
+identity/specs/type spec remain read-only in this tab.
+
+- `GET /api/digital-marketing/product-database` — `requireDigitalMarketing`;
+  returns catalogue + attachment counts (`automations/digital-marketing/product-database.ts`).
+- Media routes stay `routes/product-line-attachments.ts` with
+  `requireAttachmentRead` / `requireAttachmentWrite` (Product Line writers OR
+  `digital-marketing` OR admin). Product Line rates/catalogue write routes keep
+  their stricter guards.
+
 ## Endpoints (worker `routes/digital-marketing.ts`, mirrored in Express)
 
 - `GET /api/automations/digital-marketing/data?date=YYYY-MM-DD`
