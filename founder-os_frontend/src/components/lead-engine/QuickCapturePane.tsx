@@ -6,14 +6,14 @@ import { Button, EmptyState, ErrorState, Pager, SkeletonCard, TabBar } from "@/c
 import type { CaptureCounts, CaptureLead, CaptureStage } from "@/lead-engine/types";
 import { LEAD_EVENTS, fetchCaptureLeads } from "@/lead-engine/api";
 import LeadRow from "./LeadRow";
+import LeadDetailModal from "./LeadDetailModal";
 import NewLeadModal from "./NewLeadModal";
-import UnqualifyDialog from "./UnqualifyDialog";
-import LinkEnquiryModal from "./LinkEnquiryModal";
 
 // Quick Capture — the Lead Engine starting point. A raw lead enters here
 // (manual entry or the unstructured intake text), links to an Enquiry
 // (→ Qualified) or is marked Unqualified with a mandatory remark (terminal).
-// Only three stages exist: New · Qualified · Unqualified.
+// Only three stages exist: New · Qualified · Unqualified. Quick Capture always
+// opens on New; clicking a row opens the full lead popup with its actions.
 type Filter = "all" | CaptureStage;
 
 export default function QuickCapturePane({ counts, onRefreshCounts, onCreateEnquiry, onOpenEnquiry }: {
@@ -22,13 +22,11 @@ export default function QuickCapturePane({ counts, onRefreshCounts, onCreateEnqu
   onCreateEnquiry: (lead: CaptureLead) => void;
   onOpenEnquiry: (enquiryId: string) => void;
 }) {
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("new");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [showNew, setShowNew] = useState(false);
-  const [editing, setEditing] = useState<CaptureLead | null>(null);
-  const [unqualifying, setUnqualifying] = useState<CaptureLead | null>(null);
-  const [linking, setLinking] = useState<CaptureLead | null>(null);
+  const [selected, setSelected] = useState<CaptureLead | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const list = useLiveQuery(
@@ -94,16 +92,7 @@ export default function QuickCapturePane({ counts, onRefreshCounts, onCreateEnqu
       ) : (
         <div className="space-y-2">
           {leads.map((l) => (
-            <LeadRow
-              key={l.id}
-              lead={l}
-              nowMs={nowMs}
-              onCreateEnquiry={onCreateEnquiry}
-              onLink={setLinking}
-              onEdit={setEditing}
-              onUnqualify={setUnqualifying}
-              onOpenEnquiry={onOpenEnquiry}
-            />
+            <LeadRow key={l.id} lead={l} nowMs={nowMs} onOpen={setSelected} />
           ))}
           <Pager page={list.data?.page ?? 1} limit={list.data?.limit ?? 50} total={list.data?.total ?? 0}
             totalPages={totalPages} onPage={setPage} noun="leads" />
@@ -111,11 +100,15 @@ export default function QuickCapturePane({ counts, onRefreshCounts, onCreateEnqu
       )}
 
       {showNew ? <NewLeadModal onClose={() => setShowNew(false)} onSaved={refresh} /> : null}
-      {editing ? <NewLeadModal lead={editing} onClose={() => setEditing(null)} onSaved={refresh} /> : null}
-      {unqualifying ? <UnqualifyDialog lead={unqualifying} onClose={() => setUnqualifying(null)} onSaved={refresh} /> : null}
-      {linking ? (
-        <LinkEnquiryModal lead={linking} onClose={() => setLinking(null)}
-          onSaved={(enquiryId) => { refresh(); onOpenEnquiry(enquiryId); }} />
+      {selected ? (
+        <LeadDetailModal
+          lead={selected}
+          nowMs={nowMs}
+          onClose={() => setSelected(null)}
+          onChanged={refresh}
+          onCreateEnquiry={(lead) => { setSelected(null); onCreateEnquiry(lead); }}
+          onOpenEnquiry={(enquiryId) => { setSelected(null); onOpenEnquiry(enquiryId); }}
+        />
       ) : null}
     </div>
   );

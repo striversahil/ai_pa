@@ -7,7 +7,11 @@
 //
 // Quick Capture → Enquiries bridge: creating/linking a lead opens the
 // enquiry in the tracker (the tracker owns selection + the modal).
-import React, { useCallback, useState } from "react";
+//
+// Every click on the Quick Capture pane lands on its New stage. The digital
+// lead toast also carries a one-shot signal so "Open Quick Capture" lands on
+// New without changing Lead Engine's normal Enquiries default.
+import React, { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { TabBar } from "@/components/ui";
 import { useLiveQuery } from "@/hooks/useLiveData";
@@ -19,12 +23,24 @@ const QuickCapturePane = dynamic(() => import("@/components/lead-engine/QuickCap
 
 type Pane = "capture" | "enquiries";
 
-export default function LeadEnginePanel() {
-  const [pane, setPane] = useState<Pane>("enquiries");
+export default function LeadEnginePanel({ openCaptureSignal = 0, onCaptureSignalHandled }: {
+  /** One-shot signal from the digital lead toast: open Quick Capture → New. */
+  openCaptureSignal?: number;
+  onCaptureSignalHandled?: () => void;
+}) {
+  const [pane, setPane] = useState<Pane>(() => (openCaptureSignal > 0 ? "capture" : "enquiries"));
+  const [captureSession, setCaptureSession] = useState(0);
   const [leadCreate, setLeadCreate] = useState<{ prefill: import("@/components/enquiry-modal/lead-prefill").LeadPrefill; nonce: number } | null>(null);
   const [openEnquiryId, setOpenEnquiryId] = useState<string | null>(null);
   const counts = useLiveQuery(useCallback(() => fetchCaptureCounts(), []), { events: LEAD_EVENTS });
   const newCount = counts.data?.new ?? 0;
+
+  useEffect(() => {
+    if (!openCaptureSignal) return;
+    setPane("capture");
+    setCaptureSession((n) => n + 1);
+    onCaptureSignalHandled?.();
+  }, [openCaptureSignal, onCaptureSignalHandled]);
 
   const createFromLead = (lead: CaptureLead) => {
     setLeadCreate({
@@ -58,10 +74,15 @@ export default function LeadEnginePanel() {
           },
         ]}
         active={pane}
-        onChange={setPane}
+        onChange={(next) => {
+          // Clicking Quick Capture always lands on New (remount resets its filter).
+          if (next === "capture") setCaptureSession((n) => n + 1);
+          setPane(next);
+        }}
       />
       {pane === "capture" ? (
         <QuickCapturePane
+          key={captureSession}
           counts={counts.data}
           onRefreshCounts={counts.refresh}
           onCreateEnquiry={createFromLead}

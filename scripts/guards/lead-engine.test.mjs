@@ -32,6 +32,7 @@ const enqRoutes = read("founder-os_backend/src/worker/routes/enquiries.ts");
 const tabs = read("founder-os_frontend/src/sales/tabs.ts");
 const panel = read("founder-os_frontend/src/components/lead-engine/LeadEnginePanel.tsx");
 const capturePane = read("founder-os_frontend/src/components/lead-engine/QuickCapturePane.tsx");
+const leadDetail = read("founder-os_frontend/src/components/lead-engine/LeadDetailModal.tsx");
 const feApi = read("founder-os_frontend/src/lead-engine/api.ts");
 const drawer = read("founder-os_frontend/src/components/core-quote/CreateQuoteDrawer.tsx");
 const detail = read("founder-os_frontend/src/components/EnquiryDetail.tsx");
@@ -249,11 +250,34 @@ describe("lead-engine — quick capture ui", () => {
     assert.match(panel, /fetchCaptureCounts/);
     assert.match(panel, /count: newCount[\s\S]{0,120}tone: "danger"/);
     assert.match(capturePane, /count: counts\?\.new[\s\S]{0,120}tone: "danger"/);
+    assert.match(leadDetail, /Create enquiry/);
+    assert.match(leadDetail, /Link existing/);
+    assert.match(leadDetail, /Mark unqualified/);
+    assert.match(leadDetail, /Open enquiry/);
+  });
+
+  it("Quick Capture always lands on New and a row opens the full lead popup", () => {
+    assert.match(capturePane, /useState<Filter>\("new"\)/);
+    assert.match(panel, /next === "capture"\) setCaptureSession/);
+    assert.match(panel, /openCaptureSignal/);
+    const sales = read("founder-os_frontend/src/components/SalesWorkspace.tsx");
+    assert.match(sales, /setLeadCaptureSignal\(\(n\) => n \+ 1\)/);
     const row = read("founder-os_frontend/src/components/lead-engine/LeadRow.tsx");
-    assert.match(row, /Create enquiry/);
-    assert.match(row, /Link existing/);
-    assert.match(row, /Mark unqualified/);
-    assert.match(row, /Open enquiry/);
+    assert.match(capturePane, /onOpen=\{setSelected\}/);
+    assert.match(row, /onClick=\{\(\) => onOpen\(lead\)\}/);
+    assert.match(capturePane, /LeadDetailModal/);
+    assert.match(leadDetail, /Modal wide/);
+    assert.match(leadDetail, /whitespace-pre-wrap/);
+    assert.doesNotMatch(leadDetail, /line-clamp/, "the popup never truncates the lead text");
+  });
+
+  it("the popup carries quotation actions once the linked enquiry is rates-ready", () => {
+    assert.match(leadDetail, /fetchPrefill/);
+    assert.match(leadDetail, /CreateQuoteDrawer/);
+    assert.match(leadDetail, /QuotationDrawer/);
+    assert.match(leadDetail, /Create quotation/);
+    assert.match(leadDetail, /Open quotation/);
+    assert.match(leadDetail, /pre\.data\?\.ready/);
   });
 
   it("New rows carry a highlighted per-second stopwatch until actioned", () => {

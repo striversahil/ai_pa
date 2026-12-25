@@ -203,7 +203,8 @@ describe('DM lead capture sources + dashboard', () => {
     assert.ok(!alert.includes('setTimeout'), 'digital lead alert stays until clicked/dismissed');
     const sales = readFe('components/SalesWorkspace.tsx');
     assert.match(sales, /DigitalLeadAlert/);
-    assert.match(sales, /onOpen=\{\(\) => setActive\("quick-capture"\)\}/);
+    assert.match(sales, /setLeadCaptureSignal\(\(n\) => n \+ 1\)/);
+    assert.match(sales, /openCaptureSignal=\{leadCaptureSignal\}/);
     const toast = readFe('components/enquiry-tracker/LiveToast.tsx');
     assert.match(toast, /"digital"/);
     assert.match(toast, /New digital lead/);
