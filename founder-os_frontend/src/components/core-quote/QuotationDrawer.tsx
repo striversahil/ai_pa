@@ -244,7 +244,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
                 <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Transport category <span className="text-[var(--color-danger)]">*</span></span>
                 <select
                   value={dispatchCategory}
-                  onChange={(e) => { setDispatchCategory(e.target.value); setDispatchMethod(""); }}
+                  onChange={(e) => pickDispatchCategory(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
                 >
                   <option value="">Select transport category</option>

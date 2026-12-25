@@ -114,7 +114,13 @@ describe('Accept popup + CRM dispatch floor UI', () => {
   });
 
   it('reveals method only for multi-child categories, auto-selects a sole child, then remarks', () => {
+    assert.match(drawer, /const pickDispatchCategory = \(value: string\) => \{/);
     assert.match(drawer, /children\.length === 1 \? children\[0\]\.value : ""/);
+    // The category <select> must route through the helper (an inline
+    // setDispatchCategory + setDispatchMethod("") left single-child
+    // categories unmapped, so method + remarks never appeared).
+    assert.match(drawer, /onChange=\{\(e\) => pickDispatchCategory\(e\.target\.value\)\}/);
+    assert.doesNotMatch(drawer, /setDispatchCategory\(e\.target\.value\); setDispatchMethod\(""\)/);
     assert.match(drawer, /dispatchCategory && methodOptions\.length > 1 \?/);
     assert.match(drawer, /dispatchCategory && dispatchMethod \?/);
     assert.match(drawer, /Payment Note <span/);
