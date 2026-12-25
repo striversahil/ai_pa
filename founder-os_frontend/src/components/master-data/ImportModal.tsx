@@ -131,8 +131,8 @@ export default function ImportModal({
         ? (json as any)
         : json && typeof json === "object" && (json as any).regions && typeof (json as any).regions === "object"
           ? Object.values((json as any).regions as Record<string, unknown>).flatMap((list) =>
-              Array.isArray(list) ? list : [],
-            )
+            Array.isArray(list) ? list : [],
+          )
           : [json];
     const CHUNK = 1000;
     const slices: unknown[] = [];
@@ -191,13 +191,13 @@ export default function ImportModal({
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-[var(--text-tertiary)]">
-                {progress ?? "JSON only · any size"}
-              </span>
-              <PrimaryButton onClick={submit} disabled={!json || busy}>
-                {busy ? (progress ?? "Importing…") : "Import"}
-              </PrimaryButton>
-            </div>
+            <span className="text-[11px] text-[var(--text-tertiary)]">
+              {progress ?? "JSON only · any size"}
+            </span>
+            <PrimaryButton onClick={submit} disabled={!json || busy}>
+              {busy ? (progress ?? "Importing…") : "Import"}
+            </PrimaryButton>
+          </div>
         )
       }
     >
