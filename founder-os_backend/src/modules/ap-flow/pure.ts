@@ -1,9 +1,13 @@
-// ap-flow/pure.ts — ap_flow webhook parsing + decision prompt (sync-only).
+// ap-flow/pure.ts — ap_flow webhook parsing + decision-model questions (sync-only).
 //
 // ap_flow outbound webhook envelope (API.md §5):
 //   { id: "evt_...", type: "lead.created", created_at, data: { lead: {...} } }
 // Signature: X-Apflow-Signature: sha256=HMAC-SHA256(secret, timestamp + "." + rawBody)
+//
+// Decision model: OpenRouter Decisions API (`POST /api/v1/decisions`) with
+// `typesafe/jev-1.16` — a decisions model, not a chat-completions model.
 export const APFLOW_DECISION_MODEL = "typesafe/jev-1.16";
+export const APFLOW_LEAD_THRESHOLD = 0.5;
 
 export interface ApflowLead {
   id: string;
@@ -138,15 +142,9 @@ export function parseApflowEvent(payload: any): {
   return { eventType, eventId, lead };
 }
 
-export function buildDecisionMessages(lead: ApflowLead): Array<{ role: "system" | "user"; content: string }> {
-  const system = [
-    "You are a lead-qualification gate for a B2B industrial sales CRM.",
-    "Decide whether an incoming lead from the company's omnichannel inbox is a genuine potential sales lead.",
-    "A genuine lead expresses commercial interest: product/service requirement, pricing, quotation, purchase, or an enquiry about what the company sells.",
-    "NOT a lead: greeting-only messages, spam, wrong number, personal chat, internal/test messages, job or vendor solicitations, or anything with no commercial intent.",
-    'Return STRICT JSON only, no markdown: {"isLead": boolean, "confidence": number between 0 and 1, "reason": "short reason"}',
-  ].join(" ");
-  const user = [
+/** State text for the Decisions API: source, contact + the lead's own words. */
+export function buildDecisionState(lead: ApflowLead): string {
+  return [
     `Source: ${lead.sourceName}${lead.channel ? ` (${lead.channel})` : ""}`,
     lead.contactName || lead.company ? `Contact: ${[lead.contactName, lead.company].filter(Boolean).join(" · ")}` : "",
     lead.contactPhone ? `Phone: ${lead.contactPhone}` : "",
@@ -155,28 +153,48 @@ export function buildDecisionMessages(lead: ApflowLead): Array<{ role: "system" 
     "Lead content:",
     lead.rawText.slice(0, 4000),
   ].filter((l) => l !== "").join("\n");
-  return [
-    { role: "system", content: system },
-    { role: "user", content: user },
-  ];
 }
 
+/** Typed Decisions questions accepted by `typesafe/jev-1.16`
+ *  (noul/predicate/choice/score/box; extract_* is rejected). */
+export function buildDecisionQuestions(): Record<string, unknown> {
+  return {
+    is_lead: {
+      type: "noul",
+      instructions: "Is this incoming inbox message a genuine potential sales lead for a B2B industrial products company?",
+      criteria: {
+        true: "Expresses commercial interest: product/service requirement, pricing, quotation, purchase, or an enquiry about what the company sells.",
+        false: "Greeting only, spam, wrong number, personal chat, internal/test message, job or vendor solicitation, or no commercial intent.",
+      },
+    },
+    category: {
+      type: "choice",
+      instructions: "Classify the incoming inbox message.",
+      criteria: {
+        lead: "Genuine potential sales lead with commercial intent.",
+        not_lead: "Greeting only, spam, wrong number, personal chat, internal/test message, job or vendor solicitation, or no commercial intent.",
+      },
+    },
+  };
+}
+
+/** Parse the Decisions API response (`answers.is_lead` noul probability). */
 export function parseApflowDecision(raw: any): ApflowDecision {
-  if (!raw || typeof raw !== "object") throw new Error("decision model returned no JSON object");
-  const rawBool = raw.isLead ?? raw.is_lead ?? raw.lead ?? raw.qualified;
-  let isLead: boolean;
-  if (typeof rawBool === "boolean") isLead = rawBool;
-  else if (typeof rawBool === "string") {
-    const v = rawBool.trim().toLowerCase();
-    if (["true", "yes", "1"].includes(v)) isLead = true;
-    else if (["false", "no", "0"].includes(v)) isLead = false;
-    else throw new Error("decision model returned no isLead verdict");
-  } else if (typeof rawBool === "number") isLead = rawBool !== 0;
-  else throw new Error("decision model returned no isLead verdict");
-  const confNum = Number(raw.confidence);
-  const confidence = Number.isFinite(confNum) ? Math.max(0, Math.min(1, confNum)) : 0.5;
-  const reason = str(raw.reason ?? raw.why ?? "", 500);
-  return { isLead, confidence, reason };
+  if (!raw || typeof raw !== "object") throw new Error("decision model returned no answers");
+  const answers = raw.answers && typeof raw.answers === "object" ? raw.answers : raw;
+  const leadAns = answers?.is_lead ?? answers?.isLead;
+  if (!leadAns || typeof leadAns !== "object") throw new Error("decision model returned no is_lead answer");
+  if (leadAns.type === "refusal") throw new Error("decision model refused the is_lead question");
+  const prob = Number(leadAns.noul ?? leadAns.probability);
+  if (!Number.isFinite(prob)) throw new Error("decision model returned no is_lead probability");
+  const probability = Math.max(0, Math.min(1, prob));
+  const cat = answers?.category ?? answers?.classification;
+  const reason = cat && typeof cat === "object" && cat.type !== "refusal" && typeof cat.choice === "string"
+    ? str(cat.choice, 500)
+    : "";
+  const confRaw = Number(leadAns.confidence ?? (cat && typeof cat === "object" ? cat.confidence : NaN));
+  const confidence = Number.isFinite(confRaw) ? Math.max(0, Math.min(1, confRaw)) : probability;
+  return { isLead: probability >= APFLOW_LEAD_THRESHOLD, confidence, reason };
 }
 
 export function buildCaptureInput(lead: ApflowLead, salesHeadId: string) {

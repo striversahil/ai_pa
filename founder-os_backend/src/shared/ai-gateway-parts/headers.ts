@@ -10,6 +10,14 @@ export function providerEndpoint(baseURL: string): string {
   return /\/(chat\/completions|completions|responses|messages)$/i.test(url) ? url : url + '/chat/completions';
 }
 
+/** Decisions endpoint for a provider base URL (OpenRouter `/api/v1/decisions`). */
+export function decisionsEndpoint(baseURL: string): string {
+  const url = String(baseURL ?? '').trim().replace(/\/+$/, '');
+  if (/\/decisions$/i.test(url)) return url;
+  if (/\/chat\/completions$/i.test(url)) return url.replace(/\/chat\/completions$/i, '/decisions');
+  return url + '/decisions';
+}
+
 /** One provider may carry this many default headers (server cap). */
 export const AI_HEADERS_MAX = 20;
 const AI_HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;

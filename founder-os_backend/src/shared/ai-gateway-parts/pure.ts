@@ -52,7 +52,7 @@ export function normalizeModels(input: string | string[] | null | undefined, max
 // ── Provider default headers ─────────────────────────────────────────────────
 // The rule lives in ./headers (pure + sync); re-exported so ai-gateway.ts keeps
 // one public surface and app-settings/routes import the same validator.
-export { AI_HEADERS_MAX, normalizeProviderHeaders } from "./headers";
+export { AI_HEADERS_MAX, normalizeProviderHeaders, decisionsEndpoint } from "./headers";
 
 // ── Errors + provider detection ──────────────────────────────────────────────
 export class AiGatewayError extends Error {

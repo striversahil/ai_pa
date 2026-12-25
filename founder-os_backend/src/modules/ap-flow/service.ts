@@ -1,9 +1,10 @@
 // ap-flow/service.ts — ap_flow Global Inbox lead intake.
 //
 // One staged row (hlp_ingested_data source='ap_flow') → decision model
-// (`typesafe/jev-1.16` via the unified AI gateway) → if it is a lead, a Sales
-// Quick Capture lead through the locked core's createCaptureLead(), tagged in
-// hlp_dm_lead(origin='ap_flow') and assigned to the active Sales Head.
+// (`typesafe/jev-1.16` via the unified AI gateway's OpenRouter Decisions
+// endpoint) → if it is a lead, a Sales Quick Capture lead through the locked
+// core's createCaptureLead(), tagged in hlp_dm_lead(origin='ap_flow') and
+// assigned to the active Sales Head.
 import { getGateway } from '../../shared/ai-gateway';
 import { getAppSettings, parseAiProvidersJson } from '../../shared/app-settings';
 import { createCaptureLead } from '../core/leads';
@@ -14,7 +15,8 @@ import { resolveSalesHeadId } from '../dm-leads/sales-head';
 import {
   APFLOW_DECISION_MODEL,
   buildCaptureInput,
-  buildDecisionMessages,
+  buildDecisionQuestions,
+  buildDecisionState,
   parseApflowDecision,
   parseApflowEvent,
   type ApflowDecision,
@@ -26,6 +28,19 @@ export interface ApflowProcessOutcome {
   error?: string;
   coreRefId?: string;
   liveEvent?: string;
+}
+
+/** The Decisions API lives on OpenRouter; pick the enabled provider that owns
+ *  it (the model listed explicitly, else an OpenRouter base URL). */
+function decisionProviderId(cfg: ReturnType<typeof parseAiProvidersJson>): string {
+  const providers: any[] = (cfg as any)?.providers ?? [];
+  const hit = providers.find((p) => {
+    if (!p || p?.enabled === false) return false;
+    const models = Array.isArray(p?.models) && p.models.length ? p.models : [p?.model];
+    if (Array.isArray(models) && models.includes(APFLOW_DECISION_MODEL)) return true;
+    return /openrouter\.ai/i.test(String(p?.baseUrl ?? p?.baseURL ?? ''));
+  });
+  return String(hit?.id ?? '');
 }
 
 export async function decideApflowLead(
@@ -40,24 +55,18 @@ export async function decideApflowLead(
   } catch { /* use last good pool */ }
   if (gw.keyCount === 0) throw new Error('AI gateway has no keys configured');
   const cfg = parseAiProvidersJson(String(settings?.['ai:providers'] ?? ''));
-  const provider = cfg?.providers?.find((p: any) => {
-    if (p?.enabled === false) return false;
-    const models = p?.models?.length ? p.models : [p?.model];
-    return Array.isArray(models) && models.includes(APFLOW_DECISION_MODEL);
-  })?.id;
-  const raw = await gw.completeJson<any>({
-    messages: buildDecisionMessages(lead),
+  const provider = decisionProviderId(cfg);
+  if (!provider) throw new Error(`decision model ${APFLOW_DECISION_MODEL} needs an enabled OpenRouter provider in Settings`);
+  const out = await gw.decide({
+    provider,
     model: APFLOW_DECISION_MODEL,
-    ...(provider ? { provider } : {}),
-    temperature: 0,
-    reasoningOff: true,
-    json: true,
+    questions: buildDecisionQuestions(),
+    state: buildDecisionState(lead),
     timeoutMs: 30_000,
-    ttftMs: 20_000,
     totalTimeoutMs: 45_000,
     maxAttempts: 2,
   });
-  return parseApflowDecision(raw);
+  return parseApflowDecision(out);
 }
 
 export async function processApflowIngestRow(

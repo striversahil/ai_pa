@@ -154,3 +154,26 @@ export interface CompletionResult {
    *  "model chose silence" apart from "cut off by max_tokens" (length). */
   finishReason?: string;
 }
+
+/** OpenRouter Decisions API (`POST /api/v1/decisions`) request. Decision models
+ *  such as `typesafe/jev-1.16` reject the chat-completions endpoint (400). */
+export interface DecisionRequest {
+  model: string;
+  questions: Record<string, unknown>;
+  state?: string;
+  provider?: string;
+  keyId?: string;
+  sessionKey?: string;
+  timeoutMs?: number;
+  maxAttempts?: number;
+  totalTimeoutMs?: number;
+  source?: string;
+}
+
+export interface DecisionResult {
+  answers: Record<string, any>;
+  model: string;
+  provider: string;
+  keyId: string;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+}

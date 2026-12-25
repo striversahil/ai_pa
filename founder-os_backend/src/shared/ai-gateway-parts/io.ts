@@ -2,9 +2,9 @@
 // ai-gateway.ts re-exports everything public here, so existing imports keep working.
 import { cacheGet, cacheSet, cacheKeys } from "../cache";
 import { logger } from "../logger";
-import { gatewayUsageKey, GATEWAY_USAGE_TTL_MS, GATEWAY_USAGE_PREFIX, MODEL_DOWN_TTL_MS, KeyPool, PROVIDERS, hashAI, FALLBACK_MODEL, AiGatewayError, extractJson, DEFAULT_TTFT_MS, DEFAULT_FIRST_BYTE_MS, DEFAULT_ATTEMPT_TIMEOUT_MS, DEFAULT_STREAM_TIMEOUT_MS, MAX_ATTEMPTS } from "./pure";
+import { gatewayUsageKey, GATEWAY_USAGE_TTL_MS, GATEWAY_USAGE_PREFIX, MODEL_DOWN_TTL_MS, KeyPool, PROVIDERS, hashAI, FALLBACK_MODEL, AiGatewayError, extractJson, DEFAULT_TTFT_MS, DEFAULT_FIRST_BYTE_MS, DEFAULT_ATTEMPT_TIMEOUT_MS, DEFAULT_STREAM_TIMEOUT_MS, MAX_ATTEMPTS, decisionsEndpoint } from "./pure";
 import { emitGatewayMetric, classifyGatewayError, metricSource } from "./metrics";
-import type { KeyHealth, ProviderConfig, CompletionRequest, CompletionResult, AiKey, ToolCall } from "./types";
+import type { KeyHealth, ProviderConfig, CompletionRequest, CompletionResult, DecisionRequest, DecisionResult, AiKey, ToolCall } from "./types";
 
 /** Per-key first-byte budget for the buffered retry of a refused stream.
  *
@@ -649,12 +649,96 @@ export class AiGateway {
     return parseGatewayJson<T>(content, 'streamed');
   }
 
+  /** Decision-model call (OpenRouter `POST /api/v1/decisions`). Decision
+   *  models such as `typesafe/jev-1.16` reject `/chat/completions` with 400;
+   *  this rides the same key pool/health/rotation with the typed questions
+   *  envelope and returns the per-question answers. */
+  async decide(req: DecisionRequest): Promise<DecisionResult> {
+    const startedAt = Date.now();
+    const maxAttempts = Math.max(1, Number(req.maxAttempts) || (req.provider ? 3 : MAX_ATTEMPTS));
+    const totalBudgetMs = Math.max(1_000, Number(req.totalTimeoutMs) || (req.provider ? 120_000 : 300_000));
+    const deadline = startedAt + totalBudgetMs;
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (Date.now() >= deadline) break;
+      const key = this.selectKey(req);
+      if (!key) throw new AiGatewayError('No AI keys available (all cooling or disabled)');
+      const provider = PROVIDERS[key.provider];
+      if (!provider) throw new AiGatewayError(`AI provider "${key.provider}" is not configured in Settings`, undefined, attempt + 1);
+      const url = decisionsEndpoint(provider.baseURL);
+      const attemptCapMs = Math.max(1_000, Math.min(Number(req.timeoutMs) || DEFAULT_ATTEMPT_TIMEOUT_MS, deadline - Date.now()));
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(this.timeoutError('AI decision timeout')), attemptCapMs);
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${key.key}`,
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          ...provider.headers,
+        };
+        const body: Record<string, unknown> = {
+          model: req.model,
+          questions: req.questions,
+          ...(req.state !== undefined ? { state: req.state } : {}),
+        };
+        const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          const err: any = new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`);
+          err.status = res.status;
+          err.retryAfter = this.parseRetryAfter(res.headers);
+          throw err;
+        }
+        const data: any = await res.json();
+        if (!data || typeof data !== 'object' || !data.answers || typeof data.answers !== 'object') {
+          throw new Error('Decision response returned no answers');
+        }
+        this.pool.reportSuccess(key);
+        this.pool.recordModelAttempt(provider.id, req.model);
+        const usage = {
+          prompt_tokens: Number(data?.usage?.input_tokens ?? 0) || undefined,
+          completion_tokens: Number(data?.usage?.output_tokens ?? 0) || undefined,
+          total_tokens: Number(data?.usage?.input_tokens ?? 0) + Number(data?.usage?.output_tokens ?? 0),
+        };
+        if (data?.usage) await logGatewayUsage(usage);
+        logger.info?.(`[AiGateway] decision served by ${key.id} (${provider.id}/${req.model})`);
+        emitGatewayMetric({
+          provider: key.provider, keyId: key.id, ok: true, status: 200,
+          latencyMs: Date.now() - startedAt, streamed: false,
+          promptTokens: usage.prompt_tokens ?? null, completionTokens: usage.completion_tokens ?? null,
+          totalTokens: usage.total_tokens ?? null, source: metricSource(req),
+        });
+        return {
+          answers: data.answers,
+          model: String(data.model ?? req.model),
+          provider: String(data.provider ?? provider.id),
+          keyId: key.id,
+          usage,
+        };
+      } catch (err) {
+        lastErr = err;
+        const status = this.pool.extractStatus(err);
+        emitGatewayMetric({
+          provider: key.provider, keyId: key.id, ok: false, status: Number(status) || null,
+          errorKind: classifyGatewayError(status, String((err as any)?.message ?? err)),
+          latencyMs: Date.now() - startedAt, streamed: false, source: metricSource(req),
+        });
+        if (!req.keyId) this.pool.reportFailure(key, err, this.extractRetryAfter(err));
+        logger.warn?.(`[AiGateway] decision attempt ${attempt + 1}/${maxAttempts} failed on ${key.id}: ${err instanceof Error ? err.message : String(err)} — immediate failover`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const why = lastErr ? ': ' + String((lastErr as any)?.message ?? lastErr).slice(0, 300) : '';
+    throw new AiGatewayError(`All AI keys exhausted after ${maxAttempts} decision attempts${why}`, lastErr, maxAttempts);
+  }
+
   /** Choose the key for one attempt. A provider-named leg never borrows a
    *  key from a different provider: that leg also pins the provider's model,
    *  and a free model slug sent on the paid key 404s and quarantines the paid
    *  provider (production 2026-12-08). Pool-wide callers (no req.provider)
    *  still degrade across providers by design. */
-  private selectKey(req: CompletionRequest, ignoreCooldown = false): AiKey | null {
+  private selectKey(req: Pick<CompletionRequest, 'provider' | 'keyId' | 'sessionKey'>, ignoreCooldown = false): AiKey | null {
     const key = req.keyId
       ? this.findKey(req.keyId) ?? this.pool.select(req.provider, req.sessionKey, ignoreCooldown)
       : this.pool.select(req.provider, req.sessionKey, ignoreCooldown);

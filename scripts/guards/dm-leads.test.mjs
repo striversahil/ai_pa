@@ -61,15 +61,29 @@ describe('ap_flow webhook intake', () => {
     assert.equal(input.assignedAgentId, 'emp-sales-head');
   });
 
-  it('parses the decision model JSON strictly', () => {
-    assert.deepEqual(apPure.parseApflowDecision({ isLead: true, confidence: 0.92, reason: 'asks for quote' }), { isLead: true, confidence: 0.92, reason: 'asks for quote' });
-    assert.equal(apPure.parseApflowDecision({ isLead: 'false', reason: 'greeting only' }).isLead, false);
-    assert.throws(() => apPure.parseApflowDecision({ confidence: 0.5 }));
-    assert.throws(() => apPure.parseApflowDecision(null));
+  it('builds typed Decisions questions and parses the Decisions API answers', () => {
     assert.equal(apPure.APFLOW_DECISION_MODEL, 'typesafe/jev-1.16');
+    const questions = apPure.buildDecisionQuestions();
+    assert.equal(questions.is_lead.type, 'noul');
+    assert.ok(questions.is_lead.criteria.true && questions.is_lead.criteria.false);
+    assert.equal(questions.category.type, 'choice');
+    const state = apPure.buildDecisionState({
+      sourceName: 'IndiaMART', channel: 'INDIAMART', contactName: 'Meera', company: 'Meera Foods',
+      contactPhone: '', contactEmail: '', rawText: 'Need 500 boxes, share quotation',
+    });
+    assert.ok(state.includes('IndiaMART') && state.includes('Meera Foods') && state.includes('Need 500 boxes'));
+    assert.deepEqual(
+      apPure.parseApflowDecision({ answers: { is_lead: { type: 'noul', noul: 0.98 }, category: { type: 'choice', choice: 'lead', confidence: 1 } } }),
+      { isLead: true, confidence: 1, reason: 'lead' },
+    );
+    assert.equal(apPure.parseApflowDecision({ answers: { is_lead: { type: 'noul', noul: 0.01 }, category: { type: 'choice', choice: 'not_lead' } } }).isLead, false);
+    assert.equal(apPure.parseApflowDecision({ answers: { is_lead: { type: 'noul', noul: 0.49 } } }).isLead, false);
+    assert.throws(() => apPure.parseApflowDecision({ answers: { is_lead: { type: 'refusal' } } }));
+    assert.throws(() => apPure.parseApflowDecision({ answers: {} }));
+    assert.throws(() => apPure.parseApflowDecision(null));
   });
 
-  it('uses the locked core createCaptureLead, Sales Head assignment and idempotent staging', () => {
+  it('uses the decisions endpoint via the gateway, locked core createCaptureLead and idempotent staging', () => {
     const svc = readBe('src/modules/ap-flow/service.ts');
     assert.match(svc, /from '\.\.\/core\/leads'/);
     assert.match(svc, /createCaptureLead\(/);
@@ -77,6 +91,11 @@ describe('ap_flow webhook intake', () => {
     assert.match(svc, /findDmLeadByApflowId\(/);
     assert.match(svc, /recordDmLeadOrigin\(/);
     assert.match(svc, /APFLOW_DECISION_MODEL/);
+    assert.match(svc, /gw\.decide\(/);
+    assert.ok(!svc.includes('completeJson'), 'decision model is not a chat-completions model');
+    const gwIo = readBe('src/shared/ai-gateway-parts/io.ts');
+    assert.match(gwIo, /async decide\(req: DecisionRequest\)/);
+    assert.match(readBe('src/shared/ai-gateway-parts/headers.ts'), /\/decisions/);
     assert.ok(!/INSERT\s+(OR\s+\w+\s+)?INTO\s+"?core_lead/i.test(svc), 'never writes core_lead directly');
     const route = readBe('src/worker/routes/ap-flow.ts');
     assert.match(route, /'\/api\/webhooks\/ap-flow'/);
