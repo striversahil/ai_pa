@@ -106,6 +106,13 @@ describe("lead-engine — capture registry", () => {
     assert.ok(routes.includes("app.patch('/api/leads/capture/:id'"), "new-lead edit must exist");
     assert.match(routes, /createdAt: String\(r\.createdAt \?\? ''\)/, "capture rows carry exact createdAt for the pending timer");
   });
+
+  it("Quick Capture is a shared sales desk, visible to non-root sales viewers", () => {
+    assert.match(routes, /canUseCaptureDesk/);
+    assert.match(routes, /scopes\.includes\('telecalling'\) \|\| scopes\.includes\('enquiry-tracker'\)/);
+    assert.match(routes, /captureScoped = \(me: any, rows: any\[\]\) => \(canUseCaptureDesk\(me\) \? rows\.filter\(isCapture\) : \[\]\)/);
+    assert.match(tabs, /canView\(me, "enquiry-tracker"\) \|\| canView\(me, "telecalling"\)/);
+  });
 });
 
 describe("lead-engine — enquiry wiring", () => {

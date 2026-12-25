@@ -201,18 +201,24 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
   });
 
   // ── Lead Engine capture pipeline (2026-12-15, mig 0238) ─────────────────
-  // Any signed-in viewer reads/creates (the sales capture desk); transitions
-  // re-check the row state server-side. Scope: own leads, team leads their
-  // regions, sales-head/root everything.
+  // One shared sales capture desk: every Sales viewer sees the whole Quick
+  // Capture pipeline (ap_flow / DM leads are assigned to the Sales Head and
+  // have no region, so own/region scoping made them invisible to the sales
+  // team). Transitions still re-check the row state server-side.
 
-  /** Scope filter for capture rows (mirrors the legacy endpoints). */
-  const captureScoped = (p: any, me: any, caller: any, ros: any, rows: any[]) => rows.filter((r) => {
-    if (!isCapture(r)) return false;
-    if (caller.scope === 'ALL' || caller.scope === 'DEPARTMENT') return true;
-    if (caller.scope === 'TEAM') return !!String(r.region ?? '') && (ros?.regions ?? []).includes(String(r.region));
-    const aid = String(ros?.id ?? caller.employeeId ?? '');
-    return !!aid && String(r.assignedAgentId ?? '') === aid;
-  });
+  /** Sales viewers allowed on the shared Quick Capture desk. */
+  const canUseCaptureDesk = (me: any): boolean => {
+    if (!me) return false;
+    if (me.isRoot || me.isAdmin) return true;
+    const scopes = (me.scopes ?? []).map((s: any) => String(s).toLowerCase());
+    const roles = (me.roles ?? []).map((s: any) => String(s).toLowerCase());
+    return scopes.includes('telecalling') || scopes.includes('enquiry-tracker')
+      || scopes.includes('sales') || scopes.includes('sales-head')
+      || roles.includes('sales') || roles.includes('sales-head');
+  };
+
+  /** Shared capture rows for the sales desk; non-sales viewers see none. */
+  const captureScoped = (me: any, rows: any[]) => (canUseCaptureDesk(me) ? rows.filter(isCapture) : []);
 
   const captureActor = (me: any, ros: any) => ({
     name: String(me?.user?.name ?? me?.user?.email ?? 'agent'),
@@ -230,7 +236,6 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const { resolveCaller } = await import('../../modules/core/permissions');
       const { listCaptureLeads } = await import('../../modules/core/leads');
       const caller = await resolveCaller(p, v.me.user?.id ?? null, v.me);
-      const ros = await rosterFor(p, v.me, caller.scope);
       const db = c.env.DB;
       const stage = String(c.req.query('stage') ?? 'all');
       const q = String(c.req.query('q') ?? '');
@@ -241,7 +246,7 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const overlaid = stage === 'qualified' || stage === 'unqualified';
       const all = await withUnqualifiedStage(db, await listCaptureLeads(db, { stage: overlaid ? 'all' : stage, q, limit: 2000 }));
       const rows = overlaid ? all.filter((r) => r.stage === stage) : all;
-      const scoped = captureScoped(p, v.me, caller, ros, rows);
+      const scoped = captureScoped(v.me, rows);
       const total = scoped.length;
       const totalPages = Math.max(1, Math.ceil(total / limit));
       return c.json({

@@ -44,7 +44,8 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     // desks. Everyone on the `sales` automation holds `telecalling`.
     if (canView(me, "telecalling")) out.push({ key: "leaderboard", label: "Leaderboard", icon: "🏆" });
     // Lead Engine (was Quick Capture): the lead pipeline + enquiry tracker.
-    if (canView(me, "enquiry-tracker")) out.push({ key: "quick-capture", label: "Lead Engine", icon: "⚡" });
+    // Every Sales (`telecalling`) holder gets the shared Quick Capture desk.
+    if (canView(me, "enquiry-tracker") || canView(me, "telecalling")) out.push({ key: "quick-capture", label: "Lead Engine", icon: "⚡" });
     // Quotes (was Quotation 2026-12-16): every local quote in one floor-style
     // list; accepting one raises its Sales Order. No external source.
     if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotes", icon: "🧾" });
