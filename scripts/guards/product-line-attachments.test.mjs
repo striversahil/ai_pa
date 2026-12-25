@@ -120,7 +120,7 @@ describe('product-line attachments persistence + routes', () => {
     assert.match(route, /inlineSafe/);
     const productRoutes = be('src', 'worker', 'routes', 'product-line.ts');
     assert.match(productRoutes, /registerProductLineAttachmentRoutes\(app\)/);
-    assert.match(productRoutes, /out\.storageKeys/);
+    assert.match(productRoutes, /deleteProduct\(c\.req\.param\('id'\) \?\? '', async \(keys\)/);
   });
 
   it('attachment writes validate type scope and block unsafe deletes', () => {

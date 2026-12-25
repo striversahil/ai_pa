@@ -116,7 +116,10 @@ export async function concludeProduct(id: string, concluded: boolean, actor: str
   return row;
 }
 
-export async function deleteProduct(id: string): Promise<{ ok: true; storageKeys: string[] }> {
+export async function deleteProduct(
+  id: string,
+  onStorageKeys?: (keys: string[]) => Promise<void> | void,
+): Promise<{ ok: true }> {
   const pid = String(id);
   const current = await (prisma as any).productItem.findUnique({ where: { id: pid } }).catch(() => null);
   if (!current) fail('product not found');
@@ -143,7 +146,8 @@ export async function deleteProduct(id: string): Promise<{ ok: true; storageKeys
   const storageKeys = await removeProductAttachmentRows(pid);
   await (prisma as any).productItem.delete({ where: { id: pid } });
   await touched(pid);
-  return { ok: true, storageKeys };
+  if (onStorageKeys) await onStorageKeys(storageKeys);
+  return { ok: true };
 }
 
 // ── Guide ───────────────────────────────────────────────────────────────────

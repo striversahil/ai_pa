@@ -131,12 +131,13 @@ export function registerProductLineRoutes(app: Hono<{ Bindings: Bindings }>): vo
     try { await requireFullCatalogue(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const { deleteProduct } = await import('../../automations/product-line/update');
-      const out = await deleteProduct(c.req.param('id') ?? '');
-      if (out.storageKeys?.length && c.env.ENQUIRY_FILES) {
-        await Promise.all(out.storageKeys.map((key) => c.env.ENQUIRY_FILES!.delete(key).catch(() => {})));
-      }
+      const out = await deleteProduct(c.req.param('id') ?? '', async (keys) => {
+        if (keys.length && c.env.ENQUIRY_FILES) {
+          await Promise.all(keys.map((key) => c.env.ENQUIRY_FILES!.delete(key).catch(() => {})));
+        }
+      });
       notifyLive(c, { type: LiveEvent.ProductLine });
-      return c.json({ ok: true });
+      return c.json(out);
     } catch (e: any) { return writeError(c, e); }
   });
   // ── Guide ──
