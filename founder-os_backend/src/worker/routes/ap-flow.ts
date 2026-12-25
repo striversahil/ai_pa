@@ -64,9 +64,11 @@ export function registerApFlowRoutes(app: Hono<{ Bindings: Bindings }>): void {
     });
     if (staged.inserted) {
       const job = processIngestedRow({ db: c.env.DB, env: c.env as any }, staged.id).then((outcome) => {
-        if (outcome.ok) {
-          notifyLive(c, { type: LiveEvent.Leads });
+        if (outcome.ok && outcome.digitalLead) {
+          notifyLive(c, { type: LiveEvent.Leads, digitalLead: outcome.digitalLead });
           notifyLive(c, { type: LiveEvent.DigitalMarketing });
+        } else if (outcome.ok && outcome.liveEvent) {
+          notifyLive(c, { type: LiveEvent.Leads });
         }
         return outcome;
       });

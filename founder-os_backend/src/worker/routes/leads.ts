@@ -42,6 +42,7 @@ function shapeLead(r: any): any {
     estimateId: String(r.estimateId ?? ''),
     estNumber: String(r.estNumber ?? ''),
     occurredAt: String(r.occurredAt ?? ''),
+    createdAt: String(r.createdAt ?? ''),
     captureKind: String(r.captureKind ?? ''),
     stage: String((r as any).stage ?? ''),
     leadNo: String((r as any).leadNo ?? ''),

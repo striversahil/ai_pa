@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { bundleToFile, BACKEND_DIR } from "./_bundle.mjs";
+import { bundleToFile, BACKEND_DIR, FRONTEND_SRC } from "./_bundle.mjs";
 
 const captureMod = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, "src/modules/core/lead-capture.ts"))).href);
 const { CAPTURE_COLS, captureValues, insertCaptureRow, insertCaptureRowIgnore } = captureMod;
@@ -104,6 +104,7 @@ describe("lead-engine — capture registry", () => {
       assert.ok(routes.includes(p), `missing route fragment ${p}`);
     }
     assert.ok(routes.includes("app.patch('/api/leads/capture/:id'"), "new-lead edit must exist");
+    assert.match(routes, /createdAt: String\(r\.createdAt \?\? ''\)/, "capture rows carry exact createdAt for the pending timer");
   });
 });
 
@@ -237,13 +238,34 @@ describe("lead-engine — quick capture ui", () => {
     assert.match(capturePane, /"new"/);
     assert.match(capturePane, /"qualified"/);
     assert.match(capturePane, /"unqualified"/);
-    assert.match(capturePane, /fetchCaptureCounts/);
     assert.match(capturePane, /Pager/);
+    assert.match(panel, /fetchCaptureCounts/);
+    assert.match(panel, /count: newCount[\s\S]{0,120}tone: "danger"/);
+    assert.match(capturePane, /count: counts\?\.new[\s\S]{0,120}tone: "danger"/);
     const row = read("founder-os_frontend/src/components/lead-engine/LeadRow.tsx");
     assert.match(row, /Create enquiry/);
     assert.match(row, /Link existing/);
     assert.match(row, /Mark unqualified/);
     assert.match(row, /Open enquiry/);
+  });
+
+  it("New rows carry a highlighted per-second stopwatch until actioned", () => {
+    const row = read("founder-os_frontend/src/components/lead-engine/LeadRow.tsx");
+    assert.match(row, /formatElapsed\(lead\.createdAt, nowMs\)/);
+    assert.match(row, /isNew \? formatElapsed/);
+    assert.match(row, /role="timer"/);
+    assert.match(row, /tabular-nums/);
+    assert.match(capturePane, /setInterval\(\(\) => setNowMs\(Date\.now\(\)\), 1000\)/);
+    assert.match(capturePane, /nowMs=\{nowMs\}/);
+  });
+
+  it("elapsed formatter prints HH:MM:SS and clamps bad timestamps", async () => {
+    const elapsed = await import(bundleToFile(join(FRONTEND_SRC, "lead-engine", "elapsed.ts")));
+    const start = "2026-01-01T00:00:00.000Z";
+    assert.equal(elapsed.formatElapsed(start, Date.parse("2026-01-01T01:02:03.000Z")), "01:02:03");
+    assert.equal(elapsed.formatElapsed(start, Date.parse("2025-12-31T23:59:59.000Z")), "00:00:00");
+    assert.equal(elapsed.formatElapsed("not-a-date", Date.parse(start)), "");
+    assert.equal(elapsed.formatElapsed(start, Date.parse("2026-01-02T02:00:00.000Z")), "26:00:00");
   });
 
   it("unqualify demands a remark and warns it is terminal; edit is New-only", () => {

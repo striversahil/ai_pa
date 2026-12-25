@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { Button, EmptyState, ErrorState, Pager, SkeletonCard, TabBar } from "@/components/ui";
-import type { CaptureLead, CaptureStage } from "@/lead-engine/types";
-import { LEAD_EVENTS, fetchCaptureCounts, fetchCaptureLeads } from "@/lead-engine/api";
+import type { CaptureCounts, CaptureLead, CaptureStage } from "@/lead-engine/types";
+import { LEAD_EVENTS, fetchCaptureLeads } from "@/lead-engine/api";
 import LeadRow from "./LeadRow";
 import NewLeadModal from "./NewLeadModal";
 import UnqualifyDialog from "./UnqualifyDialog";
@@ -16,7 +16,9 @@ import LinkEnquiryModal from "./LinkEnquiryModal";
 // Only three stages exist: New · Qualified · Unqualified.
 type Filter = "all" | CaptureStage;
 
-export default function QuickCapturePane({ onCreateEnquiry, onOpenEnquiry }: {
+export default function QuickCapturePane({ counts, onRefreshCounts, onCreateEnquiry, onOpenEnquiry }: {
+  counts: CaptureCounts | null;
+  onRefreshCounts: () => void;
   onCreateEnquiry: (lead: CaptureLead) => void;
   onOpenEnquiry: (enquiryId: string) => void;
 }) {
@@ -27,16 +29,25 @@ export default function QuickCapturePane({ onCreateEnquiry, onOpenEnquiry }: {
   const [editing, setEditing] = useState<CaptureLead | null>(null);
   const [unqualifying, setUnqualifying] = useState<CaptureLead | null>(null);
   const [linking, setLinking] = useState<CaptureLead | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const counts = useLiveQuery(useCallback(() => fetchCaptureCounts(), []), { events: LEAD_EVENTS });
   const list = useLiveQuery(
     useCallback(() => fetchCaptureLeads({ stage: filter, q: q.trim() || undefined, page, limit: 50 }), [filter, q, page]),
     { events: LEAD_EVENTS, deps: [filter, q, page] },
   );
-  const refresh = useCallback(() => { counts.refresh(); list.refresh(); }, [counts, list]);
+  const refresh = useCallback(() => { list.refresh(); onRefreshCounts(); }, [list, onRefreshCounts]);
 
   const leads = list.data?.leads ?? [];
   const totalPages = list.data?.totalPages ?? 1;
+  const hasNew = leads.some((l) => l.stage === "new");
+
+  // One shared 1-second ticker for every visible New row (no per-row timers).
+  useEffect(() => {
+    if (!hasNew) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [hasNew]);
 
   return (
     <div className="space-y-3">
@@ -46,10 +57,16 @@ export default function QuickCapturePane({ onCreateEnquiry, onOpenEnquiry }: {
           variant="segmented"
           ariaLabel="Lead stage"
           items={[
-            { key: "all", label: "All", count: counts.data?.all },
-            { key: "new", label: "New", count: counts.data?.new },
-            { key: "qualified", label: "Qualified", count: counts.data?.qualified },
-            { key: "unqualified", label: "Unqualified", count: counts.data?.unqualified },
+            { key: "all", label: "All", count: counts?.all },
+            {
+              key: "new",
+              label: "New",
+              count: counts?.new,
+              tone: "danger",
+              title: "New leads not yet created into an enquiry or marked unqualified",
+            },
+            { key: "qualified", label: "Qualified", count: counts?.qualified },
+            { key: "unqualified", label: "Unqualified", count: counts?.unqualified },
           ]}
           active={filter}
           onChange={(f) => { setFilter(f); setPage(1); }}
@@ -80,6 +97,7 @@ export default function QuickCapturePane({ onCreateEnquiry, onOpenEnquiry }: {
             <LeadRow
               key={l.id}
               lead={l}
+              nowMs={nowMs}
               onCreateEnquiry={onCreateEnquiry}
               onLink={setLinking}
               onEdit={setEditing}

@@ -34,7 +34,7 @@ export function registerDigitalMarketingRoutes(app: Hono<{ Bindings: Bindings }>
     try {
       const r = await createDigitalLeadCapture(c.env.DB, (body ?? {}) as any, actor);
       if (!r.ok) return c.json({ error: r.error ?? 'capture failed' }, 400);
-      notifyLive(c, { type: LiveEvent.Leads });
+      notifyLive(c, { type: LiveEvent.Leads, ...(r.digitalLead ? { digitalLead: r.digitalLead } : {}) });
       notifyLive(c, { type: LiveEvent.DigitalMarketing });
       return c.json({ ok: true, id: r.id }, 201);
     } catch (e: any) { return c.json({ error: e?.message ?? 'capture failed' }, 500); }

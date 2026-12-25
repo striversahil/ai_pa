@@ -15,6 +15,7 @@ import { mapInbound } from './mappers';
 import { normalizeIndianPhone } from './pure';
 import { getRow, markFailed, markProcessed } from './store';
 import type { CanonicalEmail, CanonicalEstimate, CanonicalLead, CanonicalMessage, IngestRow, SqlDb } from './types';
+import type { DigitalLeadSummary } from '../dm-leads/store';
 
 export interface ProcessorContext {
   db: SqlDb;
@@ -27,6 +28,7 @@ export interface ProcessOutcome {
   error?: string;
   liveEvent?: string;
   skipped?: string;
+  digitalLead?: DigitalLeadSummary | null;
 }
 
 function systemViewer(source: string): any {

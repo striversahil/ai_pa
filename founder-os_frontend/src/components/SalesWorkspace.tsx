@@ -21,6 +21,7 @@ const Analyzer = dynamic(() => import("./QuoteAnalyzer"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("./campaigns/CampaignsPanel"), { ssr: false });
 const QuotationBoard = dynamic(() => import("./core-quote/QuotationBoard"), { ssr: false });
 const LeadEnginePanel = dynamic(() => import("./lead-engine/LeadEnginePanel"), { ssr: false });
+const DigitalLeadAlert = dynamic(() => import("./lead-engine/DigitalLeadAlert"), { ssr: false });
 const MasterDataView = dynamic(() => import("./master-data/MasterDataView"), { ssr: false });
 const SalesDispatchPanel = dynamic(() => import("./SalesDispatchPanel"), { ssr: false });
 const FieldStaffPanel = dynamic(() => import("./FieldStaffPanel"), { ssr: false });
@@ -59,6 +60,7 @@ export default function SalesWorkspace() {
       {active === "field" && <FieldStaffPanel />}
       {active === "objections" && <SalesObjectionsPanel />}
       {active === "controller" && <SalesControllerPanel />}
+      <DigitalLeadAlert onOpen={() => setActive("quick-capture")} />
     </SectionTabs>
   );
 }

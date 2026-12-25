@@ -10,7 +10,7 @@ import { getAppSettings, parseAiProvidersJson } from '../../shared/app-settings'
 import { createCaptureLead } from '../core/leads';
 import { markFailed, markProcessed } from '../ingestion/store';
 import type { IngestRow } from '../ingestion/types';
-import { findDmLeadByApflowId, recordDmLeadOrigin } from '../dm-leads/store';
+import { findDmLeadByApflowId, getDigitalLeadSummary, recordDmLeadOrigin, type DigitalLeadSummary } from '../dm-leads/store';
 import { resolveSalesHeadId } from '../dm-leads/sales-head';
 import {
   APFLOW_DECISION_MODEL,
@@ -28,6 +28,7 @@ export interface ApflowProcessOutcome {
   error?: string;
   coreRefId?: string;
   liveEvent?: string;
+  digitalLead?: DigitalLeadSummary | null;
 }
 
 /** The Decisions API lives on OpenRouter; pick the enabled provider that owns
@@ -144,7 +145,8 @@ export async function processApflowIngestRow(
       JSON.stringify({ decision, apflowLeadId: lead.id, captureLeadId: created.id }),
       created.id,
     );
-    return { ok: true, coreRefId: created.id, liveEvent: 'leads' };
+    const digitalLead = await getDigitalLeadSummary(db, created.id);
+    return { ok: true, coreRefId: created.id, liveEvent: 'leads', digitalLead };
   } catch (e: any) {
     const error = String(e?.message ?? e ?? 'capture failed');
     await markFailed(db, row.id, error);

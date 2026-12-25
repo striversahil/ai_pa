@@ -29,6 +29,19 @@ export interface CaptureLead {
   estimateId: string;
   estNumber: string;
   occurredAt: string;
+  /** Exact capture time (ISO) — drives the pending stopwatch on New rows. */
+  createdAt: string;
+}
+
+/** Summary carried on the live `leads` event by ap_flow / DM Lead Capture. */
+export interface DigitalLeadSummary {
+  id: string;
+  leadNo: string;
+  sourceName: string;
+  contactName: string;
+  clientCompany: string;
+  rawText: string;
+  createdAt: string;
 }
 
 export interface CaptureCounts {

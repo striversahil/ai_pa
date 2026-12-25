@@ -14,7 +14,7 @@ import { withUnqualifiedStage } from '../enquiries/unqualify';
 import { resolvePeriod } from '../../automations/telecalling/service-parts/pure';
 import { kolkataDayString } from '../../shared/ist-time';
 import { resolveSalesHeadId } from './sales-head';
-import { enquiryLabelsByIds, listDmLeadsInRange, recordDmLeadOrigin } from './store';
+import { enquiryLabelsByIds, getDigitalLeadSummary, listDmLeadsInRange, recordDmLeadOrigin, type DigitalLeadSummary } from './store';
 import { isDmCaptureSource, DM_CAPTURE_SOURCES } from './sources';
 
 export interface DmCaptureInput {
@@ -32,7 +32,7 @@ export async function createDigitalLeadCapture(
   db: any,
   input: DmCaptureInput,
   actor: LeadActor,
-): Promise<{ ok: boolean; id?: string; error?: string }> {
+): Promise<{ ok: boolean; id?: string; error?: string; digitalLead?: DigitalLeadSummary | null }> {
   try {
     if (!db) return { ok: false, error: 'unavailable' };
     const source = String(input?.sourceName ?? '').trim();
@@ -57,7 +57,8 @@ export async function createDigitalLeadCapture(
     }, actor);
     if (!created.ok || !created.id) return { ok: false, error: created.error ?? 'capture failed' };
     await recordDmLeadOrigin(db, { leadId: created.id, origin: 'manual' });
-    return { ok: true, id: created.id };
+    const digitalLead = await getDigitalLeadSummary(db, created.id);
+    return { ok: true, id: created.id, digitalLead };
   } catch (e: any) {
     return { ok: false, error: e?.message ?? 'capture failed' };
   }

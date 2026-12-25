@@ -97,10 +97,13 @@ describe('ap_flow webhook intake', () => {
     assert.match(gwIo, /async decide\(req: DecisionRequest\)/);
     assert.match(readBe('src/shared/ai-gateway-parts/headers.ts'), /\/decisions/);
     assert.ok(!/INSERT\s+(OR\s+\w+\s+)?INTO\s+"?core_lead/i.test(svc), 'never writes core_lead directly');
+    assert.match(svc, /getDigitalLeadSummary\(/);
+    assert.match(svc, /digitalLead/);
     const route = readBe('src/worker/routes/ap-flow.ts');
     assert.match(route, /'\/api\/webhooks\/ap-flow'/);
     assert.match(route, /verifyApflowSignature\(/);
     assert.match(route, /insertIngested\(/);
+    assert.match(route, /notifyLive\(c, \{ type: LiveEvent\.Leads, digitalLead: outcome\.digitalLead \}\)/);
     assert.match(readBe('src/worker.ts'), /registerApFlowRoutes\(app\)/);
     assert.match(readBe('src/modules/ingestion/processor.ts'), /ap_flow/);
     const head = readBe('src/modules/dm-leads/sales-head.ts');
@@ -133,12 +136,34 @@ describe('DM lead capture sources + dashboard', () => {
     assert.match(svc, /resolveSalesHeadId\(/);
     assert.match(svc, /resolvePeriod\(/);
     assert.match(svc, /withUnqualifiedStage\(/);
+    assert.match(svc, /getDigitalLeadSummary\(/);
+    assert.match(svc, /digitalLead/);
     const route = readBe('src/worker/routes/digital-marketing.ts');
     assert.match(route, /'\/api\/digital-marketing\/lead-capture'/);
     assert.match(route, /createDigitalLeadCapture\(/);
+    assert.match(route, /notifyLive\(c, \{ type: LiveEvent\.Leads, \.\.\.\(r\.digitalLead/);
     const sql = readBe('migrations/0277_hlp_dm_lead.sql');
     assert.match(sql, /CREATE TABLE IF NOT EXISTS hlp_dm_lead/);
     assert.match(sql, /apflowLeadId/);
+    const store = readBe('src/modules/dm-leads/store.ts');
+    assert.match(store, /export interface DigitalLeadSummary/);
+    assert.match(store, /getDigitalLeadSummary/);
+  });
+
+  it('digital lead live event drives the persistent bottom-right Sales toast', () => {
+    const alert = readFe('components/lead-engine/DigitalLeadAlert.tsx');
+    assert.match(alert, /useLiveEvent/);
+    assert.match(alert, /e\.digitalLead/);
+    assert.match(alert, /LiveToast/);
+    assert.match(alert, /onDismiss/);
+    assert.ok(!alert.includes('setTimeout'), 'digital lead alert stays until clicked/dismissed');
+    const sales = readFe('components/SalesWorkspace.tsx');
+    assert.match(sales, /DigitalLeadAlert/);
+    assert.match(sales, /onOpen=\{\(\) => setActive\("quick-capture"\)\}/);
+    const toast = readFe('components/enquiry-tracker/LiveToast.tsx');
+    assert.match(toast, /"digital"/);
+    assert.match(toast, /New digital lead/);
+    assert.match(toast, /Open Quick Capture/);
   });
 
   it('DM dashboard uses the shared Sales period picker and shows live stages', () => {

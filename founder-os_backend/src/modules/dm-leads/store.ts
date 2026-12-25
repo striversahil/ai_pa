@@ -9,6 +9,40 @@ export interface DmLeadOriginInput {
   decisionJson?: string;
 }
 
+/** Minimal lead facts carried on the live `leads` event so the Sales view
+ *  can flash a bottom-right digital-lead alert without another fetch. */
+export interface DigitalLeadSummary {
+  id: string;
+  leadNo: string;
+  sourceName: string;
+  contactName: string;
+  clientCompany: string;
+  rawText: string;
+  createdAt: string;
+}
+
+export async function getDigitalLeadSummary(db: any, leadId: string): Promise<DigitalLeadSummary | null> {
+  try {
+    if (!db || !leadId) return null;
+    const row: any = await db.prepare(
+      `SELECT "id", "leadNo", "sourceName", "contactName", "clientCompany", "rawText", "createdAt"
+         FROM "core_lead" WHERE "id" = ? LIMIT 1`,
+    ).bind(String(leadId)).first().catch(() => null);
+    if (!row) return null;
+    return {
+      id: String(row.id ?? ''),
+      leadNo: String(row.leadNo ?? ''),
+      sourceName: String(row.sourceName ?? ''),
+      contactName: String(row.contactName ?? ''),
+      clientCompany: String(row.clientCompany ?? ''),
+      rawText: String(row.rawText ?? '').slice(0, 500),
+      createdAt: String(row.createdAt ?? ''),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function recordDmLeadOrigin(db: any, input: DmLeadOriginInput): Promise<void> {
   const now = new Date().toISOString();
   await db.prepare(
