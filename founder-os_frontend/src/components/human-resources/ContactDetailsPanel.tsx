@@ -116,7 +116,7 @@ export default function ContactDetailsPanel({ canManage }: { canManage: boolean 
               </div>
               <div className="mt-2 flex items-center gap-2">
                 {contact.phone ? (
-                  <a href={`tel:${contact.phone.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400">
+                  <a href={`tel:${contact.phone.split(" / ")[0].replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400">
                     ☎ {contact.phone}
                   </a>
                 ) : (

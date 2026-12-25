@@ -18,6 +18,7 @@ const policyStore = readFileSync(join(BACKEND_DIR, "src/automations/human-resour
 const schema = readFileSync(join(BACKEND_DIR, "prisma/schema.prisma"), "utf8");
 const migUtility = readFileSync(join(BACKEND_DIR, "migrations/0264_hr_utility.sql"), "utf8");
 const migPlus = readFileSync(join(BACKEND_DIR, "migrations/0265_hr_attendance_policy_plus.sql"), "utf8");
+const migBackfill = readFileSync(join(BACKEND_DIR, "migrations/0279_hr_utility_backfill.sql"), "utf8");
 const auditCatalog = readFileSync(join(BACKEND_DIR, "src/shared/audit-catalog.ts"), "utf8");
 
 const feDash = readFileSync(join(FRONTEND_SRC, "components/HumanResourcesDashboard.tsx"), "utf8");
@@ -110,6 +111,19 @@ describe("utility: contact details + daily cleaning checklist", () => {
     assert.match(feCleaning, /setCleaningMark\(/);
     assert.match(feCleaning, /The checklist repeats every day/);
     assert.match(feApi, /\/api\/human-resources\/utility\/cleaning\/marks/);
+  });
+
+  it("backfills the founder's contact + checklist export idempotently (mig 0279)", () => {
+    const contacts = new Set(migBackfill.match(/hr-utility-contact-\d{4}/g) ?? []);
+    const tasks = new Set(migBackfill.match(/hr-cleaning-task-\d{4}/g) ?? []);
+    assert.equal(contacts.size, 76);
+    assert.equal(tasks.size, 13);
+    assert.equal((migBackfill.match(/INSERT OR IGNORE INTO "HumanResourcesUtilityContact"/g) ?? []).length, 1);
+    assert.equal((migBackfill.match(/INSERT OR IGNORE INTO "HumanResourcesCleaningTask"/g) ?? []).length, 1);
+    assert.match(migBackfill, /'\+91 83294 34664 \/ \+91 83780 11248'/);
+    // Daily checklist starts unchecked: export done flags are not imported.
+    assert.doesNotMatch(migBackfill, /HumanResourcesCleaningCheck/);
+    assert.match(feContacts, /contact\.phone\.split\(" \/ "\)\[0\]/);
   });
 });
 
