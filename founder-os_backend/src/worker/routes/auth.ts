@@ -5,6 +5,7 @@ import type { Hono } from 'hono';
 import { authStore, publicOrigin, isSecure, AuthRoutes, type Bindings } from '../context';
 import { readBody } from '../http';
 import { getViewerMe } from '../viewer';
+import { resolveEmployeeAccess } from '../../modules/auth/employee-access';
 
 const setCookies = (c: any, v?: string | string[]) => {
   for (const one of v ? [v].flat() : []) c.header('Set-Cookie', one, { append: true });
@@ -30,6 +31,12 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Bindings }>): void {
     // rebuilds its whole sidebar/permissions from this one payload.
     const me = await getViewerMe(c);
     if (!me) return c.json({ error: 'Not authenticated' }, 401);
+    if (!me.isRoot) {
+      const access = await resolveEmployeeAccess(me, (c.env as any)?.DB).catch(() => ({ status: 'unlinked' as const }));
+      if (access.status === 'inactive') {
+        return c.json({ error: 'Your employee account is inactive in HR. Contact HR to reactivate it.', code: 'EMPLOYEE_INACTIVE' }, 403);
+      }
+    }
     return c.json(me);
   });
   app.post('/api/auth/logout', async (c) => {

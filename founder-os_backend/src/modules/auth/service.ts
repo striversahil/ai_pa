@@ -3,6 +3,7 @@ import { AuthStore, createAuthStore } from "./store";
 import { buildGoogleAuthUrl, exchangeGoogleCode, GoogleConfig } from "./google";
 import { SESSION_COOKIE, SESSION_MAX_AGE, readSessionCookie } from "./session";
 import { cached, cacheDel, cacheDelPrefix } from "../../shared/cache";
+import { resolveEmployeeAccessForEmail } from "./employee-access";
 
 /** Scope that grants user & role management (Admin panel) WITHOUT root access.
  *  Holders can assign roles, but top-down only: never the root user, never
@@ -144,6 +145,13 @@ export async function completeLogin(
   };
   const profile = await exchangeGoogleCode(cfgWithOrigin, code);
   const user = await store.upsertUser(profile);
+  // HR active is supreme: never mint a session for a deactivated employee.
+  if (!user.isRoot && env?.DB) {
+    const access = await resolveEmployeeAccessForEmail(user.email, env.DB).catch(() => ({ status: 'unlinked' as const }));
+    if (access.status === 'inactive') {
+      throw new AuthError("FORBIDDEN", "Your employee account is inactive in HR. Contact HR to reactivate it.", 403);
+    }
+  }
   const expiresAt = Date.now() + SESSION_MAX_AGE * 1000;
   const sessionId = await store.createSession(user.id, expiresAt);
   return { sessionId, user };

@@ -35,11 +35,11 @@ export async function listFieldStaff(db: Db): Promise<any[]> {
   let res: any = await db.prepare(
     `SELECT t.id, t.name, t.region, t.type ${STAFF_DISPLAY_COLS}
        FROM Telecaller t ${STAFF_DISPLAY_JOIN}
-      WHERE t.type = 'field_staff' AND (t.deleted IS NULL OR t.deleted = 0) ORDER BY t.name`,
+      WHERE t.type = 'field_staff' AND (t.deleted IS NULL OR t.deleted = 0) AND coalesce(t.active, 1) = 1 ORDER BY t.name`,
   ).all().catch(() => null);
   if (!res) {
     res = await db.prepare(
-      `SELECT id, name, region, type FROM Telecaller WHERE type = 'field_staff' AND (deleted IS NULL OR deleted = 0) ORDER BY name`,
+      `SELECT id, name, region, type FROM Telecaller WHERE type = 'field_staff' AND (deleted IS NULL OR deleted = 0) AND coalesce(active, 1) = 1 ORDER BY name`,
     ).all();
   }
   return (res as any)?.results ?? [];
@@ -47,10 +47,10 @@ export async function listFieldStaff(db: Db): Promise<any[]> {
 
 export async function resolveFieldStaffRow(db: Db, id: string): Promise<any | null> {
   const row: any = await db.prepare(
-    `SELECT id, name, region, type, deleted, absentSince FROM Telecaller WHERE id = ? LIMIT 1`,
+    `SELECT id, name, region, type, deleted, active, absentSince FROM Telecaller WHERE id = ? LIMIT 1`,
   ).bind(id).first();
   if (!row) return null;
-  if (row.deleted) return null;
+  if (row.deleted || row.active === false || row.active === 0) return null;
   if (String(row.type ?? '') !== 'field_staff') return null;
   return row;
 }

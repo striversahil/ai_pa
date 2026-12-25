@@ -34,7 +34,7 @@ const HEADS_SQL =
 
 export async function listDialerPeople(db: Db): Promise<DialerPerson[]> {
   const [roster, heads, index] = await Promise.all([
-    db.prepare('SELECT id, name, email, type, region FROM Telecaller ORDER BY name')
+    db.prepare('SELECT id, name, email, type, region FROM Telecaller WHERE coalesce(active, 1) = 1 ORDER BY name')
       .all().catch(() => ({ results: [] })),
     db.prepare(HEADS_SQL).all().catch(() => ({ results: [] })),
     loadEmployeeNameIndex().catch(() => new Map()),

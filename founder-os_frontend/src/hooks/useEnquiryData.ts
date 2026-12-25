@@ -526,20 +526,25 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
   });
 
   const currentAgent = useMemo(() => {
-    const fallback = { id: '', name: 'Sales Agent', initials: 'SA', color: '#6366f1', status: 'active' as const };
+    const displayName = String(me?.user?.name || 'Sales Agent');
+    const fallback = {
+      id: '', name: displayName, initials: initialsOf(displayName),
+      color: '#6366f1', status: 'active' as const,
+    };
     if (userEmail) {
       const local = (e: string): string => e.split('@')[0].trim();
-      // Same roster rule as the backend lead inference: exact email first,
-      // then local-part (bare `buisales4` vs full login), so the signed-in
-      // agent always resolves to their own telecaller roster row (e.g. Muskan).
+      // Same rule as the backend lead inference: exact email first, then
+      // local-part, so the signed-in agent/Sales Head resolves to their own
+      // row. Never fall back to the first roster agent — that wrongly credited
+      // every Sales Head lead to whichever agent happened to sort first.
       const self = agents.find((a) => {
         const e = String((a as any)?.email ?? '').toLowerCase().trim();
         return e && (e === userEmail || local(e) === local(userEmail));
       });
       if (self) return self;
     }
-    return agents[0] || fallback;
-  }, [agents, userEmail]);
+    return fallback;
+  }, [agents, userEmail, me]);
 
   const persist = async (method: string, path: string, body?: any) => {
     const res = await fetch(path, {

@@ -10,6 +10,7 @@
 import type { OrgChartPosition, OrgPerson } from "@/org/api";
 import { positionFromChart, responsibilityLine } from "@/hr/organization";
 import { relActive } from "@/lib/format";
+import { rosterTypeFor } from "@/org/access";
 
 const WING_CHIP: Record<string, string> = {
   Sales: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300",
@@ -19,16 +20,28 @@ const WING_CHIP: Record<string, string> = {
 
 function SalesLine({ p }: { p: OrgPerson }) {
   const r = p.roster;
-  if (!r) return null;
+  const salesSeat = rosterTypeFor(String(p.employee.designation ?? ""), p.loginPosition);
+  if (!r) {
+    if (!p.employee.active || !salesSeat) return null;
+    return (
+      <div className="mt-1 flex flex-wrap gap-1">
+        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">Unassigned — no seat/regions</span>
+      </div>
+    );
+  }
   const bits: string[] = [];
   if (r.type) bits.push(r.type === "field_staff" ? "Field Staff" : r.type === "team_lead" ? "Team Lead" : "Telecaller");
   if (r.regions?.length) bits.push(r.regions.join(" + "));
   else if (r.region) bits.push(r.region);
+  const unassigned = !(r.regions?.length || r.region);
   return (
     <div className="mt-1 flex flex-wrap gap-1">
       {bits.map((b) => (
         <span key={b} className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-300">{b}</span>
       ))}
+      {unassigned && (
+        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">Unassigned — pick regions</span>
+      )}
       {r.whatsapp && (
         <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-300">WA {r.whatsapp}</span>
       )}

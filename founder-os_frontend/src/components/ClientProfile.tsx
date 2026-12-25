@@ -112,7 +112,15 @@ export default function ClientProfile({ selectedEnquiry: e, agents, redacted = f
         </Row>
         <Row label="Lead by">
           <select value={e.assignedAgentId} onChange={(ev) => onUpdateAgent(e.id, ev.target.value)} className={selectCls} aria-label="Lead by">
-            {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            <option value="">Unassigned</option>
+            {e.assignedAgentId && !agents.some((a) => a.id === e.assignedAgentId) ? (
+              <option value={e.assignedAgentId}>Inactive / former lead</option>
+            ) : null}
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}{a.type === "sales_head" ? " · Sales Head" : ""}
+              </option>
+            ))}
           </select>
         </Row>
         <Row label="Priority"><PriorityBadge priority={e.priority} /></Row>

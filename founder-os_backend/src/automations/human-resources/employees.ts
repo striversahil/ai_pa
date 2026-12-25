@@ -8,6 +8,9 @@ import { templateComponentsForCopy } from './templates';
 import { createWithEmployeeCode } from './employee-codes';
 import { assertShift } from './shifts';
 import { mirrorRosterRemoved, mirrorRosterRow } from '../../modules/core/sync';
+import { clearSalesAssignment } from '../../modules/org/sales-profile';
+import { invalidateEmployeeAccessCaches } from '../../modules/auth/employee-access';
+import { invalidateAllSessionCaches } from '../../modules/auth/service';
 import { DATA_CACHE_PREFIX, DATA_TTL_MS, invalidateEmployeeNameCaches, invalidateHumanResourcesCache } from './cache';
 import { employeeDisplayName } from '../../shared/employee-name';
 import type { SalaryComponentInput } from './types';
@@ -142,7 +145,28 @@ export async function updateEmployee(id: string, input: Record<string, any>) {
   if (mergedMode === 'designation' && !designation) {
     throw new HrError('designation is required when the display name is the designation');
   }
-  const row: any = await prisma.humanResourcesMember.update({ where: { id }, data: patch });
+  const wasActive = current.active !== false;
+  const updated: any = await prisma.humanResourcesMember.update({ where: { id }, data: patch });
+  // HR active is supreme: deactivation removes the sales seat/regions/team
+  // lead; reactivation keeps them cleared so the sales head reassigns them.
+  let row = updated;
+  const nowInactive = patch.active === false;
+  const reactivated = !wasActive && patch.active === true;
+  if (nowInactive || reactivated) {
+    const cleared = await clearSalesAssignment(prisma, id, current);
+    if (cleared) {
+      row = (await prisma.humanResourcesMember.findUnique({ where: { id } }).catch(() => updated)) ?? updated;
+    }
+  }
+  const accessAffected = patch.active !== undefined
+    || patch.deleted !== undefined
+    || patch.email !== undefined
+    || patch.loginEmail !== undefined
+    || patch.name !== undefined;
+  if (accessAffected) {
+    await invalidateEmployeeAccessCaches();
+    invalidateAllSessionCaches();
+  }
   await invalidateEmployeeNameCaches();
   await mirrorRosterRow('human_resources_member', row);
   return employeeJson(row, await componentsFor(id), await templateFor(row));
@@ -152,6 +176,9 @@ export async function deleteEmployee(id: string) {
   const row: any = await prisma.humanResourcesMember.findUnique({ where: { id } });
   if (!row || row.deleted) throw new HrError('employee not found', 404);
   await prisma.humanResourcesMember.update({ where: { id }, data: { deleted: true, active: false } });
+  await clearSalesAssignment(prisma, id, row);
+  await invalidateEmployeeAccessCaches();
+  invalidateAllSessionCaches();
   await invalidateEmployeeNameCaches();
   await mirrorRosterRemoved('human_resources_member', id);
 }

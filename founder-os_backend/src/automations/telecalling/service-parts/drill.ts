@@ -231,7 +231,7 @@ export async function loadFollowUps(opts: {
 export async function loadRoster(): Promise<{ telecallers: any[]; nameById: Map<string, string> }> {
   // Roster + HR name index are independent D1 reads — one round-trip phase.
   const [telecallers, employees] = await Promise.all([
-    prisma.telecaller.findMany({ where: { deleted: false }, orderBy: { order: 'asc' } }).catch((e: any) => {
+    (prisma as any).telecaller.findMany({ where: { deleted: false, active: true }, orderBy: { order: 'asc' } }).catch((e: any) => {
       logger.warn({ err: e?.message }, 'drill roster read failed');
       return [] as any[];
     }),

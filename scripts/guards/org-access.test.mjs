@@ -75,7 +75,8 @@ describe('org person contract (one save, server-decided)', () => {
     assert.ok(!read(join('modules', 'sales-regions', 'regions.ts')).includes('loadPositionAllotment'), 'position-wise allotment retired (mig 0179)');
     assert.ok(io.includes('updateEmployee'), 'employee master write reused (office phone included)');
     assert.ok(!io.includes('mirrorRosterRow') && !io.includes('prisma.telecaller'), 'no shadow roster row: the employee row is the sales row');
-    assert.ok(io.includes('invalidateRiskCache'), 'leaderboard cache busted on save');
+    assert.ok(io.includes('bustSalesCaches'), 'leaderboard cache busted on save');
+    assert.ok(read(join('modules', 'org', 'sales-profile.ts')).includes('invalidateRiskCache'), 'cache bust lives in the shared sales-profile helper');
     assert.ok(!io.includes('setUserScopes') && !io.includes('auth_user'), 'HR save never writes scopes (roles own access)');
   });
 

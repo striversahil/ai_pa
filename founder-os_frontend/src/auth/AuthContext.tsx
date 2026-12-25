@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { AuthUserMe, canView } from "./permissions";
 import { startViewAs, stopViewAs } from "@/api/auth-view-as";
+import { useLiveEvent } from "@/hooks/useLiveData";
 
 interface AuthContextValue {
   me: AuthUserMe | null;
@@ -16,6 +17,8 @@ interface AuthContextValue {
   viewAsBusy: boolean;
   enterViewAs: (userId: string) => Promise<void>;
   exitViewAs: () => Promise<void>;
+  /** Non-null when HR has deactivated this employee (server-enforced). */
+  inactiveMessage: string | null;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -24,6 +27,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<AuthUserMe | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewAsBusy, setViewAsBusy] = useState(false);
+  const [inactiveMessage, setInactiveMessage] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -32,13 +36,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         : undefined;
       if (pre) {
         delete (window as any).__fosPreload.auth;
-        setMe((await pre) ?? null);
-        return;
+        const preloaded = await pre;
+        if (preloaded) {
+          setInactiveMessage(null);
+          setMe(preloaded);
+          return;
+        }
+        // Null means 401 OR a 403 EMPLOYEE_INACTIVE — fetch once to tell them apart.
       }
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (res.ok) {
+        setInactiveMessage(null);
         setMe(await res.json());
       } else {
+        const body = await res.json().catch(() => null);
+        if (res.status === 403 && body?.code === "EMPLOYEE_INACTIVE") {
+          setInactiveMessage(String(body?.error || "Your employee account is inactive in HR."));
+        } else {
+          setInactiveMessage(null);
+        }
         setMe(null);
       }
     } catch {
@@ -52,6 +68,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  // HR deactivation/reactivation is enforced server-side; when HR saves an
+  // employee, re-check /api/auth/me so an open tab moves to the blocked screen
+  // (or back in) immediately.
+  useLiveEvent((e) => {
+    if (e?.type === "human-resources") void refresh();
+  });
+
   const login = useCallback(() => {
     window.location.href = "/api/auth/google";
   }, []);
@@ -60,6 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Never leave an impersonation open behind a logout.
     await fetch("/api/auth/view-as", { method: "DELETE" }).catch(() => {});
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    setInactiveMessage(null);
     setMe(null);
   }, []);
 
@@ -100,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         viewAsBusy,
         enterViewAs,
         exitViewAs,
+        inactiveMessage,
       }}
     >
       {children}

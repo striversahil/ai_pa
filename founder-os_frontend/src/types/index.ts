@@ -8,7 +8,7 @@ export interface Agent {
    *  signed-in user to their own agent row. */
   email?: string | null;
   /** Sales-roster type: dashboard telecaller vs field staff (referred leads). */
-  type?: 'telecaller' | 'field_staff';
+  type?: 'telecaller' | 'field_staff' | 'sales_head';
   /** Region (R1–R4) from the sales roster; '' = unmapped. */
   region?: string;
 }

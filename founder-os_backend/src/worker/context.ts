@@ -25,6 +25,7 @@ import { DASHBOARD_SLUGS } from '../modules/automation/dashboardSlugs';
 import { isSystemGeneratedComment } from '../shared/systemComment';
 import { getEstimatesPayload } from '../shared/estimates-cache';
 import { getViewerMe } from './viewer';
+import { resolveEmployeeAccess } from '../modules/auth/employee-access';
 import { setGatewayMetricSink } from '../shared/ai-gateway-parts/metrics';
 import { recordKeyCall } from './ai-gateway-health';
 import { readViewAsCookie, isReadOnlyViewAsRequest, clearViewAsCookieHeader } from '../modules/auth/view-as-pure';
@@ -593,6 +594,15 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     if (!me) {
       if (c.req.header('upgrade')?.toLowerCase() === 'websocket') return c.body(null, 401);
       return c.json({ error: 'Authentication required' }, 401);
+    }
+    // HR active is supreme: a deactivated employee is cut off from every API
+    // and live socket even when Users & Permissions still grants dashboards.
+    if (!me.isRoot) {
+      const access = await resolveEmployeeAccess(me, (c.env as any)?.DB).catch(() => ({ status: 'unlinked' as const }));
+      if (access.status === 'inactive') {
+        if (c.req.header('upgrade')?.toLowerCase() === 'websocket') return c.body(null, 403);
+        return c.json({ error: 'Your employee account is inactive in HR. Contact HR to reactivate it.', code: 'EMPLOYEE_INACTIVE' }, 403);
+      }
     }
     if (isSalesDataPath(path) && !isApproved(me)) return c.json({ error: 'Approval required' }, 403);
     await next();

@@ -23,6 +23,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { prisma } from '../../shared/prisma';
 import { istDayKey } from '../enquiries/types';
+import { isLeadOwnerId } from '../enquiries/lead-owners';
 import type { CoreQuote, QuoteStatus } from './types';
 
 /** The Estimate row a quotation projects onto. */
@@ -49,8 +50,7 @@ async function ownerOf(enquiryId: string): Promise<string> {
   const e: any = await (prisma as any).enquiry.findUnique({ where: { id: enquiryId }, select: { assignedAgentId: true } }).catch(() => null);
   const agent = String(e?.assignedAgentId ?? '').trim();
   if (!agent) return '';
-  const tc: any = await (prisma as any).telecaller.findUnique({ where: { id: agent }, select: { id: true } }).catch(() => null);
-  return tc ? agent : '';
+  return (await isLeadOwnerId(prisma as any, agent).catch(() => false)) ? agent : '';
 }
 
 function headerOf(q: CoreQuote) {

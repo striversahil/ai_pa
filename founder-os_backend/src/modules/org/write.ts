@@ -10,6 +10,7 @@ import { getChartTitleLookup, getChartRowByTitle } from "./chart/store";
 import { cleanRegions, validateSalesPosting } from "../sales-regions/regions";
 import { fail, parseRegionList } from "./types";
 import type { AssignInput } from "./types";
+import { clearSalesAssignment, bustSalesCaches } from "./sales-profile";
 
 /** The single person save: position, sales profile, active. */
 export async function assignPerson(opts: {
@@ -37,6 +38,8 @@ export async function assignPerson(opts: {
   const rosterType = rosterTypeFor(title, chartLookup?.get(title));
   const chartRow = rosterType ? await getChartRowByTitle(title) : null;
   const hadProfile = !!String(current.salesType ?? "");
+  const nextActive = input.active !== undefined ? !!input.active : current.active !== false;
+  const reactivating = current.active === false && nextActive;
 
   // ── Employee master (designation + office phone + active) ──
   const empPatch: Record<string, unknown> = {};
@@ -48,7 +51,14 @@ export async function assignPerson(opts: {
     await updateEmployee(employeeId, empPatch);
   }
 
+  // Inactive is supreme: never (re)write a sales seat for a deactivated person.
+  if (!nextActive) {
+    await clearSalesAssignment(prisma, employeeId, current);
+    return { ok: true };
+  }
+
   const profile: Record<string, unknown> = {};
+  let clearProfile = false;
   if (rosterType) {
     // Regions: a full list wins; the legacy region/region2 pair is merged so
     // old clients keep working. Any number (0..N) is legal.
@@ -61,47 +71,45 @@ export async function assignPerson(opts: {
         input.region2 !== undefined ? input.region2 : existingRegions[1] ?? "",
       ]);
     }
-    const postingErr = await validateSalesPosting(prisma, { regions });
-    if (postingErr) fail(400, postingErr);
+    // A reactivated employee starts unassigned until the sales head picks at
+    // least one region (their old regions were cleared on deactivation).
+    if (reactivating && regions.length === 0) {
+      clearProfile = true;
+    } else {
+      const postingErr = await validateSalesPosting(prisma, { regions });
+      if (postingErr) fail(400, postingErr);
 
-    let teamLeadId = input.teamLeadId !== undefined
-      ? (input.teamLeadId ? String(input.teamLeadId) : null)
-      : ((current.salesTeamLeadId as string | null) ?? null);
-    if (rosterType === "team_lead") teamLeadId = null;
-    if (teamLeadId) {
-      if (teamLeadId === employeeId) fail(400, "a person cannot report to themselves");
-      const lead: any = await prisma.humanResourcesMember.findUnique({ where: { id: teamLeadId } }).catch(() => null);
-      if (!lead || lead.deleted) fail(400, "team lead not found");
-      if (String(lead.salesType ?? "") !== "team_lead" || lead.active === false) {
-        fail(400, "pick an active team lead from the sales chart");
+      let teamLeadId = input.teamLeadId !== undefined
+        ? (input.teamLeadId ? String(input.teamLeadId) : null)
+        : ((current.salesTeamLeadId as string | null) ?? null);
+      if (rosterType === "team_lead") teamLeadId = null;
+      if (teamLeadId) {
+        if (teamLeadId === employeeId) fail(400, "a person cannot report to themselves");
+        const lead: any = await prisma.humanResourcesMember.findUnique({ where: { id: teamLeadId } }).catch(() => null);
+        if (!lead || lead.deleted) fail(400, "team lead not found");
+        if (String(lead.salesType ?? "") !== "team_lead" || lead.active === false) {
+          fail(400, "pick an active team lead from the sales chart");
+        }
+      }
+
+      profile.salesType = rosterType;
+      profile.salesRegions = JSON.stringify(regions);
+      profile.salesTeamLeadId = teamLeadId;
+      if (input.whatsapp !== undefined) profile.whatsapp = input.whatsapp ? String(input.whatsapp) : null;
+      if (input.assignEstimateFollowUps !== undefined) {
+        profile.salesAssignFollowUps = !!input.assignEstimateFollowUps;
       }
     }
-
-    profile.salesType = rosterType;
-    profile.salesRegions = JSON.stringify(regions);
-    profile.salesTeamLeadId = teamLeadId;
-    if (input.whatsapp !== undefined) profile.whatsapp = input.whatsapp ? String(input.whatsapp) : null;
-    if (input.assignEstimateFollowUps !== undefined) {
-      profile.salesAssignFollowUps = !!input.assignEstimateFollowUps;
-    }
   } else if (hadProfile) {
-    // Left the sales chart (promotion, transfer, deactivation): drop the
-    // profile so the board no longer counts them. History keeps their employee
-    // id, so estimates/visits/credits stay attributed to the same person.
-    profile.salesType = "";
-    profile.salesRegions = "[]";
-    profile.salesTeamLeadId = null;
-    profile.salesAssignFollowUps = false;
-    profile.salesAbsentSince = null;
-  }
-  if (input.active === false && hadProfile) {
-    profile.salesType = "";
-    profile.salesRegions = "[]";
-    profile.salesTeamLeadId = null;
-    profile.salesAssignFollowUps = false;
+    // Left the sales chart (promotion, transfer): drop the profile so the
+    // board no longer counts them. History keeps their employee id, so
+    // estimates/visits/credits stay attributed to the same person.
+    clearProfile = true;
   }
 
-  if (Object.keys(profile).length > 0) {
+  if (clearProfile) {
+    await clearSalesAssignment(prisma, employeeId, current);
+  } else if (Object.keys(profile).length > 0) {
     await prisma.humanResourcesMember.update({ where: { id: employeeId }, data: profile });
     // A Team Lead who leaves the seat must not leave staff pointing at them.
     const wasLead = String(current.salesType ?? "") === "team_lead";
@@ -117,18 +125,5 @@ export async function assignPerson(opts: {
   }
 
   return { ok: true };
-}
-
-async function bustSalesCaches(): Promise<void> {
-  const { invalidateRiskCache } = await import("../../automations/telecalling/risk");
-  await invalidateRiskCache();
-  try {
-    const { invalidateFieldStaffCache } = await import("../../modules/field-visits/service");
-    await invalidateFieldStaffCache();
-  } catch { /* non-fatal */ }
-  try {
-    const { bumpRev } = await import("../../shared/cache");
-    await bumpRev("est");
-  } catch { /* non-fatal */ }
 }
 

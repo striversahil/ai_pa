@@ -1,20 +1,7 @@
 // Extracted verbatim from TelecallingDashboard.tsx by scripts/refactor/split-module.mjs.
 // TelecallingDashboard.tsx re-exports everything public here, so existing imports keep working.
 import type { BoardStaff } from "@/telecalling/view-types";
-import type { CallTagValue, TrafficLight, LeaderRow, DashData, RegionInfo, RiskRow, AgentViewData } from "./types";
-
-export const CALL_TAG_META: Record<CallTagValue, { label: string; icon: string; cls: string; title: string }> = {
-  NO_ANSWER: { label: "Not answering", icon: "📵", cls: "text-orange-600 dark:text-orange-400 border-orange-500/30 bg-orange-500/5", title: "Client is not picking up the phone" },
-  BUSY: { label: "Busy", icon: "⏳", cls: "text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/5", title: "Client is busy — call back later" },
-  CALLBACK: { label: "Callback", icon: "📞", cls: "text-sky-600 dark:text-sky-400 border-sky-500/30 bg-sky-500/5", title: "Follow up on a fixed date (max 10 days out)" },
-};
-
-/** Local YYYY-MM-DD of today + offset days (bounds the callback date input). */
-export function localIsoDay(offsetDays: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
+import type { TrafficLight, LeaderRow, DashData, RegionInfo, RiskRow } from "./types";
 
 // ── Region payload → legacy UI adapter ───────────────────────────────────────
 // The backend is region-owned (full close slab credited automatically to the
@@ -23,16 +10,6 @@ export function localIsoDay(offsetDays: number): string {
 // adapter only, no business logic duplicated.
 export function kraStatus(pct: number): TrafficLight {
   return pct >= 100 ? "green" : pct >= 60 ? "amber" : "red";
-}
-
-/** Cache key for a region drill: '' → "UNMAPPED". */
-export function regionKey(region: string | null | undefined): string {
-  return region ? String(region) : "UNMAPPED";
-}
-
-/** Query value for the drill endpoint. */
-export function regionQuery(key: string): string {
-  return key === "UNMAPPED" ? "unmapped" : key;
 }
 
 export function adaptLeaderRow(s: any, region: any, targets: any): LeaderRow {
@@ -230,35 +207,6 @@ export function adaptDashData(d: any): DashData {
     unmappedStaff: (d?.unmappedStaff ?? []).map((s: any) => adaptLeaderRow(s, null, targets)),
     unmapped: d?.unmapped ?? null,
     epoch: d?.meta?.epoch ?? null,
-  };
-}
-
-export function adaptAgentView(v: any): AgentViewData {
-  const a = v?.agent ?? {};
-  return {
-    ...(v ?? {}),
-    agent: {
-      ...a,
-      active: true,
-      conversion: {
-        assigned: Number(a?.regionOpen?.count ?? 0),
-        won: Number(a?.won ?? 0),
-        conversionRate: 0,
-        pipelineValue: Number(a?.regionOpen?.value ?? 0),
-        acceptedValue: 0,
-        estimatedConversion: { count: 0, value: 0 },
-      },
-      generation: {
-        callsAttempted: 0, callsConnected: Number(a?.callsConnected ?? 0), callsNotConnected: 0,
-        incomingCalls: 0, outgoingCalls: 0, talkTimeSec: 0,
-        leadsConverted: 0, leadsInProgress: 0, leadsLost: 0, leadsGenerated: Number(a?.leadsGenerated ?? 0),
-        followupLeads: 0, connectedTarget: 0, connectedPct: 0, connectedStatus: "green" as TrafficLight,
-        leadsTarget: 0, leadsPct: 0, leadsStatus: "green" as TrafficLight,
-      },
-      score: Number(a?.points ?? 0),
-      followUpCount: Number(a?.followUpCount ?? (v?.followUps?.length ?? 0)),
-    },
-    followUps: v?.followUps ?? [],
   };
 }
 

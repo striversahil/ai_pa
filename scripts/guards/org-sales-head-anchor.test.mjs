@@ -24,6 +24,7 @@ const { rosterTypeFor } = await import(
 );
 const accessSrc = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'org', 'access.ts'), 'utf8');
 const writeSrc = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'org', 'write.ts'), 'utf8');
+const profileSrc = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'org', 'sales-profile.ts'), 'utf8');
 
 describe('sales-head history anchor', () => {
   it('"Sales Head" maps to no roster type (the old trap)', () => {
@@ -32,7 +33,7 @@ describe('sales-head history anchor', () => {
   });
 
   it('leaving the chart clears the profile but never deletes the employee', () => {
-    assert.ok(writeSrc.includes('profile.salesType = ""'), 'profile is cleared, not the row');
+    assert.ok(writeSrc.includes('clearSalesAssignment') && profileSrc.includes("salesType: ''"), 'profile is cleared via the shared helper, not the row');
     assert.ok(writeSrc.includes('History keeps their employee'));
     assert.ok(!/prisma\.humanResourcesMember\.delete\b/.test(writeSrc), 'never delete an employee on a save');
     assert.ok(!/deleted:\s*true/.test(writeSrc), 'never soft-delete an employee on a save');

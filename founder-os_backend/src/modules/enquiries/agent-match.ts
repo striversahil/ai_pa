@@ -22,6 +22,24 @@ export interface CreatorRow {
 const norm = (v: unknown): string => String(v ?? '').trim().toLowerCase();
 const local = (e: string): string => e.split('@')[0].trim();
 
+/** Active employee whose chart role is Sales Head (owns no sales seat). */
+export function isSalesHeadMember(row: any): boolean {
+  if (!row || row.deleted) return false;
+  if (row.active === false || row.active === 0) return false;
+  const designation = String(row.designation ?? '').trim();
+  if (/\bsales\s*head\b/i.test(designation)) return true;
+  const department = norm(row.department);
+  // Sales department without a sales seat is the Sales Head desk.
+  return department === 'sales' && !String(row.salesType ?? '').trim();
+}
+
+/** A person who may own an enquiry's "Lead by": active sales seat or Sales Head. */
+export function isLeadEligibleMember(row: any): boolean {
+  if (!row || row.deleted) return false;
+  if (row.active === false || row.active === 0) return false;
+  return !!String(row.salesType ?? '').trim() || isSalesHeadMember(row);
+}
+
 /** Every address a row can be signed in with (comma lists included). */
 export function creatorEmails(row: CreatorRow): string[] {
   return [row?.email, row?.loginEmail]

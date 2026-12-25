@@ -13,6 +13,7 @@ import { useLiveDashboard } from "@/hooks/useLiveData";
 import { deleteChartPosition, fetchOrgChart, fetchOrgPeople, fetchOrgRegions, type OrgChartPosition, type OrgPerson } from "@/org/api";
 import OrgInspector from "@/org/OrgInspector";
 import OrgPersonDrawer from "@/org/OrgPersonDrawer";
+import { rosterTypeFor } from "@/org/access";
 import ChartPositionModal from "./ChartPositionModal";
 
 const OrgGraphCanvas = dynamic(() => import("@/org/OrgGraphCanvas"), { ssr: false });
@@ -65,6 +66,17 @@ export default function OrganizationTab({ department, chartEditable = true }: {
   const legacy = useMemo(
     () => people.filter((p) => p.employee.active && String(p.employee.designation ?? "").trim() && !chartTitles.has(String(p.employee.designation ?? "").trim())),
     [people, chartTitles],
+  );
+  // Active Sales people with no sales seat/regions: includes employees
+  // reactivated after HR deactivation (inactive is supreme — their old seat
+  // and regions were cleared, so the sales head must reassign them here).
+  const unassignedSales = useMemo(
+    () => (department === "Sales" ? people.filter((p) =>
+      p.employee.active
+      && !!rosterTypeFor(String(p.employee.designation ?? "").trim(), p.loginPosition)
+      && (!p.roster || !(p.roster.regions?.length || p.roster.region)),
+    ) : []),
+    [people, department],
   );
 
   const removePosition = async (position: OrgChartPosition) => {
@@ -130,6 +142,27 @@ export default function OrganizationTab({ department, chartEditable = true }: {
             />
           )}
         </div>
+      )}
+
+      {unassignedSales.length > 0 && (
+        <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+          <h3 className="mb-1 text-sm font-bold text-amber-700 dark:text-amber-400">Unassigned sales staff ({unassignedSales.length})</h3>
+          <p className="mb-1.5 text-[11px] text-amber-700/80 dark:text-amber-400/80">
+            Active employees with no region/seat assigned. Open a person to pick their regions and Team Lead.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {unassignedSales.map((p) => (
+              <button
+                key={p.employee.id}
+                onClick={() => setEditing(p)}
+                className="rounded-full border border-amber-500/30 bg-white px-2 py-0.5 text-[11px] dark:bg-zinc-950"
+              >
+                <span className="font-semibold text-zinc-700 dark:text-zinc-200">{p.employee.displayName || p.employee.name}</span>
+                <span className="text-zinc-400"> · {p.employee.designation || "Sales"}</span>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
       {legacy.length > 0 && (

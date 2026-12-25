@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useCallback, useEffect, useMemo } from "react";
-import { useLiveQuery, useLiveEvent } from "@/hooks/useLiveData";
+import { useState, useMemo } from "react";
+import { useLiveQuery } from "@/hooks/useLiveData";
 // Sales-leaderboard board pieces (region podium, KPI strip, holding pens).
 // Mirror: `src/telecalling/view-types.ts` documents the narrow shapes these
 // components render; adapters below feed them from the Worker payload.
@@ -15,13 +15,12 @@ import type { BoardRegion, BoardStaff } from "@/telecalling/view-types";
 import type { TeamTarget } from "@/telecalling/targets";
 import { DAILY_REGION_TARGET } from "@/telecalling/targets";
 import { workspaceDataUrl } from "@/workspaces/api";
-import type { DashData, CallTagValue, AgentViewData, CallTagDelta } from "./telecalling-dashboard/types";
-import { adaptDashData, TELECALLING_EVENTS, regionKey, regionQuery, adaptAgentView, adaptBoardStaff, fmtNum } from "./telecalling-dashboard/helpers";
-import { RegionPipelines } from "./telecalling-dashboard/RegionPipelines";
+import type { DashData } from "./telecalling-dashboard/types";
+import { adaptDashData, TELECALLING_EVENTS, adaptBoardStaff, fmtNum } from "./telecalling-dashboard/helpers";
 import { useSwrRefresh } from "@/hooks/useSwrRefresh";
 
 // Pieces split into ./telecalling-dashboard/ (importable on their own); re-exported for compat.
-export type { DashData, DailyRow, CallTagDelta, RosterRow } from "./telecalling-dashboard/types";
+export type { DashData, DailyRow, RosterRow } from "./telecalling-dashboard/types";
 export { adaptDashData, fmtNum } from "./telecalling-dashboard/helpers";
 
 export default function TelecallingDashboard() {
@@ -41,11 +40,7 @@ export default function TelecallingDashboard() {
   ];
   const dash = useLiveQuery<DashData>(
     async () => {
-      // `follow_ups=1` brings every region's open pipeline back WITH the board:
-      // the region tabs used to fan out one `?region=` request each (5 requests,
-      // each running a full leaderboard aggregation server-side) on every load
-      // and every live event. Region switching is now a local read.
-      const res = await fetch(`${workspaceDataUrl("telecalling")}?${periodQuery}&follow_ups=1`);
+      const res = await fetch(`${workspaceDataUrl("telecalling")}?${periodQuery}`);
       if (!res.ok) throw new Error(`Failed to load leaderboard (HTTP ${res.status})`);
       return adaptDashData(await res.json());
     },
@@ -54,153 +49,7 @@ export default function TelecallingDashboard() {
 
   useSwrRefresh(dash.data?.meta as { swrPending?: boolean } | null | undefined, dash.refresh);
 
-  const [regionFilter, setRegionFilter] = useState<string | null>(null);
-  // Call-tag filters (Sheets-style): Not answering / Busy / Callback (+ due-by
-  // date for callbacks). Pure client-side over the loaded follow-ups.
-  const [tagFilter, setTagFilter] = useState<"ALL" | CallTagValue>("ALL");
-  const [callbackDueBy, setCallbackDueBy] = useState<string>("");
-
-  // A scoped (non-manager) sales agent is locked to their OWN region: their
-  // pipeline opens on it and they cannot switch regions.
-  const selfAgentId = dash.data?.meta?.selfAgentId ?? null;
-  const selfRegion = dash.data?.meta?.viewer?.region ?? "";
-  useEffect(() => {
-    if (selfAgentId) setRegionFilter(regionKey(selfRegion));
-  }, [selfAgentId, selfRegion]);
-
-  // `dash.data.regionFollowUps` holds EVERY region's open estimates (server-built
-  // from one query). No per-region prefetch hook: switching a region tab used to
-  // fire a request whose server side ran the whole leaderboard aggregation.
-  const drillMap = useMemo(() => {
-    const src = ((dash.data as any)?.regionFollowUps ?? {}) as Record<string, any>;
-    const out: Record<string, AgentViewData | null> = {};
-    for (const [key, view] of Object.entries(src)) out[key] = adaptAgentView(view);
-    return out;
-  }, [dash.data]);
-  // ── Sheets-style instant tags ──────────────────────────────────────────
-  // The backend pushes the changed row INSIDE the telecalling live event
-  // (delta, not a full refetch — same idea as Sheets cell ops over one
-  // socket), and a tag tap applies locally on click (optimistic echo). This
-  // override map is the local model patch: event deltas + own taps land here
-  // in milliseconds. The debounced refetch (whose rows carry server-overlaid
-  // fresh tags) reconciles and clears it — a failed save reverts + shows the
-  // error instead of lying.
-  const [tagOverrides, setTagOverrides] = useState<Record<string, CallTagDelta>>({});
-  // NOTE: overrides are deliberately NEVER bulk-cleared on refetch. Clearing
-  // them on every agentViews.data change caused the production bug where rapid
-  // taps appeared to shift/vanish: overlapping single-agent refreshes resolve
-  // out of order, and a stale (older-read) response arriving last overwrote
-  // newer taps after the wipe removed their protection. An override can only
-  // ever equal confirmed server state, because: (a) a tap writes the override
-  // and the PUT commits before any refresh reads; a failed PUT removes its
-  // override in save()'s catch; (b) any other tab/user's change arrives as a
-  // live tag delta that overwrites the override; (c) tags are sticky
-  // server-side (engines never clear them), so a persisted override cannot
-  // shadow a newer server state. A stale refresh is therefore always
-  // corrected by the override, never the other way round.
-  useLiveEvent((e) => {
-    // Tag deltas arrive as their own "telecalling-tag" type precisely so they
-    // do NOT match TELECALLING_EVENTS (no ~20-request refetch storm — the
-    // delta patch below is the whole update). The legacy "telecalling" match
-    // covers the brief window where the backend ships ahead of this bundle.
-    if (e.type !== "telecalling-tag" && e.type !== "telecalling") return;
-    const d = (e as unknown as { callTag?: { estimateId?: unknown } }).callTag;
-    if (d && typeof d.estimateId === "string") {
-      const dd = d as unknown as CallTagDelta & { estimateId: string };
-      setTagOverrides((prev) => ({
-        ...prev,
-        [String(dd.estimateId)]: {
-          callTag: dd.callTag ?? null,
-          callbackDate: dd.callbackDate ?? null,
-          callTagBy: dd.callTagBy ?? null,
-          callTagByName: dd.callTagByName ?? null,
-          callTagAt: dd.callTagAt ?? null,
-        },
-      }));
-    }
-  });
-  const applyTagOverride = useCallback((estimateId: string, delta: CallTagDelta | null) => {
-    setTagOverrides((prev) => {
-      if (!delta) {
-        const { [estimateId]: _omit, ...rest } = prev;
-        return rest;
-      }
-      return { ...prev, [estimateId]: delta };
-    });
-  }, []);
-  /**
-   * Reconcile ONE region's pipeline after a tag/next-step save (1 cheap request
-   * — the drill endpoint reads that region's open estimates and nothing else).
-   * The optimistic override already painted the tap; this confirms server state.
-   */
-  const refreshOneAgent = useCallback(async (key: string | null) => {
-    if (!key) { dash.refresh(); return; }
-    try {
-      const res = await fetch(`${workspaceDataUrl("telecalling")}?region=${encodeURIComponent(regionQuery(key))}`);
-      if (!res.ok) return;
-      const view = await res.json();
-      dash.setData((prev) => (prev
-        ? { ...prev, regionFollowUps: { ...((prev as any).regionFollowUps ?? {}), [key]: view } }
-        : prev));
-    } catch { /* override patch already shows the tap; next event refetch reconciles */ }
-  }, [dash]);
-  const agentViewsMap = useMemo(() => {
-    const src = drillMap;
-    if (Object.keys(tagOverrides).length === 0) return src;
-    const out: Record<string, AgentViewData | null> = {};
-    for (const [id, v] of Object.entries(src)) {
-      if (!v || !Array.isArray(v.followUps)) { out[id] = v; continue; }
-      out[id] = {
-        ...v,
-        followUps: v.followUps.map((f) => (tagOverrides[f.estimateId] ? { ...f, ...tagOverrides[f.estimateId] } : f)),
-      };
-    }
-    return out;
-  }, [drillMap, tagOverrides]);
-  const getAgentView = (key: string | null): AgentViewData | null => (key ? agentViewsMap[key] ?? null : null);
-  const selectedAgentView = getAgentView(regionFilter);
-  // No-pickup subset of the selected agent's follow-ups.
-  const convFollowUps = selectedAgentView?.followUps ?? [];
-  // Call-tag filter counts ( Sheets-style quick filters over the same rows).
-  const tagCounts = useMemo(() => {
-    const c: Record<CallTagValue, number> = { NO_ANSWER: 0, BUSY: 0, CALLBACK: 0 };
-    for (const f of convFollowUps) {
-      const t = (f.callTag ?? null) as CallTagValue | null;
-      if (t && c[t] !== undefined) c[t] += 1;
-    }
-    return c;
-  }, [convFollowUps]);
-  const filtersActive = tagFilter !== "ALL";
-  const visibleFollowUps = convFollowUps.filter((f) => {
-    if (tagFilter !== "ALL") {
-      if ((f.callTag ?? null) !== tagFilter) return false;
-      if (tagFilter === "CALLBACK" && callbackDueBy && (f.callbackDate ?? "") > callbackDueBy) return false;
-    }
-    return true;
-  });
-  // Distinct Zoho orgs across the loaded follow-ups + at-risk rows. The org
-  // badges render only when 2+ orgs are present (single-org = today's view).
-  const teleOrgs = useMemo(() => {
-    const set = new Set<string>();
-    for (const v of Object.values(drillMap)) {
-      for (const f of v?.followUps ?? []) {
-        if (f?.organizationId) set.add(String(f.organizationId));
-      }
-    }
-    for (const r of dash.data?.risk?.atRisk ?? []) {
-      if ((r as any)?.organizationId) set.add(String((r as any).organizationId));
-    }
-    return [...set].sort();
-  }, [drillMap, dash.data]);
-
-  // Risk is informational in the region model (red/zombie + stale next step
-  // surface as attention flags; nothing is re-poached at EOD anymore).
-  const showRisk = true;
-
   const kpi = dash.data?.kpi;
-  // Region cards drive the pipeline picker (R1-R4 + Unmapped for managers).
-  const regionBoard = dash.data?.regions ?? [];
-  const unmappedBlock = dash.data?.unmapped ?? null;
   // Region performance — dashboard period, regions own the estimates. Full
   // close credits roll up into the region totals automatically.
   const dashRegions = dash.data?.regions ?? [];
@@ -350,7 +199,6 @@ export default function TelecallingDashboard() {
                         setDeclinedOpen((cur) => (cur === r.id ? null : r.id));
                         setClosedOpen(null);
                       }}
-                      onOpenRegion={() => setRegionFilter(regionKey(r.id))}
                       targetStart={teamTarget?.targetStart}
                       workingDays={dash.data?.meta?.workingDays}
                     />
@@ -361,36 +209,12 @@ export default function TelecallingDashboard() {
                 </div>
               </section>
 
-              {/* The race and the region pipelines in ONE view: the podium is the
-                  ranking, the picker below opens a region open estimates (what the
-                  retired Lead Conversion tab used to be). */}
-              <RegionPipelines
-                selfAgentId={selfAgentId}
-                regions={regionBoard}
-                unmapped={unmappedBlock}
-                regionFilter={regionFilter}
-                onPick={setRegionFilter}
-                dash={dash}
-                selected={selectedAgentView}
-                visibleFollowUps={visibleFollowUps}
-                filtersActive={filtersActive}
-                tagCounts={tagCounts}
-                tagFilter={tagFilter}
-                onTagFilter={setTagFilter}
-                callbackDueBy={callbackDueBy}
-                onCallbackDueBy={setCallbackDueBy}
-                orgs={teleOrgs}
-                showRisk={showRisk}
-                onSaved={() => void refreshOneAgent(regionFilter)}
-                onTag={applyTagOverride}
-              />
               {/* Accepted value no region can claim — real revenue that must
                   reconcile, parked below the race on purpose. */}
               <TlStrip items={(dash.data as any)?.tlTargets ?? []} periodLabel={dash.data?.meta?.periodLabel} />
               <HoldingPens
                 direct={dash.data?.direct ?? null}
                 unlinked={dash.data?.unlinked ?? null}
-                onOpenUnlinked={() => setRegionFilter("UNMAPPED")}
               />
       </div>
     </div>

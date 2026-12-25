@@ -7,8 +7,8 @@
 //      over every cached variant — that prefix delete ran on every estimate
 //      write, which is why the board cache never survived a working day.
 //   3. The roster sync (a write) never runs inside the payload compute.
-//   4. The frontend makes ONE dashboard request that already carries every
-//      region's pipeline (`follow_ups=1`); no per-region prefetch fan-out.
+//   4. The frontend makes ONE dashboard request and does not ask for the
+//      removed region pipeline payload (`follow_ups=1`).
 //
 // Source-text assertions on purpose: these modules import prisma at load time,
 // so bundling them into a unit test would drag the D1 shim in. The behaviour
@@ -110,21 +110,19 @@ describe('sales board — writes stay out of the read path', () => {
 });
 
 describe('sales board — the board query is one request', () => {
-  it('the dashboard asks for the board WITH every region pipeline', () => {
+  it('the dashboard requests the board without the removed region pipeline payload', () => {
     const src = read(DASHBOARD);
-    // The board carries its filter window (preset OR custom from/to) and every
-    // region's pipeline in ONE request — never one request per slice.
-    assert.ok(src.includes('?${periodQuery}&follow_ups=1'), 'the board request must carry follow_ups=1');
-    assert.equal(src.split('?${periodQuery}&follow_ups=1').length - 1, 1, 'exactly one board request carries the pipelines');
+    assert.ok(src.includes('?${periodQuery}`'), 'the board request carries its filter window');
+    assert.ok(!src.includes('follow_ups=1'), 'the Region pipeline section is removed — no follow_ups payload');
+    assert.ok(!existsSync(join(FRONTEND_SRC, 'components', 'telecalling-dashboard', 'RegionPipelines.tsx')),
+      'the Region pipeline component must stay deleted');
   });
 
-  it('no per-region prefetch fan-out remains', () => {
+  it('no per-region prefetch or drill fan-out remains', () => {
     const src = read(DASHBOARD);
     assert.ok(!/activeRegionKeys/.test(src), 'the region prefetch key list must be gone');
     assert.ok(!/Promise\.all\(\s*keys\.map/.test(src), 'the parallel per-region fetch must be gone');
-    // The ONE surviving region fetch is the post-save reconcile of a single region.
-    const regionCalls = (src.match(/\?region=\$\{encodeURIComponent\(regionQuery\(key\)\)\}/g) ?? []).length;
-    assert.equal(regionCalls, 1, 'exactly one surgical drill fetch may remain (refreshOneAgent)');
+    assert.ok(!/refreshOneAgent|\?region=\$\{/.test(src), 'the removed pipeline drill fetch must be gone');
   });
 
   it('a failed refetch no longer blanks the loaded board', () => {

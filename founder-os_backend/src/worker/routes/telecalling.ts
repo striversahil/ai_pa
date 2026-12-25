@@ -55,8 +55,8 @@ export function registerTelecallingRoutes(app: Hono<{ Bindings: Bindings }>): vo
     const { prisma } = deps();
     const showDeleted = c.req.query('deleted') === '1';
     const [tcs, employees] = await Promise.all([
-      prisma.telecaller.findMany({
-        where: { deleted: showDeleted },
+      (prisma as any).telecaller.findMany({
+        where: showDeleted ? { deleted: true } : { deleted: false, active: true },
         orderBy: { order: 'asc' },
       }),
       loadEmployeeNameIndex(),

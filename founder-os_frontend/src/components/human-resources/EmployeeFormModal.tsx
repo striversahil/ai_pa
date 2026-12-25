@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Modal from "../Modal";
 import OrgPositionPicker from "./OrgPositionPicker";
+import DeactivateEmployeeDialog from "./DeactivateEmployeeDialog";
 import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, type DisplayNameMode, type EmploymentType, type HrEmployee, type HrShift } from "@/hr/types";
 import { jsonRequest, listShifts, readError } from "@/hr/api";
 import { fileToDataUrl, uploadMediaFile } from "@/lib/imageFiles";
@@ -62,6 +63,7 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((prev) => ({ ...prev, [key]: value }));
   const previewName = employeeDisplayName(form);
@@ -88,17 +90,7 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
     } finally { setUploading(false); }
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.name.trim()) { setErr("Employee name is required"); return; }
-    if (form.displayNameMode === "character" && !form.characterName.trim()) {
-      setErr("Enter the character name, or pick a different display name");
-      return;
-    }
-    if (form.displayNameMode === "designation" && !form.designation.trim()) {
-      setErr("Enter the designation, or pick a different display name");
-      return;
-    }
+  const doSave = async () => {
     setBusy(true); setErr(null);
     try {
       const body = {
@@ -138,6 +130,24 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : "Save failed");
     } finally { setBusy(false); }
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.name.trim()) { setErr("Employee name is required"); return; }
+    if (form.displayNameMode === "character" && !form.characterName.trim()) {
+      setErr("Enter the character name, or pick a different display name");
+      return;
+    }
+    if (form.displayNameMode === "designation" && !form.designation.trim()) {
+      setErr("Enter the designation, or pick a different display name");
+      return;
+    }
+    if (editing && employee?.active && !form.active) {
+      setConfirmDeactivate(true);
+      return;
+    }
+    void doSave();
   };
 
   return (
@@ -299,6 +309,12 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
           <button type="submit" disabled={busy || uploading} className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">{busy ? "Saving…" : editing ? "Save employee" : "Add employee"}</button>
         </div>
       </form>
+      <DeactivateEmployeeDialog
+        employeeName={confirmDeactivate ? (employee?.displayName || employee?.name || "this employee") : null}
+        busy={busy}
+        onCancel={() => setConfirmDeactivate(false)}
+        onConfirm={() => { setConfirmDeactivate(false); void doSave(); }}
+      />
     </Modal>
   );
 }

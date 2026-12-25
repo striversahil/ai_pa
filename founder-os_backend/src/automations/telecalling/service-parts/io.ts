@@ -117,7 +117,7 @@ export async function computeTelecallingDaily(
   const epoch = await getEpochDate();
   const fromEff = epoch && epoch > from ? epoch : from;
   if (fromEff > to) return { rows: [] };
-  const telecallers = await prisma.telecaller.findMany({ where: { deleted: false }, orderBy: { order: 'asc' } });
+  const telecallers = await (prisma as any).telecaller.findMany({ where: { deleted: false, active: true }, orderBy: { order: 'asc' } });
   const creatorIndex = await loadCreatorIndex();
   const nameById = creatorIndex.nameById;
 
@@ -429,7 +429,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     penaltyEvents,
   ] = await Promise.all([
     getCallSource().catch(() => 'device' as const),
-    prisma.telecaller.findMany({ where: { deleted: false }, orderBy: { order: 'asc' } }),
+    (prisma as any).telecaller.findMany({ where: { deleted: false, active: true }, orderBy: { order: 'asc' } }),
     // HR-owned region labels/tiers (fallback: the bundled taxonomy). One read
     // per compute; R1–R4 stay the identity every target already keys on.
     loadSalesRegions(prisma),

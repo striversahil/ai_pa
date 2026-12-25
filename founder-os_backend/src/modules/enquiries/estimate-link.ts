@@ -8,6 +8,7 @@
 import { prisma } from '../../shared/prisma';
 import { getD1Database } from '../../shared/prisma-d1';
 import { customerIdForEstimate, customerRegionInfo } from '../sales-regions/region-sync';
+import { leadOwnerNameById } from './lead-owners';
 
 /** Customer-derived region for one estimate row (null = no customer link). */
 async function resolveEstimateRegion(est: any): Promise<{ region: string; linked: boolean }> {
@@ -90,13 +91,7 @@ async function findEstimateByNumber(estNumber: string, organizationId?: string):
 }
 
 async function telecallerName(id: string | null | undefined): Promise<string | null> {
-  if (!id) return null;
-  try {
-    const t = await (prisma as any).telecaller.findUnique({ where: { id: String(id) }, select: { name: true } });
-    return (t as any)?.name ? String((t as any).name) : null;
-  } catch {
-    return null;
-  }
+  return leadOwnerNameById(prisma as any, id);
 }
 
 /** Overwrite Estimate.createdBy from the enquiry's agent — always wins.

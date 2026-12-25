@@ -103,7 +103,7 @@ export async function listRuns(db: Db, campaignId: string, limit = 30): Promise<
 /** Agent id → region for every seated telecaller (the dialer's roster view). */
 export async function agentRegions(db: Db): Promise<Map<string, string>> {
   const res: any = await db.prepare(
-    `SELECT id, region FROM Telecaller WHERE (deleted IS NULL OR deleted = 0)`,
+    `SELECT id, region FROM Telecaller WHERE (deleted IS NULL OR deleted = 0) AND coalesce(active, 1) = 1`,
   ).all().catch(() => ({ results: [] }));
   return new Map(((res?.results ?? []) as any[]).map((r) => [String(r.id), String(r.region ?? '').trim()]));
 }
@@ -121,7 +121,7 @@ export interface Caller { id: string; name: string; role: CallerRole }
 export async function regionCallers(db: Db, region: string): Promise<Caller[]> {
   const [tcs, leads, people] = await Promise.all([
     regionAgents(db, region),
-    db.prepare(`SELECT id, name, region, region2, regions FROM Telecaller WHERE type = 'team_lead' AND (deleted IS NULL OR deleted = 0) ORDER BY name`)
+    db.prepare(`SELECT id, name, region, region2, regions FROM Telecaller WHERE type = 'team_lead' AND (deleted IS NULL OR deleted = 0) AND coalesce(active, 1) = 1 ORDER BY name`)
       .all().catch(() => ({ results: [] })),
     listDialerPeople(db).catch(() => []),
   ]);
@@ -143,7 +143,7 @@ export async function regionCallers(db: Db, region: string): Promise<Caller[]> {
 export async function regionAgents(db: Db, region: string): Promise<Array<{ id: string; name: string }>> {
   const res: any = await db.prepare(
     `SELECT id, name FROM Telecaller
-      WHERE region = ? AND (type IS NULL OR type = '' OR type = 'telecaller') AND (deleted IS NULL OR deleted = 0)
+      WHERE region = ? AND (type IS NULL OR type = '' OR type = 'telecaller') AND (deleted IS NULL OR deleted = 0) AND coalesce(active, 1) = 1
       ORDER BY id`,
   ).bind(region).all().catch(() => ({ results: [] }));
   return ((res?.results ?? []) as any[]).map((r) => ({ id: String(r.id), name: String(r.name ?? '') }));

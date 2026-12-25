@@ -10,7 +10,7 @@
 // but not part of the race.
 
 import React from "react";
-import { Compass, Crown, MoveRight } from "lucide-react";
+import { Compass, Crown } from "lucide-react";
 import type { BoardBucket } from "@/telecalling/view-types";
 import { fmtDate, fmtLakh, fmtNum } from "@/telecalling/format";
 import { BUCKET_TONE } from "@/telecalling/tone";
@@ -19,16 +19,13 @@ import { CARD, FOCUS, LABEL, PILL, WELL } from "./surface";
 export interface HoldingPensProps {
   direct?: BoardBucket | null;
   unlinked?: BoardBucket | null;
-  /** Send the viewer to the unmapped/mapping surface. */
-  onOpenUnlinked?: () => void;
 }
 
 function Pen({
-  bucket, kind, onOpenUnlinked,
+  bucket, kind,
 }: {
   bucket: BoardBucket;
   kind: "direct" | "unlinked";
-  onOpenUnlinked?: () => void;
 }) {
   const tone = kind === "direct" ? BUCKET_TONE.direct : BUCKET_TONE.unlinked;
   const Icon = kind === "direct" ? Crown : Compass;
@@ -88,22 +85,12 @@ function Pen({
           </div>
         )}
 
-        {kind === "unlinked" && onOpenUnlinked && (
-          <button
-            type="button"
-            onClick={onOpenUnlinked}
-            className={`mt-2 inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-300 ${FOCUS}`}
-          >
-            Fix in Customer Master
-            <MoveRight className="h-3 w-3" aria-hidden="true" />
-          </button>
-        )}
       </div>
     </div>
   );
 }
 
-export function HoldingPens({ direct, unlinked, onOpenUnlinked }: HoldingPensProps) {
+export function HoldingPens({ direct, unlinked }: HoldingPensProps) {
   const hasDirect = (direct?.count ?? 0) > 0;
   const hasUnlinked = (unlinked?.count ?? 0) > 0;
   if (!hasDirect && !hasUnlinked) return null;
@@ -118,7 +105,7 @@ export function HoldingPens({ direct, unlinked, onOpenUnlinked }: HoldingPensPro
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         {hasDirect && direct && <Pen bucket={direct} kind="direct" />}
-        {hasUnlinked && unlinked && <Pen bucket={unlinked} kind="unlinked" onOpenUnlinked={onOpenUnlinked} />}
+        {hasUnlinked && unlinked && <Pen bucket={unlinked} kind="unlinked" />}
       </div>
     </div>
   );

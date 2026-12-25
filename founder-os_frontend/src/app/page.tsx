@@ -11,6 +11,7 @@ import MobileNav from "../components/layout/MobileNav";
 import MobileDrawer from "../components/layout/MobileDrawer";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import LoginScreen from "@/components/LoginScreen";
+import AccountDeactivatedScreen from "@/components/AccountDeactivatedScreen";
 import { DeviceGate } from "@/attendance/DeviceGate";
 import { NAV_ITEMS, VIEW_TYPES, navTargetPath, type NavTarget, type ViewType } from "@/components/layout/nav";
 import { WorkspaceHostProvider } from "@/workspaces/WorkspaceHost";
@@ -54,7 +55,7 @@ export default function Home() {
 }
 
 function AppInner() {
-  const { me, loading, logout, canView } = useAuth();
+  const { me, loading, logout, canView, inactiveMessage } = useAuth();
 
   const { theme, toggleTheme, setTheme, accent, setAccent, isDark } = useTheme();
 
@@ -123,6 +124,7 @@ function AppInner() {
   if (loading) {
     return <div className="flex min-h-screen items-center justify-center text-label text-[var(--text-secondary)]">Loading session…</div>;
   }
+  if (inactiveMessage) return <AccountDeactivatedScreen message={inactiveMessage} onLogout={logout} />;
   if (!me) return <LoginScreen />;
 
   return (

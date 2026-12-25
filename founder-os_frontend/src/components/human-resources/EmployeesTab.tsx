@@ -9,6 +9,7 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 import { DataTable } from "../ui/DataTable";
 import type { DataColumn } from "../ui/DataTable";
 import EmployeeFormModal from "./EmployeeFormModal";
+import DeactivateEmployeeDialog from "./DeactivateEmployeeDialog";
 import EmployeeDocumentsModal from "./EmployeeDocumentsModal";
 import EmployeePerformanceModal from "./EmployeePerformanceModal";
 import { useLiveDashboard } from "@/hooks/useLiveData";
@@ -37,7 +38,9 @@ export default function EmployeesTab() {
   const [docsFor, setDocsFor] = useState<HrEmployee | null>(null);
   const [perfFor, setPerfFor] = useState<HrEmployee | null>(null);
   const [deleting, setDeleting] = useState<HrEmployee | null>(null);
+  const [deactivating, setDeactivating] = useState<HrEmployee | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deactivateBusy, setDeactivateBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const employees = dash.data?.members ?? [];
@@ -52,13 +55,28 @@ export default function EmployeesTab() {
     });
   }, [employees, query, view]);
 
-  const toggle = async (employee: HrEmployee) => {
+  const setEmployeeActive = async (employee: HrEmployee, active: boolean) => {
     setErr(null);
     try {
-      const res = await jsonRequest(`/api/human-resources/members/${employee.id}`, "PATCH", { active: !employee.active });
+      const res = await jsonRequest(`/api/human-resources/members/${employee.id}`, "PATCH", { active });
       if (!res.ok) throw new Error(await readError(res));
       dash.refresh();
-    } catch (e) { setErr(e instanceof Error ? e.message : "Update failed"); }
+    } catch (e) { setErr(e instanceof Error ? e.message : "Update failed"); throw e; }
+  };
+
+  const toggle = (employee: HrEmployee) => {
+    if (employee.active) { setDeactivating(employee); return; }
+    void setEmployeeActive(employee, true).catch(() => {});
+  };
+
+  const confirmDeactivate = async () => {
+    if (!deactivating) return;
+    setDeactivateBusy(true);
+    try {
+      await setEmployeeActive(deactivating, false);
+      setDeactivating(null);
+    } catch { /* err already surfaced */ }
+    finally { setDeactivateBusy(false); }
   };
 
   const remove = async () => {
@@ -157,6 +175,13 @@ export default function EmployeesTab() {
       {form.open && <EmployeeFormModal employee={form.employee} onClose={() => setForm({ open: false, employee: null })} onSaved={() => dash.refresh()} />}
       {docsFor && <EmployeeDocumentsModal employee={docsFor} onClose={() => setDocsFor(null)} />}
       {perfFor && <EmployeePerformanceModal employeeId={perfFor.id} initialName={perfFor.displayName || perfFor.name} onClose={() => setPerfFor(null)} />}
+
+      <DeactivateEmployeeDialog
+        employeeName={deactivating ? (deactivating.displayName || deactivating.name) : null}
+        busy={deactivateBusy}
+        onCancel={() => setDeactivating(null)}
+        onConfirm={() => { void confirmDeactivate(); }}
+      />
 
       <ConfirmDialog
         open={!!deleting}

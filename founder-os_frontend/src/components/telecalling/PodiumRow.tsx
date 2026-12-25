@@ -14,7 +14,7 @@
 
 import React from "react";
 import {
-  BookOpen, ChevronDown, Receipt, Target, Users,
+  BookOpen, ChevronDown, Receipt, Users,
 } from "lucide-react";
 import type { BoardRegion, BoardStaff } from "@/telecalling/view-types";
 import type { TargetStatus } from "@/telecalling/targets";
@@ -42,8 +42,6 @@ export interface PodiumRowProps {
   /** Drawer listing the declined estimates behind `Declined`. */
   declinedOpen: boolean;
   onToggleDeclined: () => void;
-  /** Drill into this region's conversion pipeline. */
-  onOpenRegion: () => void;
   /** Ledger start day (from meta.teamTarget) for the "since" caption. */
   targetStart?: string;
   /** Working days in the selected period (Mon–Sat) — drives the staff avg/day readout. */
@@ -75,7 +73,7 @@ function Stat({ label, value, hint, tone }: { label: string; value: string; hint
 
 export function PodiumRow({
   region, index, staff, tlName, weeksOpen, onToggleWeeks, closedOpen, onToggleClosed,
-  declinedOpen, onToggleDeclined, onOpenRegion, targetStart, workingDays,
+  declinedOpen, onToggleDeclined, targetStart, workingDays,
 }: PodiumRowProps) {
   const t = region.target;
   const pt = region.periodTarget ?? null;
@@ -132,15 +130,13 @@ export function PodiumRow({
               <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-1 text-[9px] font-extrabold leading-4 text-indigo-700 dark:text-indigo-300">
                 {region.id}
               </span>
-              <button
-                type="button"
-                onClick={onOpenRegion}
+              <span
                 id={`region-${region.id}-name`}
-                className={`min-w-0 truncate text-left font-heading text-[14px] font-bold leading-5 text-[var(--text-primary)] transition-colors hover:text-indigo-600 dark:hover:text-indigo-300 ${FOCUS}`}
-                title={`${region.name}${region.states.length ? ` · ${region.states.join(", ")}` : ""} — open follow-ups`}
+                className="min-w-0 truncate font-heading text-[14px] font-bold leading-5 text-[var(--text-primary)]"
+                title={`${region.name}${region.states.length ? ` · ${region.states.join(", ")}` : ""}`}
               >
                 {region.name}
-              </button>
+              </span>
             </div>
 
             <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0 text-[10px] leading-4 text-[var(--text-tertiary)]">
@@ -295,10 +291,6 @@ export function PodiumRow({
           >
             <Receipt className="h-3 w-3" aria-hidden="true" />
             <span className="sr-only">Closed estimates</span>
-          </button>
-          <button type="button" onClick={onOpenRegion} className={ICON_BTN} title={`Open ${region.name} pipeline`}>
-            <Target className="h-3 w-3" aria-hidden="true" />
-            <span className="sr-only">Follow-ups</span>
           </button>
         </div>
       </div>

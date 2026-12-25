@@ -8,6 +8,7 @@
 import { prisma } from '../../shared/prisma';
 import { getD1Database } from '../../shared/prisma-d1';
 import { customerIdForEstimate, customerRegionInfo } from '../../modules/sales-regions/region-sync';
+import { isLeadOwnerId } from '../../modules/enquiries/lead-owners';
 
 /** Customer-derived region for one estimate row (null = no customer link). */
 async function customerRegionForEstimate(est: any): Promise<{ region: string; linked: boolean }> {
@@ -46,8 +47,8 @@ export async function linkEnquiryEstimate(opts: {
   if (!estNo) return { linked: false, reason: 'empty-estimate-number' };
   if (!agentId) return { linked: false, reason: 'empty-agent' };
   try {
-    const tc = await prisma.telecaller.findUnique({ where: { id: agentId } });
-    if (!tc || (tc as any).deleted) {
+    const validOwner = await isLeadOwnerId(prisma as any, agentId);
+    if (!validOwner) {
       return { linked: false, reason: 'agent-invalid' };
     }
     // Exact match first, then an uppercase fallback for typo'd entries. On a

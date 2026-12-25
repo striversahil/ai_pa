@@ -25,8 +25,9 @@
 import { prisma } from '../../shared/prisma';
 import { logger } from '../../shared/logger';
 import { closePointsFor } from './scoring';
-import { displayNameForEmail } from '../../shared/employee-name';
+import { displayNameForEmail, employeeDisplayName } from '../../shared/employee-name';
 import { loadEmployeeNameIndex } from '../../shared/employee-name-store';
+import { parseRegionList } from '../../modules/org/types';
 
 export type AcceptedBucketKind = 'region' | 'direct' | 'unlinked';
 
@@ -92,9 +93,15 @@ export async function loadCreatorIndex(): Promise<CreatorIndex> {
   const index: CreatorIndex = { regionById: new Map(), nameById: new Map(), knownIds: new Set() };
   try {
     // NO deleted filter on purpose (see CreatorIndex). The roster is tiny.
-    const [rows, employees] = await Promise.all([
+    const [rows, employees, members] = await Promise.all([
       prisma.telecaller.findMany({ select: { id: true, name: true, email: true, region: true } }),
       loadEmployeeNameIndex(),
+      prisma.humanResourcesMember.findMany({
+        select: {
+          id: true, name: true, characterName: true, useCharacterName: true,
+          displayNameMode: true, designation: true, email: true, loginEmail: true, salesRegions: true,
+        },
+      }).catch(() => [] as any[]),
     ]);
     for (const t of (rows as any[]) ?? []) {
       const id = String(t.id ?? '');
@@ -102,6 +109,18 @@ export async function loadCreatorIndex(): Promise<CreatorIndex> {
       index.knownIds.add(id);
       index.regionById.set(id, String(t.region ?? ''));
       index.nameById.set(id, displayNameForEmail(employees, (t as any).email, String(t.name ?? '')));
+    }
+    // Inactive/deactivated employees lose their sales seat (HR active is
+    // supreme) and therefore leave the Telecaller view. Their historical
+    // closes must still resolve as known people, never as "unlinked".
+    for (const m of (members as any[]) ?? []) {
+      const id = String(m.id ?? '');
+      if (!id || index.knownIds.has(id)) continue;
+      index.knownIds.add(id);
+      const regions = parseRegionList(m.salesRegions);
+      index.regionById.set(id, regions[0] ?? '');
+      const display = employeeDisplayName(m);
+      if (display) index.nameById.set(id, display);
     }
   } catch (e: any) {
     logger.warn({ err: e?.message }, 'accepted: creator index read failed — every creator reads as direct');

@@ -12,7 +12,7 @@ import { getManagementQueues, invalidateManagementQueues } from '../../modules/e
 import { canManageRates, canSeeProcurementRequests, isRestrictedViewer } from '../../modules/enquiries/scopes';
 import { classifyEnquiryItem } from '../../modules/enquiries/classify-item';
 import { lookupKnownRates } from '../../modules/enquiries/product-rates';
-import { listActiveTelecallers } from '../../modules/telecalling/self-roster';
+import { listLeadOwners } from '../../modules/enquiries/lead-owners';
 import { istDayKey } from '../../modules/enquiries/types';
 import { NUMBERING_MAX, numbersAtOrAbove, parseSerial, planRebase } from '../../modules/enquiries/numbering';
 import { getAppSetting, setAppSetting } from '../../shared/app-settings';
@@ -287,26 +287,11 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     // Restricted (procurement) viewers get NO roster — without names, the
     // stored lead ids can't be resolved to a person on their screen.
     if (c.req.query('view') === 'procurement' || EnquiryRoutes.isRestrictedViewer(me)) return c.json([]);
-    // "Lead by" roster = ACTIVE + PRESENT sales staff, exactly like the
-    // telecalling dashboard: Telecaller rows that are not soft-deleted and not
-    // marked absent (absentSince set by the sales Controller). Filtered in code
-    // (not in the D1 where-clause) so a shim null-handling quirk can never
-    // leak absent staff into the list.
+    // "Lead by" roster = ACTIVE + PRESENT sales seats plus active Sales Heads
+    // (a head owns no sales seat but must be selectable/auto-credited on their
+    // own leads). Shared with resolveCreatorAgentId via lead-owners.ts.
     const { prisma } = deps();
-    const roster = await listActiveTelecallers(prisma);
-    const agents = (roster as any[])
-      .filter((t) => t && !(t as any).absentSince)
-      .map((t: any) => ({
-        id: String(t.id),
-        name: t.name,
-        email: t.email ?? null,
-        // Sales-roster type/region: the enquiry form lists Field Staff from
-        // this active+present roster; rows badge field-staff leads.
-        type: String(t.type ?? 'telecaller'),
-        region: String(t.region ?? ''),
-        tlLevel: String(t.tlLevel ?? ''),
-        picture: null,
-      }));
+    const agents = await listLeadOwners(prisma);
     return c.json(agents);
   });
   app.get('/api/enquiries/clients', async (c) => {

@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Modal from "@/components/Modal";
 import OrgPositionPicker from "@/components/human-resources/OrgPositionPicker";
+import DeactivateEmployeeDialog from "@/components/human-resources/DeactivateEmployeeDialog";
 import { saveOrgPerson, type OrgChartPosition, type OrgPerson, type OrgRegion } from "@/org/api";
 import { rosterTypeFor, regionRulesFor } from "@/org/access";
 import { REGIONS } from "@/telecalling/regions";
@@ -38,6 +39,7 @@ export default function OrgPersonDrawer({ person, positions, people = [], region
   const [active, setActive] = useState(person.employee.active);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
   const chartPosition = positions.find((p) => p.title === title.trim()) ?? null;
   const rosterType = rosterTypeFor(title, chartPosition?.loginPosition);
@@ -70,7 +72,7 @@ export default function OrgPersonDrawer({ person, positions, people = [], region
     setPicked((prev) => [code, ...prev.filter((c) => c !== code)]);
   };
 
-  const submit = async () => {
+  const doSave = async () => {
     setErr(null);
     if (!chartPosition) { setErr("Seating needs a chart title — free-text designations are edited in HR → Employees"); return; }
     setBusy(true);
@@ -91,6 +93,14 @@ export default function OrgPersonDrawer({ person, positions, people = [], region
     } finally {
       setBusy(false);
     }
+  };
+
+  const submit = () => {
+    if (person.employee.active && !active) {
+      setConfirmDeactivate(true);
+      return;
+    }
+    void doSave();
   };
 
   return (
@@ -187,6 +197,12 @@ export default function OrgPersonDrawer({ person, positions, people = [], region
           <button onClick={submit} disabled={busy} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-500 disabled:opacity-40">{busy ? "Saving…" : "Save person"}</button>
         </div>
       </div>
+      <DeactivateEmployeeDialog
+        employeeName={confirmDeactivate ? (person.employee.displayName || person.employee.name) : null}
+        busy={busy}
+        onCancel={() => setConfirmDeactivate(false)}
+        onConfirm={() => { setConfirmDeactivate(false); void doSave(); }}
+      />
     </Modal>
   );
 }

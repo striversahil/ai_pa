@@ -210,8 +210,8 @@ export function cleanMemberCreate(input: Record<string, any>): MemberInput {
   };
 }
 
-export function cleanMemberPatch(input: Record<string, any>): Partial<MemberInput> & { deleted?: boolean } {
-  const out: Partial<MemberInput> & { deleted?: boolean } = {};
+export function cleanMemberPatch(input: Record<string, any>): Partial<MemberInput> & { deleted?: boolean; active?: boolean } {
+  const out: Partial<MemberInput> & { deleted?: boolean; active?: boolean } = {};
   if (input.name !== undefined) {
     const name = text(input.name, 200);
     if (!name) throw new HrError('name cannot be empty');
@@ -227,6 +227,7 @@ export function cleanMemberPatch(input: Record<string, any>): Partial<MemberInpu
     out.order = Math.max(0, Math.min(9999, Math.floor(n)));
   }
   if (input.deleted !== undefined) out.deleted = Boolean(input.deleted);
+  if (input.active !== undefined) out.active = Boolean(input.active);
   if (Object.keys(out).length === 0) throw new HrError('nothing to update');
   return out;
 }
