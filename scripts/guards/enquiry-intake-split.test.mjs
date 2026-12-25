@@ -11,11 +11,13 @@
 // Exit: 0 = invariant holds, 1 = regression.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKEND_DIR, bundleToFile } from './_bundle.mjs';
 
 const { applyIntakeBulkResult } = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'update-parts', 'pure.ts')));
-const { itemSnapshot } = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'vision-intake-parts', 'pure.ts')));
+const pureMod = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'vision-intake-parts', 'pure.ts')));
+const { itemSnapshot, MAX_INTAKE_ITEMS } = pureMod;
 
 describe('phase-1 split carries a stable lineId into stored rows', () => {
   const chunk = '1. Belt Fastener – 8 mm - 2 Box\n2. Staple Pin - 1 box';
@@ -75,5 +77,16 @@ describe('snapshot signature guards mid-flight edits', () => {
     ]) {
       assert.notEqual(itemSnapshot({ ...base, ...patch }), itemSnapshot(base), JSON.stringify(patch));
     }
+  });
+});
+
+describe('intake keeps every line of a long enquiry', () => {
+  it('caps at the shared 100-item storage ceiling, not 30/50', () => {
+    assert.equal(MAX_INTAKE_ITEMS, 100);
+    const io = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'vision-intake-parts', 'io.ts'), 'utf8');
+    assert.ok(!io.includes('.slice(0, 30)'), '30-line router cap must stay removed');
+    assert.ok(!io.includes('splitItems.slice(0, 50)'), '50-item persist cap must stay removed');
+    assert.match(io, /\.slice\(0, MAX_INTAKE_ITEMS\)/);
+    assert.match(io, /splitItems\.slice\(0, MAX_INTAKE_ITEMS\)/);
   });
 });

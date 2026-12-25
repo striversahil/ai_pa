@@ -117,7 +117,7 @@ export async function createCustomerFromDraft(
   // or option must not leave a half-created FIELD- row behind.
   const schemas = await listTypeSchemas();
   const sections = sectionsForTypes(schemas, [clientType]);
-  const checked = normalizeExtraValues(sections, extras);
+  const checked = normalizeExtraValues(sections, extras, { enforceRequired: false });
   if (checked.errors.length > 0) throw new MasterDataError(checked.errors.join(" · "), 400);
   // A retry after a partial confirm must never re-run the import upsert: it
   // would overwrite fields the operator did not select on the retry. Apply the

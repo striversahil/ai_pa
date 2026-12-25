@@ -192,8 +192,9 @@ export default function CustomerSchemaSection() {
         Master, the enquiry account picker and the field-staff phone form. One schema per type below —
         a client that is Flour Mill <em>and</em> Conveyor Belt records the union of both schemas in the
         drawer. Fields can be short/long text, number + unit with min/max, one/multi option, date,
-        yes/no or repeatable rows (e.g. machines). Deleting a type moves every client carrying it to a
-        replacement you choose.
+        yes/no or repeatable rows (e.g. machines). Required means required in the field-staff visit form;
+        Customer Master keeps the same fields optional under Industry Details. Deleting a type moves every
+        client carrying it to a replacement you choose.
       </p>
       {error && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-semibold text-rose-600 dark:text-rose-300">{error}</p>}
       {note && <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">{note}</p>}

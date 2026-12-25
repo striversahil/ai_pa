@@ -211,6 +211,13 @@ describe("additional information — typed answers are checked before storage", 
     assert.match(joined, /Machines row 2 — Year of installation: must be at least 1900/);
     const empty = be.normalizeExtraValues(sections, {});
     assert.match(empty.errors.join(" | "), /Belt type is required/);
+    // Field-staff collection keeps required; Customer Master saves pass
+    // enforceRequired:false so tagging a client type never blocks Sales.
+    const optional = be.normalizeExtraValues(sections, { belt_width: "50" }, { enforceRequired: false });
+    assert.ok(!optional.errors.some((e) => /required/i.test(e)), "required fields are optional in Customer Master mode");
+    assert.match(optional.errors.join(" | "), /Belt width: must be at least 100 mm/, "type/range validation still runs");
+    const feOptional = fe.normalizeExtraValues(sections, { belt_width: "50" }, { enforceRequired: false });
+    assert.deepEqual(feOptional, optional);
   });
 
   it("refuses more rows than the cap instead of silently truncating", () => {
@@ -276,7 +283,7 @@ describe("wire + storage", () => {
 
   it("the update path validates extras against the union before writing", () => {
     assert.match(service, /sectionsForTypes\(schemas, effectiveTypes\)/);
-    assert.match(service, /normalizeExtraValues\(sections, merged\)/);
+    assert.match(service, /normalizeExtraValues\(sections, merged, \{ enforceRequired: false \}\)/);
     assert.ok(service.includes("if (errors.length > 0) throw new MasterDataError(errors.join(' · ')"));
     assert.ok(service.includes("customerTypes") && service.includes("customerTypeTag"));
     assert.match(schemaService, /export async function saveCustomerTypeSchema/);
@@ -312,7 +319,7 @@ describe("wire + storage", () => {
     assert.match(importParse, /function parseExtraValue/);
     assert.match(importParse, /mark\('extra', has\(raw, EXTRA_KEYS\)\)/);
     assert.match(service, /customer\.present\?\.includes\('extra'\)/);
-    assert.match(service, /normalizeExtraValues\(sectionsForTypes\(schemas, customer\.customerTypes\)/);
+    assert.match(service, /normalizeExtraValues\(sectionsForTypes\(schemas, customer\.customerTypes\), customer\.extra \?\? \{\}, \{ enforceRequired: false \}\)/);
   });
 });
 
@@ -330,6 +337,9 @@ describe("the UI renders what the Controller authored", () => {
     assert.match(feSections, /union of every selected family/);
     assert.match(feExtraFields, /f\.type === "rows"/);
     assert.match(feExtraFields, /multiselect/);
+    assert.match(feExtraFields, /title="Industry Details"/, "Customer Master wraps extras under Industry Details");
+    assert.match(feDrawer, /normalizeExtraValues\(extraSections, draft\.extra, \{ enforceRequired: false \}\)/);
+    assert.match(feFieldEditor, /Required in field staff form/);
   });
 
   it("the Sales Controller owns per-type authoring (sections, fields, rows, min/max)", () => {

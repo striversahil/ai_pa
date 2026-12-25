@@ -153,44 +153,50 @@ export default function ExtraFields({
   if (sections.length === 0) return null;
   const setValue = (key: string, v: unknown) => onChange?.({ ...values, [key]: v });
   return (
-    <>
-      {sections.map((sec) => (
-        <SectionCard
-          key={sec.key}
-          icon={ListChecks}
-          title={sec.title}
-          hint={readOnly ? "Controller-defined additional information" : "Controller-defined for this client type"}
-        >
-          <div className="grid gap-x-5 gap-y-3.5 sm:grid-cols-2">
-            {sec.fields.map((f) => (
-              readOnly ? (
-                <div key={f.key} className={f.type === "rows" || f.type === "textarea" ? "sm:col-span-2" : undefined}>
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{f.label}</p>
-                  <div className="mt-0.5">
-                    {f.type === "rows" ? (
-                      <RowsField f={f} rows={Array.isArray(values[f.key]) ? (values[f.key] as Values[]) : []} readOnly />
-                    ) : (
-                      <ScalarField f={f} value={values[f.key]} readOnly />
-                    )}
+    <SectionCard
+      icon={ListChecks}
+      title="Industry Details"
+      hint={readOnly
+        ? "Client-type fields collected by field staff"
+        : "Optional in Customer Master — collected in the field-staff form"}
+    >
+      <div className="space-y-4">
+        {sections.map((sec) => (
+          <div key={sec.key}>
+            <h4 className="mb-2 border-b border-zinc-100 pb-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+              {sec.title}
+            </h4>
+            <div className="grid gap-x-5 gap-y-3.5 sm:grid-cols-2">
+              {sec.fields.map((f) => (
+                readOnly ? (
+                  <div key={f.key} className={f.type === "rows" || f.type === "textarea" ? "sm:col-span-2" : undefined}>
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{f.label}</p>
+                    <div className="mt-0.5">
+                      {f.type === "rows" ? (
+                        <RowsField f={f} rows={Array.isArray(values[f.key]) ? (values[f.key] as Values[]) : []} readOnly />
+                      ) : (
+                        <ScalarField f={f} value={values[f.key]} readOnly />
+                      )}
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <Field key={f.key} label={f.label} hint={f.help || (f.required ? "Required" : undefined)}
-                  className={f.type === "rows" || f.type === "textarea" ? "sm:col-span-2" : undefined}>
-                  {f.type === "rows" ? (
-                    <RowsField f={f} rows={Array.isArray(values[f.key]) ? (values[f.key] as Values[]) : []}
-                      readOnly={false} onChange={(rows) => setValue(f.key, rows)} />
-                  ) : (
-                    <ScalarField f={f} value={values[f.key]} readOnly={false}
-                      onChange={(v) => setValue(f.key, v)} />
-                  )}
-                </Field>
-              )
-            ))}
-            {sec.fields.length === 0 && <p className="text-[12px] text-zinc-400 dark:text-zinc-500">No fields in this section yet.</p>}
+                ) : (
+                  <Field key={f.key} label={f.label} hint={f.help || undefined}
+                    className={f.type === "rows" || f.type === "textarea" ? "sm:col-span-2" : undefined}>
+                    {f.type === "rows" ? (
+                      <RowsField f={f} rows={Array.isArray(values[f.key]) ? (values[f.key] as Values[]) : []}
+                        readOnly={false} onChange={(rows) => setValue(f.key, rows)} />
+                    ) : (
+                      <ScalarField f={f} value={values[f.key]} readOnly={false}
+                        onChange={(v) => setValue(f.key, v)} />
+                    )}
+                  </Field>
+                )
+              ))}
+              {sec.fields.length === 0 && <p className="text-[12px] text-zinc-400 dark:text-zinc-500">No fields in this section yet.</p>}
+            </div>
           </div>
-        </SectionCard>
-      ))}
-    </>
+        ))}
+      </div>
+    </SectionCard>
   );
 }

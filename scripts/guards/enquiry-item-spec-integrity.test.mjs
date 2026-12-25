@@ -69,12 +69,28 @@ describe('intake: dimensions go into specification, name stays product-only', ()
     assert.match(out.spec, /2" x 40 Inches/);
   });
 
-  it('router prompt requires product-noun-only name and sends dimensions to dims/spec', () => {
+  it('recovers a dropped grade/identity token from verbatim into specification', () => {
+    const out = composeSplitItem({
+      verbatim: '26 GG - 2.2 meter',
+      name: 'GG',
+      qty: '',
+      dims: '',
+      spec: '2.2 Meter',
+    });
+    assert.equal(out.name, 'GG');
+    assert.match(out.spec, /26 GG/);
+    assert.match(out.spec, /2\.2 Meter/);
+  });
+
+  it('router prompt preserves client wording, headings/variants and full grade codes', () => {
     const src = readBe('modules/enquiries/vision-intake-parts/pure.ts');
-    assert.match(src, /"name" is ONLY the short product noun/i);
-    assert.match(src, /NEVER put sizes, dimensions, measurements/i);
+    assert.match(src, /"name" keeps the client's own product wording/i);
     assert.match(src, /ALL sizes\/dimensions and measurements go into "dims"/i);
     assert.match(src, /a dimension like "length - 115 meter".*is a dimension \(dims\), NOT qty/i);
+    assert.match(src, /GROUP HEADINGS \+ VARIANTS/);
+    assert.match(src, /NEVER emit a bare "GG"\/"XXX"/);
+    assert.match(src, /keep the FULL code/);
+    assert.match(src, /a long list must return EVERY line/i);
   });
 });
 

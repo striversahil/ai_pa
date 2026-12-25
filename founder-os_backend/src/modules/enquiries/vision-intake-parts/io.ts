@@ -15,7 +15,7 @@ import { cacheSet } from "../../../shared/cache";
 import { resolveCatalogue } from "../../../automations/product-line/ai-resolve";
 import { mergeAiSpecFlags, aiSpecProgress } from "../ai-spec-flags";
 import type { RequiredSpecQuestion } from "../ai-spec-flags";
-import { ROUTER_SYSTEM, isRateLimited, composeSplitItem, itemSnapshot } from "./pure";
+import { ROUTER_SYSTEM, isRateLimited, composeSplitItem, itemSnapshot, MAX_INTAKE_ITEMS } from "./pure";
 import { runSpecCheckRaw } from "../spec-check";
 
 // Intake runs on free-tier models that routinely take 60-90 s for a real
@@ -32,6 +32,36 @@ import { runSpecCheckRaw } from "../spec-check";
 // streamed tries plus three buffered answers, and 150 s is the per-attempt cap.
 const INTAKE_CALL_TIMEOUT_MS = 150_000;
 const INTAKE_TOTAL_TIMEOUT_MS = 300_000;
+// Phase-2 catalogue resolution/spec checks run in bounded batches. A single
+// 30+ item call can sit on the verifying model for minutes (or time out and
+// retry), leaving every new row stuck on "classifying…"; smaller batches run
+// two at a time and land much sooner.
+const PHASE2_BATCH = 12;
+const PHASE2_CONCURRENCY = 2;
+
+async function mapInBatches<T, R>(
+  items: T[], size: number, fn: (batch: T[]) => Promise<R[]>,
+): Promise<(R | null)[]> {
+  const batches: T[][] = [];
+  for (let i = 0; i < items.length; i += size) batches.push(items.slice(i, i + size));
+  const out: R[][] = new Array(batches.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < batches.length) {
+      const at = next++;
+      const batch = batches[at];
+      try {
+        const res = await fn(batch);
+        out[at] = batch.map((_, i) => (Array.isArray(res) ? res[i] : undefined) as R);
+      } catch {
+        out[at] = batch.map(() => undefined as unknown as R);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PHASE2_CONCURRENCY, batches.length) }, () => worker()));
+  const flat = out.flat();
+  return items.map((_, i) => flat[i] ?? null);
+}
 
 
 // A failed run must stay retryable. The only marker a failure writes is an
@@ -232,7 +262,7 @@ export async function runVisionIntake(
     console.log(`[vision-intake] ${id}: router returned 0 lines (lead: ${JSON.stringify(routed?.lead || {}).slice(0, 300)})`);
     // Still write empty intake so UI doesn't spin forever on this id
   }
-  const lines = (Array.isArray(routed.lines) ? routed.lines : []).slice(0, 30).map((l: any) => ({
+  const lines = (Array.isArray(routed.lines) ? routed.lines : []).slice(0, MAX_INTAKE_ITEMS).map((l: any) => ({
     verbatim: String(l.verbatim || l.spec || l.name || '').slice(0, 500),
     name: String(l.name || l.verbatim || '').slice(0, 300),
     qty: String(l.qty || '').slice(0, 120),
@@ -256,11 +286,11 @@ export async function runVisionIntake(
   // stable `lineId` so phase 2 pairs stored rows to this run without any
   // name-based matching.
   const tSplit = Date.now();
-  // Phase 1 stores the short product noun as `name`, the client's exact
-  // wording as `verbatim`, and dims + spec together in `spec` — size and
-  // dimensions belong in the specification detail, never in the item name
-  // (founder 2026-12-19). `composeSplitItem` also recovers details left only
-  // in verbatim when the model returned empty dims/spec.
+  // Phase 1 keeps the client's product wording as `name`, the exact wording
+  // as `verbatim`, and dims + spec together in `spec` — sizes/dimensions
+  // belong in the specification detail, never in the item name.
+  // `composeSplitItem` also recovers details (including grade prefixes) left
+  // only in verbatim when the model omitted them from dims/spec.
   const splitItems = lines.map((l: any) => ({ ...composeSplitItem(l), lineId: newLineId() }));
   // RETIRED: Pinecone price-memory removed — pricing comes exclusively from
   // live product-line VendorRates via the sales chat tools. Suggestions and
@@ -280,7 +310,7 @@ export async function runVisionIntake(
     }
     const existingItems = Array.isArray(existing.items) ? existing.items : [];
     if (existingItems.length === 0 && splitItems.length > 0) {
-      (updates as any).items = splitItems.slice(0, 50).map((it: any) => ({
+      (updates as any).items = splitItems.slice(0, MAX_INTAKE_ITEMS).map((it: any) => ({
         name: it.name, qty: it.qty, spec: it.spec, media: [], verbatim: it.verbatim, lineId: it.lineId,
       }));
     } else if (existingItems.length > 0) {
@@ -322,10 +352,10 @@ export async function runVisionIntake(
   console.log(`[vision-intake] ${id}: phase-1 split persisted (${splitItems.length} lines, ${Date.now() - tSplit}ms since router)`);
 
   // ── Phase 2: classify eligible stored rows (Uncategorized/unclassified).
-  // ONE batched shared AI resolver call over the stored rows themselves; the
-  // stable `lineId` + snapshot signature pair each row to its fresh copy and
-  // guard mid-flight user edits before the merge. The client's exact wording
-  // is never renamed — only category/kyp*/productId/loops are written.
+  // Bounded batches through the shared AI resolver + spec checker so a large
+  // enquiry never sits in one giant call; the stable `lineId` + snapshot
+  // signature pair each row to its fresh copy and guard mid-flight user edits
+  // before the merge. Only category/kyp*/productId/loops are written.
   const tClass = Date.now();
   try {
     const storedNow: any = await store.getEnquiry(id).catch(() => null);
@@ -338,14 +368,16 @@ export async function runVisionIntake(
     const snapshot = storedItems.map((it) => itemSnapshot(it));
     const eligibleIdx: number[] = [];
     storedItems.forEach((it: any, i: number) => { if (isEligible(it)) eligibleIdx.push(i); });
-    const resolutions = eligibleIdx.length > 0
-      ? await resolveCatalogue(env, eligibleIdx.map((i) => ({
-          productId: storedItems[i]?.productId,
-          name: storedItems[i]?.name,
-          spec: storedItems[i]?.spec,
-          qty: storedItems[i]?.qty,
-          verbatim: storedItems[i]?.verbatim,
-        })), { forceProvider })
+    const resolveInputs = eligibleIdx.map((i) => ({
+      productId: storedItems[i]?.productId,
+      name: storedItems[i]?.name,
+      spec: storedItems[i]?.spec,
+      qty: storedItems[i]?.qty,
+      verbatim: storedItems[i]?.verbatim,
+    }));
+    const resolutions = resolveInputs.length > 0
+      ? await mapInBatches(resolveInputs, PHASE2_BATCH, (batch) =>
+          resolveCatalogue(env, batch, { forceProvider }) as Promise<any[]>)
       : [];
     const cats: string[] = storedItems.map(() => 'Uncategorized');
     const kypItems: (string | undefined)[] = storedItems.map(() => undefined);
@@ -423,52 +455,58 @@ export async function runVisionIntake(
     const checkableIdx: number[] = [];
     storedItems.forEach((_it, i) => { if (productIds[i] && perItemAttrs[i].length > 0) checkableIdx.push(i); });
     if (checkableIdx.length > 0) {
-      const checksInput = checkableIdx.map((i, k) => {
-        const specText = [storedItems[i]?.verbatim, storedItems[i]?.spec, storedItems[i]?.qty].filter(Boolean).join(' | ').slice(0, 800);
-        const checklist = perItemAttrs[i].map((a, ai) => `${ai}. ${a.question}`).join('\n');
-        return `Item ${k} spec: "${specText}"\nChecklist:\n${checklist}`;
-      }).join('\n\n---\n\n');
-      try {
-        const raw = await runSpecCheckRaw(env, checksInput, {
-          provider: successLeg.provider,
-          ...(successLeg.model ? { model: successLeg.model } : {}),
-          timeoutMs: INTAKE_CALL_TIMEOUT_MS,
-          totalTimeoutMs: INTAKE_TOTAL_TIMEOUT_MS,
-        });
-        const checks = Array.isArray(raw?.checks) ? raw.checks : [];
-        checkableIdx.forEach((lineIdx, k) => {
-          const c = checks[k] || {};
-          const idxs: number[] = Array.isArray(c.missing) ? c.missing.map((n: any) => Number(n)).filter((n: number) => Number.isFinite(n) && n >= 0 && n < perItemAttrs[lineIdx].length) : [];
-          let missing = idxs.map((n) => perItemAttrs[lineIdx][n]).filter(Boolean);
-          // Deterministic fix for the micron/flour alternative: the single checklist entry covers
-          // "micron opening if known, else flour type". If spec already has "micron 80" or
-          // "maida"/"suji"/"rava"/"bran"/"chokar", that entry is satisfied regardless of LLM.
-          const hay = [storedItems[lineIdx]?.verbatim, storedItems[lineIdx]?.spec, storedItems[lineIdx]?.qty].join(' ').toLowerCase();
-          missing = missing.filter((m) => {
-            const low = m.question.toLowerCase();
-            if (low.includes('micron opening') && low.includes('flour it is sifting')) {
-              if (hay.includes('micron') || hay.includes('maida') || hay.includes('suji') || hay.includes('rava') || hay.includes('bran') || hay.includes('chokar')) return false;
-            }
-            return true;
+      const checkBatch = async (batchIdxs: number[]): Promise<Array<{ ok: boolean; misses: number[] }>> => {
+        const checksInput = batchIdxs.map((i, k) => {
+          const specText = [storedItems[i]?.verbatim, storedItems[i]?.spec, storedItems[i]?.qty].filter(Boolean).join(' | ').slice(0, 800);
+          const checklist = perItemAttrs[i].map((a, ai) => `${ai}. ${a.question}`).join('\n');
+          return `Item ${k} spec: "${specText}"\nChecklist:\n${checklist}`;
+        }).join('\n\n---\n\n');
+        try {
+          const raw = await runSpecCheckRaw(env, checksInput, {
+            provider: successLeg.provider,
+            ...(successLeg.model ? { model: successLeg.model } : {}),
+            timeoutMs: INTAKE_CALL_TIMEOUT_MS,
+            totalTimeoutMs: INTAKE_TOTAL_TIMEOUT_MS,
           });
-          kypMissing[lineIdx] = missing.map((m) => m.question);
-          kypComplete[lineIdx] = missing.length === 0;
-          if (Array.isArray(c.missing)) missingSpecs[lineIdx] = missing;
-        });
-        // Any checkable row not returned → treat as all-missing
-        checkableIdx.forEach((lineIdx) => {
-          if (kypMissing[lineIdx] === undefined) {
-            kypMissing[lineIdx] = perItemAttrs[lineIdx].map((m) => m.question);
-            kypComplete[lineIdx] = false;
-          }
-        });
-      } catch (e: any) {
-        console.log(`[vision-intake] ${id}: spec-check failed (${String(e?.message ?? e).slice(0, 120)}) — marking all checkable as incomplete`);
-        checkableIdx.forEach((lineIdx) => {
+          const checks = Array.isArray(raw?.checks) ? raw.checks : null;
+          if (!checks) return batchIdxs.map(() => ({ ok: false, misses: [] }));
+          return batchIdxs.map((_lineIdx, k) => {
+            const c = checks[k];
+            const hasVerdict = !!c && Array.isArray(c.missing);
+            return { ok: hasVerdict, misses: hasVerdict ? c.missing : [] };
+          });
+        } catch {
+          return batchIdxs.map(() => ({ ok: false, misses: [] }));
+        }
+      };
+      const verdicts = await mapInBatches(checkableIdx, PHASE2_BATCH, checkBatch);
+      checkableIdx.forEach((lineIdx, k) => {
+        const verdict = verdicts[k];
+        const c = verdict && verdict.ok ? { missing: verdict.misses } : null;
+        if (!c || !Array.isArray(c.missing)) {
           kypMissing[lineIdx] = perItemAttrs[lineIdx].map((m) => m.question);
           kypComplete[lineIdx] = false;
+          return;
+        }
+        const idxs: number[] = c.missing
+          .map((n: any) => Number(n))
+          .filter((n: number) => Number.isFinite(n) && n >= 0 && n < perItemAttrs[lineIdx].length);
+        let missing = idxs.map((n) => perItemAttrs[lineIdx][n]).filter(Boolean);
+        // Deterministic fix for the micron/flour alternative: the single checklist entry covers
+        // "micron opening if known, else flour type". If spec already has "micron 80" or
+        // "maida"/"suji"/"rava"/"bran"/"chokar", that entry is satisfied regardless of LLM.
+        const hay = [storedItems[lineIdx]?.verbatim, storedItems[lineIdx]?.spec, storedItems[lineIdx]?.qty].join(' ').toLowerCase();
+        missing = missing.filter((m) => {
+          const low = m.question.toLowerCase();
+          if (low.includes('micron opening') && low.includes('flour it is sifting')) {
+            if (hay.includes('micron') || hay.includes('maida') || hay.includes('suji') || hay.includes('rava') || hay.includes('bran') || hay.includes('chokar')) return false;
+          }
+          return true;
         });
-      }
+        kypMissing[lineIdx] = missing.map((m) => m.question);
+        kypComplete[lineIdx] = missing.length === 0;
+        if (Array.isArray(c.missing)) missingSpecs[lineIdx] = missing;
+      });
     }
     // Resolved rows with empty checklist (should not happen) → complete;
     // unresolved rows stay undefined.
@@ -540,7 +578,23 @@ export async function runVisionIntake(
     } else {
       console.log(`[vision-intake] ${id}: phase-2 classification matched 0 eligible stored rows (drifted?) — leaving split as-is`);
     }
-  } catch (e: any) { console.error(`[vision-intake] ${id}: classification not saved: ${e?.message}`); }
+  } catch (e: any) {
+    console.error(`[vision-intake] ${id}: classification not saved: ${e?.message}`);
+    // Never leave phase-1 rows on the "classifying…" chip forever: mark them
+    // Uncategorized (editable, re-classifiable) as a terminal fallback.
+    try {
+      await mutateEnquiry(store, id, (freshNow) => {
+        const items = Array.isArray(freshNow?.items) ? freshNow.items : [];
+        let touched = 0;
+        const next = items.map((it: any) => {
+          if (it?.category !== undefined || it?.kypComplete !== undefined) return it;
+          touched++;
+          return { ...it, category: 'Uncategorized' };
+        });
+        return touched > 0 ? { items: next } : null;
+      });
+    } catch { /* fallback write is best-effort */ }
+  }
   try {
     await cacheSet(`enquiry:intake:${id}`, {
       at: new Date().toISOString(),

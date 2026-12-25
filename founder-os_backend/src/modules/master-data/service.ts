@@ -158,7 +158,7 @@ export async function updateCustomer(
     const schemas = await listTypeSchemas();
     const sections = sectionsForTypes(schemas, effectiveTypes);
     const merged = { ...stored, ...(clean.extra as Record<string, unknown>) };
-    const { values, errors } = normalizeExtraValues(sections, merged);
+    const { values, errors } = normalizeExtraValues(sections, merged, { enforceRequired: false });
     if (errors.length > 0) throw new MasterDataError(errors.join(' · '), 400);
     // Answers for a type this client left are KEPT (never silently destroyed);
     // only the union's fields are re-typechecked here.
@@ -294,7 +294,7 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
     const schemas = await listTypeSchemas();
     for (const customer of parsed.customers) {
       if (!customer.present?.includes('extra')) continue;
-      const cleaned = normalizeExtraValues(sectionsForTypes(schemas, customer.customerTypes), customer.extra ?? {});
+      const cleaned = normalizeExtraValues(sectionsForTypes(schemas, customer.customerTypes), customer.extra ?? {}, { enforceRequired: false });
       customer.extra = cleaned.values;
       if (cleaned.errors.length) {
         extraErrors.push(`"${customer.displayName}": ${cleaned.errors.slice(0, 3).join('; ')}`);

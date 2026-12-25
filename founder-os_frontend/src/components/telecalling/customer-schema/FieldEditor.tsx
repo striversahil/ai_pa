@@ -72,7 +72,7 @@ export default function FieldEditor({
           </label>
           <label className="flex items-center gap-2 pt-4 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
             <input type="checkbox" checked={field.required} onChange={(e) => set({ required: e.target.checked })} className="h-3.5 w-3.5 accent-indigo-600" />
-            Required
+            Required in field staff form
           </label>
           {(field.type === "number" || field.type === "text" || field.type === "textarea") && (
             <label className="block">

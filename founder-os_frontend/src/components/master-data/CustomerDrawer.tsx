@@ -165,7 +165,7 @@ export default function CustomerDrawer({
     }
     // Typecheck the whole additional-information block against the union
     // schema before it reaches the wire (the worker re-checks server-side).
-    const checked = normalizeExtraValues(extraSections, draft.extra);
+    const checked = normalizeExtraValues(extraSections, draft.extra, { enforceRequired: false });
     if (checked.errors.length > 0) {
       setSaveError(checked.errors.join(" · "));
       return;

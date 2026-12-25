@@ -9,7 +9,8 @@
  *   Imageless enquiries already ride text-only here (buildVisionUserContent
  *   returns plain text with no image parts — same model, zero image tokens).
  *   Call 2 LOOKUP (AI-first, batched): the shared catalogue resolver
- *   (`product-line/ai-resolve.ts`) takes eligible stored rows in ONE call;
+ *   (`product-line/ai-resolve.ts`) takes eligible stored rows in bounded
+ *   batches (chunked so large 30+ item enquiries do not hang on classifying);
  *   exact canonical identity is a free shortcut, otherwise the model returns
  *   a validated active productId from the LIVE Product Line catalogue
  *   (aliases are prompt hints only; confidence >= 0.65; misses stay

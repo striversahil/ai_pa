@@ -156,11 +156,15 @@ export function sectionsForTypes(
   return out;
 }
 
-/** Typecheck answers against the union schema — same messages as the worker. */
+/** Typecheck answers against the union schema — same messages as the worker.
+ * `enforceRequired: false` is the Customer Master mode: required fields are a
+ * field-staff collection rule, never a gate on tagging/editing a client. */
 export function normalizeExtraValues(
   sections: CustomerSectionDef[],
   raw: unknown,
+  opts: { enforceRequired?: boolean } = {},
 ): { values: Record<string, unknown>; errors: string[] } {
+  const enforceRequired = opts.enforceRequired !== false;
   const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   const values: Record<string, unknown> = {};
   const errors: string[] = [];
@@ -196,7 +200,7 @@ export function normalizeExtraValues(
                 errors.push(where + ': must be at most ' + sub.max); touched = true;
               }
             }
-            if (sub.required && isEmptyValue(r.value)) {
+            if (enforceRequired && sub.required && isEmptyValue(r.value)) {
               errors.push(where + ' is required');
               touched = true;
               continue;
@@ -206,7 +210,7 @@ export function normalizeExtraValues(
           }
           if (touched) rows.push(row);
         });
-        if (field.required && rows.length === 0) errors.push(field.label + ' is required');
+        if (enforceRequired && field.required && rows.length === 0) errors.push(field.label + ' is required');
         values[field.key] = rows;
         continue;
       }
@@ -226,7 +230,7 @@ export function normalizeExtraValues(
           continue;
         }
       }
-      if (field.required && isEmptyValue(r.value)) {
+      if (enforceRequired && field.required && isEmptyValue(r.value)) {
         errors.push(field.label + ' is required');
         continue;
       }

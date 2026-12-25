@@ -309,12 +309,17 @@ function isEmptyValue(v: unknown): boolean {
 
 /** Typecheck submitted additional information against the union schema.
  * Unknown keys are dropped (never stored), option values must be members,
- * numbers honour min/max and required fields must be non-empty. Returns the
- * cleaned values plus one message per violation (the drawer renders them). */
+ * numbers honour min/max and required fields must be non-empty when the
+ * caller asks for it. Required is a FIELD-STAFF collection rule; Customer
+ * Master saves pass `enforceRequired: false` so tagging a client type never
+ * forces fields Sales did not collect. Returns the cleaned values plus one
+ * message per violation (the drawer renders them). */
 export function normalizeExtraValues(
   sections: CustomerSectionDef[],
   raw: unknown,
+  opts: { enforceRequired?: boolean } = {},
 ): { values: Record<string, unknown>; errors: string[] } {
+  const enforceRequired = opts.enforceRequired !== false;
   const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   const values: Record<string, unknown> = {};
   const errors: string[] = [];
@@ -350,7 +355,7 @@ export function normalizeExtraValues(
                 errors.push(where + ': must be at most ' + sub.max); touched = true;
               }
             }
-            if (sub.required && isEmptyValue(r.value)) {
+            if (enforceRequired && sub.required && isEmptyValue(r.value)) {
               errors.push(where + ' is required');
               touched = true;
               continue;
@@ -360,7 +365,7 @@ export function normalizeExtraValues(
           }
           if (touched) rows.push(row);
         });
-        if (field.required && rows.length === 0) errors.push(field.label + ' is required');
+        if (enforceRequired && field.required && rows.length === 0) errors.push(field.label + ' is required');
         values[field.key] = rows;
         continue;
       }
@@ -380,7 +385,7 @@ export function normalizeExtraValues(
           continue;
         }
       }
-      if (field.required && isEmptyValue(r.value)) {
+      if (enforceRequired && field.required && isEmptyValue(r.value)) {
         errors.push(field.label + ' is required');
         continue;
       }
