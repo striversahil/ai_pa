@@ -17,8 +17,11 @@ import {
   buildCaptureInput,
   buildDecisionQuestions,
   buildDecisionState,
+  inboundMessageAsLead,
   parseApflowDecision,
   parseApflowEvent,
+  parseApflowInboundMessage,
+  shouldDeferApflowLead,
   type ApflowDecision,
   type ApflowLead,
 } from './pure';
@@ -70,61 +73,13 @@ export async function decideApflowLead(
   return parseApflowDecision(out);
 }
 
-export async function processApflowIngestRow(
+async function captureAcceptedApflowLead(
   ctx: { db: any; env: Record<string, unknown> },
   row: IngestRow,
+  lead: ApflowLead,
+  decision: ApflowDecision,
 ): Promise<ApflowProcessOutcome> {
   const db = ctx.db;
-  let payload: any = {};
-  try {
-    payload = JSON.parse(String(row.rawPayload ?? '{}'));
-  } catch {
-    await markFailed(db, row.id, 'ap_flow payload is not JSON');
-    return { ok: false, error: 'ap_flow payload is not JSON' };
-  }
-  const parsed = parseApflowEvent(payload);
-  if (!parsed.lead || (parsed.eventType && parsed.eventType !== 'lead.created')) {
-    await markProcessed(
-      db,
-      row.id,
-      JSON.stringify({ skipped: 'not a lead.created event', eventType: parsed.eventType, eventId: parsed.eventId }),
-      '',
-    );
-    return { ok: true };
-  }
-  const lead = parsed.lead;
-
-  // Idempotency: a replay after capture creation must never duplicate the lead.
-  const existing = await findDmLeadByApflowId(db, lead.id);
-  if (existing) {
-    await markProcessed(
-      db,
-      row.id,
-      JSON.stringify({ duplicate: true, apflowLeadId: lead.id, captureLeadId: existing }),
-      existing,
-    );
-    return { ok: true, coreRefId: existing, liveEvent: 'leads' };
-  }
-
-  let decision: ApflowDecision;
-  try {
-    decision = await decideApflowLead(ctx.env, lead);
-  } catch (e: any) {
-    const error = `decision failed: ${String(e?.message ?? e ?? 'unknown')}`;
-    await markFailed(db, row.id, error);
-    return { ok: false, error };
-  }
-
-  if (!decision.isLead) {
-    await markProcessed(
-      db,
-      row.id,
-      JSON.stringify({ decision, apflowLeadId: lead.id, captureLeadId: '' }),
-      '',
-    );
-    return { ok: true };
-  }
-
   try {
     const salesHeadId = await resolveSalesHeadId(db);
     const created = await createCaptureLead(db, buildCaptureInput(lead, salesHeadId), {
@@ -152,4 +107,117 @@ export async function processApflowIngestRow(
     await markFailed(db, row.id, error);
     return { ok: false, error };
   }
+}
+
+async function processApflowInboundMessage(
+  ctx: { db: any; env: Record<string, unknown> },
+  row: IngestRow,
+  payload: any,
+): Promise<ApflowProcessOutcome> {
+  const db = ctx.db;
+  const msg = parseApflowInboundMessage(payload);
+  if (!msg) {
+    await markProcessed(db, row.id, JSON.stringify({ skipped: 'not an inbound message', eventType: payload?.type ?? row.eventType }), '');
+    return { ok: true };
+  }
+  const apflowLeadId = msg.leadId || msg.conversationId;
+  if (!apflowLeadId) {
+    await markProcessed(db, row.id, JSON.stringify({ skipped: 'inbound message has no lead/conversation id', messageId: msg.messageId }), '');
+    return { ok: true };
+  }
+  const existing = await findDmLeadByApflowId(db, apflowLeadId);
+  if (existing) {
+    await markProcessed(db, row.id, JSON.stringify({ duplicate: true, apflowLeadId, captureLeadId: existing, messageId: msg.messageId }), existing);
+    return { ok: true, coreRefId: existing, liveEvent: 'leads' };
+  }
+  if (!msg.body.trim()) {
+    await markProcessed(db, row.id, JSON.stringify({ skipped: 'inbound message has no text content', apflowLeadId, messageId: msg.messageId }), '');
+    return { ok: true };
+  }
+  const lead = inboundMessageAsLead(msg);
+  let decision: ApflowDecision;
+  try {
+    decision = await decideApflowLead(ctx.env, lead);
+  } catch (e: any) {
+    const error = `decision failed: ${String(e?.message ?? e ?? 'unknown')}`;
+    await markFailed(db, row.id, error);
+    return { ok: false, error };
+  }
+  if (!decision.isLead) {
+    await markProcessed(db, row.id, JSON.stringify({ decision, apflowLeadId, captureLeadId: '', messageId: msg.messageId }), '');
+    return { ok: true };
+  }
+  return captureAcceptedApflowLead(ctx, row, lead, decision);
+}
+
+export async function processApflowIngestRow(
+  ctx: { db: any; env: Record<string, unknown> },
+  row: IngestRow,
+): Promise<ApflowProcessOutcome> {
+  const db = ctx.db;
+  let payload: any = {};
+  try {
+    payload = JSON.parse(String(row.rawPayload ?? '{}'));
+  } catch {
+    await markFailed(db, row.id, 'ap_flow payload is not JSON');
+    return { ok: false, error: 'ap_flow payload is not JSON' };
+  }
+  const parsed = parseApflowEvent(payload);
+  const eventType = parsed.eventType || String(row.eventType ?? '');
+  if (eventType === 'message.inbound') return processApflowInboundMessage(ctx, row, payload);
+  if (!parsed.lead || (eventType && eventType !== 'lead.created')) {
+    await markProcessed(
+      db,
+      row.id,
+      JSON.stringify({ skipped: 'not a lead.created event', eventType, eventId: parsed.eventId }),
+      '',
+    );
+    return { ok: true };
+  }
+  const lead = parsed.lead;
+
+  // Idempotency: a replay after capture creation must never duplicate the lead.
+  const existing = await findDmLeadByApflowId(db, lead.id);
+  if (existing) {
+    await markProcessed(
+      db,
+      row.id,
+      JSON.stringify({ duplicate: true, apflowLeadId: lead.id, captureLeadId: existing }),
+      existing,
+    );
+    return { ok: true, coreRefId: existing, liveEvent: 'leads' };
+  }
+
+  // WhatsApp lead.created is emitted before the inbound message exists and
+  // carries only the contact identity — defer to message.inbound.
+  if (shouldDeferApflowLead(lead)) {
+    await markProcessed(
+      db,
+      row.id,
+      JSON.stringify({ deferred: 'awaiting message.inbound', apflowLeadId: lead.id, eventType }),
+      '',
+    );
+    return { ok: true };
+  }
+
+  let decision: ApflowDecision;
+  try {
+    decision = await decideApflowLead(ctx.env, lead);
+  } catch (e: any) {
+    const error = `decision failed: ${String(e?.message ?? e ?? 'unknown')}`;
+    await markFailed(db, row.id, error);
+    return { ok: false, error };
+  }
+
+  if (!decision.isLead) {
+    await markProcessed(
+      db,
+      row.id,
+      JSON.stringify({ decision, apflowLeadId: lead.id, captureLeadId: '' }),
+      '',
+    );
+    return { ok: true };
+  }
+
+  return captureAcceptedApflowLead(ctx, row, lead, decision);
 }

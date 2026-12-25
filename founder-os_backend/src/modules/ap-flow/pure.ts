@@ -32,6 +32,23 @@ export interface ApflowDecision {
   reason: string;
 }
 
+export interface ApflowInboundMessage {
+  eventId: string;
+  eventType: string;
+  leadId: string;
+  conversationId: string;
+  messageId: string;
+  sourceName: string;
+  sourceRaw: string;
+  channel: string;
+  contactName: string;
+  contactPhone: string;
+  contactEmail: string;
+  company: string;
+  body: string;
+  occurredAt: string;
+}
+
 function str(v: unknown, max = 500): string {
   return String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 }
@@ -89,10 +106,12 @@ export async function verifyApflowSignature(
   }
 }
 
-/** Stable staging/dedupe key: the ap_flow lead id, else the event id. */
+/** Stable staging/dedupe key: lead id for lead events, message id for inbound
+ *  message events, else the event id. */
 export function apflowExternalId(payload: any): string {
   const lead = payload?.data?.lead ?? payload?.lead ?? null;
-  return str(lead?.id, 160) || str(payload?.id, 160);
+  const message = payload?.data?.message ?? payload?.message ?? null;
+  return str(lead?.id, 160) || str(message?.id, 160) || str(payload?.id, 160);
 }
 
 function buildRawText(lead: Record<string, any>, sourceName: string, channel: string): string {
@@ -109,6 +128,76 @@ function buildRawText(lead: Record<string, any>, sourceName: string, channel: st
   if (contact.length) lines.push(contact.join(" · "));
   if (!lines.length) lines.push(`Lead from ${sourceName}${channel ? ` (${channel})` : ""}`);
   return lines.join("\n").slice(0, 2000);
+}
+
+/** Parse ap_flow's `message.inbound` envelope. WhatsApp `lead.created` fires
+ *  before the inbound message is stored and has no request text, so the
+ *  message event is the classification trigger for WhatsApp leads. */
+export function parseApflowInboundMessage(payload: any): ApflowInboundMessage | null {
+  const eventType = str(payload?.type, 80);
+  const eventId = str(payload?.id, 160);
+  const data = payload?.data ?? payload ?? {};
+  const msg = data?.message ?? payload?.message ?? null;
+  const conv = data?.conversation ?? payload?.conversation ?? null;
+  if (!msg || typeof msg !== "object") return null;
+  const direction = str(msg?.direction, 20).toLowerCase();
+  if (direction && direction !== "inbound") return null;
+  const channel = str(conv?.channel ?? conv?.source_channel ?? "WHATSAPP", 60) || "WHATSAPP";
+  const sourceName = str(conv?.source_name, 60) || (channel.toLowerCase() === "whatsapp" ? "WhatsApp" : channel);
+  const sourceRaw = (sourceName + (channel && channel.toLowerCase() !== sourceName.toLowerCase() ? ` · ${channel}` : "")).slice(0, 200);
+  const body = longText(msg?.body ?? msg?.text ?? msg?.caption ?? "", 3000);
+  return {
+    eventId,
+    eventType,
+    leadId: str(conv?.lead_id ?? conv?.leadId ?? msg?.lead_id, 160),
+    conversationId: str(conv?.id ?? msg?.conversation_id, 160),
+    messageId: str(msg?.id, 160),
+    sourceName,
+    sourceRaw,
+    channel,
+    contactName: str(conv?.name ?? conv?.profile_name ?? conv?.contact_name, 160),
+    contactPhone: str(conv?.contact_phone ?? conv?.phone, 60),
+    contactEmail: str(conv?.contact_email, 200),
+    company: str(conv?.contact_company, 200),
+    body,
+    occurredAt: str(msg?.created_at ?? payload?.created_at, 40),
+  };
+}
+
+/** Project an inbound message into the same shape the lead pipeline uses. */
+export function inboundMessageAsLead(msg: ApflowInboundMessage): ApflowLead {
+  const body = longText(msg.body, 3000);
+  const firstLine = body.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+  return {
+    id: msg.leadId || msg.conversationId || msg.messageId || msg.eventId,
+    eventId: msg.eventId,
+    eventType: msg.eventType || "message.inbound",
+    title: firstLine.slice(0, 300),
+    description: body,
+    sourceName: msg.sourceName,
+    sourceRaw: msg.sourceRaw,
+    channel: msg.channel,
+    contactName: msg.contactName,
+    contactPhone: msg.contactPhone,
+    contactEmail: msg.contactEmail,
+    company: msg.company,
+    occurredAt: msg.occurredAt,
+    rawText: body.slice(0, 2000),
+  };
+}
+
+/** WhatsApp auto-creates a lead before its first message exists: title is
+ *  only the contact name and description is empty. Do not send that empty
+ *  shell to the decision model; wait for `message.inbound`. */
+export function shouldDeferApflowLead(lead: ApflowLead): boolean {
+  if (!/whatsapp/i.test(`${lead.sourceName} ${lead.channel}`)) return false;
+  if (lead.description.trim()) return false;
+  const norm = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const title = norm(lead.title);
+  const contact = norm(lead.contactName);
+  const company = norm(lead.company);
+  const phone = norm(lead.contactPhone);
+  return !title || title === contact || title === company || title === phone;
 }
 
 export function parseApflowEvent(payload: any): {

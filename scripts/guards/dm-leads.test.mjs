@@ -61,6 +61,47 @@ describe('ap_flow webhook intake', () => {
     assert.equal(input.assignedAgentId, 'emp-sales-head');
   });
 
+  it('parses message.inbound and defers content-less WhatsApp lead.created events', () => {
+    const msgPayload = {
+      id: 'evt_msg_1', type: 'message.inbound', created_at: '2026-12-25T09:00:00Z',
+      data: {
+        conversation: {
+          id: 'conv_1', lead_id: 'lead_1', phone: '+919876543210', name: 'Meera Foods',
+          channel: 'WHATSAPP', contact_phone: '+919876543210', contact_company: 'Meera Foods',
+          contact_email: 'meera@example.com', source_name: 'WhatsApp',
+        },
+        message: {
+          id: 'msg_1', conversation_id: 'conv_1', direction: 'INBOUND', type: 'TEXT',
+          body: 'Need 500 corrugated boxes, please share quotation', created_at: '2026-12-25T09:00:00Z',
+        },
+      },
+    };
+    assert.equal(apPure.apflowExternalId(msgPayload), 'msg_1');
+    const msg = apPure.parseApflowInboundMessage(msgPayload);
+    assert.equal(msg.leadId, 'lead_1');
+    assert.equal(msg.conversationId, 'conv_1');
+    assert.equal(msg.messageId, 'msg_1');
+    assert.equal(msg.contactName, 'Meera Foods');
+    assert.equal(msg.contactPhone, '+919876543210');
+    assert.ok(msg.body.includes('500 corrugated boxes'));
+    const asLead = apPure.inboundMessageAsLead(msg);
+    assert.equal(asLead.id, 'lead_1');
+    assert.equal(asLead.sourceName, 'WhatsApp');
+    assert.equal(asLead.rawText, 'Need 500 corrugated boxes, please share quotation');
+    assert.equal(apPure.parseApflowInboundMessage({ data: { message: { direction: 'OUTBOUND', body: 'x' } } }), null);
+
+    const emptyWa = {
+      id: 'lead_wa_1', eventId: 'evt_1', eventType: 'lead.created',
+      title: 'shivam technocast', description: '', sourceName: 'WhatsApp', sourceRaw: 'WhatsApp',
+      channel: 'WHATSAPP', contactName: 'shivam technocast', contactPhone: '+919510455387',
+      contactEmail: '', company: '', occurredAt: '', rawText: 'shivam technocast',
+    };
+    assert.equal(apPure.shouldDeferApflowLead(emptyWa), true);
+    assert.equal(apPure.shouldDeferApflowLead({ ...emptyWa, description: 'Need 500 boxes' }), false);
+    assert.equal(apPure.shouldDeferApflowLead({ ...emptyWa, sourceName: 'IndiaMART', channel: 'INDIAMART' }), false);
+    assert.equal(apPure.shouldDeferApflowLead({ ...emptyWa, title: 'Need 500 boxes quotation' }), false);
+  });
+
   it('builds typed Decisions questions and parses the Decisions API answers', () => {
     assert.equal(apPure.APFLOW_DECISION_MODEL, 'typesafe/jev-1.16');
     const questions = apPure.buildDecisionQuestions();
@@ -92,6 +133,9 @@ describe('ap_flow webhook intake', () => {
     assert.match(svc, /recordDmLeadOrigin\(/);
     assert.match(svc, /APFLOW_DECISION_MODEL/);
     assert.match(svc, /gw\.decide\(/);
+    assert.match(svc, /processApflowInboundMessage\(/);
+    assert.match(svc, /shouldDeferApflowLead\(/);
+    assert.match(svc, /awaiting message\.inbound/);
     assert.ok(!svc.includes('completeJson'), 'decision model is not a chat-completions model');
     const gwIo = readBe('src/shared/ai-gateway-parts/io.ts');
     assert.match(gwIo, /async decide\(req: DecisionRequest\)/);
