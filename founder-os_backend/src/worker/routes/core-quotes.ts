@@ -143,6 +143,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const body = await readBody(c);
       const r = await transitionQuote(c.env.DB, c.req.param('id'), action, actor, String(body?.reason ?? ''), {
         note: body?.dispatchNote, refNo: body?.dispatchRefNo,
+        category: body?.dispatchCategory, method: body?.dispatchMethod, remarks: body?.dispatchRemarks,
       });
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action, id: r.quote.id });
       // The quote is mirrored onto its Estimate row → the leaderboard refreshes now.

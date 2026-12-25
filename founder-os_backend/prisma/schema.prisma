@@ -2517,9 +2517,13 @@ model CrmSalesOrder {
   localCreatedBy          String    @default("")
   // Sales → dispatch context captured ONCE at Accept (mandatory, mig 0250):
   // the note the dispatch team must read and the sales reference it answers.
-  // The outside-book sync never writes either.
+  // Transport & Delivery (mig 0278): nested category + method + optional
+  // remarks. The outside-book sync never writes any of these.
   dispatchNote            String    @default("")
   dispatchRefNo           String    @default("")
+  dispatchCategory        String    @default("")
+  dispatchMethod          String    @default("")
+  dispatchRemarks         String    @default("")
   // Legacy manual Packaging & forwarding columns (mig 0268/0269). Retired by
   // the unified header charge (shippingCharge + shippingGstPct, mig 0271) —
   // kept only so historical rows stay auditable; no code reads or writes them.

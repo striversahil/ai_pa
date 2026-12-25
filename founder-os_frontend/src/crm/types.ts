@@ -195,6 +195,11 @@ export interface CrmOrder {
    *  note the floor must read + the sales reference it answers. */
   dispatchNote?: string;
   dispatchRefNo?: string;
+  /** Transport & Delivery captured at Accept: category + child method option
+   *  values and optional remarks. Mirror: backend crm/types.ts. */
+  dispatchCategory?: string;
+  dispatchMethod?: string;
+  dispatchRemarks?: string;
   items: CrmItem[];
   itemCount: number;
   dueToday?: number;

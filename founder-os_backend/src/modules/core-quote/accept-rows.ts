@@ -4,6 +4,7 @@
 // core-quote-accept-so.
 import { canTransition, httpError, round2 } from './pure';
 import { isChargeLine } from '../crm/store-parts/pure';
+import { resolveDispatchSelection, DISPATCH_REMARKS_MAX } from '../../shared/dispatch-config';
 import type { CoreQuote, CoreQuoteItem } from './types';
 
 /** Refuse an SO that could never be dispatched. */
@@ -15,14 +16,34 @@ export function assertAcceptable(q: Pick<CoreQuote, 'status'>, items: Array<Pick
   if (bad) throw httpError(`Item "${bad.name}" needs a qty above 0 and a rate`, 400);
 }
 
-/** Accept is a hand-off to the dispatch floor: the sales team must leave both
- *  a dispatch note and its reference number. Trimmed; empty is refused. */
-export function assertDispatchContext(note: unknown, refNo: unknown): { note: string; refNo: string } {
+/** Accept is a hand-off to the dispatch floor: the sales team must leave the
+ *  reference number, a dispatch note and a nested Transport & Delivery
+ *  category + method. Remarks are optional. Trimmed; missing/invalid refused. */
+export function assertDispatchContext(
+  note: unknown,
+  refNo: unknown,
+  category?: unknown,
+  method?: unknown,
+  remarks?: unknown,
+): { note: string; refNo: string; dispatchCategory: string; dispatchMethod: string; dispatchRemarks: string } {
   const n = String(note ?? '').trim().slice(0, 500);
   const r = String(refNo ?? '').trim().slice(0, 120);
   if (!n) throw httpError('A dispatch note is required before accepting', 400);
   if (!r) throw httpError('A reference number is required before accepting', 400);
-  return { note: n, refNo: r };
+  const catRaw = String(category ?? '').trim();
+  if (!catRaw) throw httpError('A transport category is required before accepting', 400);
+  const methodRaw = String(method ?? '').trim();
+  if (!methodRaw) throw httpError('A transport method is required before accepting', 400);
+  const picked = resolveDispatchSelection(catRaw, methodRaw);
+  if (!picked) throw httpError('Select a valid transport category and method before accepting', 400);
+  const rem = String(remarks ?? '').trim().slice(0, DISPATCH_REMARKS_MAX);
+  return {
+    note: n,
+    refNo: r,
+    dispatchCategory: picked.category,
+    dispatchMethod: picked.method,
+    dispatchRemarks: rem,
+  };
 }
 
 /** The CRM rows one accepted quotation becomes. Packaging & Forwarding is
@@ -31,7 +52,7 @@ export function assertDispatchContext(note: unknown, refNo: unknown): { note: st
  *  "Packaging & Forwarding" LINE from before the unification: it is NOT a
  *  schedulable item and is folded into that same header charge (base + GST)
  *  so the floor never dates or ships it. */
-export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string; dispatchNote?: string; dispatchRefNo?: string; billingAddress?: string; shippingAddress?: string }) {
+export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: string; soNumber: string; org: string; day: string; now: string; actor: string; dispatchNote?: string; dispatchRefNo?: string; dispatchCategory?: string; dispatchMethod?: string; dispatchRemarks?: string; billingAddress?: string; shippingAddress?: string }) {
   const priced = items.filter((it) => it.kind !== 'section');
   const chargeLines = priced.filter((it) => isChargeLine(it.name, it.description));
   let shippingCharge = round2(Number(q.shippingCharge ?? 0));
@@ -63,6 +84,8 @@ export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: s
     lifecycle: 'unscheduled', sourceState: 'active', fingerprint: '', missCount: 0,
     firstSeenAt: so.now, lastSeenAt: so.now, localCreatedAt: so.now, localCreatedBy: so.actor,
     dispatchNote: String(so.dispatchNote ?? ''), dispatchRefNo: String(so.dispatchRefNo ?? ''),
+    dispatchCategory: String(so.dispatchCategory ?? ''), dispatchMethod: String(so.dispatchMethod ?? ''),
+    dispatchRemarks: String(so.dispatchRemarks ?? ''),
     createdAt: so.now, updatedAt: so.now,
   };
   const lines = items

@@ -102,11 +102,22 @@ reads newest-first (created date desc, then SO number desc).
 
 **Search spans every tab (2026-12-17).** The floor search box matches SO
 number, customer, salesperson, the quote number (`referenceNumber`) and the
-sales hand-off (`dispatchRefNo` + `dispatchNote`, written at Accept) — see
-`matchesFloorSearch` in `store-parts/pure.ts` (guard `crm-floor-search`). A
-typed query drops the tab predicate, so a dispatch ref no. finds its SO
+sales hand-off (`dispatchRefNo` + `dispatchNote` + Transport & Delivery
+category/method/remarks, written at Accept) — see `matchesFloorSearch` in
+`store-parts/pure.ts` (guard `crm-floor-search`). A typed query drops the tab
+predicate, so a dispatch ref no. or transport instruction finds its SO
 wherever it sits; the region and business-unit chips still filter. The same
 ref + note render as a **From sales** strip on every card.
+
+**Transport & Delivery at Accept (2026-12-25, mig 0278).** The Accept popup
+captures a nested category + method between the reference number and the
+dispatch note (`dispatchCategory`/`dispatchMethod`, canonical option values
+from `shared/dispatch-config.ts` ↔ FE `core-quote/dispatch-config.ts`), plus
+optional `dispatchRemarks` whose placeholder follows the chosen method. The
+category and child method are required; remarks are optional. The CRM dispatch
+floor shows them as a **Transport & Delivery** block in `OrderPanel` and a
+category/method chip on `OrderCard`; sales surfaces are redacted like the rest
+of the hand-off. Guard `crm-transport-delivery`.
 
 **One filter popover (2026-12-21).** Both dispatch surfaces render
 `components/ui/FilterPopover.tsx` instead of tab/region/BU pill rows: status

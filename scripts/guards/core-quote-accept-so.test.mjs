@@ -44,16 +44,30 @@ describe('order rows', () => {
     }
     assert.equal(r.action.action, 'created-from-quotation');
   });
-  it('carries the sales dispatch note + reference onto the order', () => {
-    const r = accept.buildOrderRows(quote, items, { id: 'so1', soNumber: 'SAL-2612-0001', org: quote.org, day: '2026-12-09', now: '2026-12-09T06:00:00Z', actor: 'Agent', dispatchNote: 'Call client before dispatch', dispatchRefNo: 'PO-7781' });
+  it('carries the sales dispatch note + reference + Transport & Delivery onto the order', () => {
+    const r = accept.buildOrderRows(quote, items, {
+      id: 'so1', soNumber: 'SAL-2612-0001', org: quote.org, day: '2026-12-09', now: '2026-12-09T06:00:00Z', actor: 'Agent',
+      dispatchNote: 'Call client before dispatch', dispatchRefNo: 'PO-7781',
+      dispatchCategory: 'transport', dispatchMethod: 'godown_delivery', dispatchRemarks: 'LR at the gate',
+    });
     assert.equal(r.order.dispatchNote, 'Call client before dispatch');
     assert.equal(r.order.dispatchRefNo, 'PO-7781');
+    assert.equal(r.order.dispatchCategory, 'transport');
+    assert.equal(r.order.dispatchMethod, 'godown_delivery');
+    assert.equal(r.order.dispatchRemarks, 'LR at the gate');
     assert.match(r.action.reason, /PO-7781/);
   });
-  it('refuses an Accept with no dispatch note or reference', () => {
-    assert.throws(() => accept.assertDispatchContext('', 'PO-1'), /dispatch note/);
-    assert.throws(() => accept.assertDispatchContext('note', '   '), /reference/);
-    assert.deepEqual(accept.assertDispatchContext('  note  ', ' PO-1 '), { note: 'note', refNo: 'PO-1' });
+  it('refuses an Accept with no dispatch note, reference or valid Transport & Delivery', () => {
+    const ok = ['note', 'PO-1', 'transport', 'godown_delivery', 'LR at the gate'];
+    assert.throws(() => accept.assertDispatchContext('', 'PO-1', ...ok.slice(2)), /dispatch note/);
+    assert.throws(() => accept.assertDispatchContext('note', '   ', ...ok.slice(2)), /reference/);
+    assert.throws(() => accept.assertDispatchContext('note', 'PO-1', '', 'godown_delivery'), /transport category/);
+    assert.throws(() => accept.assertDispatchContext('note', 'PO-1', 'transport', ''), /transport method/);
+    assert.throws(() => accept.assertDispatchContext('note', 'PO-1', 'transport', 'bus_parcel'), /valid transport category and method/);
+    assert.deepEqual(accept.assertDispatchContext('  note  ', ' PO-1 ', 'transport', 'godown_delivery', '  LR at the gate  '), {
+      note: 'note', refNo: 'PO-1',
+      dispatchCategory: 'transport', dispatchMethod: 'godown_delivery', dispatchRemarks: 'LR at the gate',
+    });
   });
   it('refuses an un-dispatchable SO', () => {
     assert.throws(() => accept.assertAcceptable({ status: 'accepted' }, items), /cannot be accepted/);
@@ -87,6 +101,9 @@ describe('idempotency + ordering (source)', () => {
     // empty hand-off fields. Pin the explicit mapping.
     assert.match(body, /dispatchNote:\s*context\.note/);
     assert.match(body, /dispatchRefNo:\s*context\.refNo/);
+    assert.match(body, /dispatchCategory:\s*context\.dispatchCategory/);
+    assert.match(body, /dispatchMethod:\s*context\.dispatchMethod/);
+    assert.match(body, /dispatchRemarks:\s*context\.dispatchRemarks/);
     assert.doesNotMatch(body, /\.\.\.context\b/);
   });
   it('raw INSERTs only target non-core CRM tables', () => {

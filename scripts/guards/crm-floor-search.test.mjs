@@ -24,6 +24,9 @@ const order = {
   referenceNumber: 'EST-26120174',
   dispatchRefNo: 'PO-7781',
   dispatchNote: 'Call Ramesh before dispatch; deliver after 4pm',
+  dispatchCategory: 'transport',
+  dispatchMethod: 'godown_delivery',
+  dispatchRemarks: 'Transport name, destination godown, LR number 4451',
 };
 
 describe('crm floor search matches every hand-off field', () => {
@@ -42,6 +45,12 @@ describe('crm floor search matches every hand-off field', () => {
   it('finds by text inside the dispatch note', () => {
     assert.equal(pure.matchesFloorSearch(order, 'ramesh'), true);
     assert.equal(pure.matchesFloorSearch(order, 'after 4pm'), true);
+  });
+
+  it('finds by the Transport & Delivery category, method label and remarks', () => {
+    assert.equal(pure.matchesFloorSearch(order, 'godown delivery'), true);
+    assert.equal(pure.matchesFloorSearch(order, 'transport'), true);
+    assert.equal(pure.matchesFloorSearch(order, 'lr number 4451'), true);
   });
 
   it('is case-insensitive and rejects non-matches', () => {

@@ -143,6 +143,11 @@ export interface CrmOrderRow {
    *  what the dispatch team must know + the sales reference it answers. */
   dispatchNote: string;
   dispatchRefNo: string;
+  /** Transport & Delivery captured at Accept: category option value + child
+   *  method value (mig 0278) and optional remarks. */
+  dispatchCategory: string;
+  dispatchMethod: string;
+  dispatchRemarks: string;
   items?: CrmItemRow[];
   /** Number of line items on this order (populated on list views). */
   itemCount?: number;

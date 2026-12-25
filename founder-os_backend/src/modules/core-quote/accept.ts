@@ -91,7 +91,7 @@ async function replayAccept(d1: any, q: CoreQuote, actor: string, prior: { soId:
   return null;
 }
 
-export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch?: { note?: unknown; refNo?: unknown }): Promise<AcceptResult> {
+export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch?: { note?: unknown; refNo?: unknown; category?: unknown; method?: unknown; remarks?: unknown }): Promise<AcceptResult> {
   const prior = await getSoLink(q.id);
   const replayed = prior && await replayAccept(d1, q, actor, prior);
   if (replayed) return replayed;
@@ -99,7 +99,9 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
   assertAcceptable(q, items);
   // Accept hands the order to dispatch: the note + reference are MANDATORY and
   // travel onto the order so the floor sees the sales context in the UI.
-  const context = assertDispatchContext(dispatch?.note, dispatch?.refNo);
+  const context = assertDispatchContext(
+    dispatch?.note, dispatch?.refNo, dispatch?.category, dispatch?.method, dispatch?.remarks,
+  );
   const now = nextStamp(q.updatedAt);
   const day = istDayKey(new Date());
   const soNumber = formatSoNumber(day, await allocateCounter(SO_COUNTER_KEY));
@@ -113,6 +115,8 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
   const rows = buildOrderRows(q, items, {
     id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor,
     dispatchNote: context.note, dispatchRefNo: context.refNo,
+    dispatchCategory: context.dispatchCategory, dispatchMethod: context.dispatchMethod,
+    dispatchRemarks: context.dispatchRemarks,
     billingAddress: q.billingAddress || addresses.billingAddress,
     shippingAddress: q.shipAddress || addresses.shippingAddress,
   });

@@ -16,6 +16,14 @@ import { buildQuoteDocument } from "@/core-quote/document";
 import { buildSoDocument } from "@/core-quote/so-document";
 import { printQuote } from "@/core-quote/print";
 import { quoteStatusLabel } from "@/core-quote/queue";
+import {
+  DISPATCH_CATEGORIES,
+  DISPATCH_REMARKS_MAX,
+  dispatchCategoryLabel,
+  dispatchMethodLabel,
+  dispatchRemarksPlaceholder,
+  resolveDispatchSelection,
+} from "@/core-quote/dispatch-config";
 import { useQuote } from "@/core-quote/useQuote";
 import { LIFECYCLE_META } from "@/crm/types";
 import QuoteAuditTrail from "./QuoteAuditTrail";
@@ -44,11 +52,19 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"accept" | "decline" | null>(null);
   const [reason, setReason] = useState("");
-  // Accept is the hand-off to dispatch: both fields are mandatory and the
-  // server refuses an Accept without them (modules/core-quote/accept.ts).
+  // Accept is the hand-off to dispatch: reference, dispatch note and the
+  // nested Transport & Delivery category + method are mandatory; remarks are
+  // optional. The server refuses an Accept without them (modules/core-quote/accept.ts).
   const [dispatchNote, setDispatchNote] = useState("");
   const [dispatchRefNo, setDispatchRefNo] = useState("");
-  const dispatchReady = dispatchNote.trim() !== "" && dispatchRefNo.trim() !== "";
+  const [dispatchCategory, setDispatchCategory] = useState("");
+  const [dispatchMethod, setDispatchMethod] = useState("");
+  const [dispatchRemarks, setDispatchRemarks] = useState("");
+  const methodOptions = DISPATCH_CATEGORIES.find((c) => c.value === dispatchCategory)?.children ?? [];
+  const dispatchReady =
+    dispatchNote.trim() !== "" &&
+    dispatchRefNo.trim() !== "" &&
+    !!resolveDispatchSelection(dispatchCategory, dispatchMethod);
 
   const detail = q.data;
   const order = q.order;
@@ -94,7 +110,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
           {quote.status === "draft" || quote.status === "issued" || quote.status === "sent" ? (
             <>
               <Button size="sm" variant="danger" disabled={busy} onClick={() => setConfirm("decline")}>Declined</Button>
-              <Button size="sm" variant="primary" disabled={busy} onClick={() => { setDispatchNote(""); setDispatchRefNo(""); setConfirm("accept"); }}>Accepted</Button>
+              <Button size="sm" variant="primary" disabled={busy} onClick={() => { setDispatchNote(""); setDispatchRefNo(""); setDispatchCategory(""); setDispatchMethod(""); setDispatchRemarks(""); setConfirm("accept"); }}>Accepted</Button>
             </>
           ) : null}
         </div>
@@ -118,7 +134,14 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
             {order?.dispatchRefNo || order?.dispatchNote ? (
               <p className="w-full border-t border-emerald-500/20 pt-1.5 text-[11px] text-emerald-800/90 dark:text-emerald-200/90">
                 {order.dispatchRefNo ? <span className="font-mono font-semibold">Ref {order.dispatchRefNo}</span> : null}
-                {order.dispatchNote ? <span className="whitespace-pre-wrap">{order.dispatchRefNo ? " — " : ""}{order.dispatchNote}</span> : null}
+                {order.dispatchCategory || order.dispatchMethod ? (
+                  <span className="ml-2 font-semibold">
+                    Transport &amp; Delivery: {dispatchCategoryLabel(order.dispatchCategory)}
+                    {order.dispatchMethod ? ` → ${dispatchMethodLabel(order.dispatchCategory, order.dispatchMethod)}` : ""}
+                  </span>
+                ) : null}
+                {order.dispatchRemarks ? <span className="block whitespace-pre-wrap">{order.dispatchRemarks}</span> : null}
+                {order.dispatchNote ? <span className="whitespace-pre-wrap">{order.dispatchRefNo || order.dispatchCategory ? " — " : ""}{order.dispatchNote}</span> : null}
               </p>
             ) : null}
           </div>
@@ -208,6 +231,52 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
                 className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
               />
             </label>
+            <div className="space-y-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)]/40 p-2.5">
+              <h4 className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-secondary)]">Transport &amp; Delivery</h4>
+              <label className="block">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Transport category <span className="text-[var(--color-danger)]">*</span></span>
+                <select
+                  value={dispatchCategory}
+                  onChange={(e) => { setDispatchCategory(e.target.value); setDispatchMethod(""); }}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
+                >
+                  <option value="">Select transport category</option>
+                  {DISPATCH_CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>{c.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Transport method <span className="text-[var(--color-danger)]">*</span></span>
+                <select
+                  value={dispatchMethod}
+                  disabled={!dispatchCategory}
+                  onChange={(e) => setDispatchMethod(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs disabled:opacity-50"
+                >
+                  <option value="">{dispatchCategory ? "Select transport method" : "Select a category first"}</option>
+                  {methodOptions.map((m) => (
+                    <option key={m.value} value={m.value}>{m.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Additional Dispatch Instructions / Remarks</span>
+                <textarea
+                  value={dispatchRemarks}
+                  onChange={(e) => setDispatchRemarks(e.target.value)}
+                  maxLength={DISPATCH_REMARKS_MAX}
+                  rows={2}
+                  placeholder={dispatchRemarksPlaceholder(dispatchCategory, dispatchMethod)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
+                />
+              </label>
+              {dispatchCategory && dispatchMethod ? (
+                <p className="text-[10px] text-[var(--text-tertiary)]">
+                  Selected: {dispatchCategoryLabel(dispatchCategory)} → {dispatchMethodLabel(dispatchCategory, dispatchMethod)}
+                </p>
+              ) : null}
+            </div>
             <label className="block">
               <span className="text-[11px] font-semibold text-[var(--text-secondary)]">Dispatch note <span className="text-[var(--color-danger)]">*</span></span>
               <textarea
@@ -218,7 +287,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
                 className="mt-1 w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs"
               />
             </label>
-            {!dispatchReady ? <p className="text-[11px] text-[var(--text-tertiary)]">Both the note and the reference are required to hand the order to dispatch.</p> : null}
+            {!dispatchReady ? <p className="text-[11px] text-[var(--text-tertiary)]">Reference, transport category and method, and the dispatch note are required to hand the order to dispatch. Remarks are optional.</p> : null}
           </div>
         ) : (
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Why did the client decline? (optional)" className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-xs" />
@@ -228,7 +297,13 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
           const action = confirm!;
           setConfirm(null);
           void run(async () => {
-            const r = await q.act(action, action === "decline" ? reason : "", action === "accept" ? { note: dispatchNote, refNo: dispatchRefNo } : undefined);
+            const r = await q.act(action, action === "decline" ? reason : "", action === "accept" ? {
+              note: dispatchNote,
+              refNo: dispatchRefNo,
+              category: dispatchCategory,
+              method: dispatchMethod,
+              remarks: dispatchRemarks,
+            } : undefined);
             return r.so ? `Sales Order ${r.so.soNumber} ${r.so.replay ? "already exists" : "created"} — unscheduled on the dispatch floor.` : undefined;
           }, action === "accept" ? "Accepted." : "Marked declined.");
         }}

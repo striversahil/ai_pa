@@ -17,6 +17,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, Package, Trash2, Truck, X } from "lucide-react";
 import type { CrmOrder, CrmProofFile } from "./types";
 import { LIFECYCLE_META } from "./types";
+import { dispatchCategoryLabel, dispatchMethodLabel } from "@/core-quote/dispatch-config";
 import {
   effectiveDescription,
   effectiveName,
@@ -552,15 +553,50 @@ export default function OrderPanel({
             </section>
           </div>
           {/* Sales → dispatch hand-off the agent wrote at Accept. A named
-              section here so the floor can read the full note; the ref also
-              rides on the card's SO number. Hidden on the sales surface. */}
-          {!salesView && (full.dispatchNote || full.dispatchRefNo) ? (
+              section here so the floor can read the transport method, its
+              remarks and the full note; the ref also rides on the card's SO
+              number. Hidden on the sales surface (server redacts too). */}
+          {!salesView && (full.dispatchNote || full.dispatchRefNo || full.dispatchCategory || full.dispatchMethod || full.dispatchRemarks) ? (
             <section className="mb-4 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3 text-xs">
-              <div className="mb-1 flex flex-wrap items-center gap-2">
-                <h3 className="text-[10px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">Dispatch note</h3>
+              <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                <h3 className="text-[10px] font-bold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+                  {full.dispatchCategory || full.dispatchMethod || full.dispatchRemarks ? "Transport & Delivery" : "Dispatch note"}
+                </h3>
                 {full.dispatchRefNo ? <span className="font-mono font-semibold text-zinc-700 dark:text-zinc-200">Ref {full.dispatchRefNo}</span> : null}
               </div>
-              {full.dispatchNote ? <p className="whitespace-pre-wrap text-zinc-700 dark:text-zinc-200">{full.dispatchNote}</p> : null}
+              {full.dispatchCategory || full.dispatchMethod ? (
+                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  {full.dispatchCategory ? (
+                    <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                      {dispatchCategoryLabel(full.dispatchCategory)}
+                    </span>
+                  ) : null}
+                  {full.dispatchMethod ? (
+                    <>
+                      <ArrowRight className="h-3 w-3 text-indigo-500/70" />
+                      <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        {dispatchMethodLabel(full.dispatchCategory, full.dispatchMethod)}
+                      </span>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+              {full.dispatchRemarks ? (
+                <div className="mb-1.5">
+                  <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-600/80 dark:text-indigo-300/80">
+                    Additional dispatch instructions / remarks
+                  </div>
+                  <p className="whitespace-pre-wrap text-zinc-700 dark:text-zinc-200">{full.dispatchRemarks}</p>
+                </div>
+              ) : null}
+              {full.dispatchNote ? (
+                <div>
+                  {full.dispatchCategory || full.dispatchMethod || full.dispatchRemarks ? (
+                    <div className="mb-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-600/80 dark:text-indigo-300/80">Dispatch note</div>
+                  ) : null}
+                  <p className="whitespace-pre-wrap text-zinc-700 dark:text-zinc-200">{full.dispatchNote}</p>
+                </div>
+              ) : null}
             </section>
           ) : null}
           {order.sourceState === "deleted_source" && (

@@ -266,7 +266,7 @@ const STAMP: Record<Exclude<QuoteAction, 'accept'>, { status: string; at: string
 
 export async function transitionQuote(
   d1: any, id: string, action: QuoteAction, actor: string, reason = '',
-  dispatch?: { note?: unknown; refNo?: unknown },
+  dispatch?: { note?: unknown; refNo?: unknown; category?: unknown; method?: unknown; remarks?: unknown },
 ): Promise<{ quote: CoreQuote; so?: AcceptResult }> {
   const q = await mustQuote(d1, id);
   if (action === 'accept') {

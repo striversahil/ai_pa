@@ -16,7 +16,7 @@ const enquiry = {
   items: [{ name: 'Belt', qty: '2', spec: '', finalRate: 100, selectedVendor: 'V', rates: [{ vendor: 'V', rate: 80 }] }],
 };
 const lines = [{ name: 'Belt', qty: 2, rate: 100, gstPct: 18 }, { name: 'Roller', qty: 1, rate: 50, gstPct: 18 }];
-const dispatch = { note: 'call first', refNo: 'PO-1' };
+const dispatch = { note: 'call first', refNo: 'PO-1', category: 'transport', method: 'godown_delivery', remarks: 'LR at gate 2' };
 let sql, db, hooks;
 const n = (table) => sql.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get().n;
 const quote = () => sql.prepare('SELECT * FROM core_quote').get();

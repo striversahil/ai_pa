@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { LIFECYCLE_META, type CrmOrder, type View } from "./types";
+import { dispatchCategoryLabel, dispatchMethodLabel } from "@/core-quote/dispatch-config";
 import type { PanelMode } from "./OrderPanel";
 import { earliestCommittedDate, orderFlags } from "./queue";
 import { isOverdueItem } from "./lifecycle";
@@ -68,6 +69,20 @@ export function OrderCard({
             {order.soNumber}{order.dispatchRefNo ? `(${order.dispatchRefNo})` : ""}
           </button>
           <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.chip}`}>{meta.label}</span>
+          {order.dispatchCategory || order.dispatchMethod ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300"
+              title={[
+                "Transport & Delivery",
+                order.dispatchCategory ? dispatchCategoryLabel(order.dispatchCategory) : "",
+                order.dispatchMethod ? dispatchMethodLabel(order.dispatchCategory, order.dispatchMethod) : "",
+                order.dispatchRemarks || "",
+              ].filter(Boolean).join(" · ")}
+            >
+              <Truck className="h-3 w-3" />
+              {order.dispatchMethod ? dispatchMethodLabel(order.dispatchCategory, order.dispatchMethod) : dispatchCategoryLabel(order.dispatchCategory)}
+            </span>
+          ) : null}
           {order.lifecycle !== "cancelled" && removedCount > 0 && (
             <span
               className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400"

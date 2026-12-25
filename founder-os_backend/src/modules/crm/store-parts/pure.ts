@@ -4,6 +4,7 @@ import type { CrmItemRow, ItemState, CrmOrderRow, Lifecycle } from "../types";
 import type { ProofFile, ProofDocSlot, ScoreStage, SyncedOrder } from "./types";
 import { safeJsonParse } from '../../../shared/json';
 import { parseItemMedia } from '../../../shared/item-media';
+import { dispatchCategoryLabel, dispatchMethodLabel } from '../../../shared/dispatch-config';
 
 // ── Mapping ────────────────────────────────────────────────────────────────
 
@@ -103,6 +104,9 @@ export function toOrderView(row: any, items: CrmItemRow[]): CrmOrderRow {
     localCancelReason: row?.localCancelReason ? str(row.localCancelReason) : null,
     dispatchNote: str(row?.dispatchNote),
     dispatchRefNo: str(row?.dispatchRefNo),
+    dispatchCategory: str(row?.dispatchCategory),
+    dispatchMethod: str(row?.dispatchMethod),
+    dispatchRemarks: str(row?.dispatchRemarks),
     items,
     // Section headers are print-only — they are not "N items" of work.
     itemCount: items.filter((it) => it.kind !== 'section').length,
@@ -291,23 +295,33 @@ export const normalizeLine = (v: unknown) => String(v || '').trim().toLowerCase(
 
 /**
  * Floor search haystack (2026-12-17): SO number, customer, salesperson, quote
- * (referenceNumber) and — new — the sales hand-off text (`dispatchRefNo` +
- * `dispatchNote`) captured at Accept, so the desk finds an SO from the
- * reference sales quoted on the phone. Case-insensitive substring; `q` is
+ * (referenceNumber) and the sales hand-off text (`dispatchRefNo` +
+ * `dispatchNote` + Transport & Delivery category/method/remarks) captured at
+ * Accept, so the desk finds an SO from the reference sales quoted on the phone
+ * or from its transport instruction. Case-insensitive substring; `q` is
  * expected lower-cased/trimmed by the caller (empty = no filter).
  */
 export function matchesFloorSearch(
-  o: { soNumber?: unknown; customerName?: unknown; salesperson?: unknown; referenceNumber?: unknown; dispatchRefNo?: unknown; dispatchNote?: unknown },
+  o: {
+    soNumber?: unknown; customerName?: unknown; salesperson?: unknown; referenceNumber?: unknown;
+    dispatchRefNo?: unknown; dispatchNote?: unknown;
+    dispatchCategory?: unknown; dispatchMethod?: unknown; dispatchRemarks?: unknown;
+  },
   q: string,
 ): boolean {
   if (!q) return true;
+  const category = str(o?.dispatchCategory);
+  const method = str(o?.dispatchMethod);
   return (
     str(o?.soNumber).toLowerCase().includes(q) ||
     str(o?.customerName).toLowerCase().includes(q) ||
     str(o?.salesperson).toLowerCase().includes(q) ||
     str(o?.referenceNumber).toLowerCase().includes(q) ||
     str(o?.dispatchRefNo).toLowerCase().includes(q) ||
-    str(o?.dispatchNote).toLowerCase().includes(q)
+    str(o?.dispatchNote).toLowerCase().includes(q) ||
+    str(o?.dispatchRemarks).toLowerCase().includes(q) ||
+    dispatchCategoryLabel(category).toLowerCase().includes(q) ||
+    dispatchMethodLabel(category, method).toLowerCase().includes(q)
   );
 }
 

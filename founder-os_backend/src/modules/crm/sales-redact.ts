@@ -16,6 +16,9 @@ export function redactOrderForSales<
     soDelayReason: null,
     dispatchNote: '',
     dispatchRefNo: '',
+    dispatchCategory: '',
+    dispatchMethod: '',
+    dispatchRemarks: '',
     localCancelReason: null,
     localCancelledBy: null,
   };

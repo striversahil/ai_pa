@@ -15,6 +15,7 @@ const redact = await import(bundleToFile(join(BACKEND_DIR, 'src/modules/crm/sale
 const order = {
   id: 'so1', soNumber: 'SO-1', customerName: 'Acme', salesperson: 'Sales4 Bui', lifecycle: 'scheduled',
   soDelayReason: 'CRM delay', dispatchNote: 'sales hand-off note', dispatchRefNo: 'PO-1',
+  dispatchCategory: 'transport', dispatchMethod: 'godown_delivery', dispatchRemarks: 'LR at the gate',
   localCancelReason: 'client called off', localCancelledBy: 'CRM user',
   items: [{ id: 'i1', name: 'Roller', qty: 2, delayReason: 'material awaited', media: [{ type: 'image', url: '/api/enquiries/files/enq/a.jpg' }] }],
   events: [{ id: 'e1', kind: 'reschedule', reason: 'date slipped' }],
@@ -26,6 +27,9 @@ describe('sales dispatch redaction', () => {
     assert.equal(out.soDelayReason, null);
     assert.equal(out.dispatchNote, '');
     assert.equal(out.dispatchRefNo, '');
+    assert.equal(out.dispatchCategory, '');
+    assert.equal(out.dispatchMethod, '');
+    assert.equal(out.dispatchRemarks, '');
     assert.equal(out.localCancelReason, null);
     assert.equal(out.localCancelledBy, null);
     assert.equal(out.items[0].delayReason, null);
@@ -60,6 +64,6 @@ describe('sales dispatch redaction', () => {
     const op = readFileSync(join(FRONTEND_SRC, 'crm/OrderPanel.tsx'), 'utf8');
     assert.match(op, /!salesView && it\.delayReason/);
     assert.match(op, /events\.length > 0 && mode === "view" && !salesView/);
-    assert.match(op, /!salesView && \(full\.dispatchNote \|\| full\.dispatchRefNo\)/);
+    assert.match(op, /!salesView && \(full\.dispatchNote \|\| full\.dispatchRefNo \|\| full\.dispatchCategory \|\| full\.dispatchMethod \|\| full\.dispatchRemarks\)/);
   });
 });

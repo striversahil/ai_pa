@@ -78,12 +78,28 @@ export type QuoteHeaderPatch = Partial<Pick<CoreQuote,
 export const saveQuote = (id: string, patch: QuoteHeaderPatch & { items?: CoreQuoteItem[] }) =>
   req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`, json("PATCH", patch));
 export const addQuoteNote = (id: string, text: string) => req<{ comment: QuoteComment }>(`/api/core-quotes/${encodeURIComponent(id)}/comments`, json("POST", { text }));
-/** Accept carries the mandatory sales → dispatch context (note + reference). */
-export interface DispatchContext { note?: string; refNo?: string }
+/** Accept carries the mandatory sales → dispatch context: note + reference and
+ *  the nested Transport & Delivery category + method (remarks optional). */
+export interface DispatchContext {
+  note?: string;
+  refNo?: string;
+  category?: string;
+  method?: string;
+  remarks?: string;
+}
 export const quoteAction = (id: string, action: "issue" | "send" | "accept" | "decline", reason = "", dispatch?: DispatchContext) =>
   req<{ quote: CoreQuote; so?: { soId: string; soNumber: string; replay: boolean } }>(
     `/api/core-quotes/${encodeURIComponent(id)}/${action}`,
-    json("POST", { reason, ...(dispatch ? { dispatchNote: dispatch.note ?? "", dispatchRefNo: dispatch.refNo ?? "" } : {}) }),
+    json("POST", {
+      reason,
+      ...(dispatch ? {
+        dispatchNote: dispatch.note ?? "",
+        dispatchRefNo: dispatch.refNo ?? "",
+        dispatchCategory: dispatch.category ?? "",
+        dispatchMethod: dispatch.method ?? "",
+        dispatchRemarks: dispatch.remarks ?? "",
+      } : {}),
+    }),
   );
 
 export interface QuoteAttachmentUpload { key: string; name: string; mime: string; size: number }
