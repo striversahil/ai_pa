@@ -24,7 +24,13 @@ npm install
 npm run build          # tsc --noEmit && vite build -> dist/
 ```
 
-Deploy through the human owner's Cloudflare/Deployment Manager flow; agents never deploy production.
+Deploy directly to the Cloudflare Pages project `field-logger` (no Git provider —
+pushes do not auto-deploy; agents may deploy `web/**` without human approval):
+
+```bash
+export CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=...
+npx --yes wrangler@4 pages deploy dist --project-name field-logger --branch main --commit-dirty=true
+```
 
 `npm run dev` serves the app on `:5174` and proxies `/api` to the live worker.
 

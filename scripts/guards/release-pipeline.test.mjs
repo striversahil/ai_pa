@@ -116,10 +116,11 @@ describe('Deployment Manager cutover + staging clone', () => {
     assert.match(read('founder-os_backend/src/worker/routes/app-update.ts'), /AppUpdate/);
   });
 
-  it('agents can never deploy to production', () => {
+  it('agents can never deploy Founder OS to production (web/** + android/** exempt)', () => {
     const agents = read('AGENTS.md');
     assert.match(agents, /agents: staging only; production is human-only/i);
     assert.match(agents, /Never deploy to production/);
+    assert.match(agents, /anything under `web\/\*\*` and `android\/\*\*`.*without human approval/);
     assert.match(agents, /human owner/);
     assert.doesNotMatch(agents, /typed `production` confirmation/);
     assert.doesNotMatch(agents, /deploy every change|deploy \(backend first\)/i);
