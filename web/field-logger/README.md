@@ -36,7 +36,7 @@ npx --yes wrangler@4 pages deploy dist --project-name field-logger --branch main
 
 ## Layout
 
-- `src/components/field/` — pair screen, home (district + tabs), visit tab, expense tab
+- `src/components/field/` — pair screen, home (district + tabs), visit tab (single Check-in button captures GPS), expense tab (compact per-head proof buttons, single Submit flow, no separate history card)
 - `src/components/UI.tsx` — phone primitives ported from the Attendance app
 - `src/styles/` — warm paper + ink + teal theme, ported from `web/Attendence_System/frontend/src/styles/`
 - `src/lib/api.ts` — the only place this app calls the server

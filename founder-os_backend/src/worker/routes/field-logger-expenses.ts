@@ -10,8 +10,9 @@ import { readBody } from "../http";
 import { deps } from "../context";
 import { campaignAccess, canManageRegion } from "../../modules/campaigns/access";
 import {
-  FieldError, authenticateFieldDevice,
+  FieldError, authenticateFieldDevice, listActiveFieldStaff,
 } from "../../modules/field-logger/pairing";
+import { employeeDisplayName } from "../../shared/employee-name";
 import {
   finalizeExpense, listExpenses, readReceipt, reviewExpense, submitExpense, uploadReceipt,
 } from "../../modules/field-logger/expenses";
@@ -117,7 +118,12 @@ export function registerFieldLoggerExpenseRoutes(app: Hono<{ Bindings: Bindings 
         page: Number(c.req.query("page") ?? 1),
         limit: Number(c.req.query("limit") ?? 50),
       });
-      return c.json(page);
+      const staff = await listActiveFieldStaff().catch(() => [] as any[]);
+      const names = new Map(staff.map((m: any) => [String(m.id), employeeDisplayName(m)]));
+      return c.json({
+        ...page,
+        rows: page.rows.map((row: any) => ({ ...row, memberName: names.get(String(row.memberId)) || String(row.memberId) })),
+      });
     } catch (e) { return fieldError(c, e); }
   });
 

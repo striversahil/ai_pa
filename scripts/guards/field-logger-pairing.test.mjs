@@ -161,11 +161,19 @@ describe('daily expenses (mig 0229)', () => {
     assert.match(tab, /multiple/);
     assert.match(tab, /finalizeExpense/);
     assert.match(tab, /Local \+ station/);
-    const history = web('src/components/field/ExpenseHistoryCard.tsx');
-    assert.match(history, /Submit for review/);
-    assert.match(history, /EXPENSE_HEADS/);
-    const review = fe('components/field-logger/ExpenseReview.tsx');
-    assert.match(review, /Fares ₹/);
+    assert.match(tab, /proof-btn/);
+    assert.match(tab, /proof-chip/);
+    assert.match(tab, /proof-count/);
+    assert.ok(!tab.includes('ExpenseHistoryCard'), 'duplicate My expenses section still mounted');
+    assert.ok(!tab.includes('Submit for review'), 'duplicate draft submit action still on the phone');
+    assert.ok(!existsSync(join(REPO_ROOT, 'web/field-logger/frontend/src/components/field/ExpenseHistoryCard.tsx')));
+    const days = fe('components/field-logger/FieldExpenseDays.tsx');
+    assert.match(days, /Fares \{money\(e\.fares\)\}/);
+    assert.match(days, /Hotel \{money\(e\.hotelStay\)\}/);
+    assert.match(days, /Meal \{money\(e\.outstationMeal\)\}/);
+    assert.match(days, /Lightbox/);
+    assert.match(days, /type="date"/);
+    assert.match(days, /byDay/);
   });
 
   it('expense routes register beside pairing', () => {
@@ -182,12 +190,15 @@ describe('expense surfaces (web phone tab + console review)', () => {
     assert.ok(!tab.includes('input?.total'), 'the phone can smuggle a total');
   });
 
-  it('the console reviews with own-region scoping', () => {
+  it('the console reviews with own-region scoping through the shared day-wise monitor', () => {
     assert.ok(fe('components/SalesControllerPanel.tsx').includes('<ExpenseReview'), 'review queue is not mounted');
     const review = fe('components/field-logger/ExpenseReview.tsx');
-    assert.ok(review.includes('reviewConsoleExpense'), 'no approve/reject action');
-    assert.ok(review.includes('A reject needs a note'), 'reject without a note is allowed');
-    assert.ok(review.includes('/api/sales/field/receipts/'), 'receipts are not readable in review');
+    assert.ok(review.includes('FieldExpenseDays'), 'review queue does not reuse the shared day-wise monitor');
+    const days = fe('components/field-logger/FieldExpenseDays.tsx');
+    assert.ok(days.includes('reviewConsoleExpense'), 'no approve/reject action');
+    assert.ok(days.includes('A reject needs a note'), 'reject without a note is allowed');
+    assert.ok(days.includes('/api/sales/field/receipts/'), 'receipts are not readable in review');
+    assert.match(be('worker/routes/field-logger-expenses.ts'), /memberName/);
   });
 });
 
@@ -202,6 +213,11 @@ describe('field dashboard (region tabs + per-staff activity)', () => {
     assert.ok(panel.includes('StaffActivityCard'), 'no per-staff activity sections');
     assert.ok(panel.includes('DraftInbox'), 'visit review does not reuse DraftInbox');
     assert.ok(panel.includes('RouteMap'), 'the tour map is not on the dashboard');
+    assert.ok(panel.includes('DistrictSequence'), 'district sequence is not a separate section');
+    assert.ok(panel.includes('FieldExpenseDays'), 'day-wise expenses are not on the dashboard');
+    assert.ok(panel.includes('VisitSessionsCard'), 'check-ins are not on the dashboard');
+    assert.ok(panel.includes('CheckInDrawer'), 'check-in detail drawer is not wired');
+    assert.match(panel, /lg:grid-cols-2/);
   });
 
   it('per-staff cards count cheaply and review lazily', () => {
@@ -226,7 +242,9 @@ describe('tour map (Leaflet + OpenStreetMap)', () => {
     assert.ok(map.includes('HUB'), 'no hub start marker');
     assert.ok(map.includes('fitBounds'), 'the tour is not framed on region switch');
     assert.ok(map.includes('scrollWheelZoom'), 'page scroll is hijacked by the map');
-    assert.ok(map.includes('resolveStop'), 'stops do not resolve through the geo index');
+    const stops = fe('components/field-logger/route-stops.ts');
+    assert.ok(stops.includes('resolveStop'), 'stops do not resolve through the geo index');
+    assert.ok(map.includes('buildRouteStops'), 'map does not use the shared stop resolver');
   });
 
   it('every visiting-order stop lands on the geo index', () => {
@@ -253,17 +271,21 @@ describe('tour map (Leaflet + OpenStreetMap)', () => {
     assert.equal(routeGeo.resolveStop('Aurangabad', 'R3').lat, 24.75, 'Bihar Aurangabad stays in R3');
   });
 
-  it('map shows ordered district stops and current location without road geometry', () => {
+  it('map shows live pins + focus without road geometry and sequence lives in its own section', () => {
     const map = fe('components/field-logger/RouteMap.tsx');
     assert.ok(!map.includes('fetchFieldRouteGeometry'), 'road geometry must be removed from the field dashboard');
     assert.ok(!map.includes('roadLegend'), 'road legend must be removed');
     assert.ok(!map.includes('Road route unavailable'), 'road route error copy must be removed');
     assert.ok(!/L\.polyline/.test(map), 'route/straight-line connector returned');
-    assert.match(map, /resolveStop\(name, region\)/);
-    assert.match(map, /You are here/);
-    assert.match(map, /Current staff location/);
-    assert.match(map, /Next/);
+    assert.match(map, /Currently here/);
     assert.match(map, /staffLocations/);
+    assert.match(map, /focus/);
+    const seq = fe('components/field-logger/DistrictSequence.tsx');
+    assert.match(seq, /You are here/);
+    assert.match(seq, /Next/);
+    assert.match(seq, /Start/);
+    assert.match(seq, /End/);
+    assert.match(seq, /buildRouteStops/);
     // Leaflet is same-origin vendored + RouteMap is statically imported: no CDN
     // or hashed lazy chunk can leave the map container blank.
     assert.match(map, /\/vendor\/leaflet\/leaflet\.js/);
@@ -422,14 +444,36 @@ describe('field visit sessions + offline phone + routing failover (mig 0262)', (
     assert.match(geo, /getBestEffortFix/);
   });
 
-  it('shows check-in/check-out sessions on the region field dashboard', () => {
+  it('shows compact check-ins that open a full detail drawer with report actions', () => {
     assert.match(fe('field-logger/api.ts'), /fetchFieldVisitSessions/);
+    assert.match(fe('field-logger/api.ts'), /fetchFieldVisitSession/);
     assert.match(fe('components/FieldStaffPanel.tsx'), /VisitSessionsCard/);
     const card = fe('components/field-logger/VisitSessionsCard.tsx');
     assert.match(card, /Checked in/);
     assert.match(card, /Checked out/);
     assert.match(card, /Visit filed/);
-    assert.match(card, /google\.com\/maps\/search/);
+    assert.match(card, /onSelect/);
+    const drawer = fe('components/field-logger/CheckInDrawer.tsx');
+    assert.match(drawer, /Drawer/);
+    assert.match(drawer, /fetchFieldVisitSession/);
+    assert.match(drawer, /Open visit report/);
+    assert.match(drawer, /google\.com\/maps\/search/);
+    assert.match(drawer, /Locate on map/);
+    const routes = be('worker/routes/field-logger-sessions.ts');
+    assert.match(routes, /app\.get\("\/api\/sales\/field\/visit-sessions\/:id"/);
+    assert.match(routes, /getDraftByExternal/);
+    assert.match(fe('components/FieldStaffPanel.tsx'), /DraftDialog/);
+  });
+
+  it('phone check-in is one button that captures the client location', () => {
+    const card = web('src/components/field/CheckInCard.tsx');
+    assert.ok(!card.includes('Use my location'), 'separate location button still present');
+    assert.ok(!card.includes('Refresh location'), 'separate refresh location button still present');
+    assert.match(card, /Check in at/);
+    assert.match(card, /getFreshFix\(\)/);
+    assert.match(card, /store\.updateLocation\(fix\)/);
+    assert.match(card, /store\.checkIn/);
+    assert.ok(!card.includes('disabled={!clientName || !fix}'), 'check-in still gated on a prior location capture');
   });
 });
 

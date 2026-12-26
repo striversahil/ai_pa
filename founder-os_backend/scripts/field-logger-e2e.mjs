@@ -160,6 +160,12 @@ check('visit filed (201, draft pipeline)', v1.status === 201 && !!v1.json?.draft
 const v2 = await call('POST', '/api/field-logger/visits', { token, body: visit });
 check('retry is idempotent, no double record', v2.status === 200 && v2.json?.created === false);
 check('smuggled region/city ignored', v1.json?.draft?.region === 'R1' && v1.json?.draft?.mapped?.city === 'Gurugram', JSON.stringify(v1.json?.draft)?.slice(0, 220));
+const detail = await call('GET', '/api/sales/field/visit-sessions/e2e-session-1', { session: 'sh1' });
+check('console check-in detail returns linked draft summary', detail.status === 200
+  && detail.json?.session?.clientName === 'Other Mill'
+  && detail.json?.draft?.id === v1.json?.draft?.id
+  && detail.json?.draft?.status === v1.json?.draft?.status, `status=${detail.status} ${JSON.stringify(detail.json)?.slice(0, 200)}`);
+check('outsider cannot read a check-in detail', (await call('GET', '/api/sales/field/visit-sessions/e2e-session-1', { session: 'nobody' })).status === 403);
 
 // 6. expenses: merged fares, mandatory proof per head, server total, review
 const exp = { day: '2026-12-01', fromPlace: 'A', toPlace: 'B', dealerName: 'E2E Mill', fares: '150', hotelStay: '0', outstationMeal: '25.5', lat: 28.46, lon: 77.03 };
@@ -179,8 +185,11 @@ const sub = await call('POST', `/api/field-logger/expenses/${expId}/submit`, { t
 check('finalize moves draft to pending with proofs', sub.status === 200 && sub.json?.expense?.status === 'pending', JSON.stringify(sub.json)?.slice(0, 160));
 const list = await call('GET', '/api/sales/field/expenses?staffId=f1', { session: 'sh1' });
 check('console lists the staffer report with head-tagged proofs', list.status === 200 && (list.json?.rows?.length ?? 0) === 1
+  && !!list.json?.rows?.[0]?.memberName
   && (list.json?.rows?.[0]?.receipts?.length ?? 0) === 3
   && (list.json?.rows?.[0]?.receipts ?? []).every((r) => ['fares', 'hotel', 'meal'].includes(r.head)), `status=${list.status} ${JSON.stringify(list.json)?.slice(0, 220)}`);
+const ranged = await call('GET', '/api/sales/field/expenses?region=R1&from=2026-12-01&to=2026-12-01', { session: 'sh1' });
+check('console expenses filter by date range', ranged.status === 200 && (ranged.json?.rows?.length ?? 0) === 1, `status=${ranged.status} ${JSON.stringify(ranged.json)?.slice(0, 160)}`);
 const ap = await call('POST', `/api/sales/field/expenses/${expId}/review`, { session: 'sh1', body: { action: 'approve' } });
 check('review approves', ap.status === 200 && ap.json?.expense?.status === 'approved', `status=${ap.status}`);
 check('settled report is final', (await call('POST', '/api/field-logger/expenses', { token, body: { ...exp, fares: '1' } })).status === 409);

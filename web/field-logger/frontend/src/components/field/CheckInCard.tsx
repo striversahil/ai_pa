@@ -1,7 +1,7 @@
 // CheckInCard — the gate for a field visit: pick the client, capture GPS, check in.
 // The visit form is never rendered until check-in exists.
 import { useMemo, useState } from "react";
-import { ChevronRight, LocateFixed, MapPin, Plus, Search } from "lucide-react";
+import { ChevronRight, MapPin, Plus, Search } from "lucide-react";
 import type { FieldStore } from "../../hooks/useFieldStore";
 import type { ClientChoice } from "../../lib/types";
 import { getFreshFix, type GeoFix } from "../../lib/geo";
@@ -19,8 +19,6 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
   const [picked, setPicked] = useState<ClientChoice | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [newName, setNewName] = useState("");
-  const [fix, setFix] = useState<GeoFix | null>(null);
-  const [locating, setLocating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,21 +34,6 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
   }, [q, picked, districtClients]);
 
   const clientName = picked?.name ?? newName.trim();
-
-  const locate = async () => {
-    setLocating(true);
-    setError(null);
-    try {
-      const next = await getFreshFix();
-      setFix(next);
-      await store.updateLocation(next);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not read your location");
-      setFix(null);
-    } finally {
-      setLocating(false);
-    }
-  };
 
   const pick = (hit: ClientChoice) => {
     setPicked(hit);
@@ -68,10 +51,12 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
 
   const submit = async () => {
     if (!clientName) { setError("Pick the client you are visiting"); return; }
-    if (!fix) { setError("Capture your location at the client before checking in"); return; }
     setBusy(true);
     setError(null);
     try {
+      // The single check-in button captures a fresh GPS fix at the client.
+      const fix: GeoFix = await getFreshFix();
+      await store.updateLocation(fix);
       await store.checkIn({
         clientId: picked?.id,
         clientName,
@@ -96,8 +81,8 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
       </div>
       <p className="muted" style={{ marginBottom: 12 }}>
         {detectedDistrict
-          ? `Clients in ${areaLabel || detectedDistrict}. Pick the mill or business, capture your location at the client, then check in.`
-          : "Capture your location first — your current district is detected automatically and its clients appear here."}
+          ? `Clients in ${areaLabel || detectedDistrict}. Pick the mill or business, then tap Check in — your location is captured automatically.`
+          : "Location is captured automatically when you check in — your current district and its clients appear here."}
       </p>
 
       {picked ? (
@@ -166,29 +151,16 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
         </>
       )}
 
-      <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid rgba(16,24,40,0.08)" }}>
-        {fix ? (
-          <p className="muted" style={{ marginBottom: 10, fontSize: 11.5 }}>
-            <LocateFixed size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-            Location captured · ±{Math.round(fix.accuracy)} m · {new Date(fix.capturedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-          </p>
-        ) : (
-          <p className="muted" style={{ marginBottom: 10, fontSize: 11.5 }}>
-            Location is read while this screen is open. Allow location when Chrome asks.
-          </p>
-        )}
-        <div className="row wrap" style={{ gap: 8 }}>
-          <Button variant="secondary" loading={locating} icon={<LocateFixed size={16} />} onClick={() => void locate()}>
-            {fix ? "Refresh location" : "Use my location"}
-          </Button>
-        </div>
-      </div>
+      <p className="muted" style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid rgba(16,24,40,0.08)", fontSize: 11.5 }}>
+        <MapPin size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+        Your location is captured automatically when you tap Check in at the client.
+      </p>
 
       {error && <Notice tone="error">{error}</Notice>}
       {store.syncError && <Notice tone="warning">Sync pending — {store.syncError}</Notice>}
       <div style={{ marginTop: 14 }}>
-        <Button size="lg" className="btn-block" loading={busy} disabled={!clientName || !fix} icon={<MapPin size={18} />} onClick={() => void submit()}>
-          Check in at {clientName || "client"}
+        <Button size="lg" className="btn-block" loading={busy} disabled={!clientName} icon={<MapPin size={18} />} onClick={() => void submit()}>
+          {busy ? "Locating & checking in…" : `Check in at ${clientName || "client"}`}
         </Button>
       </div>
     </Card>

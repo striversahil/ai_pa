@@ -653,7 +653,10 @@ on `FieldStaffLocation`; a fix outside the assigned regions is rejected with an
 outside-region message. Check-in (`POST /api/field-logger/checkin`,
 `modules/field-logger/sessions.ts`) detects the district from the fresh GPS fix
 and stores region/district on the `FieldVisitSession`; a visit can only be filed
-while an active session exists (mig 0262). Phone visits
+while an active session exists (mig 0262). The phone check-in screen has one
+button — **Check in at {client}** — which captures the fresh GPS fix, updates
+the live location and starts the session in one tap (no separate Use-my-location
+step). Phone visits
 (`POST /api/field-logger/visits`, `modules/field-logger/visits.ts`) file into
 the same `FieldReportDraft` pipeline with an identity mapping — region/city
 come from the check-in session (never the phone body), the collector is
@@ -666,7 +669,7 @@ A worker-shim rule the pairing console learned the hard way: every model the
 console/door touches needs its `D1PrismaClient` getter (`shared/d1-prisma.ts`)
 or the route 500s on first touch while the gates still answer 401 — the guard
 pins all five field getters. Flow e2e lives in
-`scripts/field-logger-e2e.mjs` (31 checks against the bundled worker).
+`scripts/field-logger-e2e.mjs` (34 checks against the bundled worker).
 
 Daily expenses ride alongside (`FieldExpenseReport`, one/member/day, server
 paise totals, `FieldExpenseReceipt` bytes in R2 `FIELD_RECEIPTS`, console
@@ -677,15 +680,28 @@ head-tagged proof (`FieldExpenseReceipt.head`: `fares`/`hotel`/`meal`; multiple
 proofs per head allowed, each ≤20 MB PDF/JPEG/PNG/WebP). Submitting creates a
 `draft`; proofs upload per head; `POST /api/field-logger/expenses/:id/submit`
 (`finalizeExpense`) validates every non-zero head has a proof and moves it to
-`pending` for review; approved/rejected remain immutable.
+`pending` for review; approved/rejected remain immutable. The phone keeps a
+single Submit daily expense action (compact paperclip proof buttons + file
+chips per head; no separate My expenses/draft-review card) and remembers
+already-uploaded proofs so a retry does not duplicate receipts.
 
 The Field Staff tab is region tabs (`GET /api/sales/field/regions`, R1–R4
-catalog) → the region's tour map (`RouteMap`, Leaflet + OSM, numbered district
-stops, current-location pin + accuracy circle, readable numbered visit-sequence
-timeline with current/next highlighting; no road geometry or next-best-route
-UI) → `VisitSessionsCard` → one `StaffActivityCard` per staffer (current
-detected district/area + paired status + cheap limit-1 counts + shared
-`DraftInbox` + expense queue on expand); the legacy FieldVisit book is retired.
+catalog) → a 2×2 working grid: tour map (top-left; `RouteMap`, Leaflet + OSM,
+numbered district stops, live staff pin + accuracy circle, focus on a check-in
+pin, no road geometry), compact check-in ledger (top-right;
+`VisitSessionsCard`; clicking a row opens `CheckInDrawer` with the full
+check-in/out times, GPS points, linked visit report summary and actions to open
+the report in `DraftDialog` or locate the pin on the map — console detail comes
+from `GET /api/sales/field/visit-sessions/:id`), district visit sequence
+(bottom-left; `DistrictSequence`, shared `route-stops.ts` resolver), and
+day-wise field expenses (bottom-right; shared `FieldExpenseDays` with From/To
+date filter, day grouping, head split, proof thumbnails opened in the shared
+`Lightbox`, approve/reject-with-note). The same `FieldExpenseDays` powers the
+Sales Controller review queue through `ExpenseReview`; console expense rows
+carry `memberName`. Staff status cards (`StaffActivityCard`, current detected
+district/area + paired status + cheap limit-1 counts) and the shared
+`DraftInbox` stay below the grid in collapsible sections; the legacy FieldVisit
+book is retired.
 The phone shares foreground GPS via `FieldApp` (no `LiveVisitTools` on-demand
 route; `next-visit`, `route-geometry`, `routing`, `deploy/optimizer` removed).
 The Customer Master audit trail already reads like the CRM order panel

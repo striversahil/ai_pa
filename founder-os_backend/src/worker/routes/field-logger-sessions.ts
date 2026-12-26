@@ -12,9 +12,10 @@ import { FieldError, authenticateFieldDevice, listActiveFieldStaff } from "../..
 import { memberRegions } from "../../modules/field-logger/district-detect";
 import { employeeDisplayName } from "../../shared/employee-name";
 import {
-  cancelVisitSession, finishVisitSession, getActiveVisitSession,
+  cancelVisitSession, finishVisitSession, getActiveVisitSession, getVisitSession,
   listVisitSessions, listVisitSessionsForMember, startVisitSession,
 } from "../../modules/field-logger/sessions";
+import { getDraftByExternal } from "../../modules/field-reporting/store";
 
 function fieldError(c: any, e: unknown) {
   if (e instanceof FieldError) return c.json({ error: e.message }, e.status as any);
@@ -57,6 +58,31 @@ export function registerFieldLoggerSessionRoutes(app: Hono<{ Bindings: Bindings 
             memberCity: String(session.city || ""),
           };
         }),
+      });
+    } catch (e) { return fieldError(c, e); }
+  });
+
+  // ── Console: one check-in + its linked visit report summary ──────────────
+  app.get("/api/sales/field/visit-sessions/:id", async (c) => {
+    const me = await getViewerMe(c).catch(() => null);
+    if (!me) return c.json({ error: "Authentication required" }, 401);
+    const access = await campaignAccess(me).catch(() => null);
+    if (!access || (!access.manageAll && !access.canView)) return c.json({ error: "sales-head, team-lead or root only" }, 403);
+    try {
+      const session = await getVisitSession(c.env.DB, String(c.req.param("id")));
+      if (!session) return c.json({ error: "Check-in not found" }, 404);
+      if (!access.manageAll && !canManageRegion(access, String(session.region ?? "").toUpperCase())) {
+        return c.json({ error: "that check-in is outside your regions" }, 403);
+      }
+      const draft = session.visitId
+        ? await getDraftByExternal(c.env.DB, "field-logger", session.memberId, "visit", session.visitId).catch(() => null)
+        : null;
+      return c.json({
+        session,
+        draft: draft ? {
+          id: draft.id, status: draft.status, day: draft.day,
+          matchName: draft.match.masterName, reviewReasons: draft.reviewReasons,
+        } : null,
       });
     } catch (e) { return fieldError(c, e); }
   });

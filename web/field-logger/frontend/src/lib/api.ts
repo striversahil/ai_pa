@@ -99,10 +99,6 @@ export function fetchDistrictClients(token: string, district: string): Promise<{
   return request(token, `/api/field-logger/clients?district=${encodeURIComponent(district)}`);
 }
 
-export function fetchMyExpenses(token: string): Promise<{ rows: FieldExpense[]; total: number }> {
-  return request(token, "/api/field-logger/expenses");
-}
-
 export function submitExpense(token: string, body: ExpenseInput): Promise<{ expense: FieldExpense; created: boolean }> {
   return request(token, "/api/field-logger/expenses", { method: "POST", body: JSON.stringify(body) });
 }
@@ -126,13 +122,4 @@ export function finalizeExpense(token: string, expenseId: string): Promise<{ exp
   return request(token, `/api/field-logger/expenses/${encodeURIComponent(expenseId)}/submit`, {
     method: "POST", body: JSON.stringify({}),
   });
-}
-
-export async function openReceipt(token: string, receiptId: string): Promise<string> {
-  const res = await fetch(`/api/field-logger/receipts/${encodeURIComponent(receiptId)}`, {
-    headers: auth(token),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`Receipt unavailable (${res.status})`);
-  return URL.createObjectURL(await res.blob());
 }

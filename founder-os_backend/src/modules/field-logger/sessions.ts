@@ -179,11 +179,11 @@ export async function startVisitSession(
     await db.prepare(
       `INSERT INTO "FieldVisitSession"
         (id, memberId, deviceId, region, city, clientId, clientName, clientType, status,
-         checkinAt, checkinReceivedAt, checkinLat, checkinLon, checkinAccuracy, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         checkinAt, checkinReceivedAt, checkinLat, checkinLon, checkinAccuracy, visitId, visitFiledAt, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       sessionId, String(member.id), String(device?.id ?? ''), region, city,
-      clientId, clientName, clientType, 'active', checkinAt, now, lat, lon, accuracy, now, now,
+      clientId, clientName, clientType, 'active', checkinAt, now, lat, lon, accuracy, '', '', now, now,
     ).run();
   } catch (e: any) {
     // The partial unique index closes the race between two concurrent check-ins.

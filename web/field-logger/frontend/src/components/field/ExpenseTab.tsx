@@ -2,18 +2,17 @@
 //
 // Heads: Fares (local + station merged), Hotel stay, Outstation meal. Every
 // head with a non-zero amount requires at least one proof; multiple proofs per
-// head are allowed. The report is saved as a draft, proofs upload per head,
-// then the server validates and moves it to pending review.
-import { useEffect, useState } from "react";
+// head are allowed. Submitting creates a draft, uploads proofs per head, then
+// finalizes the report to pending review in one tap.
+import { useRef, useState } from "react";
 import { Car, Check, Hotel, Paperclip, UtensilsCrossed, Wallet, X } from "lucide-react";
 import {
-  fetchMyExpenses, finalizeExpense, openReceipt, submitExpense, uploadReceipt,
-  type ExpenseInput, type FieldExpense,
+  finalizeExpense, submitExpense, uploadReceipt,
+  type ExpenseInput,
 } from "../../lib/api";
 import { getBestEffortFix } from "../../lib/geo";
 import { money } from "../../lib/format";
 import { Button, Card, Field, Notice } from "../UI";
-import ExpenseHistoryCard from "./ExpenseHistoryCard";
 
 function num(raw: string): number {
   const n = Number(raw);
@@ -29,26 +28,22 @@ const HEADS = [
 type HeadKey = "fares" | "hotel" | "meal";
 const EMPTY_PROOFS: Record<HeadKey, File[]> = { fares: [], hotel: [], meal: [] };
 
+function fileKey(file: File): string {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
 export default function ExpenseTab({ token, today }: { token: string; today: string }) {
   const [form, setForm] = useState<ExpenseInput>({
     day: today, fromPlace: "", toPlace: "", dealerName: "",
     fares: "", hotelStay: "", outstationMeal: "",
   });
   const [proofs, setProofs] = useState<Record<HeadKey, File[]>>({ ...EMPTY_PROOFS });
-  const [history, setHistory] = useState<FieldExpense[]>([]);
   const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState<string | null>(null);
-  const [finalizing, setFinalizing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-
-  const refresh = () => {
-    fetchMyExpenses(token).then(
-      (out) => setHistory(out.rows ?? []),
-      () => undefined,
-    );
-  };
-  useEffect(refresh, [token]);
+  // Remember which files already reached the server so a retry after a
+  // partial failure does not upload duplicate proofs.
+  const uploadedRef = useRef<{ expenseId: string; keys: Set<string> }>({ expenseId: "", keys: new Set() });
 
   const total = (["fares", "hotelStay", "outstationMeal"] as const)
     .map((k) => num(String(form[k] ?? "")))
@@ -86,47 +81,26 @@ export default function ExpenseTab({ token, today }: { token: string; today: str
         ...form,
         ...(fix ? { lat: fix.lat, lon: fix.lon } : {}),
       });
+      const expenseId = draft.expense.id;
+      if (uploadedRef.current.expenseId !== expenseId) {
+        uploadedRef.current = { expenseId, keys: new Set() };
+      }
       for (const row of HEADS) {
         for (const file of proofs[row.head]) {
-          await uploadReceipt(token, draft.expense.id, row.head, file);
+          const key = fileKey(file);
+          if (uploadedRef.current.keys.has(key)) continue;
+          await uploadReceipt(token, expenseId, row.head, file);
+          uploadedRef.current.keys.add(key);
         }
       }
-      const out = await finalizeExpense(token, draft.expense.id);
+      const out = await finalizeExpense(token, expenseId);
       setNotice(`Expense filed — total ${money(out.expense.total)}, pending review.`);
       setProofs({ ...EMPTY_PROOFS });
+      uploadedRef.current = { expenseId: "", keys: new Set() };
       setForm((f) => ({ ...f, fromPlace: "", toPlace: "", dealerName: "", fares: "", hotelStay: "", outstationMeal: "" }));
-      refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Submit failed");
-      refresh();
     } finally { setBusy(false); }
-  };
-
-  const attach = async (expenseId: string, head: HeadKey, files: File[]) => {
-    if (!files.length) return;
-    setUploading(expenseId); setError(null);
-    try {
-      for (const file of files) await uploadReceipt(token, expenseId, head, file);
-      refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : "Upload failed"); }
-    finally { setUploading(null); }
-  };
-
-  const finalize = async (expenseId: string) => {
-    setFinalizing(expenseId); setError(null);
-    try {
-      await finalizeExpense(token, expenseId);
-      setNotice("Expense submitted for review.");
-      refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not submit"); }
-    finally { setFinalizing(null); }
-  };
-
-  const open = async (receiptId: string, name: string) => {
-    try {
-      const url = await openReceipt(token, receiptId);
-      window.open(url, "_blank", "noopener");
-    } catch (e) { setError(e instanceof Error ? e.message : `Cannot open ${name}`); }
   };
 
   const set = (k: keyof ExpenseInput, v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -164,22 +138,31 @@ export default function ExpenseTab({ token, today }: { token: string; today: str
             const needsProof = Number.isFinite(amount) && amount > 0;
             const files = proofs[row.head];
             return (
-              <div key={row.key} className="money-row" style={{ flexWrap: "wrap" }}>
+              <div key={row.key} className="money-row">
                 <span className="money-icon"><Icon size={17} /></span>
-                <span className="money-label">{row.label}{row.hint ? <small>{row.hint}</small> : null}</span>
-                <span className="money-input">
-                  <span>₹</span>
-                  <input
-                    className="input"
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    value={String(form[row.key] ?? "")}
-                    onChange={(e) => set(row.key, e.target.value)}
-                  />
+                <span className="money-label">
+                  {row.label}
+                  {row.hint ? <small>{row.hint}</small> : null}
+                  {needsProof && files.length === 0 ? <small className="proof-required">Proof required</small> : null}
                 </span>
-                <div style={{ flexBasis: "100%", paddingLeft: 42, marginTop: 6 }}>
-                  <label className="chip-btn upload-label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <Paperclip size={12} /> {files.length ? `Add more proof (${files.length})` : "Add proof"}
+                <span className="money-side">
+                  <span className="money-input">
+                    <span>₹</span>
+                    <input
+                      className="input"
+                      inputMode="decimal"
+                      placeholder="0.00"
+                      value={String(form[row.key] ?? "")}
+                      onChange={(e) => set(row.key, e.target.value)}
+                    />
+                  </span>
+                  <label
+                    className={`proof-btn ${files.length ? "has-files" : ""} ${needsProof && files.length === 0 ? "needed" : ""}`.trim()}
+                    title={`Add proof for ${row.label}`}
+                    aria-label={`Add proof for ${row.label}`}
+                  >
+                    <Paperclip size={15} />
+                    {files.length > 0 && <span className="proof-count">{files.length}</span>}
                     <input
                       type="file"
                       hidden
@@ -188,25 +171,19 @@ export default function ExpenseTab({ token, today }: { token: string; today: str
                       onChange={(e) => { setProofFiles(row.head, e.target.files); e.target.value = ""; }}
                     />
                   </label>
-                  {needsProof && files.length === 0 && (
-                    <span className="muted" style={{ marginLeft: 8, fontSize: 10.5, color: "var(--danger, #b42318)" }}>
-                      Proof required
-                    </span>
-                  )}
-                  {files.length > 0 && (
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                      {files.map((file, index) => (
-                        <span key={`${file.name}-${index}`} className="record-chip" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          {file.name}
-                          <button type="button" onClick={() => removeProofFile(row.head, index)} aria-label={`Remove ${file.name}`}
-                            style={{ border: 0, background: "transparent", cursor: "pointer", padding: 0, display: "inline-flex" }}>
-                            <X size={11} />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                </span>
+                {files.length > 0 && (
+                  <div className="proof-chips">
+                    {files.map((file, index) => (
+                      <span key={`${file.name}-${index}`} className="proof-chip">
+                        <span>{file.name}</span>
+                        <button type="button" onClick={() => removeProofFile(row.head, index)} aria-label={`Remove ${file.name}`}>
+                          <X size={11} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -227,15 +204,6 @@ export default function ExpenseTab({ token, today }: { token: string; today: str
       <Button size="lg" className="btn-block" loading={busy} onClick={() => void submit()} icon={<Check size={18} />}>
         {busy ? "Filing…" : "Submit daily expense"}
       </Button>
-
-      <ExpenseHistoryCard
-        history={history}
-        uploading={uploading}
-        finalizing={finalizing}
-        onAttach={(id, head, files) => void attach(id, head, files)}
-        onFinalize={(id) => void finalize(id)}
-        onOpen={(id, name) => void open(id, name)}
-      />
     </div>
   );
 }

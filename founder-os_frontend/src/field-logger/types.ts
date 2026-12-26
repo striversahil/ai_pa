@@ -65,6 +65,19 @@ export interface FieldVisitSession {
   updatedAt: string;
 }
 
+export interface FieldCheckInDraftSummary {
+  id: string;
+  status: "draft" | "needs_review" | "confirmed" | "discarded";
+  day: string;
+  matchName: string;
+  reviewReasons: string[];
+}
+
+export interface FieldCheckInDetail {
+  session: FieldVisitSession;
+  draft: FieldCheckInDraftSummary | null;
+}
+
 export interface FieldStaffLocation {
   memberId: string;
   name: string;
