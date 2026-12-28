@@ -12,7 +12,7 @@ export const triggerQuery = `SELECT name, sql FROM sqlite_master WHERE type='tri
   AND name GLOB 'fos_capture_*' ORDER BY name`;
 
 export function businessTable({ name, sql }) {
-  if (/^(?:_cf_|_legacy_|_prisma_|_applied_migrations$|sqlite_)/i.test(name) || internal.has(name.toLowerCase())) return false;
+  if (/^(?:_cf_|_backup_|_legacy_|_prisma_|_applied_migrations$|sqlite_)/i.test(name) || internal.has(name.toLowerCase())) return false;
   if (/CREATE\s+VIRTUAL\s+TABLE|WITHOUT\s+ROWID/i.test(sql)) {
     throw new Error('Capture needs an explicit identity policy for ' + name);
   }
