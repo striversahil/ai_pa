@@ -3,7 +3,10 @@ import {
   isValidDate, normalizeTime, nullableText, text,
 } from './parse';
 import {
-  ATTENDANCE_STATUSES, LEAVE_DURATIONS, LEAVE_TYPES,
+  BUILTIN_LEAVE_TYPE_RULES, findLeaveTypeRule, type LeaveTypeRule,
+} from './leave-types-parse';
+import {
+  ATTENDANCE_STATUSES, LEAVE_DURATIONS,
   type AttendanceRowInput, type LeaveInput,
 } from './types';
 
@@ -36,10 +39,14 @@ export function cleanAttendanceRows(input: unknown): AttendanceRowInput[] {
   return input.map((row) => cleanAttendanceRow(row || {}));
 }
 
-export function cleanLeave(raw: Record<string, any>): LeaveInput {
+export function cleanLeave(raw: Record<string, any>, leaveTypes: LeaveTypeRule[] = BUILTIN_LEAVE_TYPE_RULES): LeaveInput {
   const memberId = text(raw.memberId, 100);
   if (!memberId) throw new HrError('memberId is required');
-  const leaveType = LEAVE_TYPES.includes(raw.leaveType) ? raw.leaveType : 'other';
+  const rule = findLeaveTypeRule(leaveTypes, raw.leaveType);
+  if (!rule) {
+    throw new HrError('leaveType must be one of: ' + leaveTypes.map((row) => row.code).join(', '));
+  }
+  const leaveType = rule.code;
   const durationType = (LEAVE_DURATIONS as readonly string[]).includes(String(raw.durationType))
     ? String(raw.durationType) as LeaveInput['durationType']
     : 'full_day';
@@ -54,7 +61,7 @@ export function cleanLeave(raw: Record<string, any>): LeaveInput {
   const fromTime = normalizeTime(raw.fromTime);
   const toTime = normalizeTime(raw.toTime);
   if (fromTime && toTime && toTime <= fromTime) throw new HrError('toTime must be after fromTime');
-  const paid = raw.paid === undefined ? leaveType !== 'unpaid' : Boolean(raw.paid);
+  const paid = raw.paid === undefined ? rule.paidDefault : Boolean(raw.paid);
   return {
     memberId,
     leaveType,

@@ -8,12 +8,14 @@ import React, { useEffect, useRef, useState } from "react";
 import PdfViewer from "../PdfViewer";
 import { deletePolicyPdf, getHrPolicy, saveHrPolicy, uploadPolicyPdf } from "@/hr/api";
 import { excessShortLeaves, latePenaltyDays, periodRange } from "@/hr/policy";
+import { leaveTypeOptions, nextAllowanceLeaveType, paidDefaultFor } from "@/hr/leave-types";
+import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { todayIST } from "@/hr/format";
 import {
-  EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, LEAVE_TYPES, LEAVE_TYPE_LABEL,
+  EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL,
   POLICY_APPLY_TO, POLICY_LATE_ACTIONS, POLICY_LATE_DURATION_ACTIONS, POLICY_LEAVE_EXCESS,
   POLICY_PERIODS, POLICY_SHORT_EXCESS,
-  type EmploymentType, type HrPolicy, type HrPolicyLateRule, type HrPolicyLeaveAllowance,
+  type EmploymentType, type HrLeaveType, type HrPolicy, type HrPolicyLateRule, type HrPolicyLeaveAllowance,
   type HrPolicyPdf, type HrPolicyShortLeave, type PolicyApplyTo, type PolicyLateAction,
   type PolicyLateDurationAction, type PolicyLeaveExcess, type PolicyPeriod, type PolicyShortExcess,
 } from "@/hr/types";
@@ -74,8 +76,9 @@ function sizeLabel(bytes: number): string {
   return Math.max(1, Math.round(bytes / 1024)) + " KB";
 }
 
-export default function PolicyTab() {
+export default function PolicyTab({ leaveTypes = [] }: { leaveTypes?: HrLeaveType[] }) {
   const [draft, setDraft] = useState<HrPolicy | null>(null);
+  const [saved, setSaved] = useState<HrPolicy | null>(null);
   const [updated, setUpdated] = useState<{ at: string | null; by: string | null }>({ at: null, by: null });
   const [pdf, setPdf] = useState<HrPolicyPdf | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,10 +87,13 @@ export default function PolicyTab() {
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(saved);
+  useUnsavedWork("hr-policy", dirty && !busy);
 
   const load = async () => {
     const body = await getHrPolicy();
     setDraft(body.policy);
+    setSaved(body.policy);
     setUpdated({ at: body.updatedAt, by: body.updatedBy });
     setPdf(body.pdf ?? null);
   };
@@ -95,7 +101,7 @@ export default function PolicyTab() {
   useEffect(() => {
     let alive = true;
     getHrPolicy()
-      .then((body) => { if (alive) { setDraft(body.policy); setUpdated({ at: body.updatedAt, by: body.updatedBy }); setPdf(body.pdf ?? null); } })
+      .then((body) => { if (alive) { setDraft(body.policy); setSaved(body.policy); setUpdated({ at: body.updatedAt, by: body.updatedBy }); setPdf(body.pdf ?? null); } })
       .catch((e) => { if (alive) setErr(e instanceof Error ? e.message : "Policy load failed"); });
     return () => { alive = false; };
   }, []);
@@ -106,23 +112,46 @@ export default function PolicyTab() {
     setDraft((d) => (d ? { ...d, shortLeave: { ...d.shortLeave, ...patch } } : d));
   const patchAllowance = (index: number, patch: Partial<HrPolicyLeaveAllowance>) =>
     setDraft((d) => d ? { ...d, leaveAllowances: d.leaveAllowances.map((row, i) => (i === index ? { ...row, ...patch } : row)) } : d);
-  const addAllowance = () => setDraft((d) => d ? {
-    ...d,
-    leaveAllowances: [...d.leaveAllowances, {
-      leaveType: "casual", paid: true, period: "month", paidDaysPerPeriod: 1, maxDaysPerPeriod: 0,
-      excess: "unpaid", employmentType: null,
-    }],
-  } : d);
+  const addAllowance = () => {
+    if (!draft) return;
+    const next = nextAllowanceLeaveType(leaveTypes, draft.leaveAllowances.map((row) => row.leaveType));
+    if (!next) {
+      setErr("Every active leave type already has a company-wide allowance — edit that row or pick a different employment type.");
+      return;
+    }
+    setErr(null);
+    setNote(null);
+    setDraft({
+      ...draft,
+      leaveAllowances: [...draft.leaveAllowances, {
+        leaveType: next.code, paid: next.paidDefault, period: "month",
+        paidDaysPerPeriod: next.paidDefault ? 1 : 0, maxDaysPerPeriod: 0,
+        excess: "unpaid", employmentType: null,
+      }],
+    });
+  };
   const removeAllowance = (index: number) => setDraft((d) => d ? {
     ...d, leaveAllowances: d.leaveAllowances.filter((_, i) => i !== index),
   } : d);
 
+  const allowanceErrors = (draft?.leaveAllowances ?? []).map((row, index, list) => {
+    if (row.maxDaysPerPeriod > 0 && row.paidDaysPerPeriod > row.maxDaysPerPeriod) {
+      return "Paid days cannot exceed the total cap.";
+    }
+    const dup = list.some((other, i) => i !== index
+      && other.leaveType === row.leaveType && (other.employmentType ?? "") === (row.employmentType ?? ""));
+    return dup ? "This leave type already has an allowance for this scope." : null;
+  });
+  const hasRowErrors = allowanceErrors.some(Boolean);
+
   const save = async () => {
     if (!draft) return;
+    if (hasRowErrors) { setErr("Fix the highlighted leave allowance rows before saving."); return; }
     setBusy(true); setErr(null); setNote(null);
     try {
       const body = await saveHrPolicy(draft);
       setDraft(body.policy);
+      setSaved(body.policy);
       setUpdated({ at: body.updatedAt, by: body.updatedBy });
       setPdf(body.pdf ?? null);
       setNote("Policy saved — attendance uses it right away.");
@@ -167,6 +196,7 @@ export default function PolicyTab() {
   const lateWindow = periodRange(draft.lateRule.period, today);
   const lateExample = latePenaltyDays(draft.lateRule, draft.lateRule.allowedLates + 2);
   const shortExample = excessShortLeaves(draft.shortLeave, draft.shortLeave.maxPerPeriod + 2);
+  const freeAllowanceType = nextAllowanceLeaveType(leaveTypes, draft.leaveAllowances.map((row) => row.leaveType));
 
   return (
     <div className="space-y-4">
@@ -174,12 +204,13 @@ export default function PolicyTab() {
         <div>
           <h3 className="text-sm font-extrabold">Company policy</h3>
           <p className="mt-1 max-w-2xl text-[11px] text-zinc-500">
-            One policy for the whole company, with optional rules per employment type. Attendance derives each day&apos;s
-            status from the punch time, shift and these rules automatically; defaults deduct nothing.
+            One policy for the whole company, with optional rules per employment type. Leave requests use these allowances;
+            approved leave auto-fills Attendance; Records and Summary derive each day from punch time, shift and these rules.
+            Approved leave stores its paid days at decision time — use Controller → Leave allowance re-sync to recalculate old approvals.
           </p>
           {updated.at && <p className="mt-1 text-[10px] text-zinc-400">Last saved {updated.at.slice(0, 16).replace("T", " ")}{updated.by ? " by " + updated.by : ""}</p>}
         </div>
-        <button onClick={save} disabled={busy} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-60">
+        <button onClick={save} disabled={busy || hasRowErrors} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-60">
           {busy ? "Saving…" : "Save policy"}
         </button>
       </div>
@@ -262,17 +293,24 @@ export default function PolicyTab() {
             <h4 className="text-sm font-bold">Leave allowances</h4>
             <p className={hint}>Paid or unpaid leave per type, allowance per month or year. No row means the leave&apos;s own paid/unpaid setting decides.</p>
           </div>
-          <button onClick={addAllowance} className="rounded-lg bg-zinc-100 px-3 py-1.5 text-[11px] font-bold text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700">+ Add allowance</button>
+          <button onClick={addAllowance} disabled={!freeAllowanceType} title={freeAllowanceType ? "Add an allowance for the next unused leave type" : "Every active leave type already has a company-wide allowance"} className="rounded-lg bg-zinc-100 px-3 py-1.5 text-[11px] font-bold text-zinc-600 hover:bg-zinc-200 disabled:opacity-40 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700">+ Add allowance</button>
         </div>
+        {!freeAllowanceType && (
+          <p className="mt-2 text-[10px] font-semibold text-zinc-500">Every active leave type already has a company-wide allowance — edit that row or use Controller to add a leave type.</p>
+        )}
         {draft.leaveAllowances.length === 0 ? (
           <p className="mt-3 rounded-lg border border-dashed border-zinc-300 px-3 py-4 text-center text-[11px] text-zinc-500 dark:border-zinc-700">No allowances yet — every approved leave keeps its own paid/unpaid setting.</p>
         ) : (
           <div className="mt-3 space-y-2">
             {draft.leaveAllowances.map((row, index) => (
-              <div key={index} className="grid gap-2 rounded-lg border border-zinc-200 p-2.5 dark:border-zinc-800 sm:grid-cols-2 lg:grid-cols-7">
+              <div key={index} className="space-y-1">
+              <div className="grid gap-2 rounded-lg border border-zinc-200 p-2.5 dark:border-zinc-800 sm:grid-cols-2 lg:grid-cols-7">
                 <label className="text-[10px] font-bold uppercase text-zinc-400">Leave type
-                  <select className={field + " mt-1 w-full"} value={row.leaveType} onChange={(e) => patchAllowance(index, { leaveType: e.target.value as HrPolicyLeaveAllowance["leaveType"] })}>
-                    {LEAVE_TYPES.map((t) => <option key={t} value={t}>{LEAVE_TYPE_LABEL[t]}</option>)}
+                  <select className={field + " mt-1 w-full"} value={row.leaveType}
+                    onChange={(e) => patchAllowance(index, { leaveType: e.target.value, paid: paidDefaultFor(e.target.value, leaveTypes) })}>
+                    {leaveTypeOptions(leaveTypes, row.leaveType).map((type) => (
+                      <option key={type.code} value={type.code}>{type.name}{type.active === false ? " (archived)" : ""}</option>
+                    ))}
                   </select>
                 </label>
                 <label className="text-[10px] font-bold uppercase text-zinc-400">Paid / unpaid
@@ -305,6 +343,8 @@ export default function PolicyTab() {
                   <button onClick={() => removeAllowance(index)} className="self-start rounded-lg bg-rose-500/10 px-3 py-1 text-[10px] font-bold text-rose-500 hover:bg-rose-500/20">Remove</button>
                 </div>
               </div>
+              {allowanceErrors[index] && <p className="px-1 text-[10px] font-bold text-rose-500">{allowanceErrors[index]}</p>}
+              </div>
             ))}
           </div>
         )}
@@ -331,6 +371,13 @@ export default function PolicyTab() {
         </div>
         <p className="mt-3 text-[11px] text-zinc-500">Example: {draft.shortLeave.maxPerPeriod + 2} short leaves ({draft.shortLeave.period}) → {shortExample === 0 ? "no deduction" : shortExample + " half day(s) unpaid"}.</p>
       </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
+        <p className="text-[11px] font-semibold text-zinc-500">{dirty ? "Unsaved policy changes" : "Policy up to date"}</p>
+        <button onClick={save} disabled={busy || hasRowErrors} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-60">
+          {busy ? "Saving…" : "Save policy"}
+        </button>
+      </div>
 
       {viewPdf && pdf && <PdfViewer url={pdf.url} name={pdf.fileName} onClose={() => setViewPdf(false)} />}
     </div>

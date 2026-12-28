@@ -3,13 +3,15 @@
 import React, { useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveData";
 import {
-  ATTENDANCE_STATUS_LABEL, LEAVE_DURATION_LABEL, LEAVE_TYPE_LABEL,
-  type AttendanceStatus, type HrAttendanceDay, type HrAttendanceRow, type HrAttendanceSummaryRow,
+  ATTENDANCE_STATUS_LABEL, LEAVE_DURATION_LABEL,
+  type AttendanceStatus, type HrAttendanceDay, type HrAttendanceRow,
 } from "@/hr/types";
+import { leaveTypeName } from "@/hr/leave-types";
 import { dateLabel, hoursLabel, initials, isSunday, shiftDate, todayIST } from "@/hr/format";
 import { OfficeQr } from "@/components/attendance/OfficeQr";
 import { Devices as AttendanceDevices } from "@/components/attendance/Devices";
 import AttendanceAdjustModal from "./AttendanceAdjustModal";
+import AttendanceSummaryTab from "./AttendanceSummaryTab";
 
 function statusTone(status: AttendanceStatus | "" | null | undefined) {
   if (status === "present") return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400";
@@ -49,6 +51,15 @@ export default function AttendanceTab() {
     [roster.data],
   );
 
+  if (tab === "summary") {
+    return (
+      <div className="space-y-3">
+        <AttendanceSubTabs tab={tab} onTab={setTab} />
+        <AttendanceSummaryTab />
+      </div>
+    );
+  }
+
   if (tab !== "records") {
     return (
       <div className="space-y-3">
@@ -61,10 +72,11 @@ export default function AttendanceTab() {
   return <AttendanceRecords tab={tab} onTab={setTab} />;
 }
 
-type TabKey = "records" | "qr" | "devices";
+type TabKey = "summary" | "records" | "qr" | "devices";
 
 function AttendanceSubTabs({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => void }) {
   const items: Array<{ key: TabKey; label: string }> = [
+    { key: "summary", label: "Summary" },
     { key: "records", label: "Records" },
     { key: "qr", label: "Office QR" },
     { key: "devices", label: "Paired phones" },
@@ -86,21 +98,14 @@ function AttendanceSubTabs({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
 
 function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => void }) {
   const [date, setDate] = useState(todayIST());
-  const dash = useLiveDashboard<{ day: HrAttendanceDay; summary: HrAttendanceSummaryRow[] }>(async () => {
-    const [dayRes, sumRes] = await Promise.all([
-      fetch(`/api/human-resources/attendance?date=${encodeURIComponent(date)}`, { cache: "no-store" }),
-      fetch(`/api/human-resources/attendance/summary?month=${encodeURIComponent(date.slice(0, 7))}`, { cache: "no-store" }),
-    ]);
+  const dash = useLiveDashboard<{ day: HrAttendanceDay }>(async () => {
+    const dayRes = await fetch(`/api/human-resources/attendance?date=${encodeURIComponent(date)}`, { cache: "no-store" });
     if (!dayRes.ok) throw new Error(`Attendance load failed (HTTP ${dayRes.status})`);
-    if (!sumRes.ok) throw new Error(`Summary load failed (HTTP ${sumRes.status})`);
-    const day = await dayRes.json();
-    const summaryBody = await sumRes.json();
-    return { day, summary: summaryBody.rows ?? [] };
+    return { day: await dayRes.json() };
   }, { events: ["human-resources"], deps: [date], pollMs: 60000 });
 
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
-  const [showSummary, setShowSummary] = useState(false);
   const [adjusting, setAdjusting] = useState<HrAttendanceRow | null>(null);
 
   const dayData = dash.data?.day;
@@ -112,10 +117,6 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
     setOk(null);
     setErr(null);
   };
-
-  const summary = dash.data?.summary ?? [];
-  const monthMarked = summary.reduce((s, r) => s + r.marked, 0);
-  const monthHours = summary.reduce((s, r) => s + r.hours, 0);
 
   return (
     <div className="space-y-3">
@@ -153,7 +154,7 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
         <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
           <table className="w-full min-w-[820px] border-collapse text-xs">
             <thead className="bg-zinc-50 text-left text-[10px] uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
-              <tr><th className="px-3 py-2">Employee</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Expected</th><th className="px-3 py-2">In time</th><th className="px-3 py-2">Out time</th><th className="px-3 py-2">Remark / adjust</th></tr>
+              <tr><th className="px-3 py-2">Employee</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Expected</th><th className="px-3 py-2">In time</th><th className="px-3 py-2">Out time</th><th className="px-3 py-2">Hours</th><th className="px-3 py-2">Remark / adjust</th></tr>
             </thead>
             <tbody>
               {rows.map((row) => {
@@ -181,7 +182,7 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
                           </span>
                           {row.leave && (
                             <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                              Leave · {LEAVE_TYPE_LABEL[row.leave.leaveType]}{row.leave.paid ? "" : " (unpaid)"}{row.leave.durationType ? " · " + LEAVE_DURATION_LABEL[row.leave.durationType] : ""}
+                              Leave · {leaveTypeName(row.leave.leaveType, dayData?.leaveTypes)}{row.leave.paid ? "" : " (unpaid)"}{row.leave.durationType ? " · " + LEAVE_DURATION_LABEL[row.leave.durationType] : ""}
                             </span>
                           )}
                           {a?.overrideStatus && <span className="rounded-full bg-indigo-500/10 px-2 py-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">Adjusted</span>}
@@ -209,6 +210,11 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
                       <span className="font-semibold tabular-nums text-zinc-700 dark:text-zinc-200">{a?.outTime || "—"}</span>
                     </td>
                     <td className="px-3 py-2">
+                      {a?.hours != null ? (
+                        <span className="font-semibold tabular-nums text-zinc-700 dark:text-zinc-200">{hoursLabel(a.hours)}</span>
+                      ) : <span className="text-[10px] text-zinc-400">—</span>}
+                    </td>
+                    <td className="px-3 py-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {a?.adjustRemark && (
                           <span className="max-w-[180px] truncate text-[10px] text-zinc-500" title={a.adjustRemark}>{a.adjustRemark}{a.adjustedBy ? " · " + a.adjustedBy : ""}</span>
@@ -231,37 +237,6 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
           </table>
         </div>
       )}
-
-      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800">
-        <button onClick={() => setShowSummary((v) => !v)} className="flex w-full items-center justify-between px-3 py-2.5 text-left">
-          <span className="text-xs font-bold">Monthly summary · {date.slice(0, 7)}</span>
-          <span className="text-[11px] text-zinc-500">{monthMarked} marked · {hoursLabel(monthHours)} {showSummary ? "▲" : "▼"}</span>
-        </button>
-        {showSummary && (
-          <div className="overflow-x-auto border-t border-zinc-200 dark:border-zinc-800">
-            <table className="w-full min-w-[720px] border-collapse text-xs">
-              <thead className="bg-zinc-50 text-left text-[10px] uppercase tracking-wide text-zinc-500 dark:bg-zinc-900">
-                <tr><th className="px-3 py-2">Employee</th><th className="px-2 py-2">Present</th><th className="px-2 py-2">Late</th><th className="px-2 py-2">Short</th><th className="px-2 py-2">Half</th><th className="px-2 py-2">Absent</th><th className="px-2 py-2">Holiday</th><th className="px-2 py-2">Leave</th><th className="px-2 py-2">Hours</th></tr>
-              </thead>
-              <tbody>
-                {summary.map((r) => (
-                  <tr key={r.member.id} className="border-t border-zinc-100 dark:border-zinc-800/80">
-                    <td className="px-3 py-2 font-semibold">{r.member.displayName || r.member.name}</td>
-                    <td className="px-2 py-2 font-bold text-emerald-600 dark:text-emerald-400">{r.present}</td>
-                    <td className="px-2 py-2 text-orange-600 dark:text-orange-400">{r.late ?? 0}</td>
-                    <td className="px-2 py-2 text-sky-600 dark:text-sky-400">{r.shortLeave ?? 0}</td>
-                    <td className="px-2 py-2 text-amber-600 dark:text-amber-400">{r.halfDay}</td>
-                    <td className="px-2 py-2 text-rose-500">{r.absent}</td>
-                    <td className="px-2 py-2 text-indigo-500">{r.holiday}</td>
-                    <td className="px-2 py-2 text-zinc-500">{r.leaveDays}</td>
-                    <td className="px-2 py-2 text-zinc-500">{hoursLabel(r.hours)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
 
       {adjusting && (
         <AttendanceAdjustModal

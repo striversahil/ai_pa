@@ -9,8 +9,9 @@ import { TabBar } from "../ui/TabBar";
 import TaskHistoryModal from "../delegation/TaskHistoryModal";
 import { fetchEmployeePerformance } from "@/hr/api";
 import { currentMonthIST, dateLabel, hoursLabel, initials, monthLabel, shiftMonth, shortDate, timeLabel, todayIST } from "@/hr/format";
+import { leaveTypeName } from "@/hr/leave-types";
 import {
-  LEAVE_DURATION_LABEL, LEAVE_TYPE_LABEL, PRIORITY_LABEL, STATUS_LABEL,
+  LEAVE_DURATION_LABEL, PRIORITY_LABEL, STATUS_LABEL,
   type HrEmployeePerformance,
 } from "@/hr/types";
 
@@ -125,7 +126,7 @@ export default function EmployeePerformanceModal({ employeeId, initialName, onCl
                   <ul className="space-y-1.5">
                     {data.leaves.map((leave) => (
                       <li key={leave.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs dark:border-zinc-800">
-                        <span className="font-bold">{LEAVE_TYPE_LABEL[leave.leaveType]}{leave.paid ? "" : " (unpaid)"}</span>
+                        <span className="font-bold">{leaveTypeName(leave.leaveType, data.leaveTypes)}{leave.paid ? "" : " (unpaid)"}</span>
                         <span className="text-zinc-500">{shortDate(leave.startDate)}{leave.endDate !== leave.startDate ? " → " + shortDate(leave.endDate) : ""} · {LEAVE_DURATION_LABEL[leave.durationType]}</span>
                         <span className="ml-auto rounded-full bg-zinc-500/10 px-2 py-0.5 text-[10px] font-bold capitalize text-zinc-500">{leave.status}</span>
                       </li>

@@ -2,24 +2,28 @@
 
 import React, { useState } from "react";
 import Modal from "../Modal";
-import { LEAVE_DURATIONS, LEAVE_DURATION_LABEL, LEAVE_TYPES, LEAVE_TYPE_LABEL, type HrEmployee, type HrLeave, type LeaveDuration, type LeaveType } from "@/hr/types";
+import { LEAVE_DURATIONS, LEAVE_DURATION_LABEL, type HrEmployee, type HrLeave, type HrLeaveType, type LeaveDuration } from "@/hr/types";
+import { leaveTypeOptions, paidDefaultFor } from "@/hr/leave-types";
 import { jsonRequest, readError } from "@/hr/api";
 import { todayIST } from "@/hr/format";
 
 const field = "w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-indigo-500";
 const label = "block text-[11px] font-bold uppercase tracking-wide text-zinc-500 mb-1";
 
-export default function LeaveFormModal({ leave, employees, onClose, onSaved }: {
+export default function LeaveFormModal({ leave, employees, leaveTypes = [], onClose, onSaved }: {
   leave?: HrLeave | null;
   employees: HrEmployee[];
+  leaveTypes?: HrLeaveType[];
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const typeOptions = leaveTypeOptions(leaveTypes, leave?.leaveType ?? null);
+  const initialType = leave?.leaveType ?? typeOptions[0]?.code ?? "casual";
   const [form, setForm] = useState({
     memberId: leave?.memberId ?? employees.find((e) => e.active)?.id ?? "",
-    leaveType: (leave?.leaveType ?? "casual") as LeaveType,
+    leaveType: initialType,
     durationType: (leave?.durationType ?? "full_day") as LeaveDuration,
-    paid: leave?.paid ?? true,
+    paid: leave?.paid ?? paidDefaultFor(initialType, leaveTypes),
     startDate: leave?.startDate ?? todayIST(),
     endDate: leave?.endDate ?? todayIST(),
     fromTime: leave?.fromTime ?? "",
@@ -69,8 +73,8 @@ export default function LeaveFormModal({ leave, employees, onClose, onSaved }: {
         <div className="grid gap-2 sm:grid-cols-2">
           <div>
             <label className={label}>Leave type</label>
-            <select value={form.leaveType} onChange={(e) => { const t = e.target.value as LeaveType; set("leaveType", t); set("paid", t !== "unpaid"); }} className={field}>
-              {LEAVE_TYPES.map((t) => <option key={t} value={t}>{LEAVE_TYPE_LABEL[t]}</option>)}
+            <select value={form.leaveType} onChange={(e) => { const t = e.target.value; set("leaveType", t); set("paid", paidDefaultFor(t, leaveTypes)); }} className={field}>
+              {typeOptions.map((type) => <option key={type.code} value={type.code}>{type.name}{type.active === false ? " (archived)" : ""}</option>)}
             </select>
           </div>
           <div>

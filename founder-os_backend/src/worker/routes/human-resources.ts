@@ -17,6 +17,8 @@ import {
   setDefaultTemplate, updateTemplate,
 } from '../../automations/human-resources/templates';
 import { attendanceSummary, listAttendance, saveAttendance } from '../../automations/human-resources/attendance';
+import { attendanceRangeSummary } from '../../automations/human-resources/attendance-summary';
+import { listLeaveTypes } from '../../automations/human-resources/leave-types';
 import { attendanceEvent, emitAttendanceEventSafe } from '../../automations/human-resources/attendance-queue';
 import { createShift, deleteShift, listShifts, updateShift } from '../../automations/human-resources/shifts';
 import { createLeave, deleteLeave, listLeaves, updateLeave } from '../../automations/human-resources/leaves';
@@ -25,7 +27,7 @@ import {
 } from '../../automations/human-resources/leave-requests';
 import { createHoliday, deleteHoliday, listHolidays, updateHoliday } from '../../automations/human-resources/holidays';
 import {
-  getPolicyPdfRow, policyPayload, removePolicyPdf, savePolicy, savePolicyPdf,
+  getPolicyPdfRow, policyPayload, previewLeaveRequestAllowance, removePolicyPdf, savePolicy, savePolicyPdf,
 } from '../../automations/human-resources/policy';
 import { generatePayroll, listPayroll, PAYROLL_ACTIVE, setSlipStatus, updateSlipLines } from '../../automations/human-resources/payroll';
 import { isPdfUpload, MAX_HIRING_DOC_BYTES } from '../../automations/human-resources/hiring-positions-parse';
@@ -216,7 +218,13 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     const a = await access(c);
     if (a.error) return a.error;
     try {
-      return c.json({ rows: await attendanceSummary(String(c.req.query('month') ?? '')) });
+      const from = c.req.query('from');
+      const to = c.req.query('to');
+      if (from || to) {
+        return c.json(await attendanceRangeSummary({ from, to }));
+      }
+      const month = String(c.req.query('month') ?? '');
+      return c.json({ rows: await attendanceSummary(month) });
     } catch (e) { return errorResponse(c, e); }
   });
 
@@ -285,9 +293,13 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     const a = await access(c);
     if (a.error) return a.error;
     try {
-      return c.json({ leaves: await listLeaves({
-        month: c.req.query('month'), memberId: c.req.query('memberId'), status: c.req.query('status'),
-      }) });
+      const [leaves, leaveTypes] = await Promise.all([
+        listLeaves({
+          month: c.req.query('month'), memberId: c.req.query('memberId'), status: c.req.query('status'),
+        }),
+        listLeaveTypes(),
+      ]);
+      return c.json({ leaves, leaveTypes });
     } catch (e) { return errorResponse(c, e); }
   });
 
@@ -331,6 +343,14 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     if (a.error) return a.error;
     try {
       return c.json({ requests: await listLeaveRequests(c.req.query('status')) });
+    } catch (e) { return errorResponse(c, e); }
+  });
+
+  app.get('/api/human-resources/leave-requests/:id/allowance', async (c) => {
+    const a = await access(c);
+    if (a.error) return a.error;
+    try {
+      return c.json(await previewLeaveRequestAllowance(c.req.param('id') ?? ''));
     } catch (e) { return errorResponse(c, e); }
   });
 

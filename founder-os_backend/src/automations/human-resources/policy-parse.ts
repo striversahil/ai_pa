@@ -9,7 +9,7 @@
 //                     (or just a warning).
 // Defaults reproduce the pre-0188 behaviour exactly: no deductions at all.
 import { HrError } from './errors';
-import { LEAVE_TYPES, type LeaveType } from './types';
+import type { LeaveType } from './types';
 
 export const POLICY_LATE_ACTIONS = ['half_day', 'full_day', 'warn'] as const;
 export const POLICY_APPLY_TO = ['once', 'each'] as const;
@@ -113,7 +113,17 @@ function cleanLateRule(raw: any): PolicyLateRule {
 
 function cleanAllowance(raw: any, index: number): PolicyLeaveAllowance {
   const source = raw && typeof raw === 'object' ? raw : {};
-  const leaveType = oneOf(source.leaveType, LEAVE_TYPES, 'leaveAllowances[' + index + '].leaveType', 'other');
+  // Leave type codes come from the Controller list (migration 0283); the code
+  // shape is validated here, membership in the live list by savePolicy().
+  const rawType = source.leaveType;
+  let leaveType = 'other';
+  if (rawType !== undefined && rawType !== null && String(rawType).trim() !== '') {
+    const code = String(rawType).trim().toLowerCase();
+    if (!/^[a-z0-9_]{1,40}$/.test(code)) {
+      throw new HrError('leaveAllowances[' + index + '].leaveType must be a leave type code');
+    }
+    leaveType = code;
+  }
   const paid = source.paid === undefined ? true : Boolean(source.paid);
   const period = oneOf(source.period, POLICY_PERIODS, 'leaveAllowances[' + index + '].period', 'month');
   // Legacy rows (pre-0265) stored paidDaysPerMonth / maxDaysPerMonth.
@@ -149,7 +159,7 @@ function cleanShortLeave(raw: any): PolicyShortLeave {
   };
 }
 
-export function cleanPolicy(raw: unknown): HrPolicy {
+export function cleanPolicy(raw: unknown, allowedLeaveTypes?: readonly string[]): HrPolicy {
   const source = raw && typeof raw === 'object' ? raw as any : {};
   if (source.leaveAllowances !== undefined && !Array.isArray(source.leaveAllowances)) {
     throw new HrError('leaveAllowances must be a list');
@@ -158,6 +168,9 @@ export function cleanPolicy(raw: unknown): HrPolicy {
   if (list.length > 24) throw new HrError('too many leave allowances');
   const seen = new Set<string>();
   for (const row of list) {
+    if (allowedLeaveTypes && !allowedLeaveTypes.includes(row.leaveType)) {
+      throw new HrError('unknown leave type: ' + row.leaveType);
+    }
     const key = row.leaveType + '|' + (row.employmentType ?? '');
     if (seen.has(key)) {
       throw new HrError('the same leave allowance is defined twice for ' + row.leaveType
@@ -170,6 +183,16 @@ export function cleanPolicy(raw: unknown): HrPolicy {
     leaveAllowances: list,
     shortLeave: cleanShortLeave(source.shortLeave),
   };
+}
+
+/** Days a leave allowance permits before it becomes extra: a total cap wins,
+ *  else the paid-day allowance of a paid row; 0 = no cap (plain count only). */
+export function allowanceDayCap(allowance: PolicyLeaveAllowance | null | undefined): number {
+  if (!allowance) return 0;
+  const max = Math.max(0, Number(allowance.maxDaysPerPeriod) || 0);
+  if (max > 0) return max;
+  if (!allowance.paid) return 0;
+  return Math.max(0, Number(allowance.paidDaysPerPeriod) || 0);
 }
 
 /** Most-specific section wins: an employment-type rule only applies to that

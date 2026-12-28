@@ -6,6 +6,8 @@ import { deleteLookup, fetchController } from "@/hr/api";
 import type { HrLookup, LookupKind } from "@/hr/lookups";
 import LookupModal from "./LookupModal";
 import ShiftSection from "./ShiftSection";
+import LeaveTypesSection from "./LeaveTypesSection";
+import PolicySyncSection from "./PolicySyncSection";
 import ConfirmDialog from "../ui/ConfirmDialog";
 
 const SECTIONS: Array<{ kind: LookupKind; title: string; hint: string }> = [
@@ -70,6 +72,14 @@ export default function ControllerTab() {
 
       <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         <ShiftSection />
+      </section>
+
+      <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <LeaveTypesSection />
+      </section>
+
+      <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <PolicySyncSection />
       </section>
 
       <div className="grid gap-4 xl:grid-cols-2">

@@ -2,14 +2,15 @@
 //
 // One home for the domain's audit rows; catalogue keys in shared/audit-catalog.ts
 // (hr.*). Best-effort (writeLog): the HR row already committed via the shim.
-import { writeLog, type EventSource, type LogEntry } from '../../shared/core-log';
+import { logInBatch, writeLog, type EventSource, type LogEntry } from '../../shared/core-log';
 import { getD1Database } from '../../shared/prisma-d1';
 
 export type HrEventType =
   | 'hr.leave_requested' | 'hr.leave_decided' | 'hr.attendance_marked' | 'hr.attendance_adjusted'
   | 'hr.task_completed' | 'hr.expense_posted' | 'hr.member_saved'
   | 'hr.utility_contact_saved' | 'hr.utility_contact_removed'
-  | 'hr.cleaning_task_saved' | 'hr.cleaning_task_removed' | 'hr.cleaning_marked';
+  | 'hr.cleaning_task_saved' | 'hr.cleaning_task_removed' | 'hr.cleaning_marked'
+  | 'hr.leave_type_saved' | 'hr.leave_allowance_resynced';
 
 export interface HrLogInput {
   entityType: string;
@@ -49,6 +50,24 @@ export function hrEntry(a: HrLogInput): LogEntry {
 /** Best-effort standalone write (never throws). Prefer hrEntry + commitWith. */
 export async function logHr(a: HrLogInput): Promise<void> {
   await writeLog(getD1Database(), hrEntry(a));
+}
+
+function leaveResyncEntry(month: string, changed: number, actor: string | null): LogEntry {
+  return hrEntry({
+    entityType: 'policy', entityId: 'allowance-resync', refLabel: month,
+    eventType: 'hr.leave_allowance_resynced', actorName: actor ?? undefined, source: 'UI',
+    note: `${changed} approved leave row(s) re-synced for ${month}`,
+  });
+}
+
+/** Atomic Controller re-sync: the leave updates and their audit row commit in
+ *  ONE db.batch (log-first via logInBatch). */
+export function logLeaveResyncBatch(db: any, statements: any[], a: { month: string; changed: number; actor: string | null }) {
+  return db.batch(logInBatch(db, statements, leaveResyncEntry(a.month, a.changed, a.actor)));
+}
+
+export function logLeaveResync(a: { month: string; changed: number; actor: string | null }): Promise<void> {
+  return writeLog(getD1Database(), leaveResyncEntry(a.month, a.changed, a.actor));
 }
 
 /** Employee master create/edit — one audit row (hr.member_saved). */

@@ -8,22 +8,24 @@ import Modal from "@/components/Modal";
 import { applyLeaveRequest } from "@/hr/api";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { todayIST } from "@/hr/format";
+import { leaveTypeOptions } from "@/hr/leave-types";
 import {
-  LEAVE_DURATIONS, LEAVE_DURATION_LABEL, LEAVE_TYPES, LEAVE_TYPE_LABEL,
-  type LeaveDuration, type LeaveType,
+  LEAVE_DURATIONS, LEAVE_DURATION_LABEL, type HrLeaveType, type LeaveDuration,
 } from "@/hr/types";
 
 const field = "w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-indigo-500";
 const label = "mb-1 block text-[11px] font-bold uppercase tracking-wide text-zinc-500";
 
-export default function LeaveApplyModal({ selfName, onClose, onSaved }: {
+export default function LeaveApplyModal({ selfName, leaveTypes = [], onClose, onSaved }: {
   selfName: string;
+  leaveTypes?: HrLeaveType[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const today = todayIST();
+  const typeOptions = leaveTypeOptions(leaveTypes);
   const [durationType, setDurationType] = useState<LeaveDuration>("full_day");
-  const [leaveType, setLeaveType] = useState<LeaveType>("casual");
+  const [leaveType, setLeaveType] = useState(typeOptions[0]?.code ?? "casual");
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState(today);
   const [fromTime, setFromTime] = useState("");
@@ -35,7 +37,7 @@ export default function LeaveApplyModal({ selfName, onClose, onSaved }: {
   const ranged = durationType === "full_day";
   const timed = durationType !== "full_day";
   const dirty =
-    durationType !== "full_day" || leaveType !== "casual" || startDate !== today ||
+    durationType !== "full_day" || leaveType !== (typeOptions[0]?.code ?? "casual") || startDate !== today ||
     endDate !== today || !!fromTime || !!toTime || !!reason.trim();
   useUnsavedWork("leave-apply", dirty && !busy);
 
@@ -131,10 +133,10 @@ export default function LeaveApplyModal({ selfName, onClose, onSaved }: {
         )}
 
         <div>
-          <label className={label}>Reason type</label>
-          <select value={leaveType} onChange={(e) => setLeaveType(e.target.value as LeaveType)} className={field}>
-            {LEAVE_TYPES.map((t) => (
-              <option key={t} value={t}>{LEAVE_TYPE_LABEL[t]}{t === "unpaid" ? " — no pay" : ""}</option>
+          <label className={label}>Leave type</label>
+          <select value={leaveType} onChange={(e) => setLeaveType(e.target.value)} className={field}>
+            {typeOptions.map((type) => (
+              <option key={type.code} value={type.code}>{type.name}{type.paidDefault ? "" : " — unpaid"}</option>
             ))}
           </select>
         </div>

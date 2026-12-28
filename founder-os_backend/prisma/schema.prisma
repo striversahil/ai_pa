@@ -1728,6 +1728,24 @@ model HumanResourcesPolicy {
   updatedAt     DateTime @updatedAt
 }
 
+/// HR Controller leave types (migration 0283). `code` is the stable key stored
+/// on leave rows and policy allowances; renaming changes only `name`.
+model HumanResourcesLeaveType {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  nameKey     String   @unique
+  paidDefault Boolean  @default(true)
+  active      Boolean  @default(true)
+  order       Int      @default(0)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([active, order])
+}
+
 /// HR Utility → Contact details. Name, purpose and a contact phone number.
 model HumanResourcesUtilityContact {
   id        String   @id @default(uuid())

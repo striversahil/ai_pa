@@ -16,6 +16,7 @@ import { resolveSelfHumanResourcesMember } from '../../automations/human-resourc
 import {
   applyLeaveRequest, cancelLeaveRequest, listMyLeave,
 } from '../../automations/human-resources/leave-requests';
+import { listLeaveTypes } from '../../automations/human-resources/leave-types';
 import { requireViewer } from '../viewer';
 import { readBody, writeError } from '../http';
 
@@ -40,8 +41,9 @@ export function registerMyLeaveRoutes(app: Hono<{ Bindings: Bindings }>): void {
     try { me = await requireViewer(c); } catch { return c.json({ error: 'Authentication required' }, 401); }
     try {
       const self = await resolveSelfHumanResourcesMember(null, me);
+      const leaveTypes = await listLeaveTypes();
       if (!self) {
-        return c.json({ linked: false, self: null, requests: [] });
+        return c.json({ linked: false, self: null, requests: [], leaveTypes });
       }
       return c.json({
         linked: true,
@@ -50,6 +52,7 @@ export function registerMyLeaveRoutes(app: Hono<{ Bindings: Bindings }>): void {
           designation: self.designation, matchedBy: self.matchedBy ?? null,
         },
         requests: await listMyLeave(self.selfId),
+        leaveTypes,
       });
     } catch (e) { return errorResponse(c, e); }
   });

@@ -6,6 +6,7 @@ import { holidaySet } from './holidays';
 import { invalidateHumanResourcesCache } from './cache';
 import { dateRangesOverlap, leaveDaysFor } from './leave-requests-parse';
 import { allocatePaidDays } from './policy';
+import { leaveTypeRules } from './leave-types';
 import { displayNameForLabel, employeeDisplayName, type DisplayNameIndex } from '../../shared/employee-name';
 import { loadDisplayNameIndex } from '../../shared/employee-name-store';
 
@@ -94,7 +95,8 @@ export async function validateLeave(
 /** HR records leave directly: it is approved on the spot, exactly like before
  *  migration 0153 (status default kept for old clients). */
 export async function createLeave(input: Record<string, any>, actor: string | null) {
-  const data = cleanLeave(input);
+  const types = await leaveTypeRules({ activeOnly: true });
+  const data = cleanLeave(input, types);
   const days = await validateLeave(data);
   const member: any = await prisma.humanResourcesMember.findUnique({ where: { id: data.memberId } });
   const paidDays = await allocatePaidDays({
@@ -119,7 +121,8 @@ export async function createLeave(input: Record<string, any>, actor: string | nu
 export async function updateLeave(id: string, input: Record<string, any>, actor: string | null) {
   const current: any = await prisma.humanResourcesLeave.findUnique({ where: { id } });
   if (!current || current.deleted) throw new HrError('leave not found', 404);
-  const data = cleanLeave(input);
+  const types = await leaveTypeRules({ activeOnly: true, includeCode: current.leaveType ?? null });
+  const data = cleanLeave(input, types);
   const days = await validateLeave(data, id);
   const member: any = await prisma.humanResourcesMember.findUnique({ where: { id: data.memberId } });
   const paidDays = await allocatePaidDays({

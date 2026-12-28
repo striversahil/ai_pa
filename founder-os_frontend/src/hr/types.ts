@@ -30,15 +30,117 @@ export const ATTENDANCE_STATUS_LABEL: Record<AttendanceStatus, string> = {
   absent: "Absent",
 };
 
+// Built-in codes seeded by migration 0283; the live list (names, paid default,
+// active/archive, order) is owned by HR Controller → GET /api/human-resources/leave-types.
 export const LEAVE_TYPES = ["casual", "sick", "earned", "unpaid", "other"] as const;
-export type LeaveType = (typeof LEAVE_TYPES)[number];
-export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = {
+export type LeaveType = string;
+export const LEAVE_TYPE_LABEL: Record<string, string> = {
   casual: "Casual",
   sick: "Sick",
   earned: "Earned",
   unpaid: "Unpaid",
   other: "Other",
 };
+
+/** HR Controller leave type (mirror: backend leave-types.ts leaveTypeJson). */
+export interface HrLeaveType {
+  id: string;
+  code: string;
+  name: string;
+  paidDefault: boolean;
+  active: boolean;
+  order: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+/** One plain-until-extended allowance metric: 2 allowed + 1 extra renders "2 + 1". */
+export interface HrMetricSplit {
+  taken: number;
+  allowed: number;
+  extra: number;
+}
+
+export interface HrLeaveUsageRow {
+  leaveType: string;
+  taken: number;
+  allowed: number;
+  extra: number;
+  paidTaken: number;
+  unpaidTaken: number;
+  allowance: {
+    paid: boolean; period: PolicyPeriod; paidDays: number; maxDays: number; cap: number;
+  } | null;
+}
+
+export interface HrAttendanceSummaryRangeRow {
+  member: HrMember & { active: boolean; photoUrl?: string | null };
+  shift: HrShift | null;
+  present: number;
+  late: HrMetricSplit;
+  shortLeave: HrMetricSplit;
+  halfDay: number;
+  absent: number;
+  holiday: number;
+  notMarked: number;
+  notMarkedDates: string[];
+  leave: HrLeaveUsageRow[];
+  leaveDays: number;
+  hours: number;
+  fullPunchedDays: number;
+  avgHours: number;
+  marked: number;
+}
+
+export interface HrAttendanceSummaryRange {
+  from: string;
+  to: string;
+  today: string;
+  policy: HrPolicy;
+  leaveTypes: HrLeaveType[];
+  rows: HrAttendanceSummaryRangeRow[];
+}
+
+export interface HrLeaveAllowancePreview {
+  hasAllowance: boolean;
+  allowance: {
+    leaveType: string; paid: boolean; period: PolicyPeriod;
+    paidDaysPerPeriod: number; maxDaysPerPeriod: number; excess: PolicyLeaveExcess;
+  } | null;
+  days: number;
+  paidDays: number;
+  unpaidDays: number;
+  usedPaid: number;
+  usedTotal: number;
+  blocked: boolean;
+  message: string | null;
+}
+
+export interface HrPolicyResyncRow {
+  id: string;
+  memberId: string;
+  memberName: string;
+  leaveType: string;
+  leaveTypeName: string;
+  startDate: string;
+  endDate: string;
+  days: number;
+  durationType: LeaveDuration;
+  currentPaidDays: number | null;
+  nextPaidDays: number | null;
+  changed: boolean;
+  note: string | null;
+  allowanceLabel: string | null;
+}
+
+export interface HrPolicyResyncPreview {
+  month: string;
+  from: string;
+  to: string;
+  rows: HrPolicyResyncRow[];
+  summary: { total: number; changed: number };
+  applied?: number;
+}
 
 /** How much of a working day a leave takes (mirrors the backend enum). */
 export const LEAVE_DURATIONS = ["full_day", "half_day", "short"] as const;
@@ -251,6 +353,8 @@ export interface HrAttendanceRecord {
   autoStatus?: AttendanceStatus | null;
   /** status after shift + policy + leave + override. */
   effectiveStatus?: AttendanceStatus | null;
+  /** Reporting hours when both in and out times are recorded (else null). */
+  hours?: number | null;
 }
 
 /** One verified punch from a paired phone (mirror of the backend `punchJson`). */
@@ -282,6 +386,7 @@ export interface HrAttendanceRow {
 export interface HrAttendanceDay {
   date: string;
   holiday: { id: string; name: string } | null;
+  leaveTypes?: HrLeaveType[];
   rows: HrAttendanceRow[];
   summary: { total: number; marked: number; present: number; late?: number; halfDay: number; shortLeave?: number; absent: number; leave: number; holiday?: number };
 }
@@ -337,6 +442,7 @@ export interface HrMyLeave {
     matchedBy: string | null;
   } | null;
   requests: HrLeave[];
+  leaveTypes?: HrLeaveType[];
 }
 
 export type HrHolidayKind = "single" | "range" | "weekday";
@@ -645,7 +751,7 @@ export interface HrPolicyLateRule {
 }
 
 export interface HrPolicyLeaveAllowance {
-  leaveType: LeaveType;
+  leaveType: LeaveType; // Controller code
   paid: boolean;
   period: PolicyPeriod;
   paidDaysPerPeriod: number;
@@ -749,6 +855,7 @@ export interface HrEmployeePerformance {
     present: number; late: number; halfDay: number; shortLeave: number; absent: number;
     leaveDays: number; holiday: number; hours: number; marked: number;
   };
+  leaveTypes?: HrLeaveType[];
   leaves: Array<{
     id: string; leaveType: LeaveType; paid: boolean; paidDays: number | null;
     startDate: string; endDate: string; days: number; durationType: LeaveDuration;

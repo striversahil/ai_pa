@@ -68,6 +68,7 @@ const BOOL_FIELDS: Record<string, string[]> = {
   HumanResourcesUtilityContact: ['deleted'],
   HumanResourcesCleaningTask: ['active', 'deleted'],
   HumanResourcesCleaningCheck: ['done'],
+  HumanResourcesLeaveType: ['paidDefault', 'active'],
   SalesRegion: ['active'],
   SalesOrganization: ['active', 'isDefault'],
   OrgChartPosition: ['isTop', 'isHead', 'active'],
@@ -206,6 +207,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   HumanResourcesLeave: ['createdAt', 'updatedAt', 'decidedAt'],
   HumanResourcesHoliday: ['createdAt', 'updatedAt'],
   HumanResourcesPolicy: ['createdAt', 'updatedAt', 'pdfUploadedAt'],
+  HumanResourcesLeaveType: ['createdAt', 'updatedAt'],
   SalesHoliday: ['createdAt'],
   HumanResourcesSalarySlip: ['finalizedAt', 'paidAt', 'createdAt', 'updatedAt'],
   HumanResourcesInventoryItem: ['createdAt', 'updatedAt'],
@@ -379,6 +381,7 @@ const ID_FIELDS: Record<string, string> = {
   HumanResourcesLeave: 'id',
   HumanResourcesHoliday: 'id',
   HumanResourcesPolicy: 'id',
+  HumanResourcesLeaveType: 'id',
   SalesHoliday: 'day',
   HumanResourcesSalarySlip: 'id',
   HumanResourcesInventoryItem: 'id',
@@ -512,6 +515,7 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
   PaymentCustomer: ['customerKey'],
   PaymentReminder: ['dedupKey'],
   HumanResourcesHiringPosition: ['nameKey'],
+  HumanResourcesLeaveType: ['code', 'nameKey'],
   HumanResourcesPositionDoc: ['kvKey'],
   HumanResourcesDocumentType: ['nameKey'],
   HumanResourcesMemberDocument: ['kvKey'],
@@ -1421,6 +1425,7 @@ export class D1PrismaClient {
   get humanResourcesLeave() { return this.model('HumanResourcesLeave'); }
   get humanResourcesHoliday() { return this.model('HumanResourcesHoliday'); }
   get humanResourcesPolicy() { return this.model('HumanResourcesPolicy'); }
+  get humanResourcesLeaveType() { return this.model('HumanResourcesLeaveType'); }
   get humanResourcesSalarySlip() { return this.model('HumanResourcesSalarySlip'); }
   get humanResourcesInventoryItem() { return this.model('HumanResourcesInventoryItem'); }
   get humanResourcesInventoryTxn() { return this.model('HumanResourcesInventoryTxn'); }

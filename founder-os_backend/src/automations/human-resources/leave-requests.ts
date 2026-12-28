@@ -11,6 +11,7 @@ import { istDateStr, text } from './parse';
 import { invalidateHumanResourcesCache } from './cache';
 import { leaveJson, validateLeave } from './leaves';
 import { allocatePaidDays } from './policy';
+import { leaveTypeRules } from './leave-types';
 import {
   cleanLeaveRequest, decisionNoteError, MIN_NOTE_CHARS,
 } from './leave-requests-parse';
@@ -99,7 +100,8 @@ export async function applyLeaveRequest(
   memberId: string,
   actor: string | null,
 ) {
-  const clean = cleanLeaveRequest(input ?? {}, istDateStr());
+  const types = await leaveTypeRules({ activeOnly: true });
+  const clean = cleanLeaveRequest(input ?? {}, istDateStr(), types);
   const days = await validateLeave({ ...clean, memberId });
   // Fetch the member + display-name index BEFORE the write so the entry can name
   // the employee, and the insert statement yields the id in the same step.

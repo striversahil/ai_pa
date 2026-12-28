@@ -21,9 +21,10 @@ import PolicyTab from "./PolicyTab";
 import { TabBar, type TabBarItem } from "../ui/TabBar";
 import { useLiveDashboard } from "@/hooks/useLiveData";
 import {
-  LEAVE_DURATION_LABEL, LEAVE_TYPE_LABEL,
-  type HrEmployee, type HrHoliday, type HrHolidayKind, type HrLeave, type LeaveStatus,
+  LEAVE_DURATION_LABEL,
+  type HrEmployee, type HrHoliday, type HrHolidayKind, type HrLeave, type HrLeaveType, type LeaveStatus,
 } from "@/hr/types";
+import { leaveTypeName } from "@/hr/leave-types";
 import { jsonRequest, readError, fetchLeaveRequests } from "@/hr/api";
 import { currentMonthIST, monthLabel, shiftMonth, shortDate, timeLabel } from "@/hr/format";
 
@@ -77,7 +78,7 @@ export default function LeavesTab() {
   const [month, setMonth] = useState(currentMonthIST());
   const [tab, setTab] = useState<LeaveTab>("requests");
   const dash = useLiveDashboard<{
-    leaves: HrLeave[]; holidays: HrHoliday[]; employees: HrEmployee[]; requests: HrLeave[];
+    leaves: HrLeave[]; holidays: HrHoliday[]; employees: HrEmployee[]; requests: HrLeave[]; leaveTypes: HrLeaveType[];
   }>(async () => {
     const year = month.slice(0, 4);
     const [leaveRes, holRes, empRes, requests] = await Promise.all([
@@ -97,6 +98,7 @@ export default function LeavesTab() {
       holidays: holBody.holidays ?? [],
       employees: empBody.members ?? [],
       requests,
+      leaveTypes: leavesBody.leaveTypes ?? [],
     };
   }, { events: ["human-resources"], deps: [month], pollMs: 60000 });
 
@@ -110,6 +112,7 @@ export default function LeavesTab() {
 
   const leaves = dash.data?.leaves ?? [];
   const requests = dash.data?.requests ?? [];
+  const leaveTypes = dash.data?.leaveTypes ?? [];
   const holidays = useMemo(() => (dash.data?.holidays ?? []).slice().sort((a, b) => a.startDate.localeCompare(b.startDate)), [dash.data?.holidays]);
   const year = month.slice(0, 4);
   const paidDays = leaves.reduce((s, l) => s + (l.paidDays ?? (l.paid ? l.days : 0)), 0);
@@ -134,7 +137,7 @@ export default function LeavesTab() {
       key: "type", label: "Leave", sortValue: (r) => r.leaveType,
       render: (r) => (
         <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-500 dark:text-indigo-400">
-          {LEAVE_TYPE_LABEL[r.leaveType]}{r.paid ? "" : " · unpaid"}
+          {leaveTypeName(r.leaveType, leaveTypes)}{r.paid ? "" : " · unpaid"}
         </span>
       ),
     },
@@ -378,12 +381,13 @@ export default function LeavesTab() {
         </>
       )}
 
-      {tab === "policy" && <PolicyTab />}
+      {tab === "policy" && <PolicyTab leaveTypes={leaveTypes} />}
 
-      {leaveForm.open && <LeaveFormModal leave={leaveForm.leave} employees={dash.data?.employees ?? []} onClose={() => setLeaveForm({ open: false, leave: null })} onSaved={() => dash.refresh()} />}
+      {leaveForm.open && <LeaveFormModal leave={leaveForm.leave} employees={dash.data?.employees ?? []} leaveTypes={leaveTypes} onClose={() => setLeaveForm({ open: false, leave: null })} onSaved={() => dash.refresh()} />}
       {decision && (
         <LeaveDecisionModal
           leave={decision.leave}
+          leaveTypes={leaveTypes}
           mode={decision.mode}
           onClose={() => setDecision(null)}
           onSaved={() => dash.refresh()}

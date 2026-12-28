@@ -1,97 +1,36 @@
 import { prisma } from '../../shared/prisma';
 import { HrError } from './errors';
 import { isValidDate, text } from './parse';
-import { monthRange } from './calendar';
 import { invalidateHumanResourcesCache } from './cache';
-import { employeeDisplayName } from '../../shared/employee-name';
 import { earlyMinutes, lateMinutes } from './shifts-parse';
 import { effectiveShift, shiftJson } from './shifts';
-import { holidayRuleFor, holidaySet } from './holidays';
+import { holidayRuleFor } from './holidays';
 import { punchesForDate } from './attendance-punch-service';
 import { getPolicy } from './policy';
-import { periodRange, policyApplies, type HrPolicy, type PolicyLateRule } from './policy-parse';
+import { periodRange } from './policy-parse';
 import {
-  applyLatePenalty, autoStatusFromPunch, isAttendanceStatus, resolveDayStatus,
-  type AutoDay,
+  autoStatusFromPunch, isAttendanceStatus, resolveDayStatus,
 } from './attendance-auto';
+import {
+  attendanceJson, hoursBetween, lateRuleFor, leaveOn, mapLeaveDates, memberLite, penaltyFor,
+} from './attendance-day';
+import { listLeaveTypes } from './leave-types';
 import { logHr } from './audit';
 import type { AttendanceStatus } from './types';
 
-function memberLite(row: any) {
-  return {
-    id: String(row.id), name: row.name, displayName: employeeDisplayName(row),
-    employeeCode: row.employeeCode ?? null,
-    designation: row.designation ?? null, department: row.department ?? null,
-    photoUrl: row.photoUrl ?? null, active: row.active !== false,
-  };
-}
-
-function attendanceJson(row: any) {
-  return {
-    id: String(row.id),
-    memberId: String(row.memberId),
-    date: row.date ?? null,
-    inTime: row.inTime ?? null,
-    outTime: row.outTime ?? null,
-    status: row.status ?? 'present',
-    notes: row.notes ?? null,
-    overrideStatus: row.overrideStatus ?? null,
-    adjustRemark: row.adjustRemark ?? null,
-    adjustedBy: row.adjustedBy ?? null,
-    updatedAt: row.updatedAt ?? null,
-  };
-}
-
-export function hoursBetween(inTime: string | null, outTime: string | null): number {
-  if (!inTime || !outTime) return 0;
-  const [ih, im] = inTime.split(':').map(Number);
-  const [oh, om] = outTime.split(':').map(Number);
-  const mins = (oh * 60 + om) - (ih * 60 + im);
-  return mins > 0 ? Math.round((mins / 60) * 100) / 100 : 0;
-}
+export { attendanceSummary } from './attendance-summary';
+export { hoursBetween } from './attendance-day';
 
 const PRESENT_STATUSES = ['present', 'late', 'short_leave'];
 
-function lateRuleFor(policy: HrPolicy, employmentType: string | null): PolicyLateRule | null {
-  return policyApplies(policy.lateRule, employmentType) ? policy.lateRule : null;
-}
-
-/** Approved leave covering a date (first match wins). */
-function leaveOn(leaves: any[], memberId: string, date: string): any | null {
-  for (const leave of leaves) {
-    if (String(leave.memberId) !== memberId) continue;
-    if (String(leave.startDate) <= date && String(leave.endDate) >= date) return leave;
-  }
-  return null;
-}
-
-/** Late-penalty map for one employee over the policy window. Only auto `late`
- *  days count (manual overrides and leave-covered dates never convert). */
-function penaltyFor(
-  member: any,
-  policy: HrPolicy,
-  windowRecords: any[],
-  windowLeaves: any[],
-  shifts: any[],
-): Map<string, AttendanceStatus> {
-  const rule = lateRuleFor(policy, member?.employmentType ?? null);
-  if (!rule) return new Map();
-  const id = String(member.id);
-  const shift = effectiveShift(member, shifts);
-  const days: AutoDay[] = [];
-  for (const rec of windowRecords) {
-    if (String(rec.memberId) !== id) continue;
-    const d = String(rec.date);
-    if (isAttendanceStatus(rec.overrideStatus)) continue;
-    if (windowLeaves.some((l) => String(l.memberId) === id && String(l.startDate) <= d && String(l.endDate) >= d)) continue;
-    const base = autoStatusFromPunch(rec.inTime, shift, rule);
-    if (base === 'late') days.push({ date: d, status: 'late' });
-  }
-  return applyLatePenalty(days, rule);
+/** Approved leave map for one employee inside a window (kept here for the
+ *  attendance record list; the Summary reads the same helper shape). */
+export function leaveDatesInMonth(empId: string, leaves: any[], start: string, end: string, holidays: Set<string>) {
+  return mapLeaveDates(empId, leaves, start, end, holidays);
 }
 
 export async function listAttendance(date: string) {
-  const [employees, records, leaves, holiday, shifts, policy] = await Promise.all([
+  const [employees, records, leaves, holiday, shifts, policy, leaveTypes] = await Promise.all([
     prisma.humanResourcesMember.findMany({
       where: { deleted: false, active: true }, orderBy: { order: 'asc' },
     }) as Promise<any[]>,
@@ -102,6 +41,7 @@ export async function listAttendance(date: string) {
     holidayRuleFor(date),
     prisma.humanResourcesShift.findMany({ orderBy: { order: 'asc' } }) as Promise<any[]>,
     getPolicy(),
+    listLeaveTypes(),
   ]);
   const win = periodRange(policy.lateRule.period, date);
   const [windowRecords, windowLeaves] = await Promise.all([
@@ -165,6 +105,7 @@ export async function listAttendance(date: string) {
   return {
     date,
     holiday: holiday ? { id: String(holiday.id), name: holiday.name } : null,
+    leaveTypes,
     rows,
     summary: {
       total: rows.length,
@@ -289,100 +230,4 @@ export async function saveAttendance(input: unknown, actor: string | null) {
   }
   await invalidateHumanResourcesCache();
   return { saved, warnings };
-}
-
-/** Approved leave per date for one employee inside a month (working days only:
- *  Sundays and company holidays are never marked absent). */
-function leaveDatesInMonth(empId: string, leaves: any[], start: string, end: string, holidays: Set<string>) {
-  const map = new Map<string, any>();
-  for (const leave of leaves) {
-    if (String(leave.memberId) !== empId) continue;
-    const from = String(leave.startDate) < start ? start : String(leave.startDate);
-    const to = String(leave.endDate) > end ? end : String(leave.endDate);
-    for (let d = from; d <= to; d = nextDay(d)) {
-      const [y, m, day] = d.split('-').map(Number);
-      const weekday = new Date(Date.UTC(y, m - 1, day, 12)).getUTCDay();
-      if (weekday === 0 || holidays.has(d)) continue;
-      if (!map.has(d)) map.set(d, leave);
-    }
-  }
-  return map;
-}
-
-function nextDay(date: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1, 12)).toISOString().slice(0, 10);
-}
-
-export async function attendanceSummary(month: string) {
-  const { start, end } = monthRange(month);
-  const [employees, records, leaves, holidays, shifts, policy] = await Promise.all([
-    prisma.humanResourcesMember.findMany({
-      where: { deleted: false, active: true }, orderBy: { order: 'asc' },
-    }) as Promise<any[]>,
-    prisma.humanResourcesAttendance.findMany({
-      where: { date: { gte: start, lte: end }, deleted: false },
-    }) as Promise<any[]>,
-    prisma.humanResourcesLeave.findMany({ where: { deleted: false, status: 'approved' } }) as Promise<any[]>,
-    holidaySet(start, end),
-    prisma.humanResourcesShift.findMany({ orderBy: { order: 'asc' } }) as Promise<any[]>,
-    getPolicy(),
-  ]);
-  const win = periodRange(policy.lateRule.period, start);
-  const needWindow = win.start < start || win.end > end;
-  const [windowRecords, windowLeaves] = needWindow
-    ? await Promise.all([
-      prisma.humanResourcesAttendance.findMany({
-        where: { date: { gte: win.start, lte: win.end }, deleted: false },
-      }) as Promise<any[]>,
-      prisma.humanResourcesLeave.findMany({
-        where: { deleted: false, status: 'approved', startDate: { lte: win.end }, endDate: { gte: win.start } },
-      }) as Promise<any[]>,
-    ])
-    : [records, leaves];
-  const holidayDates = holidays;
-  return employees.map((emp) => {
-    const id = String(emp.id);
-    const mine = records.filter((r) => String(r.memberId) === id);
-    const recordBy = new Map(mine.map((r) => [String(r.date), r]));
-    const leaveBy = leaveDatesInMonth(id, leaves, start, end, holidayDates);
-    const penalty = penaltyFor(emp, policy, windowRecords, windowLeaves, shifts);
-    const shift = effectiveShift(emp, shifts);
-    const rule = lateRuleFor(policy, emp.employmentType ?? null);
-    const counts: Record<string, number> = {};
-    // Every date in the month that carries a record or an approved leave.
-    const dates = new Set<string>([...recordBy.keys(), ...leaveBy.keys()]);
-    for (const date of dates) {
-      const record = recordBy.get(date);
-      const leave = leaveBy.get(date) ?? null;
-      const effective = resolveDayStatus({
-        date,
-        inTime: record?.inTime ?? null,
-        storedStatus: record?.status ?? null,
-        overrideStatus: record?.overrideStatus ?? null,
-        leave,
-        shift,
-        lateRule: rule,
-        penalty,
-      });
-      if (effective) counts[effective] = (counts[effective] ?? 0) + 1;
-    }
-    const count = (statuses: string[]) => statuses.reduce((sum, s) => sum + (counts[s] ?? 0), 0);
-    const leaveDays = leaves.filter((l) => String(l.memberId) === id
-      && String(l.endDate) >= start && String(l.startDate) <= end)
-      .reduce((sum, l) => sum + Number(l.days || 0), 0);
-    return {
-      member: memberLite(emp),
-      present: count(PRESENT_STATUSES),
-      late: count(['late']),
-      halfDay: count(['half_day']),
-      shortLeave: count(['short_leave']),
-      absent: count(['absent']),
-      // Holiday days are calendar facts, never attendance rows.
-      holiday: holidayDates.size,
-      leaveDays,
-      hours: Math.round(mine.reduce((sum, r) => sum + hoursBetween(r.inTime, r.outTime), 0) * 100) / 100,
-      marked: mine.length,
-    };
-  });
 }

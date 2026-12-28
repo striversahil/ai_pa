@@ -6,7 +6,10 @@
 import { HrError } from './errors';
 import { addDays, isValidDate, istDateStr, normalizeTime, oneOf, text } from './parse';
 import {
-  LEAVE_DURATIONS, LEAVE_TYPES,
+  BUILTIN_LEAVE_TYPE_RULES, findLeaveTypeRule, type LeaveTypeRule,
+} from './leave-types-parse';
+import {
+  LEAVE_DURATIONS,
   type LeaveDuration, type LeaveType,
 } from './types';
 
@@ -33,9 +36,14 @@ export interface CleanLeaveRequest {
 export function cleanLeaveRequest(
   input: Record<string, any>,
   today = istDateStr(),
+  leaveTypes: LeaveTypeRule[] = BUILTIN_LEAVE_TYPE_RULES,
 ): CleanLeaveRequest {
   const durationType = oneOf(input.durationType ?? 'full_day', LEAVE_DURATIONS, 'durationType');
-  const leaveType = oneOf(input.leaveType, LEAVE_TYPES, 'leaveType');
+  const rule = findLeaveTypeRule(leaveTypes, input.leaveType);
+  if (!rule) {
+    throw new HrError('leaveType must be one of: ' + leaveTypes.map((row) => row.code).join(', '));
+  }
+  const leaveType = rule.code;
   const startDate = String(input.startDate ?? '').slice(0, 10);
   if (!isValidDate(startDate)) throw new HrError('startDate must be YYYY-MM-DD');
   const rawEnd = input.endDate === undefined || input.endDate === null || String(input.endDate).trim() === ''
@@ -59,7 +67,7 @@ export function cleanLeaveRequest(
   if (fromTime && toTime && toTime <= fromTime) throw new HrError('toTime must be after fromTime');
   const reason = text(input.reason, 1000);
   if (reason.length < MIN_NOTE_CHARS) throw new HrError('the purpose of the leave is required');
-  const paid = leaveType === 'unpaid'
+  const paid = rule.paidDefault === false
     ? false
     : input.paid === undefined || input.paid === null ? true : Boolean(input.paid);
   return { leaveType, paid, durationType, startDate, endDate: rawEnd, fromTime, toTime, reason };

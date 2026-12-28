@@ -9,6 +9,7 @@ import type { MemberDocumentsPayload } from "./member-documents";
 
 export { readError, jsonRequest } from "./http";
 export * from "./utility-api";
+export * from "./leave-policy-api";
 import { jsonRequest, readError } from "./http";
 
 export async function getHrPolicy(): Promise<HrPolicyPayload> {
@@ -192,6 +193,7 @@ export async function fetchMyLeave(): Promise<HrMyLeave> {
     linked: !!body?.linked,
     self: body?.self ?? null,
     requests: Array.isArray(body?.requests) ? body.requests : [],
+    leaveTypes: Array.isArray(body?.leaveTypes) ? body.leaveTypes : [],
   };
 }
 

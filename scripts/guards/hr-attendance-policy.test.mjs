@@ -195,7 +195,7 @@ describe("hr policy: the frontend mirror is the same maths", () => {
     assert.ok(feDashboard.includes('label: "Leaves & Policy"'));
     assert.ok(!feDashboard.includes('Leaves & holidays'));
     assert.ok(feTab.includes('{ key: "policy", label: "Policy" }'));
-    assert.ok(feTab.includes("<PolicyTab />"));
+    assert.ok(feTab.includes("<PolicyTab"));
     assert.ok(fePolicyTab.includes("Save policy"));
     assert.ok(feApi.includes("/api/human-resources/policy"));
     assert.match(feTypes, /export interface HrPolicy/);

@@ -13,8 +13,9 @@ import React, { useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveData";
 import { cancelLeaveRequest, fetchMyLeave } from "@/hr/api";
 import { dateLabel, shortDate, timeLabel, todayIST } from "@/hr/format";
+import { leaveTypeName } from "@/hr/leave-types";
 import {
-  LEAVE_DURATION_LABEL, LEAVE_TYPE_LABEL, type HrLeave, type LeaveStatus,
+  LEAVE_DURATION_LABEL, type HrLeave, type HrLeaveType, type LeaveStatus,
 } from "@/hr/types";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import LeaveApplyModal from "./LeaveApplyModal";
@@ -34,7 +35,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone: stri
   );
 }
 
-function LeaveCard({ leave, onWithdraw }: { leave: HrLeave; onWithdraw?: (leave: HrLeave) => void }) {
+function LeaveCard({ leave, leaveTypes, onWithdraw }: { leave: HrLeave; leaveTypes?: HrLeaveType[]; onWithdraw?: (leave: HrLeave) => void }) {
   const status = (leave.status ?? "approved") as LeaveStatus;
   const duration = leave.durationType ?? "full_day";
   const sameDay = leave.startDate === leave.endDate;
@@ -47,7 +48,7 @@ function LeaveCard({ leave, onWithdraw }: { leave: HrLeave; onWithdraw?: (leave:
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-sm font-bold">{LEAVE_DURATION_LABEL[duration]}</span>
             <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-500 dark:text-indigo-400">
-              {LEAVE_TYPE_LABEL[leave.leaveType]}{leave.paid ? "" : " · unpaid"}
+              {leaveTypeName(leave.leaveType, leaveTypes)}{leave.paid ? "" : " · unpaid"}
             </span>
             <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${STATUS_TONE[status]}`}>
               {status === "pending" ? "Pending HR approval" : status === "approved" ? "Approved" : "Rejected"}
@@ -90,6 +91,7 @@ export default function LeaveApplicationView() {
   const data = dash.data;
   const today = todayIST();
   const requests = data?.requests ?? [];
+  const leaveTypes = data?.leaveTypes ?? [];
 
   const { pending, approved, rejected } = useMemo(() => {
     const p: HrLeave[] = [];
@@ -177,7 +179,7 @@ export default function LeaveApplicationView() {
         <section className="space-y-2">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">Waiting for HR</h2>
           <div className="grid gap-2 lg:grid-cols-2">
-            {pending.map((leave) => <LeaveCard key={leave.id} leave={leave} onWithdraw={setWithdrawing} />)}
+            {pending.map((leave) => <LeaveCard key={leave.id} leave={leave} leaveTypes={leaveTypes} onWithdraw={setWithdrawing} />)}
           </div>
         </section>
       )}
@@ -186,7 +188,7 @@ export default function LeaveApplicationView() {
         <section className="space-y-2">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">Approved · upcoming</h2>
           <div className="grid gap-2 lg:grid-cols-2">
-            {upcoming.map((leave) => <LeaveCard key={leave.id} leave={leave} />)}
+            {upcoming.map((leave) => <LeaveCard key={leave.id} leave={leave} leaveTypes={leaveTypes} />)}
           </div>
         </section>
       )}
@@ -201,13 +203,13 @@ export default function LeaveApplicationView() {
           <div className="grid gap-2 lg:grid-cols-2">
             {[...past, ...rejected]
               .sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)))
-              .map((leave) => <LeaveCard key={leave.id} leave={leave} />)}
+              .map((leave) => <LeaveCard key={leave.id} leave={leave} leaveTypes={leaveTypes} />)}
           </div>
         )}
       </section>
 
       {applyOpen && data?.self && (
-        <LeaveApplyModal selfName={data.self.name} onClose={() => setApplyOpen(false)} onSaved={dash.refresh} />
+        <LeaveApplyModal selfName={data.self.name} leaveTypes={leaveTypes} onClose={() => setApplyOpen(false)} onSaved={dash.refresh} />
       )}
 
       <ConfirmDialog

@@ -7,6 +7,7 @@ import { HrError } from './errors';
 import { istDateStr, istMonthStr, istTimeStr, isValidDate, isTaskOverdue as isOverdueTask, normalizeMonth, taskSort } from './parse';
 import { monthRange } from './calendar';
 import { attendanceSummary } from './attendance';
+import { listLeaveTypes } from './leave-types';
 import { displayNameForLabel, employeeDisplayName } from '../../shared/employee-name';
 import { loadDisplayNameIndex } from '../../shared/employee-name-store';
 import { listLogsForTasks, latestDoneDates } from './task-logs';
@@ -23,7 +24,7 @@ export async function memberPerformance(memberId: string, monthInput?: unknown) 
   const { start, end } = monthRange(month);
   const today = istDateStr();
   const nowTime = istTimeStr();
-  const [summaryRows, leaveRows, taskRows, names] = await Promise.all([
+  const [summaryRows, leaveRows, taskRows, names, leaveTypes] = await Promise.all([
     attendanceSummary(month).catch(() => [] as any[]),
     prisma.humanResourcesLeave.findMany({
       where: { memberId: id, deleted: false, startDate: { lte: end }, endDate: { gte: start } },
@@ -44,6 +45,7 @@ export async function memberPerformance(memberId: string, monthInput?: unknown) 
       take: 300,
     }) as Promise<any[]>,
     loadDisplayNameIndex(),
+    listLeaveTypes(),
   ]);
 
   const summary = (summaryRows as any[]).find((r) => String(r?.member?.id) === id);
@@ -158,6 +160,7 @@ export async function memberPerformance(memberId: string, monthInput?: unknown) 
       active: member.active !== false,
     },
     attendance,
+    leaveTypes,
     leaves: (leaveRows as any[]).map((row) => ({
       id: String(row.id),
       leaveType: row.leaveType ?? 'other',

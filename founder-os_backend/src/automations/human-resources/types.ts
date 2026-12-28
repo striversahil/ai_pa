@@ -128,9 +128,11 @@ export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 export const ATTENDANCE_STATUSES = ['present', 'late', 'half_day', 'short_leave', 'absent'] as const;
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 
+/** Built-in leave type codes seeded by migration 0283. The live list lives in
+ *  HumanResourcesLeaveType (Controller) — a leave row stores the stable code. */
 export const LEAVE_TYPES = ['casual', 'sick', 'earned', 'unpaid', 'other'] as const;
 
-export type LeaveType = (typeof LEAVE_TYPES)[number];
+export type LeaveType = string;
 
 /** How much of a working day a leave takes. `short` is a recorded time window
  *  that does not move pay; `half_day` is worth 0.5 working days. */
