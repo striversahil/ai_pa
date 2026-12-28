@@ -1,6 +1,6 @@
 // lead-engine/api.ts — Lead Engine capture pipeline HTTP surface (the ONLY
 // place that spells /api/leads/capture; components use hooks below).
-import type { CaptureCounts, CaptureLead, CaptureStage } from "./types";
+import type { CaptureCounts, CaptureFollowup, CaptureFollowupAttachment, CaptureLead, CaptureStage } from "./types";
 
 export const LEAD_EVENTS = ["leads"];
 
@@ -60,6 +60,21 @@ export const unqualifyCaptureLead = (id: string, remark: string) =>
 
 export const linkCaptureLead = (id: string, enquiryId: string) =>
   req<{ ok: boolean }>(`/api/leads/capture/${encodeURIComponent(id)}/link`, json("POST", { enquiryId }));
+
+export const fetchLeadFollowups = (leadId: string) =>
+  req<{ followups: CaptureFollowup[] }>(`/api/leads/capture/${encodeURIComponent(leadId)}/followups`);
+
+export interface AddFollowupInput {
+  text: string;
+  nextFollowUpAt?: string;
+  attachments?: CaptureFollowupAttachment[];
+}
+
+export const addLeadFollowup = (leadId: string, input: AddFollowupInput) =>
+  req<{ ok: boolean; followup: CaptureFollowup; mirrored?: number }>(
+    `/api/leads/capture/${encodeURIComponent(leadId)}/followups`,
+    json("POST", input),
+  );
 
 export interface CaptureByEnquiry {
   id: string;

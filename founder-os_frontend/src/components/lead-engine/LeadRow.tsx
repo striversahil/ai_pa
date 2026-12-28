@@ -3,6 +3,8 @@
 import { Clock } from "lucide-react";
 import { Badge } from "@/components/ui";
 import type { CaptureLead } from "@/lead-engine/types";
+import { fmtIstDateTime } from "@/lib/format";
+import { isFollowUpOverdue } from "@/lead-engine/followups";
 import { formatElapsed } from "@/lead-engine/elapsed";
 import LeadStageChip from "./LeadStageChip";
 
@@ -18,6 +20,8 @@ export default function LeadRow({ lead, nowMs = Date.now(), onOpen }: {
   const raw = (lead.rawText || lead.productText || "").trim();
   const title = lead.leadNo || "Lead";
   const waiting = isNew ? formatElapsed(lead.createdAt, nowMs) : "";
+  const nextAt = lead.nextFollowUpAt || "";
+  const overdue = !!nextAt && isFollowUpOverdue(nextAt, nowMs || Date.now());
   return (
     <button
       type="button"
@@ -29,6 +33,17 @@ export default function LeadRow({ lead, nowMs = Date.now(), onOpen }: {
         <LeadStageChip stage={lead.stage} />
         {lead.sourceName ? <Badge tone="neutral">{lead.sourceName}</Badge> : null}
         {lead.estNumber ? <Badge tone="neutral">{lead.estNumber}</Badge> : null}
+        {lead.followupCount ? <Badge tone="neutral">{lead.followupCount} follow-up{lead.followupCount === 1 ? "" : "s"}</Badge> : null}
+        {nextAt ? (
+          <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+            overdue
+              ? "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+              : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+          }`}>
+            <Clock className="h-3 w-3" aria-hidden="true" />
+            {overdue ? "Follow-up overdue" : `Follow-up ${fmtIstDateTime(nextAt)}`}
+          </span>
+        ) : null}
         {waiting ? (
           <span
             role="timer"

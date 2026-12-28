@@ -114,6 +114,9 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'enquiry.comment_added', domain: 'enquiry', status: 'covered', atomic: false,
     summary: 'A comment was added to an enquiry',
     file: 'src/modules/enquiries/audit.ts' },
+  { key: 'lead.followup_added', domain: 'lead', status: 'covered', atomic: false,
+    summary: 'A follow-up comment was added to a Quick Capture lead',
+    file: 'src/modules/lead-followups/audit.ts' },
 
 // ── Estimates ───────────────────────────────────────────────────────────────
 // The estimate flow is app-owned now that Zoho is being eliminated: the status

@@ -11,12 +11,15 @@
 // team_lead scoped to every region they hold (0..N). Region-less leads are head-only.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
-import { deps, notifyLive, LiveEvent, type Bindings } from '../context';
+import { deps, enquirySend, notifyLive, LiveEvent, type Bindings } from '../context';
 import { resolveCaller } from '../../modules/core/permissions';
 import { getViewerMe } from '../viewer';
 import { readBody } from '../http';
 import { tlRegions } from '../../automations/telecalling/regions';
 import { withUnqualifiedCounts, withUnqualifiedStage } from '../../modules/enquiries/unqualify';
+import { canUseCaptureDesk } from '../../modules/lead-followups/access';
+import { listFollowupSummaries } from '../../modules/lead-followups/store';
+import { mirrorLeadFollowupsToEnquiry } from '../../modules/lead-followups/service';
 
 function shapeLead(r: any): any {
   return {
@@ -48,6 +51,9 @@ function shapeLead(r: any): any {
     leadNo: String((r as any).leadNo ?? ''),
     rawText: String((r as any).rawText ?? ''),
     unqualifiedBy: String((r as any).unqualifiedBy ?? ''),
+    followupCount: 0,
+    lastFollowupAt: '',
+    nextFollowUpAt: '',
   };
 }
 
@@ -206,17 +212,6 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // have no region, so own/region scoping made them invisible to the sales
   // team). Transitions still re-check the row state server-side.
 
-  /** Sales viewers allowed on the shared Quick Capture desk. */
-  const canUseCaptureDesk = (me: any): boolean => {
-    if (!me) return false;
-    if (me.isRoot || me.isAdmin) return true;
-    const scopes = (me.scopes ?? []).map((s: any) => String(s).toLowerCase());
-    const roles = (me.roles ?? []).map((s: any) => String(s).toLowerCase());
-    return scopes.includes('telecalling') || scopes.includes('enquiry-tracker')
-      || scopes.includes('sales') || scopes.includes('sales-head')
-      || roles.includes('sales') || roles.includes('sales-head');
-  };
-
   /** Shared capture rows for the sales desk; non-sales viewers see none. */
   const captureScoped = (me: any, rows: any[]) => (canUseCaptureDesk(me) ? rows.filter(isCapture) : []);
 
@@ -249,8 +244,10 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const scoped = captureScoped(v.me, rows);
       const total = scoped.length;
       const totalPages = Math.max(1, Math.ceil(total / limit));
+      const pageRows = scoped.slice((page - 1) * limit, page * limit);
+      const summaries = await listFollowupSummaries(db, pageRows.map((r) => String(r.id)));
       return c.json({
-        leads: scoped.slice((page - 1) * limit, page * limit).map(shapeLead),
+        leads: pageRows.map((r) => ({ ...shapeLead(r), ...(summaries.get(String(r.id)) ?? {}) })),
         total, page, limit, totalPages, scope: caller.scope,
       });
     } catch (e: any) {
@@ -356,10 +353,16 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const caller = await resolveCaller(p, v.me.user?.id ?? null, v.me);
       const ros = await rosterFor(p, v.me, caller.scope);
       const body = await readBody(c);
-      const r = await linkCaptureLead(c.env.DB, c.req.param('id') ?? '', String((body as any)?.enquiryId ?? ''), captureActor(v.me, ros));
+      const leadId = c.req.param('id') ?? '';
+      const enquiryId = String((body as any)?.enquiryId ?? '');
+      const r = await linkCaptureLead(c.env.DB, leadId, enquiryId, captureActor(v.me, ros));
       if (!r.ok) return c.json({ error: r.error ?? 'link failed' }, 400);
+      const mirrored = await mirrorLeadFollowupsToEnquiry(c.env.DB, leadId, enquiryId);
       notifyLive(c, { type: LiveEvent.Leads });
-      return c.json({ ok: true });
+      if (mirrored.length) {
+        enquirySend(c, { live: { type: LiveEvent.Enquiries, extra: { action: 'comment', enquiryId, id: mirrored[0] } } });
+      }
+      return c.json({ ok: true, mirrored: mirrored.length });
     } catch (e: any) {
       return c.json({ error: e?.message ?? 'link failed' }, 500);
     }

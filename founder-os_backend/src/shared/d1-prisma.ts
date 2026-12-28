@@ -218,6 +218,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   HumanResourcesTaskLog: ['createdAt'],
   Enquiry: ['createdAt', 'updatedAt'],
   EnquiryComment: ['createdAt'],
+  LeadFollowup: ['createdAt'],
   ProductItem: ['createdAt', 'updatedAt', 'concludedAt'],
   KypGuide: ['createdAt', 'updatedAt'],
   ProductAttachment: ['createdAt', 'updatedAt'],
@@ -338,6 +339,7 @@ const ID_FIELDS: Record<string, string> = {
   EstimateAssignment: 'id',
   Enquiry: 'id',
   EnquiryComment: 'id',
+  LeadFollowup: 'id',
   SoAttachment: 'id',
   DepartmentScoreEvent: 'id',
   CrmOrderAction: 'id',
@@ -1330,6 +1332,7 @@ export class D1PrismaClient {
   get estimate() { return this.model('Estimate'); }
   get enquiry() { return this.model('Enquiry'); }
   get enquiryComment() { return this.model('EnquiryComment'); }
+  get leadFollowup() { return this.model('LeadFollowup'); }
   get soAttachment() { return this.model('SoAttachment'); }
   // CRM points ledger + manual-action layer (tables created by migrations
   // 0021/0022 — the getters were missing, so ledger writes and manager actions

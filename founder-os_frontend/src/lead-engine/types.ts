@@ -31,6 +31,31 @@ export interface CaptureLead {
   occurredAt: string;
   /** Exact capture time (ISO) — drives the pending stopwatch on New rows. */
   createdAt: string;
+  /** List summary: follow-up thread count + latest / next follow-up instant. */
+  followupCount?: number;
+  lastFollowupAt?: string;
+  nextFollowUpAt?: string;
+}
+
+export type FollowupAttachmentType = "image" | "video" | "pdf";
+
+export interface CaptureFollowupAttachment {
+  name: string;
+  type: FollowupAttachmentType;
+  url: string;
+}
+
+export interface CaptureFollowup {
+  id: string;
+  leadId: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  /** ISO instant for the next follow-up ("" = none). */
+  nextFollowUpAt: string;
+  attachments: CaptureFollowupAttachment[];
+  enquiryCommentId?: string;
+  createdAt: string;
 }
 
 /** Summary carried on the live `leads` event by ap_flow / DM Lead Capture. */

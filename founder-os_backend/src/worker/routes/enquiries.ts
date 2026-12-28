@@ -411,10 +411,19 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
           const { linkCaptureLead, captureLeadForNewEnquiry } = await import('../../modules/core/leads');
           const capId = String((body as any)?.captureLeadId ?? '').trim();
           const actor = { name: actorOf(me), role: '', regions: null as string[] | null };
-          if (capId) await linkCaptureLead(c.env.DB, capId, newId, actor).catch(() => {});
-          else await captureLeadForNewEnquiry(c.env.DB, newId);
+          let mirroredComments: string[] = [];
+          if (capId) {
+            await linkCaptureLead(c.env.DB, capId, newId, actor).catch(() => {});
+            const { mirrorLeadFollowupsToEnquiry } = await import('../../modules/lead-followups/service');
+            mirroredComments = await mirrorLeadFollowupsToEnquiry(c.env.DB, capId, newId).catch(() => []);
+          } else {
+            await captureLeadForNewEnquiry(c.env.DB, newId);
+          }
           const { LiveEvent, broadcastLive } = await import('../../live');
           broadcastLive(c, LiveEvent.Leads, { action: 'captured', id: newId });
+          if (mirroredComments.length) {
+            enquirySend(c, { live: { type: LiveEvent.Enquiries, extra: { action: 'comment', enquiryId: newId, id: mirroredComments[0] } } });
+          }
         } catch { /* non-fatal */ }
       })();
       if (c.executionCtx?.waitUntil) c.executionCtx.waitUntil(after);

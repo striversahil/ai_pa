@@ -3348,3 +3348,19 @@ model FieldExpenseReceipt {
   @@index([expenseId])
 }
 
+/// Quick Capture lead follow-up thread (migration 0284). Separate from locked
+/// core_lead; qualified leads mirror each comment into EnquiryComment once.
+model LeadFollowup {
+  id               String   @id @default(uuid())
+  leadId           String
+  authorId         String   @default("")
+  authorName       String   @default("")
+  text             String   @default("")
+  nextFollowUpAt   String   @default("")
+  attachmentsJson  String   @default("[]")
+  enquiryCommentId String   @default("")
+  createdAt        DateTime @default(now())
+
+  @@index([leadId, createdAt])
+  @@index([nextFollowUpAt])
+}

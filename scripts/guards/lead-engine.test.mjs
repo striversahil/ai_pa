@@ -28,6 +28,7 @@ const migration = read("founder-os_backend/migrations/0238_lead_engine.sql");
 const core = read("founder-os_backend/src/modules/core/leads.ts");
 const prisma = read("founder-os_backend/prisma/core/08-leads.prisma");
 const routes = read("founder-os_backend/src/worker/routes/leads.ts");
+const captureAccess = read("founder-os_backend/src/modules/lead-followups/access.ts");
 const enqRoutes = read("founder-os_backend/src/worker/routes/enquiries.ts");
 const tabs = read("founder-os_frontend/src/sales/tabs.ts");
 const panel = read("founder-os_frontend/src/components/lead-engine/LeadEnginePanel.tsx");
@@ -110,7 +111,7 @@ describe("lead-engine — capture registry", () => {
 
   it("Quick Capture is a shared sales desk, visible to non-root sales viewers", () => {
     assert.match(routes, /canUseCaptureDesk/);
-    assert.match(routes, /scopes\.includes\('telecalling'\) \|\| scopes\.includes\('enquiry-tracker'\)/);
+    assert.match(captureAccess, /scopes\.includes\('telecalling'\) \|\| scopes\.includes\('enquiry-tracker'\)/);
     assert.match(routes, /captureScoped = \(me: any, rows: any\[\]\) => \(canUseCaptureDesk\(me\) \? rows\.filter\(isCapture\) : \[\]\)/);
     assert.match(tabs, /canView\(me, "enquiry-tracker"\) \|\| canView\(me, "telecalling"\)/);
   });

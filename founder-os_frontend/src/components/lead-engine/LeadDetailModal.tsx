@@ -18,6 +18,7 @@ import LeadStageChip from "./LeadStageChip";
 import NewLeadModal from "./NewLeadModal";
 import UnqualifyDialog from "./UnqualifyDialog";
 import LinkEnquiryModal from "./LinkEnquiryModal";
+import LeadFollowupThread from "./LeadFollowupThread";
 import CreateQuoteDrawer from "@/components/core-quote/CreateQuoteDrawer";
 import QuotationDrawer from "@/components/core-quote/QuotationDrawer";
 
@@ -92,6 +93,8 @@ export default function LeadDetailModal({ lead, nowMs, onClose, onChanged, onCre
             {raw || <span className="text-[var(--text-tertiary)]">No text captured.</span>}
           </div>
         </div>
+
+        <LeadFollowupThread leadId={lead.id} onChanged={onChanged} />
 
         <div className="sticky bottom-0 -mx-5 -mb-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-5 py-3">
           {waiting ? (
