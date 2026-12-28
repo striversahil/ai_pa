@@ -20,7 +20,7 @@ import { ActiveFilterChips, ChangesBanner, ErrorState, FilterPopover, Pager, typ
 import { inrShort } from "@/lib/format";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import { OPEN_QUOTE_STATUSES, UNMAPPED, UNMAPPED_ORG, quoteRow, type QuoteListTab } from "@/core-quote/queue";
-import { quoteValueBounds, quoteValueLabel, reverseQuoteSort, QUOTE_SORT_OPTIONS, type QuoteValueFilterState } from "@/core-quote/filters";
+import { quoteValueBounds, quoteValueLabel, reverseQuoteSort, type QuoteValueFilterState } from "@/core-quote/filters";
 import { segmentLabel, segmentPillClass } from "@/components/SegmentChip";
 import type { CoreQuote } from "@/core-quote/types";
 import type { QuotePage, QuoteQueryParams } from "@/core-quote/api";
@@ -29,6 +29,7 @@ import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
 import { MemoQuotationCard } from "./QuotationCard";
 import QuotationDrawer from "./QuotationDrawer";
 import QuoteFilterExtras from "./QuoteFilterExtras";
+import QuoteSortControl from "./QuoteSortControl";
 
 const PAGE = 50;
 const TABS: Array<{ key: QuoteListTab; label: string }> = [
@@ -171,7 +172,7 @@ export default function QuotationBoard() {
   ];
   const resetFilters = () => {
     setSegments([]); setRegions([]); setOrgs([]); setHasSo([]); setFollowUpDue(false);
-    setValueFilter({ op: "above", a: "", b: "" }); setFrom(""); setTo(""); setSort("newest");
+    setValueFilter({ op: "above", a: "", b: "" }); setFrom(""); setTo("");
   };
 
   return (
@@ -239,15 +240,8 @@ export default function QuotationBoard() {
         </div>
         <FilterPopover
           title="Filter Quotes"
-          subtitle="Sort, value, customer type, regions and business units."
+          subtitle="Value, customer type, regions and business units."
           groups={groups}
-          sort={{
-            options: QUOTE_SORT_OPTIONS,
-            value: sort,
-            onChange: setSort,
-            onReverse: () => setSort((s) => reverseQuoteSort(s)),
-            reverseDisabled: sort === "due",
-          }}
           extra={
             <QuoteFilterExtras
               value={valueFilter}
@@ -284,6 +278,11 @@ export default function QuotationBoard() {
             setSort(typeof meta.sort === "string" ? meta.sort : "newest");
           }}
           onDeleteView={saved.remove}
+        />
+        <QuoteSortControl
+          value={sort}
+          onChange={setSort}
+          onReverse={() => setSort((s) => reverseQuoteSort(s))}
         />
         <div className="w-full text-left text-[11px] text-zinc-500 sm:ml-auto sm:w-auto sm:text-right">
           {list.total > 0 ? (

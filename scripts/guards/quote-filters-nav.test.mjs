@@ -134,12 +134,14 @@ describe('sort/filter frontend + mirror', () => {
     assert.equal(feFilters.quoteValueLabel('above', '80000', ''), 'Value above ₹80,000');
   });
 
-  it('FilterPopover exposes sort + extra slot; QuoteFilterExtras has value + date controls', () => {
+  it('Sort is OUTSIDE FilterPopover (standalone control); QuoteFilterExtras has value + date controls', () => {
     const fp = fe('components', 'ui', 'FilterPopover.tsx');
-    assert.match(fp, /export interface FilterSortControl/);
-    assert.match(fp, /sort\?: FilterSortControl/);
+    assert.doesNotMatch(fp, /FilterSortControl|Reverse sort direction|Sort quotes/);
     assert.match(fp, /extra\?: React\.ReactNode/);
-    assert.match(fp, /Reverse sort direction/);
+    const sort = fe('components', 'core-quote', 'QuoteSortControl.tsx');
+    assert.match(sort, /QUOTE_SORT_OPTIONS/);
+    assert.match(sort, /Reverse sort direction/);
+    assert.match(sort, /Reverse/);
     const extras = fe('components', 'core-quote', 'QuoteFilterExtras.tsx');
     assert.match(extras, /Quote value \(₹\)/);
     assert.match(extras, /Reverse above \/ below/);
@@ -152,7 +154,7 @@ describe('sort/filter frontend + mirror', () => {
   it('board wires combinable filters, sort/reverse, saved views, KPI tiles and Draft tab', () => {
     const board = fe('components', 'core-quote', 'QuotationBoard.tsx');
     assert.match(board, /key: "draft", label: "Draft"/);
-    assert.match(board, /sort=\{\{/);
+    assert.match(board, /<QuoteSortControl/);
     assert.match(board, /reverseQuoteSort/);
     assert.match(board, /QuoteFilterExtras/);
     assert.match(board, /valueMin: valueBounds\.valueMin \?\? ""/);

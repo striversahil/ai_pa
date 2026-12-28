@@ -6,7 +6,7 @@
 // chips, Reset all and locally saved views. Server enforcement stays in the
 // route/query layer; this file is presentation + selection only.
 import React, { useState } from "react";
-import { ArrowUpDown, Bookmark, Check, ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { Bookmark, Check, ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import Popover from "./Popover";
 
 export interface FilterOption {
@@ -39,14 +39,6 @@ export interface SavedFilterView {
   groups: Record<string, string[]>;
   /** Surface-specific extras (e.g. quote sort/value/date). */
   meta?: Record<string, unknown>;
-}
-
-export interface FilterSortControl {
-  options: Array<{ key: string; label: string }>;
-  value: string;
-  onChange: (key: string) => void;
-  onReverse?: () => void;
-  reverseDisabled?: boolean;
 }
 
 export interface ActiveChip {
@@ -134,7 +126,6 @@ export function FilterPopover({
   statusValue,
   onStatusChange,
   groups,
-  sort,
   extra,
   activeCount,
   onReset,
@@ -151,8 +142,6 @@ export function FilterPopover({
   statusValue?: string;
   onStatusChange?: (key: string) => void;
   groups: FilterGroup[];
-  /** Optional sort control (select + one-click reverse). */
-  sort?: FilterSortControl;
   /** Optional surface-specific controls rendered after the groups. */
   extra?: React.ReactNode;
   activeCount: number;
@@ -222,37 +211,6 @@ export function FilterPopover({
                   />
                 ))}
               </div>
-            </section>
-          ) : null}
-
-          {sort ? (
-            <section className="rounded-lg border border-zinc-100 p-2 dark:border-zinc-800/80">
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <span className="text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Sort</span>
-                {sort.onReverse ? (
-                  <button
-                    type="button"
-                    onClick={sort.onReverse}
-                    disabled={sort.reverseDisabled}
-                    title="Reverse sort direction"
-                    aria-label="Reverse sort direction"
-                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-1.5 py-0.5 text-[9px] font-bold text-zinc-500 hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300"
-                  >
-                    <ArrowUpDown className="h-2.5 w-2.5" />
-                    Reverse
-                  </button>
-                ) : null}
-              </div>
-              <select
-                value={sort.value}
-                onChange={(e) => sort.onChange(e.target.value)}
-                aria-label="Sort quotes"
-                className="w-full rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-semibold text-zinc-700 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
-              >
-                {sort.options.map((o) => (
-                  <option key={o.key} value={o.key}>{o.label}</option>
-                ))}
-              </select>
             </section>
           ) : null}
 
