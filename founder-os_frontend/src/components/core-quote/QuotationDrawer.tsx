@@ -1,20 +1,16 @@
 "use client";
 
-// QuotationDrawer — one quotation: the full document on screen (same model as
-// the PDF), per-item edits until the client answers, PDF view + download, the
-// status path Issue → Sent → Accept/Decline, and the daily notes thread.
-// Accept creates ONE unscheduled Sales Order on the CRM dispatch floor.
-//
-// A quote that OWNS a sales order prints that order's own sheet: a backfilled
-// estimate's lines and quantities are the floor's, and its stage (Scheduled /
-// Dispatched / Cancelled) comes from the order, never from a guess.
+// QuotationDrawer — one quotation: document view, Edit Details until the
+// client answers, Print PDF, status path Issue → Sent → Accept/Decline, notes.
+// Accept creates ONE unscheduled Sales Order. A quote that owns a sales order
+// prints that order's own sheet: its lines/stage come from the floor order.
 import React, { useEffect, useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import { Badge, Button, ConfirmDialog, Drawer, ErrorState, SkeletonCard, TabBar } from "@/components/ui";
 import { inr } from "@/lib/format";
 import { buildQuoteDocument } from "@/core-quote/document";
 import { buildSoDocument } from "@/core-quote/so-document";
-import { printQuote } from "@/core-quote/print";
+import { downloadQuotePdf } from "@/core-quote/print";
 import { quoteStatusLabel } from "@/core-quote/queue";
 import {
   DISPATCH_CATEGORIES,
@@ -69,6 +65,7 @@ export default function QuotationDrawer({
     setPane(initialPane);
   }, [id, initialPane]);
   const [busy, setBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"accept" | "decline" | "clone" | null>(null);
   const [reason, setReason] = useState("");
@@ -117,6 +114,18 @@ export default function QuotationDrawer({
       setBusy(false);
     }
   };
+  const downloadPdf = async () => {
+    if (!doc || !detail) return;
+    setPdfBusy(true);
+    setMsg(null);
+    try {
+      await downloadQuotePdf(doc, detail.template);
+    } catch (e: any) {
+      setMsg({ tone: "err", text: e?.message || "Could not generate the PDF. Please try again." });
+    } finally {
+      setPdfBusy(false);
+    }
+  };
   const go = (nextId?: string) => {
     if (!nextId) return;
     setMsg(null);
@@ -162,7 +171,7 @@ export default function QuotationDrawer({
               ) : null}
             </>
           ) : null}
-          <Button size="sm" variant="secondary" icon={<Printer size={13} />} onClick={() => { if (!printQuote(doc, detail.template)) setMsg({ tone: "err", text: "Allow pop-ups for this site, then press Print / Save PDF again." }); }}>Print / Save PDF</Button>
+          <Button size="sm" variant="secondary" icon={<Printer size={13} />} disabled={pdfBusy} onClick={() => { void downloadPdf(); }}>{pdfBusy ? "Preparing PDF…" : "Print PDF"}</Button>
           <span className="flex-1" />
           {quote.status === "draft" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Sent to the client.")}>Send quotation</Button> : null}
           {quote.status === "issued" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Marked sent to the client.")}>Mark sent</Button> : null}

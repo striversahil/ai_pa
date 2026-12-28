@@ -1,7 +1,7 @@
 // core-quote/document.ts — the ONE quotation document model (pure).
 //
 // The on-screen document (components/core-quote/QuoteDocumentView.tsx), the
-// template preview and Print / Save PDF all render `buildQuoteDocument(...)` — never their
+// template preview and Print PDF all render `buildQuoteDocument(...)` — never their
 // own math or labels — so what the agent sees is what the client downloads
 // (guard core-quote-document-parity).
 //

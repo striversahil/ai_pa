@@ -13,7 +13,7 @@ import { FileText } from "lucide-react";
 import { Button, Drawer } from "@/components/ui";
 import QuoteDocumentView from "@/components/core-quote/QuoteDocumentView";
 import { buildSoDocument } from "@/core-quote/so-document";
-import { printQuote } from "@/core-quote/print";
+import { downloadQuotePdf } from "@/core-quote/print";
 import type { QuoteTemplate } from "@/core-quote/types";
 import { crmApi } from "../api";
 import type { CrmOrder } from "../types";
@@ -22,9 +22,23 @@ export function SoDocumentButton({ order }: { order: CrmOrder }) {
   const [tpl, setTpl] = useState<QuoteTemplate | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [docErr, setDocErr] = useState("");
   const doc = tpl ? buildSoDocument(order, order.items ?? [], tpl) : null;
 
+  const downloadPdf = async () => {
+    if (!doc || !tpl) return;
+    setPdfBusy(true);
+    setDocErr("");
+    try {
+      await downloadQuotePdf(doc, tpl);
+    } catch (e: any) {
+      setDocErr(e?.message || "Could not generate the PDF. Please try again.");
+    } finally {
+      setPdfBusy(false);
+    }
+  };
   const openDoc = async () => {
     if (tpl) { setOpen(true); return; }
     setBusy(true); setErr("");
@@ -49,9 +63,10 @@ export function SoDocumentButton({ order }: { order: CrmOrder }) {
           subtitle={order.customerName}
           onClose={() => setOpen(false)}
           width="max-w-5xl"
-          headerRight={<Button size="sm" variant="primary" icon={<FileText size={13} />} onClick={() => printQuote(doc, tpl)}>Print / Save PDF</Button>}
+          headerRight={<Button size="sm" variant="primary" icon={<FileText size={13} />} disabled={pdfBusy} onClick={() => { void downloadPdf(); }}>{pdfBusy ? "Preparing PDF…" : "Print PDF"}</Button>}
         >
-          <div className="p-4">
+          <div className="space-y-2 p-4">
+            {docErr ? <p className="text-xs font-semibold text-[var(--color-danger)]">{docErr}</p> : null}
             <QuoteDocumentView doc={doc} template={tpl} />
           </div>
         </Drawer>

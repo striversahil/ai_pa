@@ -1,5 +1,5 @@
 // core-quote/render.ts — the single HTML entry point for the quotation document.
-// The builder preview, the quote drawer and the print window all call this;
+// The builder preview, the quote drawer and the PDF download all call this;
 // no component is allowed to assemble its own quotation markup.
 import type { QuoteTemplate } from "./types";
 import type { QuoteDocument } from "./document";

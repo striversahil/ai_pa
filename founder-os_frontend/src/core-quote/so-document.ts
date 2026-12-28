@@ -1,7 +1,7 @@
 // core-quote/so-document.ts — the Sales Order document.
 //
 // It is the SAME template and renderer as the quote (QuoteDocumentView +
-// printQuote): a locally-raised SO came from an accepted quote, so the client
+// downloadQuotePdf): a locally-raised SO came from an accepted quote, so the client
 // receives the same sheet, numbered SO-… and titled "Sales Order". No second
 // layout, no second money model — buildQuoteDocument carries the math.
 import type { CrmItem, CrmOrder } from "@/crm/types";

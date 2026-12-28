@@ -39,9 +39,13 @@ describe('one renderer for preview, screen and print', () => {
     assert.match(read('components/quote-template/TemplatePreview.tsx'), /renderQuoteHtml/);
     assert.match(read('components/core-quote/QuoteDocumentView.tsx'), /renderQuoteHtml/);
   });
-  it('no second document renderer survives (no jsPDF, no browser print server)', () => {
-    assert.equal(read('core-quote/print.ts').includes('jspdf'), false);
+  it('no second document renderer survives (PDF rasterizes the shared HTML; render.ts stays pure HTML)', () => {
+    const pdf = read('core-quote/print.ts');
     assert.equal(read('core-quote/render.ts').includes('jspdf'), false);
+    assert.match(pdf, /renderQuoteHtml/);
+    assert.doesNotMatch(pdf, /window\.open\(|\.print\(\)/);
+    // jsPDF/html2canvas only rasterize the shared sheets; no second HTML builder here.
+    assert.doesNotMatch(pdf, /renderSheet|renderQuotePage|renderCss/);
   });
   it('base href is set so uploaded/relative assets resolve inside the iframe', () => {
     const out = renderMod.renderQuoteHtml(documentMod.buildQuoteDocument(sampleMod.sampleQuote(), sampleMod.SAMPLE_ITEMS, templateMod.DEFAULT_TEMPLATE), templateMod.DEFAULT_TEMPLATE, { baseHref: 'https://founder-os-frontend.pages.dev/' });

@@ -1,6 +1,6 @@
 "use client";
 
-// The on-screen quotation is the same HTML/CSS renderer as Print / Save PDF.
+// The on-screen quotation is the same HTML/CSS renderer as Print PDF.
 // It fits the A4/Letter sheet to the drawer width, preserving exact page breaks.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { renderQuoteHtml } from "@/core-quote/render";
