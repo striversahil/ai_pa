@@ -16,6 +16,7 @@
 // every workflow below is D1/WhatsApp mail work and runs all hours.
 // Manual dispatch from the Actions tab defaults both inputs to true.
 // ─────────────────────────────────────────────────────────────────────────────
+import { eventDatabase } from '../shared/event-database';
 import { bootstrapEnv, type Bindings } from './context';
 
 const GITHUB_REPO = 'striversahil/ai_pa';
@@ -229,6 +230,7 @@ async function sweepStuckIntake(env: Bindings): Promise<void> {
 }
 
 async function runScheduled(event: { cron?: string; scheduledTime?: number }, env: Bindings, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
+  env = { ...env, DB: eventDatabase(env.DB) };
   bootstrapEnv(env);
   // Gate cadence on the *scheduled* slot time, not execution time — Cloudflare
   // delivers cron events up to ~1-2 min late, and minute-aligned gates would

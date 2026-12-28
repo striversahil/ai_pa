@@ -78,8 +78,9 @@ export async function enqueueUnmatched(env: any, entry: OpsEntry): Promise<void>
         String(entry.domain ?? ''), previewOf(entry), at, at,
       )
       .run();
-  } catch {
-    /* the queue is a read model: a failure must never break dispatch */
+  } catch (cause) {
+    // The dispatcher records failure. Never mark a missing decision as delivered.
+    throw new Error('Unclassified event could not be queued', { cause });
   }
 }
 

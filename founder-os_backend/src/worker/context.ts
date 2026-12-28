@@ -29,6 +29,8 @@ import { resolveEmployeeAccess } from '../modules/auth/employee-access';
 import { setGatewayMetricSink } from '../shared/ai-gateway-parts/metrics';
 import { recordKeyCall } from './ai-gateway-health';
 import { readViewAsCookie, isReadOnlyViewAsRequest, clearViewAsCookieHeader } from '../modules/auth/view-as-pure';
+import { eventDatabase } from '../shared/event-database';
+import { recordRead } from './read-event';
 import { isSalesDataPath } from '../modules/auth/sales-data-gate';
 
 export type Bindings = {
@@ -564,6 +566,7 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
 
   // Boot middleware: warm/ensure the automation engine for automation routes.
   app.use('*', async (c, next) => {
+    c.env = { ...c.env, DB: eventDatabase(c.env.DB) };
     bootstrapEnv(c.env);
     const path = new URL(c.req.url).pathname;
     if (BOOT_PATH_RE.test(path)) {
@@ -604,6 +607,9 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     }
     if (isSalesDataPath(path) && !isApproved(me)) return c.json({ error: 'Approval required' }, 403);
     await next();
+    if (c.req.method === 'GET' && c.res.status >= 200 && c.res.status < 300) {
+      background(c, recordRead(c.env.DB, c.req.routePath, me));
+    }
   });
 
   // Root "view as" (impersonation) is strictly READ-ONLY — but only WHILE the

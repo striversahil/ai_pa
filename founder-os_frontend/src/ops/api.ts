@@ -14,6 +14,18 @@ import type {
   OpsWorkPage,
 } from "./types";
 
+export type RecordedEvent = {
+  id: string; sequence: number; fields: string | null; domain: string; eventType: string; createdAt: string;
+  entityType: string; entityId: string; actorId: string; source: string;
+};
+
+export function fetchRecorded(page: number, limit: number, q: string, kind: string, until: number) {
+  const qs = new URLSearchParams({ page: String(page), limit: String(limit), q, kind, until: String(until) });
+  return api.get<{ rows: RecordedEvent[]; triggers: number; head: number; page: number; limit: number; total: number; totalPages: number }>(
+    `/ops/unclassified/recorded?${qs}`,
+  );
+}
+
 export const fetchUnclassified = (params: { page: number; limit: number; q?: string; sort?: string; eventType?: string }) => {
   const qs = new URLSearchParams();
   qs.set("page", String(params.page));

@@ -9,6 +9,9 @@
 //
 //   node scripts/apply-migrations.mjs --db waba-worker-staging [--dry-run]
 //   node scripts/apply-migrations.mjs --db waba-worker --allow-destructive
+import { syncCapture } from '../founder-os_backend/scripts/event-capture.mjs';
+import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -44,6 +47,20 @@ function sqlJson(db, sql) {
 
 function exec(db, sql) {
   wrangler(['d1', 'execute', db, '--remote', '--command', sql]);
+}
+
+function ensureCapture(db, dryRun, log) {
+  syncCapture(sql => sqlJson(db, sql), sql => {
+    const dir = mkdtempSync(join(tmpdir(), 'crm-capture-'));
+    const file = join(dir, 'capture.sql');
+    try {
+      writeFileSync(file, sql);
+      wrangler(['d1', 'execute', db, '--remote', '--file', file]);
+    } finally {
+      if (existsSync(file)) unlinkSync(file);
+      rmdirSync(dir);
+    }
+  }, dryRun, log);
 }
 
 function baselineNames() {
@@ -91,6 +108,7 @@ export function applyPendingMigrations({
   const pending = localFiles.filter((f) => !applied.has(f));
   if (!pending.length) {
     log(`apply-migrations: ${db} up to date (${applied.size} recorded, ${localFiles.length} local)`);
+    ensureCapture(db, dryRun, log);
     return { applied: [], pending: [] };
   }
   const done = [];
@@ -110,6 +128,7 @@ export function applyPendingMigrations({
     done.push(name);
   }
   log(`apply-migrations: ${dryRun ? 'dry-run' : 'applied'} ${dryRun ? pending.length : done.length} migration(s) on ${db}`);
+  ensureCapture(db, dryRun, log);
   return { applied: done, pending };
 }
 

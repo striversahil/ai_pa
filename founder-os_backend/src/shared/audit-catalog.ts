@@ -26,25 +26,22 @@
 // Naming: `<subject>.<verb-past>` — 'estimate.sent', 'customer.updated'. The subject
 // is the business thing, never the table or the module.
 
-export type AuditStatus = 'covered' | 'planned' | 'retired';
-
-export interface AuditEventDef {
-  /** Stable key stored in core_log.eventType. Never rename a covered key — history
-   *  was written with it (add a new key and retire the old one instead). */
-  key: string;
-  /** The module that owns the event (core_log.domain). */
-  domain: string;
-  /** Business sentence for a human reading the trail. */
-  summary: string;
-  status: AuditStatus;
-  atomic: boolean;
-  /** Where production emits it (covered only) — the guard checks the file exists. */
-  file?: string;
-  /** Why it is not covered yet (planned only). */
-  blockedBy?: string;
-}
+import type { AuditEventDef } from './audit-types';
+export type { AuditStatus, AuditEventDef } from './audit-types';
 
 export const AUDIT_CATALOG: readonly AuditEventDef[] = [
+  // Technical observations have no application batch requirement. Trigger atomicity
+  // is mandatory and tested separately against SQLite (event-capture.test.mjs).
+  { key: 'database.created', domain: 'database', status: 'covered', atomic: false, capture: 'trigger',
+    summary: 'A CRM row was created', file: 'scripts/event-capture.mjs' },
+  { key: 'database.updated', domain: 'database', status: 'covered', atomic: false, capture: 'trigger',
+    summary: 'A CRM row was updated', file: 'scripts/event-capture.mjs' },
+  { key: 'database.deleted', domain: 'database', status: 'covered', atomic: false, capture: 'trigger',
+    summary: 'A CRM row was deleted', file: 'scripts/event-capture.mjs' },
+  { key: 'database.read', domain: 'database', status: 'covered', atomic: false,
+    summary: 'A Worker query read CRM data', file: 'src/shared/event-reads.ts' },
+  { key: 'api.read', domain: 'api-access', status: 'covered', atomic: false,
+    summary: 'An authenticated CRM request read data', file: 'src/worker/read-event.ts' },
 // ── Master data (Customer Master) ───────────────────────────────────────────
 // The client book is the record every other module keys on: a wrong overwrite is
 // unrecoverable from the row alone, so every write is a CRITICAL mutation.

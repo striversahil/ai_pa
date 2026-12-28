@@ -17,6 +17,7 @@ import { writeLog } from '../../shared/core-log';
 import { parsePageQuery } from '../../shared/paging';
 import type { Condition } from '../../modules/ops/conditions';
 import { normalizeRuleInput, ruleStatements, validateRuleInput, type Rule, type RuleInput } from '../../modules/ops/rules';
+import { listRecorded } from '../../modules/ops/recorded';
 import { backfillRule, listUnclassifiedGroups } from '../../modules/ops/queue';
 import { coverageKpi, getRuleForEdit, listCoverage, listRulesPage, listTrail, previewCondition, ruleEffects } from '../../modules/ops/api';
 import { listAssignmentExceptions, listOpenWork } from '../../modules/ops/work-api';
@@ -38,6 +39,17 @@ function runBackfill(c: any, rule: Rule, actorId: string): void {
 
 export function registerOpsRoutes(app: Hono<{ Bindings: Bindings }>): void {
   // ── Read: the grouped unclassified queue (§12.1) ──────────────────────────
+  app.get('/api/ops/unclassified/recorded', async (c) => {
+    const denied = await adminGuard(c);
+    if (denied) return denied;
+    try {
+      const req = parsePageQuery((k) => c.req.query(k));
+      return c.json(await listRecorded(c.env.DB, req, Number(c.req.query('until')), c.req.query('kind') ?? ''));
+    } catch (e) {
+      return writeError(c, e, 'could not load recorded events');
+    }
+  });
+
   app.get('/api/ops/unclassified', async (c) => {
     const denied = await adminGuard(c);
     if (denied) return denied;

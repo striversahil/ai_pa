@@ -111,6 +111,11 @@ export async function dispatchOps(env: any, entries: OpsEntry[]): Promise<Dispat
   for (const e of entries ?? []) {
     const key = deliveryKey(e);
     const eventType = String(e.eventType || '').trim();
+    // Observations are read directly from the ledger, never dispatched as actions.
+    if (e.domain === 'database' || e.domain === 'api-access') {
+      summary.skipped++;
+      continue;
+    }
     if (!key || !eventType) {
       summary.skipped++;
       continue;
@@ -207,7 +212,7 @@ export async function listAfterCursor(env: any, afterRowid: number, limit = 100)
       `SELECT rowid AS _rowid, id, eventId, eventType, domain, entityType, entityId,
               source, actorId, changesJson, createdAt
          FROM core_log
-        WHERE rowid > ?
+        WHERE rowid > ? AND domain NOT IN ('database','api-access')
         ORDER BY rowid ASC
         LIMIT ?`,
     )

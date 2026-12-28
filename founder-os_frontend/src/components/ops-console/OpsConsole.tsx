@@ -36,9 +36,8 @@ export function OpsConsole() {
           Notification &amp; Task Admin Management
         </h1>
         <p className="max-w-3xl text-[11px] leading-relaxed text-[var(--text-secondary)]">
-          A business event appears once as unclassified, you decide what it needs, and it never
-          appears again — every future matching row resolves the same way. Decisions are versioned
-          and audited; backfill resolves history silently instead of re-notifying it.
+          Review recorded activity in order. Use Needs a decision to classify eligible business events.
+          Database observations stay in the history and never send reminders or create tasks.
         </p>
       </header>
 

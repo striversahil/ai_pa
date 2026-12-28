@@ -8,6 +8,7 @@
 import React, { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Inbox, Search } from "lucide-react";
 import { Button, EmptyState, ErrorState, Pager, Skeleton } from "@/components/ui";
+import { RecordedEvents } from "./RecordedEvents";
 import { useUnclassified } from "@/ops/useOps";
 import type { ClassifyTarget, UnclassifiedGroup } from "@/ops/types";
 import { ChangedChips, CountBadge, FieldStrip, PreviewBlock, when } from "./shared";
@@ -62,7 +63,18 @@ function GroupCard({ group, onClassify }: { group: UnclassifiedGroup; onClassify
   );
 }
 
-export function UnclassifiedTab({ onClassify }: { onClassify: (t: ClassifyTarget) => void }) {
+export function UnclassifiedTab(props: { onClassify: (t: ClassifyTarget) => void }) {
+  const [all, setAll] = useState(true);
+  return <div className="space-y-3">
+    <div className="flex gap-2" role="group" aria-label="Event view">
+      <Button aria-pressed={all} variant={all ? "primary" : "secondary"} onClick={() => setAll(true)}>All recorded events</Button>
+      <Button aria-pressed={!all} variant={all ? "secondary" : "primary"} onClick={() => setAll(false)}>Needs a decision</Button>
+    </div>
+    {all ? <RecordedEvents /> : <DecisionQueue {...props} />}
+  </div>;
+}
+
+function DecisionQueue({ onClassify }: { onClassify: (t: ClassifyTarget) => void }) {
   const [sort, setSort] = useState<"count" | "recent">("count");
   const [q, setQ] = useState("");
   const query = useUnclassified(sort);

@@ -58,6 +58,7 @@ Rules only. Feature history and domain behaviour live in `docs/domain-notes.md` 
 - Never hard-delete an `Enquiry`: delete = `modules/enquiries/unqualify.ts` with a saved remark. Every new `Enquiry` list/lookup filters `unqualifiedAt = ''` (guard `enquiry-unqualify`).
 
 ## Audit
+- Physical D1 changes are captured by managed triggers. Keep business events for intent and actor. Verify capture after schema edits and use the shared event database adapter for Worker access.
 - **`core_log` is the only audit table.** Business events go through `src/shared/core-log.ts` and must be declared in `src/shared/audit-catalog.ts`.
 - Each domain writes via its own small `<domain>/audit.ts` emitter. Adding a write path = declare the key + call the emitter.
 - A critical mutation uses `logInBatch()` in its own `db.batch()` (D1's only real transaction). Never `writeLog()`, never `prisma.$transaction()` (not a transaction here).

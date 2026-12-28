@@ -170,7 +170,7 @@ test('the audit read surface is admin-gated and read-only', () => {
 test('every covered catalogue key is a realised literal somewhere in the backend', () => {
   // The catalogue file itself carries every key, so it must be EXCLUDED or the
   // check is circular. A covered key has to appear in a real writer.
-  const src = [];
+  const src = [readFileSync(join(BE, 'scripts/event-capture.mjs'), 'utf8')];
   for (const f of walk(join(BE, 'src'))) {
     if (f.endsWith(join('shared', 'audit-catalog.ts'))) continue;
     src.push(readFileSync(f, 'utf8'));

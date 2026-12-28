@@ -8,9 +8,20 @@
 import { useCallback, useState } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { PAGE_SIZE } from "@/lib/paging";
-import { fetchCoverage, fetchOpsWork, fetchRecipients, fetchRules, fetchUnclassified } from "./api";
+import { fetchRecorded, fetchCoverage, fetchOpsWork, fetchRecipients, fetchRules, fetchUnclassified } from "./api";
 
 const POLL_MS = 30_000;
+
+export function useRecorded() {
+  const [filters, setFilters] = useState({ page: 1, q: "", kind: "", until: 0 });
+  const { page, q, kind, until } = filters;
+  const query = useLiveQuery(() => fetchRecorded(page, PAGE_SIZE, q, kind, until), {
+    events: ["ops.queue", "data-changed"], deps: [page, q, kind, until], pollMs: POLL_MS,
+  });
+  const search = (q: string, kind: string) => setFilters({ page: 1, q, kind, until: 0 });
+  const setPage = (next: number) => setFilters({ ...filters, page: next, until: next === 1 ? 0 : query.data?.head ?? until });
+  return { ...query, q, kind, search, setPage };
+}
 
 export function useUnclassified(sort: "count" | "recent" = "count") {
   const [page, setPage] = useState(1);
