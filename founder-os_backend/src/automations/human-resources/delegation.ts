@@ -184,8 +184,10 @@ export async function getDelegationBoard(opts: {
     linked: !!self,
     self: self
       ? {
-        id: self.selfId,
-        name: self.selfName,
+        // Frontend HrDelegationBoard.meta.self mirrors HrSelf (selfId/selfName);
+        // a mismatch here empties the employee's board and hides their work.
+        selfId: self.selfId,
+        selfName: self.selfName,
         designation: self.designation,
         matchedBy: self.matchedBy ?? null,
         email: selfRow?.email ?? null,
