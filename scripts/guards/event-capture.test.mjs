@@ -98,6 +98,8 @@ test('D1 standalone counts exclude triggers, read batches keep their result posi
   assert.equal(log().filter(e => e.eventType === 'database.read').length, 3);
   assert.doesNotMatch(JSON.stringify(log()), /private|ignored|SELECT/);
   assert.equal(readTarget('SELECT COUNT(*) FROM core_log'), '');
+  assert.equal(readTarget('SELECT * FROM hlp_log_delivery'), '');
+  assert.equal(readTarget('SELECT * FROM hlp_log_coverage'), 'hlp_log_coverage');
   assert.equal(readTarget("SELECT 'literal with FROM secret'"), 'query');
 });
 

@@ -6,7 +6,7 @@ import { logStatement } from './core-log';
 export function readTarget(sql: string): string {
   const text = sql.replace(/^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/, '');
   if (!/^(?:SELECT|WITH)\b/i.test(text)) return '';
-  if (/\b(?:core_log|hlp_log_\w+|hlp_resolution_queue|sqlite_master|sqlite_schema|CacheGen|EnquiryRowRev|EnquiryDataRev)\b/i.test(text)) return '';
+  if (/\b(?:core_log|hlp_log_(?:delivery|consumer|failure|archive)|hlp_resolution_queue|sqlite_master|sqlite_schema|CacheGen|EnquiryRowRev|EnquiryDataRev)\b/i.test(text)) return '';
   const match = /^SELECT\s+[\w\s".,*()]+?\s+FROM\s+["`\[]?([a-zA-Z_]\w*)\b/i.exec(text);
   return match?.[1] ?? 'query';
 }
