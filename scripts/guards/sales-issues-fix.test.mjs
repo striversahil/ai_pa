@@ -48,14 +48,16 @@ describe('Quotes board is server-paged + searches original EST numbers', () => {
     const query = be('modules', 'core-quote', 'query.ts');
     assert.match(query, /LEFT JOIN Enquiry en ON en\.id = cq\.enquiryId/);
     assert.match(query, /'en\.estNumber', 'en\.enquiryNumber'/);
-    assert.match(store, /facets: \{ statusCounts/);
+    const facets = be('modules', 'core-quote', 'facets.ts');
+    assert.match(facets, /statusCounts/);
+    assert.match(store, /facets,/);
     assert.match(be('worker', 'routes', 'core-quotes.ts'), /org: String\(c\.req\.query\('org'\)/);
   });
 
   it('the board uses usePagedQuery and keeps BU/region facets', () => {
     const board = fe('components', 'core-quote', 'QuotationBoard.tsx');
     assert.match(board, /usePagedQuery<CoreQuote, QuotePage>\("\/core-quotes"/);
-    assert.match(board, /filters: \{ status: statusParam, region, org, segment \}/);
+    assert.match(board, /status: statusParam, region, org, segment, from, to/);
     assert.match(board, /facets\?\.orgCounts/);
     assert.doesNotMatch(board, /limit: 100/);
   });

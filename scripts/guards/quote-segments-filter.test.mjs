@@ -15,13 +15,14 @@ const query = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/mod
 describe('backend quote segments', () => {
   it('resolves segments with the same leaderboard classifier and exposes facets/filter', () => {
     const store = be('modules', 'core-quote', 'store.ts');
+    const facets = be('modules', 'core-quote', 'facets.ts');
     const segments = be('modules', 'core-quote', 'segments.ts');
     assert.match(segments, /getEstimateSegments/);
     assert.match(segments, /applySegmentKind/);
     assert.match(segments, /classifyClients/);
     assert.match(store, /resolveQuoteSegments/);
-    assert.match(store, /segmentCounts/);
-    assert.match(store, /segmentFilterValues/);
+    assert.match(facets, /segmentCounts/);
+    assert.match(facets, /segmentFilterValues/);
     assert.match(be('modules', 'core-quote', 'types.ts'), /segment\?: QuoteSegment/);
     assert.match(be('worker', 'routes', 'core-quotes.ts'), /segment: String\(c\.req\.query\('segment'\)/);
     assert.deepEqual(query.segmentFilterValues('consumer, Reseller,bogus,unclassified'), ['consumer', 'reseller', 'unclassified']);
@@ -56,8 +57,8 @@ describe('frontend quote segment chips + filter', () => {
     assert.match(board, /key: "reseller", label: "Reseller"/);
     assert.match(board, /key: "unclassified", label: "Unclassified"/);
     assert.match(board, /const segment = segments\.join\(","\)/);
-    assert.match(board, /filters: \{ status: statusParam, region, org, segment \}/);
-    assert.match(board, /groups: \{ segments, regions, orgs \}/);
+    assert.match(board, /status: statusParam, region, org, segment, from, to/);
+    assert.match(board, /groups: \{ segments, regions, orgs, so: hasSo/);
     assert.match(board, /setSegments\(Array\.isArray\(v\.groups\?\.segments\)/);
     assert.match(board, /pillClass: segmentPillClass/);
     const api = fe('core-quote', 'api.ts');

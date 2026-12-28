@@ -12,13 +12,14 @@ export function useSavedFilterViews(storageKey: string) {
   const safeViews = useMemo(() => (Array.isArray(views) ? views : []), [views]);
 
   const save = useCallback(
-    (label: string, state: { status: string; groups: Record<string, string[]> }) => {
+    (label: string, state: { status: string; groups: Record<string, string[]>; meta?: Record<string, unknown> }) => {
       const id = `view-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       const view: SavedFilterView = {
         id,
         label: label.trim().slice(0, 60) || "Saved view",
         status: state.status,
         groups: state.groups,
+        ...(state.meta ? { meta: state.meta } : {}),
       };
       setViews([...safeViews.filter((v) => v.label !== view.label), view].slice(-20));
     },

@@ -92,19 +92,28 @@ describe('cloneQuote backend', () => {
 });
 
 describe('clone + Edit Details frontend', () => {
-  it('active quote cards and drawer expose Clone; clone opens Edit Details by default', () => {
+  it('Clone lives ONLY in the drawer next to Declined, behind a confirmation; cards have no Clone', () => {
     const board = fe('components', 'core-quote', 'QuotationBoard.tsx');
-    assert.match(board, /handleClone/);
-    assert.match(board, /cloneQuote\(id\)/);
-    assert.match(board, /initialPane: "items"/);
-    assert.match(board, /onClone=/);
+    assert.doesNotMatch(board, /handleClone/);
+    assert.doesNotMatch(board, /cloneQuote\(id\)/);
+    assert.doesNotMatch(board, /onClone=/);
+    assert.match(board, /onCloned=/);
+    assert.match(board, /setTab\("draft"\)/);
+    assert.match(board, /list\.refresh\(\)/);
     const card = fe('components', 'core-quote', 'QuotationCard.tsx');
-    assert.match(card, /onClone/);
-    assert.match(card, /Clone/);
+    assert.doesNotMatch(card, /onClone/);
+    assert.doesNotMatch(card, /Cloning…|>Clone</);
     const drawer = fe('components', 'core-quote', 'QuotationDrawer.tsx');
     assert.match(drawer, /initialPane\?: Pane/);
+    assert.match(drawer, /setConfirm\("clone"\)/);
+    assert.match(drawer, /confirm === "clone"/);
+    assert.match(drawer, /Clone as draft/);
     assert.match(drawer, /setPane\("items"\)/);
     assert.match(drawer, /Send quotation/);
+    // Clone button sits immediately before Declined in the action row.
+    const cloneIdx = drawer.indexOf('setConfirm("clone")');
+    const declineIdx = drawer.indexOf('setConfirm("decline")');
+    assert.ok(cloneIdx > 0 && declineIdx > cloneIdx, 'Clone button must be next to Declined');
   });
 
   it('save confirmation sits below the Save details button and saving returns to Document tab', () => {
@@ -119,6 +128,14 @@ describe('clone + Edit Details frontend', () => {
     assert.doesNotMatch(drawer, /run\(\(\) => q\.saveHeader\(patch\), "Details saved\."\)/);
     // Draft banner explains the sent stage clearly.
     assert.match(details, /Send quotation/);
+  });
+
+  it('returning from Edit Details to Document resets the drawer scroll to the top', () => {
+    const drawerUi = fe('components', 'ui', 'Drawer.tsx');
+    assert.match(drawerUi, /scrollTopKey\?: string \| number/);
+    assert.match(drawerUi, /el\.scrollTop = 0/);
+    const drawer = fe('components', 'core-quote', 'QuotationDrawer.tsx');
+    assert.match(drawer, /scrollTopKey=\{`\$\{currentId\}:\$\{pane\}`\}/);
   });
 
   it('quote save paints locally first (optimistic) and rolls back on failure', () => {

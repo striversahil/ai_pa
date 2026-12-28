@@ -13,11 +13,21 @@ async function req<T = any>(path: string, init?: RequestInit): Promise<T> {
 }
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
 
+export interface QuoteKpis {
+  open: number;
+  draft: number;
+  sent: number;
+  accepted: number;
+  declined: number;
+  openValue: number;
+  stale: number;
+}
 export interface QuoteFacets {
   statusCounts: Record<string, number>;
   regionCounts: Record<string, number>;
   orgCounts: Record<string, number>;
   segmentCounts: Record<string, number>;
+  kpis: QuoteKpis;
   openCount: number;
   openValue: number;
   stale: number;
@@ -27,23 +37,66 @@ export interface QuotePage {
   facets: QuoteFacets;
 }
 
-export function fetchQuotes(opts: {
-  status?: string[]; q?: string; page?: number; limit?: number;
-  region?: string; org?: string; segment?: string;
+/** Shared list/neighbour query params (strings match the Worker route). */
+export interface QuoteQueryParams {
+  status?: string | string[];
+  q?: string;
+  region?: string;
+  org?: string;
+  segment?: string;
   /** Inclusive IST day window on the quote's created day. */
-  from?: string; to?: string;
-} = {}): Promise<QuotePage> {
+  from?: string;
+  to?: string;
+  /** Inclusive quote-total range (₹). */
+  valueMin?: number | string;
+  valueMax?: number | string;
+  /** Only open quotes with no note for 3+ days. */
+  followUpDue?: boolean | string;
+  /** 'yes' | 'no' — Sales Order linked or not. */
+  hasSo?: string;
+  /** newest | oldest | value_desc | value_asc | activity_desc | activity_asc | due */
+  sort?: string;
+  page?: number;
+  limit?: number;
+}
+
+function quoteQuery(opts: QuoteQueryParams): URLSearchParams {
   const p = new URLSearchParams();
-  if (opts.status?.length) p.set("status", opts.status.join(","));
+  if (Array.isArray(opts.status)) {
+    if (opts.status.length) p.set("status", opts.status.join(","));
+  } else if (opts.status) p.set("status", opts.status);
   if (opts.q) p.set("q", opts.q);
   if (opts.region) p.set("region", opts.region);
   if (opts.org) p.set("org", opts.org);
   if (opts.segment) p.set("segment", opts.segment);
   if (opts.from) p.set("from", opts.from);
   if (opts.to) p.set("to", opts.to);
+  if (opts.valueMin !== undefined && opts.valueMin !== "") p.set("valueMin", String(opts.valueMin));
+  if (opts.valueMax !== undefined && opts.valueMax !== "") p.set("valueMax", String(opts.valueMax));
+  if (opts.followUpDue === true || opts.followUpDue === "1" || opts.followUpDue === "true") p.set("followUpDue", "1");
+  if (opts.hasSo) p.set("hasSo", opts.hasSo);
+  if (opts.sort) p.set("sort", opts.sort);
+  return p;
+}
+
+export function fetchQuotes(opts: QuoteQueryParams = {}): Promise<QuotePage> {
+  const p = quoteQuery(opts);
   p.set("page", String(opts.page ?? 1));
   p.set("limit", String(opts.limit ?? 100));
   return req(`/api/core-quotes?${p}`);
+}
+
+export interface QuoteNeighbors {
+  prevId: string;
+  nextId: string;
+  index: number;
+  total: number;
+}
+
+/** Previous/next quote inside the same filtered + sorted list (all pages). */
+export function fetchQuoteNeighbors(id: string, opts: QuoteQueryParams = {}): Promise<QuoteNeighbors> {
+  const p = quoteQuery(opts);
+  return req(`/api/core-quotes/${encodeURIComponent(id)}/neighbors${p.toString() ? `?${p}` : ""}`);
 }
 
 /** The sales order a quote owns, exactly as the dispatch floor holds it (the

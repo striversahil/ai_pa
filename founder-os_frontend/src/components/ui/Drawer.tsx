@@ -5,7 +5,7 @@
 // House rule (dup-audit `fe.adhoc_modal_overlay`): never hand-roll
 // `fixed inset-0` overlays. Product Line's product + rate editors use this.
 // ESC closes, the backdrop closes, body scroll locks while open.
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { OverlayPortal, OVERLAY_Z } from "./Overlay";
 
@@ -16,10 +16,18 @@ interface DrawerProps {
   /** Tailwind max-width class for the panel, e.g. `max-w-3xl`. */
   width?: string;
   headerRight?: React.ReactNode;
+  /** Changing this key scrolls the drawer body back to the top (e.g. tab switch / save). */
+  scrollTopKey?: string | number;
   children: React.ReactNode;
 }
 
-export function Drawer({ title, subtitle, onClose, width = "max-w-2xl", headerRight, children }: DrawerProps) {
+export function Drawer({ title, subtitle, onClose, width = "max-w-2xl", headerRight, scrollTopKey, children }: DrawerProps) {
+  const scrollRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (scrollTopKey === undefined) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = 0;
+  }, [scrollTopKey]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -42,6 +50,7 @@ export function Drawer({ title, subtitle, onClose, width = "max-w-2xl", headerRi
       onClick={onClose}
     >
       <aside
+        ref={scrollRef}
         className={`w-full ${width} h-full overflow-y-auto overscroll-contain bg-[var(--bg-card)] border-l border-[var(--border-card)] shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >

@@ -10,9 +10,9 @@ import { useCallback, useRef } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import {
   addQuoteNote, cloneQuote, deleteQuoteAttachment, fetchQuote, fetchQuoteAudit,
-  fetchQuoteOrder, quoteAction, saveQuote, uploadQuoteAttachment,
+  fetchQuoteNeighbors, fetchQuoteOrder, quoteAction, saveQuote, uploadQuoteAttachment,
 } from "./api";
-import type { DispatchContext, QuoteAuditRow, QuoteHeaderPatch } from "./api";
+import type { DispatchContext, QuoteAuditRow, QuoteHeaderPatch, QuoteNeighbors, QuoteQueryParams } from "./api";
 import { computeTotals } from "./document";
 import type { CrmOrder } from "@/crm/types";
 import type { CoreQuote, CoreQuoteItem, QuoteDetail } from "./types";
@@ -34,11 +34,17 @@ function withHeaderPatch(detail: QuoteDetail, patch: QuoteHeaderPatch & { items?
   };
 }
 
-export function useQuote(id: string) {
+export function useQuote(id: string, navFilters?: QuoteQueryParams) {
   const query = useLiveQuery<QuoteDetail>(useCallback(() => fetchQuote(id), [id]), { events: ["core-quotes"], deps: [id] });
   const { refresh, setData } = query;
   const dataRef = useRef<QuoteDetail | null>(query.data);
   dataRef.current = query.data;
+  const navKey = JSON.stringify(navFilters ?? null);
+  const nav = useLiveQuery<QuoteNeighbors | null>(
+    useCallback(() => (navFilters ? fetchQuoteNeighbors(id, navFilters) : Promise.resolve(null)), [id, navKey]),
+    { events: ["core-quotes"], deps: [id, navKey] },
+  );
+  const refreshNav = nav.refresh;
   const soId = query.data?.quote.soId ?? "";
   const so = useLiveQuery<{ order: CrmOrder } | null>(
     useCallback(() => (soId ? fetchQuoteOrder(soId) : Promise.resolve(null)), [soId]),
@@ -55,13 +61,15 @@ export function useQuote(id: string) {
     try {
       const saved = await saveQuote(id, patch);
       setData(saved);
+      refreshNav();
       return saved;
     } catch (e) {
       if (before) setData(before);
       refresh();
+      refreshNav();
       throw e;
     }
-  }, [id, refresh, setData]);
+  }, [id, refresh, refreshNav, setData]);
 
   const act = useCallback(async (action: "issue" | "send" | "accept" | "decline", reason = "", dispatch?: DispatchContext) => {
     const before = dataRef.current;
@@ -83,13 +91,15 @@ export function useQuote(id: string) {
       const r = await quoteAction(id, action, reason, dispatch);
       if (r?.quote) setData((prev) => (prev ? { ...prev, quote: { ...prev.quote, ...r.quote } } : prev));
       refresh();
+      refreshNav();
       return r;
     } catch (e) {
       if (before) setData(before);
       refresh();
+      refreshNav();
       throw e;
     }
-  }, [id, refresh, setData]);
+  }, [id, refresh, refreshNav, setData]);
 
   return {
     ...query,
@@ -97,6 +107,9 @@ export function useQuote(id: string) {
     order: so.data?.order ?? null,
     /** The quote's own core_log audit trail, newest first. */
     audit: audit.data?.rows ?? [],
+    /** Previous/next quote in the current filtered list (null when no nav context). */
+    neighbors: nav.data,
+    refreshNeighbors: refreshNav,
     saveItems: (items: CoreQuoteItem[]) => save({ items }),
     saveHeader: (patch: QuoteHeaderPatch) => save(patch),
     clone: () => cloneQuote(id),

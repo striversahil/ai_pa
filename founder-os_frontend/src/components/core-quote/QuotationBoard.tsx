@@ -10,7 +10,7 @@
 // Paging + search run on the SERVER (usePagedQuery): search covers the whole
 // quote table including the linked Enquiry's EST number, so a backfilled
 // quote like EST-024119 (quote no EST-26110129) is always findable.
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Clock, FileText, RefreshCw, Search, Send, Wallet, type LucideIcon } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
@@ -20,14 +20,15 @@ import { ActiveFilterChips, ChangesBanner, ErrorState, FilterPopover, Pager, typ
 import { inrShort } from "@/lib/format";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import { OPEN_QUOTE_STATUSES, UNMAPPED, UNMAPPED_ORG, quoteRow, type QuoteListTab } from "@/core-quote/queue";
-import { cloneQuote } from "@/core-quote/api";
+import { quoteValueBounds, quoteValueLabel, reverseQuoteSort, QUOTE_SORT_OPTIONS, type QuoteValueFilterState } from "@/core-quote/filters";
 import { segmentLabel, segmentPillClass } from "@/components/SegmentChip";
 import type { CoreQuote } from "@/core-quote/types";
-import type { QuotePage } from "@/core-quote/api";
+import type { QuotePage, QuoteQueryParams } from "@/core-quote/api";
 import { REGIONS } from "@/telecalling/regions";
 import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
 import { MemoQuotationCard } from "./QuotationCard";
 import QuotationDrawer from "./QuotationDrawer";
+import QuoteFilterExtras from "./QuoteFilterExtras";
 
 const PAGE = 50;
 const TABS: Array<{ key: QuoteListTab; label: string }> = [
@@ -35,6 +36,7 @@ const TABS: Array<{ key: QuoteListTab; label: string }> = [
   { key: "sent", label: "Sent" },
   { key: "accepted", label: "Accepted" },
   { key: "declined", label: "Declined" },
+  { key: "draft", label: "Draft" },
 ];
 const regionName = (id: string) => REGIONS.find((r) => r.id === id)?.name ?? "";
 const UNMAPPED_KEY = UNMAPPED;
@@ -44,31 +46,54 @@ export default function QuotationBoard() {
   const [regions, setRegions] = useState<string[]>([]);
   const [orgs, setOrgs] = useState<string[]>([]);
   const [segments, setSegments] = useState<string[]>([]);
+  const [sort, setSort] = useState("newest");
+  const [valueFilter, setValueFilter] = useState<QuoteValueFilterState>({ op: "above", a: "", b: "" });
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [followUpDue, setFollowUpDue] = useState(false);
+  const [hasSo, setHasSo] = useState<string[]>([]);
   const [openQuote, setOpenQuote] = useState<{ id: string; initialPane?: "document" | "items" } | null>(null);
-  const [cloningId, setCloningId] = useState<string | null>(null);
-  const [cloneError, setCloneError] = useState<string | null>(null);
   const saved = useSavedFilterViews("quotes-board-filter-views");
 
   const region = regions.join(",");
   const org = orgs.join(",");
   const segment = segments.join(",");
+  const valueBounds = useMemo(() => quoteValueBounds(valueFilter.op, valueFilter.a, valueFilter.b), [valueFilter]);
+  const valueActive = valueBounds.valueMin !== undefined || valueBounds.valueMax !== undefined;
   const statusParam = tab === "open" ? OPEN_QUOTE_STATUSES.join(",") : tab;
   const list = usePagedQuery<CoreQuote, QuotePage>("/core-quotes", {
     events: ["core-quotes"],
-    filters: { status: statusParam, region, org, segment },
+    filters: {
+      status: statusParam, region, org, segment, from, to,
+      valueMin: valueBounds.valueMin ?? "", valueMax: valueBounds.valueMax ?? "",
+      followUpDue: followUpDue ? "1" : "", hasSo: hasSo.join(","), sort,
+    },
     limit: PAGE,
   });
   const orgsLive = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000, staleMs: 300_000 });
   const organizations = orgsLive.data?.organizations ?? [];
   const facets = list.data?.facets;
   const statusCounts = facets?.statusCounts ?? {};
+  const kpis = facets?.kpis;
+  const kpiUpdating = list.loading && list.hasData;
   const tabCounts: Record<QuoteListTab, number> = {
-    open: (statusCounts.draft ?? 0) + (statusCounts.issued ?? 0) + (statusCounts.sent ?? 0),
-    sent: statusCounts.sent ?? 0,
-    accepted: statusCounts.accepted ?? 0,
-    declined: statusCounts.declined ?? 0,
+    open: kpis?.open ?? ((statusCounts.draft ?? 0) + (statusCounts.issued ?? 0) + (statusCounts.sent ?? 0)),
+    draft: kpis?.draft ?? statusCounts.draft ?? 0,
+    sent: kpis?.sent ?? statusCounts.sent ?? 0,
+    accepted: kpis?.accepted ?? statusCounts.accepted ?? 0,
+    declined: kpis?.declined ?? statusCounts.declined ?? 0,
   };
   const rows = useMemo(() => list.rows.map((q) => quoteRow(q)), [list.rows]);
+  const navFilters = useMemo<QuoteQueryParams>(() => ({
+    status: statusParam,
+    q: list.appliedQ,
+    region, org, segment, from, to,
+    valueMin: valueBounds.valueMin,
+    valueMax: valueBounds.valueMax,
+    followUpDue,
+    hasSo: hasSo.join(","),
+    sort,
+  }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, followUpDue, hasSo, sort]);
 
   useEffect(() => {
     if (list.page > list.totalPages) list.setPage(list.totalPages);
@@ -102,8 +127,32 @@ export default function QuotationBoard() {
     ...(organizations.length > 0 || orgs.length > 0
       ? [{ key: "orgs", label: "Business units", options: orgOptions, selected: orgs, onChange: setOrgs }]
       : []),
+    {
+      key: "so", label: "Sales order",
+      options: [{ key: "yes", label: "Linked" }, { key: "no", label: "Not linked" }],
+      selected: hasSo, onChange: setHasSo,
+    },
+    {
+      key: "flags", label: "Follow-up",
+      options: [{ key: "due", label: "Due 3+ days" }],
+      selected: followUpDue ? ["due"] : [],
+      onChange: (next) => setFollowUpDue(next.includes("due")),
+    },
   ];
   const activeChips: ActiveChip[] = [
+    ...(valueActive ? [{
+      key: "value",
+      label: quoteValueLabel(valueFilter.op, valueFilter.a, valueFilter.b),
+      onRemove: () => setValueFilter({ op: valueFilter.op, a: "", b: "" }),
+    }] : []),
+    ...(from ? [{ key: "from", label: `Created from ${from}`, onRemove: () => setFrom("") }] : []),
+    ...(to ? [{ key: "to", label: `Created to ${to}`, onRemove: () => setTo("") }] : []),
+    ...(followUpDue ? [{ key: "due", label: "Follow-up due only", onRemove: () => setFollowUpDue(false) }] : []),
+    ...hasSo.map((v) => ({
+      key: `so:${v}`,
+      label: v === "yes" ? "Sales order linked" : "Sales order not linked",
+      onRemove: () => setHasSo((prev) => prev.filter((x) => x !== v)),
+    })),
     ...segments.map((sg) => ({
       key: `segment:${sg}`,
       label: segmentLabel(sg === "unclassified" ? "" : sg),
@@ -120,17 +169,9 @@ export default function QuotationBoard() {
       return { key: `org:${o}`, label, onRemove: () => setOrgs((prev) => prev.filter((x) => x !== o)) };
     }),
   ];
-  const resetFilters = () => { setSegments([]); setRegions([]); setOrgs([]); };
-  const handleClone = async (id: string) => {
-    setCloneError(null);
-    setCloningId(id);
-    try {
-      const r = await cloneQuote(id);
-      setOpenQuote({ id: r.quote.id, initialPane: "items" });
-      list.refresh();
-    } catch (e: any) {
-      setCloneError(e?.message || "Could not clone the quote");
-    } finally { setCloningId(null); }
+  const resetFilters = () => {
+    setSegments([]); setRegions([]); setOrgs([]); setHasSo([]); setFollowUpDue(false);
+    setValueFilter({ op: "above", a: "", b: "" }); setFrom(""); setTo(""); setSort("newest");
   };
 
   return (
@@ -152,12 +193,15 @@ export default function QuotationBoard() {
         </button>
       </header>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Kpi label="Open" value={tabCounts.open} icon={FileText} accent="text-indigo-600 dark:text-indigo-400" />
-        <Kpi label="Follow-up due" value={facets?.stale ?? 0} hint="no note in 3+ days" icon={Clock} accent="text-amber-600 dark:text-amber-400" />
-        <Kpi label="Sent" value={tabCounts.sent} icon={Send} accent="text-sky-600 dark:text-sky-400" />
-        <Kpi label="Accepted" value={tabCounts.accepted} icon={CheckCircle2} accent="text-emerald-600 dark:text-emerald-400" />
-        <Kpi label="Open value" value={inrShort(facets?.openValue ?? 0)} icon={Wallet} accent="text-zinc-700 dark:text-zinc-200" />
+      <div
+        className={`grid grid-cols-2 gap-3 transition-opacity md:grid-cols-3 xl:grid-cols-5 ${kpiUpdating ? "opacity-60" : ""}`}
+        aria-busy={kpiUpdating}
+      >
+        <Kpi label="Open" value={kpis?.open ?? 0} icon={FileText} accent="text-indigo-600 dark:text-indigo-400" />
+        <Kpi label="Follow-up due" value={kpis?.stale ?? 0} hint="no note in 3+ days" icon={Clock} accent="text-amber-600 dark:text-amber-400" />
+        <Kpi label="Sent" value={kpis?.sent ?? 0} icon={Send} accent="text-sky-600 dark:text-sky-400" />
+        <Kpi label="Accepted" value={kpis?.accepted ?? 0} icon={CheckCircle2} accent="text-emerald-600 dark:text-emerald-400" />
+        <Kpi label="Open value" value={inrShort(kpis?.openValue ?? 0)} icon={Wallet} accent="text-zinc-700 dark:text-zinc-200" />
       </div>
 
       <nav className="flex gap-1 overflow-x-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 md:flex-wrap" aria-label="Quote status">
@@ -195,16 +239,49 @@ export default function QuotationBoard() {
         </div>
         <FilterPopover
           title="Filter Quotes"
-          subtitle="Customer type, regions and business units."
+          subtitle="Sort, value, customer type, regions and business units."
           groups={groups}
+          sort={{
+            options: QUOTE_SORT_OPTIONS,
+            value: sort,
+            onChange: setSort,
+            onReverse: () => setSort((s) => reverseQuoteSort(s)),
+            reverseDisabled: sort === "due",
+          }}
+          extra={
+            <QuoteFilterExtras
+              value={valueFilter}
+              onValueChange={setValueFilter}
+              from={from}
+              to={to}
+              onFromChange={setFrom}
+              onToChange={setTo}
+            />
+          }
           activeCount={activeChips.length}
           onReset={resetFilters}
           savedViews={saved.views}
-          onSaveView={(label) => saved.save(label, { status: "", groups: { segments, regions, orgs } })}
+          onSaveView={(label) => saved.save(label, {
+            status: "",
+            groups: { segments, regions, orgs, so: hasSo, flags: followUpDue ? ["due"] : [] },
+            meta: { valueFilter, from, to, sort },
+          })}
           onApplyView={(v) => {
             setSegments(Array.isArray(v.groups?.segments) ? v.groups.segments : []);
             setRegions(Array.isArray(v.groups?.regions) ? v.groups.regions : []);
             setOrgs(Array.isArray(v.groups?.orgs) ? v.groups.orgs : []);
+            setHasSo(Array.isArray(v.groups?.so) ? v.groups.so : []);
+            setFollowUpDue(Array.isArray(v.groups?.flags) && v.groups.flags.includes("due"));
+            const meta = (v.meta ?? {}) as Record<string, unknown>;
+            const vf = meta.valueFilter as Partial<QuoteValueFilterState> | undefined;
+            setValueFilter({
+              op: vf?.op === "below" || vf?.op === "between" ? vf.op : "above",
+              a: typeof vf?.a === "string" ? vf.a : "",
+              b: typeof vf?.b === "string" ? vf.b : "",
+            });
+            setFrom(typeof meta.from === "string" ? meta.from : "");
+            setTo(typeof meta.to === "string" ? meta.to : "");
+            setSort(typeof meta.sort === "string" ? meta.sort : "newest");
           }}
           onDeleteView={saved.remove}
         />
@@ -213,8 +290,8 @@ export default function QuotationBoard() {
             <div>
               <span className="font-semibold text-zinc-700 dark:text-zinc-200">{list.total} quote{list.total === 1 ? "" : "s"}</span>
               {" · "}
-              <span className="font-semibold text-indigo-600 dark:text-indigo-400">{inrShort(facets?.openValue ?? 0)} open</span>
-              {facets?.stale ? <> · <span className="font-semibold text-amber-600 dark:text-amber-400">{facets.stale} due</span></> : null}
+              <span className="font-semibold text-indigo-600 dark:text-indigo-400">{inrShort(kpis?.openValue ?? 0)} open</span>
+              {kpis?.stale ? <> · <span className="font-semibold text-amber-600 dark:text-amber-400">{kpis.stale} due</span></> : null}
             </div>
           ) : null}
           {list.q.trim() ? (
@@ -224,7 +301,6 @@ export default function QuotationBoard() {
       </div>
 
       <ActiveFilterChips chips={activeChips} onClearAll={resetFilters} />
-      {cloneError ? <p className="text-xs font-semibold text-[var(--color-danger)]">{cloneError}</p> : null}
 
       <ChangesBanner count={list.changes} onRefresh={list.refresh} />
 
@@ -232,20 +308,30 @@ export default function QuotationBoard() {
         <DispatchSkeleton />
       ) : rows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          {list.q.trim() ? "No quote matches this search." : tab === "open" ? "No open quotes — open a rates-ready enquiry in Lead Engine to create one." : "No quotes in this view."}
+          {list.q.trim() ? "No quote matches this search." : tab === "open" ? "No open quotes — open a rates-ready enquiry in Lead Engine to create one." : tab === "draft" ? "No draft quotes — clone an active quote from its drawer." : "No quotes in this view."}
         </div>
       ) : (
         <>
           <div className="space-y-2.5">
             {rows.map((row) => (
-              <MemoQuotationCard key={row.key} row={row} onOpen={() => setOpenQuote({ id: row.quote.id })} onClone={() => { void handleClone(row.quote.id); }} cloning={cloningId === row.quote.id} />
+              <MemoQuotationCard key={row.key} row={row} onOpen={() => setOpenQuote({ id: row.quote.id })} />
             ))}
           </div>
           <Pager page={list.page} limit={PAGE} total={list.total} totalPages={list.totalPages} onPage={list.setPage} noun="quotes" />
         </>
       )}
 
-      {openQuote ? <QuotationDrawer id={openQuote.id} initialPane={openQuote.initialPane} onClose={() => setOpenQuote(null)} /> : null}
+      {openQuote ? (
+        <QuotationDrawer
+          id={openQuote.id}
+          initialPane={openQuote.initialPane}
+          onClose={() => setOpenQuote(null)}
+          onChanged={list.refresh}
+          onCloned={(newId) => { setOpenQuote({ id: newId, initialPane: "items" }); setTab("draft"); list.refresh(); }}
+          navFilters={navFilters}
+          onNavigate={(newId) => setOpenQuote({ id: newId })}
+        />
+      ) : null}
     </div>
   );
 }

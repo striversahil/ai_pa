@@ -83,6 +83,8 @@ export function usePagedQuery<T, R extends Paged<T> = Paged<T>>(base: string, op
     limit,
     setPage,
     q,
+    /** Debounced search actually sent to the server (for neighbour queries). */
+    appliedQ: debouncedQ,
     setQ,
     loading: query.loading,
     refreshing: query.refreshing,

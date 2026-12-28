@@ -269,7 +269,14 @@ export default function QuoteAnalyzer() {
         )}
       </section>
 
-      {openId ? <QuotationDrawer id={openId} onClose={() => setOpenId(null)} /> : null}
+      {openId ? (
+        <QuotationDrawer
+          id={openId}
+          onClose={() => setOpenId(null)}
+          navFilters={{ status: OPEN_QUOTE_STATUSES.join(","), region, org, q: query.trim() }}
+          onNavigate={(id) => setOpenId(id)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -13,17 +13,38 @@ export interface ListFilters {
   /** Inclusive IST day window on the quote's created day ('' = open ended). */
   from?: string;
   to?: string;
+  /** Inclusive quote-total range (₹). */
+  valueMin?: number;
+  valueMax?: number;
+  /** Only open quotes with no note for 3+ days. */
+  followUpDue?: boolean;
+  /** 'yes' = linked to a Sales Order; 'no' = not linked; '' = any. */
+  hasSo?: string;
+  /** Sort key (see facets.ts#normalizeSort). */
+  sort?: string;
+}
+
+export interface QuoteKpis {
+  open: number;
+  draft: number;
+  sent: number;
+  accepted: number;
+  declined: number;
+  openValue: number;
+  stale: number;
 }
 
 export interface QuoteFacets {
-  /** Counts per status under the active q/region/org/segment (tab badges). */
+  /** Counts per status under the active q/region/org/segment/value/date filters (tab badges). */
   statusCounts: Record<string, number>;
-  /** Counts per region under the active q/status/org/segment (region chips). */
+  /** Counts per region under the active q/status/org/segment/value/date filters (region chips). */
   regionCounts: Record<string, number>;
-  /** Counts per org under the active q/status/region/segment (business-unit chips). */
+  /** Counts per org under the active q/status/region/segment/value/date filters (business-unit chips). */
   orgCounts: Record<string, number>;
-  /** Counts per customer type under the active q/status/region/org. */
+  /** Counts per customer type under the active q/status/region/org/value/date filters. */
   segmentCounts: Record<string, number>;
+  /** KPI tiles: every active filter applied (status tabs are views, not KPI filters). */
+  kpis: QuoteKpis;
   openCount: number;
   openValue: number;
   stale: number;
@@ -58,6 +79,16 @@ export function quoteWhere(f: ListFilters, q: string, omit?: 'status' | 'region'
       binds.push(...vals);
     }
   }
+  if (f.valueMin !== undefined && Number.isFinite(Number(f.valueMin))) {
+    where.push(`cq.total >= ?`);
+    binds.push(Number(f.valueMin));
+  }
+  if (f.valueMax !== undefined && Number.isFinite(Number(f.valueMax))) {
+    where.push(`cq.total <= ?`);
+    binds.push(Number(f.valueMax));
+  }
+  if (f.hasSo === 'yes') where.push(`COALESCE(cq.soId, '') <> ''`);
+  if (f.hasSo === 'no') where.push(`COALESCE(cq.soId, '') = ''`);
   // Mirror of the FE's istDayOf: the stored instant's IST calendar day.
   if (f.from) { where.push(`date(cq.createdAt, '+330 minutes') >= ?`); binds.push(f.from); }
   if (f.to) { where.push(`date(cq.createdAt, '+330 minutes') <= ?`); binds.push(f.to); }

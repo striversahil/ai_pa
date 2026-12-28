@@ -9,12 +9,11 @@ import { prisma } from '../../shared/prisma';
 import { pageResult, type PageRequest, type Paged } from '../../shared/paging';
 import { safeJsonParse } from '../../shared/json';
 import { parseItemMedia } from '../../shared/item-media';
+import { computeQuoteFacets, filterQuoteMeta, sortQuoteMeta } from './facets';
+import { loadQuoteMeta } from './meta';
 import { resolveQuoteSegments } from './segments';
-import {
-  orgFilterValues, QUOTE_FROM, quoteWhere, regionFilterValues, segmentFilterValues,
-  type ListFilters, type QuoteFacets,
-} from './query';
-import type { CoreQuote, CoreQuoteItem, QuoteAttachment, QuoteComment, QuoteRow, QuoteSegment, QuoteStatus } from './types';
+import { QUOTE_FROM, type ListFilters, type QuoteFacets } from './query';
+import type { CoreQuote, CoreQuoteItem, QuoteAttachment, QuoteComment, QuoteRow, QuoteStatus } from './types';
 
 export type { ListFilters, QuoteFacets } from './query';
 
@@ -70,85 +69,17 @@ const LISTED_SQL = `(SELECT MAX(c.at) FROM core_quote_comment c WHERE c.quoteId 
 const SO_SQL = `so.lifecycle AS soLifecycle, so.value AS soValue`;
 const SO_FROM = `core_quote cq LEFT JOIN "CrmSalesOrder" so ON so.id = cq.soId`;
 
-const OPEN_STATUSES = new Set(['draft', 'issued', 'sent']);
-
-type MetaRow = {
-  id: string; clientName: string; status: string; region: string; org: string;
-  total: number; createdAt: string; updatedAt: string; zohoEstimateId: string;
-  activityAt: string; segment: QuoteSegment;
-};
-
 /**
- * The Quotes board list: server paging + exact whole-table facets including
- * the customer-type segment (Consumer / Reseller / Unclassified). Segments
+ * The Quotes board list: server paging, sorting + exact whole-table facets
+ * (including the customer-type segment and filtered KPI tiles). Segments
  * come from the SAME leaderboard classifier, so chips/filters match the board.
  */
 export async function listQuotes(
   d1: any, req: PageRequest, f: ListFilters,
 ): Promise<Paged<QuoteRow & { lastNoteAt: string; sourceEstimateNumber: string; sourceEnquiryNumber: string }> & { facets: QuoteFacets }> {
-  // Meta pass over every row matching search + date window; status/region/org/
-  // segment are applied in JS so all facets can omit their own dimension.
-  const base = quoteWhere({ ...f, status: [], region: '', org: '' }, req.q);
-  const baseWhere = base.where.length ? ` WHERE ${base.where.join(' AND ')}` : '';
-  const metaRes = await d1.prepare(
-    `SELECT cq.id, cq.clientName, cq.status, cq.region, COALESCE(cq.org, '') AS org, cq.total,
-            cq.createdAt, cq.updatedAt, COALESCE(cq.zohoEstimateId, '') AS zohoEstimateId,
-            COALESCE((SELECT MAX(c2.at) FROM core_quote_comment c2 WHERE c2.quoteId = cq.id AND c2.kind = 'note'), cq.updatedAt, cq.createdAt) AS activityAt
-       FROM core_quote cq LEFT JOIN Enquiry en ON en.id = cq.enquiryId${baseWhere}
-      ORDER BY cq.createdAt DESC, cq.id DESC`,
-  ).bind(...base.binds).all().catch(() => ({ results: [] }));
-  const rawMeta = ((metaRes as any)?.results ?? []) as any[];
-  const segMap = await resolveQuoteSegments(rawMeta.map((r) => ({
-    id: s(r.id), clientName: s(r.clientName), zohoEstimateId: s(r.zohoEstimateId),
-  })));
-  const meta: MetaRow[] = rawMeta.map((r) => ({
-    id: s(r.id), clientName: s(r.clientName), status: s(r.status), region: s(r.region), org: s(r.org),
-    total: n(r.total), createdAt: s(r.createdAt), updatedAt: s(r.updatedAt), zohoEstimateId: s(r.zohoEstimateId),
-    activityAt: s(r.activityAt), segment: segMap.get(s(r.id)) ?? '',
-  }));
-
-  const segFilter = segmentFilterValues(f.segment ?? '');
-  const regionVals = regionFilterValues(f.region);
-  const orgVals = orgFilterValues(f.org ?? '');
-  const cutoff = new Date(Date.now() - 3 * 86400000).toISOString();
-  const statusOk = (r: MetaRow) => !f.status.length || f.status.includes(r.status);
-  const regionOk = (r: MetaRow) => !regionVals || regionVals.includes(r.region);
-  const orgOk = (r: MetaRow) => !orgVals || orgVals.includes(r.org);
-  const segKey = (r: MetaRow) => r.segment || 'unclassified';
-  const segOk = (r: MetaRow) => !segFilter.length || segFilter.includes(segKey(r));
-  const isStale = (r: MetaRow) => OPEN_STATUSES.has(r.status) && r.activityAt <= cutoff;
-
-  const statusCounts: Record<string, number> = {};
-  const regionCounts: Record<string, number> = { '': 0 };
-  const orgCounts: Record<string, number> = { '': 0 };
-  const segmentCounts: Record<string, number> = { '': 0, consumer: 0, reseller: 0, unclassified: 0 };
-  let openCount = 0;
-  let openValue = 0;
-  let stale = 0;
-  for (const r of meta) {
-    if (regionOk(r) && orgOk(r) && segOk(r)) {
-      statusCounts[r.status] = (statusCounts[r.status] ?? 0) + 1;
-      if (OPEN_STATUSES.has(r.status)) { openCount += 1; openValue += r.total; }
-      if (isStale(r)) stale += 1;
-    }
-    if (statusOk(r) && orgOk(r) && segOk(r)) {
-      const k = r.region || 'unmapped';
-      regionCounts[k] = (regionCounts[k] ?? 0) + 1;
-      regionCounts[''] += 1;
-    }
-    if (statusOk(r) && regionOk(r) && segOk(r)) {
-      const k = r.org || 'unmapped';
-      orgCounts[k] = (orgCounts[k] ?? 0) + 1;
-      orgCounts[''] += 1;
-    }
-    if (statusOk(r) && regionOk(r) && orgOk(r)) {
-      const k = segKey(r);
-      segmentCounts[k] = (segmentCounts[k] ?? 0) + 1;
-      segmentCounts[''] += 1;
-    }
-  }
-
-  const filtered = meta.filter((r) => statusOk(r) && regionOk(r) && orgOk(r) && segOk(r));
+  const meta = await loadQuoteMeta(d1, f, req.q);
+  const facets = computeQuoteFacets(meta, f);
+  const filtered = sortQuoteMeta(filterQuoteMeta(meta, f), f.sort ?? '');
   const total = filtered.length;
   const pageSlice = filtered.slice(req.offset, req.offset + req.limit);
   const ids = pageSlice.map((r) => r.id);
@@ -174,7 +105,7 @@ export async function listQuotes(
   }).filter(Boolean) as Array<QuoteRow & { lastNoteAt: string; sourceEstimateNumber: string; sourceEnquiryNumber: string }>;
   return {
     ...pageResult(rows, total, req),
-    facets: { statusCounts, regionCounts, orgCounts, segmentCounts, openCount, openValue, stale },
+    facets,
   };
 }
 

@@ -25,6 +25,7 @@ import {
   resolveDispatchSelection,
 } from "@/core-quote/dispatch-config";
 import { useQuote } from "@/core-quote/useQuote";
+import type { QuoteQueryParams } from "@/core-quote/api";
 import { LIFECYCLE_META } from "@/crm/types";
 import QuoteAuditTrail from "./QuoteAuditTrail";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
@@ -46,9 +47,22 @@ function Fact({ label, value, mono }: { label: string; value?: string; mono?: bo
   );
 }
 
-export default function QuotationDrawer({ id, initialPane = "document", onClose }: { id: string; initialPane?: Pane; onClose: () => void }) {
+export default function QuotationDrawer({
+  id, initialPane = "document", onClose, onChanged, onCloned, navFilters, onNavigate,
+}: {
+  id: string;
+  initialPane?: Pane;
+  onClose: () => void;
+  /** A write from the drawer changed the board list. */
+  onChanged?: () => void;
+  /** A clone was created (board can switch to the Draft tab / track it). */
+  onCloned?: (quoteId: string) => void;
+  /** Current board filters/sort — drives Previous / Next across all pages. */
+  navFilters?: QuoteQueryParams;
+  onNavigate?: (id: string) => void;
+}) {
   const [currentId, setCurrentId] = useState(id);
-  const q = useQuote(currentId);
+  const q = useQuote(currentId, navFilters);
   const [pane, setPane] = useState<Pane>(initialPane);
   useEffect(() => {
     setCurrentId(id);
@@ -56,7 +70,7 @@ export default function QuotationDrawer({ id, initialPane = "document", onClose 
   }, [id, initialPane]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
-  const [confirm, setConfirm] = useState<"accept" | "decline" | null>(null);
+  const [confirm, setConfirm] = useState<"accept" | "decline" | "clone" | null>(null);
   const [reason, setReason] = useState("");
   // Accept is the hand-off to dispatch: reference, payment note and the
   // nested Transport & Delivery category + method are mandatory; remarks are
@@ -93,7 +107,22 @@ export default function QuotationDrawer({ id, initialPane = "document", onClose 
   /** fn may return its own success text (e.g. the created SO number). */
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true); setMsg(null);
-    try { const r = await fn(); setMsg({ tone: "ok", text: typeof r === "string" ? r : ok }); } catch (e: any) { setMsg({ tone: "err", text: e?.message || "Action failed" }); } finally { setBusy(false); }
+    try {
+      const r = await fn();
+      setMsg({ tone: "ok", text: typeof r === "string" ? r : ok });
+      onChanged?.();
+    } catch (e: any) {
+      setMsg({ tone: "err", text: e?.message || "Action failed" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const go = (nextId?: string) => {
+    if (!nextId) return;
+    setMsg(null);
+    setPane("document");
+    if (onNavigate) onNavigate(nextId);
+    else setCurrentId(nextId);
   };
 
   if (!detail || !doc) {
@@ -112,6 +141,7 @@ export default function QuotationDrawer({ id, initialPane = "document", onClose 
       subtitle={`${quote.quoteNo} · ${inr(Number(quote.total) || 0)}`}
       onClose={onClose}
       width="max-w-6xl"
+      scrollTopKey={`${currentId}:${pane}`}
       headerRight={
         <span className="flex items-center gap-2">
           <SegmentChip segment={quote.segment} />
@@ -121,25 +151,24 @@ export default function QuotationDrawer({ id, initialPane = "document", onClose 
     >
       <div className="space-y-4 p-0 md:p-5">
         <div className="flex flex-wrap items-center gap-2">
+          {navFilters ? (
+            <>
+              <Button size="sm" variant="secondary" disabled={busy || !q.neighbors?.prevId} onClick={() => go(q.neighbors?.prevId)}>Previous</Button>
+              <Button size="sm" variant="secondary" disabled={busy || !q.neighbors?.nextId} onClick={() => go(q.neighbors?.nextId)}>Next</Button>
+              {q.neighbors?.total ? (
+                <span className="text-[10px] font-semibold text-[var(--text-tertiary)]">
+                  {q.neighbors.index || "–"} of {q.neighbors.total}
+                </span>
+              ) : null}
+            </>
+          ) : null}
           <Button size="sm" variant="secondary" icon={<Printer size={13} />} onClick={() => { if (!printQuote(doc, detail.template)) setMsg({ tone: "err", text: "Allow pop-ups for this site, then press Print / Save PDF again." }); }}>Print / Save PDF</Button>
           <span className="flex-1" />
-          {editable ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => run(async () => {
-                const r = await q.clone();
-                setCurrentId(r.quote.id);
-                setPane("items");
-                return `Cloned as ${r.quote.quoteNo} — draft. Check prices, save and send.`;
-              }, "Cloned as draft.")}
-            >
-              Clone
-            </Button>
-          ) : null}
           {quote.status === "draft" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Sent to the client.")}>Send quotation</Button> : null}
           {quote.status === "issued" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Marked sent to the client.")}>Mark sent</Button> : null}
+          {editable ? (
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirm("clone")}>Clone</Button>
+          ) : null}
           {quote.status === "draft" || quote.status === "issued" || quote.status === "sent" ? (
             <>
               <Button size="sm" variant="danger" disabled={busy} onClick={() => setConfirm("decline")}>Declined</Button>
@@ -192,10 +221,11 @@ export default function QuotationDrawer({ id, initialPane = "document", onClose 
               <QuoteEditDetails
                 detail={detail}
                 busy={busy}
-                onSave={async (patch) => { setMsg(null); await q.saveHeader(patch); }}
+                onSave={async (patch) => { setMsg(null); await q.saveHeader(patch); onChanged?.(); }}
                 onSaved={() => setPane("document")}
                 onPickCustomer={async (hit) => {
                   const res = await q.saveHeader({ customerId: hit.id, clientName: hit.name });
+                  onChanged?.();
                   return res?.quote ?? null;
                 }}
                 onUploadAttachment={(file) => q.uploadAttachment(file)}
@@ -248,12 +278,17 @@ export default function QuotationDrawer({ id, initialPane = "document", onClose 
 
       <ConfirmDialog
         open={confirm !== null}
-        title={confirm === "accept" ? `Accept ${quote.quoteNo}?` : `Mark ${quote.quoteNo} declined?`}
+        title={confirm === "accept" ? `Accept ${quote.quoteNo}?` : confirm === "decline" ? `Mark ${quote.quoteNo} declined?` : `Clone ${quote.quoteNo}?`}
         danger={confirm === "decline"}
         busy={busy}
-        confirmLabel={confirm === "accept" ? "Accept + create SO" : "Mark declined"}
+        confirmLabel={confirm === "accept" ? "Accept + create SO" : confirm === "decline" ? "Mark declined" : "Clone as draft"}
         confirmDisabled={confirm === "accept" && !dispatchReady}
-        message={confirm === "accept" ? (
+        message={confirm === "clone" ? (
+          <p>
+            Creates a <b>new draft quotation</b> with the same client details and product requirements.
+            Current prices, discounts and GST stay as editable defaults; {quote.quoteNo} stays unchanged.
+          </p>
+        ) : confirm === "accept" ? (
           <div className="space-y-2">
             <p>An <b>unscheduled Sales Order</b> for {inr(Number(quote.total) || 0)} with these {detail.items.length} lines is created on the CRM dispatch floor. A quotation creates its SO only once.</p>
             <label className="block">
@@ -328,6 +363,16 @@ export default function QuotationDrawer({ id, initialPane = "document", onClose 
         onConfirm={() => {
           const action = confirm!;
           setConfirm(null);
+          if (action === "clone") {
+            void run(async () => {
+              const r = await q.clone();
+              setCurrentId(r.quote.id);
+              setPane("items");
+              onCloned?.(r.quote.id);
+              return `Cloned as ${r.quote.quoteNo} — draft. Check prices, save and send.`;
+            }, "Cloned as draft.");
+            return;
+          }
           void run(async () => {
             const r = await q.act(action, action === "decline" ? reason : "", action === "accept" ? {
               note: dispatchNote,

@@ -17,6 +17,8 @@ import { readBody, writeError } from '../http';
 import { parsePageQuery } from '../../shared/paging';
 import { loadLabelResolver, resolvePlatformActorName } from '../../shared/employee-name-store';
 import { listQuotes } from '../../modules/core-quote/store';
+import { quoteNeighbors } from '../../modules/core-quote/neighbors';
+import type { ListFilters } from '../../modules/core-quote/query';
 import { listQuoteAudit } from '../../modules/core-quote/audit';
 import { addNote, createFromEnquiry, patchQuote, quoteDetail, transitionQuote } from '../../modules/core-quote/service';
 import { cloneQuote } from '../../modules/core-quote/clone';
@@ -62,23 +64,49 @@ const day = (raw: string | undefined): string => {
   const v = String(raw ?? '').trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
 };
+const num = (raw: string | undefined): number | undefined => {
+  const v = String(raw ?? '').trim();
+  if (!v) return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+};
+const flag = (raw: string | undefined): boolean => ['1', 'true', 'yes'].includes(String(raw ?? '').trim().toLowerCase());
+
+/** Parse the shared Quotes-board list filters (list + drawer neighbours). */
+function listFilters(c: any): ListFilters {
+  const hasSoRaw = String(c.req.query('hasSo') ?? '').trim().toLowerCase();
+  return {
+    status: String(c.req.query('status') ?? '').split(',').filter((s) => (QUOTE_STATUSES as readonly string[]).includes(s)),
+    region: String(c.req.query('region') ?? ''),
+    org: String(c.req.query('org') ?? ''),
+    segment: String(c.req.query('segment') ?? ''),
+    from: day(c.req.query('from')),
+    to: day(c.req.query('to')),
+    valueMin: num(c.req.query('valueMin')),
+    valueMax: num(c.req.query('valueMax')),
+    followUpDue: flag(c.req.query('followUpDue')),
+    hasSo: hasSoRaw === 'yes' || hasSoRaw === 'no' ? hasSoRaw : '',
+    sort: String(c.req.query('sort') ?? ''),
+  };
+}
 
 export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/core-quotes', async (c) => {
     try {
       await actorOr403(c);
-      const status = String(c.req.query('status') ?? '').split(',').filter((s) => (QUOTE_STATUSES as readonly string[]).includes(s));
-      const page = await listQuotes(c.env.DB, parsePageQuery((k) => c.req.query(k)), {
-        status,
-        region: String(c.req.query('region') ?? ''),
-        org: String(c.req.query('org') ?? ''),
-        segment: String(c.req.query('segment') ?? ''),
-        from: day(c.req.query('from')),
-        to: day(c.req.query('to')),
-      });
+      const page = await listQuotes(c.env.DB, parsePageQuery((k) => c.req.query(k)), listFilters(c));
       const fix = await nameFixer();
       return c.json({ ...page, rows: page.rows.map((r) => presentQuote(r, fix)) });
     } catch (e) { return writeError(c, e, 'quotations failed'); }
+  });
+
+  app.get('/api/core-quotes/:id/neighbors', async (c) => {
+    try {
+      await actorOr403(c);
+      const req = parsePageQuery((k) => c.req.query(k));
+      const nav = await quoteNeighbors(c.env.DB, listFilters(c), req.q, c.req.param('id'));
+      return c.json(nav);
+    } catch (e) { return writeError(c, e, 'quote neighbours failed'); }
   });
 
   app.post('/api/core-quotes', async (c) => {
