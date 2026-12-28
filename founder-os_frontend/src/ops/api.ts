@@ -19,7 +19,15 @@ export type RecordedEvent = {
   entityType: string; entityId: string; actorId: string; source: string;
 };
 
-export function fetchRecorded(page: number, limit: number, q: string, kind: string, until: number) {
+export function fetchRecorded(limit: number, q: string, kind: string, until: number) {
+  const qs = new URLSearchParams({ cursor: "1", limit: String(limit), q, kind, until: String(until) });
+  return api.get<{ rows: RecordedEvent[]; head: number; next: number | null }>(
+    `/ops/unclassified/recorded?${qs}`,
+  );
+}
+
+export function fetchRecordedStats(q: string, kind: string, until: number) {
+  const page = 1, limit = 1;
   const qs = new URLSearchParams({ page: String(page), limit: String(limit), q, kind, until: String(until) });
   return api.get<{ rows: RecordedEvent[]; triggers: number; head: number; page: number; limit: number; total: number; totalPages: number }>(
     `/ops/unclassified/recorded?${qs}`,

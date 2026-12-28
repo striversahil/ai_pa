@@ -17,6 +17,7 @@ function fixture() {
   const migration = n => readFileSync(join(BACKEND_DIR, 'migrations', n), 'utf8');
   sql.exec(migration('0218_core_log.sql').split('-- CRM dispatch audit')[0]);
   sql.exec(migration('0225_core_log_envelope.sql'));
+  sql.exec(migration('0286_sparse_event_indexes.sql'));
   sql.exec(`CREATE TABLE Enquiry(id TEXT PRIMARY KEY, note TEXT);
     CREATE TABLE Detail(id INTEGER PRIMARY KEY, parent TEXT REFERENCES Enquiry(id) ON DELETE CASCADE);
     CREATE TABLE Token(id TEXT PRIMARY KEY, token TEXT);
@@ -137,4 +138,38 @@ test('all engine observations are declared and enforced by three transactional t
   assert.deepEqual(defs.sort(), ['database.created', 'database.deleted', 'database.updated']);
   const triggers = rows(triggerQuery);
   for (const key of defs) assert.equal(triggers.filter(t => t.sql.includes("'" + key + "'")).length, 3);
+});
+
+test('cursor pages keep every observation across concurrent inserts and filtered searches', async () => {
+  const { db, log, sql } = fixture();
+  sql.exec("INSERT INTO Enquiry VALUES ('a','1'),('b','1'),('c','1')");
+  await db.prepare('SELECT id FROM Enquiry').all();
+  sql.exec("UPDATE Enquiry SET note='2'; DELETE FROM Enquiry");
+  const before = log().reverse();
+  const req = { page: 1, limit: 3, offset: 0, q: 'enquiry' };
+  const first = await listRecorded(db, req, 0, 'database', true);
+  sql.exec("INSERT INTO Enquiry VALUES ('new','3')");
+  const seen = [...first.rows];
+  let next = first.next;
+  while (next) {
+    const page = await listRecorded(db, req, next, 'database', true);
+    assert.ok(!page.next || page.next < next);
+    seen.push(...page.rows);
+    next = page.next;
+  }
+  assert.deepEqual(seen.map(x => x.id), before.map(x => x.id));
+  assert.equal((await listRecorded(db, req, first.head, 'database')).total, before.length);
+  assert.equal((await listRecorded(db, req, 0, 'business', true)).rows.length, 0);
+});
+
+test('sparse migration preserves history, unique event keys and indexed entity lookups', () => {
+  const { sql, rows, log } = fixture();
+  sql.exec("INSERT INTO core_log(id,eventId,domain,action,createdAt) VALUES ('a','key','sales','created','2026-01-01')");
+  sql.exec("INSERT INTO Enquiry VALUES ('a','1')");
+  const before = log();
+  sql.exec(readFileSync(join(BACKEND_DIR, 'migrations/0286_sparse_event_indexes.sql'), 'utf8'));
+  assert.deepEqual(log(), before);
+  assert.throws(() => sql.exec("INSERT INTO core_log(id,eventId,domain,action,createdAt) VALUES ('b','key','sales','created','2026-01-01')"), /UNIQUE/);
+  const plan = rows("EXPLAIN QUERY PLAN SELECT * FROM core_log WHERE (entityId <> '' AND entityId = 'a' OR refId = 'a' OR correlationId = 'a') ORDER BY createdAt DESC LIMIT 50");
+  for (const index of ['entity_only','ref','correlation']) assert.ok(plan.some(x => x.detail.includes('idx_core_log_' + index)));
 });

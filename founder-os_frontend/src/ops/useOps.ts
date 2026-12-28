@@ -8,19 +8,30 @@
 import { useCallback, useState } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { PAGE_SIZE } from "@/lib/paging";
-import { fetchRecorded, fetchCoverage, fetchOpsWork, fetchRecipients, fetchRules, fetchUnclassified } from "./api";
+import { fetchRecordedStats, fetchRecorded, fetchCoverage, fetchOpsWork, fetchRecipients, fetchRules, fetchUnclassified } from "./api";
 
 const POLL_MS = 30_000;
 
 export function useRecorded() {
-  const [filters, setFilters] = useState({ page: 1, q: "", kind: "", until: 0 });
-  const { page, q, kind, until } = filters;
-  const query = useLiveQuery(() => fetchRecorded(page, PAGE_SIZE, q, kind, until), {
-    events: ["ops.queue", "data-changed"], deps: [page, q, kind, until], pollMs: POLL_MS,
+  const [filters, setFilters] = useState({ ceilings: [0], q: "", kind: "" });
+  const { ceilings, q, kind } = filters;
+  const until = ceilings[ceilings.length - 1];
+  const query = useLiveQuery(() => fetchRecorded(PAGE_SIZE, q, kind, until), {
+    events: ["ops.queue", "data-changed"], deps: [q, kind, until], pollMs: POLL_MS,
   });
-  const search = (q: string, kind: string) => setFilters({ page: 1, q, kind, until: 0 });
-  const setPage = (next: number) => setFilters({ ...filters, page: next, until: next === 1 ? 0 : query.data?.head ?? until });
-  return { ...query, q, kind, search, setPage };
+  const search = (q: string, kind: string) => setFilters({ ceilings: [0], q, kind });
+  const older = () => {
+    const next = query.data?.next;
+    if (next && !query.loading) setFilters({ q, kind, ceilings: [...ceilings, next] });
+  };
+  const newer = () => {
+    if (ceilings.length > 1) setFilters({ q, kind, ceilings: ceilings.slice(0, -1) });
+  };
+  return { ...query, q, kind, search, page: ceilings.length, older, newer };
+}
+
+export function useRecordedStats(q: string, kind: string, head: number) {
+  return useLiveQuery(() => fetchRecordedStats(q, kind, head), { events: [], deps: [q, kind, head] });
 }
 
 export function useUnclassified(sort: "count" | "recent" = "count") {

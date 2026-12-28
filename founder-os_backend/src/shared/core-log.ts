@@ -254,7 +254,10 @@ export async function listLogs(
   const limit = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
   const before = String(q.before ?? '').trim();
   const res: any = await db.prepare(
-    `SELECT * FROM core_log WHERE domain = ? AND entityId = ? ${before ? 'AND createdAt < ?' : ''}
+    `SELECT * FROM core_log WHERE domain = ? AND entityId = ?
+      ${q.entityId ? "AND entityId <> ''" : ''}
+      ${['database', 'api-access'].includes(q.domain) ? '' : "AND domain NOT IN ('database','api-access')"}
+      ${before ? 'AND createdAt < ?' : ''}
       ORDER BY createdAt DESC LIMIT ?`,
   ).bind(...(before ? [q.domain, q.entityId, before, limit] : [q.domain, q.entityId, limit])).all();
   return ((res?.results ?? []) as any[]).map(toLogRow);
@@ -279,7 +282,7 @@ export async function listEntityTrail(
   const before = String(q.before ?? '').trim();
   const res: any = await db.prepare(
     `SELECT * FROM core_log
-      WHERE (entityId = ? OR refId = ? OR correlationId = ?) ${before ? 'AND createdAt < ?' : ''}
+      WHERE (entityId <> '' AND entityId = ? OR refId = ? OR correlationId = ?) ${before ? 'AND createdAt < ?' : ''}
       ORDER BY createdAt DESC LIMIT ?`,
   ).bind(...(before ? [entityId, entityId, entityId, before, limit] : [entityId, entityId, entityId, limit])).all();
   return ((res?.results ?? []) as any[]).map(toLogRow);

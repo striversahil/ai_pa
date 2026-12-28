@@ -69,6 +69,9 @@ export function auditWhere(q: AuditQuery): { sql: string; binds: unknown[] } {
   eq('entityId', q.entityId);
   eq('correlationId', q.correlationId);
   eq('day', q.day);
+  if (q.actorId) parts.push("actorId <> ''");
+  if (q.entityId) parts.push("entityId <> ''");
+  if (q.domain && !['database', 'api-access'].includes(q.domain)) parts.push("domain NOT IN ('database','api-access')");
   if (q.before) {
     parts.push('createdAt < ?');
     binds.push(q.before);

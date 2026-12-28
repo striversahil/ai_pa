@@ -328,7 +328,7 @@ export async function listTrail(db: any, q: TrailQuery): Promise<{ rows: LogRow[
     binds.push(q.entityType);
   }
   if (q.entityId) {
-    parts.push('entityId = ?');
+    parts.push("entityId = ? AND entityId <> ''");
     binds.push(q.entityId);
   }
   if (q.before) {

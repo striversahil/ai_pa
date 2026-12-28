@@ -19,10 +19,10 @@ export async function readHealthInput(db: Db): Promise<HealthInput> {
                      (SELECT COUNT(*) FROM core_quote_item i WHERE i.quoteId = q.id) AS lines
                 FROM core_quote q WHERE q.zohoEstimateId = ''`),
     rows(db, `SELECT id, soNumber, value FROM CrmSalesOrder WHERE id IN (SELECT soId FROM core_quote WHERE soId <> '' AND zohoEstimateId = '')`),
-    rows(db, `SELECT DISTINCT entityId FROM core_log WHERE domain = 'crm-dispatch'
+    rows(db, `SELECT DISTINCT entityId FROM core_log WHERE domain = 'crm-dispatch' AND domain NOT IN ('database','api-access')
                 AND action IN ('item_added', 'item_amended', 'item_cancelled', 'item_removed', 'order_cancelled_local', 'details_edited', 'packaging_updated')`),
     rows(db, `SELECT entityId, action, MIN(createdAt) AS at FROM core_log
-               WHERE domain = 'enquiry' AND action IN ('created', 'deleted') GROUP BY entityId, action`),
+               WHERE domain = 'enquiry' AND domain NOT IN ('database','api-access') AND action IN ('created', 'deleted') GROUP BY entityId, action`),
     rows(db, `SELECT DISTINCT enquiryId FROM EnquiryThread WHERE status = 'open'`),
   ]);
   const parse = (v: unknown): any[] | null => {

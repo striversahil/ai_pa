@@ -1290,3 +1290,9 @@ The admin console at /notifications defaults to **Unclassified events → All re
 ### 12.2 Rollout and verification
 
 Use the managed staging migration path and inspect the expected table and trigger counts. Verify with scripts/guards/event-capture.test.mjs. The UI count is a quick installation signal, not a full schema comparison. Do not enable production until the owner reviews a representative import, enquiry revision, bulk dispatch, restore drill and live read load. Measure D1 written rows, storage growth, query count per request, p95 latency and operations backlog. Every read can add a write. A read log failure emits a diagnostic. A trigger failure can prevent a business mutation. Define retention with the owner before scale-up. Code rollback alone leaves installed triggers active. If required, use a reviewed forward migration coordinated with a reconciler change to disable only managed triggers. Preserve the ledger and the original domain audit writers.
+
+### 12.3 D1 event costs
+
+Migration 0286 makes ledger indexes sparse. Equality probes on actorId and entityId must include the explicit nonempty guard when the filter is nonempty. Business composite indexes use the literal domain exclusion in the migration. Keep those predicates synchronized with readers. The durable event key and unique deduplication indexes remain unchanged.
+
+The recorded feed requests cursor=1. Each page takes 50 records and one lookahead. The lookahead sequence is the inclusive ceiling of the next page. Returning to page one resumes live updates. Check total and capture status requests a COUNT(*) snapshot at the visible ceiling. Older clients retain offset paging and counts. Avoid continuous exact counts on an append-heavy ledger. Verify trigger definitions separately after every deployment.

@@ -44,7 +44,7 @@ export function registerOpsRoutes(app: Hono<{ Bindings: Bindings }>): void {
     if (denied) return denied;
     try {
       const req = parsePageQuery((k) => c.req.query(k));
-      return c.json(await listRecorded(c.env.DB, req, Number(c.req.query('until')), c.req.query('kind') ?? ''));
+      return c.json(await listRecorded(c.env.DB, req, Number(c.req.query('until')), c.req.query('kind') ?? '', c.req.query('cursor') === '1'));
     } catch (e) {
       return writeError(c, e, 'could not load recorded events');
     }
