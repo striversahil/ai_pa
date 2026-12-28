@@ -43,6 +43,9 @@ export const stillCurrent = (d1: any, q: CoreQuote) =>
 export const stillUnquoted = (d1: any, enquiryId: string) =>
   required(d1, `NOT EXISTS (SELECT 1 FROM core_quote WHERE enquiryId = ? AND status <> 'declined' AND COALESCE(zohoEstimateId, '') = '')`, enquiryId);
 
+/** A create with no precondition (e.g. cloning an existing quotation). */
+export const noGuard = (d1: any) => d1.prepare(`SELECT 1 AS ok`);
+
 export async function commitQuote(d1: any, guard: any, entry: LogEntry, statements: any[]): Promise<void> {
   try {
     await d1.batch([guard, logStatement(d1, entry), ...statements]);

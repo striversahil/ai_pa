@@ -19,6 +19,7 @@ import { loadLabelResolver, resolvePlatformActorName } from '../../shared/employ
 import { listQuotes } from '../../modules/core-quote/store';
 import { listQuoteAudit } from '../../modules/core-quote/audit';
 import { addNote, createFromEnquiry, patchQuote, quoteDetail, transitionQuote } from '../../modules/core-quote/service';
+import { cloneQuote } from '../../modules/core-quote/clone';
 import { canUseQuotes, QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
 import { QUOTE_STATUSES } from '../../modules/core-quote/types';
 import type { QuoteAction } from '../../modules/core-quote/pure';
@@ -71,6 +72,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
         status,
         region: String(c.req.query('region') ?? ''),
         org: String(c.req.query('org') ?? ''),
+        segment: String(c.req.query('segment') ?? ''),
         from: day(c.req.query('from')),
         to: day(c.req.query('to')),
       });
@@ -133,6 +135,16 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'comment', id: r.comment.quoteId });
       return c.json({ ok: true, ...r });
     } catch (e) { return writeError(c, e, 'comment failed'); }
+  });
+
+  app.post('/api/core-quotes/:id/clone', async (c) => {
+    try {
+      const actor = await actorOr403(c);
+      const quote = await cloneQuote(c.env.DB, c.req.param('id'), actor);
+      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'created', id: quote.id });
+      notifyLive(c, { type: 'estimates', action: 'quote-created', id: quote.id });
+      return c.json({ ok: true, quote: presentQuote(quote, await nameFixer()) });
+    } catch (e) { return writeError(c, e, 'clone failed'); }
   });
 
   app.post('/api/core-quotes/:id/:action', async (c) => {

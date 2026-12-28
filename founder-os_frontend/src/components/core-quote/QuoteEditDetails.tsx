@@ -54,11 +54,13 @@ function pseudoHit(q: CoreQuote): ClientSearchHit | null {
 }
 
 export default function QuoteEditDetails({
-  detail, busy, onSave, onPickCustomer, onUploadAttachment, onDeleteAttachment,
+  detail, busy, onSave, onSaved, onPickCustomer, onUploadAttachment, onDeleteAttachment,
 }: {
   detail: QuoteDetail;
   busy: boolean;
   onSave: (patch: QuoteHeaderPatch & { items: CoreQuoteItem[] }) => Promise<void> | void;
+  /** Called after a successful save (the drawer returns to the Document tab). */
+  onSaved?: () => void;
   onPickCustomer: (hit: ClientSearchHit) => Promise<CoreQuote | null | void>;
   onUploadAttachment: (file: File) => Promise<unknown>;
   onDeleteAttachment: (id: string) => Promise<unknown>;
@@ -70,6 +72,8 @@ export default function QuoteEditDetails({
   const [picker, setPicker] = useState<ClientSearchHit | null>(() => pseudoHit(quote));
   const [uploading, setUploading] = useState(false);
   const [err, setErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
     setHeader(headerFrom(quote));
@@ -119,24 +123,41 @@ export default function QuoteEditDetails({
     try { await onUploadAttachment(file); } catch (e: any) { setErr(String(e?.message || "Upload failed")); } finally { setUploading(false); }
   };
 
-  const save = () => {
+  const save = async () => {
     setErr("");
-    Promise.resolve(onSave({
-      ...header,
-      txDiscountMode: charges.mode,
-      txDiscountKind: charges.kind,
-      txDiscountValue: num(charges.value),
-      shippingCharge: num(charges.shipping),
-      shippingGstPct: num(charges.shippingGst),
-      roundOff: num(charges.roundOff),
-      items,
-    })).catch((e: any) => setErr(String(e?.message || "Save failed")));
+    setStatus(null);
+    setSaving(true);
+    try {
+      await onSave({
+        ...header,
+        txDiscountMode: charges.mode,
+        txDiscountKind: charges.kind,
+        txDiscountValue: num(charges.value),
+        shippingCharge: num(charges.shipping),
+        shippingGstPct: num(charges.shippingGst),
+        roundOff: num(charges.roundOff),
+        items,
+      });
+      setStatus({ tone: "ok", text: "Details saved." });
+      // Let the confirmation sit directly under the Save button for a beat,
+      // then return the drawer to the Document tab automatically.
+      window.setTimeout(() => onSaved?.(), 350);
+    } catch (e: any) {
+      setStatus({ tone: "err", text: String(e?.message || "Save failed") });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const attachments = detail.attachments ?? [];
 
   return (
     <div className="space-y-4">
+      {quote.status === "draft" ? (
+        <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+          Draft quotation — check the price for every item, then save and use <b>Send quotation</b> to make it the active sent quote.
+        </div>
+      ) : null}
       {err ? <p className="text-xs font-semibold text-[var(--color-danger)]">{err}</p> : null}
 
       <section className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
@@ -206,8 +227,15 @@ export default function QuoteEditDetails({
         )}
       </section>
 
-      <div className="sticky bottom-0 z-10 -mx-4 flex justify-end gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
-        <Button size="sm" variant="primary" disabled={busy} onClick={save} className="w-full sm:w-auto">Save details</Button>
+      <div className="sticky bottom-0 z-10 -mx-4 flex flex-col items-stretch gap-1.5 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:mx-0 md:items-end md:border-0 md:bg-transparent md:p-0">
+        <Button size="sm" variant="primary" disabled={busy || saving} onClick={() => { void save(); }} className="w-full sm:w-auto">
+          {saving ? "Saving…" : "Save details"}
+        </Button>
+        {status ? (
+          <p role="status" className={`text-[11px] font-semibold ${status.tone === "ok" ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--color-danger)]"}`}>
+            {status.text}
+          </p>
+        ) : null}
       </div>
     </div>
   );

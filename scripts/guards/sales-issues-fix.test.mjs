@@ -45,8 +45,9 @@ describe('Zoho status is gone from enquiry + quote surfaces', () => {
 describe('Quotes board is server-paged + searches original EST numbers', () => {
   it('the backend joins Enquiry and searches estNumber/enquiryNumber', () => {
     const store = be('modules', 'core-quote', 'store.ts');
-    assert.match(store, /LEFT JOIN Enquiry en ON en\.id = cq\.enquiryId/);
-    assert.match(store, /'en\.estNumber', 'en\.enquiryNumber'/);
+    const query = be('modules', 'core-quote', 'query.ts');
+    assert.match(query, /LEFT JOIN Enquiry en ON en\.id = cq\.enquiryId/);
+    assert.match(query, /'en\.estNumber', 'en\.enquiryNumber'/);
     assert.match(store, /facets: \{ statusCounts/);
     assert.match(be('worker', 'routes', 'core-quotes.ts'), /org: String\(c\.req\.query\('org'\)/);
   });
@@ -54,7 +55,7 @@ describe('Quotes board is server-paged + searches original EST numbers', () => {
   it('the board uses usePagedQuery and keeps BU/region facets', () => {
     const board = fe('components', 'core-quote', 'QuotationBoard.tsx');
     assert.match(board, /usePagedQuery<CoreQuote, QuotePage>\("\/core-quotes"/);
-    assert.match(board, /filters: \{ status: statusParam, region, org \}/);
+    assert.match(board, /filters: \{ status: statusParam, region, org, segment \}/);
     assert.match(board, /facets\?\.orgCounts/);
     assert.doesNotMatch(board, /limit: 100/);
   });

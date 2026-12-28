@@ -17,6 +17,7 @@ export interface QuoteFacets {
   statusCounts: Record<string, number>;
   regionCounts: Record<string, number>;
   orgCounts: Record<string, number>;
+  segmentCounts: Record<string, number>;
   openCount: number;
   openValue: number;
   stale: number;
@@ -28,7 +29,7 @@ export interface QuotePage {
 
 export function fetchQuotes(opts: {
   status?: string[]; q?: string; page?: number; limit?: number;
-  region?: string; org?: string;
+  region?: string; org?: string; segment?: string;
   /** Inclusive IST day window on the quote's created day. */
   from?: string; to?: string;
 } = {}): Promise<QuotePage> {
@@ -37,6 +38,7 @@ export function fetchQuotes(opts: {
   if (opts.q) p.set("q", opts.q);
   if (opts.region) p.set("region", opts.region);
   if (opts.org) p.set("org", opts.org);
+  if (opts.segment) p.set("segment", opts.segment);
   if (opts.from) p.set("from", opts.from);
   if (opts.to) p.set("to", opts.to);
   p.set("page", String(opts.page ?? 1));
@@ -70,6 +72,8 @@ export const fetchPrefill = (enquiryId: string) =>
     `/api/core-quotes/prefill/${encodeURIComponent(enquiryId)}`,
   );
 export const createQuote = (enquiryId: string, items?: CoreQuoteItem[]) => req<{ quote: CoreQuote }>("/api/core-quotes", json("POST", { enquiryId, items }));
+/** Clone an existing quote as a NEW draft (client + lines prefilled, prices editable). */
+export const cloneQuote = (id: string) => req<{ quote: CoreQuote }>(`/api/core-quotes/${encodeURIComponent(id)}/clone`, json("POST", {}));
 export type QuoteHeaderPatch = Partial<Pick<CoreQuote,
   "clientName" | "contactName" | "contactEmail" | "contactPhone" | "shipAddress" | "billingAddress" |
   "customerId" | "notes" | "terms" | "txDiscountMode" | "txDiscountKind" | "txDiscountValue" |

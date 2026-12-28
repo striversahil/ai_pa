@@ -513,10 +513,11 @@ export default function ManagementReview() {
   // A queue reload older than a confirmed save never rolls it back on screen.
   const holdSave = useHeldSaves(findRow, spliceRow, [queues.data, hist.data]);
   const updateEnquiry = useCallback(async (id: string, updates: Partial<Enquiry>, itemsFrom?: Enquiry["items"]) => {
+    // 1. Paint instantly from the latest local row (never a stale snapshot),
+    // BEFORE waiting for any earlier queued request.
+    const cur = findRow(id);
+    if (cur) spliceRow({ ...cur, ...updates, updatedAt: new Date().toISOString() } as Enquiry);
     const run = async () => {
-      // 1. Paint instantly from the latest local row (never a stale snapshot).
-      const cur = findRow(id);
-      if (cur) spliceRow({ ...cur, ...updates, updatedAt: new Date().toISOString() } as Enquiry);
       try {
         // 2. Single-row PATCH in the background.
         const res = await fetch(`/api/enquiries/${encodeURIComponent(id)}`, {
@@ -557,14 +558,10 @@ export default function ManagementReview() {
   }, [agents]);
 
   const handleSaveRates = useCallback(async (id: string, items: Enquiry["items"], finalize: boolean, itemsFrom: Enquiry["items"]) => {
-    try {
-      await updateEnquiry(id, { items, ...(finalize ? { rateStatus: "finalized" } : {}) } as Partial<Enquiry>, itemsFrom);
-    } finally {
-      // Re-read the open row, saved or refused, so the next panel save builds
-      // on server truth, never on the pre-save snapshot.
-      await fetchSelFull(id);
-    }
-  }, [updateEnquiry, fetchSelFull]);
+    // The PATCH response already updates selFull + queues via spliceRow; no
+    // extra server GET on the save path (it kept the panel "Saving…").
+    await updateEnquiry(id, { items, ...(finalize ? { rateStatus: "finalized" } : {}) } as Partial<Enquiry>, itemsFrom);
+  }, [updateEnquiry]);
 
   // No manual "Reopen for revision" (2026-12-17): a Sales query on a quoted
   // enquiry moves it back to Lead Stage (backend enquiry-threads/revision.ts).

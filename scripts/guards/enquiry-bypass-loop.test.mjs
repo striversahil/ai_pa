@@ -95,7 +95,8 @@ describe('bypassing a line settles its pending ask', () => {
 
   it('Management Save never auto-marks a line with an open not-available ask', () => {
     assert.match(panel, /const hasNotAvailableAsk = openLoops\(it, 'not_available'\)\.length > 0;/);
-    assert.match(panel, /if \(isZeroOnlyItem\(it\) && !hasNotAvailableAsk\)/);
+    assert.match(panel, /if \(isZeroOnlyItem\(it\) && !hasNotAvailableAsk && c && c\.finalRate > 0\)/);
+    assert.doesNotMatch(panel, /markRateAvailableItem/);
   });
 });
 

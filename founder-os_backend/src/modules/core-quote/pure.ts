@@ -254,7 +254,8 @@ export const isClosedQuote = (s: QuoteStatus): boolean => s === 'accepted' || s 
 export type QuoteAction = 'issue' | 'send' | 'accept' | 'decline';
 const FROM: Record<QuoteAction, QuoteStatus[]> = {
   issue: ['draft'],
-  send: ['issued'],
+  // A cloned draft can be sent in one clear action once every line is priced.
+  send: ['issued', 'draft'],
   accept: ['draft', 'issued', 'sent'],
   decline: ['draft', 'issued', 'sent'],
 };

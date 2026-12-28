@@ -95,9 +95,10 @@ export function useOptimisticMutation<T>(query: LiveQueryResult<T>) {
       request: () => Promise<unknown>,
       opts: OptimisticMutateOptions = {},
     ): Promise<unknown> => {
+      // 1. Paint instantly — BEFORE any queue/network wait. A click on a row
+      // with an earlier request in flight must still update the screen now.
+      queryRef.current.setData(patch);
       const run = async () => {
-        // 1. Paint instantly — the UI never waits for the network.
-        queryRef.current.setData(patch);
         try {
           const res = await request();
           // 2. Reconcile with server truth in the background (the write's

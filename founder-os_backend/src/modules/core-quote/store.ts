@@ -6,12 +6,17 @@
 // join/page use raw SELECTs through shared/paging.
 // ─────────────────────────────────────────────────────────────────────────────
 import { prisma } from '../../shared/prisma';
-import { pagedQuery, searchClause, type PageRequest, type Paged } from '../../shared/paging';
+import { pageResult, type PageRequest, type Paged } from '../../shared/paging';
 import { safeJsonParse } from '../../shared/json';
 import { parseItemMedia } from '../../shared/item-media';
-import { normalizeRegionFilter } from '../crm/region-filter';
-import { normalizeOrgFilter } from '../sales-organizations/pure';
-import type { CoreQuote, CoreQuoteItem, QuoteAttachment, QuoteComment, QuoteRow, QuoteStatus } from './types';
+import { resolveQuoteSegments } from './segments';
+import {
+  orgFilterValues, QUOTE_FROM, quoteWhere, regionFilterValues, segmentFilterValues,
+  type ListFilters, type QuoteFacets,
+} from './query';
+import type { CoreQuote, CoreQuoteItem, QuoteAttachment, QuoteComment, QuoteRow, QuoteSegment, QuoteStatus } from './types';
+
+export type { ListFilters, QuoteFacets } from './query';
 
 const db = () => prisma as any;
 const s = (v: unknown) => String(v ?? '');
@@ -65,128 +70,111 @@ const LISTED_SQL = `(SELECT MAX(c.at) FROM core_quote_comment c WHERE c.quoteId 
 const SO_SQL = `so.lifecycle AS soLifecycle, so.value AS soValue`;
 const SO_FROM = `core_quote cq LEFT JOIN "CrmSalesOrder" so ON so.id = cq.soId`;
 
-export interface ListFilters {
-  status: string[];
-  region: string;
-  /** Business-unit code; 'unmapped' = rows with no unit. */
-  org?: string;
-  /** Inclusive IST day window on the quote's created day ('' = open ended). */
-  from?: string;
-  to?: string;
-}
+const OPEN_STATUSES = new Set(['draft', 'issued', 'sent']);
 
-export interface QuoteFacets {
-  /** Counts per status under the active q/region/org (tab badges). */
-  statusCounts: Record<string, number>;
-  /** Counts per region under the active q/status/org (region chips). */
-  regionCounts: Record<string, number>;
-  /** Counts per org under the active q/status/region (business-unit chips). */
-  orgCounts: Record<string, number>;
-  openCount: number;
-  openValue: number;
-  stale: number;
-}
+type MetaRow = {
+  id: string; clientName: string; status: string; region: string; org: string;
+  total: number; createdAt: string; updatedAt: string; zohoEstimateId: string;
+  activityAt: string; segment: QuoteSegment;
+};
 
-const QUOTE_FROM = `core_quote cq LEFT JOIN Enquiry en ON en.id = cq.enquiryId LEFT JOIN "CrmSalesOrder" so ON so.id = cq.soId`;
-const QUOTE_SEARCH_COLUMNS = [
-  'cq.quoteNo', 'cq.clientName', 'cq.contactName', 'cq.contactPhone', 'cq.createdBy', 'cq.soNumber',
-  'en.estNumber', 'en.enquiryNumber',
-] as const;
-
-function quoteWhere(f: ListFilters, q: string, omit?: 'status' | 'region' | 'org'): { where: string[]; binds: unknown[] } {
-  const where: string[] = [];
-  const binds: unknown[] = [];
-  if (omit !== 'status' && f.status.length) {
-    where.push(`cq.status IN (${f.status.map(() => '?').join(',')})`);
-    binds.push(...f.status);
-  }
-  if (omit !== 'region' && f.region) {
-    const region = normalizeRegionFilter(f.region);
-    if (region !== 'all') {
-      const vals = region.split(',').map((t) => (t === 'unmapped' ? '' : t));
-      where.push(`cq.region IN (${vals.map(() => '?').join(',')})`);
-      binds.push(...vals);
-    }
-  }
-  if (omit !== 'org' && f.org) {
-    const org = normalizeOrgFilter(f.org);
-    if (org !== 'all') {
-      const vals = org.split(',').map((t) => (t === 'unmapped' ? '' : t));
-      where.push(`COALESCE(cq.org, '') IN (${vals.map(() => '?').join(',')})`);
-      binds.push(...vals);
-    }
-  }
-  // Mirror of the FE's istDayOf: the stored instant's IST calendar day.
-  if (f.from) { where.push(`date(cq.createdAt, '+330 minutes') >= ?`); binds.push(f.from); }
-  if (f.to) { where.push(`date(cq.createdAt, '+330 minutes') <= ?`); binds.push(f.to); }
-  const search = searchClause([...QUOTE_SEARCH_COLUMNS], q);
-  if (search.sql) { where.push(search.sql); binds.push(...search.binds); }
-  return { where, binds };
-}
-
+/**
+ * The Quotes board list: server paging + exact whole-table facets including
+ * the customer-type segment (Consumer / Reseller / Unclassified). Segments
+ * come from the SAME leaderboard classifier, so chips/filters match the board.
+ */
 export async function listQuotes(
   d1: any, req: PageRequest, f: ListFilters,
 ): Promise<Paged<QuoteRow & { lastNoteAt: string; sourceEstimateNumber: string; sourceEnquiryNumber: string }> & { facets: QuoteFacets }> {
-  const { where, binds } = quoteWhere(f, req.q);
-  const page = await pagedQuery<any>(d1, {
-    select: `cq.*, ${SO_SQL}, ${LISTED_SQL}, en.estNumber AS sourceEstimateNumber, en.enquiryNumber AS sourceEnquiryNumber`,
-    from: QUOTE_FROM, where, binds, orderBy: 'cq.createdAt DESC, cq.id DESC',
-  }, req);
+  // Meta pass over every row matching search + date window; status/region/org/
+  // segment are applied in JS so all facets can omit their own dimension.
+  const base = quoteWhere({ ...f, status: [], region: '', org: '' }, req.q);
+  const baseWhere = base.where.length ? ` WHERE ${base.where.join(' AND ')}` : '';
+  const metaRes = await d1.prepare(
+    `SELECT cq.id, cq.clientName, cq.status, cq.region, COALESCE(cq.org, '') AS org, cq.total,
+            cq.createdAt, cq.updatedAt, COALESCE(cq.zohoEstimateId, '') AS zohoEstimateId,
+            COALESCE((SELECT MAX(c2.at) FROM core_quote_comment c2 WHERE c2.quoteId = cq.id AND c2.kind = 'note'), cq.updatedAt, cq.createdAt) AS activityAt
+       FROM core_quote cq LEFT JOIN Enquiry en ON en.id = cq.enquiryId${baseWhere}
+      ORDER BY cq.createdAt DESC, cq.id DESC`,
+  ).bind(...base.binds).all().catch(() => ({ results: [] }));
+  const rawMeta = ((metaRes as any)?.results ?? []) as any[];
+  const segMap = await resolveQuoteSegments(rawMeta.map((r) => ({
+    id: s(r.id), clientName: s(r.clientName), zohoEstimateId: s(r.zohoEstimateId),
+  })));
+  const meta: MetaRow[] = rawMeta.map((r) => ({
+    id: s(r.id), clientName: s(r.clientName), status: s(r.status), region: s(r.region), org: s(r.org),
+    total: n(r.total), createdAt: s(r.createdAt), updatedAt: s(r.updatedAt), zohoEstimateId: s(r.zohoEstimateId),
+    activityAt: s(r.activityAt), segment: segMap.get(s(r.id)) ?? '',
+  }));
 
-  // Facets: three tiny grouped reads so tab/region/org counts stay exact over
-  // the whole table (never over the loaded page). Same search + filters.
+  const segFilter = segmentFilterValues(f.segment ?? '');
+  const regionVals = regionFilterValues(f.region);
+  const orgVals = orgFilterValues(f.org ?? '');
   const cutoff = new Date(Date.now() - 3 * 86400000).toISOString();
-  const statusConds = quoteWhere(f, req.q, 'status');
-  const statusWhere = statusConds.where.length ? ` WHERE ${statusConds.where.join(' AND ')}` : '';
-  const regionConds = quoteWhere(f, req.q, 'region');
-  const regionWhere = regionConds.where.length ? ` WHERE ${regionConds.where.join(' AND ')}` : '';
-  const orgConds = quoteWhere(f, req.q, 'org');
-  const orgWhere = orgConds.where.length ? ` WHERE ${orgConds.where.join(' AND ')}` : '';
-  const staleExpr = `COALESCE((SELECT MAX(c2.at) FROM core_quote_comment c2 WHERE c2.quoteId = cq.id AND c2.kind = 'note'), cq.updatedAt, cq.createdAt) <= ?`;
-  const [statusRes, regionRes, orgRes] = await d1.batch([
-    d1.prepare(
-      `SELECT cq.status AS k, COUNT(*) AS n, SUM(cq.total) AS val,
-         SUM(CASE WHEN cq.status IN ('draft','issued','sent') AND ${staleExpr} THEN 1 ELSE 0 END) AS stale
-       FROM ${QUOTE_FROM}${statusWhere} GROUP BY cq.status`,
-    ).bind(cutoff, ...statusConds.binds),
-    d1.prepare(`SELECT cq.region AS k, COUNT(*) AS n FROM ${QUOTE_FROM}${regionWhere} GROUP BY cq.region`).bind(...regionConds.binds),
-    d1.prepare(`SELECT COALESCE(cq.org, '') AS k, COUNT(*) AS n FROM ${QUOTE_FROM}${orgWhere} GROUP BY COALESCE(cq.org, '')`).bind(...orgConds.binds),
-  ]);
+  const statusOk = (r: MetaRow) => !f.status.length || f.status.includes(r.status);
+  const regionOk = (r: MetaRow) => !regionVals || regionVals.includes(r.region);
+  const orgOk = (r: MetaRow) => !orgVals || orgVals.includes(r.org);
+  const segKey = (r: MetaRow) => r.segment || 'unclassified';
+  const segOk = (r: MetaRow) => !segFilter.length || segFilter.includes(segKey(r));
+  const isStale = (r: MetaRow) => OPEN_STATUSES.has(r.status) && r.activityAt <= cutoff;
+
   const statusCounts: Record<string, number> = {};
+  const regionCounts: Record<string, number> = { '': 0 };
+  const orgCounts: Record<string, number> = { '': 0 };
+  const segmentCounts: Record<string, number> = { '': 0, consumer: 0, reseller: 0, unclassified: 0 };
   let openCount = 0;
   let openValue = 0;
   let stale = 0;
-  for (const r of ((statusRes as any)?.results ?? []) as any[]) {
-    const k = s(r.k);
-    const n = Number(r.n) || 0;
-    statusCounts[k] = n;
-    if (k === 'draft' || k === 'issued' || k === 'sent') {
-      openCount += n;
-      openValue += Number(r.val) || 0;
+  for (const r of meta) {
+    if (regionOk(r) && orgOk(r) && segOk(r)) {
+      statusCounts[r.status] = (statusCounts[r.status] ?? 0) + 1;
+      if (OPEN_STATUSES.has(r.status)) { openCount += 1; openValue += r.total; }
+      if (isStale(r)) stale += 1;
     }
-    stale += Number(r.stale) || 0;
+    if (statusOk(r) && orgOk(r) && segOk(r)) {
+      const k = r.region || 'unmapped';
+      regionCounts[k] = (regionCounts[k] ?? 0) + 1;
+      regionCounts[''] += 1;
+    }
+    if (statusOk(r) && regionOk(r) && segOk(r)) {
+      const k = r.org || 'unmapped';
+      orgCounts[k] = (orgCounts[k] ?? 0) + 1;
+      orgCounts[''] += 1;
+    }
+    if (statusOk(r) && regionOk(r) && orgOk(r)) {
+      const k = segKey(r);
+      segmentCounts[k] = (segmentCounts[k] ?? 0) + 1;
+      segmentCounts[''] += 1;
+    }
   }
-  const regionCounts: Record<string, number> = { '': 0 };
-  for (const r of ((regionRes as any)?.results ?? []) as any[]) {
-    const k = s(r.k) || 'unmapped';
-    const n = Number(r.n) || 0;
-    regionCounts[k] = (regionCounts[k] ?? 0) + n;
-    regionCounts[''] += n;
+
+  const filtered = meta.filter((r) => statusOk(r) && regionOk(r) && orgOk(r) && segOk(r));
+  const total = filtered.length;
+  const pageSlice = filtered.slice(req.offset, req.offset + req.limit);
+  const ids = pageSlice.map((r) => r.id);
+  let fullRows: any[] = [];
+  if (ids.length) {
+    const fullRes = await d1.prepare(
+      `SELECT cq.*, ${SO_SQL}, ${LISTED_SQL}, en.estNumber AS sourceEstimateNumber, en.enquiryNumber AS sourceEnquiryNumber
+         FROM ${QUOTE_FROM} WHERE cq.id IN (${ids.map(() => '?').join(',')})`,
+    ).bind(...ids).all().catch(() => ({ results: [] }));
+    fullRows = ((fullRes as any)?.results ?? []) as any[];
   }
-  const orgCounts: Record<string, number> = { '': 0 };
-  for (const r of ((orgRes as any)?.results ?? []) as any[]) {
-    const k = s(r.k) || 'unmapped';
-    const n = Number(r.n) || 0;
-    orgCounts[k] = (orgCounts[k] ?? 0) + n;
-    orgCounts[''] += n;
-  }
+  const byId = new Map(fullRows.map((r) => [s(r.id), r]));
+  const rows = pageSlice.map((metaRow) => {
+    const r = byId.get(metaRow.id);
+    if (!r) return null;
+    return {
+      ...toQuote(r),
+      segment: metaRow.segment,
+      lastNoteAt: s(r.lastNoteAt),
+      sourceEstimateNumber: s(r.sourceEstimateNumber),
+      sourceEnquiryNumber: s(r.sourceEnquiryNumber),
+    };
+  }).filter(Boolean) as Array<QuoteRow & { lastNoteAt: string; sourceEstimateNumber: string; sourceEnquiryNumber: string }>;
   return {
-    ...page,
-    rows: page.rows.map((r) => ({
-      ...toQuote(r), lastNoteAt: s(r.lastNoteAt),
-      sourceEstimateNumber: s(r.sourceEstimateNumber), sourceEnquiryNumber: s(r.sourceEnquiryNumber),
-    })),
-    facets: { statusCounts, regionCounts, orgCounts, openCount, openValue, stale },
+    ...pageResult(rows, total, req),
+    facets: { statusCounts, regionCounts, orgCounts, segmentCounts, openCount, openValue, stale },
   };
 }
 
@@ -194,7 +182,9 @@ export async function getQuote(d1: any, id: string): Promise<QuoteRow | null> {
   const r = await d1.prepare(
     `SELECT cq.*, ${SO_SQL}, ${LISTED_SQL}, en.estNumber AS sourceEstimateNumber, en.enquiryNumber AS sourceEnquiryNumber FROM ${QUOTE_FROM} WHERE cq.id = ?`,
   ).bind(id).first();
-  return r ? toQuote(r) : null;
+  if (!r) return null;
+  const seg = await resolveQuoteSegments([{ id: s(r.id), clientName: s(r.clientName), zohoEstimateId: s(r.zohoEstimateId) }]).catch(() => new Map());
+  return { ...toQuote(r), segment: seg.get(s(r.id)) ?? '' };
 }
 
 export async function listItems(quoteId: string): Promise<CoreQuoteItem[]> {

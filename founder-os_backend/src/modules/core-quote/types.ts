@@ -110,10 +110,17 @@ export interface CoreQuote extends QuoteTotals {
   zohoStatus: string;
 }
 
+/** Customer segment resolved with the SAME rule as the leaderboard
+ *  (ClientTypeRule + per-estimate pin; Reseller wins for multi-type clients).
+ *  '' = unclassified / unset. */
+export type QuoteSegment = 'consumer' | 'reseller' | '';
+
 /** A quotation as the API serves it: the stored header PLUS the live floor
  *  stage of the sales order it owns (read-only, joined on `soId`). A quote that
  *  was raised from a legacy estimate renders its document from that order. */
 export interface QuoteRow extends CoreQuote {
+  /** Consumer/reseller classification used by the Quotes board chips + filter. */
+  segment?: QuoteSegment;
   /** CrmSalesOrder.lifecycle ('' when the quote has no order). */
   soLifecycle: string;
   /** The order's gross value (0 when the quote has no order). */

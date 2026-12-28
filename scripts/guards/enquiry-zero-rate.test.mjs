@@ -2,11 +2,11 @@
 //
 // Procurement/Management cannot create a ₹0 vendor quote or ₹0 management
 // final rate; Management never forwards ₹0 to Sales. Historical ₹0 lines are
-// marked rate-available so Sales prices them (unpriced zero-only lines are
-// auto-converted on Save/Finalize).
+// NOT auto-converted to rate-available on an unrelated Save (root-cause fix
+// 2026-12-28): rateAvailable is set only by explicit user actions.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { BACKEND_DIR, FRONTEND_SRC, bundleToFile } from './_bundle.mjs';
 
@@ -57,29 +57,21 @@ describe('frontend zero-rate guards', () => {
     }
   });
 
-  it('zero-rate helper detects legacy zero-only lines and clears them on mark-available', () => {
+  it('zero-rate helper detects legacy zero-only lines (no silent auto-mark helper)', () => {
     assert.equal(zero.isZeroOnlyItem({ rates: [{ vendor: 'V', rate: 0 }] }), true);
     assert.equal(zero.isZeroOnlyItem({ rates: [{ vendor: 'V', rate: 5 }] }), false);
     assert.equal(zero.isZeroOnlyItem({ rates: [{ vendor: 'V', rate: 0 }], finalRate: 100 }), false);
     assert.equal(zero.isZeroOnlyItem({ rates: [], rateAvailable: true }), false);
-    const marked = zero.markRateAvailableItem({
-      name: 'Belt', rates: [{ vendor: 'V', rate: 0 }], finalRate: 0, markup: 10, selectedVendor: 'V', selectedRateIdx: 0,
-    });
-    assert.equal(marked.rateAvailable, true);
-    assert.equal(marked.rateAvailableNote, zero.RATE_AVAILABLE_ZERO_NOTE);
-    assert.equal(marked.finalRate, undefined);
-    assert.equal(marked.markup, undefined);
-    assert.equal(marked.selectedVendor, undefined);
-    assert.deepEqual(marked.rates, []);
+    assert.equal(typeof zero.markRateAvailableItem, 'undefined', 'auto-mark helper must stay deleted');
   });
 
-  it('management rejects ₹0 finals, never forwards ₹0, and has no manual Mark rate available control', () => {
+  it('management rejects ₹0 finals, never forwards ₹0, and never auto-marks rate available on Save', () => {
     const panel = fe('components', 'ManagementRatesPanel.tsx');
     assert.match(panel, /f <= 0\) return null/);
     assert.match(panel, /base <= 0\) return null/);
     assert.doesNotMatch(panel, /Zero-rate quote/);
-    assert.match(panel, /if \(isZeroOnlyItem\(it\) && !hasNotAvailableAsk\)/);
-    assert.match(panel, /return markRateAvailableItem\(out\)/);
+    assert.match(panel, /isZeroOnlyItem\(it\) && !hasNotAvailableAsk && c && c\.finalRate > 0/);
+    assert.doesNotMatch(panel, /markRateAvailableItem/);
     assert.doesNotMatch(panel, /Mark rate available/);
     assert.doesNotMatch(panel, /handleMarkRateAvailable/);
     assert.doesNotMatch(panel, /only has a ₹0 rate/);
@@ -88,5 +80,38 @@ describe('frontend zero-rate guards', () => {
   it('quote prefill never gives Sales a ₹0 management rate', () => {
     const queues = be('src', 'modules', 'core-quote', 'queues.ts');
     assert.match(queues, /Number\(it\.finalRate\) > 0/);
+  });
+});
+
+
+describe('rateAvailable can only be turned on by explicit user actions', () => {
+  it('only the three click-driven handlers assign rateAvailable: true', () => {
+    const allowed = new Set([
+      'components/SpecificationsSection.tsx',
+      'components/ProcurementQueue.tsx',
+      'components/EnquiryTracker.tsx',
+    ]);
+    const walk = (dir, prefix = '') => readdirSync(dir, { withFileTypes: true }).flatMap((ent) => {
+      const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) return walk(`${dir}/${ent.name}`, rel);
+      return /\.(ts|tsx)$/.test(ent.name) ? [rel] : [];
+    });
+    const offenders = [];
+    for (const rel of walk(FRONTEND_SRC)) {
+      const text = readFileSync(`${FRONTEND_SRC}/${rel}`, 'utf8');
+      if (/rateAvailable\s*:\s*true/.test(text) && !allowed.has(rel)) offenders.push(rel);
+    }
+    assert.deepEqual(offenders, [], `auto rateAvailable assignment found in: ${offenders.join(', ')}`);
+  });
+
+  it('no backend source assigns rateAvailable: true automatically', () => {
+    const walk = (dir, prefix = '') => readdirSync(dir, { withFileTypes: true }).flatMap((ent) => {
+      const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) return walk(`${dir}/${ent.name}`, rel);
+      return /\.ts$/.test(ent.name) ? [rel] : [];
+    });
+    const src = `${BACKEND_DIR}/src`;
+    const offenders = walk(src).filter((rel) => /rateAvailable\s*[:=]\s*true/.test(readFileSync(`${src}/${rel}`, 'utf8')));
+    assert.deepEqual(offenders, [], `backend auto rateAvailable assignment found in: ${offenders.join(', ')}`);
   });
 });

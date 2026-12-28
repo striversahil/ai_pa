@@ -8,7 +8,7 @@
 // A quote that OWNS a sales order prints that order's own sheet: a backfilled
 // estimate's lines and quantities are the floor's, and its stage (Scheduled /
 // Dispatched / Cancelled) comes from the order, never from a guess.
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import { Badge, Button, ConfirmDialog, Drawer, ErrorState, SkeletonCard, TabBar } from "@/components/ui";
 import { inr } from "@/lib/format";
@@ -31,6 +31,7 @@ import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import QuoteDocumentView from "./QuoteDocumentView";
 import QuoteEditDetails from "./QuoteEditDetails";
 import QuoteNotes from "./QuoteNotes";
+import SegmentChip from "@/components/SegmentChip";
 
 type Pane = "document" | "items";
 
@@ -45,9 +46,14 @@ function Fact({ label, value, mono }: { label: string; value?: string; mono?: bo
   );
 }
 
-export default function QuotationDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const q = useQuote(id);
-  const [pane, setPane] = useState<Pane>("document");
+export default function QuotationDrawer({ id, initialPane = "document", onClose }: { id: string; initialPane?: Pane; onClose: () => void }) {
+  const [currentId, setCurrentId] = useState(id);
+  const q = useQuote(currentId);
+  const [pane, setPane] = useState<Pane>(initialPane);
+  useEffect(() => {
+    setCurrentId(id);
+    setPane(initialPane);
+  }, [id, initialPane]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"accept" | "decline" | null>(null);
@@ -106,13 +112,33 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
       subtitle={`${quote.quoteNo} · ${inr(Number(quote.total) || 0)}`}
       onClose={onClose}
       width="max-w-6xl"
-      headerRight={<Badge tone={quote.status === "accepted" ? "success" : quote.status === "declined" ? "danger" : "brand"}>{quoteStatusLabel(quote)}</Badge>}
+      headerRight={
+        <span className="flex items-center gap-2">
+          <SegmentChip segment={quote.segment} />
+          <Badge tone={quote.status === "accepted" ? "success" : quote.status === "declined" ? "danger" : "brand"}>{quoteStatusLabel(quote)}</Badge>
+        </span>
+      }
     >
       <div className="space-y-4 p-0 md:p-5">
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="secondary" icon={<Printer size={13} />} onClick={() => { if (!printQuote(doc, detail.template)) setMsg({ tone: "err", text: "Allow pop-ups for this site, then press Print / Save PDF again." }); }}>Print / Save PDF</Button>
           <span className="flex-1" />
-          {quote.status === "draft" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("issue"), "Issued — the document is frozen as sent to the client.")}>Issue</Button> : null}
+          {editable ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => run(async () => {
+                const r = await q.clone();
+                setCurrentId(r.quote.id);
+                setPane("items");
+                return `Cloned as ${r.quote.quoteNo} — draft. Check prices, save and send.`;
+              }, "Cloned as draft.")}
+            >
+              Clone
+            </Button>
+          ) : null}
+          {quote.status === "draft" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Sent to the client.")}>Send quotation</Button> : null}
           {quote.status === "issued" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Marked sent to the client.")}>Mark sent</Button> : null}
           {quote.status === "draft" || quote.status === "issued" || quote.status === "sent" ? (
             <>
@@ -153,7 +179,7 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
             ) : null}
           </div>
         ) : null}
-        {msg ? <p className={`text-xs font-semibold ${msg.tone === "ok" ? "text-emerald-600" : "text-[var(--color-danger)]"}`}>{msg.text}</p> : null}
+        {msg && pane !== "items" ? <p className={`text-xs font-semibold ${msg.tone === "ok" ? "text-emerald-600" : "text-[var(--color-danger)]"}`}>{msg.text}</p> : null}
 
         {/* Wide sheet (like Customer Master): the document takes the main
             column, the quotation facts + follow-up notes sit beside it. */}
@@ -166,7 +192,8 @@ export default function QuotationDrawer({ id, onClose }: { id: string; onClose: 
               <QuoteEditDetails
                 detail={detail}
                 busy={busy}
-                onSave={async (patch) => { await run(() => q.saveHeader(patch), "Details saved."); }}
+                onSave={async (patch) => { setMsg(null); await q.saveHeader(patch); }}
+                onSaved={() => setPane("document")}
                 onPickCustomer={async (hit) => {
                   const res = await q.saveHeader({ customerId: hit.id, clientName: hit.name });
                   return res?.quote ?? null;

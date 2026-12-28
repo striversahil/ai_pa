@@ -8,6 +8,7 @@ import { inrWhole as inr } from "@/lib/format";
 import { quoteStatusLabel, type QuoteRow } from "@/core-quote/queue";
 import { LIFECYCLE_META, type Lifecycle } from "@/crm/types";
 import { REGIONS } from "@/telecalling/regions";
+import SegmentChip from "@/components/SegmentChip";
 
 const CHIP: Record<string, string> = {
   draft: "border-zinc-400/40 bg-zinc-500/10 text-zinc-600 dark:text-zinc-300",
@@ -30,7 +31,12 @@ const ago = (ms: number) => {
 };
 const regionLabel = (r: string) => (REGIONS.find((x) => x.id === r) ? r : "Unmapped");
 
-export default function QuotationCard({ row, onOpen }: { row: QuoteRow; onOpen: () => void }) {
+export default function QuotationCard({ row, onOpen, onClone, cloning = false }: {
+  row: QuoteRow;
+  onOpen: () => void;
+  onClone?: () => void;
+  cloning?: boolean;
+}) {
   const q = row.quote;
 
   return (
@@ -50,6 +56,7 @@ export default function QuotationCard({ row, onOpen }: { row: QuoteRow; onOpen: 
             {q.quoteNo}
           </button>
           <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${CHIP[q.status] ?? CHIP.draft}`}>{quoteStatusLabel(q)}</span>
+          <SegmentChip segment={q.segment} />
           {row.stale ? (
             <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
               Follow-up due
@@ -68,9 +75,22 @@ export default function QuotationCard({ row, onOpen }: { row: QuoteRow; onOpen: 
             </>
           ) : null}
         </div>
-        <div className="text-right">
-          <div className="text-sm font-semibold tabular-nums">{inr(row.value)}</div>
-          <div className="text-[10px] text-zinc-500">incl. GST</div>
+        <div className="flex items-center gap-2">
+          {onClone && ["draft", "issued", "sent"].includes(q.status) ? (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onClone(); }}
+              disabled={cloning}
+              title="Clone this quote as a new draft with the same client and product requirements"
+              className="rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[10px] font-bold text-zinc-600 shadow-sm hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+            >
+              {cloning ? "Cloning…" : "Clone"}
+            </button>
+          ) : null}
+          <div className="text-right">
+            <div className="text-sm font-semibold tabular-nums">{inr(row.value)}</div>
+            <div className="text-[10px] text-zinc-500">incl. GST</div>
+          </div>
         </div>
       </div>
 

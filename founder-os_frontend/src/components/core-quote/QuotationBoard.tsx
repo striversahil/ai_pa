@@ -20,6 +20,8 @@ import { ActiveFilterChips, ChangesBanner, ErrorState, FilterPopover, Pager, typ
 import { inrShort } from "@/lib/format";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import { OPEN_QUOTE_STATUSES, UNMAPPED, UNMAPPED_ORG, quoteRow, type QuoteListTab } from "@/core-quote/queue";
+import { cloneQuote } from "@/core-quote/api";
+import { segmentLabel, segmentPillClass } from "@/components/SegmentChip";
 import type { CoreQuote } from "@/core-quote/types";
 import type { QuotePage } from "@/core-quote/api";
 import { REGIONS } from "@/telecalling/regions";
@@ -41,15 +43,19 @@ export default function QuotationBoard() {
   const [tab, setTab] = useState<QuoteListTab>("open");
   const [regions, setRegions] = useState<string[]>([]);
   const [orgs, setOrgs] = useState<string[]>([]);
-  const [openQuote, setOpenQuote] = useState<string | null>(null);
+  const [segments, setSegments] = useState<string[]>([]);
+  const [openQuote, setOpenQuote] = useState<{ id: string; initialPane?: "document" | "items" } | null>(null);
+  const [cloningId, setCloningId] = useState<string | null>(null);
+  const [cloneError, setCloneError] = useState<string | null>(null);
   const saved = useSavedFilterViews("quotes-board-filter-views");
 
   const region = regions.join(",");
   const org = orgs.join(",");
+  const segment = segments.join(",");
   const statusParam = tab === "open" ? OPEN_QUOTE_STATUSES.join(",") : tab;
   const list = usePagedQuery<CoreQuote, QuotePage>("/core-quotes", {
     events: ["core-quotes"],
-    filters: { status: statusParam, region, org },
+    filters: { status: statusParam, region, org, segment },
     limit: PAGE,
   });
   const orgsLive = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000, staleMs: 300_000 });
@@ -85,13 +91,25 @@ export default function QuotationBoard() {
     })),
     { key: UNMAPPED_ORG, label: "Unmapped", count: facets?.orgCounts?.[UNMAPPED_ORG] ?? facets?.orgCounts?.[""] ?? 0 },
   ];
+  const segmentOptions: FilterOption[] = [
+    { key: "consumer", label: "Consumer", count: facets?.segmentCounts?.consumer ?? 0, pillClass: segmentPillClass("consumer") },
+    { key: "reseller", label: "Reseller", count: facets?.segmentCounts?.reseller ?? 0, pillClass: segmentPillClass("reseller") },
+    { key: "unclassified", label: "Unclassified", count: facets?.segmentCounts?.unclassified ?? 0, pillClass: segmentPillClass("") },
+  ];
   const groups: FilterGroup[] = [
+    { key: "segments", label: "Customer type", options: segmentOptions, selected: segments, onChange: setSegments },
     { key: "regions", label: "Regions", options: regionOptions, selected: regions, onChange: setRegions },
     ...(organizations.length > 0 || orgs.length > 0
       ? [{ key: "orgs", label: "Business units", options: orgOptions, selected: orgs, onChange: setOrgs }]
       : []),
   ];
   const activeChips: ActiveChip[] = [
+    ...segments.map((sg) => ({
+      key: `segment:${sg}`,
+      label: segmentLabel(sg === "unclassified" ? "" : sg),
+      pillClass: segmentPillClass(sg === "unclassified" ? "" : sg),
+      onRemove: () => setSegments((prev) => prev.filter((x) => x !== sg)),
+    })),
     ...regions.map((r) => ({
       key: `region:${r}`,
       label: r === UNMAPPED_KEY ? "Unmapped region" : `${r}${regionName(r) ? ` · ${regionName(r)}` : ""}`,
@@ -102,7 +120,18 @@ export default function QuotationBoard() {
       return { key: `org:${o}`, label, onRemove: () => setOrgs((prev) => prev.filter((x) => x !== o)) };
     }),
   ];
-  const resetFilters = () => { setRegions([]); setOrgs([]); };
+  const resetFilters = () => { setSegments([]); setRegions([]); setOrgs([]); };
+  const handleClone = async (id: string) => {
+    setCloneError(null);
+    setCloningId(id);
+    try {
+      const r = await cloneQuote(id);
+      setOpenQuote({ id: r.quote.id, initialPane: "items" });
+      list.refresh();
+    } catch (e: any) {
+      setCloneError(e?.message || "Could not clone the quote");
+    } finally { setCloningId(null); }
+  };
 
   return (
     <div className="space-y-5 text-zinc-900 dark:text-zinc-100">
@@ -166,13 +195,14 @@ export default function QuotationBoard() {
         </div>
         <FilterPopover
           title="Filter Quotes"
-          subtitle="Combine regions and business units in one place."
+          subtitle="Customer type, regions and business units."
           groups={groups}
           activeCount={activeChips.length}
           onReset={resetFilters}
           savedViews={saved.views}
-          onSaveView={(label) => saved.save(label, { status: "", groups: { regions, orgs } })}
+          onSaveView={(label) => saved.save(label, { status: "", groups: { segments, regions, orgs } })}
           onApplyView={(v) => {
+            setSegments(Array.isArray(v.groups?.segments) ? v.groups.segments : []);
             setRegions(Array.isArray(v.groups?.regions) ? v.groups.regions : []);
             setOrgs(Array.isArray(v.groups?.orgs) ? v.groups.orgs : []);
           }}
@@ -194,6 +224,7 @@ export default function QuotationBoard() {
       </div>
 
       <ActiveFilterChips chips={activeChips} onClearAll={resetFilters} />
+      {cloneError ? <p className="text-xs font-semibold text-[var(--color-danger)]">{cloneError}</p> : null}
 
       <ChangesBanner count={list.changes} onRefresh={list.refresh} />
 
@@ -207,14 +238,14 @@ export default function QuotationBoard() {
         <>
           <div className="space-y-2.5">
             {rows.map((row) => (
-              <MemoQuotationCard key={row.key} row={row} onOpen={() => setOpenQuote(row.quote.id)} />
+              <MemoQuotationCard key={row.key} row={row} onOpen={() => setOpenQuote({ id: row.quote.id })} onClone={() => { void handleClone(row.quote.id); }} cloning={cloningId === row.quote.id} />
             ))}
           </div>
           <Pager page={list.page} limit={PAGE} total={list.total} totalPages={list.totalPages} onPage={list.setPage} noun="quotes" />
         </>
       )}
 
-      {openQuote ? <QuotationDrawer id={openQuote} onClose={() => setOpenQuote(null)} /> : null}
+      {openQuote ? <QuotationDrawer id={openQuote.id} initialPane={openQuote.initialPane} onClose={() => setOpenQuote(null)} /> : null}
     </div>
   );
 }

@@ -3,7 +3,7 @@
 //   • items + header stay editable until the client answers (draft|issued|sent;
 //     a new quote is created `sent`) — accepted/declined are closed (patchQuote
 //     refuses with 409 before touching anything);
-//   • transitions: issue←draft, send←issued, accept|decline←draft|issued|sent;
+//   • transitions: issue←draft, send←issued|draft (clone draft), accept|decline←draft|issued|sent;
 //   • a line needs a name, qty > 0 and rate ≥ 0; GST is clamped to 0–100;
 //   • the template (labels, GST %, GST calculation) is the sales head's — an
 //     agent's PATCH can only carry header keys + items;
@@ -26,7 +26,7 @@ describe('status rules', () => {
     assert.deepEqual(['draft', 'issued', 'sent', 'accepted', 'declined'].filter(pure.isClosedQuote), ['accepted', 'declined']);
   });
   it('transition matrix', () => {
-    const M = { issue: ['draft'], send: ['issued'], accept: ['draft', 'issued', 'sent'], decline: ['draft', 'issued', 'sent'] };
+    const M = { issue: ['draft'], send: ['issued', 'draft'], accept: ['draft', 'issued', 'sent'], decline: ['draft', 'issued', 'sent'] };
     for (const [action, from] of Object.entries(M)) {
       for (const s of ['draft', 'issued', 'sent', 'accepted', 'declined']) assert.equal(pure.canTransition(s, action), from.includes(s), `${s} → ${action}`);
     }

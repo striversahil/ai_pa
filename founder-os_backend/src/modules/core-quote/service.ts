@@ -278,6 +278,17 @@ export async function transitionQuote(
   if (!canTransition(q.status, action)) throw httpError(`A ${q.status} quotation cannot be ${STAMP[action].label.toLowerCase()}`, 409);
   const now = nextStamp(q.updatedAt);
   const data: Record<string, unknown> = { status: STAMP[action].status, [STAMP[action].at]: now, updatedAt: now };
+  if (action === 'send' && q.status === 'draft') {
+    // Draft clone → sent in ONE clear step: every non-section line must carry
+    // a positive rate first (the full-price gate the agent saw in Edit Details).
+    const items = await listItems(id);
+    const unpriced = items.filter((it) => it.kind !== 'section' && !(Number(it.rate) > 0));
+    if (unpriced.length > 0) {
+      throw httpError(`${unpriced.length} item${unpriced.length === 1 ? '' : 's'} still need a price before sending`, 400);
+    }
+    if (!q.issuedAt) data.issuedAt = now;
+    if (!q.issuedBy) data.issuedBy = actor;
+  }
   if (action === 'issue') {
     const items = await listItems(id);
     if (!items.length) throw httpError('Add at least one item before issuing', 400);

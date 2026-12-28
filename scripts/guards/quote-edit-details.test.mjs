@@ -114,9 +114,10 @@ describe('Edit Details UI + document', () => {
     assert.match(paginate, /termsOverride/);
   });
   it('keeps the quote list multi-select aware', () => {
-    const store = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'core-quote', 'store.ts'), 'utf8');
-    assert.match(store, /normalizeRegionFilter/);
-    assert.match(store, /normalizeOrgFilter/);
+    const query = readFileSync(join(BACKEND_DIR, 'src', 'modules', 'core-quote', 'query.ts'), 'utf8');
+    assert.match(query, /normalizeRegionFilter/);
+    assert.match(query, /normalizeOrgFilter/);
     assert.ok(route.includes("c.req.query('region')"));
+    assert.ok(route.includes("c.req.query('segment')"));
   });
 });

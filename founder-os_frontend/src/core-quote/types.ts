@@ -4,6 +4,7 @@ import type { EnquiryMedia } from "@/types";
 export type QuoteStatus = "draft" | "issued" | "sent" | "accepted" | "declined";
 export type RateSource = "management" | "rate-available" | "manual";
 export type GstMode = "exclusive" | "inclusive";
+export type QuoteSegment = "consumer" | "reseller" | "";
 
 export interface CoreQuoteItem {
   no: number;
@@ -81,6 +82,8 @@ export interface CoreQuote {
    *  searchable and shown so EST-xxxx lookups reach the local quote. */
   sourceEstimateNumber?: string;
   sourceEnquiryNumber?: string;
+  /** Consumer/reseller classification (same rule/theme as the leaderboard). */
+  segment?: QuoteSegment;
 }
 
 export interface QuoteCharges {

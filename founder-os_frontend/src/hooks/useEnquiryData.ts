@@ -101,10 +101,21 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
   // the previous step's result.
   const enquiriesRef = useRef<Enquiry[]>([]);
   const chainsRef = useRef<Record<string, Promise<any>>>({});
+  /** In-flight optimistic writes per enquiry: live/background reads must never
+   * overwrite the row these clicks already painted. */
+  const pendingRef = useRef<Record<string, number>>({});
   const setEnquiriesSynced = useCallback((next: Enquiry[] | ((prev: Enquiry[]) => Enquiry[])) => {
     const resolved = typeof next === "function" ? (next as (p: Enquiry[]) => Enquiry[])(enquiriesRef.current) : next;
     enquiriesRef.current = resolved;
     setEnquiries(resolved);
+  }, []);
+
+  /** Keep optimistic in-flight rows over incoming server copies until their
+   * own PATCH resolves (prevents clicks reverting on a live event/poll). */
+  const preservePendingRows = useCallback((rows: Enquiry[]): Enquiry[] => {
+    if (Object.keys(pendingRef.current).length === 0) return rows;
+    const held = new Map(enquiriesRef.current.map((x) => [x.id, x]));
+    return rows.map((row) => (pendingRef.current[row.id] ? (held.get(row.id) ?? row) : row));
   }, []);
 
   // Slow-moving lookups load once per mount. The live path refetches the
@@ -252,7 +263,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       } else if ((cursorMode || salesQueue) && mode === 'merge' && !queueSplit) {
         // List payloads strip item media bytes — preserve already-hydrated
         // (full-row) media so a poll/event merge never drops an open photo.
-        const freshRows = preserveRowsMedia(enquiriesRef.current, list.map(toEnquiry));
+        const freshRows = preservePendingRows(preserveRowsMedia(enquiriesRef.current, list.map(toEnquiry)));
         const freshComs = coms.map(toComment);
         const pageIds = new Set(freshRows.map((x: Enquiry) => x.id));
         setEnquiriesSynced((prev) => [...freshRows, ...prev.filter((x) => !pageIds.has(x.id))]);
@@ -261,7 +272,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
         // Poll/live merge: upsert fresh page-1 over the store, RETAINING older
         // history pages appended via loadMoreHistory (a replace would wipe the
         // user's loaded tail every 60s). Fresh rows win on overlap.
-        const freshRows = preserveRowsMedia(enquiriesRef.current, list.map(toEnquiry));
+        const freshRows = preservePendingRows(preserveRowsMedia(enquiriesRef.current, list.map(toEnquiry)));
         const freshComs = coms.map(toComment);
         const freshIds = new Set(freshRows.map((x: Enquiry) => x.id));
         const freshComIds = new Set(freshComs.map((x: Comment) => x.id));
@@ -270,7 +281,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       } else {
         // Full replace (mount reset / non-cursor views). Still preserve any
         // already-hydrated media the incoming list shipped stripped.
-        setEnquiriesSynced(preserveRowsMedia(enquiriesRef.current, list.map(toEnquiry)));
+        setEnquiriesSynced(preservePendingRows(preserveRowsMedia(enquiriesRef.current, list.map(toEnquiry))));
         setComments(coms.map(toComment));
       }
       if (cursorMode) {
@@ -292,7 +303,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       if (mode === 'more') loadingMoreRef.current = false;
       setLoaded(true);
     }
-  }, [qs, baseQs, cursorMode, queueSplit, salesQueue]);
+  }, [qs, baseQs, cursorMode, queueSplit, salesQueue, preservePendingRows]);
 
   useEffect(() => {
     void fetchStatic();
@@ -412,6 +423,7 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       if (!res.ok) throw new Error('single fetch failed');
       const data = await res.json();
       if (!data?.enquiry) throw new Error('empty row');
+      if (pendingRef.current[id]) return; // optimistic write still in flight
       const held = enquiriesRef.current.find((x) => x.id === id);
       const incoming = toEnquiry(data.enquiry);
       // A read that left the server before a save the screen shows: ignore.
@@ -511,7 +523,9 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       if (paged) { void fetchEnquiriesRef.current(); return; }
       setEnquiriesSynced([toEnquiry(ev.enquiry), ...enquiriesRef.current.filter((x) => x.id !== ev.enquiry.id)]);
     } else if (ev.action === 'updated' && ev.enquiry) {
-      setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === ev.enquiry.id ? preserveItemMedia(x, toEnquiry(ev.enquiry)) : x)));
+      if (!pendingRef.current[ev.enquiry.id]) {
+        setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === ev.enquiry.id ? preserveItemMedia(x, toEnquiry(ev.enquiry)) : x)));
+      }
     } else if (ev.action === 'deleted' && ev.id) {
       setEnquiriesSynced(enquiriesRef.current.filter((x) => x.id !== ev.id));
     } else if (ev.action === 'comment' && ev.comment) {
@@ -600,17 +614,26 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
       setEnquiriesSynced(prev.map((x) => (x.id === id
         ? { ...x, ...updates, updatedAt: new Date().toISOString() } as Enquiry
         : x)));
+      pendingRef.current[id] = (pendingRef.current[id] ?? 0) + 1;
     }
     try {
       const saved = await persist('PATCH', `/api/enquiries/${id}`, itemsFrom ? { ...updates, itemBase: itemBase(itemsFrom) } : updates);
-      setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === id ? preserveItemMedia(x, toEnquiry(saved)) : x)));
+      if (current) {
+        const left = Math.max(0, (pendingRef.current[id] ?? 1) - 1);
+        if (left) pendingRef.current[id] = left; else delete pendingRef.current[id];
+        if (!left) setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === id ? preserveItemMedia(x, toEnquiry(saved)) : x)));
+      }
       return saved;
     } catch (err) {
+      if (current) {
+        const left = Math.max(0, (pendingRef.current[id] ?? 1) - 1);
+        if (left) pendingRef.current[id] = left; else delete pendingRef.current[id];
+      }
       console.error('updateEnquiry failed, resyncing:', err);
       setSaveError(err instanceof Error ? err.message : 'Save failed — your change was NOT saved. Retry.');
       // Roll the optimistic row back first: its fresh local stamp would
       // otherwise make the resync's server copy look "older" and be ignored.
-      if (current) setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === id ? current : x)));
+      if (current && !pendingRef.current[id]) setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === id ? current : x)));
       void fetchEnquiriesRef.current();
       throw err;
     }
@@ -657,36 +680,44 @@ export function useEnquiryData(view: "sales" | "procurement" = "sales", paging?:
     }
   }, []);
 
-  // Serialized per enquiry: each step builds its PATCH body from the ref
-  // (fresh after the previous step resolved), so rapid writes can't fork.
-  // Accepts a plain array (one-shot saves) or an updater over latest items.
-  // Optimistic: the change applies locally the instant it is made — the
-  // server roundtrip only reconciles afterwards, and a failure resyncs from
-  // server truth so the UI never sits on a lie.
+  // Serialized per enquiry for server ordering, but the optimistic paint is
+  // applied IMMEDIATELY outside the queue — a rapid second click never waits
+  // for the previous request. Pending rows are protected from live merges and
+  // only replaced by server truth once the last queued write resolves.
   const updateItems = useCallback(async (
     enquiryId: string,
     itemsOrFn: EnquiryItem[] | ((items: EnquiryItem[]) => EnquiryItem[]),
     surface?: "sales" | "procurement" | "management",
   ) => {
+    setSaveError(null);
+    const base = enquiriesRef.current.find((x) => x.id === enquiryId)?.items ?? [];
+    const { items, base: startedFrom } = splitEditedFrom(
+      typeof itemsOrFn === "function" ? itemsOrFn(base) : itemsOrFn,
+      base,
+    );
+    setEnquiriesSynced(enquiriesRef.current.map((x) =>
+      x.id === enquiryId ? { ...x, items: items as EnquiryItem[] } : x));
+    pendingRef.current[enquiryId] = (pendingRef.current[enquiryId] ?? 0) + 1;
+
     const run = async () => {
-      // Updater form reads the LATEST items at execution time (after every
-      // queued write resolved) — never a stale render snapshot. This is what
-      // makes rapid add→delete→remark sequences lossless.
-      const base = enquiriesRef.current.find((x) => x.id === enquiryId)?.items ?? [];
-      const { items, base: startedFrom } = splitEditedFrom(typeof itemsOrFn === "function" ? itemsOrFn(base) : itemsOrFn, base);
-      setSaveError(null);
-      setEnquiriesSynced(enquiriesRef.current.map((x) =>
-        x.id === enquiryId ? { ...x, items: items as EnquiryItem[] } : x));
       try {
         const saved = await persist('PATCH', `/api/enquiries/${enquiryId}`, { items, itemBase: itemBase(startedFrom), ...(surface ? { surface } : {}) });
-        setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === enquiryId ? preserveItemMedia(x, toEnquiry(saved)) : x)));
+        const left = Math.max(0, (pendingRef.current[enquiryId] ?? 1) - 1);
+        if (left) pendingRef.current[enquiryId] = left; else delete pendingRef.current[enquiryId];
+        if (!left) {
+          setEnquiriesSynced(enquiriesRef.current.map((x) => (x.id === enquiryId ? preserveItemMedia(x, toEnquiry(saved)) : x)));
+        }
         return saved;
       } catch (err) {
+        const left = Math.max(0, (pendingRef.current[enquiryId] ?? 1) - 1);
+        if (left) pendingRef.current[enquiryId] = left; else delete pendingRef.current[enquiryId];
         console.error('updateItems failed, resyncing:', err);
         setSaveError(err instanceof Error ? err.message : 'Save failed — your change was NOT saved. Retry.');
-        // Put the unsaved change back before the resync (see updateEnquiry).
-        setEnquiriesSynced(enquiriesRef.current.map((x) =>
-          x.id === enquiryId && x.items === items ? { ...x, items: base } : x));
+        if (!left) {
+          // Put the unsaved change back before the resync (see updateEnquiry).
+          setEnquiriesSynced(enquiriesRef.current.map((x) =>
+            x.id === enquiryId && x.items === items ? { ...x, items: base } : x));
+        }
         void fetchEnquiriesRef.current();
         throw err;
       }

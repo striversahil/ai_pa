@@ -21,7 +21,7 @@ import SalesClarification from "./management-rates-panel/SalesClarification";
 import SalesExtras, { StepLabel } from "./management-rates-panel/SalesExtras";
 import SharedRatePrice from "./management-rates-panel/SharedRatePrice";
 import FixSpecDraft from "./management-rates-panel/FixSpecDraft";
-import { hasPositiveVendorRate, isZeroOnlyItem, markRateAvailableItem } from "./management-rates-panel/zero-rate";
+import { hasPositiveVendorRate, isZeroOnlyItem } from "./management-rates-panel/zero-rate";
 import type { ManagementRatesPanelProps, MarkupMode } from "./management-rates-panel/types";
 
 // Re-exported from @/enquiry/pricing (single home for pricing math); kept
@@ -393,14 +393,14 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       if (ri !== undefined) (out as any).selectedRateIdx = ri;
       else delete (out as any).selectedRateIdx;
       const c = computeItem(i, it);
-      // Legacy ₹0 line: never forward ₹0. Unpriced → mark rate available for
-      // Sales; a positive direct final typed now prices it directly without
-      // the invalid ₹0 vendor row (founder ask 2026-12-18). A line with an
-      // open not-available ask is Management's decision to approve/reject,
-      // never auto-bypassed by an unrelated Save (Enquiry No 4 - 19 DEC TL).
+      // Legacy ₹0 line: never forward ₹0. A positive direct final typed now
+      // prices it directly without the invalid ₹0 vendor row. An unpriced
+      // zero-only line is NEVER auto-converted to rateAvailable here (root
+      // cause of items silently becoming "Rate available" on an unrelated
+      // Save — fixed 2026-12-28): it stays as stored/undecided until
+      // Management prices it or marks it not available.
       const hasNotAvailableAsk = openLoops(it, 'not_available').length > 0;
-      if (isZeroOnlyItem(it) && !hasNotAvailableAsk) {
-        if (!c || !(c.finalRate > 0)) return markRateAvailableItem(out);
+      if (isZeroOnlyItem(it) && !hasNotAvailableAsk && c && c.finalRate > 0) {
         delete out.selectedVendor;
         delete (out as any).selectedRateIdx;
         out.rates = [];

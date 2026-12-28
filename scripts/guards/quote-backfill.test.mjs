@@ -22,6 +22,7 @@ import { bundleToFile, BACKEND_DIR, FRONTEND_SRC } from './_bundle.mjs';
 const read = (...p) => readFileSync(join(...p), 'utf8');
 const migration = read(BACKEND_DIR, 'migrations', '0242_backfill_zoho_estimates_to_quotes.sql');
 const store = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'store.ts');
+const quoteQuery = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'query.ts');
 const drawer = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationDrawer.tsx');
 const card = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationCard.tsx');
 const soButton = read(FRONTEND_SRC, 'crm', 'order-panel', 'SoDocumentButton.tsx');
@@ -70,7 +71,7 @@ describe('a linked quote reads the floor', () => {
   });
 
   it('the list + detail join the order for its live stage', () => {
-    assert.match(store, /LEFT JOIN "CrmSalesOrder" so ON so\.id = cq\.soId/);
+    assert.match(quoteQuery, /LEFT JOIN "CrmSalesOrder" so ON so\.id = cq\.soId/);
     assert.match(store, /so\.lifecycle AS soLifecycle/);
   });
 
