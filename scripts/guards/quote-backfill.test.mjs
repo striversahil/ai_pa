@@ -27,7 +27,6 @@ const drawer = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationDrawer.t
 const card = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationCard.tsx');
 const soButton = read(FRONTEND_SRC, 'crm', 'order-panel', 'SoDocumentButton.tsx');
 const soDocFile = read(FRONTEND_SRC, 'core-quote', 'so-document.ts');
-const analyzer = read(FRONTEND_SRC, 'components', 'QuoteAnalyzer.tsx');
 const fold = read(BACKEND_DIR, 'migrations', '0243_fold_estimate_discounts_into_rate.sql');
 const soDoc = await import(pathToFileURL(bundleToFile(join(FRONTEND_SRC, 'core-quote', 'so-document.ts'), { alias: { '@': FRONTEND_SRC } })).href);
 
@@ -86,9 +85,6 @@ describe('a linked quote reads the floor', () => {
     assert.doesNotMatch(soButton, /if \(order\.zohoId\) return null/);
   });
 
-  it('the analyzer asks for closed quotes inside the chosen window', () => {
-    assert.match(analyzer, /from: range\.from, to: range\.to/);
-  });
 });
 
 describe('legacy estimate discounts stay net; new quote discounts are real', () => {

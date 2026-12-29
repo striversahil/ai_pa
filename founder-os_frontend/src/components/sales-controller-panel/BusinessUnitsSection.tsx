@@ -4,7 +4,7 @@
 //
 // A business unit is a legal entity / brand: every enquiry is filed under one,
 // it owns its own quotation template (the template section right below), and it
-// filters the Quotes board, the Analyzer and both dispatch views. The `code` is
+// filters the Quotes board and both dispatch views. The `code` is
 // the key the segmented rows already store, so it never changes; the head edits
 // the label, the order, active and the single default that pre-selects the
 // enquiry form.
@@ -35,7 +35,7 @@ export default function BusinessUnitsSection({ data, onChanged }: {
           <h4 className="text-sm font-bold">Business units</h4>
           <p className="mt-0.5 max-w-2xl text-[11px] text-zinc-500">
             The organizations you sell under. Every enquiry is filed under one; each can carry its own quotation
-            letterhead (below) and gets its own view on the Quotes board, the Analyzer and both dispatch views.
+            letterhead (below) and gets its own view on the Quotes board and both dispatch views.
           </p>
         </div>
         <button

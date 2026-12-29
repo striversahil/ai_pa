@@ -14,18 +14,20 @@ import { masterCapabilities } from "@/master-data/permissions";
 import { hasSalesManagerAccess } from "@/components/sales-controller-panel/helpers";
 import { useCampaignAccess } from "@/campaigns/api";
 
-export type SalesTab = "quotation" | "products" | "quick-capture" | "leaderboard" | "campaigns" | "analyzer" | "master" | "dispatch" | "field" | "objections" | "controller";
+export type SalesTab = "quotation" | "products" | "quick-capture" | "leaderboard" | "campaigns" | "master" | "dispatch" | "field" | "objections" | "controller";
 
 export interface SalesTabDef {
   key: SalesTab;
   label: string;
   icon: string;
+  /** Frequently-used agent tabs highlighted in the Sales tab bar. */
+  emphasis?: boolean;
 }
 
 export const SALES_TAB_STORAGE_KEY = "sales_tab";
 
 /** One-time rename (2026-12-09): a pick stored under the old keys lands on the renamed tab. */
-export const LEGACY_SALES_TABS: Record<string, SalesTab> = { followup: "quotation", enquiries: "quick-capture" };
+export const LEGACY_SALES_TABS: Record<string, SalesTab> = { followup: "quotation", enquiries: "quick-capture", analyzer: "quotation" };
 
 /** Tabs this viewer may open (controller sits last so agent tabs never shift). */
 export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActive: (t: SalesTab) => void } {
@@ -40,28 +42,23 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
 
   const tabs = useMemo<SalesTabDef[]>(() => {
     const out: SalesTabDef[] = [];
-    // Leaderboard leads (founder order 2026-12-10), then the two capture/quote
-    // desks. Everyone on the `sales` automation holds `telecalling`.
+    // Leaderboard leads (founder order 2026-12-10), then the three
+    // most-frequently-used desks: Lead Engine, Quotes and Dispatch.
     if (canView(me, "telecalling")) out.push({ key: "leaderboard", label: "Leaderboard", icon: "🏆" });
-    // Lead Engine (was Quick Capture): the lead pipeline + enquiry tracker.
-    // Every Sales (`telecalling`) holder gets the shared Quick Capture desk.
-    if (canView(me, "enquiry-tracker") || canView(me, "telecalling")) out.push({ key: "quick-capture", label: "Lead Engine", icon: "⚡" });
-    // Quotes (was Quotation 2026-12-16): every local quote in one floor-style
-    // list; accepting one raises its Sales Order. No external source.
-    if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotes", icon: "🧾" });
+    if (canView(me, "enquiry-tracker") || canView(me, "telecalling")) {
+      out.push({ key: "quick-capture", label: "Lead Engine", icon: "⚡", emphasis: true });
+    }
+    if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotes", icon: "🧾", emphasis: true });
+    // Dispatch sits next to Quotes — the sales agent's third frequent desk.
+    if (canView(me, "crm") || canView(me, "telecalling") || canView(me, "dispatch")) {
+      out.push({ key: "dispatch", label: "Dispatch", icon: "🚚", emphasis: true });
+    }
     // Products: read-only Product Line encyclopedia for Sales (all specs,
     // resolved required specs by type, every attachment preview/download).
     if (canView(me, "telecalling")) out.push({ key: "products", label: "Products", icon: "📚" });
     // Campaigns: timed dialer campaigns — sales head / root and team leads only.
     if (canCampaigns) out.push({ key: "campaigns", label: "Campaigns", icon: "🎯" });
-    // Analyzer: local quote analysis, same audience as the leaderboard.
-    if (canView(me, "telecalling")) out.push({ key: "analyzer", label: "Analyzer", icon: "📊" });
     if (caps.canView) out.push({ key: "master", label: "Customer Master", icon: "👥" });
-    // Dispatch reads are open to sales agents too (server-region-scoped; the
-    // floor-only actions stay hidden inside the panel via the viewer flags).
-    if (canView(me, "crm") || canView(me, "telecalling") || canView(me, "dispatch")) {
-      out.push({ key: "dispatch", label: "Dispatch", icon: "🚚" });
-    }
     // Field Staff: daily visit tracking for the field force (mobile-web
     // check-in + mill rows + expenses + follow-ups). Same audience as the
     // leaderboard — agents log visits for field staff like field enquiries.

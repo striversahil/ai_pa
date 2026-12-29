@@ -46,7 +46,7 @@ export default function BusinessUnitModal({ organization, canBeDefault, onClose,
   return (
     <Modal
       title={editing ? `Business unit ${organization!.shortName || organization!.name}` : "New business unit"}
-      subtitle="A business unit is a legal entity / brand: it carries its own quotation letterhead and filters the Quotes board, the Analyzer and both dispatch views."
+      subtitle="A business unit is a legal entity / brand: it carries its own quotation letterhead and filters the Quotes board and both dispatch views."
       onClose={onClose}
     >
       <form onSubmit={submit} className="space-y-3">

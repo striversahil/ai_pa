@@ -31,7 +31,6 @@ const quoteAdmin = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'admin.ts')
 const quoteService = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'service.ts');
 const enquiryIo = read(BACKEND_DIR, 'src', 'modules', 'enquiries', 'routes-parts', 'io.ts');
 const board = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationBoard.tsx');
-const analyzer = read(FRONTEND_SRC, 'components', 'QuoteAnalyzer.tsx');
 const modal = read(FRONTEND_SRC, 'components', 'EnquiryModal.tsx');
 const queueFile = read(FRONTEND_SRC, 'core-quote', 'queue.ts');
 const schema = read(BACKEND_DIR, 'prisma', 'schema.prisma');
@@ -142,11 +141,9 @@ describe('every Sales view segments by BU', () => {
     assert.match(crmIo, /counts\.orgs = orgs/);
   });
 
-  it('the quotes board + analyzer render BU chips from the catalog', () => {
+  it('the quotes board renders BU chips from the catalog', () => {
     assert.match(board, /fetchOrganizations/);
     assert.match(board, /facets\?\.orgCounts/);
-    assert.match(analyzer, /fetchOrganizations/);
-    assert.match(analyzer, /orgOf\(q\) === org/);
   });
 
   it('the enquiry form offers the unit and sends it', () => {

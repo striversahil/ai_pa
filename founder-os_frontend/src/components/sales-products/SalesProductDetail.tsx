@@ -1,50 +1,141 @@
 "use client";
 
 // SalesProductDetail.tsx — one product in Sales → Products (read-only encyclopedia).
-// Shows every Product Line spec, the resolved required specs per type (never
-// the management condition formula), and every attachment preview/download via
-// the shared attachment library in read-only mode.
-import React from "react";
-import { Lock, Paperclip } from "lucide-react";
+// One type-value table: required specs as type-coloured outlined chips (legend
+// above), Choices / range for every spec, and type-wise attachments with shared
+// minimised thumbnails + maximised viewer. Enabled products open the Order Sheet.
+import React, { useMemo, useState } from "react";
+import { File, FileText, Image as ImageIcon, Lock, Paperclip, Video } from "lucide-react";
+import Modal from "@/components/Modal";
 import { label, panel } from "@/components/ui/tokens";
-import { AttachmentLibrary } from "@/components/attachments/AttachmentLibrary";
+import { AttachmentViewer } from "@/components/attachments/AttachmentViewer";
+import { OrderSheetViewer } from "@/components/order-sheet/OrderSheetViewer";
 import { useProductAttachments } from "@/product-line/hooks";
+import type { ProductAttachment } from "@/product-line/types";
 import { typeLabel } from "@/product-line/spec-format";
 import type { SalesEncyclopediaProduct, SalesProductSpec } from "@/sales-products/types";
 
-const choiceLabel = (v: string) => v.replace(/_/g, " ");
-const fmtDefault = (v: SalesProductSpec["defaultValue"]) => {
-  if (v === null || v === undefined || v === "") return "";
-  return Array.isArray(v) ? v.join(", ") : String(v);
-};
+const choiceLabel = (v: string) => String(v ?? "").replace(/_/g, " ");
 
-function RequiredChips({ labels }: { labels: string[] }) {
-  if (!labels.length) return <span className="text-[11px] text-[var(--text-tertiary)]">None</span>;
+const TYPE_TONE: Record<string, { chip: string; dot: string; label: string }> = {
+  string: { chip: "border-sky-500/70 bg-sky-500/5 text-sky-700 dark:text-sky-300", dot: "border-sky-500 bg-sky-500/15", label: "Text" },
+  number: { chip: "border-violet-500/70 bg-violet-500/5 text-violet-700 dark:text-violet-300", dot: "border-violet-500 bg-violet-500/15", label: "Number" },
+  integer: { chip: "border-emerald-500/70 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300", dot: "border-emerald-500 bg-emerald-500/15", label: "Whole number" },
+  boolean: { chip: "border-rose-500/70 bg-rose-500/5 text-rose-700 dark:text-rose-300", dot: "border-rose-500 bg-rose-500/15", label: "Yes / No" },
+  array: { chip: "border-amber-500/70 bg-amber-500/5 text-amber-800 dark:text-amber-300", dot: "border-amber-500 bg-amber-500/15", label: "Choice" },
+};
+const toneOf = (t: string) => TYPE_TONE[t] ?? TYPE_TONE.string;
+
+function specRange(spec: SalesProductSpec): string {
+  if (spec.choices.length) return spec.choices.map(choiceLabel).join(" · ");
+  const hasMin = spec.min !== null;
+  const hasMax = spec.max !== null;
+  if (hasMin || hasMax) return `${hasMin ? `min ${spec.min}` : ""}${hasMin && hasMax ? " · " : ""}${hasMax ? `max ${spec.max}` : ""}`;
+  return "Free text";
+}
+
+function Legend() {
   return (
-    <span className="flex flex-wrap gap-1">
-      {labels.map((l) => (
-        <span key={l} className="rounded-md bg-[var(--bg-input)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]">
-          {l}
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)] px-3 py-2">
+      <span className={`${label} mr-1`}>Spec type legend</span>
+      {Object.entries(TYPE_TONE).map(([type, tone]) => (
+        <span key={type} className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold ${tone.chip}`}>
+          <span className={`h-2 w-2 rounded-full border ${tone.dot}`} />
+          {tone.label}
         </span>
       ))}
+      <span className="ml-auto text-[10px] text-[var(--text-tertiary)]">Chip outline = spec type · solid = required · dashed = optional</span>
+    </div>
+  );
+}
+
+function SpecChip({ spec, required }: { spec: SalesProductSpec; required: boolean }) {
+  const tone = toneOf(spec.type);
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${tone.chip} ${required ? "" : "border-dashed opacity-70"}`}
+    >
+      {spec.label}
     </span>
   );
 }
 
-function SpecBadge({ spec, conditional }: { spec: SalesProductSpec; conditional: string[] }) {
-  if (spec.required) {
-    return <span className="rounded bg-[color-mix(in_srgb,var(--color-danger)_14%,transparent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--color-danger)]">Required</span>;
+function AttachmentThumb({ att, onOpen }: { att: ProductAttachment; onOpen: (att: ProductAttachment) => void }) {
+  const thumb = att.previewUrl;
+  const roleLabel = att.role === "diagram" ? "Diagram" : att.role === "photo" ? "Product photo" : "";
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(att)}
+      className="group w-full overflow-hidden rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] text-left transition-colors hover:border-[var(--color-brand-indigo)]/50"
+      title={`Open ${att.title}`}
+    >
+      <span className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[var(--bg-input)] p-1 text-[var(--text-tertiary)]">
+        {thumb ? (
+          <img src={thumb} alt={att.title} className="h-full w-full object-contain" loading="lazy" decoding="async" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+        ) : att.kind === "video" ? <Video size={20} /> : att.kind === "pdf" ? <FileText size={20} /> : att.kind === "image" ? <ImageIcon size={20} /> : <File size={20} />}
+      </span>
+      <span className="block space-y-0.5 p-1.5">
+        <span className="block truncate text-[10px] font-bold text-[var(--text-primary)]">{att.title}</span>
+        {roleLabel ? <span className="inline-block rounded bg-[var(--bg-input)] px-1 py-px text-[9px] font-bold text-[var(--text-secondary)]">{roleLabel}</span> : null}
+      </span>
+    </button>
+  );
+}
+
+interface TypeRow {
+  key: string;
+  typeLabel: string;
+  valueLabel: string;
+  required: SalesProductSpec[];
+  optional: SalesProductSpec[];
+  attachments: ProductAttachment[];
+  isAttachmentType: boolean;
+}
+
+function buildRows(product: SalesEncyclopediaProduct, attachments: ProductAttachment[]): TypeRow[] {
+  const byKey = new Map(product.specs.map((s) => [s.key, s]));
+  const allSpecs = product.specs;
+  const rows: TypeRow[] = [];
+  const general = attachments.filter((a) => !a.specKey && !a.specValue);
+  const baselineRequired = allSpecs.filter((s) => product.alwaysRequired.includes(s.label));
+
+  for (const group of product.requiredByType) {
+    for (const choice of group.choices) {
+      const requiredKeys = new Set(choice.requiredKeys ?? []);
+      const required = allSpecs.filter((s) => requiredKeys.has(s.key));
+      const optional = allSpecs.filter((s) => !requiredKeys.has(s.key));
+      const isAttachmentType = group.specKey === product.typeSpecKey;
+      rows.push({
+        key: `${group.specKey}:${choice.value}`,
+        typeLabel: group.specLabel,
+        valueLabel: choiceLabel(choice.value),
+        required,
+        optional,
+        attachments: isAttachmentType ? attachments.filter((a) => a.specKey === group.specKey && a.specValue === choice.value) : [],
+        isAttachmentType,
+      });
+    }
   }
-  if (conditional.includes(spec.label)) {
-    return <span className="rounded bg-[color-mix(in_srgb,var(--color-brand-indigo)_12%,transparent)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--color-brand-indigo)]">Required for some types</span>;
+  if (!rows.length || (product.typeSpecKey && general.length)) {
+    rows.unshift({
+      key: "general",
+      typeLabel: product.typeSpecKey ? "General" : "General specification",
+      valueLabel: "All types",
+      required: baselineRequired,
+      optional: allSpecs.filter((s) => !baselineRequired.includes(s)),
+      attachments: general,
+      isAttachmentType: !product.typeSpecKey,
+    });
   }
-  return <span className="rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--text-tertiary)]">Optional</span>;
+  return rows;
 }
 
 export function SalesProductDetail({ product }: { product: SalesEncyclopediaProduct }) {
   const { attachments, loading } = useProductAttachments(product.id);
-  const conditional = product.conditionallyRequired ?? [];
-  const unresolved = product.unresolvedConditional ?? [];
+  const [viewer, setViewer] = useState<ProductAttachment | null>(null);
+  const [orderOpen, setOrderOpen] = useState(false);
+  const rows = useMemo(() => buildRows(product, attachments), [product, attachments]);
 
   return (
     <div className={`${panel} space-y-4 p-3`}>
@@ -58,11 +149,22 @@ export function SalesProductDetail({ product }: { product: SalesEncyclopediaProd
             <span>· {product.specs.length} spec{product.specs.length === 1 ? "" : "s"}</span>
           </div>
         </div>
-        {product.concluded ? (
-          <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
-            <Lock size={11} /> Concluded
-          </span>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {product.orderSheetEnabled ? (
+            <button
+              type="button"
+              onClick={() => setOrderOpen(true)}
+              className="rounded-lg bg-[var(--color-brand-indigo)] px-2.5 py-1.5 text-[11px] font-bold text-white hover:opacity-90"
+            >
+              Order sheet
+            </button>
+          ) : null}
+          {product.concluded ? (
+            <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+              <Lock size={11} /> Concluded
+            </span>
+          ) : null}
+        </div>
       </div>
 
       {product.aliases.length ? (
@@ -72,99 +174,93 @@ export function SalesProductDetail({ product }: { product: SalesEncyclopediaProd
         </div>
       ) : null}
 
-      <div className="space-y-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)] p-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className={label}>Required specs by type</span>
-          {product.typeSpecKey ? (
-            <span className="text-[10px] font-semibold text-[var(--text-tertiary)]">
-              Attachment type: {product.typeSpecLabel || product.typeSpecKey}
-            </span>
-          ) : null}
-        </div>
+      {product.typeSpecKey ? (
+        <p className="text-[11px] text-[var(--text-secondary)]">
+          Type spec: <span className="font-bold text-[var(--text-primary)]">{product.typeSpecLabel || product.typeSpecKey}</span>
+          <span className="text-[var(--text-tertiary)]"> · {product.typeChoices.length} value{product.typeChoices.length === 1 ? "" : "s"}</span>
+        </p>
+      ) : null}
 
-        <div>
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">Always required</p>
-          <div className="mt-1"><RequiredChips labels={product.alwaysRequired} /></div>
-        </div>
+      <Legend />
 
-        {product.requiredByType.map((group) => (
-          <div key={group.specKey} className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] p-2">
-            <p className="text-xs font-bold text-[var(--text-primary)]">{group.specLabel}</p>
-            <p className="mb-1.5 text-[10px] text-[var(--text-tertiary)]">Required specs for each value</p>
-            <div className="divide-y divide-[var(--border-card)]/60">
-              {group.choices.map((choice) => (
-                <div key={choice.value} className="grid grid-cols-1 gap-1 py-1.5 sm:grid-cols-[minmax(0,150px)_minmax(0,1fr)] sm:gap-2">
-                  <span className="break-words text-[11px] font-semibold text-[var(--text-secondary)]" title={choice.value}>
-                    {choiceLabel(choice.value)}
-                  </span>
-                  <RequiredChips labels={choice.required} />
+      {loading && !attachments.length ? (
+        <div className="rounded-xl border border-dashed border-[var(--border-card)] p-4 text-center text-xs text-[var(--text-tertiary)]">Loading attachments…</div>
+      ) : null}
+
+      <div className="overflow-hidden rounded-xl border border-[var(--border-card)]">
+        <div className="hidden grid-cols-[minmax(0,170px)_minmax(0,1.05fr)_minmax(0,1.1fr)_minmax(0,190px)] gap-2 border-b border-[var(--border-card)] bg-[var(--bg-input)] px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)] lg:grid">
+          <span>Spec / type</span>
+          <span>Required specs</span>
+          <span>Choices / range</span>
+          <span>Attachments</span>
+        </div>
+        <div className="divide-y divide-[var(--border-card)]/60">
+          {rows.map((row) => (
+            <div key={row.key} className="grid grid-cols-1 gap-2 px-3 py-3 lg:grid-cols-[minmax(0,170px)_minmax(0,1.05fr)_minmax(0,1.1fr)_minmax(0,190px)] lg:items-start">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{row.typeLabel}</p>
+                <p className="mt-0.5 break-words text-xs font-extrabold text-[var(--text-primary)]">{row.valueLabel}</p>
+              </div>
+
+              <div className="min-w-0 space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)] lg:hidden">Required specs</p>
+                <div className="flex flex-wrap gap-1">
+                  {row.required.length ? row.required.map((s) => <SpecChip key={s.key} spec={s} required />) : (
+                    <span className="text-[11px] text-[var(--text-tertiary)]">None</span>
+                  )}
                 </div>
-              ))}
+                {row.optional.length ? (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {row.optional.map((s) => <SpecChip key={s.key} spec={s} required={false} />)}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="min-w-0 space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)] lg:hidden">Choices / range</p>
+                {row.required.map((s) => (
+                  <div key={s.key} className="flex flex-wrap items-baseline gap-1 text-[10.5px] leading-snug">
+                    <span className="font-bold text-[var(--text-primary)]">{s.label}:</span>
+                    <span className="text-[var(--text-secondary)]">{specRange(s)}</span>
+                    <span className="text-[9px] text-[var(--text-tertiary)]">({typeLabel(s.type)})</span>
+                  </div>
+                ))}
+                {row.optional.map((s) => (
+                  <div key={s.key} className="flex flex-wrap items-baseline gap-1 text-[10px] leading-snug text-[var(--text-tertiary)]">
+                    <span className="font-semibold">{s.label}:</span>
+                    <span>{specRange(s)}</span>
+                    <span className="text-[9px]">(optional · {typeLabel(s.type)})</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="min-w-0">
+                <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)] lg:hidden">Attachments</p>
+                {row.attachments.length ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {row.attachments.map((att) => <AttachmentThumb key={att.id} att={att} onOpen={setViewer} />)}
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-[var(--text-tertiary)]">{row.isAttachmentType ? "No attachments for this type." : "—"}</span>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-
-        {!product.requiredByType.length ? (
-          <p className="text-[11px] text-[var(--text-tertiary)]">No type-specific required specs for this product.</p>
-        ) : null}
-
-        {unresolved.length ? (
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
-              Also required for some selections
-            </p>
-            <div className="mt-1"><RequiredChips labels={unresolved} /></div>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={label}>All specs ({product.specs.length})</span>
-          <span className="text-[10px] text-[var(--text-tertiary)]">Every Product Line spec, in catalogue order</span>
-        </div>
-        <div className="overflow-hidden rounded-xl border border-[var(--border-card)]">
-          <div className="hidden grid-cols-[minmax(0,1.5fr)_90px_minmax(0,1.4fr)_minmax(0,1fr)] gap-2 border-b border-[var(--border-card)] bg-[var(--bg-input)] px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)] sm:grid">
-            <span>Spec</span><span>Type</span><span>Choices / range</span><span>Requirement</span>
-          </div>
-          <div className="divide-y divide-[var(--border-card)]/60">
-            {product.specs.map((spec) => {
-              const dflt = fmtDefault(spec.defaultValue);
-              const hasRange = spec.min !== null || spec.max !== null;
-              return (
-                <div key={spec.key} className="grid grid-cols-1 gap-1 px-3 py-2 sm:grid-cols-[minmax(0,1.5fr)_90px_minmax(0,1.4fr)_minmax(0,1fr)] sm:items-start sm:gap-2">
-                  <div className="min-w-0">
-                    <p className="break-words text-xs font-bold text-[var(--text-primary)]">{spec.label}</p>
-                    <p className="font-mono text-[10px] text-[var(--text-tertiary)]">
-                      {spec.key}{spec.isTypeSpec ? " · type spec" : ""}{dflt ? ` · default ${dflt}` : ""}
-                    </p>
-                  </div>
-                  <span className="text-[11px] text-[var(--text-secondary)]">{typeLabel(spec.type)}</span>
-                  <div className="flex flex-wrap gap-1">
-                    {spec.choices.length ? spec.choices.map((c) => (
-                      <span key={c} className="rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]" title={c}>{choiceLabel(c)}</span>
-                    )) : hasRange ? (
-                      <span className="text-[11px] text-[var(--text-secondary)]">
-                        {spec.min !== null ? `min ${spec.min}` : ""}{(spec.min !== null && spec.max !== null) ? " · " : ""}{spec.max !== null ? `max ${spec.max}` : ""}
-                      </span>
-                    ) : <span className="text-[11px] text-[var(--text-tertiary)]">Free entry</span>}
-                  </div>
-                  <div><SpecBadge spec={spec} conditional={conditional} /></div>
-                </div>
-              );
-            })}
-          </div>
+          ))}
         </div>
       </div>
 
-      <AttachmentLibrary
-        attachments={attachments}
-        loading={loading}
-        typeSpecKey={product.typeSpecKey}
-        typeChoices={product.typeChoices}
-        canEdit={false}
-        heading="Attachments & collaterals"
-      />
+      {!product.typeSpecKey && product.requiredByType.length ? (
+        <p className="text-[10px] text-[var(--text-tertiary)]">
+          No attachment type spec is set in Product Line; type-specific media appears once a type spec is chosen in Management → Product Line.
+        </p>
+      ) : null}
+
+      {viewer ? <AttachmentViewer att={viewer} onClose={() => setViewer(null)} /> : null}
+      {orderOpen ? (
+        <Modal wide title={`${product.label} — Order sheet`} subtitle="Fill any spec values, then Print / PDF. Preview only — nothing is submitted or saved." onClose={() => setOrderOpen(false)}>
+          <OrderSheetViewer productId={product.id} initialType={product.typeChoices[0] ?? ""} />
+        </Modal>
+      ) : null}
     </div>
   );
 }

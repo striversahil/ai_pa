@@ -11,10 +11,12 @@ export interface SalesProductSpec {
   max: number | null;
   defaultValue: string | number | boolean | null;
   isTypeSpec: boolean;
+  guideNote: string;
 }
 
 export interface SalesTypeRequirement {
   value: string;
+  requiredKeys: string[];
   required: string[];
 }
 
@@ -35,6 +37,7 @@ export interface SalesEncyclopediaProduct {
   typeSpecKey: string;
   typeSpecLabel: string;
   typeChoices: string[];
+  orderSheetEnabled: boolean;
   attachmentCount: number;
   specs: SalesProductSpec[];
   alwaysRequired: string[];

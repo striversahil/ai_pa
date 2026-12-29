@@ -16,11 +16,20 @@ import {
   type AttachmentProvider,
 } from './attachment-links';
 
+export type AttachmentRole = 'diagram' | 'photo' | 'other';
+export const ATTACHMENT_ROLES: readonly AttachmentRole[] = ['diagram', 'photo', 'other'];
+
+export function cleanAttachmentRole(raw: unknown): AttachmentRole {
+  const v = String(raw ?? '').trim().toLowerCase();
+  return (ATTACHMENT_ROLES as readonly string[]).includes(v) ? (v as AttachmentRole) : 'other';
+}
+
 export interface AttachmentRow {
   id: string;
   productId: string;
   specKey: string;
   specValue: string;
+  role: AttachmentRole;
   title: string;
   kind: AttachmentKind;
   source: 'upload' | 'link';
@@ -61,11 +70,13 @@ export function attachmentOut(r: any): AttachmentRow {
     : (link?.kind ?? classifyAttachmentFile(r?.fileName, r?.mime));
   const fileUrl = `/api/product-line/attachments/${id}/file`;
   const title = String(r?.title ?? '').trim() || String(r?.fileName ?? '').trim() || link?.title || 'Attachment';
+  const uploadPreview = kind === 'image' ? fileUrl : '';
   return {
     id,
     productId: String(r?.productId ?? ''),
     specKey: String(r?.specKey ?? ''),
     specValue: String(r?.specValue ?? ''),
+    role: cleanAttachmentRole(r?.role),
     title,
     kind,
     source,
@@ -74,7 +85,7 @@ export function attachmentOut(r: any): AttachmentRow {
     size: Number(r?.size ?? 0) || 0,
     provider: source === 'link' ? ((link?.provider ?? String(r?.provider ?? 'generic')) as AttachmentProvider) : '',
     url: source === 'upload' ? fileUrl : externalUrl,
-    previewUrl: source === 'link' ? (link?.previewUrl ?? '') : '',
+    previewUrl: source === 'link' ? (link?.previewUrl ?? '') : uploadPreview,
     embedUrl: source === 'link' ? (link?.embedUrl ?? '') : '',
     downloadUrl: source === 'upload' ? `${fileUrl}?download=1` : (link?.downloadUrl || externalUrl),
     openUrl: source === 'upload' ? fileUrl : (link?.openUrl || externalUrl),
@@ -143,6 +154,7 @@ export async function createUploadAttachment(input: {
   productId: string;
   specKey?: unknown;
   specValue?: unknown;
+  role?: unknown;
   title?: unknown;
   fileName: string;
   mime: string;
@@ -158,6 +170,7 @@ export async function createUploadAttachment(input: {
       productId: scope.productId,
       specKey: scope.specKey,
       specValue: scope.specValue,
+      role: cleanAttachmentRole(input.role),
       title: str(input.title, 300) || str(input.fileName, 300) || 'Attachment',
       kind,
       source: 'upload',
@@ -179,6 +192,7 @@ export async function createLinkAttachment(input: {
   productId: string;
   specKey?: unknown;
   specValue?: unknown;
+  role?: unknown;
   title?: unknown;
   url: unknown;
   createdBy: string;
@@ -191,6 +205,7 @@ export async function createLinkAttachment(input: {
       productId: scope.productId,
       specKey: scope.specKey,
       specValue: scope.specValue,
+      role: cleanAttachmentRole(input.role),
       title: str(input.title, 300) || parsed.title,
       kind: parsed.kind,
       source: 'link',
@@ -206,6 +221,17 @@ export async function createLinkAttachment(input: {
   });
   await touched(scope.productId);
   return attachmentOut(row);
+}
+
+/** Change the order-sheet media slot of one attachment (diagram/photo/other). */
+export async function updateAttachmentRole(id: string, rawRole: unknown): Promise<AttachmentRow> {
+  const row = await (prisma as any).productAttachment.findUnique({ where: { id: String(id) } }).catch(() => null);
+  if (!row) fail('attachment not found');
+  const updated = await (prisma as any).productAttachment.update({
+    where: { id: String(id) },
+    data: { role: cleanAttachmentRole(rawRole) },
+  });
+  return attachmentOut(updated);
 }
 
 export async function deleteAttachmentRow(id: string): Promise<{ productId: string }> {

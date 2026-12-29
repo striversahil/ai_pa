@@ -15,10 +15,13 @@ export interface SalesProductSpec {
   max: number | null;
   defaultValue: string | number | boolean | null;
   isTypeSpec: boolean;
+  guideNote: string;
 }
 
 export interface SalesTypeRequirement {
   value: string;
+  /** Resolved required spec keys in catalogue order for this type value. */
+  requiredKeys: string[];
   /** Resolved required spec labels in catalogue order for this type value. */
   required: string[];
 }
@@ -40,6 +43,7 @@ export interface SalesEncyclopediaProduct {
   typeSpecKey: string;
   typeSpecLabel: string;
   typeChoices: string[];
+  orderSheetEnabled: boolean;
   attachmentCount: number;
   specs: SalesProductSpec[];
   /** Required with no type answer supplied. */
@@ -107,6 +111,7 @@ export function buildSalesEncyclopediaProduct(p: LiveProduct, attachmentCount: n
       max: typeof prop?.max === 'number' ? prop.max : null,
       defaultValue: prop?.default !== undefined ? prop.default : null,
       isTypeSpec: key === typeSpecKey,
+      guideNote: String((prop as any)?.guideNote ?? ''),
     };
   });
 
@@ -120,12 +125,13 @@ export function buildSalesEncyclopediaProduct(p: LiveProduct, attachmentCount: n
     const choices = Array.isArray(prop?.enum) ? prop.enum.map(String) : [];
     if (!choices.length) continue;
     const resolved = choices.map((value) => {
-      const labels = requiredLabels(p, { [specKey]: value });
-      for (const key of requiredKeys(contractOf(p), { [specKey]: value })) {
+      const keys = requiredKeys(contractOf(p), { [specKey]: value });
+      const labels = keys.map((key) => String(props[key]?.label ?? key));
+      for (const key of keys) {
         conditionKeys.add(key);
         enumeratedKeys.add(key);
       }
-      return { value, required: labels };
+      return { value, requiredKeys: keys, required: labels };
     });
     requiredByType.push({
       specKey,
@@ -158,6 +164,7 @@ export function buildSalesEncyclopediaProduct(p: LiveProduct, attachmentCount: n
     typeSpecKey,
     typeSpecLabel: typeSpecKey ? String(typeProp?.label ?? typeSpecKey) : '',
     typeChoices,
+    orderSheetEnabled: !!p.orderSheetEnabled,
     attachmentCount,
     specs,
     alwaysRequired,

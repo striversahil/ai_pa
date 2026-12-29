@@ -26,13 +26,14 @@ import { PromptDrawer } from "./PromptDrawer";
 import { RateDrawer } from "./RateDrawer";
 import { RateImporter } from "./RateImporter";
 import { RatesSheet } from "./RatesSheet";
+import { OrderSheetsTab } from "./OrderSheetsTab";
 import { RequestsTab } from "./RequestsTab";
 import { SalesRateTab } from "./SalesRateTab";
 import { VendorsTab } from "./VendorsTab";
 import type { KypProduct } from "@/product-line/types";
 
 type BaseTab = "products" | "vendors" | "rates";
-type Tab = BaseTab | "sales-rate" | "requests";
+type Tab = BaseTab | "order-sheets" | "sales-rate" | "requests";
 type Overlay = "prompt" | "import" | "batches" | null;
 
 export default function ProductLinePanel({ mode }: { mode: "management" | "procurement" }) {
@@ -93,11 +94,12 @@ export default function ProductLinePanel({ mode }: { mode: "management" | "procu
       { key: "products", label: "Products", count: stats.products },
       { key: "vendors", label: "Vendors", count: stats.vendors },
       { key: "rates", label: "Vendor rates", count: stats.rates },
+      { key: "order-sheets", label: "Order sheets", count: products.filter((p) => p.orderSheetEnabled).length },
     ];
     if (isFull) out.push({ key: "sales-rate", label: "Sales Rate" });
     out.push({ key: "requests", label: "Requests" });
     return out;
-  }, [stats, isFull]);
+  }, [stats, isFull, products]);
 
   const raiseRequest = async () => {
     if (!requestFor || !requestNote.trim()) { setRequestErr("Describe the change you need."); return; }
@@ -209,6 +211,9 @@ export default function ProductLinePanel({ mode }: { mode: "management" | "procu
         <RatesSheet rates={rates} catalog={catalog.data} payload={payload.data} vendors={payload.data?.vendors ?? []} canEdit={canEdit} onOpen={openRate} />
       ) : null}
 
+      {tab === "order-sheets" ? (
+        <OrderSheetsTab catalog={catalog.data} mut={mut} canEdit={canEdit} />
+      ) : null}
       {tab === "sales-rate" && isFull ? <SalesRateTab catalog={catalog.data} products={products} /> : null}
       {tab === "requests" ? <RequestsTab isFull={isFull} products={products} /> : null}
 

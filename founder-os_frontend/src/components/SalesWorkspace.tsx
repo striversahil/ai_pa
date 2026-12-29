@@ -2,7 +2,7 @@
 
 // SalesWorkspace — the ONE sales surface.
 //
-// Leaderboard, analyzer, enquiry pipeline, customer book, region dispatch and the
+// Leaderboard, lead engine, quotes, dispatch, products, customer book and the
 // Root/sales-head Controller behind a single sticky horizontal tab bar.
 // Enquiries and Customer Master stay global (the whole book is visible to
 // sales); only Dispatch is region-owned (server-enforced from the roster row).
@@ -17,7 +17,6 @@ import { SectionTabs } from "@/components/ui";
 // Lazy panels: opening Sales must not parse the leaderboard + customer book +
 // dispatch bundle at once. Next dynamic() keeps each in its own chunk.
 const TelecallingDashboard = dynamic(() => import("./TelecallingDashboard"), { ssr: false });
-const Analyzer = dynamic(() => import("./QuoteAnalyzer"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("./campaigns/CampaignsPanel"), { ssr: false });
 const QuotationBoard = dynamic(() => import("./core-quote/QuotationBoard"), { ssr: false });
 const SalesProductsTab = dynamic(() => import("./sales-products/SalesProductsTab"), { ssr: false });
@@ -47,8 +46,8 @@ export default function SalesWorkspace() {
   return (
     <SectionTabs
       title="Sales"
-      subtitle="Leaderboard, analyzer, enquiry pipeline, customer book, region dispatch, field objections — one place."
-      tabs={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon }))}
+      subtitle="Leaderboard, lead engine, quotes, dispatch, products, customer book, field objections — one place."
+      tabs={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon, emphasis: t.emphasis }))}
       active={active}
       onChange={(k) => setActive(k)}
     >
@@ -62,7 +61,6 @@ export default function SalesWorkspace() {
       )}
       {active === "leaderboard" && <TelecallingDashboard />}
       {active === "campaigns" && <CampaignsPanel />}
-      {active === "analyzer" && <Analyzer />}
       {active === "master" && <MasterDataView />}
       {active === "dispatch" && <SalesDispatchPanel />}
       {active === "field" && <FieldStaffPanel />}

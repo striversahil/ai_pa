@@ -20,7 +20,6 @@ import { WorkspaceRenderer } from "@/workspaces/registry";
 
 // Same chunks as SalesWorkspace — one network copy, two compositions.
 const TelecallingDashboard = dynamic(() => import("@/components/TelecallingDashboard"), { ssr: false });
-const Analyzer = dynamic(() => import("@/components/QuoteAnalyzer"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("@/components/campaigns/CampaignsPanel"), { ssr: false });
 const QuotationBoard = dynamic(() => import("@/components/core-quote/QuotationBoard"), { ssr: false });
 const SalesProductsTab = dynamic(() => import("@/components/sales-products/SalesProductsTab"), { ssr: false });
@@ -37,7 +36,6 @@ const PANELS: Record<SalesTab, React.ComponentType> = {
   "quick-capture": LeadEnginePanel,
   leaderboard: TelecallingDashboard,
   campaigns: CampaignsPanel,
-  analyzer: Analyzer,
   master: MasterDataView,
   dispatch: SalesDispatchPanel,
   field: FieldStaffPanel,
@@ -103,7 +101,7 @@ export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: stri
               ariaLabel="Sales Head sections"
               variant="segmented"
               items={[
-                ...tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon })),
+                ...tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon, emphasis: t.emphasis })),
                 ...extras.map((w) => ({ key: `ws:${w.slug}`, label: w.name, icon: "📊" })),
               ]}
               active={extra ? `ws:${extra.slug}` : active}

@@ -9,6 +9,7 @@ import { field, panel } from "@/components/ui/tokens";
 import { useDmProductDatabase } from "@/digital-marketing/hooks";
 import type { DmProductDatabaseProduct } from "@/digital-marketing/types";
 import { ProductDatabaseDetail } from "./ProductDatabaseDetail";
+import { OrderSheetTemplateEditor } from "./OrderSheetTemplateEditor";
 
 function matches(product: DmProductDatabaseProduct, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -22,6 +23,7 @@ export function ProductDatabaseTab() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [selectedId, setSelectedId] = useState("");
+  const [showTemplate, setShowTemplate] = useState(false);
 
   const products = payload.data?.products ?? [];
   const filtered = useMemo(
@@ -52,7 +54,16 @@ export function ProductDatabaseTab() {
         <span className="text-[11px] font-semibold text-[var(--text-tertiary)]">
           {filtered.length} of {products.length} product{products.length === 1 ? "" : "s"}
         </span>
+        <button
+          type="button"
+          onClick={() => setShowTemplate((v) => !v)}
+          className="ml-auto rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-input)]"
+        >
+          {showTemplate ? "Hide order sheet template" : "Order sheet template"}
+        </button>
       </div>
+
+      {showTemplate ? <OrderSheetTemplateEditor products={products} /> : null}
 
       {payload.error ? (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-3 text-xs font-semibold text-rose-500">

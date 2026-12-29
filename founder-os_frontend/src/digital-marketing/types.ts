@@ -61,3 +61,20 @@ export interface DmLeadDashboard {
   };
   rows: DmLeadRow[];
 }
+
+export interface OrderSheetTemplatePayload {
+  template: string;
+  defaultTemplate: string;
+  isDefault: boolean;
+  updatedAt: string | null;
+  updatedBy: string;
+}
+
+export interface OrderSheetTemplatePreview {
+  html: string;
+  selectedType: string;
+  typeSpecKey: string;
+  typeSpecLabel: string;
+  typeChoices: string[];
+  productId: string;
+}

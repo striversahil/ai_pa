@@ -32,6 +32,8 @@ export interface CatalogWrite {
   active?: boolean;
   /** Optional choice spec grouping product attachments. */
   typeSpecKey?: string;
+  /** Toggled on for products with a printable Order Sheet. */
+  orderSheetEnabled?: boolean;
 }
 
 export interface GuideWrite {
@@ -69,8 +71,10 @@ export const productLineApi = {
     api.get<{ attachments: ProductAttachment[] }>(`${BASE}/products/${productId}/attachments`),
   uploadAttachment: (productId: string, form: FormData) =>
     api.upload<{ attachment: ProductAttachment }>(`${BASE}/products/${productId}/attachments`, form),
-  addAttachmentLink: (productId: string, body: { url: string; title?: string; specKey?: string; specValue?: string }) =>
+  addAttachmentLink: (productId: string, body: { url: string; title?: string; specKey?: string; specValue?: string; role?: string }) =>
     api.post<{ attachment: ProductAttachment }>(`${BASE}/products/${productId}/attachments/link`, body),
+  updateAttachmentRole: (id: string, role: string) =>
+    api.patch<{ attachment: ProductAttachment }>(`${BASE}/attachments/${id}`, { role }),
   deleteAttachment: (id: string) => api.del<{ ok: true }>(`${BASE}/attachments/${id}`),
 
   createGuide: (body: GuideWrite) => api.post<GuideRow>(`${BASE}/guide`, body),

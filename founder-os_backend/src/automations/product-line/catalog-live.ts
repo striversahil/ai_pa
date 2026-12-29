@@ -17,8 +17,8 @@ import { getD1Database } from '../../shared/prisma-d1';
 import { parseConditions, type SpecCondition } from './spec-conditions';
 import type { KypProduct, KypSpecProp, KypSpecRule } from './kyp-catalog';
 
-export const LIVE_CATALOG_KEY = 'product-line:catalog:v5';
-export const LIVE_CATALOG_KEY_PREV = 'product-line:catalog:v4';
+export const LIVE_CATALOG_KEY = 'product-line:catalog:v6';
+export const LIVE_CATALOG_KEY_PREV = 'product-line:catalog:v5';
 const TTL_MS = 10 * 60 * 1000;
 
 interface GuideRow {
@@ -28,6 +28,7 @@ interface GuideRow {
   isRequired: unknown;
   sortOrder: unknown;
   condition: string | null;
+  guideNote: string | null;
   type: string | null;
   enumJson: string | null;
   minNum: number | null;
@@ -47,6 +48,7 @@ interface ProductRow {
   concludedBy: string | null;
   concludedAt: string | null;
   typeSpecKey: string | null;
+  orderSheetEnabled: unknown;
 }
 
 export interface LiveProduct extends KypProduct {
@@ -58,8 +60,12 @@ export interface LiveProduct extends KypProduct {
   concludedAt: string | null;
   /** Optional choice spec grouping product attachments (mig 0280). */
   typeSpecKey: string;
+  /** Product prints an Order Sheet in Product Line / Sales (mig 0287). */
+  orderSheetEnabled: boolean;
   /** Field-state rules from `KypGuide.condition` (bounds stay in `rules`). */
   conditions: SpecCondition[];
+  /** Spec properties incl. optional helper note for order sheets. */
+  props: Record<string, import('./kyp-catalog').KypSpecProp & { guideNote?: string }>;
 }
 
 /** Everything the UI + validator need: one entry per product, specs ordered. */
@@ -126,10 +132,10 @@ async function load(): Promise<LiveCatalog> {
   const db = getD1Database();
   const [prodRes, guideRes] = await db.batch([
     db.prepare(
-      'SELECT id, key, category, name, aliases, active, concluded, concludedBy, concludedAt, typeSpecKey FROM ProductItem ORDER BY category, name',
+      'SELECT id, key, category, name, aliases, active, concluded, concludedBy, concludedAt, typeSpecKey, orderSheetEnabled FROM ProductItem ORDER BY category, name',
     ),
     db.prepare(
-      'SELECT productId, attrKey, question, isRequired, sortOrder, condition, type, enumJson, minNum, maxNum, ' +
+      'SELECT productId, attrKey, question, guideNote, isRequired, sortOrder, condition, type, enumJson, minNum, maxNum, ' +
         'defaultValue, active FROM KypGuide ORDER BY productId, sortOrder',
     ),
   ]);
@@ -150,7 +156,7 @@ async function load(): Promise<LiveCatalog> {
       const rows = (byProduct.get(String(p.id)) ?? []).sort(
         (a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0),
       );
-      const props: Record<string, KypSpecProp> = {};
+      const props: Record<string, KypSpecProp & { guideNote?: string }> = {};
       const required: string[] = [];
       const rules: KypSpecRule[] = [];
       const conditions: SpecCondition[] = [];
@@ -158,12 +164,13 @@ async function load(): Promise<LiveCatalog> {
         const attrKey = String(g.attrKey);
         const type = (String(g.type ?? 'string') || 'string') as KypSpecProp['type'];
         const enumList = parseEnum(g.enumJson);
-        const prop: KypSpecProp = { type, label: String(g.question ?? attrKey) };
+        const prop: KypSpecProp & { guideNote?: string } = { type, label: String(g.question ?? attrKey) };
         if (enumList) prop.enum = enumList;
         if (typeof g.minNum === 'number') prop.min = g.minNum;
         if (typeof g.maxNum === 'number') prop.max = g.maxNum;
         const dflt = parseStoredDefault(g.defaultValue);
         if (dflt !== undefined) prop.default = dflt;
+        if (g.guideNote && String(g.guideNote).trim()) prop.guideNote = String(g.guideNote).trim();
         props[attrKey] = prop;
         if (g.isRequired === 1 || g.isRequired === true) required.push(attrKey);
         rules.push(...parseRules(g.condition));
@@ -186,6 +193,7 @@ async function load(): Promise<LiveCatalog> {
         concludedBy: String(p.concludedBy ?? ''),
         concludedAt: p.concludedAt ? String(p.concludedAt) : null,
         typeSpecKey: String(p.typeSpecKey ?? ''),
+        orderSheetEnabled: p.orderSheetEnabled === 1 || p.orderSheetEnabled === true,
       };
     });
 
@@ -206,6 +214,7 @@ export async function invalidateLiveCatalog(): Promise<void> {
   // Drop the pre-nesting keys too so a rollback cannot serve a stale shape.
   await cacheDel(LIVE_CATALOG_KEY_PREV).catch(() => {});
   await cacheDel('product-line:catalog:v3').catch(() => {});
+  await cacheDel('product-line:catalog:v4').catch(() => {});
   // The AI resolver's per-input cache folds this revision into its keys.
   await bumpRev(RESOLVE_REV_NAME).catch(() => {});
 }

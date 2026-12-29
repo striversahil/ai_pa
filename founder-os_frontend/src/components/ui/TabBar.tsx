@@ -25,6 +25,8 @@ export type TabBarItem<K extends string = string> = {
   title?: string;
   /** 'danger' paints the count rose (e.g. incomplete backlog). */
   tone?: "danger";
+  /** Highlight a frequently-used tab with an accent dot + emphasis. */
+  emphasis?: boolean;
   /** Up to a few short tone-coded pills rendered next to the label. */
   badges?: TabBarBadge[];
 };
@@ -57,11 +59,15 @@ export function TabBar<K extends string>({
         const isActive = active === t.key;
         const tone = seg
           ? isActive
-            ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-[var(--shadow-soft)]"
-            : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            ? `bg-[var(--bg-card)] text-[var(--text-primary)] shadow-[var(--shadow-soft)]${t.emphasis ? " ring-1 ring-[var(--color-brand-indigo)]/35" : ""}`
+            : t.emphasis
+              ? "bg-transparent font-extrabold text-[var(--color-brand-indigo)] hover:text-[var(--text-primary)]"
+              : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           : isActive
             ? "bg-[var(--color-brand-indigo)] text-white shadow-[var(--shadow-soft)]"
-            : "bg-[var(--surface-soft)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)]";
+            : t.emphasis
+              ? "bg-[var(--surface-soft)] font-extrabold text-[var(--color-brand-indigo)] hover:bg-[var(--bg-input)]"
+              : "bg-[var(--surface-soft)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)]";
         return (
           <button
             key={t.key}
@@ -73,6 +79,7 @@ export function TabBar<K extends string>({
             className={`flex items-center ${seg ? "shrink-0 gap-2 whitespace-nowrap rounded-[calc(var(--radius-control)-4px)]" : "gap-2.5 rounded-[var(--radius-control)]"} ${pad} text-left font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${tone}`}
           >
             {t.icon && <span className={`${size === "sm" ? "text-sm" : "text-base"} leading-none`}>{t.icon}</span>}
+            {t.emphasis && !isActive ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" /> : null}
             {t.label}
             {t.count != null && t.count > 0 && (
               <span className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[11px] font-extrabold ${

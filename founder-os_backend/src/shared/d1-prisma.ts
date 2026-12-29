@@ -87,7 +87,7 @@ const BOOL_FIELDS: Record<string, string[]> = {
   HumanResourcesSalarySlip: [],
   HumanResourcesInventoryItem: ['deleted'],
   HumanResourcesInventoryTxn: ['deleted'],
-  ProductItem: ['active', 'concluded'],
+  ProductItem: ['active', 'concluded', 'orderSheetEnabled'],
   KypGuide: ['isRequired', 'active'],
   Vendor: ['active'],
   VendorRate: ['active'],

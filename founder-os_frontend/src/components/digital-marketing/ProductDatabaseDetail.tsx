@@ -74,6 +74,7 @@ export function ProductDatabaseDetail({
                 form.append("specKey", scope.specKey);
                 form.append("specValue", scope.specValue);
               }
+              if (scope.role) form.append("role", scope.role);
               await productLineApi.uploadAttachment(product.id, form);
             }
             refresh();
@@ -86,6 +87,7 @@ export function ProductDatabaseDetail({
               url: input.url,
               title: input.title,
               ...(input.specKey ? { specKey: input.specKey, specValue: input.specValue ?? "" } : {}),
+              ...(input.role ? { role: input.role } : {}),
             });
             refresh();
             onChanged();
@@ -94,6 +96,13 @@ export function ProductDatabaseDetail({
         onDelete={async (att: ProductAttachment) => {
           try {
             await productLineApi.deleteAttachment(att.id);
+            refresh();
+            onChanged();
+          } catch (e) { throw new Error(errMsg(e)); }
+        }}
+        onRoleChange={async (att, role) => {
+          try {
+            await productLineApi.updateAttachmentRole(att.id, role);
             refresh();
             onChanged();
           } catch (e) { throw new Error(errMsg(e)); }

@@ -65,6 +65,7 @@ export async function createProduct(body: any): Promise<any> {
     key: productKeyFor(body, name),
     aliases: parseAliasesInput(body?.aliases) ?? '[]',
     active: body?.active === false ? false : true,
+    orderSheetEnabled: body?.orderSheetEnabled === true,
   };
   const row = await (prisma as any).productItem.create({ data: createData });
   await touched();
@@ -89,6 +90,7 @@ export async function updateProduct(id: string, body: any, cap: CatalogueCapabil
   if (aliases !== null) data.aliases = aliases;
   if (body?.key !== undefined) data.key = productKeyFor(body, String(body?.name ?? ''));
   if (body?.active !== undefined) data.active = body.active !== false;
+  if (body?.orderSheetEnabled !== undefined) data.orderSheetEnabled = body.orderSheetEnabled === true || body.orderSheetEnabled === 1;
   if (body?.typeSpecKey !== undefined) data.typeSpecKey = await resolveTypeSpecKey(String(id), body.typeSpecKey);
   if (Object.keys(data).length === 0) fail('nothing to update');
   // Concluded lock (restricted writers): the whole definition is frozen.

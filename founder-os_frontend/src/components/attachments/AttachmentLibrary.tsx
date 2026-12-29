@@ -9,7 +9,7 @@ import { Link2, Paperclip, Upload } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui";
 import { field, ghostBtn, label, primaryBtn } from "@/components/ui/tokens";
 import { parseAttachmentLink } from "@/product-line/attachment-links";
-import type { ProductAttachment } from "@/product-line/types";
+import type { AttachmentRole, ProductAttachment } from "@/product-line/types";
 import { AttachmentCard } from "./AttachmentCard";
 import { AttachmentViewer } from "./AttachmentViewer";
 
@@ -19,6 +19,7 @@ const choiceLabel = (v: string) => v.replace(/_/g, " ");
 export interface AttachmentScope {
   specKey: string;
   specValue: string;
+  role?: AttachmentRole;
 }
 
 export interface AttachmentLinkInput {
@@ -26,6 +27,7 @@ export interface AttachmentLinkInput {
   title?: string;
   specKey?: string;
   specValue?: string;
+  role?: AttachmentRole;
 }
 
 interface Props {
@@ -38,19 +40,22 @@ interface Props {
   onUpload?: (files: File[], scope: AttachmentScope) => Promise<void>;
   onAddLink?: (input: AttachmentLinkInput) => Promise<void>;
   onDelete?: (att: ProductAttachment) => Promise<void>;
+  /** Manage the per-attachment order-sheet media role (diagram/photo/other). */
+  onRoleChange?: (att: ProductAttachment, role: AttachmentRole) => Promise<void>;
   heading?: string;
   className?: string;
 }
 
 export function AttachmentLibrary({
   attachments, loading, typeSpecKey, typeChoices, canEdit,
-  onUpload, onAddLink, onDelete, heading = "Attachments", className = "space-y-3",
+  onUpload, onAddLink, onDelete, onRoleChange, heading = "Attachments", className = "space-y-3",
 }: Props) {
   const [tab, setTab] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [linkUrl, setLinkUrl] = useState("");
   const [linkTitle, setLinkTitle] = useState("");
+  const [role, setRole] = useState<AttachmentRole>("other");
   const [viewer, setViewer] = useState<ProductAttachment | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ProductAttachment | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -73,7 +78,7 @@ export function AttachmentLibrary({
     setBusy(true);
     setErr(null);
     try {
-      await onUpload(Array.from(files), { specKey: scopeKey, specValue: activeTab });
+      await onUpload(Array.from(files), { specKey: scopeKey, specValue: activeTab, role });
       if (fileRef.current) fileRef.current.value = "";
     } catch (e) { setErr(errMsg(e)); }
     finally { setBusy(false); }
@@ -87,11 +92,21 @@ export function AttachmentLibrary({
       await onAddLink({
         url: linkUrl.trim(),
         title: linkTitle.trim() || undefined,
+        role,
         ...(scopeKey ? { specKey: scopeKey, specValue: activeTab } : {}),
       });
       setLinkUrl("");
       setLinkTitle("");
     } catch (e) { setErr(errMsg(e)); }
+    finally { setBusy(false); }
+  };
+
+  const changeRole = async (att: ProductAttachment, next: AttachmentRole) => {
+    if (!onRoleChange || busy) return;
+    setBusy(true);
+    setErr(null);
+    try { await onRoleChange(att, next); }
+    catch (e) { setErr(errMsg(e)); }
     finally { setBusy(false); }
   };
 
@@ -149,6 +164,17 @@ export function AttachmentLibrary({
             <button type="button" className={ghostBtn} disabled={busy} onClick={() => fileRef.current?.click()}>
               <Upload size={13} /> {busy ? "Working…" : "Upload files"}
             </button>
+            <select
+              className={`${field} w-auto py-1.5 text-[11px]`}
+              value={role}
+              onChange={(e) => setRole(e.target.value as AttachmentRole)}
+              title="Order sheet media role for new uploads/links"
+              aria-label="Order sheet media role"
+            >
+              <option value="other">Role: Other</option>
+              <option value="photo">Role: Product photo</option>
+              <option value="diagram">Role: Diagram</option>
+            </select>
             <span className="text-[10px] text-[var(--text-tertiary)]">Any file type · max 25 MB each</span>
           </div>
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end">
@@ -197,7 +223,14 @@ export function AttachmentLibrary({
       ) : visible.length ? (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {visible.map((att) => (
-            <AttachmentCard key={att.id} att={att} canEdit={canEdit && !!onDelete} onPreview={setViewer} onDelete={setConfirmDelete} />
+            <AttachmentCard
+              key={att.id}
+              att={att}
+              canEdit={canEdit && !!onDelete}
+              onPreview={setViewer}
+              onDelete={setConfirmDelete}
+              onRoleChange={canEdit && onRoleChange ? (next) => void changeRole(att, next) : undefined}
+            />
           ))}
         </div>
       ) : (

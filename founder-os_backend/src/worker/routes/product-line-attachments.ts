@@ -20,6 +20,7 @@ import {
   deleteAttachmentRow,
   getAttachmentRaw,
   listProductAttachments,
+  updateAttachmentRole,
 } from '../../automations/product-line/attachments';
 
 const PREFIX = 'product-line/';
@@ -74,6 +75,7 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
     const productId = c.req.param('id') ?? '';
     const specKey = String(form.get('specKey') ?? '');
     const specValue = String(form.get('specValue') ?? '');
+    const role = String(form.get('role') ?? '');
     const title = String(form.get('title') ?? '');
     try { await assertAttachmentScope(productId, specKey, specValue); } catch (e: any) { return writeError(c, e); }
     const mime = String(file.type || 'application/octet-stream').slice(0, 120);
@@ -93,7 +95,7 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
     }
     try {
       const attachment = await createUploadAttachment({
-        productId, specKey, specValue, title,
+        productId, specKey, specValue, role, title,
         fileName: file.name, mime, size: file.size, storageKey: key, createdBy: await actor(c),
       });
       notifyLive(c, { type: LiveEvent.ProductLine });
@@ -112,12 +114,23 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
         productId: c.req.param('id') ?? '',
         specKey: body?.specKey,
         specValue: body?.specValue,
+        role: body?.role,
         title: body?.title,
         url: body?.url,
         createdBy: await actor(c),
       });
       notifyLive(c, { type: LiveEvent.ProductLine });
       return c.json({ attachment }, 201);
+    } catch (e: any) { return writeError(c, e); }
+  });
+
+  app.patch('/api/product-line/attachments/:id', async (c) => {
+    try { await requireAttachmentWrite(c); } catch (e) { return adminScopeError(c, e); }
+    try {
+      const body = await readBody(c);
+      const attachment = await updateAttachmentRole(c.req.param('id') ?? '', body?.role);
+      notifyLive(c, { type: LiveEvent.ProductLine });
+      return c.json({ attachment });
     } catch (e: any) { return writeError(c, e); }
   });
 

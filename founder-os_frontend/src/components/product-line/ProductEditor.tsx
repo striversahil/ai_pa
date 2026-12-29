@@ -38,6 +38,7 @@ export function ProductEditor({ product, guide, categories, canEdit, canEditAtta
   const [category, setCategory] = useState(product.category);
   const [aliases, setAliases] = useState<string[]>(product.aliases);
   const [aliasDraft, setAliasDraft] = useState("");
+  const [orderSheet, setOrderSheet] = useState(!!product.orderSheetEnabled);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -45,7 +46,7 @@ export function ProductEditor({ product, guide, categories, canEdit, canEditAtta
   const [renameTo, setRenameTo] = useState(product.category);
 
   const dirty = name !== product.label || category !== product.category ||
-    aliases.join("|") !== product.aliases.join("|");
+    aliases.join("|") !== product.aliases.join("|") || orderSheet !== !!product.orderSheetEnabled;
 
   const catOptions = useMemo(
     () => [...new Set([...categories, product.category])].sort(),
@@ -63,7 +64,7 @@ export function ProductEditor({ product, guide, categories, canEdit, canEditAtta
     setBusy(true);
     setErr(null);
     try {
-      await mut.saveProduct(product.id, { name: name.trim(), category, aliases });
+      await mut.saveProduct(product.id, { name: name.trim(), category, aliases, orderSheetEnabled: orderSheet });
     } catch (e) {
       setErr(errMsg(e));
     } finally {
@@ -185,7 +186,7 @@ export function ProductEditor({ product, guide, categories, canEdit, canEditAtta
               <Save size={13} /> Save product
             </button>
             <button type="button" className={`${ghostBtn} flex-1 sm:flex-none`} disabled={!dirty} onClick={() => {
-              setName(product.label); setCategory(product.category); setAliases(product.aliases); setErr(null);
+              setName(product.label); setCategory(product.category); setAliases(product.aliases); setOrderSheet(!!product.orderSheetEnabled); setErr(null);
             }}>
               Reset
             </button>
@@ -218,6 +219,24 @@ export function ProductEditor({ product, guide, categories, canEdit, canEditAtta
                 onError={setErr}
               />
             )}
+          </div>
+
+          <div className="border-t border-[var(--border-card)] pt-3">
+            <label className="flex cursor-pointer items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-[var(--color-brand-indigo)]"
+                checked={orderSheet}
+                onChange={(e) => setOrderSheet(e.target.checked)}
+                disabled={!canEdit}
+              />
+              <span>
+                <span className="block text-xs font-bold text-[var(--text-primary)]">Order sheet</span>
+                <span className="block text-[10px] text-[var(--text-tertiary)]">
+                  Print this product as a Product Order Sheet (HTML form preview + PDF) in Product Line → Order sheets and Sales → Products.
+                </span>
+              </span>
+            </label>
           </div>
 
           <ProductAttachments

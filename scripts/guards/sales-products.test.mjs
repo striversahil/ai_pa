@@ -46,6 +46,8 @@ describe('sales-products pure resolution', () => {
     const chevron = out.requiredByType[0].choices.find((c) => c.value === 'chevron_belt');
     assert.deepEqual(plain.required, ['Belt Type', 'Width (mm)']);
     assert.deepEqual(chevron.required, ['Belt Type', 'Width (mm)', 'Cheveron Type']);
+    assert.deepEqual(chevron.requiredKeys, ['belt_type', 'width_mm', 'cheveron_type']);
+    assert.equal(out.orderSheetEnabled, false);
     assert.ok(out.conditionallyRequired.includes('Cheveron Type'));
     assert.equal(out.attachmentCount, 3);
     assert.equal(out.specs.every((s) => !('conditions' in s) && !('rules' in s)), true);
@@ -128,13 +130,15 @@ describe('sales-products frontend surface', () => {
     const detail = fe('components', 'sales-products', 'SalesProductDetail.tsx');
     assert.match(tab, /useSalesEncyclopedia/);
     assert.match(tab, /<SalesProductDetail/);
-    assert.match(detail, /AttachmentLibrary/);
+    assert.match(detail, /AttachmentViewer/);
     assert.match(detail, /useProductAttachments/);
-    assert.match(detail, /canEdit=\{false\}/);
+    assert.match(detail, /OrderSheetViewer/);
     assert.doesNotMatch(detail, /\bfetch\(/);
     assert.doesNotMatch(detail, /uploadAttachment|addAttachmentLink|onDelete=/);
-    assert.match(detail, /Required specs by type/);
-    assert.match(detail, /All specs/);
+    assert.match(detail, /Required specs/);
+    assert.match(detail, /Choices \/ range/);
+    assert.match(detail, /Spec type legend/);
+    assert.match(detail, /TYPE_TONE/);
     assert.doesNotMatch(detail, /SpecConditionBuilder|conditions|whenKey|rules/);
     const lib = fe('components', 'attachments', 'AttachmentLibrary.tsx');
     assert.match(lib, /onUpload\?:/);

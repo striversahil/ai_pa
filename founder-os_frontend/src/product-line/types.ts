@@ -39,6 +39,8 @@ export interface KypProduct {
   active: boolean;
   /** Management locked the whole definition (mig 0245). */
   concluded?: boolean;
+  /** Toggled on for products with a printable Order Sheet (mig 0287). */
+  orderSheetEnabled?: boolean;
   concludedBy?: string;
   concludedAt?: string | null;
   /** Optional choice spec grouping product attachments (mig 0280). */
@@ -99,6 +101,7 @@ export interface GuideRow {
 
 export type AttachmentKind = "image" | "video" | "pdf" | "file" | "link";
 export type AttachmentProvider = "youtube" | "drive" | "direct" | "generic";
+export type AttachmentRole = "diagram" | "photo" | "other";
 
 /** One product media row (mirror: backend product-line/attachments.ts). */
 export interface ProductAttachment {
@@ -106,6 +109,7 @@ export interface ProductAttachment {
   productId: string;
   specKey: string;
   specValue: string;
+  role: AttachmentRole;
   title: string;
   kind: AttachmentKind;
   source: "upload" | "link";

@@ -1,7 +1,7 @@
 // digital-marketing/api.ts — DM lead capture + Product Database HTTP surface.
 import { api } from "@/api/client";
 import type { DmCaptureSource } from "./sources";
-import type { DmProductDatabasePayload } from "./types";
+import type { DmProductDatabasePayload, OrderSheetTemplatePayload, OrderSheetTemplatePreview } from "./types";
 
 export const fetchDmProductDatabase = () =>
   api.get<DmProductDatabasePayload>("/digital-marketing/product-database");
@@ -30,3 +30,15 @@ export async function createDigitalLeadCapture(
   }
   return body as { ok: boolean; id: string };
 }
+
+export const fetchOrderSheetTemplate = () =>
+  api.get<OrderSheetTemplatePayload>("/digital-marketing/product-database/order-sheet-template");
+
+export const saveOrderSheetTemplate = (template: string) =>
+  api.put<OrderSheetTemplatePayload>("/digital-marketing/product-database/order-sheet-template", { template });
+
+export const resetOrderSheetTemplate = () =>
+  api.del<OrderSheetTemplatePayload>("/digital-marketing/product-database/order-sheet-template");
+
+export const previewOrderSheetTemplate = (body: { template: string; productId?: string; type?: string }) =>
+  api.post<OrderSheetTemplatePreview>("/digital-marketing/product-database/order-sheet-template/preview", body);

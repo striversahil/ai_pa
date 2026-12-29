@@ -3,7 +3,7 @@
 // AttachmentCard.tsx — one media card in the shared product attachment gallery.
 import React from "react";
 import { Download, ExternalLink, Eye, File, FileText, Image as ImageIcon, Trash2, Video } from "lucide-react";
-import type { ProductAttachment } from "@/product-line/types";
+import type { AttachmentRole, ProductAttachment } from "@/product-line/types";
 
 function KindIcon({ att }: { att: ProductAttachment }) {
   if (att.kind === "image") return <ImageIcon size={22} />;
@@ -26,31 +26,36 @@ function badge(att: ProductAttachment): string {
   return att.kind === "link" ? "Link" : att.kind;
 }
 
+const ROLE_LABEL: Record<AttachmentRole, string> = { diagram: "Diagram", photo: "Product photo", other: "Other" };
+
 export function AttachmentCard({
   att,
   canEdit,
   onPreview,
   onDelete,
+  onRoleChange,
 }: {
   att: ProductAttachment;
   canEdit: boolean;
   onPreview: (att: ProductAttachment) => void;
   onDelete: (att: ProductAttachment) => void;
+  onRoleChange?: (role: AttachmentRole) => void;
 }) {
   const thumb = att.previewUrl;
+  const role = att.role ?? "other";
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)]">
       <button
         type="button"
         onClick={() => onPreview(att)}
-        className="relative flex h-28 w-full items-center justify-center overflow-hidden bg-[var(--bg-input)] text-[var(--text-tertiary)]"
+        className="relative flex aspect-[4/3] max-h-48 w-full items-center justify-center overflow-hidden bg-[var(--bg-input)] p-1.5 text-[var(--text-tertiary)]"
         title="Preview"
       >
         {thumb ? (
           <img
             src={thumb}
             alt={att.title}
-            className="h-full w-full object-cover"
+            className="h-full w-full rounded-lg object-contain"
             loading="lazy"
             decoding="async"
             onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
@@ -72,6 +77,25 @@ export function AttachmentCard({
           <span className="shrink-0 rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[var(--text-tertiary)]">
             {badge(att)}
           </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {onRoleChange ? (
+            <select
+              value={role}
+              onChange={(e) => onRoleChange(e.target.value as AttachmentRole)}
+              className="min-w-0 flex-1 rounded-md border border-[var(--border-card)] bg-[var(--bg-input)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]"
+              title="Order sheet media role"
+              aria-label={`Order sheet role for ${att.title}`}
+            >
+              <option value="other">Other</option>
+              <option value="photo">Product photo</option>
+              <option value="diagram">Diagram</option>
+            </select>
+          ) : role !== "other" ? (
+            <span className="rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--text-secondary)]">
+              {ROLE_LABEL[role]}
+            </span>
+          ) : null}
         </div>
         <div className="flex items-center justify-between gap-1 text-[10px] text-[var(--text-tertiary)]">
           <span className="truncate">{att.fileName || (att.provider ? "Pasted link" : "Attachment")}</span>

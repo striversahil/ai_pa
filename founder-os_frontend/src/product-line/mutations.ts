@@ -156,8 +156,9 @@ export function useProductMutations(
           const label = String(body.name ?? current.label);
           const category = String(body.category ?? current.category);
           const typeSpecKey = body.typeSpecKey !== undefined ? String(body.typeSpecKey) : current.typeSpecKey;
+          const orderSheetEnabled = body.orderSheetEnabled !== undefined ? !!body.orderSheetEnabled : current.orderSheetEnabled;
           return {
-            cat: catalogWithProduct(cat, { ...current, label, category, aliases, typeSpecKey }),
+            cat: catalogWithProduct(cat, { ...current, label, category, aliases, typeSpecKey, orderSheetEnabled }),
             pay: pay
               ? payloadWithProduct(pay, {
                   ...(pay.products ?? []).find((p) => p.id === id)!,

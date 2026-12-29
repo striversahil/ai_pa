@@ -270,7 +270,7 @@ export default function EnquiryModal({
                 ) : null}
               </select>
               <p className="text-[11px] text-[var(--text-tertiary)]">
-                The organization this enquiry is filed under. Its quotation prints this unit&apos;s own letterhead, and the Quotes board, the Analyzer and both dispatch views filter by it.
+                The organization this enquiry is filed under. Its quotation prints this unit&apos;s own letterhead, and the Quotes board and both dispatch views filter by it.
               </p>
             </div>
 
