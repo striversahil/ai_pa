@@ -65,11 +65,13 @@ describe('the three forms select state/district; creation pincode confirms city 
     assert.match(FE_LOCATIONS, /mergeStateOptions/);
     assert.match(FE_LOCATIONS, /mergeDistrictOptions/);
     assert.match(FE_LOCATIONS, /stateOptionsForCountry/);
-    for (const [name, src] of [['modal', MODAL], ['drawer', DRAWER], ['picker', PICKER]]) {
+    for (const [name, src] of [['modal', MODAL], ['drawer', DRAWER]]) {
       assert.match(src, /useLocationOptions/, `${name} reads the shared vocabulary`);
       assert.match(src, /mergeStateOptions/, `${name} merges live + curated states`);
       assert.ok(!src.includes('fetch('), `${name} never fetches directly`);
     }
+    assert.match(PICKER, /CreateCustomerModal/);
+    assert.ok(!PICKER.includes('fetch('), 'picker never fetches directly');
   });
 
   it('New client: state/district selects, editable pincode, locked default coordinates', () => {
@@ -94,14 +96,15 @@ describe('the three forms select state/district; creation pincode confirms city 
     assert.match(DRAWER, /value=\{draft\.longitude\} disabled readOnly/);
   });
 
-  it('new-account request: country → state → district + pincode confirmation', () => {
-    assert.match(PICKER, /COUNTRY_CHOICES/);
-    assert.match(PICKER, /<select[^>]*value=\{account\.state\}/);
-    assert.match(PICKER, /<select[^>]*value=\{account\.district\}[^>]*disabled=\{!account\.state\}/);
-    assert.match(PICKER, /usePincodeLookup\(account\?\.pincode \?\? ""\)/);
-    assert.match(PICKER, /value=\{account\.pincode\}/);
-    assert.match(PICKER, /changeCountry/);
-    assert.match(PICKER, /changeState/);
-    assert.match(PICKER, /changeDistrict/);
+  it('new-enquiry client creation opens the complete New client popup', () => {
+    assert.match(PICKER, /CreateCustomerModal/);
+    assert.match(MODAL, /COUNTRY_CHOICES/);
+    assert.match(MODAL, /<select[^>]*value=\{form\.state\}/);
+    assert.match(MODAL, /<select[^>]*value=\{form\.district\}[^>]*disabled=\{!form\.state\}/);
+    assert.match(MODAL, /usePincodeLookup\(form\.pincode\)/);
+    assert.match(MODAL, /value=\{form\.pincode\}/);
+    assert.match(MODAL, /changeCountry/);
+    assert.match(MODAL, /changeState/);
+    assert.match(MODAL, /changeDistrict/);
   });
 });

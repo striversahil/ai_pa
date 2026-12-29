@@ -53,5 +53,6 @@ test('the drawer proposes instead of saving for non-editors and the queue is mou
   assert.match(drawer, /proposeCustomerChange\(/);
   assert.match(drawer, /Send for approval/);
   assert.match(drawer, /<PendingChanges customerId=/);
-  assert.match(read('founder-os_frontend/src/components/master-data/MasterDataView.tsx'), /<ChangeRequestsPanel /);
+  assert.match(read('founder-os_frontend/src/components/master-data/MasterDataView.tsx'), /<RequestsTab/);
+  assert.match(read('founder-os_frontend/src/components/master-data/master-data-view/RequestsTab.tsx'), /<ChangeRequestsPanel /);
 });

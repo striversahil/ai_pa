@@ -1,9 +1,8 @@
 "use client";
 
-// CreateCustomerModal — the manual "New client" form beside Import JSON.
-// Sales-head/root only (the server enforces it). It posts to the one manual
-// create endpoint, then the parent opens the normal record workspace on the
-// new id, so the experience continues exactly where the record lives.
+// CreateCustomerModal — the complete "New client" form used beside Import JSON
+// and inside the new-enquiry client picker (the same form, no inline copy).
+// It posts to the one create endpoint, then the parent selects/opens the new id.
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, Building2, Check, Loader2, Plus } from "lucide-react";
 import { Modal } from "./ui";
@@ -25,13 +24,16 @@ function splitList(value: string): string[] {
 }
 
 export function CreateCustomerModal({
-  open, onClose, onCreated, typeOptions, zoneOptions,
+  open, onClose, onCreated, typeOptions, zoneOptions, initialCompanyName = "", initialPhone = "",
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: (customer: MasterCustomerDetail) => void;
   typeOptions: string[];
   zoneOptions?: string[];
+  /** Optional prefill from the enquiry client search (complete form still editable). */
+  initialCompanyName?: string;
+  initialPhone?: string;
 }) {
   const [form, setForm] = useState({
     companyName: "", contactPerson: "", designation: "", phone: "", email: "",
@@ -65,14 +67,14 @@ export function CreateCustomerModal({
   useEffect(() => {
     if (!open) return;
     setForm({
-      companyName: "", contactPerson: "", designation: "", phone: "", email: "",
+      companyName: initialCompanyName, contactPerson: "", designation: "", phone: initialPhone, email: "",
       zone: "", country: "", state: "", district: "", pincode: "", latitude: "", longitude: "", gstin: "",
       shippingAddress: "", billingAddress: "", officeAddress: "", factoryAddress: "", notes: "",
     });
     setSelected([]);
     setStatus("Active");
     setBusy(false);
-  }, [open]);
+  }, [open, initialCompanyName, initialPhone]);
 
   useEffect(() => {
     if (!open) return;
@@ -90,6 +92,8 @@ export function CreateCustomerModal({
   // State and city are selection fields: the India geography catalog + live
   // book are the vocabulary (one cached read per country/state).
   const locations = useLocationOptions(form.country, form.state);
+  const districtOptional = locations.cities.length > 0
+    && new Set(locations.cities.map((city) => city.regionCode)).size === 1;
   const stateOptions = mergeStateOptions(form.country, locations.states, form.state);
   const districtOptions = mergeDistrictOptions(locations.districts, form.district);
   const pincodeLookup = usePincodeLookup(form.pincode);
@@ -136,8 +140,11 @@ export function CreateCustomerModal({
     setError("");
   };
 
+  // The enquiry form wraps its children in its own <form>; a portaled modal
+  // still bubbles React submit events up the component tree. Keep this submit here.
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    event.stopPropagation();
     if (busy) return;
     if (!form.companyName.trim()) { setError("Company name is required."); return; }
     if (selected.length === 0) { setError("Choose at least one client type."); return; }
@@ -247,9 +254,9 @@ export function CreateCustomerModal({
               </select>
             </label>
             <label>
-              <span className={LABEL}>District / city</span>
+              <span className={LABEL}>District / city {districtOptional ? <span className="normal-case tracking-normal text-zinc-400">(optional)</span> : null}</span>
               <select className={FIELD} value={form.district} disabled={!form.state} onChange={(e) => changeDistrict(e.target.value)}>
-                <option value="">{form.state ? (locations.loading ? "Loading districts…" : "Select district") : "Pick a state first"}</option>
+                <option value="">{form.state ? (locations.loading ? "Loading districts…" : districtOptional ? "Select district (optional)" : "Select district") : "Pick a state first"}</option>
                 {districtOptions.map((district) => <option key={district} value={district}>{district}</option>)}
               </select>
             </label>

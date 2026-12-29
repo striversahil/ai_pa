@@ -23,7 +23,8 @@ const DRAWER = fe('components', 'master-data', 'CustomerDrawer.tsx');
 describe('manual customer creation — manager-only and audited', () => {
   it('posts to one customer route behind the manager gate', () => {
     assert.match(ROUTE, /app\.post\('\/api\/master-data\/customers'/);
-    assert.match(ROUTE, /const me = await requireManager\(c\);/);
+    assert.match(ROUTE, /const me = await requireClientCreator\(c\);/);
+    assert.match(ROUTE, /canCreateCustomerFromEnquiry/);
     assert.match(ROUTE, /await createCustomer\(/);
     assert.match(ROUTE, /canCreate: isMasterManager\(me\)/);
     assert.match(ROUTE, /created: true/);

@@ -13,6 +13,7 @@
 // refresh the summary and show a "new changes" banner on the list.
 import { useEffect, useMemo, useState } from "react";
 import { BadgeCheck, Check, Download, Mail, Phone, Plus, RefreshCw, Upload, UserCog, Users } from "lucide-react";
+import { TabBar } from "@/components/ui";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { usePagedQuery } from "@/hooks/usePagedQuery";
 import { useAuth } from "@/auth/AuthContext";
@@ -24,11 +25,11 @@ import {
   type MasterFilters, type SortState,
 } from "@/master-data/filters";
 import { pct, relativeTime } from "@/master-data/normalize";
+import { useMasterRequests } from "@/master-data/useMasterRequests";
 import { GhostButton, PrimaryButton } from "./ui";
 import { SearchPanel } from "./master-data-view/SearchPanel";
 import CustomersTab from "./CustomersTab";
-import AccountRequestsPanel from "./AccountRequestsPanel";
-import ChangeRequestsPanel from "./ChangeRequestsPanel";
+import RequestsTab from "./master-data-view/RequestsTab";
 import { Kpi } from "./master-data-view/Kpi";
 import { CreateCustomerModal, CustomerDrawer, EditorsPanel, ExportModal, ImportModal } from "./master-data-view/helpers";
 
@@ -37,6 +38,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
   const caps = useMemo(() => masterCapabilities(me), [me]);
   const [serverCaps, setServerCaps] = useState<MasterCapabilities | null>(null);
 
+  const [tab, setTab] = useState<"customers" | "requests">("customers");
   const [filters, setFilters] = useState<MasterFilters>(EMPTY_FILTERS);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [showEditors, setShowEditors] = useState(false);
@@ -52,6 +54,7 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
     { events: ["master-data"], deps: [filters.country, filters.state] },
   );
   const { data, loading, error } = summaryQuery;
+  const requests = useMasterRequests();
   const list = usePagedQuery<MasterCustomer>(CUSTOMERS_URL, {
     events: ["master-data"], filters: filterParams(filters, sort),
   });
@@ -229,35 +232,61 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
         </div>
       </header>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Customers" value={summary.total} accent="text-indigo-600 dark:text-indigo-400" icon={Users}
-          sub={summary.active.toLocaleString("en-IN") + " active · " + summary.inactive.toLocaleString("en-IN") + " inactive"}
-          progress={share(summary.active)} barClass="bg-indigo-500" />
-        <Kpi label="With phone" value={withPhone} accent="text-emerald-600 dark:text-emerald-400" icon={Phone}
-          sub={pct(withPhone, summary.total) + " of the book reachable"} progress={share(withPhone)} barClass="bg-emerald-500" />
-        <Kpi label="With email" value={withEmail} accent="text-sky-600 dark:text-sky-400" icon={Mail}
-          sub={summary.noEmail.toLocaleString("en-IN") + " without an email"} progress={share(withEmail)} barClass="bg-sky-500" />
-        <Kpi label="With GSTIN" value={withGstin} accent="text-amber-600 dark:text-amber-400" icon={BadgeCheck}
-          sub={summary.noGstin.toLocaleString("en-IN") + " not registered"} progress={share(withGstin)} barClass="bg-amber-500" />
-      </div>
-
-      <AccountRequestsPanel />
-      <ChangeRequestsPanel onOpen={(id) => setDrawerId(id)} />
-
-      <SearchPanel
-        list={list}
-        filters={filters}
-        options={options}
-        total={summary.total}
-        filtersOpen={filtersOpen}
-        setFiltersOpen={setFiltersOpen}
-        set={set}
-        setState={setState}
-        setCountry={setCountry}
-        onClearAll={clearAll}
+      <TabBar<"customers" | "requests">
+        variant="segmented"
+        ariaLabel="Customer Master view"
+        items={[
+          { key: "customers", label: "Customers", count: summary.total },
+          {
+            key: "requests",
+            label: "Requests",
+            count: requests.pendingCount,
+            tone: "danger",
+            title: "Pending new-account and client-change requests",
+          },
+        ]}
+        active={tab}
+        onChange={setTab}
+        className="w-fit"
       />
 
-      <CustomersTab list={list} sort={sort} setSort={setSort} onOpen={openRow} />
+      {tab === "customers" ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Kpi label="Customers" value={summary.total} accent="text-indigo-600 dark:text-indigo-400" icon={Users}
+              sub={summary.active.toLocaleString("en-IN") + " active · " + summary.inactive.toLocaleString("en-IN") + " inactive"}
+              progress={share(summary.active)} barClass="bg-indigo-500" />
+            <Kpi label="With phone" value={withPhone} accent="text-emerald-600 dark:text-emerald-400" icon={Phone}
+              sub={pct(withPhone, summary.total) + " of the book reachable"} progress={share(withPhone)} barClass="bg-emerald-500" />
+            <Kpi label="With email" value={withEmail} accent="text-sky-600 dark:text-sky-400" icon={Mail}
+              sub={summary.noEmail.toLocaleString("en-IN") + " without an email"} progress={share(withEmail)} barClass="bg-sky-500" />
+            <Kpi label="With GSTIN" value={withGstin} accent="text-amber-600 dark:text-amber-400" icon={BadgeCheck}
+              sub={summary.noGstin.toLocaleString("en-IN") + " not registered"} progress={share(withGstin)} barClass="bg-amber-500" />
+          </div>
+
+          <SearchPanel
+            list={list}
+            filters={filters}
+            options={options}
+            total={summary.total}
+            filtersOpen={filtersOpen}
+            setFiltersOpen={setFiltersOpen}
+            set={set}
+            setState={setState}
+            setCountry={setCountry}
+            onClearAll={clearAll}
+          />
+
+          <CustomersTab list={list} sort={sort} setSort={setSort} onOpen={openRow} />
+        </>
+      ) : (
+        <RequestsTab
+          accountRequests={requests.accountRequests}
+          changeRequests={requests.changeRequests}
+          types={requests.types}
+          onOpen={(id) => setDrawerId(id)}
+        />
+      )}
 
       {drawerId && (
         <CustomerDrawer

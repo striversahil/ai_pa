@@ -13,7 +13,8 @@
 //   edit    → a user the sales-head appointed (`master-data-edit` direct scope)
 //             or sales-head / root
 //   appoint → sales-head / root only
-//   create  → sales-head / root only (manual new client)
+//   create  → sales-head / root (manual new client) or the sales desk (new-
+//             enquiry client popup, records the account immediately)
 //   import  → ROOT ONLY (2026-12-10: data transfer is a root capability)
 //   export  → ROOT ONLY (plus the field picker endpoint)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -28,7 +29,7 @@ import {
  getCustomerExtraSchema, getCustomerTypeSchemas, saveCustomerTypeSchema, deleteCustomerTypeSchema,
 } from '../../modules/master-data/customer-schema-service';
 import {
-  canEditMaster, canViewMaster, hasSalesDashboardAccess, isMasterManager, isSalesHead, listEditors, setEditor,
+  canCreateCustomerFromEnquiry, canEditMaster, canViewMaster, hasSalesDashboardAccess, isMasterManager, isSalesHead, listEditors, setEditor,
 } from '../../modules/master-data/editors';
 import type { CreateCustomerInput, CustomerPatch, DuplicateReview } from '../../modules/master-data/types';
 import { createCustomer } from '../../modules/master-data/create';
@@ -36,7 +37,7 @@ import {
   exportCustomers, getMasterSummary, listCustomersPaged, listDuplicateRows, parseCustomerFilters,
 } from '../../modules/master-data/list-query';
 import { getLedgerForMaster, getOutstandingForMaster, outstandingIndex, saveSituationForMaster } from '../../modules/master-data/outstanding';
-import { requireRecordEdit, requireRecordView } from './master-data-access';
+import { requireClientCreator, requireRecordEdit, requireRecordView } from './master-data-access';
 import { registerMasterDataAddressRoutes } from './master-data-addresses';
 import { buildCustomerExport, exportFilename, exportFormat } from '../../modules/master-data/export';
 import { exportFieldOptions, exportNeeds, resolveExportFields } from '../../modules/master-data/export-fields';
@@ -216,7 +217,10 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
   //  in the Controller's client-type-rules endpoint.
   app.get('/api/master-data/type-bases', async (c) => {
     try {
-      await requireView(c);
+      const me = await requireViewer(c);
+      if (!canViewMaster(me) && !canCreateCustomerFromEnquiry(me)) {
+        throw new AuthError('FORBIDDEN', "Requires 'master-data' permission", 403);
+      }
       const bases = await getAllowedTypeBases();
       return c.json({ bases });
     } catch (e) {
@@ -285,10 +289,10 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
   // file under the 400-line threshold; the SO inherits these at Accept.
   registerMasterDataAddressRoutes(app);
 
-  // ── Manual new client (sales-head/root only, beside the JSON import) ───────
+  // ── Manual new client (manager + sales desk from the enquiry popup) ───────
   app.post('/api/master-data/customers', async (c) => {
     try {
-      const me = await requireManager(c);
+      const me = await requireClientCreator(c);
       const body = await readBody(c);
       const customer = await createCustomer((body ?? {}) as CreateCustomerInput, actorOf(me));
       notifyLive(c, { type: LiveEvent.MasterData, id: customer.id, created: true });

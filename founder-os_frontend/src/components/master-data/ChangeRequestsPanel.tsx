@@ -3,13 +3,13 @@
 // ChangeRequestsPanel — the Customer Master queue of client edits raised by
 // telecallers (mig 0220). Shows only what the viewer may decide (team lead:
 // their regions; sales head / root: all) plus their own pending requests.
-import { useLiveQuery } from "@/hooks/useLiveData";
-import { fetchChangeQueue } from "@/customer-records/changes";
+import type { ChangeRequest } from "@/customer-records/changes";
 import ChangeRequestCard from "./ChangeRequestCard";
 
-export default function ChangeRequestsPanel({ onOpen }: { onOpen?: (customerId: string) => void }) {
-  const q = useLiveQuery(() => fetchChangeQueue(), { events: ["master-data"], deps: [] });
-  const rows = q.data ?? [];
+export default function ChangeRequestsPanel({ rows, onOpen }: {
+  rows: ChangeRequest[];
+  onOpen?: (customerId: string) => void;
+}) {
   if (rows.length === 0) return null;
   const decide = rows.filter((r) => r.canDecide).length;
   return (

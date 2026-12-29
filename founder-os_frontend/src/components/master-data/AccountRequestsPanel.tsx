@@ -4,8 +4,7 @@
 // Customer Master account (or links an existing one) and maps the enquiry;
 // reject needs a note the agent sees on the enquiry.
 import React, { useState } from "react";
-import { useCampaignAccess } from "@/campaigns/api";
-import { useAccountRequests, useClientSearch, useClientTypes } from "@/client-link/hooks";
+import { useClientSearch } from "@/client-link/hooks";
 import { approveAccountRequest, rejectAccountRequest, type AccountRequest } from "@/client-link/api";
 
 const INPUT = "px-2.5 py-1.5 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg text-xs text-[var(--text-primary)] outline-none";
@@ -73,12 +72,8 @@ function RequestRow({ r, types }: { r: AccountRequest; types: string[] }) {
   );
 }
 
-export default function AccountRequestsPanel() {
-  const access = useCampaignAccess(true);
-  const { data } = useAccountRequests(!!access?.canView);
-  const types = useClientTypes();
-  const requests = data?.requests ?? [];
-  if (!access?.canView || requests.length === 0) return null;
+export default function AccountRequestsPanel({ requests, types }: { requests: AccountRequest[]; types: string[] }) {
+  if (requests.length === 0) return null;
   return (
     <section className="space-y-2 rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4">
       <h3 className="text-sm font-bold text-amber-700 dark:text-amber-300">

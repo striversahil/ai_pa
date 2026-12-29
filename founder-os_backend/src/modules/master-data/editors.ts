@@ -63,6 +63,18 @@ export function canViewMaster(me: MeResponse | null): boolean {
   return held.has('master-data') || held.has('enquiry-tracker');
 }
 
+/** Enquiry/sales desk creators may record a new Customer Master account
+ *  immediately from the new-enquiry client popup (same createCustomer path).
+ *  Customer Master's own New client button stays manager-gated by capability. */
+export function canCreateCustomerFromEnquiry(me: MeResponse | null): boolean {
+  if (!me) return false;
+  if (isMasterManager(me) || canEditMaster(me)) return true;
+  const held = heldScopes(me);
+  const roles = new Set(((me as any).roles ?? [] as string[]).map((r: any) => String(r).toLowerCase()));
+  return held.has('telecalling') || held.has('enquiry-tracker') || held.has('sales')
+    || roles.has('sales') || roles.has('sales-head');
+}
+
 /** Everyone who can open the Sales workspace / CRM dispatch surfaces (the
  *  same audience as requireRead on the floor). Used for the address-only
  *  client edit: they may change shipping + billing, never any other field. */

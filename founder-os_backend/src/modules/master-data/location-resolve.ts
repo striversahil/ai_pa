@@ -10,7 +10,9 @@ import {
 import { loadRegionCatalog } from '../sales-regions/region-sync';
 import { loadGeoIndex } from '../sales-regions/geography-store';
 import { geoStateKey, type GeoCityInfo, type GeoStateRecord } from '../sales-regions/geography-parse';
-import { findGeoState, geoPincodeHit, matchGeoCity } from '../sales-regions/geography-index';
+import {
+  findGeoState, geoPincodeHit, matchGeoCity, stateResolvesWithoutDistrict,
+} from '../sales-regions/geography-index';
 import {
   isDomesticCountry, regionForCustomer as resolveRegion,
   type RegionCatalogRow,
@@ -121,8 +123,8 @@ export async function resolveClientLocation(db: Db, input: ClientLocationInput):
       if (!state) state = pinHit.state;
       district = pinHit.city;
       geoCity = geoIndex ? matchGeoCity(geoIndex, geoIndex.byState.get(pinHit.stateKey) ?? null, pinHit.city) ?? undefined : undefined;
-    } else if (geoState?.isUniqueAmongRegion && geoState.regions.length === 1) {
-      // A unique state resolves region on its own — district is optional.
+    } else if (stateResolvesWithoutDistrict(geoState)) {
+      // A state wholly inside one region resolves on its own — district is optional.
     } else if (state) {
       return {
         ok: false, code: 'district_required',

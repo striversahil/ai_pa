@@ -3,7 +3,7 @@
 // current estimates, change requests) so the "live agent on this account"
 // rule lives in one place.
 import { AuthError } from '../../modules/auth/types';
-import { canEditMaster, canViewMaster } from '../../modules/master-data/editors';
+import { canCreateCustomerFromEnquiry, canEditMaster, canViewMaster } from '../../modules/master-data/editors';
 import { callViewer } from '../../modules/device-calls/scopes';
 import { requireViewer } from '../viewer';
 
@@ -16,6 +16,13 @@ export async function liveOnCustomer(c: any, id: string): Promise<boolean> {
       ORDER BY COALESCE(liveAt, '') DESC LIMIT 1`,
   ).bind(cv.telecallerId).first().catch(() => null);
   return String(row?.liveCustomerId ?? '') === id;
+}
+
+/** Manual new client (manager) or the new-enquiry client popup (sales desk). */
+export async function requireClientCreator(c: any) {
+  const me = await requireViewer(c);
+  if (!canCreateCustomerFromEnquiry(me)) throw new AuthError('FORBIDDEN', 'sales access required', 403);
+  return me;
 }
 
 /** Master viewers, or the agent whose phone is on this record right now. */

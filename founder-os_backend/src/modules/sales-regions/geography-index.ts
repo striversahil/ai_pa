@@ -84,6 +84,14 @@ export function geoIndexFor(states: readonly GeoStateRecord[]): GeoIndex {
   return built;
 }
 
+/** A state whose every geography city hub belongs to ONE region needs no district:
+ *  the state alone resolves its region (no region conflict for that area). */
+export function stateResolvesWithoutDistrict(
+  record?: Pick<GeoStateRecord, 'isUniqueAmongRegion' | 'regions'> | null,
+): boolean {
+  return !!(record && record.isUniqueAmongRegion && record.regions.length === 1);
+}
+
 export function findGeoState(index: GeoIndex, state: unknown): GeoStateRecord | null {
   const key = geoStateKey(state);
   return key ? index.byState.get(key) ?? null : null;
@@ -163,7 +171,7 @@ export function resolveGeoRegion(
     if (pin && pin.stateKey === record.stateKey) {
       return { region: pin.regionCode, via: 'pincode', record, pincodeHit: pin };
     }
-    if (record.isUniqueAmongRegion && record.regions.length === 1) {
+    if (stateResolvesWithoutDistrict(record)) {
       return { region: record.regions[0], via: 'state', record };
     }
     return { region: '', via: '', record };

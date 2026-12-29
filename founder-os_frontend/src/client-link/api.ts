@@ -29,11 +29,6 @@ export interface AccountRequest {
 
 export interface LinkState { link: ClientLinkRow | null; request: AccountRequest | null }
 
-export const EMPTY_ACCOUNT: NewAccountInput = {
-  name: "", contactName: "", phone: "", email: "", district: "", state: "",
-  pincode: "", latitude: "", longitude: "", customerType: "",
-};
-
 export const searchClients = (q: string) =>
   api.get<{ hits: ClientSearchHit[] }>(`/client-link/search?q=${encodeURIComponent(q)}`);
 export const fetchEnquiryLink = (id: string) => api.get<LinkState>(`/client-link/enquiries/${encodeURIComponent(id)}`);

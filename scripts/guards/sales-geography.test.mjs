@@ -102,6 +102,15 @@ describe('geography region resolution', () => {
     assert.equal(geoIndex.resolveGeoRegion(index, { state: 'Maharashtra', pincode: '440001' }).region, 'R2');
     assert.equal(geoIndex.resolveGeoRegion(index, { state: 'Maharashtra', district: 'Pune' }).region, '');
   });
+  it('district is optional only when the state wholly resolves to one region', () => {
+    const delhi = parsed.states.find((s) => s.state === 'Delhi');
+    const mh = parsed.states.find((s) => s.state === 'Maharashtra');
+    const ka = parsed.states.find((s) => s.state === 'Karnataka');
+    assert.equal(geoIndex.stateResolvesWithoutDistrict(delhi), true, 'all Delhi hubs are in one region');
+    assert.equal(geoIndex.stateResolvesWithoutDistrict(ka), true, 'Karnataka is wholly one region');
+    assert.equal(geoIndex.stateResolvesWithoutDistrict(mh), false, 'shared Maharashtra still needs district/pincode');
+    assert.equal(geoIndex.stateResolvesWithoutDistrict(null), false);
+  });
   it('city aliases resolve against the catalog hub spelling', () => {
     assert.equal(geoIndex.resolveGeoRegion(index, { state: 'Karnataka', district: 'Bangalore' }).region, 'R4');
   });
@@ -261,9 +270,10 @@ describe('autopopulation + pincode confirmation wiring', () => {
   it('New client + new-account request capture pincode + persisted coordinates', () => {
     assert.match(fe('components', 'master-data', 'CreateCustomerModal.tsx'), /usePincodeLookup\(form\.pincode\)/);
     assert.match(fe('components', 'master-data', 'CreateCustomerModal.tsx'), /latitude: form\.latitude/);
-    assert.match(fe('components', 'enquiry-modal', 'ClientAccountPicker.tsx'), /usePincodeLookup\(account\?\.pincode/);
+    assert.match(fe('components', 'enquiry-modal', 'ClientAccountPicker.tsx'), /CreateCustomerModal/);
     assert.match(be('src', 'modules', 'master-data', 'create.ts'), /latitude: input\.latitude/);
-    assert.match(be('src', 'modules', 'master-data', 'location-resolve.ts'), /isUniqueAmongRegion/);
+    assert.match(be('src', 'modules', 'master-data', 'location-resolve.ts'), /stateResolvesWithoutDistrict/);
+    assert.match(be('src', 'modules', 'sales-regions', 'geography-index.ts'), /export function stateResolvesWithoutDistrict/);
     assert.match(be('src', 'modules', 'client-link', 'service.ts'), /pincode: req\.pincode/);
   });
 });

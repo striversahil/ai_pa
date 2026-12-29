@@ -168,7 +168,8 @@ describe('district is the route-synced column only', () => {
     assert.match(create, /District is required/);
     assert.match(create, /Choose a district from the Sales region district map/);
     const helper = be('src', 'modules', 'master-data', 'location-resolve.ts');
-    assert.match(helper, /isUniqueAmongRegion/);
+    assert.match(helper, /stateResolvesWithoutDistrict/);
+    assert.match(be('src', 'modules', 'sales-regions', 'geography-index.ts'), /stateResolvesWithoutDistrict[\s\S]*?isUniqueAmongRegion/);
     assert.match(helper, /resolveGeoRegion|resolveRegion|regionForCustomer as resolveRegion/);
     assert.match(helper, /loadGeoIndex/);
     const sync = be('src', 'modules', 'sales-regions', 'region-sync.ts');

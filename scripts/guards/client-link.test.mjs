@@ -51,7 +51,12 @@ describe("new enquiry must name its account", () => {
     assert.match(modal, /<ClientAccountPicker/);
     assert.match(modal, /clientLinkError\(clientLink\)/);
     const view = read(FRONTEND_SRC, "components", "master-data", "MasterDataView.tsx");
-    assert.match(view, /<AccountRequestsPanel \/>/);
+    assert.match(view, /<RequestsTab/);
+    assert.match(view, /<TabBar/);
+    assert.match(view, /useMasterRequests/);
+    const requestsTab = read(FRONTEND_SRC, "components", "master-data", "master-data-view", "RequestsTab.tsx");
+    assert.match(requestsTab, /<AccountRequestsPanel/);
+    assert.match(requestsTab, /<ChangeRequestsPanel/);
   });
 });
 
