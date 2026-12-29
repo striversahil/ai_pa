@@ -1,3 +1,6 @@
+import { logStatementIfRow } from '../../../shared/core-log';
+import { commitEnquiryInsert, enquiryLogEntry, saveFacts, type AuditActor } from '../audit';
+import { enquiryTransitions } from '../transitions';
 // Extracted verbatim from store.ts by scripts/refactor/split-module.mjs.
 // store.ts re-exports everything public here, so existing imports keep working.
 import { StaleWriteError, nextStamp, retryStale } from "../fresh-write";
@@ -144,7 +147,7 @@ const LIVE = "unqualifiedAt = ''";
 
 // ── D1 (Cloudflare Worker) ───────────────────────────────────────────────────
 export class D1EnquiryStore implements EnquiryStore {
-  constructor(private db: any) {}
+  constructor(private db: any, private actor?: AuditActor) {}
 
   async listEnquiries() {
     const { results } = await this.db.prepare(`SELECT * FROM Enquiry WHERE ${LIVE} ORDER BY createdAt DESC`).all();
@@ -350,7 +353,7 @@ export class D1EnquiryStore implements EnquiryStore {
   async createEnquiry(data: Omit<Enquiry, "id" | "createdAt" | "updatedAt">) {
     const now = new Date().toISOString();
     const e: Enquiry = sanitize({ ...data, id: newId(), createdAt: now, updatedAt: now });
-    await this.db
+    const insert = this.db
       .prepare(
         "INSERT INTO Enquiry (id, estNumber, organizationId, dailyNo, source, enquiryNumber, sourceLead, location, clientCompany, contactName, contactEmail, contactPhone, title, description, priority, status, rateStatus, procurementSubmittedAt, sentRevisionAt, assignedAgentId, fieldStaffId, loggedByAgentId, createdAt, updatedAt, imageUrls, activities, additionalRequirements, items, searchText) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
@@ -359,8 +362,12 @@ export class D1EnquiryStore implements EnquiryStore {
         e.priority, e.status, e.rateStatus, e.procurementSubmittedAt, (e as any).sentRevisionAt ?? "", e.assignedAgentId,
         (e as any).fieldStaffId ?? "", (e as any).loggedByAgentId ?? "", e.createdAt, e.updatedAt,
         JSON.stringify(e.imageUrls ?? []), JSON.stringify(e.activities ?? []), JSON.stringify(e.additionalRequirements ?? []), JSON.stringify(e.items ?? []), (e as any).searchText ?? "",
-      )
-      .run();
+      );
+    if (!this.actor) await insert.run();
+    else await commitEnquiryInsert(this.db, insert, {
+      ...enquiryLogEntry({ ...this.actor, enquiryId: e.id, enquiryNumber: e.enquiryNumber, eventType: "enquiry.created", source: 'API' }),
+      changes: saveFacts(null, e),
+    });
     return e;
   }
   async updateEnquiry(id: string, updates: Partial<Omit<Enquiry, "id" | "createdAt">>, opts?: { expect?: string }) {
@@ -371,13 +378,20 @@ export class D1EnquiryStore implements EnquiryStore {
       const merged: Enquiry = sanitize({ ...existing, ...updates, updatedAt: nextStamp(existing.updatedAt) });
       const { cols, binds } = changedColumns(merged, updates);
       const write = this.db
-        .prepare(`UPDATE Enquiry SET ${cols.map((c) => `${c}=?`).join(", ")} WHERE id=? AND updatedAt=?`)
+        .prepare(`UPDATE Enquiry SET ${cols.map((c) => `${c}=?`).join(", ")} WHERE id=? AND updatedAt=? AND unqualifiedAt=''`)
         .bind(...binds, id, existing.updatedAt);
       const threads = updates.items
         ? moveThreadsStatement(this.db, id, lineMoves(existing.items ?? [], merged.items ?? []), merged.updatedAt)
         : null;
       // One transaction: a line and the queries raised on it move together.
-      const res: any = threads ? (await this.db.batch([write, threads]))[0] : await write.run();
+      const logs = this.actor ? enquiryTransitions(existing, merged).map(eventType =>
+        logStatementIfRow(this.db, {
+          ...enquiryLogEntry({ ...this.actor, enquiryId: id, enquiryNumber: merged.enquiryNumber, eventType, source: 'API' }),
+          changes: saveFacts(existing, merged),
+        }, { table: 'Enquiry', id, liveEnquiry: { version: existing.updatedAt } })) : [];
+      const res: any = threads || logs.length
+        ? (await this.db.batch([...logs, write, ...(threads ? [threads] : [])]))[logs.length]
+        : await write.run();
       if (!(Number(res?.meta?.changes ?? 0) > 0)) throw new StaleWriteError();
       return merged;
     }, !!opts?.expect);
@@ -388,10 +402,14 @@ export class D1EnquiryStore implements EnquiryStore {
   }
   async addComment(data: Omit<EnquiryComment, "id" | "createdAt">) {
     const c: EnquiryComment = { ...data, visibility: normalizeVisibility((data as any)?.visibility), id: newId(), createdAt: new Date().toISOString() };
-    await this.db
+    const insert = this.db
       .prepare("INSERT INTO EnquiryComment (id, enquiryId, agentId, content, createdAt, parentId, imageUrl, visibility) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(c.id, c.enquiryId, c.agentId, c.content, c.createdAt, c.parentId, c.imageUrl ?? null, c.visibility ?? 'sales')
-      .run();
+      .bind(c.id, c.enquiryId, c.agentId, c.content, c.createdAt, c.parentId, c.imageUrl ?? null, c.visibility ?? 'sales');
+    if (!this.actor) await insert.run();
+    else await commitEnquiryInsert(this.db, insert, {
+      ...enquiryLogEntry({ ...this.actor, enquiryId: c.enquiryId,  eventType: "enquiry.comment_added", source: 'API' }),
+      changes: {commentId: c.id},
+    });
     return c;
   }
   async listAllComments() {

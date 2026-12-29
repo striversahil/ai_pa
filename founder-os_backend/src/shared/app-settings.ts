@@ -172,7 +172,18 @@ export async function getAppSetting(key: string): Promise<string> {
 
 export async function getAppSettings(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-  for (const key of Object.keys(APP_SETTINGS)) out[key] = await getAppSetting(key);
+  const keys = Object.keys(APP_SETTINGS);
+  try {
+    const rows = await prisma.setting.findMany({ where: { key: { in: keys } }, select: { key: true, value: true } });
+    const values = new Map(rows.map(row => [row.key, String(row.value ?? '').trim()] as const));
+    for (const key of keys) {
+      const v = values.get(key);
+      out[key] = v && isValidSettingValue(APP_SETTINGS[key], v) ? v : APP_SETTINGS[key].default;
+    }
+  } catch {
+    // Retain independent defaults on stores without bulk reads.
+    for (const key of keys) out[key] = await getAppSetting(key);
+  }
   return out;
 }
 

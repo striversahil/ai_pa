@@ -36,7 +36,7 @@ export interface UnqualifyResult { status: 200 | 400 | 404 | 500; error?: string
 
 /** Idempotent. The capture is closed first: if that fails nothing is hidden, and
  *  a retry after a later failure picks up where it stopped. */
-export async function unqualifyEnquiry(db: any, id: string, rawRemark: unknown, actorName: string): Promise<UnqualifyResult> {
+export async function unqualifyEnquiry(db: any, id: string, rawRemark: unknown, actorName: string, actorId?: string): Promise<UnqualifyResult> {
   const { remark, error } = checkRemark(rawRemark);
   if (error) return { status: 400, error };
   const row: any = await db.prepare(
@@ -60,10 +60,11 @@ export async function unqualifyEnquiry(db: any, id: string, rawRemark: unknown, 
   const hide = db.prepare(
     `UPDATE "Enquiry" SET "unqualifiedAt" = ?, "unqualifiedBy" = ?, "unqualifiedRemark" = ? WHERE "id" = ? AND "unqualifiedAt" = ''`,
   ).bind(new Date().toISOString(), actorName, remark, id);
-  await db.batch(logInBatch(db, [hide], enquiryLogEntry({
-    enquiryId: id, enquiryNumber: String(row.enquiryNumber ?? ''), eventType: 'enquiry.deleted', actorName, note: remark,
-  })));
-  return { status: 200, changed: true };
+  const batch = logInBatch(db, [hide], enquiryLogEntry({
+    enquiryId: id, enquiryNumber: String(row.enquiryNumber ?? ''), eventType: 'enquiry.deleted', actorName, actorId, note: remark,
+  }), { table: 'Enquiry', id, liveEnquiry: {} });
+  const [, result] = await db.batch(batch);
+  return { status: 200, changed: result?.meta?.changes !== 0 };
 }
 
 // ── Quick Capture view of it ────────────────────────────────────────────────

@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { BACKEND_DIR, bundleWorkerToFile } from './_bundle.mjs';
 import { syncCapture, planCapture, schemaQuery, triggerQuery } from '../../founder-os_backend/scripts/event-capture.mjs';
 
-const { listRecorded, eventDatabase, recordRead, readTarget, dispatchOps, enqueueUnmatched } = await import(await bundleWorkerToFile([
+const { enquiryTransitions, useReadTrace, logStatementIfRow, pilotPreview, listRecorded, eventDatabase, recordRead, readTarget, dispatchOps, enqueueUnmatched } = await import(await bundleWorkerToFile([
+  ['enquiryTransitions','modules/enquiries/transitions.ts'], ['useReadTrace','shared/event-database.ts'],
+  ['logStatementIfRow','shared/core-log.ts'], ['pilotPreview','modules/ops/pilot/preview.ts'],
   ['listRecorded', 'modules/ops/recorded.ts'], ['eventDatabase', 'shared/event-database.ts'],
   ['recordRead', 'worker/read-event.ts'], ['readTarget', 'shared/event-reads.ts'],
   ['dispatchOps', 'modules/ops/dispatch.ts'], ['enqueueUnmatched', 'modules/ops/queue.ts'],
@@ -172,4 +174,39 @@ test('sparse migration preserves history, unique event keys and indexed entity l
   assert.throws(() => sql.exec("INSERT INTO core_log(id,eventId,domain,action,createdAt) VALUES ('b','key','sales','created','2026-01-01')"), /UNIQUE/);
   const plan = rows("EXPLAIN QUERY PLAN SELECT * FROM core_log WHERE (entityId <> '' AND entityId = 'a' OR refId = 'a' OR correlationId = 'a') ORDER BY createdAt DESC LIMIT 50");
   for (const index of ['entity_only','ref','correlation']) assert.ok(plan.some(x => x.detail.includes('idx_core_log_' + index)));
+});
+
+test('revisions, procurement submission and quotes reflect distinct saved transitions', () => {
+  const original = {items:[{lineId:'A',rates:[{vendor:'X',rate:12},{vendor:'Y',rate:14}]}]};
+  const edit = {items:[{lineId:'A',rates:[{vendor:'Y',rate:14}]}]};
+  assert.deepEqual(enquiryTransitions(original,edit),['enquiry.updated']);
+  assert.deepEqual(enquiryTransitions(edit,original),['enquiry.updated','enquiry.rates_received']);
+  assert.deepEqual(enquiryTransitions(original,{...original,sentRevisionAt:'now'}),['enquiry.updated','enquiry.reopened']);
+  assert.deepEqual(enquiryTransitions(original,{...original,procurementSubmittedAt:'now'}),['enquiry.updated','enquiry.concluded']);
+  assert.deepEqual(enquiryTransitions(original,original),['enquiry.updated']);
+});
+
+test('read trace reconciles individual statements including empty reads without observing the feed', async () => {
+  const {db,log}=fixture();
+  const trace={id:'pilot',issued:0,recorded:0,excluded:0,helpers:0};
+  useReadTrace(()=>trace);
+  try {
+    assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM Enquiry').first('n'),0);
+    await db.batch([db.prepare('SELECT * FROM Enquiry'),db.prepare('SELECT * FROM core_log')]);
+    assert.deepEqual(log().map(r=>r.id),['read_pilot_1','read_pilot_2']);
+    assert.deepEqual([trace.issued,trace.recorded,trace.excluded],[2,2,1]);
+  } finally { useReadTrace(()=>undefined); }
+});
+
+test('a stale enquiry version cannot emit an event and a failed mutation rolls back the audit',async()=>{
+  const {db,sql,log}=fixture();
+  sql.exec("ALTER TABLE Enquiry ADD COLUMN updatedAt TEXT; ALTER TABLE Enquiry ADD COLUMN unqualifiedAt TEXT DEFAULT ''; INSERT INTO Enquiry(id,updatedAt) VALUES('e','v2')");
+  const audit=version=>logStatementIfRow(db,{domain:'enquiry',entityType:'enquiry',entityId:'e',eventType:'enquiry.updated',action:'updated',changes:{version:'v3',addedUnquoted:1}},{table:'Enquiry',id:'e',liveEnquiry:{version}});
+  const write=version=>db.prepare("UPDATE Enquiry SET updatedAt='v3' WHERE id='e' AND updatedAt=?").bind(version);
+  await db.batch([audit('v1'),write('v1')]);
+  await assert.rejects(db.batch([audit('v2'),db.prepare("INSERT INTO Enquiry(id) VALUES('e')")]));
+  assert.equal(log().length,1);
+  await db.batch([audit('v2'),write('v2')]);
+  assert.equal(log().filter(r=>r.domain==='enquiry').length,1);
+  await assert.rejects(pilotPreview(db,{eventType:'database.read',conditions:[]}));
 });

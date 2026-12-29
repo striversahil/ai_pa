@@ -13,14 +13,16 @@ import { UnclassifiedTab } from "./UnclassifiedTab";
 import { CoverageTab } from "./CoverageTab";
 import { RulesTab } from "./RulesTab";
 import { WorkTab } from "./WorkTab";
+import { SourcingPreview } from "./SourcingPreview";
 import { ClassifyDrawer } from "./ClassifyDrawer";
 
-type Tab = "unclassified" | "work" | "coverage" | "rules";
+type Tab = "pilot" | "unclassified" | "work" | "coverage" | "rules";
 
 const TABS: { key: Tab; label: string }[] = [
   { key: "unclassified", label: "Unclassified events" },
   { key: "work", label: "Open tasks" },
   { key: "coverage", label: "Coverage" },
+  { key: "pilot", label: "Sourcing preview" },
   { key: "rules", label: "Rules" },
 ];
 
@@ -43,7 +45,7 @@ export function OpsConsole() {
 
       <TabBar items={TABS} active={tab} onChange={setTab} ariaLabel="Admin management tabs" />
 
-      {tab === "unclassified" ? (
+      {tab === "pilot" ? <SourcingPreview /> : tab === "unclassified" ? (
         <UnclassifiedTab key={reloadKey} onClassify={setTarget} />
       ) : tab === "work" ? (
         <WorkTab />

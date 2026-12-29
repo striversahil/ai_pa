@@ -1296,3 +1296,17 @@ Use the managed staging migration path and inspect the expected table and trigge
 Migration 0286 makes ledger indexes sparse. Equality probes on actorId and entityId must include the explicit nonempty guard when the filter is nonempty. Business composite indexes use the literal domain exclusion in the migration. Keep those predicates synchronized with readers. The durable event key and unique deduplication indexes remain unchanged.
 
 The recorded feed requests cursor=1. Each page takes 50 records and one lookahead. The lookahead sequence is the inclusive ceiling of the next page. Returning to page one resumes live updates. Check total and capture status requests a COUNT(*) snapshot at the visible ceiling. Older clients retain offset paging and counts. Avoid continuous exact counts on an append-heavy ledger. Verify trigger definitions separately after every deployment.
+
+### Enquiry audit and sourcing preview (staging)
+
+The API supplies its authenticated actor to the D1 enquiry store. The store compares
+the saved versions, prepares the typed transition and guards the audit with the
+same live-row version as the immediately following update in one D1 batch.
+Managed triggers retain physical writes. Reads through the shared adapter append
+observations in the same batch for first/all/run. Native raw reads have a separate
+observation. Internal ledger and capture bookkeeping reads are excluded.
+With X-FOS-Trace set to 1 the root response header X-FOS-Reads contains request ID,
+eligible, recorded, excluded and helper counts at response time. Background work can follow.
+The admin sourcing preview pages through ledger evidence without dispatching, publishing
+or changing queue decisions. It checks current work against procurement queue semantics.
+Live employee outcomes require the reviewed core change and a separate activation.

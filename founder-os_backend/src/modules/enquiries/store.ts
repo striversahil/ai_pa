@@ -68,8 +68,8 @@ export { MAX_ITEM_MEDIA_URL_CHARS, MAX_ITEM_MEDIA_COUNT } from "./parse";
 
 let cachedMemory: MemoryEnquiryStore | null = null;
 
-export function createEnquiryStore(env: any): EnquiryStore {
-  if (env && env.DB && typeof env.DB.prepare === "function") return new D1EnquiryStore(env.DB);
+export function createEnquiryStore(env: any, actor?: import("./audit").AuditActor): EnquiryStore {
+  if (env && env.DB && typeof env.DB.prepare === "function") return new D1EnquiryStore(env.DB, actor);
   if (env && env.__prismaEnquiryStore) return env.__prismaEnquiryStore as EnquiryStore;
   if (!cachedMemory) cachedMemory = new MemoryEnquiryStore();
   return cachedMemory;

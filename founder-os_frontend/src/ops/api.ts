@@ -93,3 +93,7 @@ export const fetchOpsWork = (params: { page: number; limit: number; q?: string }
   if (params.q) qs.set("q", params.q);
   return api.get<OpsWorkPage>(`/ops/work?${qs.toString()}`);
 };
+
+export type PilotRow = { sequence: number; source: string; enquiry: string; at: string; evidence: string; status: string; version: string | null };
+export const previewSourcing = (input: {eventType:string; cursor:number; mode:string; conditions: {field:string;value:boolean|number}[]}) =>
+  api.post<{rows:PilotRow[]; next:number|null}>("/ops/pilot/preview", input);

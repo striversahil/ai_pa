@@ -50,7 +50,7 @@ export interface ProcQueueOpts {
   queue: 'pending' | 'history';
   cursor?: string;
   limit?: number;
-  aiConfigured?: boolean;
+  aiConfigured?: boolean | Promise<boolean>;
   // all=true returns the COMPLETE history set (same cached scan — KV reads,
   // zero D1). Compat only: dashboards page history by cursor (`limit` +
   // `cursor`) and keep pending complete.

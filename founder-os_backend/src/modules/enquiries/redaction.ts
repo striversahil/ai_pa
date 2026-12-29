@@ -62,7 +62,9 @@ const redacted = await Promise.all(enquiries.map(async (e: any) => {
   const id = String(e.id);
   let raw: unknown = null;
   try {
-    raw = await cacheGet<RedactedViewCache>(redactedCacheKey(id), REDACTED_CACHE_TTL_MS);
+    const needsRewrite = String(e.description ?? '').trim() || commentsByEnquiry.has(id)
+      || e.additionalRequirements?.length;
+    if (needsRewrite) raw = await cacheGet<RedactedViewCache>(redactedCacheKey(id), REDACTED_CACHE_TTL_MS);
   } catch { raw = null; }
   const entry = asRedactedViewCache(raw);
   let pending = false;

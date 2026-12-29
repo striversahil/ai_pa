@@ -6,21 +6,16 @@ import { logStatement } from './core-log';
 export function readTarget(sql: string): string {
   const text = sql.replace(/^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/, '');
   if (!/^(?:SELECT|WITH)\b/i.test(text)) return '';
-  if (/\b(?:core_log|hlp_log_(?:delivery|consumer|failure|archive)|hlp_resolution_queue|sqlite_master|sqlite_schema|CacheGen|EnquiryRowRev|EnquiryDataRev)\b/i.test(text)) return '';
+  const sources = Array.from(text.replace(/'(?:''|[^'])*'|--[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
+    .matchAll(/\b(?:FROM|JOIN)\s+["`\[]?([a-zA-Z_]\w*)/gi), m => m[1]);
+  if (sources.length && sources.every(source => /^(?:core_log|json_each|hlp_log_(?:delivery|consumer|failure|archive)|hlp_resolution_queue|sqlite_master|sqlite_schema|CacheGen|EnquiryRowRev|EnquiryDataRev)$/i.test(source))) return '';
   const match = /^SELECT\s+[\w\s".,*()]+?\s+FROM\s+["`\[]?([a-zA-Z_]\w*)\b/i.exec(text);
   return match?.[1] ?? 'query';
 }
 
-export async function recordReads(db: D1Database, tables: string[]): Promise<void> {
-  if (!tables.length) return;
-  try {
-    const observations = tables.map(entityType => logStatement(db, {
-      domain: 'database', eventType: 'database.read', entityType, entityId: '',
-      actorType: 'UNKNOWN', source: 'SYSTEM', action: 'read',
-    }));
-    await db.batch(observations);
-  } catch {
-    // A telemetry failure must never turn an already committed batch into a retry.
-    console.error('[capture] database read observations failed', tables.length);
-  }
+export function readObservation(db: D1Database, entityType: string, id?: string) {
+  return logStatement(db, {
+    id, domain: 'database', eventType: 'database.read', entityType, entityId: '',
+    actorType: 'UNKNOWN', source: 'SYSTEM', action: 'read',
+  });
 }

@@ -30,7 +30,7 @@ describe("new enquiry must name its account", () => {
   const route = read(SRC, "worker", "routes", "enquiries.ts");
   it("the link is validated BEFORE the enquiry is created and applied after", () => {
     const plan = route.indexOf("planClientLink(c.env.DB, body?.clientLink)");
-    const create = route.indexOf("EnquiryRoutes.enquiryCreate(createEnquiryStore(c.env), me, body)");
+    const create = route.indexOf("EnquiryRoutes.enquiryCreate(createEnquiryStore(c.env, auditActor(me)), me, body)");
     const apply = route.indexOf("applyClientLink(c.env.DB, newId, linkPlan, me)");
     assert.ok(plan > 0 && create > plan && apply > create);
   });

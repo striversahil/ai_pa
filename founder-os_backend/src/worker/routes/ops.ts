@@ -17,6 +17,7 @@ import { writeLog } from '../../shared/core-log';
 import { parsePageQuery } from '../../shared/paging';
 import type { Condition } from '../../modules/ops/conditions';
 import { normalizeRuleInput, ruleStatements, validateRuleInput, type Rule, type RuleInput } from '../../modules/ops/rules';
+import { pilotPreview } from '../../modules/ops/pilot/preview';
 import { listRecorded } from '../../modules/ops/recorded';
 import { backfillRule, listUnclassifiedGroups } from '../../modules/ops/queue';
 import { coverageKpi, getRuleForEdit, listCoverage, listRulesPage, listTrail, previewCondition, ruleEffects } from '../../modules/ops/api';
@@ -139,6 +140,17 @@ export function registerOpsRoutes(app: Hono<{ Bindings: Bindings }>): void {
   });
 
   // ── Preview: "applies to N now" without writing anything (§12.2) ─────────
+  app.post('/api/ops/pilot/preview', async (c) => {
+    const denied = await adminGuard(c);
+    if (denied) return denied;
+    try {
+      return c.json(await pilotPreview(c.env.DB, await readBody(c)));
+    } catch (e) {
+      if (e instanceof Error && e.message === 'Invalid preview') return c.json({error: e.message},400);
+      return writeError(c,e,'Could not preview sourcing work');
+    }
+  });
+
   app.post('/api/ops/preview', async (c) => {
     const denied = await adminGuard(c);
     if (denied) return denied;

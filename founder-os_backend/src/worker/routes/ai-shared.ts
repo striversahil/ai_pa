@@ -30,7 +30,11 @@ export async function rootOnly(c: any): Promise<boolean> {
 export async function gatewayForRequest(c: any) {
   const gw = getGateway(c.env as any);
   try {
-    const settings = await getAppSettings();
+    // Only share the snapshot within a single read-only HTTP request.
+    const cacheable = c.req?.method === 'GET' && c.get && c.set;
+    const pending = (cacheable && c.get('gatewaySettings')) || getAppSettings();
+    if (cacheable) c.set('gatewaySettings', pending);
+    const settings = await pending;
     gw.configureFromSettings(settings as any);
   } catch { /* fail-open to the last good pool */ }
   return gw;

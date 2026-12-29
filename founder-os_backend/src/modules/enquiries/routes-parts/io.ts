@@ -136,7 +136,8 @@ export async function procurementQueueList(
     if (more && last) meta.nextCursor = encodeEnquiryCursor(String(last.createdAt), String(last.id));
   }
   const comments = await store.listCommentsFor(page.map((e: any) => String(e.id)));
-  const red = await redactEnquiryRows(page, comments as any[], opts?.aiConfigured ?? true);
+  const aiConfigured = (await opts?.aiConfigured) ?? true;
+  const red = await redactEnquiryRows(page, comments as any[], aiConfigured);
   // Queue payloads ship without media bytes (see stripQueueMediaUrls) —
   // the modal fetches the open row whole on demand.
   const slim = stripQueueMediaUrls(red.enquiries);
@@ -144,7 +145,7 @@ export async function procurementQueueList(
     enquiries: slim,
     comments: red.comments,
     redactionPendingIds: red.redactionPendingIds,
-    aiConfigured: opts?.aiConfigured ?? true,
+    aiConfigured,
     ...meta,
   });
 }
@@ -409,7 +410,8 @@ async function updateOnce(store: EnquiryStore, me: MeResponse, id: string, body:
   // as sent (clears sentRevisionAt). Read off `body` — never stored.
   if ((body as any)?.concludeRevision === true) updates.concludeRevision = true;
   if (!Object.keys(updates).length) return json(400, { error: "no valid fields" });
-  let storedForItems = await store.getEnquiry(id);
+  const before = await store.getEnquiry(id);
+  let storedForItems = before;
   // Reject junk quote amounts with a message instead of dropping them.
   if (Array.isArray((body as any)?.items)) {
     const rateError = validateRatesInput((body as any).items, (storedForItems as any)?.items);

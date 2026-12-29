@@ -24,23 +24,13 @@ import { unqualifyEnquiry } from '../../modules/enquiries/unqualify';
 import { LiveEvent, broadcastLive } from '../../live';
 
 /** Actor name for the audit trail (login name, else email). */
+function auditActor(me: any) {
+  return { actorName: actorOf(me), actorId: String(me?.user?.id ?? '') };
+}
+
 function actorOf(me: any): string {
   const n = String(me?.user?.name ?? '').trim();
   return n || String(me?.user?.email ?? '').trim();
-}
-
-/** One PATCH = one 'enquiry.updated', plus the specific lifecycle event the
- *  patch actually carries. Best-effort (never blocks the save). */
-async function recordEnquiryPatch(id: string, number: string, patchBody: any, actorName: string): Promise<void> {
-  const items = Array.isArray(patchBody?.items) ? patchBody.items : null;
-  const notes: Array<{ eventType: string; note?: string; from?: string; to?: string }> = [{ eventType: 'enquiry.updated' }];
-  if (patchBody && 'procurementSubmittedAt' in patchBody) notes.push({ eventType: 'enquiry.concluded' });
-  if (String(patchBody?.sentRevisionAt ?? '').trim()) notes.push({ eventType: 'enquiry.reopened' });
-  if (items && items.some((it: any) => Number(it?.finalRate) > 0)) notes.push({ eventType: 'enquiry.rates_received' });
-  if (String(patchBody?.rateStatus ?? '') === 'sent') notes.push({ eventType: 'enquiry.sent_for_rates' });
-  for (const n of notes) {
-    await logEnquiry({ enquiryId: id, enquiryNumber: number, eventType: n.eventType, actorName, source: 'UI', note: n.note }).catch(() => {});
-  }
 }
 
 // Fire-and-forget queue-cache bust (never blocks the response): the next
@@ -224,11 +214,12 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const qq = c.req.query('queue');
     if (qq === 'proc-pending' || qq === 'proc-history') {
       try {
+        const ai = aiConfigured(c);
         const r = await EnquiryRoutes.procurementQueueList(createEnquiryStore(c.env), me, {
           queue: qq === 'proc-pending' ? 'pending' : 'history',
           cursor: c.req.query('cursor'),
           limit: Number(c.req.query('limit')),
-          aiConfigured: await aiConfigured(c),
+          aiConfigured: ai,
           all: c.req.query('all') === '1',
           defer: (p) => background(c, p),
         });
@@ -370,7 +361,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
         body.assignedAgentId = (await EnquiryRoutes.resolveCreatorAgentId(deps().prisma, me)) ?? '';
       } catch { /* fallback below (auth id) */ }
     }
-    const r = await EnquiryRoutes.enquiryCreate(createEnquiryStore(c.env), me, body);
+    const r = await EnquiryRoutes.enquiryCreate(createEnquiryStore(c.env, auditActor(me)), me, body);
     enquirySend(c, r);
     // New free text needs its procurement-safe rewrite now — otherwise the
     // redacted copy only appears after the next list fetch kicks enrichment.
@@ -387,11 +378,6 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
         const linked = await applyClientLink(c.env.DB, newId, linkPlan, me);
         (r.body as any).clientLink = linked;
       } catch (e) { console.error('[client-link] enquiry link failed', newId, (e as Error)?.message); }
-      await logEnquiry({
-        enquiryId: newId, enquiryNumber: String((r.body as any)?.enquiryNumber ?? ''),
-        eventType: 'enquiry.created', actorName: actorOf(me), source: 'UI',
-        note: String((r.body as any)?.clientCompany ?? '') || undefined,
-      }).catch(() => {});
       const after = (async () => {
         await runEnquiryAi(c, newId, true);
         bustQueues(c);        // Phase 3c dual-write: project the new enquiry header (linked only).
@@ -455,17 +441,13 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const me = await enquiryMe(c);
     if (!me) return c.json({ error: 'Authentication required' }, 401);
     const patchBody = await readBody(c);
-    const r = await EnquiryRoutes.enquiryUpdate(createEnquiryStore(c.env), me, c.req.param('id') ?? '', patchBody);
+    const r = await EnquiryRoutes.enquiryUpdate(createEnquiryStore(c.env, auditActor(me)), me, c.req.param('id') ?? '', patchBody);
     enquirySend(c, r);
     if ((r as any).status === 200 && (r.body as any)?.id) {
       const hasAiBulk = Array.isArray((patchBody as any)?.items)
         && (patchBody as any).items.some((it: any) => it?.aiPending === true);
       const eid = String((r.body as any).id);
       const withIntake = (patchBody as any)?.description !== undefined || hasAiBulk;
-      // The state changes that matter are audit facts (core_log, domain
-      // 'enquiry'): a plain edit, plus the specific lifecycle move when the
-      // patch carries one (conclude / reopen / rates received / sent).
-      await recordEnquiryPatch(eid, String((r.body as any)?.enquiryNumber ?? ''), patchBody, actorOf(me));
       // AI enrichment runs OFF the response path (waitUntil): every item
       // micro-save (remark, delete, toggle) used to block on a full LLM
       // extraction pass, which is why saves felt stuck for 10-60s. The D1
@@ -491,7 +473,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.post('/api/enquiries/:id/additional-requirements', async (c) => {
     const me = await enquiryMe(c);
     if (!me) return c.json({ error: 'Authentication required' }, 401);
-    const r = await EnquiryRoutes.enquiryAddRequirement(createEnquiryStore(c.env), me, c.req.param('id') ?? '', await readBody(c));
+    const r = await EnquiryRoutes.enquiryAddRequirement(createEnquiryStore(c.env, auditActor(me)), me, c.req.param('id') ?? '', await readBody(c));
     enquirySend(c, r);
     if ((r as any).status === 201) {
       // Saved as an aiPending raw item; the AI split runs after the response
@@ -507,7 +489,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const me = await enquiryMe(c);
     if (!me) return c.json({ error: 'Authentication required' }, 401);
     const id = c.req.param('id') ?? '';
-    const r = await unqualifyEnquiry(c.env.DB, id, (await readBody(c))?.remark, actorOf(me));
+    const r = await unqualifyEnquiry(c.env.DB, id, (await readBody(c))?.remark, actorOf(me), auditActor(me).actorId);
     if (r.status !== 200) return c.json({ error: r.error }, r.status);
     if (r.changed) {
       enquirySend(c, { live: { type: LiveEvent.Enquiries, extra: { action: 'deleted', id } } });
@@ -733,10 +715,9 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.post('/api/enquiries/:id/comments', async (c) => {
     const me = await enquiryMe(c);
     if (!me) return c.json({ error: 'Authentication required' }, 401);
-    const r = await EnquiryRoutes.enquiryAddComment(createEnquiryStore(c.env), me, c.req.param('id') ?? '', await readBody(c));
+    const r = await EnquiryRoutes.enquiryAddComment(createEnquiryStore(c.env, auditActor(me)), me, c.req.param('id') ?? '', await readBody(c));
     enquirySend(c, r);
     if ((r as any).status === 201) {
-      await logEnquiry({ enquiryId: String(c.req.param('id') ?? ''), eventType: 'enquiry.comment_added', actorName: actorOf(me), source: 'UI' }).catch(() => {});
       await runEnquiryAi(c, String(c.req.param('id') ?? ''), false);
     }
     return c.json(r.body, r.status as any);

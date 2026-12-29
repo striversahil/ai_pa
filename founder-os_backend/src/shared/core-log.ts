@@ -158,19 +158,24 @@ export function logStatement(db: D1Database, e: LogEntry): D1PreparedStatement {
  * commit (or roll back) together. Compose it with `commitGated()`.
  */
 export function logStatementIfRow(
-  db: D1Database, e: LogEntry, at: { table: string; id: string },
+  db: D1Database, e: LogEntry, at: { table: string; id: string; liveEnquiry?: { version?: string } },
 ): D1PreparedStatement {
   // Table names cannot be bound; refuse anything that is not a bare identifier.
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(at?.table ?? ''))) {
     throw new Error(`logStatementIfRow(): unsafe table name ${String(at?.table)}`);
   }
   const createdAt = e.createdAt || new Date().toISOString();
+  // For optimistic writes test the same predicate immediately BEFORE the
+  // mutation in this batch. No interleaving and no changes() dependency.
+  const guard = at.liveEnquiry;
+  if (guard && at.table !== 'Enquiry') throw new Error('Invalid enquiry predicate');
+  const suffix = guard ? " AND unqualifiedAt = ''" + (guard.version === undefined ? "" : " AND updatedAt = ?") : "";
   return db
     .prepare(
       `INSERT OR IGNORE INTO core_log ${LOG_COLUMNS}
-       SELECT ${LOG_SELECT_VALUES} FROM "${at.table}" WHERE "id" = ?`,
+       SELECT ${LOG_SELECT_VALUES} FROM "${at.table}" WHERE "id" = ?${suffix}`,
     )
-    .bind(...logBindArgs(e, createdAt), String(at.id));
+    .bind(...logBindArgs(e, createdAt), String(at.id), ...(guard?.version === undefined ? [] : [guard.version]));
 }
 
 /** Envelope version. Bump only alongside a migration that changes the shape. */
@@ -191,7 +196,9 @@ function inferActorType(e: LogEntry): ActorType | '' {
  * D1 runs a batch as one transaction: the business write and its audit row commit
  * together or not at all. Throwing on an empty batch would hide a caller bug.
  */
-export function logInBatch(db: D1Database, statements: D1PreparedStatement[], e: LogEntry): D1PreparedStatement[] {
+export function logInBatch(db: D1Database, statements: D1PreparedStatement[], e: LogEntry,
+  before?: Parameters<typeof logStatementIfRow>[2]): D1PreparedStatement[] {
+  if (before) return [logStatementIfRow(db,e,before), ...statements];
   return [...statements, logStatement(db, e)];
 }
 

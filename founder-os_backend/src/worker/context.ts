@@ -29,9 +29,13 @@ import { resolveEmployeeAccess } from '../modules/auth/employee-access';
 import { setGatewayMetricSink } from '../shared/ai-gateway-parts/metrics';
 import { recordKeyCall } from './ai-gateway-health';
 import { readViewAsCookie, isReadOnlyViewAsRequest, clearViewAsCookieHeader } from '../modules/auth/view-as-pure';
-import { eventDatabase } from '../shared/event-database';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { eventDatabase, useReadTrace, type ReadTrace } from '../shared/event-database';
 import { recordRead } from './read-event';
 import { isSalesDataPath } from '../modules/auth/sales-data-gate';
+
+const readScope = new AsyncLocalStorage<ReadTrace>();
+useReadTrace(() => readScope.getStore());
 
 export type Bindings = {
   DB: D1Database;
@@ -583,7 +587,8 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     } else if (!currentBoot() && shouldTriggerBoot()) {
       background(c, ensureBoot()); // opportunistic warm-up, kept alive past the response
     }
-    await next();
+    const trace = { id: crypto.randomUUID(), issued: 0, recorded: 0, excluded: 0, helpers: 0 };
+    await readScope.run(trace, next);
   });
 
   // Google auth gate (skip exempt paths + runners using SHARED_SECRET).
@@ -607,6 +612,10 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     }
     if (isSalesDataPath(path) && !isApproved(me)) return c.json({ error: 'Approval required' }, 403);
     await next();
+    const trace = readScope.getStore();
+    if (trace && me.isRoot && c.req.header('x-fos-trace') === '1') {
+      c.header('X-FOS-Reads', [trace.id, trace.issued, trace.recorded, trace.excluded, trace.helpers].join(','));
+    }
     if (c.req.method === 'GET' && c.res.status >= 200 && c.res.status < 300) {
       background(c, recordRead(c.env.DB, c.req.routePath, me));
     }

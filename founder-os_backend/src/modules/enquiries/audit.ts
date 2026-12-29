@@ -1,10 +1,4 @@
-// enquiries/audit.ts — core_log writes for the enquiry lifecycle.
-//
-// One home for the domain's audit rows; catalogue keys in shared/audit-catalog.ts
-// (enquiry.*). Called from the enquiry route handlers (create/update/delete/conclude)
-// where the actor is known. Best-effort: writeLog never throws, so an audit hiccup
-// never fails a save.
-import { writeLog, type EventSource, type LogEntry } from '../../shared/core-log';
+import { logInBatch, writeLog, type EventSource, type LogEntry } from '../../shared/core-log';
 import { getD1Database } from '../../shared/prisma-d1';
 
 export interface EnquiryLogInput {
@@ -12,6 +6,7 @@ export interface EnquiryLogInput {
   enquiryNumber?: string;
   eventType: string;
   actorName?: string;
+  actorId?: string;
   source?: EventSource;
   note?: string;
   from?: string;
@@ -26,6 +21,7 @@ export function enquiryLogEntry(a: EnquiryLogInput): LogEntry {
     refLabel: String(a.enquiryNumber ?? ''),
     action: String(a.eventType).split('.')[1] ?? a.eventType,
     eventType: a.eventType,
+    actorId: a.actorId,
     actorName: String(a.actorName ?? ''),
     actorType: a.actorName ? 'USER' : 'SYSTEM',
     source: a.source ?? 'UI',
@@ -38,4 +34,20 @@ export function enquiryLogEntry(a: EnquiryLogInput): LogEntry {
 
 export async function logEnquiry(a: EnquiryLogInput): Promise<void> {
   await writeLog(getD1Database(), enquiryLogEntry(a));
+}
+
+export type AuditActor = {actorName: string; actorId?: string};
+export function saveFacts(before: any, after: any) {
+  const old = new Set((before?.items ?? []).map((i:any) => i.lineId).filter(Boolean));
+  const added = (after.items ?? []).filter((i:any) => i.lineId && !old.has(i.lineId) && !i.rates?.length);
+  return {
+    previousStatus: before?.rateStatus ?? null, rateStatus: after.rateStatus,
+    addedUnquoted: added.length, lineIds: added.map((i:any) => i.lineId),
+    submitted: !!after.procurementSubmittedAt, revision: !!after.sentRevisionAt,
+    version: after.updatedAt,
+  };
+}
+
+export function commitEnquiryInsert(db: D1Database, insert: D1PreparedStatement, entry: LogEntry) {
+  return db.batch(logInBatch(db, [insert], entry));
 }
