@@ -160,13 +160,17 @@ describe('sort/filter frontend + mirror', () => {
     assert.match(board, /valueMin: valueBounds\.valueMin \?\? ""/);
     assert.match(board, /followUpDue: followUpDue \? "1" : ""/);
     assert.match(board, /hasSo: hasSo\.join\(","\)/);
-    assert.match(board, /kpis\?\.open/);
-    assert.match(board, /aria-busy=\{kpiUpdating\}/);
+    assert.doesNotMatch(board, /All open/);
+    assert.match(board, /useState<QuoteListTab>\("sent"\)/);
+    assert.match(board, /<QuoteAnalysisStrip[\s\S]*<nav/);
+    assert.match(board, /updating=\{kpiUpdating\}/);
+    const strip = fe('components', 'core-quote', 'QuoteAnalysisStrip.tsx');
+    assert.match(strip, /aria-busy=\{!!updating\}/);
     assert.match(board, /meta: \{ valueFilter, from, to, sort, analysis: analysisParam \}/);
     assert.match(board, /setHasSo\(Array\.isArray\(v\.groups\?\.so\)/);
     assert.match(board, /onCloned=\{\(newId\) => \{ setOpenQuote\(\{ id: newId, initialPane: "items" \}\); setTab\("draft"\); list\.refresh\(\); \}\}/);
     const queue = fe('core-quote', 'queue.ts');
-    assert.match(queue, /"open" \| "draft" \| "sent" \| "accepted" \| "declined"/);
+    assert.match(queue, /"draft" \| "sent" \| "accepted" \| "declined"/);
   });
 
   it('drawer has Previous/Next navigation wired to the filtered neighbour lookup', () => {

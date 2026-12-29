@@ -15,16 +15,16 @@ export interface AnalysisKpiConfig {
 }
 
 export const ANALYSIS_KPIS: AnalysisKpiConfig[] = [
-  { field: "satisfactory", label: "Satisfactory", negLabel: "Unsatisfactory", accent: "text-emerald-600 dark:text-emerald-400", ring: "border-emerald-400 bg-emerald-500/10 ring-1 ring-emerald-400/40", good: true },
-  { field: "notAnswering", label: "Not Answering", negLabel: "Answering", accent: "text-rose-600 dark:text-rose-400", ring: "border-rose-400 bg-rose-500/10 ring-1 ring-rose-400/40", good: false },
-  { field: "high_value", label: "High Value (>₹80k)", negLabel: "₹80k & Below", accent: "text-amber-600 dark:text-amber-400", ring: "border-amber-400 bg-amber-500/10 ring-1 ring-amber-400/40", good: true },
-  { field: "value_above_50k", label: "Above ₹50k", negLabel: "₹50k & Below", accent: "text-sky-600 dark:text-sky-400", ring: "border-sky-400 bg-sky-500/10 ring-1 ring-sky-400/40", good: true },
-  { field: "movingSlow", label: "Moving Slow (>5d)", negLabel: "Moving Fast", accent: "text-orange-600 dark:text-orange-400", ring: "border-orange-400 bg-orange-500/10 ring-1 ring-orange-400/40", good: false },
-  { field: "underDiscussion", label: "Under Discussion", negLabel: "Not Discussed", accent: "text-indigo-600 dark:text-indigo-400", ring: "border-indigo-400 bg-indigo-500/10 ring-1 ring-indigo-400/40", good: false },
-  { field: "confirm", label: "Confirm Expected", negLabel: "No Confirm", accent: "text-violet-600 dark:text-violet-400", ring: "border-violet-400 bg-violet-500/10 ring-1 ring-violet-400/40", good: true },
-  { field: "last_comment_within_5h", label: "Comment ≤5h", negLabel: "Comment >5h", accent: "text-cyan-600 dark:text-cyan-400", ring: "border-cyan-400 bg-cyan-500/10 ring-1 ring-cyan-400/40", good: true },
-  { field: "last_comment_within_10h", label: "Comment ≤10h", negLabel: "Comment >10h", accent: "text-blue-600 dark:text-blue-400", ring: "border-blue-400 bg-blue-500/10 ring-1 ring-blue-400/40", good: true },
-  { field: "last_comment_older_5h", label: "Comment >5h", negLabel: "Comment ≤5h", accent: "text-teal-600 dark:text-teal-400", ring: "border-teal-400 bg-teal-500/10 ring-1 ring-teal-400/40", good: false },
+  { field: "satisfactory", label: "Satisfactory", negLabel: "Unsatisfactory", accent: "text-emerald-600 dark:text-emerald-400", ring: "border-emerald-400 bg-emerald-500/10 ring-2 ring-emerald-400/40", good: true },
+  { field: "notAnswering", label: "Not Answering", negLabel: "Answering", accent: "text-rose-600 dark:text-rose-400", ring: "border-rose-400 bg-rose-500/10 ring-2 ring-rose-400/40", good: false },
+  { field: "high_value", label: "High Value (>₹80k)", negLabel: "₹80k & Below", accent: "text-amber-600 dark:text-amber-400", ring: "border-amber-400 bg-amber-500/10 ring-2 ring-amber-400/40", good: true },
+  { field: "value_above_50k", label: "Above ₹50k", negLabel: "₹50k & Below", accent: "text-sky-600 dark:text-sky-400", ring: "border-sky-400 bg-sky-500/10 ring-2 ring-sky-400/40", good: true },
+  { field: "movingSlow", label: "Moving Slow (>5d)", negLabel: "Moving Fast", accent: "text-orange-600 dark:text-orange-400", ring: "border-orange-400 bg-orange-500/10 ring-2 ring-orange-400/40", good: false },
+  { field: "underDiscussion", label: "Under Discussion", negLabel: "Not Discussed", accent: "text-indigo-600 dark:text-indigo-400", ring: "border-indigo-400 bg-indigo-500/10 ring-2 ring-indigo-400/40", good: false },
+  { field: "confirm", label: "Confirm Expected", negLabel: "No Confirm", accent: "text-violet-600 dark:text-violet-400", ring: "border-violet-400 bg-violet-500/10 ring-2 ring-violet-400/40", good: true },
+  { field: "last_comment_within_5h", label: "Comment ≤5h", negLabel: "Comment >5h", accent: "text-cyan-600 dark:text-cyan-400", ring: "border-cyan-400 bg-cyan-500/10 ring-2 ring-cyan-400/40", good: true },
+  { field: "last_comment_within_10h", label: "Comment ≤10h", negLabel: "Comment >10h", accent: "text-blue-600 dark:text-blue-400", ring: "border-blue-400 bg-blue-500/10 ring-2 ring-blue-400/40", good: true },
+  { field: "last_comment_older_5h", label: "Comment >5h", negLabel: "Comment ≤5h", accent: "text-teal-600 dark:text-teal-400", ring: "border-teal-400 bg-teal-500/10 ring-2 ring-teal-400/40", good: false },
 ];
 
 export interface AnalysisFilter {

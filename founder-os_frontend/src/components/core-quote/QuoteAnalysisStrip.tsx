@@ -41,12 +41,12 @@ function Tile({
       }}
       title={`Click: filter ${meta.label}. Double-click: reverse (${opposite}). Clear from the active chip.`}
       aria-pressed={active}
-      className={`group relative rounded-xl border p-2.5 text-left shadow-sm transition-colors ${
-        active ? meta.ring : "border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/60 dark:hover:border-zinc-700"
+      className={`group relative rounded-xl border p-3 text-left shadow-sm transition-all ${
+        active ? meta.ring : "border-zinc-200 bg-white hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow dark:border-zinc-800 dark:bg-zinc-900/70 dark:hover:border-indigo-500/40"
       }`}
     >
       <div className="flex items-start justify-between gap-1">
-        <span className={`text-lg font-bold leading-none tabular-nums ${meta.accent}`}>{value}</span>
+        <span className={`text-2xl font-bold leading-none tabular-nums ${meta.accent}`}>{value}</span>
         {active ? (
           <span className={`rounded px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide ${
             reversed ? "bg-amber-500/15 text-amber-600 dark:text-amber-400" : "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"
@@ -55,7 +55,7 @@ function Tile({
           </span>
         ) : null}
       </div>
-      <span className="mt-1.5 block truncate text-[10px] font-bold leading-tight text-zinc-600 dark:text-zinc-300" title={label}>
+      <span className="mt-2 block truncate text-[11px] font-bold leading-tight text-zinc-700 dark:text-zinc-200" title={label}>
         {label}
       </span>
       {active ? <span className="mt-0.5 block text-[9px] text-zinc-400">click tile clears</span> : null}
@@ -70,7 +70,7 @@ const MENU_ITEMS: Array<{ kind: Exclude<QuoteCopyKind, "prompt">; label: string;
 ];
 
 export default function QuoteAnalysisStrip({
-  counts, active, onToggle, onReverse, filters, total,
+  counts, active, onToggle, onReverse, filters, total, updating,
 }: {
   counts?: Record<string, { yes: number; no: number }>;
   active: AnalysisFilter[];
@@ -79,6 +79,7 @@ export default function QuoteAnalysisStrip({
   /** Current board filters/sort (without paging) — drives export for Copy. */
   filters: QuoteQueryParams;
   total: number;
+  updating?: boolean;
 }) {
   const copy = useQuoteAnalysisCopy(filters);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -86,13 +87,21 @@ export default function QuoteAnalysisStrip({
   const busy = copy.busy;
 
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-3 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/40" aria-label="Follow-up analysis">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+    <section
+      className={`relative overflow-hidden rounded-2xl border border-indigo-200/90 bg-gradient-to-br from-indigo-50/80 via-white to-white p-3.5 shadow-md transition-opacity dark:border-indigo-500/35 dark:from-indigo-950/35 dark:via-zinc-900/80 dark:to-zinc-900/60 ${
+        updating ? "opacity-60" : ""
+      }`}
+      aria-label="Follow-up analysis"
+      aria-busy={!!updating}
+    >
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-indigo-500 via-sky-400 to-emerald-400" />
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <h3 className="text-xs font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Follow-up analysis</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-md bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Sent follow-up</span>
+            <h3 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Follow-up analysis</h3>
             <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
-              {total} sent quote{total === 1 ? "" : "s"} in view · satisfies only a fresh meaningful note (≤48h)
+              {total} sent quote{total === 1 ? "" : "s"} in scope · Satisfactory expires after 48h · click to filter · double-click to reverse
             </span>
           </div>
           {copy.toast ? (
@@ -186,7 +195,7 @@ export default function QuoteAnalysisStrip({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
         {ANALYSIS_KPIS.map((meta) => (
           <Tile
             key={meta.field}

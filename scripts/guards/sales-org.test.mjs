@@ -178,14 +178,14 @@ describe('pure BU filter contract (mirror of the client)', () => {
   it('the client list model buckets unmapped + filters identically', () => {
     const quote = (id, org) => ({ id, org, status: 'sent', quoteNo: id, clientName: id, region: '', createdAt: '2026-12-16T00:00:00.000Z', updatedAt: '', total: 10, gstPctDefault: 18, itemsJson: '', currency: 'INR', source: 'app' });
     const quotes = [quote('a', '676267428'), quote('b', '744573214'), quote('c', '')];
-    const all = queue.buildQuoteList(quotes, { tab: 'open', region: '' });
+    const all = queue.buildQuoteList(quotes, { tab: 'sent', region: '' });
     assert.equal(all.orgCounts['676267428'], 1);
     assert.equal(all.orgCounts['744573214'], 1);
     assert.equal(all.orgCounts[queue.UNMAPPED_ORG], 1);
-    const bui = queue.buildQuoteList(quotes, { tab: 'open', region: '', org: '676267428' });
+    const bui = queue.buildQuoteList(quotes, { tab: 'sent', region: '', org: '676267428' });
     assert.equal(bui.rows.length, 1);
     assert.equal(bui.rows[0].quote.id, 'a');
-    const unmapped = queue.buildQuoteList(quotes, { tab: 'open', region: '', org: queue.UNMAPPED_ORG });
+    const unmapped = queue.buildQuoteList(quotes, { tab: 'sent', region: '', org: queue.UNMAPPED_ORG });
     assert.equal(unmapped.rows.length, 1);
     assert.equal(unmapped.rows[0].quote.id, 'c');
   });

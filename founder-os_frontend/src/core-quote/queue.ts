@@ -62,9 +62,9 @@ export function quoteStatusLabel(q: Pick<CoreQuote, "status">): string {
 }
 
 // ── Landing list (2026-12-09 v2: a floor-style block list, not columns) ────
-/** Status tabs. `open` = every live quote (draft / issued / sent); `draft` is
- *  the dedicated tab for cloned drafts waiting to be sent. */
-export type QuoteListTab = "open" | "draft" | "sent" | "accepted" | "declined";
+/** Status tabs. `sent` is the landing view (active followed-up quotations);
+ *  `draft` holds cloned drafts waiting to be sent. */
+export type QuoteListTab = "draft" | "sent" | "accepted" | "declined";
 export const UNMAPPED = "unmapped";
 /** Business-unit chip key for a quote with no BU. mirror of the backend
  *  `UNMAPPED_ORG` (founder-os_backend/src/modules/sales-organizations/pure.ts). */
@@ -104,7 +104,7 @@ function hay(parts: unknown[]): string {
 const KNOWN = new Set(REGIONS.map((r) => r.id as string));
 const regionKey = (r: string) => (KNOWN.has(r) ? r : UNMAPPED);
 
-const TAB_KEYS: readonly QuoteListTab[] = ["open", "draft", "sent", "accepted", "declined"];
+const TAB_KEYS: readonly QuoteListTab[] = ["draft", "sent", "accepted", "declined"];
 
 /** One API quote row → board row (stale/value/region derivation). Shared by
  *  the server-paged Quotes board and the client list model. */
@@ -120,7 +120,6 @@ export function quoteRow(quote: CoreQuote, now = Date.now()): QuoteRow {
   };
 }
 function inTab(row: QuoteRow, tab: QuoteListTab): boolean {
-  if (tab === "open") return isOpenQuote(row.quote.status);
   return row.quote.status === tab;
 }
 

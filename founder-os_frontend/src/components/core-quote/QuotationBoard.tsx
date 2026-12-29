@@ -10,8 +10,8 @@
 // Paging + search run on the SERVER (usePagedQuery): search covers the whole
 // quote table including the linked Enquiry's EST number, so a backfilled
 // quote like EST-024119 (quote no EST-26110129) is always findable.
-import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock, FileText, RefreshCw, Search, Send, Wallet, type LucideIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { RefreshCw, Search } from "lucide-react";
 import { useLiveEvent } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { useSavedFilterViews } from "@/hooks/useSavedFilterViews";
@@ -19,7 +19,7 @@ import { usePagedQuery } from "@/hooks/usePagedQuery";
 import { ActiveFilterChips, ChangesBanner, ErrorState, FilterPopover, Pager, type ActiveChip, type FilterGroup, type FilterOption } from "@/components/ui";
 import { inrShort } from "@/lib/format";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
-import { OPEN_QUOTE_STATUSES, UNMAPPED, UNMAPPED_ORG, quoteRow, type QuoteListTab } from "@/core-quote/queue";
+import { UNMAPPED, UNMAPPED_ORG, quoteRow, type QuoteListTab } from "@/core-quote/queue";
 import { quoteValueBounds, quoteValueLabel, reverseQuoteSort, type QuoteValueFilterState } from "@/core-quote/filters";
 import { analysisChipLabel, parseAnalysisFilters, serializeAnalysisFilters, type AnalysisFilter } from "@/core-quote/analysis";
 import { segmentLabel, segmentPillClass } from "@/components/SegmentChip";
@@ -35,7 +35,6 @@ import QuoteAnalysisStrip from "./QuoteAnalysisStrip";
 
 const PAGE = 50;
 const TABS: Array<{ key: QuoteListTab; label: string }> = [
-  { key: "open", label: "All open" },
   { key: "sent", label: "Sent" },
   { key: "accepted", label: "Accepted" },
   { key: "declined", label: "Declined" },
@@ -45,7 +44,7 @@ const regionName = (id: string) => REGIONS.find((r) => r.id === id)?.name ?? "";
 const UNMAPPED_KEY = UNMAPPED;
 
 export default function QuotationBoard() {
-  const [tab, setTab] = useState<QuoteListTab>("open");
+  const [tab, setTab] = useState<QuoteListTab>("sent");
   const [regions, setRegions] = useState<string[]>([]);
   const [orgs, setOrgs] = useState<string[]>([]);
   const [segments, setSegments] = useState<string[]>([]);
@@ -64,7 +63,7 @@ export default function QuotationBoard() {
   const segment = segments.join(",");
   const valueBounds = useMemo(() => quoteValueBounds(valueFilter.op, valueFilter.a, valueFilter.b), [valueFilter]);
   const valueActive = valueBounds.valueMin !== undefined || valueBounds.valueMax !== undefined;
-  const statusParam = tab === "open" ? OPEN_QUOTE_STATUSES.join(",") : tab;
+  const statusParam = tab;
   const analysisParam = serializeAnalysisFilters(analysis);
   const list = usePagedQuery<CoreQuote, QuotePage>("/core-quotes", {
     events: ["core-quotes"],
@@ -85,7 +84,6 @@ export default function QuotationBoard() {
   const kpis = facets?.kpis;
   const kpiUpdating = list.loading && list.hasData;
   const tabCounts: Record<QuoteListTab, number> = {
-    open: kpis?.open ?? ((statusCounts.draft ?? 0) + (statusCounts.issued ?? 0) + (statusCounts.sent ?? 0)),
     draft: kpis?.draft ?? statusCounts.draft ?? 0,
     sent: kpis?.sent ?? statusCounts.sent ?? 0,
     accepted: kpis?.accepted ?? statusCounts.accepted ?? 0,
@@ -186,12 +184,17 @@ export default function QuotationBoard() {
     setSegments([]); setRegions([]); setOrgs([]); setHasSo([]); setFollowUpDue(false); setAnalysis([]);
     setValueFilter({ op: "above", a: "", b: "" }); setFrom(""); setTo("");
   };
-  const toggleAnalysis = (field: AnalysisField) => setAnalysis((prev) =>
-    prev.some((f) => f.field === field) ? prev.filter((f) => f.field !== field) : [...prev, { field, reverse: false }]);
-  const reverseAnalysis = (field: AnalysisField) => setAnalysis((prev) =>
-    prev.some((f) => f.field === field)
+  const toggleAnalysis = (field: AnalysisField) => {
+    setTab("sent");
+    setAnalysis((prev) => prev.some((f) => f.field === field)
+      ? prev.filter((f) => f.field !== field) : [...prev, { field, reverse: false }]);
+  };
+  const reverseAnalysis = (field: AnalysisField) => {
+    setTab("sent");
+    setAnalysis((prev) => prev.some((f) => f.field === field)
       ? prev.map((f) => (f.field === field ? { ...f, reverse: !f.reverse } : f))
       : [...prev, { field, reverse: true }]);
+  };
 
   return (
     <div className="space-y-5 text-zinc-900 dark:text-zinc-100">
@@ -212,16 +215,15 @@ export default function QuotationBoard() {
         </button>
       </header>
 
-      <div
-        className={`grid grid-cols-2 gap-3 transition-opacity md:grid-cols-3 xl:grid-cols-5 ${kpiUpdating ? "opacity-60" : ""}`}
-        aria-busy={kpiUpdating}
-      >
-        <Kpi label="Open" value={kpis?.open ?? 0} icon={FileText} accent="text-indigo-600 dark:text-indigo-400" />
-        <Kpi label="Follow-up due" value={kpis?.stale ?? 0} hint="no note in 3+ days" icon={Clock} accent="text-amber-600 dark:text-amber-400" />
-        <Kpi label="Sent" value={kpis?.sent ?? 0} icon={Send} accent="text-sky-600 dark:text-sky-400" />
-        <Kpi label="Accepted" value={kpis?.accepted ?? 0} icon={CheckCircle2} accent="text-emerald-600 dark:text-emerald-400" />
-        <Kpi label="Open value" value={inrShort(kpis?.openValue ?? 0)} icon={Wallet} accent="text-zinc-700 dark:text-zinc-200" />
-      </div>
+      <QuoteAnalysisStrip
+        counts={facets?.analysisCounts}
+        active={analysis}
+        onToggle={toggleAnalysis}
+        onReverse={reverseAnalysis}
+        filters={{ ...navFilters, status: "sent" }}
+        total={tabCounts.sent}
+        updating={kpiUpdating}
+      />
 
       <nav className="flex gap-1 overflow-x-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 md:flex-wrap" aria-label="Quote status">
         {TABS.map(({ key, label }) => {
@@ -245,17 +247,6 @@ export default function QuotationBoard() {
           );
         })}
       </nav>
-
-      {tab === "sent" ? (
-        <QuoteAnalysisStrip
-          counts={facets?.analysisCounts}
-          active={analysis}
-          onToggle={toggleAnalysis}
-          onReverse={reverseAnalysis}
-          filters={navFilters}
-          total={list.total}
-        />
-      ) : null}
 
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative min-w-[220px] flex-1 max-w-xl basis-full sm:basis-auto">
@@ -319,7 +310,7 @@ export default function QuotationBoard() {
             <div>
               <span className="font-semibold text-zinc-700 dark:text-zinc-200">{list.total} quote{list.total === 1 ? "" : "s"}</span>
               {" · "}
-              <span className="font-semibold text-indigo-600 dark:text-indigo-400">{inrShort(kpis?.openValue ?? 0)} open</span>
+              <span className="font-semibold text-indigo-600 dark:text-indigo-400">{inrShort(kpis?.openValue ?? 0)} live</span>
               {kpis?.stale ? <> · <span className="font-semibold text-amber-600 dark:text-amber-400">{kpis.stale} due</span></> : null}
             </div>
           ) : null}
@@ -337,7 +328,7 @@ export default function QuotationBoard() {
         <DispatchSkeleton />
       ) : rows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          {list.q.trim() ? "No quote matches this search." : tab === "open" ? "No open quotes — open a rates-ready enquiry in Lead Engine to create one." : tab === "draft" ? "No draft quotes — clone an active quote from its drawer." : "No quotes in this view."}
+          {list.q.trim() ? "No quote matches this search." : tab === "sent" ? "No sent quotes — open a rates-ready enquiry in Lead Engine to create one." : tab === "draft" ? "No draft quotes — clone an active quote from its drawer." : "No quotes in this view."}
         </div>
       ) : (
         <>
@@ -361,19 +352,6 @@ export default function QuotationBoard() {
           onNavigate={(newId) => setOpenQuote({ id: newId })}
         />
       ) : null}
-    </div>
-  );
-}
-
-function Kpi({ label, value, hint, icon: Icon, accent }: { label: string; value: React.ReactNode; hint?: string; icon: LucideIcon; accent: string }) {
-  return (
-    <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">{label}</span>
-        <Icon className={`h-4 w-4 ${accent}`} />
-      </div>
-      <div className={`mt-1.5 text-2xl font-bold tabular-nums ${accent}`}>{value}</div>
-      {hint ? <div className="text-[10px] text-zinc-400">{hint}</div> : null}
     </div>
   );
 }

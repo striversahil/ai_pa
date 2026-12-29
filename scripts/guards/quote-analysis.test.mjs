@@ -255,8 +255,9 @@ describe('dashboard, store and worker wiring', () => {
   it('Sent tab renders the 10-tile strip with single/double click and reversible chips', () => {
     const board = fe('components', 'core-quote', 'QuotationBoard.tsx');
     const strip = fe('components', 'core-quote', 'QuoteAnalysisStrip.tsx');
-    assert.match(board, /tab === "sent" \? \(/);
-    assert.match(board, /<QuoteAnalysisStrip/);
+    assert.doesNotMatch(board, /All open/);
+    assert.match(board, /useState<QuoteListTab>\("sent"\)/);
+    assert.match(board, /<QuoteAnalysisStrip[\s\S]*<nav/);
     assert.match(board, /analysis: analysisParam/);
     assert.match(board, /meta: \{ valueFilter, from, to, sort, analysis: analysisParam \}/);
     assert.match(board, /setAnalysis\(parseAnalysisFilters\(meta\.analysis\)\)/);
