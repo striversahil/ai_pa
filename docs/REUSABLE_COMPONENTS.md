@@ -54,7 +54,6 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 ### `components/core-quote/`
 - `CreateQuoteDrawer.tsx` — —
 - `QuotationBoard.tsx` — —
-- `QuotationCard.tsx` — components: `MemoQuotationCard`
 - `QuotationDrawer.tsx` — —
 - `QuoteDocumentView.tsx` — —
 - `QuoteItemEditor.tsx` — functions/values: `priceLines`

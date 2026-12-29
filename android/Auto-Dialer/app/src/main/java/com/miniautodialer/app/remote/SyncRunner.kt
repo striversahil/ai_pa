@@ -51,6 +51,7 @@ object SyncRunner {
             step { pushCallsAndBreaks(api, dao) }
             step { session.configJson = api.config().optJSONObject("config")?.toString() ?: session.configJson }
             step { pullQueue(api, dao) }
+            step { handleCallCommand(api, ctx) }
             step { uploadRecordings(api, dao, ctx) } // last: a slow upload never holds up the leads
             step { dao.prune(System.currentTimeMillis() - 14 * 86_400_000L) }
         } catch (e: ApiException) {
@@ -149,6 +150,17 @@ object SyncRunner {
                 else -> return
             }
         }
+    }
+
+    /** A one-shot call request from the Quotes board: dial immediately and ack. */
+    private suspend fun handleCallCommand(api: Api, ctx: Context) {
+        val cmd = api.command().optJSONObject("command") ?: return
+        val id = cmd.optString("id")
+        if (id.isBlank()) return
+        val err = AutoDialer.dialCommand(
+            ctx, cmd.optString("phone"), cmd.optString("name"), cmd.optString("customerId"),
+        )
+        runCatching { api.ackCommand(id, err == null) }
     }
 
     private suspend fun pullQueue(api: Api, dao: SyncDao) {

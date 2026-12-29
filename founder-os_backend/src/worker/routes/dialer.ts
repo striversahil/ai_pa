@@ -37,6 +37,7 @@ import { getCallSource, setCallSource } from '../../automations/telecalling/call
 import { readBody, writeError } from '../http';
 import { requireViewer } from '../viewer';
 import { callThread, liveCall } from '../../modules/dialer/customer-calls';
+import { queueQuoteCall, pullCallCommand, ackCallCommand } from '../../modules/dialer/call-command';
 import { canEditMaster, canViewMaster } from '../../modules/master-data/editors';
 import { getCustomerDetail } from '../../modules/master-data/service';
 
@@ -105,6 +106,21 @@ function registerPhoneRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const auth = await requireDevice(c);
     if (!auth) return c.json({ error: 'unauthorized' }, 401);
     return c.json(await listDue(c.env.DB, auth.telecallerId, Number(c.req.query('limit') ?? 50) || 50));
+  });
+
+  // One-shot "call this number now" request from the Quotes board.
+  app.get('/api/android/dialer/command', async (c) => {
+    const auth = await requireDevice(c);
+    if (!auth) return c.json({ error: 'unauthorized' }, 401);
+    return c.json({ command: await pullCallCommand(c.env.DB, auth.telecallerId) });
+  });
+
+  app.post('/api/android/dialer/command/ack', async (c) => {
+    const auth = await requireDevice(c);
+    if (!auth) return c.json({ error: 'unauthorized' }, 401);
+    const body = await readBody(c);
+    const ok = await ackCallCommand(c.env.DB, auth.telecallerId, String(body?.id ?? ''), body?.ok !== false);
+    return c.json({ ok });
   });
 
   app.post('/api/android/dialer/sync', async (c) => {
@@ -264,6 +280,20 @@ async function selfTelecaller(c: any): Promise<string | null> {
 }
 
 function registerAgentRoutes(app: Hono<{ Bindings: Bindings }>): void {
+  // Direct call from a quote row to the agent's paired Auto Dialer phone.
+  app.post('/api/dialer/call-now', async (c) => {
+    const me = await requireViewer(c).catch(() => null);
+    if (!me) return c.json({ error: 'Authentication required' }, 401);
+    const telecallerId = await selfTelecaller(c);
+    if (!telecallerId) return c.json({ error: 'No paired Auto Dialer seat for this login' }, 403);
+    try {
+      const body = await readBody(c);
+      const out = await queueQuoteCall(c.env.DB, telecallerId, String(body?.quoteId ?? ''));
+      notifyLive(c, { type: LiveEvent.DeviceCalls, action: 'call-command', quoteId: String(body?.quoteId ?? '') });
+      return c.json({ ok: true, ...out });
+    } catch (e) { return writeError(c, e, 'call request failed'); }
+  });
+
   app.get('/api/dialer/me/live', async (c) => {
     const telecallerId = await selfTelecaller(c);
     if (!telecallerId) return c.json({ agent: false, live: null, canOpenMaster: false, canEditMaster: false, customer: null });

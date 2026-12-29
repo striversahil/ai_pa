@@ -11,7 +11,7 @@
 // quote table including the linked Enquiry's EST number, so a backfilled
 // quote like EST-024119 (quote no EST-26110129) is always findable.
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search } from "lucide-react";
+import { Clock, RefreshCw, Search } from "lucide-react";
 import { useLiveEvent } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { useSavedFilterViews } from "@/hooks/useSavedFilterViews";
@@ -20,7 +20,6 @@ import { useAuth } from "@/auth/AuthContext";
 import { useCampaignAccess } from "@/campaigns/api";
 import { hasSalesManagerAccess } from "@/components/sales-controller-panel/helpers";
 import { ActiveFilterChips, ChangesBanner, ErrorState, FilterPopover, Pager, type ActiveChip, type FilterGroup, type FilterOption } from "@/components/ui";
-import { inrShort } from "@/lib/format";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import { UNMAPPED, UNMAPPED_ORG, quoteRow, type QuoteListTab } from "@/core-quote/queue";
 import { quoteValueBounds, quoteValueLabel, reverseQuoteSort, type QuoteValueFilterState } from "@/core-quote/filters";
@@ -30,7 +29,8 @@ import type { AnalysisField, CoreQuote } from "@/core-quote/types";
 import type { QuotePage, QuoteQueryParams } from "@/core-quote/api";
 import { REGIONS } from "@/telecalling/regions";
 import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
-import { MemoQuotationCard } from "./QuotationCard";
+import QuotationTable from "./QuotationTable";
+import { useQuoteRowActions } from "@/core-quote/useQuoteRowActions";
 import QuotationDrawer from "./QuotationDrawer";
 import QuoteFilterExtras from "./QuoteFilterExtras";
 import QuoteSortControl from "./QuoteSortControl";
@@ -51,12 +51,13 @@ export default function QuotationBoard() {
   const [regions, setRegions] = useState<string[]>([]);
   const [orgs, setOrgs] = useState<string[]>([]);
   const [segments, setSegments] = useState<string[]>([]);
-  const [sort, setSort] = useState("newest");
+  const [sort, setSort] = useState("priority");
+  const [followUpDue, setFollowUpDue] = useState(false);
   const [valueFilter, setValueFilter] = useState<QuoteValueFilterState>({ op: "above", a: "", b: "" });
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [analysis, setAnalysis] = useState<AnalysisFilter[]>([]);
-  const [openQuote, setOpenQuote] = useState<{ id: string; initialPane?: "document" | "items" } | null>(null);
+  const [openQuote, setOpenQuote] = useState<{ id: string; initialPane?: "document" | "items"; focusNotes?: boolean } | null>(null);
   const saved = useSavedFilterViews("quotes-board-filter-views");
 
   const { me } = useAuth();
@@ -75,7 +76,7 @@ export default function QuotationBoard() {
     filters: {
       status: statusParam, region, org, segment, from, to,
       valueMin: valueBounds.valueMin ?? "", valueMax: valueBounds.valueMax ?? "",
-      analysis: analysisParam, sort,
+      followUpDue: followUpDue ? "1" : "", analysis: analysisParam, sort,
     },
     limit: PAGE,
   });
@@ -103,7 +104,8 @@ export default function QuotationBoard() {
     valueMax: valueBounds.valueMax,
     analysis: analysisParam,
     sort,
-  }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, analysisParam, sort]);
+  }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, followUpDue, analysisParam, sort]);
+  const actions = useQuoteRowActions(list.refresh);
 
   useEffect(() => {
     if (list.page > list.totalPages) list.setPage(list.totalPages);
@@ -146,6 +148,7 @@ export default function QuotationBoard() {
     }] : []),
     ...(from ? [{ key: "from", label: `Created from ${from}`, onRemove: () => setFrom("") }] : []),
     ...(to ? [{ key: "to", label: `Created to ${to}`, onRemove: () => setTo("") }] : []),
+    ...(followUpDue ? [{ key: "due", label: "Follow-up due", onRemove: () => setFollowUpDue(false) }] : []),
     ...analysis.map((f) => ({
       key: `analysis:${f.field}`, label: analysisChipLabel(f),
       onRemove: () => setAnalysis((prev) => prev.filter((x) => x.field !== f.field)),
@@ -167,7 +170,7 @@ export default function QuotationBoard() {
     }),
   ];
   const resetFilters = () => {
-    setSegments([]); setRegions([]); setOrgs([]); setAnalysis([]);
+    setSegments([]); setRegions([]); setOrgs([]); setAnalysis([]); setFollowUpDue(false);
     setValueFilter({ op: "above", a: "", b: "" }); setFrom(""); setTo("");
   };
   const toggleAnalysis = (field: AnalysisField) => {
@@ -184,17 +187,34 @@ export default function QuotationBoard() {
 
   return (
     <div className="space-y-5 text-zinc-900 dark:text-zinc-100">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-heading text-xl font-bold tracking-tight">Quotes</h2>
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-            Every quote in one list — created from a rates-ready enquiry in Lead Engine and sent in one step. Accept one to raise its Sales Order. Search covers every quote, including original EST numbers.
-          </p>
-        </div>
+      <header className="flex flex-wrap items-center gap-3">
+        <h2 className="font-heading text-xl font-bold tracking-tight">Quotes</h2>
+        <nav className="flex min-w-0 flex-1 gap-1 overflow-x-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 md:flex-wrap" aria-label="Quote status">
+          {TABS.map(({ key, label }) => {
+            const count = tabCounts[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  tab === key ? "bg-indigo-600 text-white shadow-sm" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                }`}
+              >
+                {label}
+                {count > 0 && (
+                  <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${tab === key ? "bg-white/20" : "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"}`}>
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
         <button
           type="button"
           onClick={list.refresh}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-600 shadow-sm hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-600 shadow-sm hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${list.refreshing ? "animate-spin" : ""}`} />
           Refresh
@@ -210,30 +230,8 @@ export default function QuotationBoard() {
         total={tabCounts.sent}
         updating={kpiUpdating}
         canCopy={canCopyAnalysis}
+        sentValue={facets?.sentValue ?? 0}
       />
-
-      <nav className="flex gap-1 overflow-x-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 md:flex-wrap" aria-label="Quote status">
-        {TABS.map(({ key, label }) => {
-          const count = tabCounts[key];
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                tab === key ? "bg-indigo-600 text-white shadow-sm" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              }`}
-            >
-              {label}
-              {count > 0 && (
-                <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${tab === key ? "bg-white/20" : "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"}`}>
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
 
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative min-w-[220px] flex-1 max-w-xl basis-full sm:basis-auto">
@@ -265,7 +263,7 @@ export default function QuotationBoard() {
           onSaveView={(label) => saved.save(label, {
             status: "",
             groups: { segments, regions, orgs },
-            meta: { valueFilter, from, to, sort, analysis: analysisParam },
+            meta: { valueFilter, from, to, sort, analysis: analysisParam, followUpDue },
           })}
           onApplyView={(v) => {
             setSegments(Array.isArray(v.groups?.segments) ? v.groups.segments : []);
@@ -280,29 +278,35 @@ export default function QuotationBoard() {
             });
             setFrom(typeof meta.from === "string" ? meta.from : "");
             setTo(typeof meta.to === "string" ? meta.to : "");
-            setSort(typeof meta.sort === "string" ? meta.sort : "newest");
+            setSort(typeof meta.sort === "string" ? meta.sort : "priority");
             setAnalysis(parseAnalysisFilters(meta.analysis));
+            setFollowUpDue(meta.followUpDue === true);
           }}
           onDeleteView={saved.remove}
         />
+        {tab === "sent" ? (
+          <button
+            type="button"
+            onClick={() => setFollowUpDue((v) => !v)}
+            aria-pressed={followUpDue}
+            title="Show overdue, due-today and unattended follow-ups"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-sm transition-colors ${
+              followUpDue
+                ? "border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-500/50 dark:bg-amber-950/30 dark:text-amber-300"
+                : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5" /> Follow-up due
+          </button>
+        ) : null}
         <QuoteSortControl
           value={sort}
           onChange={setSort}
           onReverse={() => setSort((s) => reverseQuoteSort(s))}
         />
-        <div className="w-full text-left text-[11px] text-zinc-500 sm:ml-auto sm:w-auto sm:text-right">
-          {list.total > 0 ? (
-            <div>
-              <span className="font-semibold text-zinc-700 dark:text-zinc-200">{list.total} quote{list.total === 1 ? "" : "s"}</span>
-              {" · "}
-              <span className="font-semibold text-indigo-600 dark:text-indigo-400">{inrShort(kpis?.openValue ?? 0)} live</span>
-              {kpis?.stale ? <> · <span className="font-semibold text-amber-600 dark:text-amber-400">{kpis.stale} due</span></> : null}
-            </div>
-          ) : null}
-          {list.q.trim() ? (
-            <div className="text-[10px] text-zinc-400">Searching every quote · {list.total} match{list.total === 1 ? "" : "es"}</div>
-          ) : null}
-        </div>
+        <span className="ml-auto text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">
+          {list.total} quote{list.total === 1 ? "" : "s"}
+        </span>
       </div>
 
       <ActiveFilterChips chips={activeChips} onClearAll={resetFilters} />
@@ -317,11 +321,15 @@ export default function QuotationBoard() {
         </div>
       ) : (
         <>
-          <div className="space-y-2.5">
-            {rows.map((row) => (
-              <MemoQuotationCard key={row.key} row={row} onOpen={() => setOpenQuote({ id: row.quote.id })} />
-            ))}
-          </div>
+          <QuotationTable
+            rows={rows}
+            sent={tab === "sent"}
+            onOpen={(id, focusNotes) => setOpenQuote({ id, focusNotes })}
+            onCall={actions.callQuote}
+            onSaveFollowup={actions.saveFollowup}
+            callBusy={actions.callBusy}
+            notice={actions.notice}
+          />
           <Pager page={list.page} limit={PAGE} total={list.total} totalPages={list.totalPages} onPage={list.setPage} noun="quotes" />
         </>
       )}
@@ -332,6 +340,7 @@ export default function QuotationBoard() {
           initialPane={openQuote.initialPane}
           onClose={() => setOpenQuote(null)}
           onChanged={list.refresh}
+          focusNotes={!!openQuote.focusNotes}
           onCloned={(newId) => { setOpenQuote({ id: newId, initialPane: "items" }); setTab("draft"); list.refresh(); }}
           navFilters={navFilters}
           onNavigate={(newId) => setOpenQuote({ id: newId })}

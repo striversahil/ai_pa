@@ -13,7 +13,8 @@ export type AnalysisField =
   | "last_comment_older_5h";
 
 export type AnalysisFlags = Record<AnalysisField, boolean>;
-export interface QuoteNotePreview { id: string; author: string; text: string; at: string }
+import type { FollowUpState } from "./followup";
+export interface QuoteNotePreview { id: string; author: string; text: string; at: string; nextFollowUpAt?: string }
 export interface QuoteAnalysisView {
   state: "none" | "pending" | "ready" | "failed";
   stale: boolean;
@@ -111,6 +112,8 @@ export interface CoreQuote {
   /** Latest human follow-up + effective analyzer verdict (list/detail). */
   latestNote?: QuoteNotePreview | null;
   analysis?: QuoteAnalysisView;
+  followUpState?: FollowUpState;
+  nextFollowUpAt?: string;
 }
 
 export interface QuoteCharges {
@@ -129,6 +132,7 @@ export interface QuoteComment {
   text: string;
   kind: "note" | "status";
   at: string;
+  nextFollowUpAt?: string;
 }
 
 export interface QuoteAttachment {

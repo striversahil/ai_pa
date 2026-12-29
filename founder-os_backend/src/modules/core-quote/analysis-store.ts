@@ -150,7 +150,7 @@ export async function listQuoteAnalysisCandidates(
 /** Latest human note from a detail comment list (already newest-first). */
 export function latestHumanNote(comments: QuoteComment[] | undefined): QuoteNotePreview | null {
   const note = (comments ?? []).find((c) => c.kind === 'note');
-  return note ? { id: note.id, author: note.author || '', text: note.text || '', at: note.at || '' } : null;
+  return note ? { id: note.id, author: note.author || '', text: note.text || '', at: note.at || '', nextFollowUpAt: note.nextFollowUpAt || '' } : null;
 }
 
 export async function quoteAnalysisViewForDetail(

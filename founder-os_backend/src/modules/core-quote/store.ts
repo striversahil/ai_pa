@@ -53,6 +53,7 @@ const toItem = (r: any): CoreQuoteItem => ({
 const toComment = (r: any): QuoteComment => ({
   id: s(r.id), quoteId: s(r.quoteId), author: s(r.author), text: s(r.text),
   kind: s(r.kind) === 'status' ? 'status' : 'note', at: s(r.at),
+  nextFollowUpAt: s(r.nextFollowUpAt),
 });
 
 const toAttachment = (r: any): QuoteAttachment => ({
@@ -103,6 +104,8 @@ export async function listQuotes(
       sourceEnquiryNumber: s(r.sourceEnquiryNumber),
       latestNote: metaRow.latestNote ?? null,
       analysis: metaRow.analysis,
+      followUpState: metaRow.followUpState,
+      nextFollowUpAt: metaRow.nextFollowUpAt ?? '',
     };
   }).filter(Boolean) as Array<QuoteRow & { lastNoteAt: string; sourceEstimateNumber: string; sourceEnquiryNumber: string }>;
   return {
@@ -140,6 +143,8 @@ export async function listQuotesForExport(
       sourceEnquiryNumber: s(r.sourceEnquiryNumber),
       latestNote: m.latestNote ?? null,
       analysis: m.analysis,
+      followUpState: m.followUpState,
+      nextFollowUpAt: m.nextFollowUpAt ?? '',
     };
   }).filter(Boolean) as any;
 }

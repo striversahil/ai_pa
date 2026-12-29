@@ -44,8 +44,8 @@ describe('frontend quote segment chips + filter', () => {
   });
 
   it('every quote card all statuses + drawer header carry the chip', () => {
-    const card = fe('components', 'core-quote', 'QuotationCard.tsx');
-    assert.match(card, /<SegmentChip segment=\{q\.segment\}/);
+    const table = fe('components', 'core-quote', 'QuotationTable.tsx');
+    assert.match(table, /<SegmentChip segment=\{q\.segment\}/);
     const drawer = fe('components', 'core-quote', 'QuotationDrawer.tsx');
     assert.match(drawer, /<SegmentChip segment=\{quote\.segment\}/);
   });

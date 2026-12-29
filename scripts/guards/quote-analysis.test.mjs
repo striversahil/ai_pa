@@ -257,12 +257,15 @@ describe('dashboard, store and worker wiring', () => {
     const strip = fe('components', 'core-quote', 'QuoteAnalysisStrip.tsx');
     assert.doesNotMatch(board, /All open/);
     assert.match(board, /useState<QuoteListTab>\("sent"\)/);
-    assert.match(board, /<QuoteAnalysisStrip[\s\S]*<nav/);
+    assert.match(board, /aria-label="Quote status"[\s\S]*<QuoteAnalysisStrip/);
     assert.match(board, /analysis: analysisParam/);
-    assert.match(board, /meta: \{ valueFilter, from, to, sort, analysis: analysisParam \}/);
+    assert.match(board, /meta: \{ valueFilter, from, to, sort, analysis: analysisParam, followUpDue \}/);
     assert.match(board, /setAnalysis\(parseAnalysisFilters\(meta\.analysis\)\)/);
     assert.match(board, /analysisChipLabel\(f\)/);
-    assert.match(strip, /ANALYSIS_KPIS\.map/);
+    assert.match(strip, /PRIMARY_FIELDS\.map/);
+    assert.match(strip, /MORE_FIELDS\.map/);
+    assert.match(strip, /Pipeline value/);
+    assert.match(strip, /More analysis/);
     assert.match(strip, /onDoubleClick/);
     assert.match(strip, /setTimeout\(\(\) => \{ timer\.current = null; onToggle\(meta\.field\); \}, 220\)/);
     assert.match(strip, /Copy Prompt/);
@@ -277,13 +280,13 @@ describe('dashboard, store and worker wiring', () => {
     assert.match(strip, /\{canCopy \? \(/);
   });
 
-  it('cards + drawer show verdict, latest note, reasoning and summary', () => {
-    const card = fe('components', 'core-quote', 'QuotationCard.tsx');
+  it('table + drawer show verdict, latest note, reasoning and summary', () => {
+    const table = fe('components', 'core-quote', 'QuotationTable.tsx');
     const drawer = fe('components', 'core-quote', 'QuotationDrawer.tsx');
     const panel = fe('components', 'core-quote', 'QuoteAnalysisPanel.tsx');
-    assert.match(card, /quoteVerdict\(q\.analysis\)/);
-    assert.match(card, /q\.analysis\.note\.text/);
-    assert.match(card, /Analysing…/);
+    assert.match(table, /quoteVerdict\(quote\.analysis\)/);
+    assert.match(table, /lastText/);
+    assert.match(table, /InlineFollowUp/);
     assert.match(drawer, /<QuoteAnalysisPanel/);
     assert.match(panel, /Conversation summary/);
     assert.match(panel, /Effort \{analysis\.intentScore\}\/10/);

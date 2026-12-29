@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import type { ItemMedia } from '../../shared/item-media';
 import type { QuoteAnalysisView, QuoteNotePreview } from './analysis-pure';
+import type { FollowUpState } from './followup-pure';
 
 export type QuoteStatus = 'draft' | 'issued' | 'sent' | 'accepted' | 'declined';
 export const QUOTE_STATUSES: readonly QuoteStatus[] = ['draft', 'issued', 'sent', 'accepted', 'declined'];
@@ -132,6 +133,8 @@ export interface QuoteRow extends CoreQuote {
   /** Latest human follow-up + effective analyzer verdict (list/detail). */
   latestNote?: QuoteNotePreview | null;
   analysis?: QuoteAnalysisView;
+  followUpState?: FollowUpState;
+  nextFollowUpAt?: string;
 }
 
 export interface QuoteComment {
@@ -141,6 +144,8 @@ export interface QuoteComment {
   text: string;
   kind: 'note' | 'status';
   at: string;
+  /** Next follow-up date/time promised by this note (ISO); '' = none. */
+  nextFollowUpAt?: string;
 }
 
 export interface QuoteAttachment {
@@ -342,7 +347,6 @@ export interface QuoteTemplateDesign {
   /** Face / size / colour of each text block — one reusable control. */
   textStyles: Record<TextStyleKey, TemplateTextStyle>;
 }
-
 export interface TemplatePaymentQr {
   enabled: boolean;
   imageUrl: string;
@@ -350,7 +354,6 @@ export interface TemplatePaymentQr {
   caption: string;
   size: number;
 }
-
 /** Setting `core_quote:template` — sales-head owned, every agent inherits it.
  *  `schemaVersion 2` carries `design`; the flat fields below are the ROLLOUT
  *  ALIASES (derived from design on save, so an older frontend tab that still
@@ -373,7 +376,6 @@ export interface QuoteTemplate {
   updatedAt: string;
   updatedBy: string;
 }
-
 /** Header edits a quote viewer may send while draft/issued. */
 export interface QuoteHeaderPatch {
   clientName?: string;
@@ -392,8 +394,4 @@ export interface QuoteHeaderPatch {
   shippingGstPct?: number;
   roundOff?: number;
 }
-
-export interface QuoteActor {
-  name: string;
-  isManager: boolean;
-}
+export interface QuoteActor { name: string; isManager: boolean }

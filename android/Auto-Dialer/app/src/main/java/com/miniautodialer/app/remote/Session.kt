@@ -104,6 +104,10 @@ class Session(private val ctx: Context) {
     var dialSawCall: Boolean
         get() = sp.getBoolean("dial_saw_call", false)
         set(v) = sp.edit().putBoolean("dial_saw_call", v).apply()
+    /** Server customer id for a one-shot call command (quotes board). */
+    var dialServerCustomerId: String
+        get() = sp.getString("dial_server_customer", "") ?: ""
+        set(v) = sp.edit().putString("dial_server_customer", v).apply()
     /** The agent pressed Start: the loop keeps dialing until a break. */
     var running: Boolean
         get() = sp.getBoolean("running", false)

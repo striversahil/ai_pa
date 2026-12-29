@@ -188,8 +188,9 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
   app.post('/api/core-quotes/:id/comments', async (c) => {
     try {
       const actor = await actorOr403(c);
-      const r = await addNote(c.env.DB, c.req.param('id'), (await readBody(c))?.text, actor);
-      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'comment', id: r.comment.quoteId });
+      const body = await readBody(c);
+      const r = await addNote(c.env.DB, c.req.param('id'), body?.text, actor, body?.nextFollowUpAt);
+      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'comment', id: r.comment.quoteId, hasFollowUp: !!r.comment.nextFollowUpAt });
       background(c, analyzeQuoteIfNeeded(c.env, r.comment.quoteId));
       return c.json({ ok: true, ...r });
     } catch (e) { return writeError(c, e, 'comment failed'); }

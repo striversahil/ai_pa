@@ -43,10 +43,12 @@ function Fact({ label, value, mono }: { label: string; value?: string; mono?: bo
 }
 
 export default function QuotationDrawer({
-  id, initialPane = "document", onClose, onChanged, onCloned, navFilters, onNavigate,
+  id, initialPane = "document", onClose, onChanged, onCloned, navFilters, onNavigate, focusNotes = false,
 }: {
   id: string;
   initialPane?: Pane;
+  /** Opened from the row's Comments action: focus the follow-up composer. */
+  focusNotes?: boolean;
   onClose: () => void;
   /** A write from the drawer changed the board list. */
   onChanged?: () => void;
@@ -248,7 +250,8 @@ export default function QuotationDrawer({
             <QuoteAnalysisPanel analysis={detail.analysis ?? quote.analysis} sent={quote.status === "sent"} />
             <div>
               <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Follow-up notes</h4>
-              <QuoteNotes comments={detail.comments} onAdd={async (text) => { const r = await q.addNote(text); onChanged?.(); return r; }} />
+              <QuoteNotes comments={detail.comments} requireNextFollowUp={quote.status === "sent"} autoFocus={focusNotes}
+                onAdd={async (text, nextFollowUpAt) => { const r = await q.addNote(text, nextFollowUpAt); onChanged?.(); return r; }} />
             </div>
             <QuoteAuditTrail rows={q.audit} />
           </aside>

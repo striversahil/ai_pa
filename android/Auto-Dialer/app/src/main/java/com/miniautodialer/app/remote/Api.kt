@@ -52,6 +52,11 @@ class Api(private val session: Session) {
 
     suspend fun queue(): JSONObject = request("GET", "/api/android/dialer/queue?limit=100")
 
+    suspend fun command(): JSONObject = request("GET", "/api/android/dialer/command")
+
+    suspend fun ackCommand(id: String, ok: Boolean): JSONObject =
+        request("POST", "/api/android/dialer/command/ack", JSONObject().put("id", id).put("ok", ok))
+
     /** The server answers within ~15 s (SYNC_BUDGET_MS); 60 s leaves room for a slow network. */
     suspend fun sync(body: JSONObject): JSONObject = request("POST", "/api/android/dialer/sync", body, readMs = 60_000)
 

@@ -131,11 +131,11 @@ export function useQuote(id: string, navFilters?: QuoteQueryParams) {
         throw e;
       }
     },
-    addNote: async (text: string) => {
-      const temp = { id: `tmp-${Date.now()}`, quoteId: id, author: "You", text, kind: "note" as const, at: new Date().toISOString() };
+    addNote: async (text: string, nextFollowUpAt = "") => {
+      const temp = { id: `tmp-${Date.now()}`, quoteId: id, author: "You", text, kind: "note" as const, at: new Date().toISOString(), nextFollowUpAt };
       if (dataRef.current) setData((prev) => (prev ? { ...prev, comments: [...(prev.comments ?? []), temp] } : prev));
       try {
-        const r = await addQuoteNote(id, text);
+        const r = await addQuoteNote(id, text, nextFollowUpAt);
         setData((prev) => (prev ? {
           ...prev,
           comments: [...(prev.comments ?? []).filter((c) => c.id !== temp.id), r.comment],

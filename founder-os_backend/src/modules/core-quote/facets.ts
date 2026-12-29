@@ -10,6 +10,7 @@ import {
   ANALYSIS_FIELDS, analysisMatches, quoteMetaAnalysisFlags,
   type QuoteAnalysisView, type QuoteNotePreview,
 } from './analysis-pure';
+import { computeFollowUpState, isFollowUpDue, type FollowUpState } from './followup-pure';
 import type { QuoteSegment } from './types';
 
 export interface QuoteMetaRow {
@@ -27,16 +28,19 @@ export interface QuoteMetaRow {
   /** Latest human note (kind='note') and its effective analyzer view. */
   latestNote?: QuoteNotePreview | null;
   analysis?: QuoteAnalysisView;
+  followUpState?: FollowUpState;
+  nextFollowUpAt?: string;
 }
 
 export type QuoteSortKey =
+  | 'priority'
   | 'newest' | 'oldest'
   | 'value_desc' | 'value_asc'
   | 'activity_desc' | 'activity_asc'
   | 'due';
 
 export const QUOTE_SORT_KEYS: readonly QuoteSortKey[] = [
-  'newest', 'oldest', 'value_desc', 'value_asc', 'activity_desc', 'activity_asc', 'due',
+  'priority', 'newest', 'oldest', 'value_desc', 'value_asc', 'activity_desc', 'activity_asc', 'due',
 ];
 
 const OPEN = new Set<string>(OPEN_QUOTE_STATUSES);
@@ -62,6 +66,29 @@ export function reverseSort(sort: string): string {
 
 const staleCutoff = (now: number) => new Date(now - STALE_AFTER_MS).toISOString();
 const isStaleRow = (r: QuoteMetaRow, cutoff: string) => OPEN.has(r.status) && r.activityAt <= cutoff;
+function rowFollowUpState(r: QuoteMetaRow, now: number): FollowUpState {
+  if (r.followUpState) return r.followUpState;
+  return computeFollowUpState({
+    nextFollowUpAt: r.nextFollowUpAt ?? r.latestNote?.nextFollowUpAt ?? '',
+    latestNoteAt: r.latestNote?.at ?? '',
+    hasNote: !!r.latestNote?.id,
+  }, now);
+}
+function priorityRank(r: QuoteMetaRow, now: number): number {
+  const state = rowFollowUpState(r, now);
+  if (state === 'overdue') return 0;
+  if (state === 'due_today') return 1;
+  const sent = r.status === 'sent';
+  const flags = quoteMetaAnalysisFlags(r, now);
+  const ready = sent && r.analysis?.state === 'ready';
+  if (ready && flags.confirm) return 2;
+  if (ready && !flags.satisfactory) return 3;
+  if (sent && !r.latestNote?.id) return 4;
+  if (sent && state === 'follow_up_due') return 5;
+  if (sent && flags.underDiscussion) return 6;
+  if (state === 'scheduled') return 7;
+  return 8;
+}
 
 function matchers(f: ListFilters, now: number) {
   const segFilter = segmentFilterValues(f.segment ?? '');
@@ -73,7 +100,7 @@ function matchers(f: ListFilters, now: number) {
   const orgOk = (r: QuoteMetaRow) => !orgVals || orgVals.includes(r.org);
   const segKey = (r: QuoteMetaRow) => r.segment || 'unclassified';
   const segOk = (r: QuoteMetaRow) => !segFilter.length || segFilter.includes(segKey(r));
-  const staleOk = (r: QuoteMetaRow) => !f.followUpDue || isStaleRow(r, cutoff);
+  const staleOk = (r: QuoteMetaRow) => !f.followUpDue || isFollowUpDue(rowFollowUpState(r, now));
   const analysisFilters = f.analysis ?? [];
   const analysisOk = (r: QuoteMetaRow, omitField?: (typeof ANALYSIS_FIELDS)[number]) =>
     analysisMatches(r, analysisFilters, now, omitField);
@@ -94,6 +121,13 @@ export function sortQuoteMeta(rows: QuoteMetaRow[], sort?: string, now = Date.no
   const createdDesc = (a: QuoteMetaRow, b: QuoteMetaRow) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
   out.sort((a, b) => {
     switch (key) {
+      case 'priority': {
+        const ra = priorityRank(a, now);
+        const rb = priorityRank(b, now);
+        return ra - rb
+          || (a.nextFollowUpAt ?? '').localeCompare(b.nextFollowUpAt ?? '')
+          || b.total - a.total || createdDesc(a, b);
+      }
       case 'oldest': return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
       case 'value_desc': return b.total - a.total || createdDesc(a, b);
       case 'value_asc': return a.total - b.total || createdDesc(a, b);
@@ -124,11 +158,13 @@ export function computeQuoteFacets(rows: QuoteMetaRow[], f: ListFilters, now = D
   const segmentCounts: Record<string, number> = { '': 0, consumer: 0, reseller: 0, unclassified: 0 };
   let openCount = 0;
   let openValue = 0;
+  let sentValue = 0;
   let stale = 0;
   for (const r of rows) {
     if (m.regionOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r) && m.analysisOk(r)) {
       statusCounts[r.status] = (statusCounts[r.status] ?? 0) + 1;
       if (OPEN.has(r.status)) { openCount += 1; openValue += r.total; }
+      if (r.status === 'sent') sentValue += r.total;
       if (isStaleRow(r, m.cutoff)) stale += 1;
     }
     if (m.statusOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r) && m.analysisOk(r)) {
@@ -164,10 +200,11 @@ export function computeQuoteFacets(rows: QuoteMetaRow[], f: ListFilters, now = D
       if (r.status !== 'sent') continue;
       if (!(m.regionOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r))) continue;
       if (!m.analysisOk(r, field)) continue;
+      if (field === 'satisfactory' && (r.analysis?.state === 'pending' || r.analysis?.state === 'failed')) continue;
       total += 1;
       if (quoteMetaAnalysisFlags(r, now)[field]) yes += 1;
     }
     analysisCounts[field] = { yes, no: total - yes };
   }
-  return { statusCounts, regionCounts, orgCounts, segmentCounts, analysisCounts, kpis, openCount, openValue, stale };
+  return { statusCounts, regionCounts, orgCounts, segmentCounts, analysisCounts, sentValue, kpis, openCount, openValue, stale };
 }

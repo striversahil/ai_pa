@@ -28,6 +28,7 @@ export interface QuoteFacets {
   orgCounts: Record<string, number>;
   segmentCounts: Record<string, number>;
   analysisCounts: Record<string, { yes: number; no: number }>;
+  sentValue: number;
   kpis: QuoteKpis;
   openCount: number;
   openValue: number;
@@ -144,7 +145,13 @@ export type QuoteHeaderPatch = Partial<Pick<CoreQuote,
 >>;
 export const saveQuote = (id: string, patch: QuoteHeaderPatch & { items?: CoreQuoteItem[] }) =>
   req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`, json("PATCH", patch));
-export const addQuoteNote = (id: string, text: string) => req<{ comment: QuoteComment }>(`/api/core-quotes/${encodeURIComponent(id)}/comments`, json("POST", { text }));
+export const addQuoteNote = (id: string, text: string, nextFollowUpAt = "") =>
+  req<{ comment: QuoteComment }>(`/api/core-quotes/${encodeURIComponent(id)}/comments`, json("POST", { text, nextFollowUpAt }));
+/** Trigger an immediate call on the agent's paired Auto Dialer phone. */
+export const requestQuoteCall = (id: string) =>
+  req<{ ok: true; command: { id: string; phone: string; quoteId: string }; device: string }>(
+    "/api/dialer/call-now", json("POST", { quoteId: id }),
+  );
 /** Accept carries the mandatory sales → dispatch context: note + reference and
  *  the nested Transport & Delivery category + method (remarks optional). */
 export interface DispatchContext {

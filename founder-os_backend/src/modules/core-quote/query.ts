@@ -55,6 +55,8 @@ export interface QuoteFacets {
    *  analysis filter but honouring every other filter (yes = positive label,
    *  no = reversed label). */
   analysisCounts: Record<string, AnalysisCount>;
+  /** Total value of SENT quotes under the active filters (Pipeline Value tile). */
+  sentValue: number;
   /** KPI tiles: every active filter applied (status tabs are views, not KPI filters). */
   kpis: QuoteKpis;
   openCount: number;

@@ -2,12 +2,14 @@
 // mirror: founder-os_backend/src/modules/core-quote/facets.ts (sort keys +
 // reverse semantics; guard quote-filters-nav).
 export type QuoteSortKey =
+  | "priority"
   | "newest" | "oldest"
   | "value_desc" | "value_asc"
   | "activity_desc" | "activity_asc"
   | "due";
 
 export const QUOTE_SORT_OPTIONS: Array<{ key: QuoteSortKey; label: string }> = [
+  { key: "priority", label: "Priority" },
   { key: "newest", label: "Newest first" },
   { key: "oldest", label: "Oldest first" },
   { key: "value_desc", label: "Value high → low" },
@@ -17,7 +19,7 @@ export const QUOTE_SORT_OPTIONS: Array<{ key: QuoteSortKey; label: string }> = [
   { key: "due", label: "Follow-up due first" },
 ];
 
-/** One-click reverse for a directional sort (due stays as-is). */
+/** One-click reverse for a directional sort (priority/due stay as-is). */
 export function reverseQuoteSort(sort: string): string {
   switch (sort) {
     case "newest": return "oldest";
@@ -26,7 +28,7 @@ export function reverseQuoteSort(sort: string): string {
     case "value_asc": return "value_desc";
     case "activity_desc": return "activity_asc";
     case "activity_asc": return "activity_desc";
-    default: return sort === "due" ? "due" : "newest";
+    default: return sort === "due" || sort === "priority" ? sort : "newest";
   }
 }
 

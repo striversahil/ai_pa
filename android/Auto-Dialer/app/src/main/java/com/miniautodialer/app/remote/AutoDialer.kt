@@ -308,6 +308,7 @@ object AutoDialer {
         LeadNumbers.dialing(item.id, phone)
         session.dialQueueId = item.id
         session.dialManual = false
+        session.dialServerCustomerId = ""
         beginDial()
         set(State.Calling(item.name, phone, manual = false, customerId = item.customerId, contact = item.contactFor(phone)?.label ?: ""))
         val err = CallManager.dial(ctx, customer.id, null, phone)
@@ -343,11 +344,32 @@ object AutoDialer {
         val customer = Repo.customerForNumber(number, "") ?: return "Enter a valid mobile number"
         session.dialQueueId = null
         session.dialManual = true
+        session.dialServerCustomerId = ""
         beginDial()
         set(State.Calling(customer.name, customer.phone, manual = true))
         val err = CallManager.dial(ctx, customer.id, null, customer.phone)
         if (err == null) { watch(ctx); return null }
         session.dialActive = false
+        if (session.running) next(ctx) else set(State.Stopped)
+        return err
+    }
+
+    /** One-shot call requested from the Quotes board: dial now, keep the live
+     *  customer link, and let the normal disposition/sync flow record the call. */
+    suspend fun dialCommand(ctx: Context, number: String, name: String, serverCustomerId: String): String? {
+        _manualHold.value = false
+        if (PhoneCallState.inCall(ctx)) return "The phone is already on a call"
+        loop?.cancel()
+        val customer = Repo.customerForNumber(number, name) ?: return "Enter a valid mobile number"
+        session.dialQueueId = null
+        session.dialManual = true
+        session.dialServerCustomerId = serverCustomerId
+        beginDial()
+        set(State.Calling(name.ifBlank { customer.name }, customer.phone, manual = true, customerId = serverCustomerId))
+        val err = CallManager.dial(ctx, customer.id, null, customer.phone)
+        if (err == null) { watch(ctx); return null }
+        session.dialActive = false
+        session.dialServerCustomerId = ""
         if (session.running) next(ctx) else set(State.Stopped)
         return err
     }
@@ -361,7 +383,8 @@ object AutoDialer {
         val queueId = session.dialQueueId
         val item = queueId?.let { dao.queueItem(it) }
         val info = CallInfo(pc.customerId, item?.name ?: customer?.name ?: pc.phone, pc.phone, item, session.dialManual, pc.startedAt,
-            queueId = queueId, serverCustomerId = item?.customerId?.takeIf { it.isNotBlank() },
+            queueId = queueId, serverCustomerId = item?.customerId?.takeIf { it.isNotBlank() }
+                ?: session.dialServerCustomerId.takeIf { it.isNotBlank() },
             contact = item?.contactFor(pc.phone)?.label ?: "")
         val total = session.config.dispositionSec
         // A Lead time pause still open (the app restarted mid-pause) carries on.

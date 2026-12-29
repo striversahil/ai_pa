@@ -78,7 +78,7 @@ export async function analyzeQuoteIfNeeded(
       const history: QuoteNotePreview[] = comments
         .filter((c) => c.kind === 'note' && String(c.text ?? '').trim())
         .slice(0, 20)
-        .map((c) => ({ id: c.id, author: c.author || '', text: c.text, at: c.at }));
+        .map((c) => ({ id: c.id, author: c.author || '', text: c.text, at: c.at, nextFollowUpAt: c.nextFollowUpAt || '' }));
       const userInput = buildQuoteAnalysisInput({
         clientName: quote.clientName || 'Client',
         total: Number(quote.total) || 0,

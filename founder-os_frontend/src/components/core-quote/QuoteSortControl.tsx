@@ -13,7 +13,7 @@ export default function QuoteSortControl({
   onChange: (key: string) => void;
   onReverse: () => void;
 }) {
-  const canReverse = value !== "due";
+  const canReverse = value !== "due" && value !== "priority";
   return (
     <div className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
       <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-zinc-400" aria-hidden />

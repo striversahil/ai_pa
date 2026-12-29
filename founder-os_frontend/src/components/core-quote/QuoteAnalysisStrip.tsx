@@ -5,7 +5,8 @@
 // the editable Copy Prompt / Copy dropdown. Counts honour every other active
 // filter; the board supplies the server-side analysisCounts facet.
 import React, { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Copy, RotateCcw, Settings, Sparkles } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Copy, RotateCcw, Settings, Sparkles } from "lucide-react";
+import { inrShort } from "@/lib/format";
 import Popover from "@/components/ui/Popover";
 import { ANALYSIS_KPIS, type AnalysisFilter, type AnalysisKpiConfig } from "@/core-quote/analysis";
 import { useQuoteAnalysisCopy, type QuoteCopyKind } from "@/core-quote/useQuoteAnalysisCopy";
@@ -41,12 +42,12 @@ function Tile({
       }}
       title={`Click: filter ${meta.label}. Double-click: reverse (${opposite}). Clear from the active chip.`}
       aria-pressed={active}
-      className={`group relative rounded-xl border p-3 text-left shadow-sm transition-all ${
+      className={`group relative rounded-xl border p-2.5 text-left shadow-sm transition-all ${
         active ? meta.ring : "border-zinc-200 bg-white hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow dark:border-zinc-800 dark:bg-zinc-900/70 dark:hover:border-indigo-500/40"
       }`}
     >
       <div className="flex items-start justify-between gap-1">
-        <span className={`text-2xl font-bold leading-none tabular-nums ${meta.accent}`}>{value}</span>
+        <span className={`text-xl font-bold leading-none tabular-nums ${meta.accent}`}>{value}</span>
         {active ? (
           <span className={`rounded px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide ${
             reversed ? "bg-amber-500/15 text-amber-600 dark:text-amber-400" : "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"
@@ -55,13 +56,16 @@ function Tile({
           </span>
         ) : null}
       </div>
-      <span className="mt-2 block truncate text-[11px] font-bold leading-tight text-zinc-700 dark:text-zinc-200" title={label}>
+      <span className="mt-1.5 block truncate text-[10px] font-bold leading-tight text-zinc-700 dark:text-zinc-200" title={label}>
         {label}
       </span>
       {active ? <span className="mt-0.5 block text-[9px] text-zinc-400">click tile clears</span> : null}
     </button>
   );
 }
+
+const PRIMARY_FIELDS = ["high_value", "value_above_50k", "movingSlow"] as const;
+const MORE_FIELDS = ["satisfactory", "notAnswering", "underDiscussion", "confirm", "last_comment_within_5h", "last_comment_within_10h", "last_comment_older_5h"] as const;
 
 const MENU_ITEMS: Array<{ kind: Exclude<QuoteCopyKind, "prompt">; label: string; hint: string }> = [
   { kind: "filtered", label: "Copy Filtered Quotes", hint: "Quote, client, agent, categories, latest note, audit, summary" },
@@ -70,7 +74,7 @@ const MENU_ITEMS: Array<{ kind: Exclude<QuoteCopyKind, "prompt">; label: string;
 ];
 
 export default function QuoteAnalysisStrip({
-  counts, active, onToggle, onReverse, filters, total, updating, canCopy = false,
+  counts, active, onToggle, onReverse, filters, total, updating, canCopy = false, sentValue = 0,
 }: {
   counts?: Record<string, { yes: number; no: number }>;
   active: AnalysisFilter[];
@@ -82,28 +86,30 @@ export default function QuoteAnalysisStrip({
   updating?: boolean;
   /** Copy Prompt / Copy export actions: team-lead, sales-head, root/admin only. */
   canCopy?: boolean;
+  sentValue?: number;
 }) {
   const copy = useQuoteAnalysisCopy(filters);
   const [menuOpen, setMenuOpen] = useState(false);
   const [promptOpen, setPromptOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const busy = copy.busy;
+  const moreActive = active.filter((f) => (MORE_FIELDS as readonly string[]).includes(f.field));
 
   return (
     <section
-      className={`relative overflow-hidden rounded-2xl border border-indigo-200/90 bg-gradient-to-br from-indigo-50/80 via-white to-white p-3.5 shadow-md transition-opacity dark:border-indigo-500/35 dark:from-indigo-950/35 dark:via-zinc-900/80 dark:to-zinc-900/60 ${
+      className={`relative overflow-hidden rounded-2xl border border-zinc-200 bg-white p-3 shadow-sm transition-opacity dark:border-zinc-800 dark:bg-zinc-900/60 ${
         updating ? "opacity-60" : ""
       }`}
       aria-label="Follow-up analysis"
       aria-busy={!!updating}
     >
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-indigo-500 via-sky-400 to-emerald-400" />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-md bg-indigo-600 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">Sent follow-up</span>
             <h3 className="text-sm font-bold tracking-tight text-zinc-900 dark:text-zinc-100">Follow-up analysis</h3>
             <span className="text-[10px] text-zinc-500 dark:text-zinc-400">
-              {total} sent quote{total === 1 ? "" : "s"} in scope · Satisfactory expires after 48h · click to filter · double-click to reverse
+              {total} sent quote{total === 1 ? "" : "s"} in scope · click to filter · double-click to reverse
             </span>
           </div>
           {copy.toast ? (
@@ -199,18 +205,60 @@ export default function QuoteAnalysisStrip({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
-        {ANALYSIS_KPIS.map((meta) => (
-          <Tile
-            key={meta.field}
-            meta={meta}
-            count={counts?.[meta.field] ?? { yes: 0, no: 0 }}
-            filter={active.find((f) => f.field === meta.field)}
-            onToggle={onToggle}
-            onReverse={onReverse}
-          />
-        ))}
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-2.5 dark:border-indigo-500/30 dark:bg-indigo-950/25">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">Pipeline value</div>
+          <div className="mt-1 text-xl font-bold tabular-nums text-zinc-900 dark:text-zinc-100">{inrShort(sentValue)}</div>
+          <div className="mt-0.5 text-[9px] text-zinc-400">filtered sent value</div>
+        </div>
+        {PRIMARY_FIELDS.map((field) => {
+          const meta = ANALYSIS_KPIS.find((k) => k.field === field)!;
+          return (
+            <Tile
+              key={field}
+              meta={meta}
+              count={counts?.[field] ?? { yes: 0, no: 0 }}
+              filter={active.find((f) => f.field === field)}
+              onToggle={onToggle}
+              onReverse={onReverse}
+            />
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMoreOpen((v) => !v)}
+          aria-expanded={moreOpen}
+          className={`flex flex-col items-start justify-between rounded-xl border p-2.5 text-left transition-colors ${
+            moreOpen || moreActive.length > 0
+              ? "border-indigo-400 bg-indigo-50/70 dark:border-indigo-500/50 dark:bg-indigo-950/25"
+              : "border-zinc-200 bg-zinc-50/60 hover:border-indigo-300 dark:border-zinc-700 dark:bg-zinc-900/60"
+          }`}
+        >
+          <span className="flex items-center gap-1 text-[11px] font-bold text-zinc-700 dark:text-zinc-200">
+            More analysis {moreOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </span>
+          <span className="text-[9px] text-zinc-400">
+            {moreActive.length > 0 ? `${moreActive.length} active filter${moreActive.length === 1 ? "" : "s"}` : "Satisfactory, discussion, note age…"}
+          </span>
+        </button>
       </div>
+      {moreOpen ? (
+        <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-zinc-100 pt-2.5 sm:grid-cols-4 xl:grid-cols-7 dark:border-zinc-800">
+          {MORE_FIELDS.map((field) => {
+            const meta = ANALYSIS_KPIS.find((k) => k.field === field)!;
+            return (
+              <Tile
+                key={field}
+                meta={meta}
+                count={counts?.[field] ?? { yes: 0, no: 0 }}
+                filter={active.find((f) => f.field === field)}
+                onToggle={onToggle}
+                onReverse={onReverse}
+              />
+            );
+          })}
+        </div>
+      ) : null}
     </section>
   );
 }

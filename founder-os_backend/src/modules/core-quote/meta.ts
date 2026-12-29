@@ -6,6 +6,7 @@
 import { quoteWhere, type ListFilters } from './query';
 import { resolveQuoteSegments } from './segments';
 import { buildQuoteAnalysisView, type DbQuoteAnalysis, type QuoteNotePreview } from './analysis-pure';
+import { computeFollowUpState } from './followup-pure';
 import type { QuoteMetaRow } from './facets';
 
 const s = (v: unknown) => String(v ?? '');
@@ -19,7 +20,7 @@ const ANALYSIS_COLS = `,
   qa.underDiscussion AS aUnderDiscussion, qa.confirm AS aConfirm, qa.confirmDate AS aConfirmDate,
   qa.reasoning AS aReasoning, qa.summary AS aSummary, qa.intentScore AS aIntentScore,
   qa.salesAgent AS aSalesAgent`;
-function queryMeta(d1: any, baseWhere: string, binds: unknown[], withAnalysis: boolean) {
+function queryMeta(d1: any, baseWhere: string, binds: unknown[], withAnalysis: boolean, withNextFollowUp: boolean) {
   const noteJoin = `LEFT JOIN core_quote_comment ln ON ln.id = (
     SELECT c.id FROM core_quote_comment c
      WHERE c.quoteId = cq.id AND c.kind = 'note'
@@ -31,7 +32,8 @@ function queryMeta(d1: any, baseWhere: string, binds: unknown[], withAnalysis: b
             cq.createdAt, cq.updatedAt, COALESCE(cq.zohoEstimateId, '') AS zohoEstimateId,
             COALESCE(cq.soId, '') AS soId,
             COALESCE((SELECT MAX(c2.at) FROM core_quote_comment c2 WHERE c2.quoteId = cq.id AND c2.kind = 'note'), cq.updatedAt, cq.createdAt) AS activityAt,
-            ln.id AS latestNoteId, ln.author AS latestNoteAuthor, ln.text AS latestNoteText, ln.at AS latestNoteAt
+            ln.id AS latestNoteId, ln.author AS latestNoteAuthor, ln.text AS latestNoteText, ln.at AS latestNoteAt,
+            ${withNextFollowUp ? 'ln.nextFollowUpAt' : "''"} AS latestNoteNextFollowUpAt
             ${withAnalysis ? ANALYSIS_COLS : ''}
        FROM core_quote cq
        LEFT JOIN Enquiry en ON en.id = cq.enquiryId
@@ -62,22 +64,23 @@ export async function loadQuoteMeta(d1: any, f: ListFilters, q: string, now = Da
   const base = quoteWhere({ ...f, status: [], region: '', org: '' }, q);
   const baseWhere = base.where.length ? ` WHERE ${base.where.join(' AND ')}` : '';
   let rawMeta: any[] = [];
-  try {
-    const res: any = await queryMeta(d1, baseWhere, base.binds, true);
-    rawMeta = (res?.results ?? []) as any[];
-  } catch {
-    // Pre-migration fallback: no QuoteAnalysis table yet.
+  const attempts: Array<[boolean, boolean]> = [[true, true], [false, true], [false, false]];
+  for (const [withAnalysis, withNextFollowUp] of attempts) {
     try {
-      const res: any = await queryMeta(d1, baseWhere, base.binds, false);
+      const res: any = await queryMeta(d1, baseWhere, base.binds, withAnalysis, withNextFollowUp);
       rawMeta = (res?.results ?? []) as any[];
-    } catch { rawMeta = []; }
+      break;
+    } catch { /* pre-migration fallback for QuoteAnalysis / nextFollowUpAt */ }
   }
   const segMap = await resolveQuoteSegments(rawMeta.map((r) => ({
     id: s(r.id), clientName: s(r.clientName), zohoEstimateId: s(r.zohoEstimateId),
   })));
   return rawMeta.map((r) => {
     const latestNote: QuoteNotePreview | null = s(r.latestNoteId)
-      ? { id: s(r.latestNoteId), author: s(r.latestNoteAuthor), text: s(r.latestNoteText), at: s(r.latestNoteAt) }
+      ? {
+          id: s(r.latestNoteId), author: s(r.latestNoteAuthor), text: s(r.latestNoteText), at: s(r.latestNoteAt),
+          nextFollowUpAt: s(r.latestNoteNextFollowUpAt),
+        }
       : null;
     const total = n(r.total);
     const status = s(r.status);
@@ -90,6 +93,12 @@ export async function loadQuoteMeta(d1: any, f: ListFilters, q: string, now = Da
       total, createdAt, updatedAt: s(r.updatedAt),
       activityAt: s(r.activityAt), segment: segMap.get(s(r.id)) ?? '', soId: s(r.soId),
       latestNote, analysis,
+      followUpState: computeFollowUpState({
+        nextFollowUpAt: latestNote?.nextFollowUpAt ?? '',
+        latestNoteAt: latestNote?.at ?? '',
+        hasNote: !!latestNote,
+      }, now),
+      nextFollowUpAt: latestNote?.nextFollowUpAt ?? '',
     };
   });
 }

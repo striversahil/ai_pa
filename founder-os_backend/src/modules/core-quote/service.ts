@@ -14,6 +14,7 @@ import { commitQuote, insertComment, insertHeader, insertItems, replaceItems, st
 import { nextStamp, rateStatusStatement } from '../enquiries/fresh-write';
 import { mirrorQuoteToEstimate } from './estimate-mirror';
 import { quoteAnalysisViewForDetail } from './analysis-store';
+import { cleanNextFollowUpAt } from './followup-pure';
 import {
   getQuote, listAttachments, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds,
 } from './store';
@@ -102,7 +103,7 @@ export async function readyEnquiries(list: any[]) {
   return list.filter((e) => isReadyToQuote(e) && !quoted.has(s(e?.id))).map(enquirySummary);
 }
 
-const statusNote = (quoteId: string, author: string, text: string, at: string): QuoteComment => ({ id: crypto.randomUUID(), quoteId, author, text, kind: 'status', at });
+const statusNote = (quoteId: string, author: string, text: string, at: string): QuoteComment => ({ id: crypto.randomUUID(), quoteId, author, text, kind: 'status', at, nextFollowUpAt: '' });
 
 export async function createFromEnquiry(d1: any, e: any, body: any, actor: string, mark?: { rateStatus: string }): Promise<CoreQuote> {
   if (!e) throw httpError('enquiry not found', 404);
@@ -308,11 +309,23 @@ export async function transitionQuote(
   return { quote: moved };
 }
 
-/** Daily follow-up note (local only — the board reads the newest one). */
-export async function addNote(d1: any, id: string, text: unknown, actor: string): Promise<{ comment: QuoteComment }> {
+/** Daily follow-up note (local only — the board reads the newest one). A sent
+ *  quotation must carry the next follow-up date/time so the row always has a
+ *  scheduled callback; other statuses may omit it. */
+export async function addNote(
+  d1: any, id: string, text: unknown, actor: string, nextFollowUpAt?: unknown,
+): Promise<{ comment: QuoteComment }> {
   const q = await getQuote(d1, id);
   if (!q) throw httpError('quotation not found', 404);
-  const comment: QuoteComment = { id: crypto.randomUUID(), quoteId: id, author: actor, text: cleanNote(text), kind: 'note', at: new Date().toISOString() };
+  const next = cleanNextFollowUpAt(nextFollowUpAt);
+  if (q.status === 'sent') {
+    if (!next) throw httpError('Next follow-up date and time is required', 400);
+    if (Date.parse(next) <= Date.now()) throw httpError('Next follow-up must be in the future', 400);
+  }
+  const comment: QuoteComment = {
+    id: crypto.randomUUID(), quoteId: id, author: actor, text: cleanNote(text),
+    kind: 'note', at: new Date().toISOString(), nextFollowUpAt: next,
+  };
   await d1.batch([
     logStatement(d1, buildQuoteEntry({ quoteId: id, quoteNo: q.quoteNo, eventType: 'quote.comment_added', actorName: actor, source: 'UI', note: comment.text })),
     insertComment(d1, comment),

@@ -25,7 +25,7 @@ const store = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'store.ts');
 const quoteQuery = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'query.ts');
 const drawer = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationDrawer.tsx');
 const soBanner = read(FRONTEND_SRC, 'components', 'core-quote', 'QuoteSoBanner.tsx');
-const card = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationCard.tsx');
+const table = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationTable.tsx');
 const soButton = read(FRONTEND_SRC, 'crm', 'order-panel', 'SoDocumentButton.tsx');
 const soDocFile = read(FRONTEND_SRC, 'core-quote', 'so-document.ts');
 const fold = read(BACKEND_DIR, 'migrations', '0243_fold_estimate_discounts_into_rate.sql');
@@ -80,7 +80,7 @@ describe('a linked quote reads the floor', () => {
     assert.match(drawer, /<QuoteSoBanner quote=\{quote\} order=\{order\} \/>/);
     assert.match(soBanner, /LIFECYCLE_META\[order\.lifecycle\]/);
     assert.doesNotMatch(drawer, /dispatch floor \(Unscheduled\)/);
-    assert.match(card, /LIFECYCLE_META\[q\.soLifecycle/);
+    assert.match(table, /LIFECYCLE_META\[q\.soLifecycle/);
   });
 
   it('the floor SO PDF is no longer hidden for mirrored orders', () => {

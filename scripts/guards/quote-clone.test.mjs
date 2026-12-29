@@ -100,9 +100,9 @@ describe('clone + Edit Details frontend', () => {
     assert.match(board, /onCloned=/);
     assert.match(board, /setTab\("draft"\)/);
     assert.match(board, /list\.refresh\(\)/);
-    const card = fe('components', 'core-quote', 'QuotationCard.tsx');
-    assert.doesNotMatch(card, /onClone/);
-    assert.doesNotMatch(card, /Cloning…|>Clone</);
+    const table = fe('components', 'core-quote', 'QuotationTable.tsx');
+    assert.doesNotMatch(table, /onClone/);
+    assert.doesNotMatch(table, /Cloning…|>Clone</);
     const drawer = fe('components', 'core-quote', 'QuotationDrawer.tsx');
     assert.match(drawer, /initialPane\?: Pane/);
     assert.match(drawer, /setConfirm\("clone"\)/);

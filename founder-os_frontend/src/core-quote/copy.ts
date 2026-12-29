@@ -132,6 +132,8 @@ export function buildAnalyticsText(rows: readonly CoreQuote[], now = new Date())
     rows.filter((q) => !!q.analysis?.flags[field]).length;
   const pending = rows.filter((q) => q.analysis?.state === "pending" || q.analysis?.state === "failed").length;
   const noNote = rows.filter((q) => !q.analysis || q.analysis.state === "none").length;
+  const unsatisfactory = rows.filter((q) => !q.analysis || q.analysis.state === "none"
+    || (q.analysis.state === "ready" && !q.analysis.flags.satisfactory)).length;
   const lines = [
     `## Quote Follow-up Analytics — ${isoSuffix(now)}`,
     "",
@@ -143,7 +145,7 @@ export function buildAnalyticsText(rows: readonly CoreQuote[], now = new Date())
     "",
     "## Category Counts",
     `Satisfactory (Meaningful Update): ${countFlag("satisfactory")}`,
-    `Unsatisfactory (No Meaningful Update): ${rows.length - countFlag("satisfactory")}`,
+    `Unsatisfactory (No Meaningful Update): ${unsatisfactory}`,
     `Not Answering: ${countFlag("notAnswering")}`,
     `High Value (₹80k+): ${countFlag("high_value")}`,
     `Above ₹50k: ${countFlag("value_above_50k")}`,

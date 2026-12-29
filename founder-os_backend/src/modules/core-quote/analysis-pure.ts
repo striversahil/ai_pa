@@ -25,6 +25,8 @@ export interface QuoteNotePreview {
   author: string;
   text: string;
   at: string;
+  /** Next follow-up promised on this note (ISO); '' = none. */
+  nextFollowUpAt?: string;
 }
 
 /** Stored QuoteAnalysis row (D1 booleans are 0/1 integers). */
@@ -218,6 +220,9 @@ export function analysisMatches(
   const flags = quoteMetaAnalysisFlags(row, now);
   for (const f of filters) {
     if (f.field === omitField) continue;
+    if (f.field === 'satisfactory' && (row.analysis?.state === 'pending' || row.analysis?.state === 'failed')) {
+      return false; // awaiting verdict is neither Satisfactory nor Unsatisfactory
+    }
     const value = flags[f.field];
     if (f.reverse ? value : !value) return false;
   }
