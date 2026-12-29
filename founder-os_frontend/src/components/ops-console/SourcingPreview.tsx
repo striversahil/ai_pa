@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui";
 import { previewSourcing, type PilotRow } from "@/ops/api";
-import { useRecipients } from "@/ops/useOps";
+import { SourcingPolicy } from "./SourcingPolicy";
 import { when } from "./shared";
 
 export function SourcingPreview() {
@@ -14,18 +14,16 @@ export function SourcingPreview() {
   const [rows,setRows] = useState<PilotRow[]>();
   const [next,setNext] = useState<number|null>(null);
   const [chosen,setChosen] = useState<string[]>([]);
-  const [owner,setOwner] = useState("");
+  const [ceiling,setCeiling] = useState(0);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState(false);
-  const {data} = useRecipients();
-  const person = data?.people.find(p => p.employee.id === owner)?.employee;
+  const conditions = [...(added ? [{field:"addedUnquoted",value:1}] : []),
+        ...(revision ? [{field:"revision",value:true}] : [])];
   async function preview(cursor = 0) {
     setBusy(true); setError(false);
     try {
-      const conditions = [...(added ? [{field:"addedUnquoted",value:1}] : []),
-        ...(revision ? [{field:"revision",value:true}] : [])];
       const page = await previewSourcing({eventType:"enquiry."+event,conditions,cursor,mode});
-      setRows(page.rows); setNext(page.next); setChosen([]);
+      setCeiling(page.ceiling); setRows(page.rows); setNext(page.next); setChosen([]);
     } catch { setError(true); } finally { setBusy(false); }
   }
   return <section className="space-y-4 rounded-xl border p-4 text-sm">
@@ -44,14 +42,10 @@ export function SourcingPreview() {
       <label><input type="checkbox" checked={added} onChange={e=>setAdded(e.target.checked)} /> New unquoted line</label>
       <label><input type="checkbox" checked={revision} onChange={e=>setRevision(e.target.checked)} /> In revision</label>
     </fieldset>
-    <label className="block">Proposed owner <select value={owner} onChange={e=>setOwner(e.target.value)}>
-      <option value="">Shared procurement queue</option>
-      {data?.people.map(({employee:p})=><option key={p.id} value={p.id}>{p.displayName || p.name}</option>)}
-    </select></label>
     <Button disabled={busy} onClick={()=>preview()}>Preview matches</Button>
     {error && <p role="alert">Could not load the preview. Try again.</p>}
     {rows && <>
-      <p role="status">{chosen.length} proposed tasks for {person?.displayName || person?.name || "the shared queue"}</p>
+      <p role="status">{chosen.length} selected</p>
       {!rows.length && <p>No matches on this page.</p>}
       {["verified match","current work only","same current request","no confirmed open work"].map(status=>{
         const group=rows.filter(r=>r.status===status);
@@ -65,6 +59,7 @@ export function SourcingPreview() {
           </label>)}
         </div> : null;
       })}
+      <SourcingPolicy query={{eventType:"enquiry."+event,conditions,cursor:ceiling,mode}} selection={rows.filter(r=>chosen.includes(r.source))}/>
       {next && <Button disabled={busy} onClick={()=>preview(next)}>Older events</Button>}
     </>}
   </section>;

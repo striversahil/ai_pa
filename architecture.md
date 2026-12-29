@@ -1310,3 +1310,12 @@ eligible, recorded, excluded and helper counts at response time. Background work
 The admin sourcing preview pages through ledger evidence without dispatching, publishing
 or changing queue decisions. It checks current work against procurement queue semantics.
 Live employee outcomes require the reviewed core change and a separate activation.
+
+### Procurement clock simulation
+
+Sourcing preview rechecks selected source IDs and current row versions at the same
+ledger ceiling. It excludes closed quotations via the shared quote-state resolver.
+The selection can model shared, named or independent work, early reminders and
+multiple escalation recipients. Simulations have no task or delivery side effects.
+Calendar previews use IST, Sundays off, HR holidays and full-day exclusions for
+approved leave. Shared work receives a completion deadline only at claim.

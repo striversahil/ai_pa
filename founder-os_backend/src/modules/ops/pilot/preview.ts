@@ -1,3 +1,5 @@
+import { attachLocalQuoteState } from '../../enquiries/quote-state';
+import { simulate } from './simulation';
 import { isProcurementPendingEnquiry } from '../../enquiries/queues';
 
 const events = ['enquiry.created','enquiry.updated','enquiry.reopened','enquiry.concluded',
@@ -45,6 +47,7 @@ export async function pilotPreview(db: D1Database, body: any) {
     const marks = ids.map(() => '?').join(',');
     const { results: rows } = await db.prepare(`SELECT id,updatedAt,rateStatus,items,sentRevisionAt,procurementSubmittedAt
       FROM Enquiry WHERE unqualifiedAt='' AND id IN (${marks})`).bind(...ids).all<any>();
+    await attachLocalQuoteState(rows,{strict:true});
     for (const row of rows) {
       try {
         row.items = JSON.parse(row.items);
@@ -53,12 +56,13 @@ export async function pilotPreview(db: D1Database, body: any) {
     }
   }
   const seen = new Set();
-  return { shadow: true, next: results[25]?.seq ?? null,
-    rows: candidates.map(r => {
+  const rows = candidates.map(r => {
       const version = current.get(r.enquiry);
       const status = !version ? 'no confirmed open work' : seen.has(r.enquiry) ? 'same current request' :
         r.evidence === 'unknown' ? 'current work only' : 'verified match';
       seen.add(r.enquiry);
       return {...r, status, version: version ?? null};
-    }) };
+    });
+  const simulation = body.selection === undefined ? undefined : await simulate(db,body,rows);
+  return { shadow:true, ceiling, next:results[25]?.seq ?? null, rows, simulation };
 }

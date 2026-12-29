@@ -96,4 +96,8 @@ export const fetchOpsWork = (params: { page: number; limit: number; q?: string }
 
 export type PilotRow = { sequence: number; source: string; enquiry: string; at: string; evidence: string; status: string; version: string | null };
 export const previewSourcing = (input: {eventType:string; cursor:number; mode:string; conditions: {field:string;value:boolean|number}[]}) =>
-  api.post<{rows:PilotRow[]; next:number|null}>("/ops/pilot/preview", input);
+  api.post<{rows:PilotRow[]; ceiling:number; next:number|null}>("/ops/pilot/preview", input);
+
+export type SourcingResult = { source:string; owner?:string; status:string; phase?:string; due?:number; alerts?:{at:number;recipient:string}[] };
+export const simulateSourcing = (input:Record<string,unknown>) =>
+  api.post<{simulation:{results:SourcingResult[]}}>("/ops/pilot/preview",input);
