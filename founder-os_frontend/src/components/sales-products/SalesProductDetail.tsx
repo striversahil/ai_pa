@@ -1,9 +1,10 @@
 "use client";
 
 // SalesProductDetail.tsx — one product in Sales → Products (read-only encyclopedia).
-// One type-value table: required specs as type-coloured outlined chips carrying
-// their choices/range inside the chip, and type-wise attachments with shared
-// minimised thumbnails + maximised viewer. Enabled products open the Order Sheet.
+// One type-value table: required specs as type-coloured chips carrying their
+// choices/range inside the chip, optional specs as a separate plain-text column
+// (no chips), and type-wise attachments with shared minimised thumbnails +
+// maximised viewer. Enabled products open the Order Sheet.
 import React, { useMemo, useState } from "react";
 import { File, FileText, Image as ImageIcon, Lock, Paperclip, Video } from "lucide-react";
 import Modal from "@/components/Modal";
@@ -44,21 +45,31 @@ function Legend() {
           {tone.label}
         </span>
       ))}
-      <span className="ml-auto text-[10px] text-[var(--text-tertiary)]">Chip outline = spec type · solid = required · dashed = optional · description = choices / range</span>
+      <span className="ml-auto text-[10px] text-[var(--text-tertiary)]">Required spec chip outline = spec type · description = choices / range · optional specs listed plain</span>
     </div>
   );
 }
 
-function SpecChip({ spec, required }: { spec: SalesProductSpec; required: boolean }) {
+function SpecChip({ spec }: { spec: SalesProductSpec }) {
   const tone = toneOf(spec.type);
   return (
     <span
-      className={`inline-flex max-w-full flex-col items-start gap-0.5 rounded-md border px-2 py-1 text-left text-[10px] font-bold ${tone.chip} ${required ? "" : "border-dashed opacity-75"}`}
+      className={`inline-flex max-w-full flex-col items-start gap-0.5 rounded-md border px-2 py-1 text-left text-[10px] font-bold ${tone.chip}`}
       title={`${spec.label} — ${specRange(spec)}`}
     >
       <span className="break-words">{spec.label}</span>
       <span className="break-words text-[9px] font-medium leading-snug opacity-85">{specRange(spec)}</span>
     </span>
+  );
+}
+
+function OptionalSpecItem({ spec }: { spec: SalesProductSpec }) {
+  return (
+    <li className="min-w-0 text-[10.5px] leading-snug">
+      <span className="font-bold text-[var(--text-primary)]">{spec.label}</span>
+      <span className="text-[var(--text-tertiary)]"> · {toneOf(spec.type).label}</span>
+      <span className="block break-words text-[10px] text-[var(--text-secondary)]">{specRange(spec)}</span>
+    </li>
   );
 }
 
@@ -192,14 +203,15 @@ export function SalesProductDetail({ product }: { product: SalesEncyclopediaProd
       ) : null}
 
       <div className="overflow-hidden rounded-xl border border-[var(--border-card)]">
-        <div className="hidden grid-cols-[minmax(0,170px)_minmax(0,1fr)_minmax(0,210px)] gap-3 border-b border-[var(--border-card)] bg-[var(--bg-input)] px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)] lg:grid">
+        <div className="hidden grid-cols-[minmax(0,170px)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,200px)] gap-3 border-b border-[var(--border-card)] bg-[var(--bg-input)] px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)] lg:grid">
           <span>Spec / type</span>
           <span>Required specs</span>
+          <span>Optional specs</span>
           <span>Attachments</span>
         </div>
         <div className="divide-y divide-[var(--border-card)]/60">
           {rows.map((row) => (
-            <div key={row.key} className="grid grid-cols-1 gap-3 px-3 py-3 lg:grid-cols-[minmax(0,170px)_minmax(0,1fr)_minmax(0,210px)] lg:items-start">
+            <div key={row.key} className="grid grid-cols-1 gap-3 px-3 py-3 lg:grid-cols-[minmax(0,170px)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,200px)] lg:items-start">
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{row.typeLabel}</p>
                 <p className="mt-0.5 break-words text-xs font-extrabold text-[var(--text-primary)]">{row.valueLabel}</p>
@@ -208,15 +220,21 @@ export function SalesProductDetail({ product }: { product: SalesEncyclopediaProd
               <div className="min-w-0 space-y-1.5">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)] lg:hidden">Required specs</p>
                 <div className="flex flex-wrap items-start gap-1.5">
-                  {row.required.length ? row.required.map((s) => <SpecChip key={s.key} spec={s} required />) : (
+                  {row.required.length ? row.required.map((s) => <SpecChip key={s.key} spec={s} />) : (
                     <span className="text-[11px] text-[var(--text-tertiary)]">None</span>
                   )}
                 </div>
+              </div>
+
+              <div className="min-w-0 space-y-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)] lg:hidden">Optional specs</p>
                 {row.optional.length ? (
-                  <div className="flex flex-wrap items-start gap-1.5 pt-0.5">
-                    {row.optional.map((s) => <SpecChip key={s.key} spec={s} required={false} />)}
-                  </div>
-                ) : null}
+                  <ul className="space-y-1.5">
+                    {row.optional.map((s) => <OptionalSpecItem key={s.key} spec={s} />)}
+                  </ul>
+                ) : (
+                  <span className="text-[11px] text-[var(--text-tertiary)]">None</span>
+                )}
               </div>
 
               <div className="min-w-0">

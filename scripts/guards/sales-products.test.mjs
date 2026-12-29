@@ -136,13 +136,17 @@ describe('sales-products frontend surface', () => {
     assert.doesNotMatch(detail, /\bfetch\(/);
     assert.doesNotMatch(detail, /uploadAttachment|addAttachmentLink|onDelete=/);
     assert.match(detail, /Required specs/);
+    assert.match(detail, /<span>Optional specs<\/span>/);
+    assert.match(detail, /OptionalSpecItem/);
+    assert.doesNotMatch(detail, /border-dashed opacity-75/, 'optional specs are not dashed chips');
+    assert.doesNotMatch(detail, /required=\{false\}/, 'optional specs are not chips');
     assert.match(detail, /specRange/);
     assert.match(detail, /Choices:/);
     assert.match(detail, /Range:/);
     assert.match(detail, /Free text/);
     assert.match(detail, /Spec type legend/);
     assert.match(detail, /TYPE_TONE/);
-    assert.match(detail, /lg:grid-cols-\[minmax\(0,170px\)_minmax\(0,1fr\)_minmax\(0,210px\)\]/);
+    assert.match(detail, /lg:grid-cols-\[minmax\(0,170px\)_minmax\(0,1fr\)_minmax\(0,0\.85fr\)_minmax\(0,200px\)\]/);
     assert.doesNotMatch(detail, /<span>Choices \/ range<\/span>/, 'separate Choices/range column removed');
     assert.doesNotMatch(detail, /SpecConditionBuilder|conditions|whenKey|rules/);
     const lib = fe('components', 'attachments', 'AttachmentLibrary.tsx');
