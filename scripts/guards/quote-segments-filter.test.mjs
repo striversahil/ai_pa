@@ -58,7 +58,7 @@ describe('frontend quote segment chips + filter', () => {
     assert.match(board, /key: "unclassified", label: "Unclassified"/);
     assert.match(board, /const segment = segments\.join\(","\)/);
     assert.match(board, /status: statusParam, region, org, segment, from, to/);
-    assert.match(board, /groups: \{ segments, regions, orgs, so: hasSo/);
+    assert.match(board, /groups: \{ segments, regions, orgs \}/);
     assert.match(board, /setSegments\(Array\.isArray\(v\.groups\?\.segments\)/);
     assert.match(board, /pillClass: segmentPillClass/);
     const api = fe('core-quote', 'api.ts');

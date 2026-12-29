@@ -70,7 +70,7 @@ const MENU_ITEMS: Array<{ kind: Exclude<QuoteCopyKind, "prompt">; label: string;
 ];
 
 export default function QuoteAnalysisStrip({
-  counts, active, onToggle, onReverse, filters, total, updating,
+  counts, active, onToggle, onReverse, filters, total, updating, canCopy = false,
 }: {
   counts?: Record<string, { yes: number; no: number }>;
   active: AnalysisFilter[];
@@ -80,6 +80,8 @@ export default function QuoteAnalysisStrip({
   filters: QuoteQueryParams;
   total: number;
   updating?: boolean;
+  /** Copy Prompt / Copy export actions: team-lead, sales-head, root/admin only. */
+  canCopy?: boolean;
 }) {
   const copy = useQuoteAnalysisCopy(filters);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -110,89 +112,91 @@ export default function QuoteAnalysisStrip({
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            disabled={!!busy}
-            onClick={() => { void copy.copy("prompt"); }}
-            className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/40 dark:bg-indigo-950/40 dark:text-indigo-300"
-          >
-            {busy === "prompt" ? <Check className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
-            {busy === "prompt" ? "Copying…" : "Copy Prompt"}
-          </button>
-          <Popover
-            open={promptOpen}
-            onOpenChange={setPromptOpen}
-            align="right"
-            widthClass="w-[440px] max-w-[94vw]"
-            trigger={
-              <button
-                type="button"
-                title="Edit AI prompt template"
-                aria-label="Edit AI prompt template"
-                className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-500 hover:border-indigo-300 hover:text-indigo-600 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"
-              >
-                <Settings className="h-3.5 w-3.5" />
-              </button>
-            }
-          >
-            <div className="p-3">
-              <div className="mb-1.5 flex items-center justify-between">
-                <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">Edit AI Prompt Template</h4>
-                <button type="button" onClick={copy.resetTemplate} className="inline-flex items-center gap-1 text-[10px] font-semibold text-zinc-500 hover:text-indigo-600 dark:text-zinc-300">
-                  <RotateCcw className="h-2.5 w-2.5" /> Reset
-                </button>
-              </div>
-              <textarea
-                value={copy.template}
-                onChange={(e) => copy.setTemplate(e.target.value)}
-                rows={12}
-                spellCheck={false}
-                className="w-full resize-y rounded-lg border border-zinc-200 bg-zinc-50 p-2 font-mono text-[10px] leading-relaxed text-zinc-700 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
-              />
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <p className="text-[9px] text-zinc-400">Saved in this browser. Placeholders: {"{{TODAY_DATE}}"}, {"{{TODAY_DAY}}"}, {"{{TOTAL_ESTIMATES}}"}, {"{{TOTAL_VALUE}}"}</p>
+        {canCopy ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => { void copy.copy("prompt"); }}
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-500/40 dark:bg-indigo-950/40 dark:text-indigo-300"
+            >
+              {busy === "prompt" ? <Check className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
+              {busy === "prompt" ? "Copying…" : "Copy Prompt"}
+            </button>
+            <Popover
+              open={promptOpen}
+              onOpenChange={setPromptOpen}
+              align="right"
+              widthClass="w-[440px] max-w-[94vw]"
+              trigger={
                 <button
                   type="button"
-                  onClick={() => { setPromptOpen(false); void copy.copy("prompt"); }}
-                  className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
+                  title="Edit AI prompt template"
+                  aria-label="Edit AI prompt template"
+                  className="inline-flex items-center justify-center rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-500 hover:border-indigo-300 hover:text-indigo-600 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"
                 >
-                  Save &amp; Copy
+                  <Settings className="h-3.5 w-3.5" />
                 </button>
+              }
+            >
+              <div className="p-3">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">Edit AI Prompt Template</h4>
+                  <button type="button" onClick={copy.resetTemplate} className="inline-flex items-center gap-1 text-[10px] font-semibold text-zinc-500 hover:text-indigo-600 dark:text-zinc-300">
+                    <RotateCcw className="h-2.5 w-2.5" /> Reset
+                  </button>
+                </div>
+                <textarea
+                  value={copy.template}
+                  onChange={(e) => copy.setTemplate(e.target.value)}
+                  rows={12}
+                  spellCheck={false}
+                  className="w-full resize-y rounded-lg border border-zinc-200 bg-zinc-50 p-2 font-mono text-[10px] leading-relaxed text-zinc-700 outline-none focus:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+                />
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <p className="text-[9px] text-zinc-400">Saved in this browser. Placeholders: {"{{TODAY_DATE}}"}, {"{{TODAY_DAY}}"}, {"{{TOTAL_ESTIMATES}}"}, {"{{TOTAL_VALUE}}"}</p>
+                  <button
+                    type="button"
+                    onClick={() => { setPromptOpen(false); void copy.copy("prompt"); }}
+                    className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
+                  >
+                    Save &amp; Copy
+                  </button>
+                </div>
               </div>
-            </div>
-          </Popover>
-          <Popover
-            open={menuOpen}
-            onOpenChange={setMenuOpen}
-            align="right"
-            widthClass="w-72"
-            trigger={
-              <button
-                type="button"
-                disabled={!!busy}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"
-              >
-                <Copy className="h-3 w-3" /> {busy && busy !== "prompt" ? "Copying…" : "Copy"} <ChevronDown className="h-3 w-3" />
-              </button>
-            }
-          >
-            <div className="p-1.5">
-              {MENU_ITEMS.map((item) => (
+            </Popover>
+            <Popover
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              align="right"
+              widthClass="w-72"
+              trigger={
                 <button
-                  key={item.kind}
                   type="button"
                   disabled={!!busy}
-                  onClick={() => { setMenuOpen(false); void copy.copy(item.kind); }}
-                  className="block w-full rounded-lg px-2.5 py-2 text-left hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-800"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-300"
                 >
-                  <span className="block text-[11px] font-semibold text-zinc-800 dark:text-zinc-100">{item.label}</span>
-                  <span className="mt-0.5 block text-[9px] text-zinc-500 dark:text-zinc-400">{item.hint}</span>
+                  <Copy className="h-3 w-3" /> {busy && busy !== "prompt" ? "Copying…" : "Copy"} <ChevronDown className="h-3 w-3" />
                 </button>
-              ))}
-            </div>
-          </Popover>
-        </div>
+              }
+            >
+              <div className="p-1.5">
+                {MENU_ITEMS.map((item) => (
+                  <button
+                    key={item.kind}
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => { setMenuOpen(false); void copy.copy(item.kind); }}
+                    className="block w-full rounded-lg px-2.5 py-2 text-left hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-800"
+                  >
+                    <span className="block text-[11px] font-semibold text-zinc-800 dark:text-zinc-100">{item.label}</span>
+                    <span className="mt-0.5 block text-[9px] text-zinc-500 dark:text-zinc-400">{item.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </Popover>
+          </div>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">

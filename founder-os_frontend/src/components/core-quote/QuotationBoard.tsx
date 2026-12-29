@@ -16,6 +16,9 @@ import { useLiveEvent } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { useSavedFilterViews } from "@/hooks/useSavedFilterViews";
 import { usePagedQuery } from "@/hooks/usePagedQuery";
+import { useAuth } from "@/auth/AuthContext";
+import { useCampaignAccess } from "@/campaigns/api";
+import { hasSalesManagerAccess } from "@/components/sales-controller-panel/helpers";
 import { ActiveFilterChips, ChangesBanner, ErrorState, FilterPopover, Pager, type ActiveChip, type FilterGroup, type FilterOption } from "@/components/ui";
 import { inrShort } from "@/lib/format";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
@@ -52,12 +55,14 @@ export default function QuotationBoard() {
   const [valueFilter, setValueFilter] = useState<QuoteValueFilterState>({ op: "above", a: "", b: "" });
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [followUpDue, setFollowUpDue] = useState(false);
-  const [hasSo, setHasSo] = useState<string[]>([]);
   const [analysis, setAnalysis] = useState<AnalysisFilter[]>([]);
   const [openQuote, setOpenQuote] = useState<{ id: string; initialPane?: "document" | "items" } | null>(null);
   const saved = useSavedFilterViews("quotes-board-filter-views");
 
+  const { me } = useAuth();
+  const isSalesManager = hasSalesManagerAccess(me);
+  const campaignAccess = useCampaignAccess(!isSalesManager);
+  const canCopyAnalysis = isSalesManager || !!campaignAccess?.canView;
   const region = regions.join(",");
   const org = orgs.join(",");
   const segment = segments.join(",");
@@ -70,7 +75,7 @@ export default function QuotationBoard() {
     filters: {
       status: statusParam, region, org, segment, from, to,
       valueMin: valueBounds.valueMin ?? "", valueMax: valueBounds.valueMax ?? "",
-      followUpDue: followUpDue ? "1" : "", hasSo: hasSo.join(","), analysis: analysisParam, sort,
+      analysis: analysisParam, sort,
     },
     limit: PAGE,
   });
@@ -96,11 +101,9 @@ export default function QuotationBoard() {
     region, org, segment, from, to,
     valueMin: valueBounds.valueMin,
     valueMax: valueBounds.valueMax,
-    followUpDue,
-    hasSo: hasSo.join(","),
     analysis: analysisParam,
     sort,
-  }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, followUpDue, hasSo, analysisParam, sort]);
+  }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, analysisParam, sort]);
 
   useEffect(() => {
     if (list.page > list.totalPages) list.setPage(list.totalPages);
@@ -134,17 +137,6 @@ export default function QuotationBoard() {
     ...(organizations.length > 0 || orgs.length > 0
       ? [{ key: "orgs", label: "Business units", options: orgOptions, selected: orgs, onChange: setOrgs }]
       : []),
-    {
-      key: "so", label: "Sales order",
-      options: [{ key: "yes", label: "Linked" }, { key: "no", label: "Not linked" }],
-      selected: hasSo, onChange: setHasSo,
-    },
-    {
-      key: "flags", label: "Follow-up",
-      options: [{ key: "due", label: "Due 3+ days" }],
-      selected: followUpDue ? ["due"] : [],
-      onChange: (next) => setFollowUpDue(next.includes("due")),
-    },
   ];
   const activeChips: ActiveChip[] = [
     ...(valueActive ? [{
@@ -154,15 +146,9 @@ export default function QuotationBoard() {
     }] : []),
     ...(from ? [{ key: "from", label: `Created from ${from}`, onRemove: () => setFrom("") }] : []),
     ...(to ? [{ key: "to", label: `Created to ${to}`, onRemove: () => setTo("") }] : []),
-    ...(followUpDue ? [{ key: "due", label: "Follow-up due only", onRemove: () => setFollowUpDue(false) }] : []),
     ...analysis.map((f) => ({
       key: `analysis:${f.field}`, label: analysisChipLabel(f),
       onRemove: () => setAnalysis((prev) => prev.filter((x) => x.field !== f.field)),
-    })),
-    ...hasSo.map((v) => ({
-      key: `so:${v}`,
-      label: v === "yes" ? "Sales order linked" : "Sales order not linked",
-      onRemove: () => setHasSo((prev) => prev.filter((x) => x !== v)),
     })),
     ...segments.map((sg) => ({
       key: `segment:${sg}`,
@@ -181,7 +167,7 @@ export default function QuotationBoard() {
     }),
   ];
   const resetFilters = () => {
-    setSegments([]); setRegions([]); setOrgs([]); setHasSo([]); setFollowUpDue(false); setAnalysis([]);
+    setSegments([]); setRegions([]); setOrgs([]); setAnalysis([]);
     setValueFilter({ op: "above", a: "", b: "" }); setFrom(""); setTo("");
   };
   const toggleAnalysis = (field: AnalysisField) => {
@@ -223,6 +209,7 @@ export default function QuotationBoard() {
         filters={{ ...navFilters, status: "sent" }}
         total={tabCounts.sent}
         updating={kpiUpdating}
+        canCopy={canCopyAnalysis}
       />
 
       <nav className="flex gap-1 overflow-x-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 md:flex-wrap" aria-label="Quote status">
@@ -277,15 +264,13 @@ export default function QuotationBoard() {
           savedViews={saved.views}
           onSaveView={(label) => saved.save(label, {
             status: "",
-            groups: { segments, regions, orgs, so: hasSo, flags: followUpDue ? ["due"] : [] },
+            groups: { segments, regions, orgs },
             meta: { valueFilter, from, to, sort, analysis: analysisParam },
           })}
           onApplyView={(v) => {
             setSegments(Array.isArray(v.groups?.segments) ? v.groups.segments : []);
             setRegions(Array.isArray(v.groups?.regions) ? v.groups.regions : []);
             setOrgs(Array.isArray(v.groups?.orgs) ? v.groups.orgs : []);
-            setHasSo(Array.isArray(v.groups?.so) ? v.groups.so : []);
-            setFollowUpDue(Array.isArray(v.groups?.flags) && v.groups.flags.includes("due"));
             const meta = (v.meta ?? {}) as Record<string, unknown>;
             const vf = meta.valueFilter as Partial<QuoteValueFilterState> | undefined;
             setValueFilter({

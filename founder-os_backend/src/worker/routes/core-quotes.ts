@@ -24,6 +24,7 @@ import { addNote, createFromEnquiry, patchQuote, quoteDetail, transitionQuote } 
 import { cloneQuote } from '../../modules/core-quote/clone';
 import { analyzeQuoteIfNeeded } from '../../modules/core-quote/analysis';
 import { parseAnalysisFilters } from '../../modules/core-quote/analysis-pure';
+import { campaignAccess } from '../../modules/campaigns/access';
 import { canUseQuotes, QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
 import { QUOTE_STATUSES } from '../../modules/core-quote/types';
 import type { QuoteAction } from '../../modules/core-quote/pure';
@@ -35,6 +36,19 @@ export async function actorOr403(c: any): Promise<string> {
   if (!viewer.me) throw Object.assign(new Error('Authentication required'), { status: 401 });
   if (!canUseQuotes(viewer)) throw Object.assign(new Error('sales access required'), { status: 403 });
   return resolvePlatformActorName(viewer.me.user);
+}
+
+/** Team lead (roster row via campaign access), sales-head, root/admin only. */
+export async function canCopyQuoteAnalysis(c: any): Promise<boolean> {
+  const viewer = await getViewer(c).catch(() => null);
+  const me: any = viewer?.me;
+  if (!me) return false;
+  if (me.isAdmin || me.isRoot) return true;
+  const scopes: string[] = me.scopes ?? [];
+  const roles: string[] = me.roles ?? [];
+  if (scopes.includes('sales-head') || roles.includes('sales-head')) return true;
+  const access = await campaignAccess(me).catch(() => null);
+  return !!access?.canView && !access.manageAll;
 }
 
 /** Map stored legacy names to the active platform display name on read. */
@@ -107,6 +121,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
   app.get('/api/core-quotes/export', async (c) => {
     try {
       await actorOr403(c);
+      if (!(await canCopyQuoteAnalysis(c))) return c.json({ error: 'Team lead or sales head only' }, 403);
       const req = parsePageQuery((k) => c.req.query(k));
       const rows = await listQuotesForExport(c.env.DB, listFilters(c), req.q);
       const fix = await nameFixer();

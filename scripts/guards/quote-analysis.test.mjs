@@ -270,6 +270,11 @@ describe('dashboard, store and worker wiring', () => {
     assert.match(strip, /Copy Analytics/);
     assert.match(strip, /Copy Prompt \+ Quotes/);
     assert.match(strip, /useQuoteAnalysisCopy/);
+    assert.match(board, /useCampaignAccess/);
+    assert.match(board, /hasSalesManagerAccess/);
+    assert.match(board, /canCopy=\{canCopyAnalysis\}/);
+    assert.match(strip, /canCopy = false/);
+    assert.match(strip, /\{canCopy \? \(/);
   });
 
   it('cards + drawer show verdict, latest note, reasoning and summary', () => {
@@ -291,6 +296,9 @@ describe('dashboard, store and worker wiring', () => {
     const analysis = be('modules', 'core-quote', 'analysis.ts');
     const mig = readFileSync(join(BACKEND_DIR, 'migrations', '0290_quote_analysis.sql'), 'utf8');
     assert.match(route, /app\.get\('\/api\/core-quotes\/export'/);
+    assert.match(route, /canCopyQuoteAnalysis/);
+    assert.match(route, /campaignAccess/);
+    assert.match(route, /Team lead or sales head only/);
     assert.match(route, /parseAnalysisFilters\(c\.req\.query\('analysis'\)\)/);
     assert.match(route, /background\(c, analyzeQuoteIfNeeded\(c\.env, r\.comment\.quoteId\)\)/);
     assert.match(route, /action === 'send'[\s\S]*analyzeQuoteIfNeeded/);

@@ -158,8 +158,11 @@ describe('sort/filter frontend + mirror', () => {
     assert.match(board, /reverseQuoteSort/);
     assert.match(board, /QuoteFilterExtras/);
     assert.match(board, /valueMin: valueBounds\.valueMin \?\? ""/);
-    assert.match(board, /followUpDue: followUpDue \? "1" : ""/);
-    assert.match(board, /hasSo: hasSo\.join\(","\)/);
+    assert.doesNotMatch(board, /followUpDue/);
+    assert.doesNotMatch(board, /hasSo/);
+    assert.doesNotMatch(board, /label: "Sales order"/);
+    assert.doesNotMatch(board, /label: "Follow-up"/);
+    assert.match(board, /groups: \{ segments, regions, orgs \}/);
     assert.doesNotMatch(board, /All open/);
     assert.match(board, /useState<QuoteListTab>\("sent"\)/);
     assert.match(board, /<QuoteAnalysisStrip[\s\S]*<nav/);
@@ -167,7 +170,6 @@ describe('sort/filter frontend + mirror', () => {
     const strip = fe('components', 'core-quote', 'QuoteAnalysisStrip.tsx');
     assert.match(strip, /aria-busy=\{!!updating\}/);
     assert.match(board, /meta: \{ valueFilter, from, to, sort, analysis: analysisParam \}/);
-    assert.match(board, /setHasSo\(Array\.isArray\(v\.groups\?\.so\)/);
     assert.match(board, /onCloned=\{\(newId\) => \{ setOpenQuote\(\{ id: newId, initialPane: "items" \}\); setTab\("draft"\); list\.refresh\(\); \}\}/);
     const queue = fe('core-quote', 'queue.ts');
     assert.match(queue, /"draft" \| "sent" \| "accepted" \| "declined"/);
