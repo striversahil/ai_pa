@@ -171,10 +171,22 @@ export async function customerIdForQuote(db: Db | undefined, q: { customerId?: u
   return { customerId: matched, via: matched ? 'match' : '' };
 }
 
-/** Region for an enquiry's linked customer ('' when unlinked/blank state). */
+/** Region for an enquiry's linked customer. A missing ClientLink falls back
+ *  to the safe exact/phone/email matcher (one unambiguous live client only);
+ *  legal-suffix duplicates stay unmatched rather than guessing a region. */
 export async function resolveRegionForEnquiry(db: Db | undefined, enquiryId: string): Promise<{ customerId: string; region: string }> {
   const d = dbOf(db);
-  const cid = await linkCustomer(d, 'enquiry', enquiryId);
+  let cid = await linkCustomer(d, 'enquiry', enquiryId);
+  if (!cid) {
+    const enq = await one<any>(d, `SELECT clientCompany, contactName, contactPhone, contactEmail FROM Enquiry WHERE id = ? LIMIT 1`, [enquiryId]);
+    if (enq) {
+      cid = await matchCustomerId(d, {
+        name: enq.clientCompany || enq.contactName,
+        phone: enq.contactPhone,
+        email: enq.contactEmail,
+      });
+    }
+  }
   if (!cid) return { customerId: '', region: '' };
   const info = await customerRegionInfo(d, cid);
   return { customerId: cid, region: info?.region ?? '' };
@@ -290,9 +302,19 @@ export async function syncEnquiryLinkRegion(db: Db | undefined, enquiryId: strin
   changed += await setQuotesRegion(qids, region);
   const enq = await one<any>(d, `SELECT estNumber FROM Enquiry WHERE id = ? LIMIT 1`, [enquiryId]);
   const nums = [...new Set([str(enq?.estNumber).trim(), ...rows.map((r) => str(r.quoteNo))].filter(Boolean))];
-  const estNumbers = str(enq?.estNumber).trim();
-  if (estNumbers) {
-    const r = await d.prepare(`UPDATE "Estimate" SET region = ? WHERE estimateNumber = ?`).bind(region, estNumbers).run().catch(() => null);
+  // Quote mirror rows are `cq:<quoteId>` for app quotes, or the Zoho estimate
+  // id for `zq-…` quotes. Updating only Enquiry.estNumber missed app quote
+  // mirrors (EST-26120344 stayed blank on the leaderboard after linking).
+  const mirrorIds = [...new Set(rows.map((r) => {
+    const z = str((r as any).zohoEstimateId).trim();
+    return z ? z.replace(/^zq-/, '') : `cq:${str((r as any).id)}`;
+  }).filter(Boolean))];
+  for (const c of chunk(mirrorIds, 80)) {
+    const r = await d.prepare(`UPDATE "Estimate" SET region = ? WHERE estimateId IN (${c.map(() => '?').join(',')})`).bind(region, ...c).run().catch(() => null);
+    changed += Number(r?.meta?.changes ?? 0) || 0;
+  }
+  for (const c of chunk(nums, 80)) {
+    const r = await d.prepare(`UPDATE "Estimate" SET region = ? WHERE estimateNumber IN (${c.map(() => '?').join(',')})`).bind(region, ...c).run().catch(() => null);
     changed += Number(r?.meta?.changes ?? 0) || 0;
   }
   for (const c of chunk(nums, 80)) {

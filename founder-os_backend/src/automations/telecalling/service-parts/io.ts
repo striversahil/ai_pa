@@ -688,8 +688,16 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     if (!creator || !creatorIndex.knownIds.has(creator)) return '';
     return regionOfKey(normalizeClientKey((row as any)?.customerName));
   };
-  const isRehomedDirect = (row: { region?: unknown; createdBy?: unknown }): boolean =>
-    !String((row as any)?.region ?? '').trim() && !!String((row as any)?.createdBy ?? '').trim() && creatorIndex.knownIds.has(String((row as any)?.createdBy ?? ''));
+  // Only true HQ/direct rows (creator known AND holding no roster region) are
+  // re-homed. A blank estimate whose creator already has a region was already
+  // attributed to that roster region by accepted.ts — re-homing it too would
+  // double-count and could move it to an unrelated region.
+  const isRehomedDirect = (row: { region?: unknown; createdBy?: unknown }): boolean => {
+    if (String((row as any)?.region ?? '').trim()) return false;
+    const creator = String((row as any)?.createdBy ?? '').trim();
+    if (!creator || !creatorIndex.knownIds.has(creator)) return false;
+    return !String(creatorIndex.regionById.get(creator) ?? '').trim();
+  };
   // Ledger-window re-homed rows (resolved home region + classified segment).
   const rehomeTargetConsumer = new Map<string, number>(); // weekStart|region → ₹ (region ledger top-up)
   const rehomeTargetReseller = new Map<string, number>(); // weekStart|region → ₹ (TL ledger top-up)

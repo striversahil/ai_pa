@@ -70,6 +70,25 @@ export function isValidSegment(v: unknown): v is ClientSegmentKind {
   return v === 'consumer' || v === 'reseller' || v === '';
 }
 
+/** Resolve one normalized exact key against its Master hits. A legal-suffix
+ *  collision (e.g. "... LTD" R2 vs "... LIMITED" R4) with conflicting regions
+ *  or segments is ambiguous — never pick the first row's region/customer. */
+export function resolveExactMasterHits(
+  master: MasterEntry[],
+  hits: number[],
+  rules: Map<string, ClientSegmentKind>,
+): { matchKind: 'exact' | 'ambiguous'; master: MasterEntry | null; segment: ClientSegmentKind; regions: string[] } {
+  const rows = hits.map((i) => master[i]).filter(Boolean);
+  if (rows.length === 0) return { matchKind: 'exact', master: null, segment: '', regions: [] };
+  const segs = [...new Set(rows.map((m) => segmentForTypes(m.types.length ? m.types : [m.typeBase], rules)))];
+  const segment = segs.length === 1 ? segs[0] : '';
+  const regions = [...new Set(rows.map((m) => String(m.region ?? '').trim()).filter((r) => /^R[1-4]$/.test(r)))];
+  if (rows.length > 1 && (segs.length > 1 || regions.length > 1)) {
+    return { matchKind: 'ambiguous', master: null, segment, regions };
+  }
+  return { matchKind: 'exact', master: rows[0], segment, regions };
+}
+
 export function buildMasterIndex(master: MasterEntry[]): MasterIndex {
   const exact = new Map<string, number[]>();
   const tokenIdx = new Map<string, Set<number>>();

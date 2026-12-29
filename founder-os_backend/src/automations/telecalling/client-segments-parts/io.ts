@@ -6,7 +6,7 @@ import { logger } from "../../../shared/logger";
 import { getAllowedTypeBases } from "../../../modules/master-data/type-bases";
 import { cacheDelPrefix } from "../../../shared/cache";
 import type { ClientSegmentKind, MasterEntry, ClientClass, ClientQueueRow } from "./types";
-import { isValidSegment, normalizeClientKey, buildMasterIndex, defaultSegmentFor, segmentForTypes, toCandidate, tokensOf } from "./pure";
+import { isValidSegment, normalizeClientKey, buildMasterIndex, defaultSegmentFor, segmentForTypes, resolveExactMasterHits, toCandidate, tokensOf } from "./pure";
 import { logInBatch } from "../../../shared/core-log";
 import { typeRuleEntry, manualSegmentEntry } from "./audit";
 
@@ -113,8 +113,19 @@ export async function classifyClients(names: string[]): Promise<Map<string, Clie
     // still override at the estimate layer.
     const exactHit = idx.exact.get(key) ?? [];
     if (exactHit.length > 0) {
-      const m = master[exactHit[0]];
-      const seg = segmentForTypes(m.types.length ? m.types : [m.typeBase], rules);
+      const resolved = resolveExactMasterHits(master, exactHit, rules);
+      if (resolved.matchKind === 'ambiguous') {
+        out.set(key, {
+          key, displayName,
+          segment: resolved.segment, source: resolved.segment ? 'auto' : 'none',
+          masterCustomerId: '', masterName: '', masterRegion: '',
+          matchKind: 'ambiguous',
+          candidates: exactHit.slice(0, 5).map((i) => toCandidate(master[i])),
+        });
+        continue;
+      }
+      const m = resolved.master ?? master[exactHit[0]];
+      const seg = resolved.segment;
       out.set(key, {
         key, displayName,
         segment: seg, source: seg ? 'auto' : 'none',

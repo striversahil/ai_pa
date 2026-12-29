@@ -27,7 +27,7 @@ import { nextStamp } from '../enquiries/fresh-write';
 import { assertAcceptable, assertDispatchContext, buildOrderRows, insertSql } from './accept-rows';
 import { buildQuoteEntry } from './audit';
 import { logStatement } from '../../shared/core-log';
-import { customerIdForQuote } from '../sales-regions/region-sync';
+import { customerIdForQuote, customerRegionInfo } from '../sales-regions/region-sync';
 import type { CoreQuote } from './types';
 
 export { assertAcceptable, buildOrderRows } from './accept-rows';
@@ -45,9 +45,9 @@ async function orderOrg(d1: any, q: CoreQuote): Promise<string> {
 
 /** Billing + shipping inherited from the linked Client Master row (core_customer).
  *  Best-effort: an unlinked quote simply falls back to its own ship address. */
-async function clientAddresses(d1: any, q: CoreQuote): Promise<{ billingAddress: string; shippingAddress: string }> {
+async function clientAddresses(d1: any, q: CoreQuote, resolvedCustomerId?: string): Promise<{ billingAddress: string; shippingAddress: string }> {
   try {
-    const { customerId } = await customerIdForQuote(d1, q);
+    const customerId = String(resolvedCustomerId ?? '').trim() || (await customerIdForQuote(d1, q)).customerId;
     if (!customerId) return { billingAddress: '', shippingAddress: '' };
     const row: any = await d1
       .prepare(`SELECT billingAddress, shippingAddress FROM core_customer WHERE id = ? LIMIT 1`)
@@ -68,8 +68,11 @@ const STUCK_CLAIM_MS = 60_000;
 const orderExists = async (d1: any, soId: string): Promise<boolean> =>
   !!(await d1.prepare('SELECT 1 AS n FROM "CrmSalesOrder" WHERE id = ? LIMIT 1').bind(soId).first());
 
-const acceptedWrites = (d1: any, q: CoreQuote, actor: string, so: { soId: string; soNumber: string; now: string }) => [
-  updateHeader(d1, q.id, { status: 'accepted', acceptedAt: so.now, soId: so.soId, soNumber: so.soNumber, updatedAt: so.now }),
+const acceptedWrites = (
+  d1: any, q: CoreQuote, actor: string, so: { soId: string; soNumber: string; now: string },
+  headerPatch: Record<string, unknown> = {},
+) => [
+  updateHeader(d1, q.id, { status: 'accepted', acceptedAt: so.now, soId: so.soId, soNumber: so.soNumber, updatedAt: so.now, ...headerPatch }),
   insertComment(d1, {
     id: crypto.randomUUID(), quoteId: q.id, author: actor,
     text: `Accepted — Sales Order ${so.soNumber} created (unscheduled)`,
@@ -111,8 +114,21 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
     if (won && await orderExists(d1, won.soId)) return { soId: won.soId, soNumber: won.soNumber, replay: true };
     throw httpError('Accept is already in progress — try again', 409);
   }
-  const addresses = await clientAddresses(d1, q);
-  const rows = buildOrderRows(q, items, {
+  // Heal the client link + customer-derived region on accept when an older
+  // quote was created unlinked (safe match only; never guess).
+  const matched = await customerIdForQuote(d1, q).catch(() => ({ customerId: '', via: '' }));
+  const customerId = String(q.customerId || matched.customerId || '').trim();
+  let region = String(q.region ?? '').trim();
+  if (!region && customerId) {
+    const info = await customerRegionInfo(d1, customerId).catch(() => null);
+    region = String(info?.region ?? '').trim();
+  }
+  const orderQuote: CoreQuote = { ...q, customerId, region };
+  const headerPatch: Record<string, unknown> = {};
+  if (customerId && customerId !== String(q.customerId ?? '')) headerPatch.customerId = customerId;
+  if (region && region !== String(q.region ?? '')) headerPatch.region = region;
+  const addresses = await clientAddresses(d1, orderQuote, customerId);
+  const rows = buildOrderRows(orderQuote, items, {
     id: soId, soNumber, org: await orderOrg(d1, q), day, now, actor,
     dispatchNote: context.note, dispatchRefNo: context.refNo,
     dispatchCategory: context.dispatchCategory, dispatchMethod: context.dispatchMethod,
@@ -148,7 +164,7 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
         actorName: actor, source: 'UI', to: soNumber,
       })),
       ...stmts.map((s) => d1.prepare(s.sql).bind(...s.binds)),
-      ...acceptedWrites(d1, q, actor, { soId, soNumber, now }),
+      ...acceptedWrites(d1, q, actor, { soId, soNumber, now }, headerPatch),
     ]);
   } catch (e) {
     await dropSoLink(q.id);
