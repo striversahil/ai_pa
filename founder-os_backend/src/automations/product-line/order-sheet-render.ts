@@ -109,7 +109,7 @@ function buildSpecRows(product: LiveProduct, selectedType: string, typeSpecKey: 
   const contract = { props, required: product.required ?? [], conditions: (product.conditions ?? []) as SpecCondition[] };
   const doc = typeSpecKey && selectedType ? { [typeSpecKey]: selectedType } : {};
   const required = new Set(requiredKeys(contract, doc));
-  const orderedKeys = Object.keys(props);
+  const orderedKeys = Object.keys(props).filter((k) => k !== typeSpecKey);
   const requiredKeysList = orderedKeys.filter((k) => required.has(k));
   const optionalKeysList = orderedKeys.filter((k) => !required.has(k));
   const out: string[] = [];

@@ -38,15 +38,16 @@ describe('sales-products pure resolution', () => {
       conditions: [{ key: 'cheveron_type', whenKey: 'belt_type', op: 'has', whenValue: 'chevron_belt', effect: 'required' }],
     });
     const out = pure.buildSalesEncyclopediaProduct(p, 3);
-    assert.deepEqual(out.alwaysRequired, ['Belt Type', 'Width (mm)']);
+    assert.deepEqual(out.alwaysRequired, ['Width (mm)'], 'type spec never appears as a required spec');
     assert.equal(out.requiredByType.length, 1);
     assert.equal(out.requiredByType[0].specKey, 'belt_type');
     assert.equal(out.requiredByType[0].specLabel, 'Belt Type');
     const plain = out.requiredByType[0].choices.find((c) => c.value === 'plain');
     const chevron = out.requiredByType[0].choices.find((c) => c.value === 'chevron_belt');
-    assert.deepEqual(plain.required, ['Belt Type', 'Width (mm)']);
-    assert.deepEqual(chevron.required, ['Belt Type', 'Width (mm)', 'Cheveron Type']);
-    assert.deepEqual(chevron.requiredKeys, ['belt_type', 'width_mm', 'cheveron_type']);
+    assert.deepEqual(plain.required, ['Width (mm)']);
+    assert.equal(plain.required.includes('Belt Type'), false, 'type spec excluded from every row');
+    assert.deepEqual(chevron.required, ['Width (mm)', 'Cheveron Type']);
+    assert.deepEqual(chevron.requiredKeys, ['width_mm', 'cheveron_type']);
     assert.equal(out.orderSheetEnabled, false);
     assert.ok(out.conditionallyRequired.includes('Cheveron Type'));
     assert.equal(out.attachmentCount, 3);

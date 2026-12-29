@@ -88,9 +88,11 @@ function typeSpecKeys(p: LiveProduct): string[] {
   return Object.keys(props).filter((key) => keys.includes(key));
 }
 
-function requiredLabels(p: LiveProduct, doc: Record<string, unknown>): string[] {
+function requiredLabels(p: LiveProduct, doc: Record<string, unknown>, exclude?: Set<string>): string[] {
   const props = p.props ?? {};
-  return requiredKeys(contractOf(p), doc).map((key) => String(props[key]?.label ?? key));
+  return requiredKeys(contractOf(p), doc)
+    .filter((key) => !exclude?.has(key))
+    .map((key) => String(props[key]?.label ?? key));
 }
 
 export function buildSalesEncyclopediaProduct(p: LiveProduct, attachmentCount: number): SalesEncyclopediaProduct {
@@ -115,7 +117,8 @@ export function buildSalesEncyclopediaProduct(p: LiveProduct, attachmentCount: n
     };
   });
 
-  const alwaysRequired = requiredLabels(p, {});
+  const typeSpecExclude = new Set<string>(typeSpecKey ? [typeSpecKey] : []);
+  const alwaysRequired = requiredLabels(p, {}, typeSpecExclude);
   const conditionKeys = new Set<string>();
   const enumeratedKeys = new Set<string>();
   const requiredByType: SalesRequiredTypeGroup[] = [];
@@ -125,7 +128,10 @@ export function buildSalesEncyclopediaProduct(p: LiveProduct, attachmentCount: n
     const choices = Array.isArray(prop?.enum) ? prop.enum.map(String) : [];
     if (!choices.length) continue;
     const resolved = choices.map((value) => {
-      const keys = requiredKeys(contractOf(p), { [specKey]: value });
+      // The row itself is this type value — never repeat the type spec (or the
+      // product's primary type selector) as a required spec chip.
+      const keys = requiredKeys(contractOf(p), { [specKey]: value })
+        .filter((key) => key !== specKey && key !== typeSpecKey);
       const labels = keys.map((key) => String(props[key]?.label ?? key));
       for (const key of keys) {
         conditionKeys.add(key);
@@ -147,10 +153,10 @@ export function buildSalesEncyclopediaProduct(p: LiveProduct, attachmentCount: n
   }
   const baseKeys = new Set(p.required ?? []);
   const conditionallyRequired = Object.keys(props)
-    .filter((key) => conditionKeys.has(key) && !baseKeys.has(key))
+    .filter((key) => key !== typeSpecKey && conditionKeys.has(key) && !baseKeys.has(key))
     .map((key) => String(props[key]?.label ?? key));
   const unresolvedConditional = Object.keys(props)
-    .filter((key) => conditionKeys.has(key) && !enumeratedKeys.has(key) && !baseKeys.has(key))
+    .filter((key) => key !== typeSpecKey && conditionKeys.has(key) && !enumeratedKeys.has(key) && !baseKeys.has(key))
     .map((key) => String(props[key]?.label ?? key));
 
   return {

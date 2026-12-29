@@ -37,6 +37,9 @@ describe('Digital Marketing Product Database tab', () => {
     assert.match(detail, /productLineApi\.uploadAttachment/);
     assert.match(detail, /productLineApi\.addAttachmentLink/);
     assert.match(detail, /onDelete=/);
+    assert.match(detail, /orderSheetEnabled/);
+    assert.match(detail, /setDmProductOrderSheet/);
+    assert.match(detail, /Approve order sheet/);
     assert.doesNotMatch(detail, /\bfetch\(/);
     assert.equal(existsSync(join(FRONTEND_SRC, 'components', 'digital-marketing', 'AttachmentCard.tsx')), false);
     assert.equal(existsSync(join(FRONTEND_SRC, 'components', 'digital-marketing', 'AttachmentViewer.tsx')), false);
@@ -47,11 +50,13 @@ describe('Digital Marketing Product Database tab', () => {
     const mod = be('src', 'automations', 'digital-marketing', 'product-database.ts');
     assert.match(mod, /getLiveCatalog/);
     assert.match(mod, /ProductAttachment/);
+    assert.match(mod, /orderSheetEnabled/);
     assert.doesNotMatch(mod, /VendorRate|SellingRate|pricePerUnit|bestPrice/);
     const route = be('src', 'worker', 'routes', 'digital-marketing-product-database.ts');
     assert.match(route, /registerDigitalMarketingProductDatabaseRoutes/);
     assert.match(route, /requireDigitalMarketing/);
     assert.match(route, /app\.get\('\/api\/digital-marketing\/product-database'/);
+    assert.match(route, /products\/:id\/order-sheet/);
     assert.match(be('src', 'worker', 'routes', 'digital-marketing.ts'), /registerDigitalMarketingProductDatabaseRoutes\(app\)/);
   });
 

@@ -100,6 +100,7 @@ export function ProductDatabaseTab() {
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[var(--text-tertiary)]">
                         <span>{p.category}</span>
                         {p.typeSpecKey ? <span>· {p.typeSpecLabel || p.typeSpecKey}: {p.typeChoices.length}</span> : null}
+                        {p.orderSheetEnabled ? <span className="font-semibold text-[var(--color-brand-indigo)]">· order sheet approved</span> : null}
                         {p.concluded ? <span className="text-amber-600 dark:text-amber-400">· concluded</span> : null}
                       </span>
                     </button>

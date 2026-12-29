@@ -110,16 +110,18 @@ interface TypeRow {
 
 function buildRows(product: SalesEncyclopediaProduct, attachments: ProductAttachment[]): TypeRow[] {
   const byKey = new Map(product.specs.map((s) => [s.key, s]));
-  const allSpecs = product.specs;
+  const allSpecs = product.specs.filter((s) => s.key !== product.typeSpecKey && !s.isTypeSpec);
   const rows: TypeRow[] = [];
   const general = attachments.filter((a) => !a.specKey && !a.specValue);
   const baselineRequired = allSpecs.filter((s) => product.alwaysRequired.includes(s.label));
 
   for (const group of product.requiredByType) {
     for (const choice of group.choices) {
-      const requiredKeys = new Set(choice.requiredKeys ?? []);
+      const requiredKeys = new Set(
+        (choice.requiredKeys ?? []).filter((k) => k !== group.specKey && k !== product.typeSpecKey),
+      );
       const required = allSpecs.filter((s) => requiredKeys.has(s.key));
-      const optional = allSpecs.filter((s) => !requiredKeys.has(s.key));
+      const optional = allSpecs.filter((s) => s.key !== group.specKey && !requiredKeys.has(s.key));
       const isAttachmentType = group.specKey === product.typeSpecKey;
       rows.push({
         key: `${group.specKey}:${choice.value}`,

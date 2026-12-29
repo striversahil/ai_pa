@@ -31,6 +31,12 @@ export async function createDigitalLeadCapture(
   return body as { ok: boolean; id: string };
 }
 
+export const setDmProductOrderSheet = (productId: string, orderSheetEnabled: boolean) =>
+  api.patch<{ ok: true; orderSheetEnabled: boolean }>(
+    `/digital-marketing/product-database/products/${encodeURIComponent(productId)}/order-sheet`,
+    { orderSheetEnabled },
+  );
+
 export const fetchOrderSheetTemplate = () =>
   api.get<OrderSheetTemplatePayload>("/digital-marketing/product-database/order-sheet-template");
 

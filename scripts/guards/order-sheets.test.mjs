@@ -66,6 +66,8 @@ describe('order-sheet renderer', () => {
     const must = out.html.slice(out.html.indexOf('Must have'), out.html.indexOf('Optional'));
     assert.match(must, /Cheveron Type/, 'required for chevron_belt');
     assert.match(must, /Width \(mm\)/);
+    assert.equal(must.includes('Belt Type'), false, 'type spec not repeated in Must have');
+    assert.equal(must.includes('spec_belt_type'), false, 'type spec has no spec input');
     assert.equal(out.html.includes('{{'), false, 'all placeholders replaced');
     assert.equal(out.html.includes('whenKey'), false, 'formula never rendered');
     assert.equal(out.html.includes('effect'), false);
@@ -157,6 +159,9 @@ describe('order-sheet data + routes', () => {
     const dmRoute = be('src', 'worker', 'routes', 'digital-marketing-product-database.ts');
     assert.match(dmRoute, /requireDigitalMarketing/);
     assert.match(dmRoute, /order-sheet-template\/preview/);
+    assert.match(dmRoute, /app\.patch\('\/api\/digital-marketing\/product-database\/products\/:id\/order-sheet'/);
+    assert.match(dmRoute, /updateProduct\(c\.req\.param\('id'\) \?\? '', \{ orderSheetEnabled: enabled \}, 'full'\)/);
+    assert.match(be('src', 'automations', 'digital-marketing', 'product-database.ts'), /orderSheetEnabled: !!p\.orderSheetEnabled/);
     const route = be('src', 'worker', 'routes', 'order-sheets.ts');
     assert.match(route, /app\.get\('\/api\/order-sheets\/:productId'/);
     assert.match(route, /canReadCatalogue/);
@@ -179,6 +184,13 @@ describe('order-sheet UI', () => {
     assert.match(editor, /srcDoc=\{preview\.html\}/);
     assert.match(editor, /sandbox="allow-same-origin"/);
     assert.match(editor, /PLACEHOLDERS/);
+    const detail = fe('components', 'digital-marketing', 'ProductDatabaseDetail.tsx');
+    assert.match(detail, /Approve order sheet/);
+    assert.match(detail, /setDmProductOrderSheet/);
+    assert.match(detail, /OrderSheetViewer/);
+    assert.match(detail, /product\.orderSheetEnabled/);
+    const dmApi = fe('digital-marketing', 'api.ts');
+    assert.match(dmApi, /product-database\/products\/\$\{encodeURIComponent\(productId\)\}\/order-sheet/);
   });
 
   it('Product Line has Order sheets tab + product toggle and Sales shows preview for enabled products', () => {

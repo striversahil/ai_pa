@@ -33,6 +33,7 @@ export interface DmProductDatabaseProduct {
   typeSpecKey: string;
   typeSpecLabel: string;
   typeChoices: string[];
+  orderSheetEnabled: boolean;
   attachmentCount: number;
 }
 

@@ -57,6 +57,19 @@ export function registerDigitalMarketingProductDatabaseRoutes(app: Hono<{ Bindin
     } catch (e: any) { return writeError(c, e); }
   });
 
+  app.patch('/api/digital-marketing/product-database/products/:id/order-sheet', async (c) => {
+    try { await requireDigitalMarketing(c); } catch (e) { return adminScopeError(c, e); }
+    try {
+      const body = await readBody(c);
+      const raw = body?.orderSheetEnabled ?? body?.enabled;
+      const enabled = raw === true || raw === 1;
+      const { updateProduct } = await import('../../automations/product-line/update');
+      const row = await updateProduct(c.req.param('id') ?? '', { orderSheetEnabled: enabled }, 'full');
+      notifyLive(c, { type: LiveEvent.ProductLine });
+      return c.json({ ok: true, orderSheetEnabled: !!row?.orderSheetEnabled });
+    } catch (e: any) { return writeError(c, e); }
+  });
+
   app.post('/api/digital-marketing/product-database/order-sheet-template/preview', async (c) => {
     try { await requireDigitalMarketing(c); } catch (e) { return adminScopeError(c, e); }
     try {

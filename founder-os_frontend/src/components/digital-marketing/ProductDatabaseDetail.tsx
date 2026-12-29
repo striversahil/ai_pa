@@ -3,10 +3,12 @@
 // ProductDatabaseDetail.tsx — one product in Digital Marketing's Product
 // Database tab: read-only catalogue summary + the shared attachment library
 // (General + type-wise collaterals, uploads, pasted links, previews).
-import React from "react";
-import { Lock, Paperclip } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { FileText, Lock, Paperclip } from "lucide-react";
 import { label, panel } from "@/components/ui/tokens";
 import { AttachmentLibrary } from "@/components/attachments/AttachmentLibrary";
+import { OrderSheetViewer } from "@/components/order-sheet/OrderSheetViewer";
+import { setDmProductOrderSheet } from "@/digital-marketing/api";
 import { productLineApi } from "@/product-line/api";
 import { useProductAttachments } from "@/product-line/hooks";
 import type { DmProductDatabaseProduct } from "@/digital-marketing/types";
@@ -22,6 +24,30 @@ export function ProductDatabaseDetail({
   onChanged: () => void;
 }) {
   const { attachments, loading, refresh } = useProductAttachments(product.id);
+  const [orderSheet, setOrderSheet] = useState(!!product.orderSheetEnabled);
+  const [sheetBusy, setSheetBusy] = useState(false);
+  const [sheetErr, setSheetErr] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
+
+  useEffect(() => {
+    setOrderSheet(!!product.orderSheetEnabled);
+  }, [product.id, product.orderSheetEnabled]);
+
+  const toggleOrderSheet = async () => {
+    if (sheetBusy) return;
+    const next = !orderSheet;
+    setSheetBusy(true);
+    setSheetErr("");
+    try {
+      await setDmProductOrderSheet(product.id, next);
+      setOrderSheet(next);
+      onChanged();
+    } catch (e) {
+      setSheetErr(errMsg(e));
+    } finally {
+      setSheetBusy(false);
+    }
+  };
 
   return (
     <div className={`${panel} space-y-3 p-3`}>
@@ -56,6 +82,44 @@ export function ProductDatabaseDetail({
             {product.aliases.length ? product.aliases.slice(0, 4).join(" · ") : "No aliases"}
           </p>
         </div>
+      </div>
+
+      <div className="space-y-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)] p-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className={label}>Order sheet approval</span>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              {orderSheet
+                ? "Approved — this product's order sheet is available in Sales → Products and Product Line → Order sheets."
+                : "Not approved — approve to publish this product's printable order sheet to Sales."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {orderSheet ? (
+              <button
+                type="button"
+                onClick={() => setShowPreview((v) => !v)}
+                className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-input)]"
+              >
+                <FileText size={12} className="mr-1 inline" /> {showPreview ? "Hide preview" : "Preview order sheet"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={sheetBusy}
+              onClick={() => void toggleOrderSheet()}
+              className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors disabled:opacity-50 ${
+                orderSheet
+                  ? "border-[var(--color-brand-indigo)] bg-[color-mix(in_srgb,var(--color-brand-indigo)_12%,transparent)] text-[var(--color-brand-indigo)]"
+                  : "border-[var(--border-card)] bg-[var(--color-brand-indigo)] text-white hover:opacity-90"
+              }`}
+            >
+              {sheetBusy ? "Saving…" : orderSheet ? "Order sheet On — turn off" : "Approve order sheet"}
+            </button>
+          </div>
+        </div>
+        {sheetErr ? <div className="rounded-lg bg-[var(--bg-card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-danger)]">{sheetErr}</div> : null}
+        {orderSheet && showPreview ? <OrderSheetViewer productId={product.id} /> : null}
       </div>
 
       <AttachmentLibrary

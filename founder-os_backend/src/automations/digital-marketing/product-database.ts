@@ -16,6 +16,7 @@ export interface DmProductDatabaseProduct {
   typeSpecKey: string;
   typeSpecLabel: string;
   typeChoices: string[];
+  orderSheetEnabled: boolean;
   attachmentCount: number;
 }
 
@@ -43,6 +44,7 @@ export async function getDmProductDatabase(): Promise<DmProductDatabasePayload> 
       typeSpecKey,
       typeSpecLabel: typeSpecKey ? String(prop?.label ?? typeSpecKey) : '',
       typeChoices: choices,
+      orderSheetEnabled: !!p.orderSheetEnabled,
       attachmentCount: counts.get(String(p.id)) ?? 0,
     };
   });
