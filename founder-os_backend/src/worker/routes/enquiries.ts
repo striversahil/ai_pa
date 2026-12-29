@@ -18,7 +18,7 @@ import { NUMBERING_MAX, numbersAtOrAbove, parseSerial, planRebase } from '../../
 import { getAppSetting, setAppSetting } from '../../shared/app-settings';
 import { requireSalesManager } from './sales-access';
 import { readBody, writeError } from '../http';
-import { applyClientLink, planClientLink } from '../../modules/client-link/service';
+import { applyClientLink, assertCanRaiseAccountRequest, planClientLink } from '../../modules/client-link/service';
 import { logEnquiry } from '../../modules/enquiries/audit';
 import { unqualifyEnquiry } from '../../modules/enquiries/unqualify';
 import { LiveEvent, broadcastLive } from '../../live';
@@ -350,6 +350,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     let linkPlan: Awaited<ReturnType<typeof planClientLink>>;
     try {
       linkPlan = await planClientLink(c.env.DB, body?.clientLink);
+      if (linkPlan.mode === 'request') await assertCanRaiseAccountRequest(c.env.DB, me);
     } catch (e) { return writeError(c, e, 'client account required'); }
     if (!String(body?.clientCompany ?? '').trim()) {
       body.clientCompany = linkPlan.mode === 'existing' ? linkPlan.name : linkPlan.account.name;

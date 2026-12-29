@@ -3,7 +3,7 @@
 // CreateCustomerModal — the complete "New client" form used beside Import JSON
 // and inside the new-enquiry client picker (the same form, no inline copy).
 // It posts to the one create endpoint, then the parent selects/opens the new id.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, Building2, Check, Loader2, Plus } from "lucide-react";
 import { Modal } from "./ui";
 import { createMasterCustomer, getTypeBases } from "@/master-data/api";
@@ -17,27 +17,25 @@ const FIELD_LOCKED = "h-10 w-full cursor-not-allowed rounded-xl border border-zi
 const AREA = "h-20 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
 const LABEL = "mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.1em] text-zinc-500 dark:text-zinc-400";
 const LABEL_TIGHT = "block text-[11px] font-semibold uppercase tracking-[0.1em] text-zinc-500 dark:text-zinc-400";
-const ZONES = ["North", "Central", "East", "West & South", "International"];
 
 function splitList(value: string): string[] {
   return value.split(/[,;\n]/).map((part) => part.trim()).filter(Boolean);
 }
 
 export function CreateCustomerModal({
-  open, onClose, onCreated, typeOptions, zoneOptions, initialCompanyName = "", initialPhone = "",
+  open, onClose, onCreated, typeOptions, initialCompanyName = "", initialPhone = "",
 }: {
   open: boolean;
   onClose: () => void;
   onCreated: (customer: MasterCustomerDetail) => void;
   typeOptions: string[];
-  zoneOptions?: string[];
   /** Optional prefill from the enquiry client search (complete form still editable). */
   initialCompanyName?: string;
   initialPhone?: string;
 }) {
   const [form, setForm] = useState({
     companyName: "", contactPerson: "", designation: "", phone: "", email: "",
-    zone: "", country: "", state: "", district: "", pincode: "", latitude: "", longitude: "", gstin: "",
+    country: "", state: "", district: "", pincode: "", latitude: "", longitude: "", gstin: "",
     shippingAddress: "", billingAddress: "", officeAddress: "", factoryAddress: "", notes: "",
   });
   const [types, setTypes] = useState<string[]>([]);
@@ -68,7 +66,7 @@ export function CreateCustomerModal({
     if (!open) return;
     setForm({
       companyName: initialCompanyName, contactPerson: "", designation: "", phone: initialPhone, email: "",
-      zone: "", country: "", state: "", district: "", pincode: "", latitude: "", longitude: "", gstin: "",
+      country: "", state: "", district: "", pincode: "", latitude: "", longitude: "", gstin: "",
       shippingAddress: "", billingAddress: "", officeAddress: "", factoryAddress: "", notes: "",
     });
     setSelected([]);
@@ -83,11 +81,6 @@ export function CreateCustomerModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, busy, onClose]);
 
-  const zoneChoices = useMemo(() => {
-    const merged = new Set([...(zoneOptions ?? []), ...ZONES]);
-    return [...merged].filter(Boolean);
-  }, [zoneOptions]);
-
   const set = (key: keyof typeof form) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
   // State and city are selection fields: the India geography catalog + live
   // book are the vocabulary (one cached read per country/state).
@@ -96,6 +89,9 @@ export function CreateCustomerModal({
     && new Set(locations.cities.map((city) => city.regionCode)).size === 1;
   const stateOptions = mergeStateOptions(form.country, locations.states, form.state);
   const districtOptions = mergeDistrictOptions(locations.districts, form.district);
+  const selectedCity = findCityLocation(locations.cities, form.district);
+  const autoZone = selectedCity?.zone
+    ?? (locations.cities.length > 0 && new Set(locations.cities.map((c) => c.zone)).size === 1 ? locations.cities[0].zone : "");
   const pincodeLookup = usePincodeLookup(form.pincode);
   useEffect(() => {
     const hit = pincodeLookup.hit;
@@ -147,6 +143,13 @@ export function CreateCustomerModal({
     event.stopPropagation();
     if (busy) return;
     if (!form.companyName.trim()) { setError("Company name is required."); return; }
+    if (!form.contactPerson.trim()) { setError("Contact person is required."); return; }
+    if (!form.designation.trim()) { setError("Designation is required."); return; }
+    if (splitList(form.phone).join("").replace(/\D/g, "").length < 10) { setError("Enter a valid 10-digit phone number."); return; }
+    if (!form.state.trim()) { setError("State is required."); return; }
+    if (form.state.trim() && !districtOptional && !form.district.trim()) {
+      setError("District / city is required for this state."); return;
+    }
     if (selected.length === 0) { setError("Choose at least one client type."); return; }
     setBusy(true);
     setError("");
@@ -160,7 +163,6 @@ export function CreateCustomerModal({
         phones: splitList(form.phone),
         emails: splitList(form.email),
         gstin: form.gstin,
-        zone: form.zone,
         country: form.country,
         state: form.state,
         district: form.district,
@@ -234,9 +236,9 @@ export function CreateCustomerModal({
         <section className="border-t border-zinc-100 pt-4 dark:border-zinc-800">
           <h4 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Contact</h4>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label><span className={LABEL}>Contact person</span><input className={FIELD} value={form.contactPerson} onChange={(e) => set("contactPerson")(e.target.value)} placeholder="Who do we speak to?" /></label>
-            <label><span className={LABEL}>Designation</span><input className={FIELD} value={form.designation} onChange={(e) => set("designation")(e.target.value)} placeholder="e.g. Purchase head" /></label>
-            <label><span className={LABEL}>Phone numbers</span><input className={FIELD} inputMode="tel" value={form.phone} onChange={(e) => set("phone")(e.target.value)} placeholder="Comma separated" /></label>
+            <label><span className={LABEL}>Contact person <span className="text-rose-500">*</span></span><input className={FIELD} value={form.contactPerson} onChange={(e) => set("contactPerson")(e.target.value)} placeholder="Who do we speak to?" /></label>
+            <label><span className={LABEL}>Designation <span className="text-rose-500">*</span></span><input className={FIELD} value={form.designation} onChange={(e) => set("designation")(e.target.value)} placeholder="e.g. Purchase head" /></label>
+            <label><span className={LABEL}>Phone numbers <span className="text-rose-500">*</span></span><input className={FIELD} inputMode="tel" value={form.phone} onChange={(e) => set("phone")(e.target.value)} placeholder="Comma separated" /></label>
             <label><span className={LABEL}>Email addresses</span><input className={FIELD} inputMode="email" value={form.email} onChange={(e) => set("email")(e.target.value)} placeholder="Comma separated" /></label>
           </div>
         </section>
@@ -244,21 +246,24 @@ export function CreateCustomerModal({
         <section className="border-t border-zinc-100 pt-4 dark:border-zinc-800">
           <h4 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">Location &amp; tax</h4>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label><span className={LABEL}>Zone</span><select className={FIELD} value={form.zone} onChange={(e) => set("zone")(e.target.value)}><option value="">Select zone</option>{zoneChoices.map((zone) => <option key={zone}>{zone}</option>)}</select></label>
             <label><span className={LABEL}>Country</span><select className={FIELD} value={form.country} onChange={(e) => changeCountry(e.target.value)}><option value="">Select country</option>{COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}</select></label>
             <label>
-              <span className={LABEL}>State / province</span>
+              <span className={LABEL}>State / province <span className="text-rose-500">*</span></span>
               <select className={FIELD} value={form.state} disabled={!form.country} onChange={(e) => changeState(e.target.value)}>
                 <option value="">{form.country ? "Select state" : "Pick a country first"}</option>
                 {stateOptions.map((state) => <option key={state} value={state}>{state}</option>)}
               </select>
             </label>
             <label>
-              <span className={LABEL}>District / city {districtOptional ? <span className="normal-case tracking-normal text-zinc-400">(optional)</span> : null}</span>
+              <span className={LABEL}>District / city {districtOptional ? <span className="normal-case tracking-normal text-zinc-400">(optional)</span> : <span className="text-rose-500">*</span>}</span>
               <select className={FIELD} value={form.district} disabled={!form.state} onChange={(e) => changeDistrict(e.target.value)}>
                 <option value="">{form.state ? (locations.loading ? "Loading districts…" : districtOptional ? "Select district (optional)" : "Select district") : "Pick a state first"}</option>
                 {districtOptions.map((district) => <option key={district} value={district}>{district}</option>)}
               </select>
+            </label>
+            <label>
+              <span className={LABEL}>Zone (auto)</span>
+              <input className={FIELD_LOCKED} value={autoZone} disabled readOnly placeholder="Auto from state / district" />
             </label>
             <label>
               <span className={LABEL}>Pincode</span>

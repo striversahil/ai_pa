@@ -5,13 +5,14 @@
 // master-data/create.ts) or links to an existing account instead.
 import { createCustomer } from '../master-data/create';
 import { resolveClientLocation } from '../master-data/location-resolve';
-import { zoneForRegion } from '../customer-push/pure';
+import { validateAccountMandatory } from '../master-data/account-fields';
 import { syncEnquiryLinkRegion } from '../sales-regions/region-sync';
 import { canManageRegion } from '../campaigns/access';
 import type { CampaignAccess } from '../campaigns/types';
 import { resolveSelfTelecallerId } from '../telecalling/self-roster';
 import {
-  customerExists, decideStatement, getLink, getRequest, insertRequest, linkStatement, listRequests, requestForEnquiry,
+  customerExists, decideStatement, getLink, getRequest, insertRequest, linkStatement, listRequests,
+  requestForEnquiry, updateRequestFieldsStatement,
 } from './store';
 import { ClientLinkError, type AccountRequest, type ClientLinkRow, type NewAccountInput } from './types';
 
@@ -37,16 +38,25 @@ export async function planClientLink(db: Db, raw: any): Promise<LinkPlan> {
     throw new ClientLinkError("Pick the client's account from Customer Master, or request a new account", 400);
   }
   const account: Required<NewAccountInput> = {
-    name: clean(n.name, 200), contactName: clean(n.contactName, 120), phone: clean(n.phone, 40),
+    name: clean(n.name, 200), contactName: clean(n.contactName, 120),
+    designation: clean(n.designation, 80), phone: clean(n.phone, 40),
     email: clean(n.email, 160).toLowerCase(), district: clean(n.district, 80), state: clean(n.state, 80),
     pincode: clean(n.pincode, 12).replace(/\s+/g, ''), latitude: clean(n.latitude, 20), longitude: clean(n.longitude, 20),
     customerType: clean(n.customerType, 80),
   };
-  if (account.name.length < 2) throw new ClientLinkError('New account: enter the company name', 400);
-  if (account.phone.replace(/\D/g, '').length < 10) throw new ClientLinkError('New account: enter a 10-digit phone number', 400);
+  const required = validateAccountMandatory({
+    companyName: account.name, contactPerson: account.contactName, designation: account.designation,
+    phone: account.phone, state: account.state,
+  });
+  if (!required.ok) throw new ClientLinkError(`New account: ${required.message}`, 400);
+  account.name = required.value.companyName;
+  account.contactName = required.value.contactPerson;
+  account.designation = required.value.designation;
+  account.phone = required.value.phones[0] ?? account.phone;
+  account.state = required.value.state;
   const location = await resolveClientLocation(db, { country: 'India', ...account });
   if (!location.ok) {
-    if (location.code === 'district_required') throw new ClientLinkError('New account: choose the district', 400);
+    if (location.code === 'district_required') throw new ClientLinkError('New account: district / city is required for this state', 400);
     throw new ClientLinkError(`New account: ${location.message}`, 400);
   }
   account.state = location.state;
@@ -70,6 +80,16 @@ export async function creatorRegion(db: Db, me: any): Promise<string> {
   return clean(r?.region, 8);
 }
 
+/** Team leads review account requests; a normal sales agent raises them. */
+export async function assertCanRaiseAccountRequest(db: Db, me: any): Promise<void> {
+  const selfId = await resolveSelfTelecallerId(me).catch(() => null);
+  if (!selfId) return;
+  const staff: any = await db.prepare('SELECT type FROM Telecaller WHERE id = ? LIMIT 1').bind(selfId).first().catch(() => null);
+  if (String(staff?.type ?? '') === 'team_lead') {
+    throw new ClientLinkError('Team leads review account requests — ask a sales agent to raise it', 403);
+  }
+}
+
 /** Write the planned link for an enquiry that now exists. */
 export async function applyClientLink(db: Db, enquiryId: string, plan: LinkPlan, me: any): Promise<{ link: ClientLinkRow | null; request: AccountRequest | null }> {
   const actor: Actor = { id: String(me?.user?.id ?? ''), name: String(me?.user?.name ?? me?.user?.email ?? '') };
@@ -78,6 +98,7 @@ export async function applyClientLink(db: Db, enquiryId: string, plan: LinkPlan,
     await syncEnquiryLinkRegion(db, enquiryId).catch(() => null);
     return { link: await getLink(db, 'enquiry', enquiryId), request: null };
   }
+  await assertCanRaiseAccountRequest(db, me);
   const open = await requestForEnquiry(db, enquiryId);
   if (open?.status === 'pending') throw new ClientLinkError('A new-account request is already waiting for approval', 409);
   const request = await insertRequest(db, { ...plan.account, enquiryId, region: await creatorRegion(db, me), by: actor.id, byName: actor.name });
@@ -108,33 +129,47 @@ export async function approveRequest(db: Db, id: string, body: any, access: Camp
   const linkTo = clean(body?.linkTo, 120);
   let customerId: string;
   let status: 'approved' | 'linked';
+  const stmts: D1PreparedStatement[] = [];
   if (linkTo) {
     const hit = await customerExists(db, linkTo);
     if (!hit) throw new ClientLinkError('That client is no longer in Customer Master', 400);
     customerId = hit.id;
     status = 'linked';
   } else {
-    const type = clean(body?.customerType, 80) || req.customerType;
+    const reviewed = {
+      name: clean(body?.name, 200) || req.name,
+      contactName: clean(body?.contactName, 120) || req.contactName,
+      designation: clean(body?.designation, 80) || req.designation,
+      phone: clean(body?.phone, 40) || req.phone,
+      email: clean(body?.email, 160).toLowerCase() || req.email,
+      state: clean(body?.state, 80) || req.state,
+      district: clean(body?.district, 80) || req.district,
+      pincode: clean(body?.pincode, 12).replace(/\s+/g, '') || req.pincode,
+      customerType: clean(body?.customerType, 80) || req.customerType,
+    };
+    const type = reviewed.customerType;
     if (!type) throw new ClientLinkError('Choose the client type before approving', 400);
+    const locationChanged = reviewed.state !== req.state || reviewed.district !== req.district || reviewed.pincode !== req.pincode;
     const created = await createCustomer({
-      companyName: clean(body?.name, 200) || req.name,
+      companyName: reviewed.name,
       customerTypes: [type],
-      contactPerson: req.contactName,
-      phones: req.phone ? [req.phone] : [],
-      emails: req.email ? [req.email] : [],
-      zone: zoneForRegion(req.region) || '',
-      state: req.state,
-      district: req.district,
-      pincode: req.pincode,
-      latitude: req.latitude,
-      longitude: req.longitude,
+      contactPerson: reviewed.contactName,
+      designation: reviewed.designation,
+      phones: reviewed.phone ? [reviewed.phone] : [],
+      emails: reviewed.email ? [reviewed.email] : [],
+      state: reviewed.state,
+      district: reviewed.district,
+      pincode: reviewed.pincode,
+      latitude: locationChanged ? '' : req.latitude,
+      longitude: locationChanged ? '' : req.longitude,
       notes: `Created from enquiry account request (approved by ${actor.name})`,
     }, actor);
     customerId = String((created as any)?.id ?? (created as any)?.customer?.id ?? '');
     if (!customerId) throw new ClientLinkError('Account creation returned no id', 500);
     status = 'approved';
+    stmts.push(updateRequestFieldsStatement(db, id, reviewed));
   }
-  const stmts = [decideStatement(db, id, status, customerId, actor.id, actor.name, clean(body?.note, 500))];
+  stmts.push(decideStatement(db, id, status, customerId, actor.id, actor.name, clean(body?.note, 500)));
   if (req.enquiryId) stmts.push(linkStatement(db, { kind: 'enquiry', refId: req.enquiryId, customerId, matchKind: 'approved', score: 1, by: actor.id, byName: actor.name }));
   await db.batch(stmts);
   if (req.enquiryId) await syncEnquiryLinkRegion(db, req.enquiryId).catch(() => null);

@@ -70,7 +70,8 @@ describe('the three forms select state/district; creation pincode confirms city 
       assert.match(src, /mergeStateOptions/, `${name} merges live + curated states`);
       assert.ok(!src.includes('fetch('), `${name} never fetches directly`);
     }
-    assert.match(PICKER, /CreateCustomerModal/);
+    assert.match(PICKER, /useLocationOptions/);
+    assert.match(PICKER, /mergeStateOptions/);
     assert.ok(!PICKER.includes('fetch('), 'picker never fetches directly');
   });
 
@@ -96,8 +97,10 @@ describe('the three forms select state/district; creation pincode confirms city 
     assert.match(DRAWER, /value=\{draft\.longitude\} disabled readOnly/);
   });
 
-  it('new-enquiry client creation opens the complete New client popup', () => {
-    assert.match(PICKER, /CreateCustomerModal/);
+  it('new-enquiry client creation uses the inline account-opening request form', () => {
+    assert.match(PICKER, /newAccount/);
+    assert.match(PICKER, /contactName/);
+    assert.match(PICKER, /designation/);
     assert.match(MODAL, /COUNTRY_CHOICES/);
     assert.match(MODAL, /<select[^>]*value=\{form\.state\}/);
     assert.match(MODAL, /<select[^>]*value=\{form\.district\}[^>]*disabled=\{!form\.state\}/);

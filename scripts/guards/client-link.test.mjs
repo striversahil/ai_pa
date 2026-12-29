@@ -34,11 +34,12 @@ describe("new enquiry must name its account", () => {
     const apply = route.indexOf("applyClientLink(c.env.DB, newId, linkPlan, me)");
     assert.ok(plan > 0 && create > plan && apply > create);
   });
-  it("a request needs a name + 10-digit phone and never duplicates an existing account", () => {
+  it("a request needs the mandatory contact facts and never duplicates an existing account", () => {
     const svc = read(SRC, "modules", "client-link", "service.ts");
     assert.match(svc, /Pick the client's account from Customer Master, or request a new account/);
-    assert.match(svc, /length < 10\) throw new ClientLinkError/);
+    assert.match(svc, /validateAccountMandatory/);
     assert.match(svc, /is already in Customer Master — pick it/);
+    assert.match(svc, /=== 'team_lead'/);
   });
   it("approval is the region's team lead or the sales head; reject needs a note", () => {
     const svc = read(SRC, "modules", "client-link", "service.ts");

@@ -8,7 +8,7 @@ import { secondaryFromCustomer } from "./types";
 
 export const DRAFT_KEYS: Array<keyof Draft> = [
   "companyName", "customerTypes", "extra", "contactPerson", "designation",
-  "phones", "emails", "secondaryContacts", "gstin", "zone", "country", "state",
+  "phones", "emails", "secondaryContacts", "gstin", "country", "state",
   "district", "pincode", "latitude", "longitude", "shippingAddress",
   "billingAddress", "officeAddress", "factoryAddress", "status", "notes",
 ];

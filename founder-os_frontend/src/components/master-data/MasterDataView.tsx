@@ -100,7 +100,6 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
   const withEmail = summary.total - summary.noEmail;
   const withGstin = summary.total - summary.noGstin;
   const share = (n: number) => (summary.total ? (n / summary.total) * 100 : 0);
-  const zones = useMemo(() => [...new Set((data?.regions ?? []).map((r) => r.zone).filter(Boolean))], [data?.regions]);
 
   const set = <K extends keyof MasterFilters>(key: K, value: MasterFilters[K]) =>
     setFilters((f) => ({ ...f, [key]: value }));
@@ -312,7 +311,6 @@ export default function MasterDataView({ onStats }: { onStats?: (total: number) 
           onClose={() => setShowCreate(false)}
           onCreated={onCreated}
           typeOptions={options.types}
-          zoneOptions={zones}
         />
       )}
       {showEditors && <EditorsPanel open onClose={() => setShowEditors(false)} />}

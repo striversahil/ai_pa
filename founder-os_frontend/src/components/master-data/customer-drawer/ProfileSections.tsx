@@ -9,7 +9,7 @@ import { Compass, MapPin, ReceiptText } from "lucide-react";
 import type { MasterCustomer, MasterCustomerDetail } from "@/master-data/types";
 import { Field, ReadOnlyValue, inputClass } from "../ui";
 import { COUNTRY_CHOICES } from "@/master-data/countries";
-import { mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
+import { findCityLocation, mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
 import { useLocationOptions } from "@/master-data/useLocationOptions";
 import SectionCard from "./SectionCard";
 import type { Draft } from "./types";
@@ -152,6 +152,9 @@ export function LocationTaxSection({ shown, draft, editing, set, canManage }: Pr
   const locations = useLocationOptions(draft?.country ?? "", draft?.state ?? "");
   const stateOptions = mergeStateOptions(draft?.country ?? "", locations.states, draft?.state ?? "");
   const districtOptions = mergeDistrictOptions(locations.districts, draft?.district ?? "");
+  const selectedCity = findCityLocation(locations.cities, draft?.district ?? "");
+  const autoZone = selectedCity?.zone
+    ?? (locations.cities.length > 0 && new Set(locations.cities.map((c) => c.zone)).size === 1 ? locations.cities[0].zone : "");
   const changeCountry = (country: string) => {
     if (!draft || country === draft.country) return;
     set("country", country);
@@ -168,7 +171,6 @@ export function LocationTaxSection({ shown, draft, editing, set, canManage }: Pr
     <SectionCard icon={Compass} title="Location & tax" hint="Country, state and district are manager-only; pincode and coordinates are read-only">
       {editing && draft ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Zone"><input className={inputClass} value={draft.zone} onChange={(e) => set("zone", e.target.value)} /></Field>
           <Field label="Country" hint={canManage ? undefined : "Sales-head / root only"}>
             <select className={inputClass} value={draft.country} disabled={!canManage} onChange={(e) => changeCountry(e.target.value)}>
               <option value="">Select country</option>
@@ -187,6 +189,9 @@ export function LocationTaxSection({ shown, draft, editing, set, canManage }: Pr
               <option value="">{draft.state ? (locations.loading ? "Loading districts…" : "Select district") : "Pick a state first"}</option>
               {districtOptions.map((district) => <option key={district} value={district}>{district}</option>)}
             </select>
+          </Field>
+          <Field label="Zone" hint="Auto from state / district">
+            <input className={LOCKED} value={autoZone} disabled readOnly placeholder="Select state / district" />
           </Field>
           <Field label="Pincode" hint="Read-only — from the extract"><input className={LOCKED} value={draft.pincode} disabled readOnly /></Field>
           <Field label="Latitude" hint="Read-only — from the extract"><input className={LOCKED} value={draft.latitude} disabled readOnly /></Field>

@@ -27,7 +27,7 @@ export function sanitizePatch(patch: CustomerPatch): { clean: Record<string, unk
   }
   if ('gstin' in patch) put('gstin', normalizeGstin(patch.gstin));
   if ('pincode' in patch) put('pincode', cleanText(patch.pincode, 12));
-  if ('zone' in patch) put('zone', cleanText(patch.zone, 40));
+  // Zone is derived from the resolved state/district region, never edited.
   if ('cityZoho' in patch) put('cityZoho', cleanText(patch.cityZoho, 80));
   if ('cityVerified' in patch) put('cityVerified', cleanText(patch.cityVerified, 80));
   if ('shippingAddress' in patch) put('shippingAddress', cleanBlock(patch.shippingAddress, 600));

@@ -79,7 +79,7 @@ function importCustomer(
   const emails = Array.isArray(patch.emails) ? patch.emails : [];
   const country = text((patch as any).country) || "India";
   return {
-    id, zohoCustomerId: id, region, zone: zoneForRegion(draft.region),
+    id, zohoCustomerId: id, region, zone: zoneForRegion(region),
     subArea: "", country, state: text(patch.state), district, pincode: text(patch.pincode),
     displayName: company, companyName: company,
     customerType: customerTypeLabel([clientType], ""),

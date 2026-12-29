@@ -165,7 +165,7 @@ describe('district is the route-synced column only', () => {
   it('manual create + new-account request share the geography-aware location resolver', () => {
     const create = be('src', 'modules', 'master-data', 'create.ts');
     assert.match(create, /resolveClientLocation\(db, \{/);
-    assert.match(create, /District is required/);
+    assert.match(create, /District \/ city is required for this state/);
     assert.match(create, /Choose a district from the Sales region district map/);
     const helper = be('src', 'modules', 'master-data', 'location-resolve.ts');
     assert.match(helper, /stateResolvesWithoutDistrict/);
@@ -178,7 +178,7 @@ describe('district is the route-synced column only', () => {
     assert.match(sync, /districts: parseStates\(r\.districts\)/);
     const cl = be('src', 'modules', 'client-link', 'service.ts');
     assert.match(cl, /resolveClientLocation\(db, \{ country: 'India', \.\.\.account \}\)/);
-    assert.match(cl, /New account: choose the district/);
+    assert.match(cl, /district \/ city is required for this state/);
     assert.match(fe('components', 'master-data', 'CreateCustomerModal.tsx'), /usePincodeLookup/);
     assert.match(fe('client-link', 'api.ts'), /6-digit pincode/);
   });

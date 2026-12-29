@@ -63,6 +63,7 @@ export function registerClientLinkRoutes(app: Hono<{ Bindings: Bindings }>): voi
       const exists: any = await c.env.DB.prepare('SELECT id FROM Enquiry WHERE id = ? LIMIT 1').bind(id).first();
       if (!exists) return c.json({ error: 'Enquiry not found' }, 404);
       const plan = await svc.planClientLink(c.env.DB, await readBody(c));
+      if (plan.mode === 'request') await svc.assertCanRaiseAccountRequest(c.env.DB, me);
       const state = await svc.applyClientLink(c.env.DB, id, plan, me);
       changed(c, 'enquiry');
       return c.json(state);

@@ -27,6 +27,7 @@ import {
 import { getAllowedTypeBases, listTypeSchemas } from './type-bases';
 import { regionForCustomer, recomputeCustomerRegion, loadRegionCatalog } from '../sales-regions/region-sync';
 import { loadGeoIndex } from '../sales-regions/geography-store';
+import { zoneForRegion } from '../customer-push/pure';
 import { recomputeAllRegions } from '../sales-regions/region-all';
 import { regionForCustomer as resolveCustomerRegion } from '../sales-regions/region-policy';
 
@@ -99,7 +100,7 @@ export async function updateCustomer(
   // Region always follows the client's district (domestic) / state (non-domestic)
   // via the live Sales region catalog — editing location inside Customer Master
   // re-derives it and (below) propagates to linked Estimate / Quote / Order.
-  const locationTouched = 'country' in clean || 'state' in clean || 'district' in clean || 'pincode' in clean || 'zone' in clean;
+  const locationTouched = 'country' in clean || 'state' in clean || 'district' in clean || 'pincode' in clean;
   const nextCountry = 'country' in clean ? String(clean.country ?? '') : String((existing as any).country ?? '');
   const nextState = 'state' in clean ? String(clean.state ?? '') : String((existing as any).state ?? '');
   const nextDistrict = 'district' in clean ? String(clean.district ?? '') : String((existing as any).district ?? '');
@@ -111,6 +112,14 @@ export async function updateCustomer(
   if (String(existing.region ?? '') !== derivedRegion) {
     clean.region = derivedRegion;
     changed.push('region');
+  }
+  // Zone is never user-selected — it follows the derived region on location edits.
+  const derivedZone = zoneForRegion(derivedRegion);
+  if (locationTouched || String(existing.region ?? '') !== derivedRegion) {
+    if (String(existing.zone ?? '') !== derivedZone) {
+      clean.zone = derivedZone;
+      if (!changed.includes('zone')) changed.push('zone');
+    }
   }
   // Resolve any type touch into the full customerType/base/tag triple AND the
   // multi-type list. Every base must be one of the sales-head's allowed bases;

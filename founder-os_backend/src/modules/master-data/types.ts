@@ -220,7 +220,6 @@ export interface CreateCustomerInput {
   phones?: string[];
   emails?: string[];
   gstin?: string;
-  zone?: string;
   country?: string;
   state?: string;
   /** Route-synced district / geography city hub — required unless the state is unique. */

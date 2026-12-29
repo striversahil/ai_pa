@@ -17,6 +17,7 @@ import {
   isDomesticCountry, regionForCustomer as resolveRegion,
   type RegionCatalogRow,
 } from '../sales-regions/region-policy';
+import { zoneForRegion } from '../customer-push/pure';
 
 type Db = any;
 
@@ -43,6 +44,8 @@ export type ClientLocationResult =
       latitude: string;
       longitude: string;
       region: string;
+      /** Region-derived zone (R1→North, R2→Central, R3→East, R4→West & South). */
+      zone: string;
       geoCity?: GeoCityInfo;
       geoState?: GeoStateRecord;
     }
@@ -155,6 +158,7 @@ export async function resolveClientLocation(db: Db, input: ClientLocationInput):
   }
   return {
     ok: true, state, district, pincode, latitude, longitude, region,
+    zone: zoneForRegion(region),
     geoCity, geoState: geoState ?? undefined,
   };
 }

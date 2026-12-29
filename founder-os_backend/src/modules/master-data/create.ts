@@ -8,8 +8,9 @@
 import { cacheDelPrefix } from '../../shared/cache';
 import { resolveClientLocation } from './location-resolve';
 import { customerTypeLabel, normalizeCustomerTypes } from './customer-schema';
-import { canonicalCountry, resolveCustomerCountry } from './countries';
-import { cleanBlock, cleanText, normalizeEmail, normalizeGstin, normalizePhone } from './parse';
+import { canonicalCountry } from './countries';
+import { cleanBlock, cleanText, normalizeEmail, normalizeGstin } from './parse';
+import { validateAccountMandatory } from './account-fields';
 import {
   getCustomerDetail, invalidateMasterDataCache, MasterDataError,
 } from './service';
@@ -42,17 +43,17 @@ async function cleanTypes(raw: unknown): Promise<string[]> {
 }
 
 function toImportCustomer(
-  input: CreateCustomerInput, types: string[], id: string, region: string,
+  input: CreateCustomerInput, types: string[], id: string, region: string, zone: string,
   district: string, country: string, state: string, pincode: string, latitude: string, longitude: string,
+  contactPerson: string, designation: string, phones: string[],
 ): ImportCustomer {
   const company = cleanText(input.companyName, 200);
-  const phones = (Array.isArray(input.phones) ? input.phones : []).map(normalizePhone).filter(Boolean).slice(0, 20);
   const emails = (Array.isArray(input.emails) ? input.emails : []).map(normalizeEmail).filter(Boolean).slice(0, 20);
   return {
     id,
     zohoCustomerId: id,
     region,
-    zone: cleanText(input.zone, 40),
+    zone,
     subArea: '',
     state,
     country,
@@ -65,8 +66,8 @@ function toImportCustomer(
     typeBase: types[0] ?? '',
     typeTag: '',
     status: String(input.status ?? '').trim().toLowerCase().startsWith('inactive') ? 'Inactive' : 'Active',
-    contactPerson: cleanText(input.contactPerson, 120),
-    designation: cleanText(input.designation, 80),
+    contactPerson,
+    designation,
     phones,
     emails,
     secondaryContacts: [],
@@ -97,26 +98,28 @@ function toImportCustomer(
 export async function createCustomer(input: CreateCustomerInput, actor: Actor): Promise<MasterCustomerDetail> {
   const db = masterDb();
   if (!db) throw new MasterDataError('database not ready', 503);
-  const company = cleanText(input.companyName, 200);
-  if (!company) throw new MasterDataError('Company name is required', 400);
-  const zone = cleanText(input.zone, 40);
-  const phones = (Array.isArray(input.phones) ? input.phones : []).map(normalizePhone).filter(Boolean).slice(0, 20);
+  const required = validateAccountMandatory({
+    companyName: input.companyName,
+    contactPerson: input.contactPerson,
+    designation: input.designation,
+    phones: input.phones,
+    state: input.state,
+  });
+  if (!required.ok) throw new MasterDataError(required.message, 400);
+  const { companyName: company, contactPerson, designation, phones, state: requiredState } = required.value;
   const emails = (Array.isArray(input.emails) ? input.emails : []).map(normalizeEmail).filter(Boolean).slice(0, 20);
-  const addresses = [input.billingAddress, input.shippingAddress, input.officeAddress, input.factoryAddress].map((a) => cleanBlock(a, 600));
-  const country = canonicalCountry(input.country) || resolveCustomerCountry({
-    zone, state: cleanText(input.state, 80), typeTag: '', addresses, phones, emails,
-  }).country;
+  const country = canonicalCountry(input.country) || 'India';
   const location = await resolveClientLocation(db, {
-    country, state: input.state ?? '', district: input.district ?? '', pincode: input.pincode ?? '',
-    zone, latitude: input.latitude ?? '', longitude: input.longitude ?? '',
+    country, state: requiredState, district: input.district ?? '', pincode: input.pincode ?? '',
+    latitude: input.latitude ?? '', longitude: input.longitude ?? '',
   });
   if (!location.ok) {
     let message = location.message;
-    if (location.code === 'district_required') message = 'District is required';
+    if (location.code === 'district_required') message = 'District / city is required for this state';
     if (location.code === 'district_unknown') message = 'Choose a district from the Sales region district map';
     throw new MasterDataError(message, 400);
   }
-  const { state, district, pincode, latitude, longitude, region } = location;
+  const { state, district, pincode, latitude, longitude, region, zone } = location;
   const types = await cleanTypes(input.customerTypes);
   const duplicate: any = await db.prepare(
     'SELECT "id", "companyName" FROM core_customer WHERE LOWER(TRIM("companyName")) = LOWER(TRIM(?)) ' +
@@ -129,7 +132,8 @@ export async function createCustomer(input: CreateCustomerInput, actor: Actor): 
     );
   }
   const id = manualId();
-  const row = toImportCustomer(input, types, id, region, district, country, state, pincode, latitude, longitude);
+  const row = toImportCustomer(input, types, id, region, zone, district, country, state, pincode, latitude, longitude,
+    contactPerson, designation, phones);
   await db.batch([prepareUpsert(db, row)]);
   await insertAudit({
     actorId: actor.id,

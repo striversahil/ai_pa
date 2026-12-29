@@ -23,8 +23,7 @@ const DRAWER = fe('components', 'master-data', 'CustomerDrawer.tsx');
 describe('manual customer creation — manager-only and audited', () => {
   it('posts to one customer route behind the manager gate', () => {
     assert.match(ROUTE, /app\.post\('\/api\/master-data\/customers'/);
-    assert.match(ROUTE, /const me = await requireClientCreator\(c\);/);
-    assert.match(ROUTE, /canCreateCustomerFromEnquiry/);
+    assert.match(ROUTE, /app\.post\('\/api\/master-data\/customers'[\s\S]{0,200}const me = await requireManager\(c\);/);
     assert.match(ROUTE, /await createCustomer\(/);
     assert.match(ROUTE, /canCreate: isMasterManager\(me\)/);
     assert.match(ROUTE, /created: true/);
@@ -34,7 +33,8 @@ describe('manual customer creation — manager-only and audited', () => {
     assert.match(CREATE, /MANUAL-/);
     assert.match(CREATE, /randomUUID/);
     assert.match(CREATE, /prepareUpsert\(db, row\)/);
-    assert.match(CREATE, /Company name is required/);
+    assert.match(CREATE, /validateAccountMandatory/);
+    assert.match(be('src', 'modules', 'master-data', 'account-fields.ts'), /Company name is required/);
     assert.match(CREATE, /LOWER\(TRIM\("companyName"\)\)/);
     assert.match(CREATE, /getAllowedTypeBases\(\)/);
     assert.match(CREATE, /Unknown client type/);
@@ -63,6 +63,9 @@ describe('the New client action and form', () => {
     assert.match(MODAL, /createMasterCustomer/);
     assert.ok(!MODAL.includes('fetch('), 'components never fetch');
     assert.match(MODAL, /Company name is required/);
+    assert.match(MODAL, /Contact person is required/);
+    assert.match(MODAL, /Designation is required/);
+    assert.match(MODAL, /State is required/);
     assert.match(MODAL, /Choose at least one client type/);
     assert.match(MODAL, /aria-pressed={on}/);
     assert.match(MODAL, /event.key === "Escape"/);

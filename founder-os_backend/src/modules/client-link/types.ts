@@ -30,6 +30,7 @@ export interface AccountRequest {
   region: string;
   name: string;
   contactName: string;
+  designation: string;
   phone: string;
   email: string;
   district: string;
@@ -51,6 +52,7 @@ export interface AccountRequest {
 export interface NewAccountInput {
   name?: string;
   contactName?: string;
+  designation?: string;
   phone?: string;
   email?: string;
   district?: string;
