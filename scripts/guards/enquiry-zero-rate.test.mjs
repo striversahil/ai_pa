@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { BACKEND_DIR, FRONTEND_SRC, bundleToFile } from './_bundle.mjs';
 
 const scopes = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'scopes.ts')));
+const writes = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'enquiries', 'update-parts', 'pure.ts')));
 const zero = await import(bundleToFile(join(FRONTEND_SRC, 'components', 'management-rates-panel', 'zero-rate.ts'), { alias: { '@': FRONTEND_SRC } }));
 const fe = (...p) => readFileSync(join(FRONTEND_SRC, ...p), 'utf8');
 const be = (...p) => readFileSync(join(BACKEND_DIR, ...p), 'utf8');
@@ -83,6 +84,63 @@ describe('frontend zero-rate guards', () => {
   });
 });
 
+
+describe('retired zero-rate auto-mark sentinel is ignored server-side', () => {
+  const RETIRED = '₹0 rate not allowed — sales to price';
+  const stored = { name: 'Bearing - 6305', qty: '7 Pcs', spec: '', rates: [], lineId: 'ln_1' };
+  const ctx = (storedItems = [stored]) => ({
+    storedItems, privileged: true, restricted: false, actingProcurement: false, surface: 'management',
+  });
+
+  it('a stale pre-2026-12-28 Save/Finalize cannot mark a zero-only line rateAvailable', () => {
+    const out = writes.normalizeItemWrites([{
+      ...stored,
+      rateAvailable: true,
+      rateAvailableNote: RETIRED,
+      rateAvailableAt: '2026-12-29T09:26:31.568Z',
+    }], ctx())[0];
+    assert.equal(out.rateAvailable, false);
+    assert.equal(out.rateAvailableNote, undefined);
+    assert.equal(out.rateAvailableAt, undefined);
+  });
+
+  it('the finalize gate still refuses that save after the sentinel is stripped', () => {
+    const out = writes.normalizeItemWrites([{
+      ...stored,
+      rateAvailable: true,
+      rateAvailableNote: RETIRED,
+      rateAvailableAt: '2026-12-29T09:26:31.568Z',
+    }], ctx());
+    assert.match(String(writes.assertFinalizeGate(out, 'finalized')), /still need vendor rates/);
+  });
+
+  it('explicit price-list referrals and stored bypasses still survive', () => {
+    const referred = writes.normalizeItemWrites([{
+      ...stored,
+      rateAvailable: true,
+      rateAvailableNote: 'Refer to price list',
+      rateAvailableAt: '2026-12-29T08:45:46.577Z',
+    }], ctx())[0];
+    assert.equal(referred.rateAvailable, true);
+    assert.equal(referred.rateAvailableNote, 'Refer to price list');
+
+    const already = { ...stored, rateAvailable: true };
+    const echoed = writes.normalizeItemWrites([{
+      ...already,
+      rateAvailableNote: RETIRED,
+      rateAvailableAt: '2026-12-29T09:26:31.568Z',
+    }], ctx([already]))[0];
+    assert.equal(echoed.rateAvailable, true);
+    assert.equal(echoed.rateAvailableNote, undefined);
+  });
+
+  it('migration 0289 repairs only the Enquiry No 6 retired-note lines', () => {
+    const sql = readFileSync(join(BACKEND_DIR, 'migrations', '0289_repair_enq6_stale_zero_rate_auto_marks.sql'), 'utf8');
+    assert.match(sql, /bb96a8f8-e4d8-4520-b615-90a5a9cf4950/);
+    assert.match(sql, /2026-12-29T09:26:31\.568Z/);
+    assert.match(sql, /RETIRED|₹0 rate not allowed — sales to price/);
+  });
+});
 
 describe('rateAvailable can only be turned on by explicit user actions', () => {
   it('only the three click-driven handlers assign rateAvailable: true', () => {

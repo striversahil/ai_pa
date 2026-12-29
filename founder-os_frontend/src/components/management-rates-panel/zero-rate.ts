@@ -7,6 +7,7 @@
 // to `rateAvailable` (markRateAvailableItem). That silently bypassed unrelated
 // lines without a click. `rateAvailable` is now set ONLY by an explicit user
 // action (Sales toggle / Procurement price-list referral / Sales memory accept).
+// The backend also ignores a stale tab's retired auto-mark note on save.
 import type { EnquiryItem } from "@/types";
 
 /** Does the item carry any positive vendor quote? */

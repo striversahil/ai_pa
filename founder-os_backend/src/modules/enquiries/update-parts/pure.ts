@@ -8,6 +8,11 @@ import { aiSpecProgress, aiSpecLines, appendAiSpecAnswer, applyAiSpecAnswers } f
 import type { LoopWriter } from "../loops";
 import type { ItemWriteCtx, RateWriteCtx } from "./types";
 
+/** Retired pre-2026-12-28 ManagementRatesPanel auto-mark note ("Save/Finalize
+ *  marks zero-only lines rate available"). Current UI never emits it, but a
+ *  stale open tab can; rateAvailable is an explicit click-only bypass. */
+export const RETIRED_ZERO_RATE_AUTO_NOTE = "₹0 rate not allowed — sales to price";
+
 /**
  * Merge client item writes over stored rows by index.
  * - Non-management writers can never set or wipe decisions
@@ -53,6 +58,23 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
     // multi-line paste can never reach the sales card (see the !privileged
     // pin below for who may change it).
     if (privileged) base.rateUnit = parseRateUnit((it as any).rateUnit);
+    // Retired zero-rate auto-mark from a stale pre-fix tab (Enquiry No 6 -
+    // 29 DEC TL): Save/Finalize must never turn a zero-only line
+    // rateAvailable. Follow stored bypass state; the finalize gate then
+    // refuses the still-undecided lines instead of marking them available.
+    if (String((base as any).rateAvailableNote ?? '').trim() === RETIRED_ZERO_RATE_AUTO_NOTE) {
+      if (stored.rateAvailable === true) {
+        base.rateAvailable = stored.rateAvailable === true;
+        if (stored.rateAvailableNote !== undefined) (base as any).rateAvailableNote = stored.rateAvailableNote;
+        else delete (base as any).rateAvailableNote;
+        if (stored.rateAvailableAt !== undefined) (base as any).rateAvailableAt = stored.rateAvailableAt;
+        else delete (base as any).rateAvailableAt;
+      } else {
+        base.rateAvailable = false;
+        delete (base as any).rateAvailableNote;
+        delete (base as any).rateAvailableAt;
+      }
+    }
     // ── Media: explicit removal trail (mirror of `removedRates`) ──────────
     // The stale-empty guard further down cannot tell "the user deleted the
     // last photo" from "a queue payload arrived with media stripped", so an
