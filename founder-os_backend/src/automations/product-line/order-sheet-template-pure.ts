@@ -5,7 +5,7 @@ const MAX_TEMPLATE_CHARS = 200_000;
 export const ORDER_SHEET_PLACEHOLDERS = [
   '{{logo_url}}', '{{product_name}}', '{{product_key}}', '{{category}}',
   '{{variant_tabs}}', '{{variant_label}}', '{{diagram_html}}', '{{photo_html}}',
-  '{{spec_rows_html}}', '{{contact_footer}}',
+  '{{video_html}}', '{{custom_html}}', '{{spec_rows_html}}', '{{contact_footer}}',
 ] as const;
 
 export const DEFAULT_CONTACT_FOOTER = 'Brindavan Udyog India &nbsp;·&nbsp; +91 95558 49888 &nbsp;·&nbsp; sales@buimillparts.com &nbsp;·&nbsp; www.brindavanudyog.com';
@@ -34,6 +34,16 @@ export const DEFAULT_ORDER_SHEET_TEMPLATE = `<!doctype html>
   .card h3{margin:0;background:#fff2f2;border-bottom:1px solid #f0d6d7;padding:5px 9px;font-size:10px;color:#7a1216;text-transform:none}
   .card .mediaBox{flex:1;display:flex;align-items:center;justify-content:center;padding:8px;min-height:140px}
   .card img{max-width:100%;max-height:210px;object-fit:contain}
+  .videoCard{margin-top:0}
+  .videoCard .mediaBox{gap:8px;flex-wrap:wrap}
+  .videoCard video{max-width:100%;max-height:210px;border-radius:6px;background:#000}
+  .videoLink{display:flex;align-items:center;gap:8px;border:1px solid #e6ebf1;border-radius:6px;padding:5px 8px;color:#142033;text-decoration:none;font-size:10px;font-weight:700}
+  .videoLink img{max-height:38px;max-width:64px;object-fit:cover;border-radius:4px}
+  .collaterals:empty{display:none}
+  .collaterals{border:1px solid #e6ebf1;border-radius:8px;padding:8px 10px;font-size:10px}
+  .collateralTitle{font-weight:700;color:#7a1216;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;font-size:9px}
+  .collateralItem{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:2px 0}
+  .collateralItem .tag{background:#fff2f2;color:#7a1216;border-radius:4px;padding:1px 6px;font-size:9px;font-weight:700}
   .muted{color:#7b8794;font-size:10px;padding:8px;text-align:center}
   table{width:100%;border-collapse:collapse;font-size:10.5px}
   th{background:#0f1d2e;color:#fff;text-align:left;padding:5px 7px;font-size:9.5px;letter-spacing:.03em}
@@ -68,6 +78,8 @@ export const DEFAULT_ORDER_SHEET_TEMPLATE = `<!doctype html>
       <div class="card"><h3>What to measure</h3><div class="mediaBox">{{diagram_html}}</div></div>
       <div class="card"><h3>Product photo</h3><div class="mediaBox">{{photo_html}}</div></div>
     </div>
+    <div class="card videoCard"><h3>Product video</h3><div class="mediaBox">{{video_html}}</div></div>
+    <div class="collaterals">{{custom_html}}</div>
     <table>
       <thead>
         <tr><th class="num">No.</th><th>Specification</th><th>Your value</th><th class="miss">Missing</th></tr>

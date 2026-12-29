@@ -4,6 +4,8 @@
 import React from "react";
 import { Download, ExternalLink, Eye, File, FileText, Image as ImageIcon, Trash2, Video } from "lucide-react";
 import type { AttachmentRole, ProductAttachment } from "@/product-line/types";
+import { attachmentDispositionLabel } from "@/product-line/attachment-roles";
+import { AttachmentRolePicker } from "./AttachmentRolePicker";
 
 function KindIcon({ att }: { att: ProductAttachment }) {
   if (att.kind === "image") return <ImageIcon size={22} />;
@@ -26,8 +28,6 @@ function badge(att: ProductAttachment): string {
   return att.kind === "link" ? "Link" : att.kind;
 }
 
-const ROLE_LABEL: Record<AttachmentRole, string> = { diagram: "Diagram", photo: "Product photo", other: "Other" };
-
 export function AttachmentCard({
   att,
   canEdit,
@@ -39,10 +39,11 @@ export function AttachmentCard({
   canEdit: boolean;
   onPreview: (att: ProductAttachment) => void;
   onDelete: (att: ProductAttachment) => void;
-  onRoleChange?: (role: AttachmentRole) => void;
+  onRoleChange?: (role: AttachmentRole, roleLabel: string) => void;
 }) {
   const thumb = att.previewUrl;
   const role = att.role ?? "other";
+  const roleLabel = att.roleLabel ?? "";
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)]">
       <button
@@ -78,22 +79,22 @@ export function AttachmentCard({
             {badge(att)}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-start gap-1.5">
           {onRoleChange ? (
-            <select
-              value={role}
-              onChange={(e) => onRoleChange(e.target.value as AttachmentRole)}
-              className="min-w-0 flex-1 rounded-md border border-[var(--border-card)] bg-[var(--bg-input)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]"
-              title="Order sheet media role"
-              aria-label={`Order sheet role for ${att.title}`}
-            >
-              <option value="other">Other</option>
-              <option value="photo">Product photo</option>
-              <option value="diagram">Diagram</option>
-            </select>
-          ) : role !== "other" ? (
+            <div className="min-w-0 flex-1" title="Attachment disposition / order sheet media role">
+              <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Disposition</span>
+              <AttachmentRolePicker
+                compact
+                deferCustomLabel
+                role={role}
+                roleLabel={roleLabel}
+                onChange={onRoleChange}
+                ariaLabel={`Disposition for ${att.title}`}
+              />
+            </div>
+          ) : role !== "other" || roleLabel ? (
             <span className="rounded bg-[var(--bg-input)] px-1.5 py-0.5 text-[9px] font-bold text-[var(--text-secondary)]">
-              {ROLE_LABEL[role]}
+              {attachmentDispositionLabel(role, roleLabel)}
             </span>
           ) : null}
         </div>

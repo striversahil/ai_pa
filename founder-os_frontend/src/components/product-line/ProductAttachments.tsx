@@ -89,6 +89,7 @@ export function ProductAttachments({ product, guide, canEdit, canEditDefinition,
                 form.append("specValue", scope.specValue);
               }
               if (scope.role) form.append("role", scope.role);
+              if (scope.roleLabel) form.append("roleLabel", scope.roleLabel);
               await productLineApi.uploadAttachment(product.id, form);
             }
             refresh();
@@ -102,6 +103,7 @@ export function ProductAttachments({ product, guide, canEdit, canEditDefinition,
               title: input.title,
               ...(input.specKey ? { specKey: input.specKey, specValue: input.specValue ?? "" } : {}),
               ...(input.role ? { role: input.role } : {}),
+              ...(input.roleLabel ? { roleLabel: input.roleLabel } : {}),
             });
             refresh();
             onChanged();
@@ -114,9 +116,9 @@ export function ProductAttachments({ product, guide, canEdit, canEditDefinition,
             onChanged();
           } catch (e) { throw new Error(errMsg(e)); }
         }}
-        onRoleChange={async (att, role) => {
+        onRoleChange={async (att, role, roleLabel) => {
           try {
-            await productLineApi.updateAttachmentRole(att.id, role);
+            await productLineApi.updateAttachmentRole(att.id, role, roleLabel);
             refresh();
             onChanged();
           } catch (e) { throw new Error(errMsg(e)); }

@@ -14,7 +14,7 @@ import {
 import { useOrderSheetTemplate } from "@/digital-marketing/hooks";
 import type { DmProductDatabaseProduct, OrderSheetTemplatePreview } from "@/digital-marketing/types";
 
-const PLACEHOLDERS = ["{{logo_url}}", "{{product_name}}", "{{product_key}}", "{{category}}", "{{variant_tabs}}", "{{variant_label}}", "{{diagram_html}}", "{{photo_html}}", "{{spec_rows_html}}", "{{contact_footer}}"];
+const PLACEHOLDERS = ["{{logo_url}}", "{{product_name}}", "{{product_key}}", "{{category}}", "{{variant_tabs}}", "{{variant_label}}", "{{diagram_html}}", "{{photo_html}}", "{{video_html}}", "{{custom_html}}", "{{spec_rows_html}}", "{{contact_footer}}"];
 
 export function OrderSheetTemplateEditor({ products }: { products: DmProductDatabaseProduct[] }) {
   const tpl = useOrderSheetTemplate();

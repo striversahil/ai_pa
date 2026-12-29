@@ -55,6 +55,26 @@ function mediaHtml(list: AttachmentRow[], emptyText: string): string {
   return renderable.map((a) => `<img src="${esc(mediaSrc(a))}" alt="${esc(a.title)}" loading="lazy" />`).join('');
 }
 
+function videoHtml(list: AttachmentRow[]): string {
+  if (!list.length) return '<div class="muted">No product video attached for this type.</div>';
+  return list.map((att) => {
+    const href = att.openUrl || att.url;
+    if (att.kind === 'video' && att.source === 'upload' && att.url) {
+      return `<video src="${esc(att.url)}" controls preload="metadata"></video>`;
+    }
+    const thumb = att.previewUrl ? `<img src="${esc(att.previewUrl)}" alt="" />` : '';
+    return `<a class="videoLink" href="${esc(href)}" target="_blank" rel="noreferrer">${thumb}<span>${esc(att.title)}</span></a>`;
+  }).join('');
+}
+
+function customHtml(list: AttachmentRow[]): string {
+  if (!list.length) return '';
+  return `<div class="collateralTitle">Additional attachments</div>` + list.map((att) =>
+    `<div class="collateralItem"><span class="tag">${esc(att.roleLabel || 'Custom')}</span>` +
+    `<a href="${esc(att.openUrl || att.url)}" target="_blank" rel="noreferrer">${esc(att.title)}</a></div>`
+  ).join('');
+}
+
 function inputHtml(key: string, prop: LiveProduct['props'][string]): string {
   const choices = Array.isArray(prop.enum) ? prop.enum.map(String) : [];
   const name = `spec_${key}`;
@@ -118,6 +138,8 @@ export function renderOrderSheet(input: OrderSheetRenderInput): OrderSheetRender
     ? attachments.filter((a) => a.specKey === typeSpecKey && a.specValue === selectedType)
     : attachments.filter((a) => !a.specKey && !a.specValue);
   const images = scoped.filter((a) => !!mediaSrc(a));
+  const videos = scoped.filter((a) => a.role === 'video');
+  const custom = scoped.filter((a) => a.role === 'custom');
   let diagrams = scoped.filter((a) => a.role === 'diagram');
   let photos = scoped.filter((a) => a.role === 'photo');
   if (!diagrams.length && !photos.length) {
@@ -142,6 +164,8 @@ export function renderOrderSheet(input: OrderSheetRenderInput): OrderSheetRender
     variant_label: esc(selectedType ? orderSheetChoiceLabel(selectedType) : 'General'),
     diagram_html: mediaHtml(diagrams, 'No measurement diagram attached for this type.'),
     photo_html: mediaHtml(photos, 'No product photo attached for this type.'),
+    video_html: videoHtml(videos),
+    custom_html: customHtml(custom),
     spec_rows_html: buildSpecRows(product, selectedType, typeSpecKey),
     contact_footer: DEFAULT_CONTACT_FOOTER,
   };

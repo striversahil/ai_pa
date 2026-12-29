@@ -101,7 +101,7 @@ export interface GuideRow {
 
 export type AttachmentKind = "image" | "video" | "pdf" | "file" | "link";
 export type AttachmentProvider = "youtube" | "drive" | "direct" | "generic";
-export type AttachmentRole = "diagram" | "photo" | "other";
+export type AttachmentRole = "diagram" | "photo" | "video" | "other" | "custom";
 
 /** One product media row (mirror: backend product-line/attachments.ts). */
 export interface ProductAttachment {
@@ -110,6 +110,7 @@ export interface ProductAttachment {
   specKey: string;
   specValue: string;
   role: AttachmentRole;
+  roleLabel: string;
   title: string;
   kind: AttachmentKind;
   source: "upload" | "link";

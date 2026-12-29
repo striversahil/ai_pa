@@ -11,6 +11,7 @@ import { field, ghostBtn, label, primaryBtn } from "@/components/ui/tokens";
 import { parseAttachmentLink } from "@/product-line/attachment-links";
 import type { AttachmentRole, ProductAttachment } from "@/product-line/types";
 import { AttachmentCard } from "./AttachmentCard";
+import { AttachmentRolePicker } from "./AttachmentRolePicker";
 import { AttachmentViewer } from "./AttachmentViewer";
 
 const errMsg = (e: unknown) => String((e as any)?.message ?? "save failed");
@@ -20,6 +21,7 @@ export interface AttachmentScope {
   specKey: string;
   specValue: string;
   role?: AttachmentRole;
+  roleLabel?: string;
 }
 
 export interface AttachmentLinkInput {
@@ -28,6 +30,7 @@ export interface AttachmentLinkInput {
   specKey?: string;
   specValue?: string;
   role?: AttachmentRole;
+  roleLabel?: string;
 }
 
 interface Props {
@@ -40,8 +43,8 @@ interface Props {
   onUpload?: (files: File[], scope: AttachmentScope) => Promise<void>;
   onAddLink?: (input: AttachmentLinkInput) => Promise<void>;
   onDelete?: (att: ProductAttachment) => Promise<void>;
-  /** Manage the per-attachment order-sheet media role (diagram/photo/other). */
-  onRoleChange?: (att: ProductAttachment, role: AttachmentRole) => Promise<void>;
+  /** Manage the per-attachment disposition / order-sheet media role. */
+  onRoleChange?: (att: ProductAttachment, role: AttachmentRole, roleLabel: string) => Promise<void>;
   heading?: string;
   className?: string;
 }
@@ -56,6 +59,7 @@ export function AttachmentLibrary({
   const [linkUrl, setLinkUrl] = useState("");
   const [linkTitle, setLinkTitle] = useState("");
   const [role, setRole] = useState<AttachmentRole>("other");
+  const [roleLabel, setRoleLabel] = useState("");
   const [viewer, setViewer] = useState<ProductAttachment | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ProductAttachment | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -72,13 +76,18 @@ export function AttachmentLibrary({
     if (!linkUrl.trim()) return null;
     try { return parseAttachmentLink(linkUrl); } catch { return null; }
   }, [linkUrl]);
+  const badCustom = role === "custom" && !roleLabel.trim();
 
   const uploadFiles = async (files: FileList | null) => {
     if (!files?.length || busy || !canEdit || !onUpload) return;
+    if (badCustom) { setErr("Enter a custom disposition or choose another role."); return; }
     setBusy(true);
     setErr(null);
     try {
-      await onUpload(Array.from(files), { specKey: scopeKey, specValue: activeTab, role });
+      await onUpload(Array.from(files), {
+        specKey: scopeKey, specValue: activeTab, role,
+        roleLabel: role === "custom" ? roleLabel.trim() : "",
+      });
       if (fileRef.current) fileRef.current.value = "";
     } catch (e) { setErr(errMsg(e)); }
     finally { setBusy(false); }
@@ -86,6 +95,7 @@ export function AttachmentLibrary({
 
   const addLink = async () => {
     if (!linkUrl.trim() || busy || !canEdit || !onAddLink) return;
+    if (badCustom) { setErr("Enter a custom disposition or choose another role."); return; }
     setBusy(true);
     setErr(null);
     try {
@@ -93,6 +103,7 @@ export function AttachmentLibrary({
         url: linkUrl.trim(),
         title: linkTitle.trim() || undefined,
         role,
+        roleLabel: role === "custom" ? roleLabel.trim() : "",
         ...(scopeKey ? { specKey: scopeKey, specValue: activeTab } : {}),
       });
       setLinkUrl("");
@@ -101,11 +112,12 @@ export function AttachmentLibrary({
     finally { setBusy(false); }
   };
 
-  const changeRole = async (att: ProductAttachment, next: AttachmentRole) => {
+  const changeRole = async (att: ProductAttachment, next: AttachmentRole, nextLabel: string) => {
     if (!onRoleChange || busy) return;
+    if (next === "custom" && !nextLabel.trim()) { setErr("Enter a custom disposition or choose another role."); return; }
     setBusy(true);
     setErr(null);
-    try { await onRoleChange(att, next); }
+    try { await onRoleChange(att, next, next === "custom" ? nextLabel.trim() : ""); }
     catch (e) { setErr(errMsg(e)); }
     finally { setBusy(false); }
   };
@@ -123,7 +135,7 @@ export function AttachmentLibrary({
 
   return (
     <div className={className}>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className={label}>{heading} ({attachments.length})</span>
         <span className="text-[10px] text-[var(--text-tertiary)]">images, PDFs, videos, files and pasted links</span>
       </div>
@@ -152,67 +164,90 @@ export function AttachmentLibrary({
       ) : null}
 
       {canEdit ? (
-        <div className="space-y-2 rounded-xl border border-dashed border-[var(--border-card)] p-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => void uploadFiles(e.target.files)}
-            />
-            <button type="button" className={ghostBtn} disabled={busy} onClick={() => fileRef.current?.click()}>
-              <Upload size={13} /> {busy ? "Working…" : "Upload files"}
-            </button>
-            <select
-              className={`${field} w-auto py-1.5 text-[11px]`}
-              value={role}
-              onChange={(e) => setRole(e.target.value as AttachmentRole)}
-              title="Order sheet media role for new uploads/links"
-              aria-label="Order sheet media role"
-            >
-              <option value="other">Role: Other</option>
-              <option value="photo">Role: Product photo</option>
-              <option value="diagram">Role: Diagram</option>
-            </select>
-            <span className="text-[10px] text-[var(--text-tertiary)]">Any file type · max 25 MB each</span>
-          </div>
-          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end">
-            <div className="min-w-0 flex-1">
-              <span className={label}>Paste image / Drive / YouTube / file link</span>
-              <input
-                className={field}
-                value={linkUrl}
-                onChange={(e) => setLinkUrl(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addLink(); } }}
-                placeholder="https://drive.google.com/… or https://youtu.be/…"
-              />
+        <div className="space-y-3 rounded-2xl border border-dashed border-[var(--border-card)] bg-[var(--bg-input)]/30 p-3">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] lg:items-stretch">
+            <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-3">
+              <span className={label}>Disposition / role for new attachment</span>
+              <div className="mt-1.5">
+                <AttachmentRolePicker
+                  role={role}
+                  roleLabel={roleLabel}
+                  onChange={(nextRole, nextLabel) => { setRole(nextRole); setRoleLabel(nextLabel); }}
+                  ariaLabel="Disposition for new attachment"
+                />
+              </div>
+              <p className="mt-1.5 text-[10px] leading-relaxed text-[var(--text-tertiary)]">
+                Product photo / Diagram / Product video fill order-sheet media slots. Custom lets you name your own disposition (for example Installation guide).
+              </p>
             </div>
-            <div className="w-full sm:w-48">
-              <span className={label}>Title (optional)</span>
-              <input className={field} value={linkTitle} onChange={(e) => setLinkTitle(e.target.value)} />
+
+            <div className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-3">
+              <div>
+                <span className={label}>Upload files</span>
+                <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                  Add one or more files to the selected scope{activeTab ? ` (${choiceLabel(activeTab)})` : " (General)"}.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => void uploadFiles(e.target.files)}
+                />
+                <button type="button" className={ghostBtn} disabled={busy} onClick={() => fileRef.current?.click()}>
+                  <Upload size={13} /> {busy ? "Working…" : "Upload files"}
+                </button>
+                <span className="text-[10px] text-[var(--text-tertiary)]">Any file type · max 25 MB each</span>
+              </div>
             </div>
-            <button type="button" className={`${primaryBtn} w-full sm:w-auto`} disabled={busy || !linkUrl.trim()} onClick={() => void addLink()}>
-              <Link2 size={13} /> Add link
-            </button>
           </div>
-          {linkPreview ? (
-            <div className="flex items-center gap-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-[11px] text-[var(--text-secondary)]">
-              {linkPreview.previewUrl ? (
-                <img src={linkPreview.previewUrl} alt="" className="h-12 w-16 rounded object-cover" />
-              ) : (
-                <span className="flex h-12 w-16 items-center justify-center rounded bg-[var(--bg-card)] text-[var(--text-tertiary)]"><Paperclip size={15} /></span>
-              )}
-              <span className="min-w-0">
-                <span className="block truncate font-bold text-[var(--text-primary)]">{linkTitle.trim() || linkPreview.title}</span>
-                <span className="block truncate text-[10px] text-[var(--text-tertiary)]">
-                  {linkPreview.provider === "youtube" ? "YouTube video" : linkPreview.provider === "drive" ? "Google Drive file" : `${linkPreview.kind} link`}
+
+          <div className="space-y-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-3">
+            <div>
+              <span className={label}>Add a link</span>
+              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">Paste an image, Google Drive, YouTube or any file link.</p>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-end">
+              <div className="min-w-0 sm:col-span-6">
+                <span className={label}>URL</span>
+                <input
+                  className={field}
+                  value={linkUrl}
+                  onChange={(e) => setLinkUrl(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addLink(); } }}
+                  placeholder="https://drive.google.com/… or https://youtu.be/…"
+                />
+              </div>
+              <div className="min-w-0 sm:col-span-3">
+                <span className={label}>Title (optional)</span>
+                <input className={field} value={linkTitle} onChange={(e) => setLinkTitle(e.target.value)} />
+              </div>
+              <div className="sm:col-span-3">
+                <button type="button" className={`${primaryBtn} w-full`} disabled={busy || !linkUrl.trim()} onClick={() => void addLink()}>
+                  <Link2 size={13} /> Add link
+                </button>
+              </div>
+            </div>
+            {linkPreview ? (
+              <div className="flex items-center gap-2 rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)] p-2 text-[11px] text-[var(--text-secondary)]">
+                {linkPreview.previewUrl ? (
+                  <img src={linkPreview.previewUrl} alt="" className="h-12 w-16 rounded object-cover" />
+                ) : (
+                  <span className="flex h-12 w-16 items-center justify-center rounded bg-[var(--bg-card)] text-[var(--text-tertiary)]"><Paperclip size={15} /></span>
+                )}
+                <span className="min-w-0">
+                  <span className="block truncate font-bold text-[var(--text-primary)]">{linkTitle.trim() || linkPreview.title}</span>
+                  <span className="block truncate text-[10px] text-[var(--text-tertiary)]">
+                    {linkPreview.provider === "youtube" ? "YouTube video" : linkPreview.provider === "drive" ? "Google Drive file" : `${linkPreview.kind} link`}
+                  </span>
                 </span>
-              </span>
-            </div>
-          ) : linkUrl.trim() ? (
-            <div className="text-[10px] font-semibold text-[var(--color-danger)]">Enter a valid http(s) link.</div>
-          ) : null}
+              </div>
+            ) : linkUrl.trim() ? (
+              <div className="text-[10px] font-semibold text-[var(--color-danger)]">Enter a valid http(s) link.</div>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -229,7 +264,7 @@ export function AttachmentLibrary({
               canEdit={canEdit && !!onDelete}
               onPreview={setViewer}
               onDelete={setConfirmDelete}
-              onRoleChange={canEdit && onRoleChange ? (next) => void changeRole(att, next) : undefined}
+              onRoleChange={canEdit && onRoleChange ? (next, nextLabel) => void changeRole(att, next, nextLabel) : undefined}
             />
           ))}
         </div>

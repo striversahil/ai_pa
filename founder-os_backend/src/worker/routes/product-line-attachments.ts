@@ -76,6 +76,7 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
     const specKey = String(form.get('specKey') ?? '');
     const specValue = String(form.get('specValue') ?? '');
     const role = String(form.get('role') ?? '');
+    const roleLabel = String(form.get('roleLabel') ?? '');
     const title = String(form.get('title') ?? '');
     try { await assertAttachmentScope(productId, specKey, specValue); } catch (e: any) { return writeError(c, e); }
     const mime = String(file.type || 'application/octet-stream').slice(0, 120);
@@ -95,7 +96,7 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
     }
     try {
       const attachment = await createUploadAttachment({
-        productId, specKey, specValue, role, title,
+        productId, specKey, specValue, role, roleLabel, title,
         fileName: file.name, mime, size: file.size, storageKey: key, createdBy: await actor(c),
       });
       notifyLive(c, { type: LiveEvent.ProductLine });
@@ -115,6 +116,7 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
         specKey: body?.specKey,
         specValue: body?.specValue,
         role: body?.role,
+        roleLabel: body?.roleLabel,
         title: body?.title,
         url: body?.url,
         createdBy: await actor(c),
@@ -128,7 +130,7 @@ export function registerProductLineAttachmentRoutes(app: Hono<{ Bindings: Bindin
     try { await requireAttachmentWrite(c); } catch (e) { return adminScopeError(c, e); }
     try {
       const body = await readBody(c);
-      const attachment = await updateAttachmentRole(c.req.param('id') ?? '', body?.role);
+      const attachment = await updateAttachmentRole(c.req.param('id') ?? '', body?.role, body?.roleLabel);
       notifyLive(c, { type: LiveEvent.ProductLine });
       return c.json({ attachment });
     } catch (e: any) { return writeError(c, e); }

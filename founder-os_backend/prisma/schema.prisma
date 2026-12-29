@@ -888,8 +888,10 @@ model ProductAttachment {
   product     ProductItem  @relation(fields: [productId], references: [id], onDelete: Cascade)
   specKey     String       @default("")
   specValue   String       @default("")
-  /// diagram | photo | other — order-sheet media slot (mig 0287).
+  /// diagram | photo | video | other | custom — order-sheet media slot (mig 0287/0288).
   role        String       @default("other")
+  /// Custom disposition label when role='custom' (max 80 chars, mig 0288).
+  roleLabel   String       @default("")
   title       String       @default("")
   kind        String       @default("file") // image | video | pdf | file | link
   source      String       @default("upload") // upload | link

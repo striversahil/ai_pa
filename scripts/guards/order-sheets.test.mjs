@@ -61,12 +61,27 @@ describe('order-sheet renderer', () => {
     assert.match(out.html, /Must have/);
     assert.match(out.html, /Pick the chevron profile\./);
     assert.match(out.html, /<select name="spec_cheveron_type"/);
+    assert.match(out.html, /Product video/);
+    assert.match(out.html, /No product video attached for this type\./);
     const must = out.html.slice(out.html.indexOf('Must have'), out.html.indexOf('Optional'));
     assert.match(must, /Cheveron Type/, 'required for chevron_belt');
     assert.match(must, /Width \(mm\)/);
     assert.equal(out.html.includes('{{'), false, 'all placeholders replaced');
     assert.equal(out.html.includes('whenKey'), false, 'formula never rendered');
     assert.equal(out.html.includes('effect'), false);
+  });
+
+  it('renders Product video and custom disposition attachments', () => {
+    const attachments = [
+      attachment({ id: 'vid', role: 'video', kind: 'video', title: 'Demo video', url: '/api/product-line/attachments/vid/file', previewUrl: '' }),
+      attachment({ id: 'guide', role: 'custom', roleLabel: 'Installation guide', kind: 'pdf', title: 'Install guide', url: '/api/product-line/attachments/guide/file', previewUrl: '' }),
+    ];
+    const out = renderMod.renderOrderSheet({
+      product: product(), attachments, template: tplMod.DEFAULT_ORDER_SHEET_TEMPLATE, type: 'chevron_belt',
+    });
+    assert.match(out.html, /<video src="\/api\/product-line\/attachments\/vid\/file" controls/);
+    assert.match(out.html, /Installation guide/);
+    assert.match(out.html, /Install guide/);
   });
 
   it('plain type does not require chevron fields and falls back to available images', () => {
@@ -116,7 +131,23 @@ describe('order-sheet data + routes', () => {
     const card = fe('components', 'attachments', 'AttachmentCard.tsx');
     assert.match(card, /aspect-\[4\/3\]/);
     assert.match(card, /object-contain/);
-    assert.match(card, /Order sheet media role/);
+    assert.match(card, /AttachmentRolePicker/);
+    assert.match(card, /Disposition/);
+    const roles = fe('product-line', 'attachment-roles.ts');
+    assert.match(roles, /Product video/);
+    assert.match(roles, /Custom…/);
+    const picker = fe('components', 'attachments', 'AttachmentRolePicker.tsx');
+    assert.match(picker, /Custom disposition/);
+    assert.match(picker, /ATTACHMENT_ROLE_OPTIONS/);
+    const library = fe('components', 'attachments', 'AttachmentLibrary.tsx');
+    assert.match(library, /Disposition \/ role for new attachment/);
+    assert.match(library, /grid-cols-1 gap-3 lg:grid-cols-\[minmax\(0,300px\)_minmax\(0,1fr\)\]/);
+    assert.match(library, /sm:grid-cols-12/);
+    assert.match(library, /roleLabel: role === "custom"/);
+    const mig2 = be('migrations', '0288_attachment_disposition.sql');
+    assert.match(mig2, /ADD COLUMN "roleLabel"/);
+    assert.match(be('src', 'automations', 'product-line', 'attachments.ts'), /cleanAttachmentDisposition/);
+    assert.match(att, /'diagram' \| 'photo' \| 'video' \| 'other' \| 'custom'/);
   });
 
   it('template store + DM template routes + order-sheet render route are gated and Worker-only', () => {

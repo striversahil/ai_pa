@@ -16,12 +16,24 @@ import {
   type AttachmentProvider,
 } from './attachment-links';
 
-export type AttachmentRole = 'diagram' | 'photo' | 'other';
-export const ATTACHMENT_ROLES: readonly AttachmentRole[] = ['diagram', 'photo', 'other'];
+export type AttachmentRole = 'diagram' | 'photo' | 'video' | 'other' | 'custom';
+export const ATTACHMENT_ROLES: readonly AttachmentRole[] = ['diagram', 'photo', 'video', 'other', 'custom'];
 
 export function cleanAttachmentRole(raw: unknown): AttachmentRole {
   const v = String(raw ?? '').trim().toLowerCase();
   return (ATTACHMENT_ROLES as readonly string[]).includes(v) ? (v as AttachmentRole) : 'other';
+}
+
+export function cleanAttachmentRoleLabel(raw: unknown): string {
+  return String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
+}
+
+/** Normalise the role + custom label pair; a custom role without a label is Other. */
+export function cleanAttachmentDisposition(rawRole: unknown, rawLabel: unknown): { role: AttachmentRole; roleLabel: string } {
+  const role = cleanAttachmentRole(rawRole);
+  if (role !== 'custom') return { role, roleLabel: '' };
+  const roleLabel = cleanAttachmentRoleLabel(rawLabel);
+  return roleLabel ? { role: 'custom', roleLabel } : { role: 'other', roleLabel: '' };
 }
 
 export interface AttachmentRow {
@@ -30,6 +42,7 @@ export interface AttachmentRow {
   specKey: string;
   specValue: string;
   role: AttachmentRole;
+  roleLabel: string;
   title: string;
   kind: AttachmentKind;
   source: 'upload' | 'link';
@@ -71,12 +84,14 @@ export function attachmentOut(r: any): AttachmentRow {
   const fileUrl = `/api/product-line/attachments/${id}/file`;
   const title = String(r?.title ?? '').trim() || String(r?.fileName ?? '').trim() || link?.title || 'Attachment';
   const uploadPreview = kind === 'image' ? fileUrl : '';
+  const disposition = cleanAttachmentDisposition(r?.role, r?.roleLabel);
   return {
     id,
     productId: String(r?.productId ?? ''),
     specKey: String(r?.specKey ?? ''),
     specValue: String(r?.specValue ?? ''),
-    role: cleanAttachmentRole(r?.role),
+    role: disposition.role,
+    roleLabel: disposition.roleLabel,
     title,
     kind,
     source,
@@ -155,6 +170,7 @@ export async function createUploadAttachment(input: {
   specKey?: unknown;
   specValue?: unknown;
   role?: unknown;
+  roleLabel?: unknown;
   title?: unknown;
   fileName: string;
   mime: string;
@@ -164,13 +180,15 @@ export async function createUploadAttachment(input: {
 }): Promise<AttachmentRow> {
   const scope = await assertAttachmentScope(input.productId, input.specKey, input.specValue);
   const kind = classifyAttachmentFile(input.fileName, input.mime);
+  const disposition = cleanAttachmentDisposition(input.role, input.roleLabel);
   const row = await (prisma as any).productAttachment.create({
     data: {
       id: crypto.randomUUID(),
       productId: scope.productId,
       specKey: scope.specKey,
       specValue: scope.specValue,
-      role: cleanAttachmentRole(input.role),
+      role: disposition.role,
+      roleLabel: disposition.roleLabel,
       title: str(input.title, 300) || str(input.fileName, 300) || 'Attachment',
       kind,
       source: 'upload',
@@ -193,19 +211,22 @@ export async function createLinkAttachment(input: {
   specKey?: unknown;
   specValue?: unknown;
   role?: unknown;
+  roleLabel?: unknown;
   title?: unknown;
   url: unknown;
   createdBy: string;
 }): Promise<AttachmentRow> {
   const parsed = parseAttachmentLink(input.url);
   const scope = await assertAttachmentScope(input.productId, input.specKey, input.specValue);
+  const disposition = cleanAttachmentDisposition(input.role, input.roleLabel);
   const row = await (prisma as any).productAttachment.create({
     data: {
       id: crypto.randomUUID(),
       productId: scope.productId,
       specKey: scope.specKey,
       specValue: scope.specValue,
-      role: cleanAttachmentRole(input.role),
+      role: disposition.role,
+      roleLabel: disposition.roleLabel,
       title: str(input.title, 300) || parsed.title,
       kind: parsed.kind,
       source: 'link',
@@ -223,13 +244,14 @@ export async function createLinkAttachment(input: {
   return attachmentOut(row);
 }
 
-/** Change the order-sheet media slot of one attachment (diagram/photo/other). */
-export async function updateAttachmentRole(id: string, rawRole: unknown): Promise<AttachmentRow> {
+/** Change the order-sheet media slot / custom disposition of one attachment. */
+export async function updateAttachmentRole(id: string, rawRole: unknown, rawLabel?: unknown): Promise<AttachmentRow> {
   const row = await (prisma as any).productAttachment.findUnique({ where: { id: String(id) } }).catch(() => null);
   if (!row) fail('attachment not found');
+  const disposition = cleanAttachmentDisposition(rawRole, rawLabel);
   const updated = await (prisma as any).productAttachment.update({
     where: { id: String(id) },
-    data: { role: cleanAttachmentRole(rawRole) },
+    data: { role: disposition.role, roleLabel: disposition.roleLabel },
   });
   return attachmentOut(updated);
 }
