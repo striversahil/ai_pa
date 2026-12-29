@@ -6,6 +6,7 @@
 // R2 bucket under `product-line/`. Link rows store the normalised URL and the
 // pure parser (attachment-links.ts) derives preview/download targets on read.
 import { prisma } from '../../shared/prisma';
+import { getD1Database } from '../../shared/prisma-d1';
 import { fail, str, touched } from './write-common';
 import {
   ATTACHMENT_KINDS,
@@ -80,6 +81,22 @@ export function attachmentOut(r: any): AttachmentRow {
     createdAt: String(r?.createdAt ?? ''),
     createdBy: String(r?.createdBy ?? ''),
   };
+}
+
+/** Attachment count per product — one grouped read for the catalogue badge. */
+export async function attachmentCountsByProduct(): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const db = getD1Database();
+  if (!db || typeof db.prepare !== 'function') return out;
+  try {
+    const res: any = await db.prepare(
+      'SELECT productId, COUNT(*) AS n FROM ProductAttachment GROUP BY productId',
+    ).all();
+    for (const r of ((res?.results ?? []) as any[])) {
+      out.set(String(r.productId ?? ''), Number(r.n) || 0);
+    }
+  } catch { /* table not migrated yet — counts stay 0 */ }
+  return out;
 }
 
 export async function listProductAttachments(productId: string): Promise<AttachmentRow[]> {

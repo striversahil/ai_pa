@@ -92,6 +92,7 @@ import { registerIntegrationsRunnerRoutes } from './worker/routes/integrations-r
 import { registerWebhookRoutes } from './worker/routes/webhooks';
 import { registerApFlowRoutes } from './worker/routes/ap-flow';
 import { registerSalesObjectionsRoutes } from './worker/routes/sales-objections';
+import { registerSalesProductRoutes } from './worker/routes/sales-products';
 import { registerNotificationRoutes } from './worker/routes/notifications';
 import { registerOpsRoutes } from './worker/routes/ops';
 import { registerWorkRoutes } from './worker/routes/work';
@@ -186,6 +187,7 @@ registerIntegrationRoutes(app);
 registerIntegrationsGatewayRoutes(app);
 registerIntegrationsRunnerRoutes(app);
 registerSalesObjectionsRoutes(app);
+registerSalesProductRoutes(app);
 // Registered BEFORE work.ts so the richer notification API owns
 // /api/notifications (work.ts keeps the legacy Phase-6a handlers).
 registerNotificationRoutes(app);

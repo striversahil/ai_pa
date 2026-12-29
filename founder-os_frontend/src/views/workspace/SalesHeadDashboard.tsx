@@ -23,6 +23,7 @@ const TelecallingDashboard = dynamic(() => import("@/components/TelecallingDashb
 const Analyzer = dynamic(() => import("@/components/QuoteAnalyzer"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("@/components/campaigns/CampaignsPanel"), { ssr: false });
 const QuotationBoard = dynamic(() => import("@/components/core-quote/QuotationBoard"), { ssr: false });
+const SalesProductsTab = dynamic(() => import("@/components/sales-products/SalesProductsTab"), { ssr: false });
 const LeadEnginePanel = dynamic(() => import("@/components/lead-engine/LeadEnginePanel"), { ssr: false });
 const MasterDataView = dynamic(() => import("@/components/master-data/MasterDataView"), { ssr: false });
 const SalesDispatchPanel = dynamic(() => import("@/components/SalesDispatchPanel"), { ssr: false });
@@ -32,6 +33,7 @@ const SalesControllerPanel = dynamic(() => import("@/components/SalesControllerP
 
 const PANELS: Record<SalesTab, React.ComponentType> = {
   quotation: QuotationBoard,
+  products: SalesProductsTab,
   "quick-capture": LeadEnginePanel,
   leaderboard: TelecallingDashboard,
   campaigns: CampaignsPanel,

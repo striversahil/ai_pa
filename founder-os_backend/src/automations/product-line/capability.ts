@@ -45,13 +45,19 @@ export function catalogueCapability(me: CapabilityViewer | null | undefined): Ca
   return isFullCatalogue(me) ? 'full' : 'restricted';
 }
 
-/** Product media is shared with the Digital Marketing Product Database tab.
- *  Product Line readers/writers keep access; `digital-marketing` scope may
- *  read and manage attachments only (never rates or product definitions). */
+/** Product media is shared with the Digital Marketing Product Database tab
+ *  and Sales → Products (read-only). Product Line readers/writers keep access;
+ *  `digital-marketing` may read and manage attachments; Sales workspace viewers
+ *  (`telecalling` / `sales-head` / `sales`) may read previews/downloads only
+ *  (never rates, definitions or attachment writes). */
 export function canReadProductAttachments(me: CapabilityViewer | null | undefined): boolean {
   if (me?.isAdmin) return true;
   if (canReadCatalogue(me)) return true;
-  return scopesOf(me).includes(ScopeKeys.DigitalMarketing);
+  const s = scopesOf(me);
+  return s.includes(ScopeKeys.DigitalMarketing)
+    || s.includes(ScopeKeys.Telecalling)
+    || s.includes(ScopeKeys.SalesHead)
+    || s.includes(ScopeKeys.Sales);
 }
 
 export function canWriteProductAttachments(me: CapabilityViewer | null | undefined): boolean {

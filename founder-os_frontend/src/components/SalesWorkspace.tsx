@@ -20,6 +20,7 @@ const TelecallingDashboard = dynamic(() => import("./TelecallingDashboard"), { s
 const Analyzer = dynamic(() => import("./QuoteAnalyzer"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("./campaigns/CampaignsPanel"), { ssr: false });
 const QuotationBoard = dynamic(() => import("./core-quote/QuotationBoard"), { ssr: false });
+const SalesProductsTab = dynamic(() => import("./sales-products/SalesProductsTab"), { ssr: false });
 const LeadEnginePanel = dynamic(() => import("./lead-engine/LeadEnginePanel"), { ssr: false });
 const DigitalLeadAlert = dynamic(() => import("./lead-engine/DigitalLeadAlert"), { ssr: false });
 const MasterDataView = dynamic(() => import("./master-data/MasterDataView"), { ssr: false });
@@ -52,6 +53,7 @@ export default function SalesWorkspace() {
       onChange={(k) => setActive(k)}
     >
       {active === "quotation" && <QuotationBoard />}
+      {active === "products" && <SalesProductsTab />}
       {active === "quick-capture" && (
         <LeadEnginePanel
           openCaptureSignal={leadCaptureSignal}

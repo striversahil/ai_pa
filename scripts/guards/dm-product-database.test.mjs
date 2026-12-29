@@ -3,6 +3,7 @@
 // The tab reuses Product Line's catalogue + ProductAttachment media (no rates
 // leak, no second attachment gallery). Digital Marketing scope can read the
 // product database and manage media through the shared attachment guards.
+// Sales → Products reads the same media read-only (guard sales-products.test.mjs).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -59,7 +60,8 @@ describe('Digital Marketing Product Database tab', () => {
     assert.equal(capability.canWriteProductAttachments({ scopes: ['digital-marketing'] }), true);
     assert.equal(capability.canReadCatalogue({ scopes: ['digital-marketing'] }), false);
     assert.equal(capability.canWriteCatalogue({ scopes: ['digital-marketing'] }), false);
-    assert.equal(capability.canReadProductAttachments({ scopes: ['telecalling'] }), false);
+    assert.equal(capability.canReadProductAttachments({ scopes: ['telecalling'] }), true);
+    assert.equal(capability.canWriteProductAttachments({ scopes: ['telecalling'] }), false);
     assert.equal(capability.canWriteProductAttachments({ scopes: [] }), false);
     assert.equal(capability.canWriteProductAttachments({ isAdmin: true, scopes: [] }), true);
 

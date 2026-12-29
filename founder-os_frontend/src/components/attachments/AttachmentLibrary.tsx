@@ -34,9 +34,10 @@ interface Props {
   typeSpecKey: string;
   typeChoices: string[];
   canEdit: boolean;
-  onUpload: (files: File[], scope: AttachmentScope) => Promise<void>;
-  onAddLink: (input: AttachmentLinkInput) => Promise<void>;
-  onDelete: (att: ProductAttachment) => Promise<void>;
+  /** Optional so a read-only caller (Sales → Products) can omit mutations. */
+  onUpload?: (files: File[], scope: AttachmentScope) => Promise<void>;
+  onAddLink?: (input: AttachmentLinkInput) => Promise<void>;
+  onDelete?: (att: ProductAttachment) => Promise<void>;
   heading?: string;
   className?: string;
 }
@@ -68,7 +69,7 @@ export function AttachmentLibrary({
   }, [linkUrl]);
 
   const uploadFiles = async (files: FileList | null) => {
-    if (!files?.length || busy || !canEdit) return;
+    if (!files?.length || busy || !canEdit || !onUpload) return;
     setBusy(true);
     setErr(null);
     try {
@@ -79,7 +80,7 @@ export function AttachmentLibrary({
   };
 
   const addLink = async () => {
-    if (!linkUrl.trim() || busy || !canEdit) return;
+    if (!linkUrl.trim() || busy || !canEdit || !onAddLink) return;
     setBusy(true);
     setErr(null);
     try {
@@ -97,7 +98,7 @@ export function AttachmentLibrary({
   const remove = async () => {
     const att = confirmDelete;
     setConfirmDelete(null);
-    if (!att) return;
+    if (!att || !onDelete) return;
     setBusy(true);
     setErr(null);
     try { await onDelete(att); }
@@ -196,7 +197,7 @@ export function AttachmentLibrary({
       ) : visible.length ? (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {visible.map((att) => (
-            <AttachmentCard key={att.id} att={att} canEdit={canEdit} onPreview={setViewer} onDelete={setConfirmDelete} />
+            <AttachmentCard key={att.id} att={att} canEdit={canEdit && !!onDelete} onPreview={setViewer} onDelete={setConfirmDelete} />
           ))}
         </div>
       ) : (

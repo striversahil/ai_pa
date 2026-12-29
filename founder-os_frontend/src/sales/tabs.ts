@@ -14,7 +14,7 @@ import { masterCapabilities } from "@/master-data/permissions";
 import { hasSalesManagerAccess } from "@/components/sales-controller-panel/helpers";
 import { useCampaignAccess } from "@/campaigns/api";
 
-export type SalesTab = "quotation" | "quick-capture" | "leaderboard" | "campaigns" | "analyzer" | "master" | "dispatch" | "field" | "objections" | "controller";
+export type SalesTab = "quotation" | "products" | "quick-capture" | "leaderboard" | "campaigns" | "analyzer" | "master" | "dispatch" | "field" | "objections" | "controller";
 
 export interface SalesTabDef {
   key: SalesTab;
@@ -49,6 +49,9 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     // Quotes (was Quotation 2026-12-16): every local quote in one floor-style
     // list; accepting one raises its Sales Order. No external source.
     if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotes", icon: "🧾" });
+    // Products: read-only Product Line encyclopedia for Sales (all specs,
+    // resolved required specs by type, every attachment preview/download).
+    if (canView(me, "telecalling")) out.push({ key: "products", label: "Products", icon: "📚" });
     // Campaigns: timed dialer campaigns — sales head / root and team leads only.
     if (canCampaigns) out.push({ key: "campaigns", label: "Campaigns", icon: "🎯" });
     // Analyzer: local quote analysis, same audience as the leaderboard.
