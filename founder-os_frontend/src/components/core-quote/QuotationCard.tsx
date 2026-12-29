@@ -9,6 +9,8 @@ import { quoteStatusLabel, type QuoteRow } from "@/core-quote/queue";
 import { LIFECYCLE_META, type Lifecycle } from "@/crm/types";
 import { REGIONS } from "@/telecalling/regions";
 import SegmentChip from "@/components/SegmentChip";
+import { analysisChips, CHIP_TONE, quoteVerdict, VERDICT_TONE } from "@/core-quote/analysis";
+import { relativeTime } from "@/master-data/normalize";
 
 const CHIP: Record<string, string> = {
   draft: "border-zinc-400/40 bg-zinc-500/10 text-zinc-600 dark:text-zinc-300",
@@ -95,6 +97,39 @@ export default function QuotationCard({ row, onOpen }: {
         <Fact label="Region" value={regionLabel(row.region)} />
         {row.sourceEstimateNumber ? <Fact label="Estimate" value={row.sourceEstimateNumber} /> : null}
       </div>
+
+      {q.status === "sent" && q.analysis ? (
+        <div className="mt-2.5 rounded-xl border border-zinc-100 bg-zinc-50/70 p-2.5 dark:border-zinc-800 dark:bg-zinc-950/30">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${VERDICT_TONE[quoteVerdict(q.analysis).tone]}`}
+              title={quoteVerdict(q.analysis).detail}
+            >
+              {quoteVerdict(q.analysis).label}
+            </span>
+            {analysisChips(q.analysis).map((chip) => (
+              <span key={chip.label} className={`rounded-full border px-2 py-0.5 text-[9px] font-semibold ${CHIP_TONE[chip.tone]}`}>
+                {chip.label}
+              </span>
+            ))}
+          </div>
+          {q.analysis.note ? (
+            <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-zinc-600 dark:text-zinc-300" title={q.analysis.note.text}>
+              “{q.analysis.note.text}”
+            </p>
+          ) : (
+            <p className="mt-1.5 text-[11px] italic text-zinc-400">No follow-up note recorded yet.</p>
+          )}
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-[9px] text-zinc-400">
+            {q.analysis.note ? <span>{q.analysis.note.author || "Agent"} · {relativeTime(q.analysis.note.at)}</span> : null}
+            {q.analysis.state === "pending" ? <span className="font-semibold text-sky-500">Analysing…</span> : null}
+            {q.analysis.state === "failed" ? <span className="font-semibold text-amber-500">Retrying analysis</span> : null}
+            {q.analysis.state === "ready" && q.analysis.reasoning ? (
+              <span className="min-w-0 truncate" title={q.analysis.reasoning}>Why: {q.analysis.reasoning}</span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[10px]">
         <Pill tone={row.stale ? "amber" : "zinc"} label={ago(row.at)} />

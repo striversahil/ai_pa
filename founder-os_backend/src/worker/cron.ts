@@ -448,6 +448,21 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
     );
   }
 
+  // Quotes follow-up analyzer: analyze new/retried sent-quote notes (up to 2
+  // per minute, sequential) and backfill historical sent quotes. The note/send
+  // write path also kicks an immediate attempt via waitUntil.
+  ctx.waitUntil((async () => {
+    try {
+      const { drainQuoteAnalysis } = await import('../modules/core-quote/analysis');
+      const r = await drainQuoteAnalysis(env, { limit: 2 });
+      if (r.analyzed || r.failed) {
+        console.log(`[cron] quote-analysis candidates=${r.candidates} analyzed=${r.analyzed} failed=${r.failed} skipped=${r.skipped}`);
+      }
+    } catch (e: any) {
+      console.error('[cron] quote-analysis failed:', String(e?.message ?? e).slice(0, 180));
+    }
+  })());
+
   // GitHub Actions dispatcher — fire workflow_dispatch for every due workflow.
   const token = env.GITHUB_ACCESS_TOKEN;
   if (!token) {

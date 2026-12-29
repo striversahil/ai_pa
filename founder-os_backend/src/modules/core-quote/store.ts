@@ -101,12 +101,47 @@ export async function listQuotes(
       lastNoteAt: s(r.lastNoteAt),
       sourceEstimateNumber: s(r.sourceEstimateNumber),
       sourceEnquiryNumber: s(r.sourceEnquiryNumber),
+      latestNote: metaRow.latestNote ?? null,
+      analysis: metaRow.analysis,
     };
   }).filter(Boolean) as Array<QuoteRow & { lastNoteAt: string; sourceEstimateNumber: string; sourceEnquiryNumber: string }>;
   return {
     ...pageResult(rows, total, req),
     facets,
   };
+}
+
+/** Every quote matching the current filters/sort (all pages) for Copy actions.
+ *  Same meta pass + sort as the board so copied rows and KPI counts agree. */
+export async function listQuotesForExport(
+  d1: any, f: ListFilters, q = '',
+): Promise<Array<QuoteRow & { segment: string; analysis: any; latestNote: any; sourceEstimateNumber: string; sourceEnquiryNumber: string }>> {
+  const meta = await loadQuoteMeta(d1, f, q);
+  const filtered = sortQuoteMeta(filterQuoteMeta(meta, f), f.sort ?? '');
+  if (!filtered.length) return [];
+  const all: any[] = [];
+  for (let i = 0; i < filtered.length; i += 80) {
+    const chunk = filtered.slice(i, i + 80).map((r) => r.id);
+    const res: any = await d1.prepare(
+      `SELECT cq.*, ${SO_SQL}, ${LISTED_SQL}, en.estNumber AS sourceEstimateNumber, en.enquiryNumber AS sourceEnquiryNumber
+         FROM ${QUOTE_FROM} WHERE cq.id IN (${chunk.map(() => '?').join(',')})`,
+    ).bind(...chunk).all().catch(() => ({ results: [] }));
+    all.push(...((res?.results ?? []) as any[]));
+  }
+  const byId = new Map(all.map((r) => [s(r.id), r]));
+  return filtered.map((m) => {
+    const r = byId.get(m.id);
+    if (!r) return null;
+    return {
+      ...toQuote(r),
+      segment: m.segment,
+      lastNoteAt: s(r.lastNoteAt),
+      sourceEstimateNumber: s(r.sourceEstimateNumber),
+      sourceEnquiryNumber: s(r.sourceEnquiryNumber),
+      latestNote: m.latestNote ?? null,
+      analysis: m.analysis,
+    };
+  }).filter(Boolean) as any;
 }
 
 export async function getQuote(d1: any, id: string): Promise<QuoteRow | null> {
@@ -125,7 +160,8 @@ export async function listItems(quoteId: string): Promise<CoreQuoteItem[]> {
 
 export async function listComments(quoteId: string): Promise<QuoteComment[]> {
   const rows = await db().coreQuoteComment.findMany({ where: { quoteId }, orderBy: { at: 'desc' } });
-  return (rows as any[]).map(toComment);
+  return (rows as any[]).map(toComment)
+    .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
 }
 
 export async function listAttachments(quoteId: string): Promise<QuoteAttachment[]> {

@@ -11,17 +11,19 @@
 // `crm` too, so the dispatch floor's Unscheduled tab shows it live.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
-import { createEnquiryStore, notifyLive, LiveEvent, type Bindings } from '../context';
+import { background, createEnquiryStore, notifyLive, LiveEvent, type Bindings } from '../context';
 import { getViewer } from '../viewer';
 import { readBody, writeError } from '../http';
 import { parsePageQuery } from '../../shared/paging';
 import { loadLabelResolver, resolvePlatformActorName } from '../../shared/employee-name-store';
-import { listQuotes } from '../../modules/core-quote/store';
+import { listQuotes, listQuotesForExport } from '../../modules/core-quote/store';
 import { quoteNeighbors } from '../../modules/core-quote/neighbors';
 import type { ListFilters } from '../../modules/core-quote/query';
 import { listQuoteAudit } from '../../modules/core-quote/audit';
 import { addNote, createFromEnquiry, patchQuote, quoteDetail, transitionQuote } from '../../modules/core-quote/service';
 import { cloneQuote } from '../../modules/core-quote/clone';
+import { analyzeQuoteIfNeeded } from '../../modules/core-quote/analysis';
+import { parseAnalysisFilters } from '../../modules/core-quote/analysis-pure';
 import { canUseQuotes, QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
 import { QUOTE_STATUSES } from '../../modules/core-quote/types';
 import type { QuoteAction } from '../../modules/core-quote/pure';
@@ -86,6 +88,7 @@ function listFilters(c: any): ListFilters {
     valueMax: num(c.req.query('valueMax')),
     followUpDue: flag(c.req.query('followUpDue')),
     hasSo: hasSoRaw === 'yes' || hasSoRaw === 'no' ? hasSoRaw : '',
+    analysis: parseAnalysisFilters(c.req.query('analysis')),
     sort: String(c.req.query('sort') ?? ''),
   };
 }
@@ -98,6 +101,17 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const fix = await nameFixer();
       return c.json({ ...page, rows: page.rows.map((r) => presentQuote(r, fix)) });
     } catch (e) { return writeError(c, e, 'quotations failed'); }
+  });
+
+  // All matching quotes (every page) for Copy Filtered Quotes / Analytics / Prompt.
+  app.get('/api/core-quotes/export', async (c) => {
+    try {
+      await actorOr403(c);
+      const req = parsePageQuery((k) => c.req.query(k));
+      const rows = await listQuotesForExport(c.env.DB, listFilters(c), req.q);
+      const fix = await nameFixer();
+      return c.json({ rows: rows.map((r) => presentQuote(r, fix)), total: rows.length });
+    } catch (e) { return writeError(c, e, 'quote export failed'); }
   });
 
   app.get('/api/core-quotes/:id/neighbors', async (c) => {
@@ -161,6 +175,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       const actor = await actorOr403(c);
       const r = await addNote(c.env.DB, c.req.param('id'), (await readBody(c))?.text, actor);
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'comment', id: r.comment.quoteId });
+      background(c, analyzeQuoteIfNeeded(c.env, r.comment.quoteId));
       return c.json({ ok: true, ...r });
     } catch (e) { return writeError(c, e, 'comment failed'); }
   });
@@ -192,6 +207,9 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       // (Sent → Accepted / Declined) — refresh the enquiry list too.
       if (r.quote?.enquiryId) notifyLive(c, { type: LiveEvent.Enquiries, action: 'quoted', id: String(r.quote.enquiryId) });
       if (r.so && !r.so.replay) notifyLive(c, { type: 'crm', action: 'created-from-quotation', soNumber: r.so.soNumber });
+      if (action === 'send' && r.quote?.status === 'sent') {
+        background(c, analyzeQuoteIfNeeded(c.env, r.quote.id));
+      }
       return c.json({ ok: true, ...r, quote: presentQuote(r.quote, await nameFixer()) });
     } catch (e) { return writeError(c, e, `${action} failed`); }
   });

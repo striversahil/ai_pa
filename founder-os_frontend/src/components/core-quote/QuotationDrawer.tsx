@@ -15,19 +15,18 @@ import { quoteStatusLabel } from "@/core-quote/queue";
 import {
   DISPATCH_CATEGORIES,
   DISPATCH_REMARKS_MAX,
-  dispatchCategoryLabel,
-  dispatchMethodLabel,
   dispatchRemarksPlaceholder,
   resolveDispatchSelection,
 } from "@/core-quote/dispatch-config";
 import { useQuote } from "@/core-quote/useQuote";
 import type { QuoteQueryParams } from "@/core-quote/api";
-import { LIFECYCLE_META } from "@/crm/types";
 import QuoteAuditTrail from "./QuoteAuditTrail";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import QuoteDocumentView from "./QuoteDocumentView";
 import QuoteEditDetails from "./QuoteEditDetails";
 import QuoteNotes from "./QuoteNotes";
+import QuoteAnalysisPanel from "./QuoteAnalysisPanel";
+import QuoteSoBanner from "./QuoteSoBanner";
 import SegmentChip from "@/components/SegmentChip";
 
 type Pane = "document" | "items";
@@ -186,37 +185,7 @@ export default function QuotationDrawer({
           ) : null}
         </div>
 
-        {quote.soNumber ? (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200">
-            <span className="font-mono font-semibold">{quote.soNumber}</span>
-            {order ? (
-              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${LIFECYCLE_META[order.lifecycle]?.chip ?? ""}`}>
-                {LIFECYCLE_META[order.lifecycle]?.label ?? order.lifecycle}
-              </span>
-            ) : null}
-            <span className="font-semibold">{inr(Number(order?.value ?? quote.soValue ?? 0) || 0)}</span>
-            <span className="text-emerald-700/80 dark:text-emerald-300/80">
-              {order
-                ? order.lifecycle === "cancelled"
-                  ? "sales order cancelled at dispatch"
-                  : `${order.itemCount ?? order.items?.length ?? 0} line(s) on the dispatch floor`
-                : "linked sales order on the dispatch floor"}
-            </span>
-            {order?.dispatchRefNo || order?.dispatchNote ? (
-              <p className="w-full border-t border-emerald-500/20 pt-1.5 text-[11px] text-emerald-800/90 dark:text-emerald-200/90">
-                {order.dispatchRefNo ? <span className="font-mono font-semibold">Ref {order.dispatchRefNo}</span> : null}
-                {order.dispatchCategory || order.dispatchMethod ? (
-                  <span className="ml-2 font-semibold">
-                    Transport &amp; Delivery: {dispatchCategoryLabel(order.dispatchCategory)}
-                    {order.dispatchMethod ? ` → ${dispatchMethodLabel(order.dispatchCategory, order.dispatchMethod)}` : ""}
-                  </span>
-                ) : null}
-                {order.dispatchRemarks ? <span className="block whitespace-pre-wrap">{order.dispatchRemarks}</span> : null}
-                {order.dispatchNote ? <span className="whitespace-pre-wrap">{order.dispatchRefNo || order.dispatchCategory ? " — " : ""}{order.dispatchNote}</span> : null}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
+        <QuoteSoBanner quote={quote} order={order} />
         {msg && pane !== "items" ? <p className={`text-xs font-semibold ${msg.tone === "ok" ? "text-emerald-600" : "text-[var(--color-danger)]"}`}>{msg.text}</p> : null}
 
         {/* Wide sheet (like Customer Master): the document takes the main
@@ -276,9 +245,10 @@ export default function QuotationDrawer({
               <Fact label="Sub total" value={inr(Number(quote.subTotal) || 0)} />
               <Fact label="GST" value={inr(Number(quote.gstTotal) || 0)} />
             </dl>
+            <QuoteAnalysisPanel analysis={detail.analysis ?? quote.analysis} sent={quote.status === "sent"} />
             <div>
               <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Follow-up notes</h4>
-              <QuoteNotes comments={detail.comments} onAdd={q.addNote} />
+              <QuoteNotes comments={detail.comments} onAdd={async (text) => { const r = await q.addNote(text); onChanged?.(); return r; }} />
             </div>
             <QuoteAuditTrail rows={q.audit} />
           </aside>

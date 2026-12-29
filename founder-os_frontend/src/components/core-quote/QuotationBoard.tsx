@@ -12,7 +12,7 @@
 // quote like EST-024119 (quote no EST-26110129) is always findable.
 import React, { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Clock, FileText, RefreshCw, Search, Send, Wallet, type LucideIcon } from "lucide-react";
-import { useLiveQuery } from "@/hooks/useLiveData";
+import { useLiveEvent } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { useSavedFilterViews } from "@/hooks/useSavedFilterViews";
 import { usePagedQuery } from "@/hooks/usePagedQuery";
@@ -21,8 +21,9 @@ import { inrShort } from "@/lib/format";
 import { fetchOrganizations, ORG_EVENTS } from "@/sales/organizations";
 import { OPEN_QUOTE_STATUSES, UNMAPPED, UNMAPPED_ORG, quoteRow, type QuoteListTab } from "@/core-quote/queue";
 import { quoteValueBounds, quoteValueLabel, reverseQuoteSort, type QuoteValueFilterState } from "@/core-quote/filters";
+import { analysisChipLabel, parseAnalysisFilters, serializeAnalysisFilters, type AnalysisFilter } from "@/core-quote/analysis";
 import { segmentLabel, segmentPillClass } from "@/components/SegmentChip";
-import type { CoreQuote } from "@/core-quote/types";
+import type { AnalysisField, CoreQuote } from "@/core-quote/types";
 import type { QuotePage, QuoteQueryParams } from "@/core-quote/api";
 import { REGIONS } from "@/telecalling/regions";
 import { DispatchSkeleton } from "@/crm/DispatchSkeleton";
@@ -30,6 +31,7 @@ import { MemoQuotationCard } from "./QuotationCard";
 import QuotationDrawer from "./QuotationDrawer";
 import QuoteFilterExtras from "./QuoteFilterExtras";
 import QuoteSortControl from "./QuoteSortControl";
+import QuoteAnalysisStrip from "./QuoteAnalysisStrip";
 
 const PAGE = 50;
 const TABS: Array<{ key: QuoteListTab; label: string }> = [
@@ -53,6 +55,7 @@ export default function QuotationBoard() {
   const [to, setTo] = useState("");
   const [followUpDue, setFollowUpDue] = useState(false);
   const [hasSo, setHasSo] = useState<string[]>([]);
+  const [analysis, setAnalysis] = useState<AnalysisFilter[]>([]);
   const [openQuote, setOpenQuote] = useState<{ id: string; initialPane?: "document" | "items" } | null>(null);
   const saved = useSavedFilterViews("quotes-board-filter-views");
 
@@ -62,14 +65,18 @@ export default function QuotationBoard() {
   const valueBounds = useMemo(() => quoteValueBounds(valueFilter.op, valueFilter.a, valueFilter.b), [valueFilter]);
   const valueActive = valueBounds.valueMin !== undefined || valueBounds.valueMax !== undefined;
   const statusParam = tab === "open" ? OPEN_QUOTE_STATUSES.join(",") : tab;
+  const analysisParam = serializeAnalysisFilters(analysis);
   const list = usePagedQuery<CoreQuote, QuotePage>("/core-quotes", {
     events: ["core-quotes"],
     filters: {
       status: statusParam, region, org, segment, from, to,
       valueMin: valueBounds.valueMin ?? "", valueMax: valueBounds.valueMax ?? "",
-      followUpDue: followUpDue ? "1" : "", hasSo: hasSo.join(","), sort,
+      followUpDue: followUpDue ? "1" : "", hasSo: hasSo.join(","), analysis: analysisParam, sort,
     },
     limit: PAGE,
+  });
+  useLiveEvent((e) => {
+    if (e.type === "core-quotes" && e.action === "analysis") list.refresh();
   });
   const orgsLive = useSharedLiveQuery("sales:organizations", fetchOrganizations, { events: ORG_EVENTS, pollMs: 120_000, staleMs: 300_000 });
   const organizations = orgsLive.data?.organizations ?? [];
@@ -93,8 +100,9 @@ export default function QuotationBoard() {
     valueMax: valueBounds.valueMax,
     followUpDue,
     hasSo: hasSo.join(","),
+    analysis: analysisParam,
     sort,
-  }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, followUpDue, hasSo, sort]);
+  }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, followUpDue, hasSo, analysisParam, sort]);
 
   useEffect(() => {
     if (list.page > list.totalPages) list.setPage(list.totalPages);
@@ -149,6 +157,10 @@ export default function QuotationBoard() {
     ...(from ? [{ key: "from", label: `Created from ${from}`, onRemove: () => setFrom("") }] : []),
     ...(to ? [{ key: "to", label: `Created to ${to}`, onRemove: () => setTo("") }] : []),
     ...(followUpDue ? [{ key: "due", label: "Follow-up due only", onRemove: () => setFollowUpDue(false) }] : []),
+    ...analysis.map((f) => ({
+      key: `analysis:${f.field}`, label: analysisChipLabel(f),
+      onRemove: () => setAnalysis((prev) => prev.filter((x) => x.field !== f.field)),
+    })),
     ...hasSo.map((v) => ({
       key: `so:${v}`,
       label: v === "yes" ? "Sales order linked" : "Sales order not linked",
@@ -171,9 +183,15 @@ export default function QuotationBoard() {
     }),
   ];
   const resetFilters = () => {
-    setSegments([]); setRegions([]); setOrgs([]); setHasSo([]); setFollowUpDue(false);
+    setSegments([]); setRegions([]); setOrgs([]); setHasSo([]); setFollowUpDue(false); setAnalysis([]);
     setValueFilter({ op: "above", a: "", b: "" }); setFrom(""); setTo("");
   };
+  const toggleAnalysis = (field: AnalysisField) => setAnalysis((prev) =>
+    prev.some((f) => f.field === field) ? prev.filter((f) => f.field !== field) : [...prev, { field, reverse: false }]);
+  const reverseAnalysis = (field: AnalysisField) => setAnalysis((prev) =>
+    prev.some((f) => f.field === field)
+      ? prev.map((f) => (f.field === field ? { ...f, reverse: !f.reverse } : f))
+      : [...prev, { field, reverse: true }]);
 
   return (
     <div className="space-y-5 text-zinc-900 dark:text-zinc-100">
@@ -228,6 +246,17 @@ export default function QuotationBoard() {
         })}
       </nav>
 
+      {tab === "sent" ? (
+        <QuoteAnalysisStrip
+          counts={facets?.analysisCounts}
+          active={analysis}
+          onToggle={toggleAnalysis}
+          onReverse={reverseAnalysis}
+          filters={navFilters}
+          total={list.total}
+        />
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative min-w-[220px] flex-1 max-w-xl basis-full sm:basis-auto">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
@@ -258,7 +287,7 @@ export default function QuotationBoard() {
           onSaveView={(label) => saved.save(label, {
             status: "",
             groups: { segments, regions, orgs, so: hasSo, flags: followUpDue ? ["due"] : [] },
-            meta: { valueFilter, from, to, sort },
+            meta: { valueFilter, from, to, sort, analysis: analysisParam },
           })}
           onApplyView={(v) => {
             setSegments(Array.isArray(v.groups?.segments) ? v.groups.segments : []);
@@ -276,6 +305,7 @@ export default function QuotationBoard() {
             setFrom(typeof meta.from === "string" ? meta.from : "");
             setTo(typeof meta.to === "string" ? meta.to : "");
             setSort(typeof meta.sort === "string" ? meta.sort : "newest");
+            setAnalysis(parseAnalysisFilters(meta.analysis));
           }}
           onDeleteView={saved.remove}
         />

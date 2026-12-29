@@ -4,8 +4,12 @@
 import { OPEN_QUOTE_STATUSES } from './queues';
 import {
   orgFilterValues, regionFilterValues, segmentFilterValues,
-  type ListFilters, type QuoteFacets,
+  type AnalysisCount, type ListFilters, type QuoteFacets,
 } from './query';
+import {
+  ANALYSIS_FIELDS, analysisMatches, quoteMetaAnalysisFlags,
+  type QuoteAnalysisView, type QuoteNotePreview,
+} from './analysis-pure';
 import type { QuoteSegment } from './types';
 
 export interface QuoteMetaRow {
@@ -20,6 +24,9 @@ export interface QuoteMetaRow {
   activityAt: string;
   segment: QuoteSegment;
   soId: string;
+  /** Latest human note (kind='note') and its effective analyzer view. */
+  latestNote?: QuoteNotePreview | null;
+  analysis?: QuoteAnalysisView;
 }
 
 export type QuoteSortKey =
@@ -67,13 +74,16 @@ function matchers(f: ListFilters, now: number) {
   const segKey = (r: QuoteMetaRow) => r.segment || 'unclassified';
   const segOk = (r: QuoteMetaRow) => !segFilter.length || segFilter.includes(segKey(r));
   const staleOk = (r: QuoteMetaRow) => !f.followUpDue || isStaleRow(r, cutoff);
-  return { statusOk, regionOk, orgOk, segKey, segOk, staleOk, cutoff };
+  const analysisFilters = f.analysis ?? [];
+  const analysisOk = (r: QuoteMetaRow, omitField?: (typeof ANALYSIS_FIELDS)[number]) =>
+    analysisMatches(r, analysisFilters, now, omitField);
+  return { statusOk, regionOk, orgOk, segKey, segOk, staleOk, analysisOk, cutoff };
 }
 
 /** Rows matching every active list filter (tab status included). */
 export function filterQuoteMeta(rows: QuoteMetaRow[], f: ListFilters, now = Date.now()): QuoteMetaRow[] {
   const m = matchers(f, now);
-  return rows.filter((r) => m.statusOk(r) && m.regionOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r));
+  return rows.filter((r) => m.statusOk(r) && m.regionOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r) && m.analysisOk(r));
 }
 
 /** Order the filtered list. Deterministic tie-breaks keep paging stable. */
@@ -116,22 +126,22 @@ export function computeQuoteFacets(rows: QuoteMetaRow[], f: ListFilters, now = D
   let openValue = 0;
   let stale = 0;
   for (const r of rows) {
-    if (m.regionOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r)) {
+    if (m.regionOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r) && m.analysisOk(r)) {
       statusCounts[r.status] = (statusCounts[r.status] ?? 0) + 1;
       if (OPEN.has(r.status)) { openCount += 1; openValue += r.total; }
       if (isStaleRow(r, m.cutoff)) stale += 1;
     }
-    if (m.statusOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r)) {
+    if (m.statusOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r) && m.analysisOk(r)) {
       const k = r.region || 'unmapped';
       regionCounts[k] = (regionCounts[k] ?? 0) + 1;
       regionCounts[''] += 1;
     }
-    if (m.statusOk(r) && m.regionOk(r) && m.segOk(r) && m.staleOk(r)) {
+    if (m.statusOk(r) && m.regionOk(r) && m.segOk(r) && m.staleOk(r) && m.analysisOk(r)) {
       const k = r.org || 'unmapped';
       orgCounts[k] = (orgCounts[k] ?? 0) + 1;
       orgCounts[''] += 1;
     }
-    if (m.statusOk(r) && m.regionOk(r) && m.orgOk(r) && m.staleOk(r)) {
+    if (m.statusOk(r) && m.regionOk(r) && m.orgOk(r) && m.staleOk(r) && m.analysisOk(r)) {
       const k = m.segKey(r);
       segmentCounts[k] = (segmentCounts[k] ?? 0) + 1;
       segmentCounts[''] += 1;
@@ -146,5 +156,18 @@ export function computeQuoteFacets(rows: QuoteMetaRow[], f: ListFilters, now = D
     openValue,
     stale,
   };
-  return { statusCounts, regionCounts, orgCounts, segmentCounts, kpis, openCount, openValue, stale };
+  const analysisCounts: Record<string, AnalysisCount> = {};
+  for (const field of ANALYSIS_FIELDS) {
+    let yes = 0;
+    let total = 0;
+    for (const r of rows) {
+      if (r.status !== 'sent') continue;
+      if (!(m.regionOk(r) && m.orgOk(r) && m.segOk(r) && m.staleOk(r))) continue;
+      if (!m.analysisOk(r, field)) continue;
+      total += 1;
+      if (quoteMetaAnalysisFlags(r, now)[field]) yes += 1;
+    }
+    analysisCounts[field] = { yes, no: total - yes };
+  }
+  return { statusCounts, regionCounts, orgCounts, segmentCounts, analysisCounts, kpis, openCount, openValue, stale };
 }

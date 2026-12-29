@@ -5,6 +5,7 @@
 // `core_quote_comment`. FE mirror: founder-os_frontend/src/core-quote/types.ts.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { ItemMedia } from '../../shared/item-media';
+import type { QuoteAnalysisView, QuoteNotePreview } from './analysis-pure';
 
 export type QuoteStatus = 'draft' | 'issued' | 'sent' | 'accepted' | 'declined';
 export const QUOTE_STATUSES: readonly QuoteStatus[] = ['draft', 'issued', 'sent', 'accepted', 'declined'];
@@ -128,6 +129,9 @@ export interface QuoteRow extends CoreQuote {
   /** Linked enquiry's original estimate / enquiry number (search + display). */
   sourceEstimateNumber?: string;
   sourceEnquiryNumber?: string;
+  /** Latest human follow-up + effective analyzer verdict (list/detail). */
+  latestNote?: QuoteNotePreview | null;
+  analysis?: QuoteAnalysisView;
 }
 
 export interface QuoteComment {

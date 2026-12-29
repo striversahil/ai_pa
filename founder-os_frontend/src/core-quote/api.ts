@@ -27,6 +27,7 @@ export interface QuoteFacets {
   regionCounts: Record<string, number>;
   orgCounts: Record<string, number>;
   segmentCounts: Record<string, number>;
+  analysisCounts: Record<string, { yes: number; no: number }>;
   kpis: QuoteKpis;
   openCount: number;
   openValue: number;
@@ -54,6 +55,8 @@ export interface QuoteQueryParams {
   followUpDue?: boolean | string;
   /** 'yes' | 'no' — Sales Order linked or not. */
   hasSo?: string;
+  /** Follow-up analyzer tokens: field:1 positive, field:0 reversed. */
+  analysis?: string;
   /** newest | oldest | value_desc | value_asc | activity_desc | activity_asc | due */
   sort?: string;
   page?: number;
@@ -75,6 +78,7 @@ function quoteQuery(opts: QuoteQueryParams): URLSearchParams {
   if (opts.valueMax !== undefined && opts.valueMax !== "") p.set("valueMax", String(opts.valueMax));
   if (opts.followUpDue === true || opts.followUpDue === "1" || opts.followUpDue === "true") p.set("followUpDue", "1");
   if (opts.hasSo) p.set("hasSo", opts.hasSo);
+  if (opts.analysis) p.set("analysis", opts.analysis);
   if (opts.sort) p.set("sort", opts.sort);
   return p;
 }
@@ -91,6 +95,12 @@ export interface QuoteNeighbors {
   nextId: string;
   index: number;
   total: number;
+}
+
+/** Every quote matching the current filters/sort across all pages (Copy actions). */
+export function fetchQuoteExport(opts: QuoteQueryParams = {}): Promise<{ rows: CoreQuote[]; total: number }> {
+  const p = quoteQuery(opts);
+  return req(`/api/core-quotes/export${p.toString() ? `?${p}` : ""}`);
 }
 
 /** Previous/next quote inside the same filtered + sorted list (all pages). */

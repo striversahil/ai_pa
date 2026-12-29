@@ -6,6 +6,30 @@ export type RateSource = "management" | "rate-available" | "manual";
 export type GstMode = "exclusive" | "inclusive";
 export type QuoteSegment = "consumer" | "reseller" | "";
 
+// Mirror: founder-os_backend/src/modules/core-quote/analysis-pure.ts
+export type AnalysisField =
+  | "satisfactory" | "notAnswering" | "high_value" | "value_above_50k" | "movingSlow"
+  | "underDiscussion" | "confirm" | "last_comment_within_5h" | "last_comment_within_10h"
+  | "last_comment_older_5h";
+
+export type AnalysisFlags = Record<AnalysisField, boolean>;
+export interface QuoteNotePreview { id: string; author: string; text: string; at: string }
+export interface QuoteAnalysisView {
+  state: "none" | "pending" | "ready" | "failed";
+  stale: boolean;
+  analyzedAt: string;
+  model: string;
+  meaningfulUpdate: boolean;
+  confirmDate: string;
+  reasoning: string;
+  summary: string;
+  intentScore: number;
+  salesAgent: string;
+  error: string;
+  note: (QuoteNotePreview & { ageHours: number }) | null;
+  flags: AnalysisFlags;
+}
+
 export interface CoreQuoteItem {
   no: number;
   itemIndex: number;
@@ -84,6 +108,9 @@ export interface CoreQuote {
   sourceEnquiryNumber?: string;
   /** Consumer/reseller classification (same rule/theme as the leaderboard). */
   segment?: QuoteSegment;
+  /** Latest human follow-up + effective analyzer verdict (list/detail). */
+  latestNote?: QuoteNotePreview | null;
+  analysis?: QuoteAnalysisView;
 }
 
 export interface QuoteCharges {
@@ -333,6 +360,7 @@ export interface QuoteDetail {
   comments: QuoteComment[];
   template: QuoteTemplate;
   attachments?: QuoteAttachment[];
+  analysis?: QuoteAnalysisView;
 }
 
 export interface ReadyEnquiry {

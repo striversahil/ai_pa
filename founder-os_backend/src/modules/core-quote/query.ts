@@ -2,6 +2,7 @@
 import { searchClause } from '../../shared/paging';
 import { normalizeRegionFilter } from '../crm/region-filter';
 import { normalizeOrgFilter } from '../sales-organizations/pure';
+import type { AnalysisFilter } from './analysis-pure';
 
 export interface ListFilters {
   status: string[];
@@ -20,6 +21,8 @@ export interface ListFilters {
   followUpDue?: boolean;
   /** 'yes' = linked to a Sales Order; 'no' = not linked; '' = any. */
   hasSo?: string;
+  /** Combinable follow-up analyzer filters (Satisfactory, not answering, value, note age...). */
+  analysis?: AnalysisFilter[];
   /** Sort key (see facets.ts#normalizeSort). */
   sort?: string;
 }
@@ -34,6 +37,11 @@ export interface QuoteKpis {
   stale: number;
 }
 
+export interface AnalysisCount {
+  yes: number;
+  no: number;
+}
+
 export interface QuoteFacets {
   /** Counts per status under the active q/region/org/segment/value/date filters (tab badges). */
   statusCounts: Record<string, number>;
@@ -43,6 +51,10 @@ export interface QuoteFacets {
   orgCounts: Record<string, number>;
   /** Counts per customer type under the active q/status/region/org/value/date filters. */
   segmentCounts: Record<string, number>;
+  /** Follow-up analyzer tile counts over SENT quotes, omitting each field's own
+   *  analysis filter but honouring every other filter (yes = positive label,
+   *  no = reversed label). */
+  analysisCounts: Record<string, AnalysisCount>;
   /** KPI tiles: every active filter applied (status tabs are views, not KPI filters). */
   kpis: QuoteKpis;
   openCount: number;

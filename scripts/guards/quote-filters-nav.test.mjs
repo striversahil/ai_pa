@@ -162,7 +162,7 @@ describe('sort/filter frontend + mirror', () => {
     assert.match(board, /hasSo: hasSo\.join\(","\)/);
     assert.match(board, /kpis\?\.open/);
     assert.match(board, /aria-busy=\{kpiUpdating\}/);
-    assert.match(board, /meta: \{ valueFilter, from, to, sort \}/);
+    assert.match(board, /meta: \{ valueFilter, from, to, sort, analysis: analysisParam \}/);
     assert.match(board, /setHasSo\(Array\.isArray\(v\.groups\?\.so\)/);
     assert.match(board, /onCloned=\{\(newId\) => \{ setOpenQuote\(\{ id: newId, initialPane: "items" \}\); setTab\("draft"\); list\.refresh\(\); \}\}/);
     const queue = fe('core-quote', 'queue.ts');

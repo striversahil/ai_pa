@@ -24,6 +24,7 @@ const migration = read(BACKEND_DIR, 'migrations', '0242_backfill_zoho_estimates_
 const store = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'store.ts');
 const quoteQuery = read(BACKEND_DIR, 'src', 'modules', 'core-quote', 'query.ts');
 const drawer = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationDrawer.tsx');
+const soBanner = read(FRONTEND_SRC, 'components', 'core-quote', 'QuoteSoBanner.tsx');
 const card = read(FRONTEND_SRC, 'components', 'core-quote', 'QuotationCard.tsx');
 const soButton = read(FRONTEND_SRC, 'crm', 'order-panel', 'SoDocumentButton.tsx');
 const soDocFile = read(FRONTEND_SRC, 'core-quote', 'so-document.ts');
@@ -76,7 +77,8 @@ describe('a linked quote reads the floor', () => {
 
   it('the drawer prints the order sheet and its real stage', () => {
     assert.match(drawer, /buildSoDocument\(order, order\.items \?\? \[\]/);
-    assert.match(drawer, /LIFECYCLE_META\[order\.lifecycle\]/);
+    assert.match(drawer, /<QuoteSoBanner quote=\{quote\} order=\{order\} \/>/);
+    assert.match(soBanner, /LIFECYCLE_META\[order\.lifecycle\]/);
     assert.doesNotMatch(drawer, /dispatch floor \(Unscheduled\)/);
     assert.match(card, /LIFECYCLE_META\[q\.soLifecycle/);
   });

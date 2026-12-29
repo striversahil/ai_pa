@@ -13,6 +13,7 @@ import { buildQuoteEntry } from './audit';
 import { commitQuote, insertComment, insertHeader, insertItems, replaceItems, stillCurrent, stillUnquoted, updateHeader } from './commit';
 import { nextStamp, rateStatusStatement } from '../enquiries/fresh-write';
 import { mirrorQuoteToEstimate } from './estimate-mirror';
+import { quoteAnalysisViewForDetail } from './analysis-store';
 import {
   getQuote, listAttachments, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds,
 } from './store';
@@ -161,7 +162,8 @@ export async function quoteDetail(d1: any, id: string) {
   const [items, comments, template, attachments] = await Promise.all([
     listItems(id), listComments(id), getTemplate(quote.org), listAttachments(id),
   ]);
-  return { quote, items, comments, template, attachments };
+  const analysis = await quoteAnalysisViewForDetail(d1, quote, comments);
+  return { quote, items, comments, template, attachments, analysis };
 }
 
 const HEADER_KEYS = [
