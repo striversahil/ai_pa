@@ -188,7 +188,6 @@ export default function QuotationBoard() {
   return (
     <div className="space-y-5 text-zinc-900 dark:text-zinc-100">
       <header className="flex flex-wrap items-center gap-3">
-        <h2 className="font-heading text-xl font-bold tracking-tight">Quotes</h2>
         <nav className="flex min-w-0 flex-1 gap-1 overflow-x-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60 md:flex-wrap" aria-label="Quote status">
           {TABS.map(({ key, label }) => {
             const count = tabCounts[key];
