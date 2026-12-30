@@ -80,6 +80,10 @@ async function verify() {
     const body = await (await fetch(PROD + "/api/status")).text();
     if (!body.includes('"success":true')) failures.push("/api/status → not JSON");
   } catch (e) { failures.push("/api/status → " + (e && e.message)); }
+  try {
+    const probe = await fetch(PROD + "/_next/static/chunks/__missing_probe__.js?v=" + Date.now(), { headers: ACCESS_HEADERS });
+    if (probe.status !== 404) failures.push("missing chunk → " + probe.status + " (must be 404, not the app shell)");
+  } catch (e) { failures.push("missing chunk → " + (e && e.message)); }
   return failures;
 }
 

@@ -1,6 +1,6 @@
 "use client";
 import React from 'react';
-import { isChunkErrorMessage, reportChunkError } from '@/lib/app-update';
+import { applyUpdate, isChunkErrorMessage, reportChunkError } from '@/lib/app-update';
 
 interface Props { children: React.ReactNode; }
 interface State { hasError: boolean; chunkError?: boolean; error?: Error; }
@@ -22,7 +22,7 @@ export default class ErrorBoundary extends React.Component<Props, State> {
             <p className="text-sm text-[var(--text-secondary)] mb-4">
               Part of the app changed after this tab loaded. Reload to fetch the latest files.
             </p>
-            <button onClick={() => window.location.reload()} className="px-4 py-2 bg-brand-indigo text-white rounded-lg cursor-pointer">
+            <button onClick={() => { void applyUpdate(true); }} className="px-4 py-2 bg-brand-indigo text-white rounded-lg cursor-pointer">
               Reload now
             </button>
           </div>

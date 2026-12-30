@@ -2,15 +2,18 @@
 #
 # The dashboard is ONE static route (src/app/page.tsx) and every view is a
 # History-API path (/automations, /leave, /session/<slug>…), so a refresh or a
-# pasted link asks Pages for a file that was never built. Serve the app shell
-# with 200 for those paths — the fallback must NOT depend on a build step
-# deleting out/404.html, because one stray 404.html turns it off and EVERY
-# deep link 404s at once.
+# pasted link asks Pages for a file that was never built. Pages already falls
+# back to the root index.html when no top-level 404.html exists; do NOT add a
+# `/* /index.html 200` catch-all here. It also answered missing
+# /_next/static/chunks/* requests with 200 text/html, which _headers marks as
+# immutable for a year — one stale/racy chunk request then poisoned that chunk
+# URL in the browser/CDN cache and the app stayed broken across reloads.
+# postbuild.mjs deletes any root 404.html and writes _next/static/404.html so
+# missing chunks get a real 404 while every app route still gets the shell.
 #
-# /api/* never matches this rule: functions/api/[[path]].ts runs first.
+# /api/* never reaches the fallback: functions/api/[[path]].ts runs first.
 #
 # /device existed until 2026-12-10. A phone is now the SAME URL in device mode
 # (DeviceGate), so an old shortcut or bookmark lands on / and shows the punch
 # screen instead of the dashboard — never a 404 and never a second app.
 /device    /    302
-/*    /index.html   200

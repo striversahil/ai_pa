@@ -6,7 +6,7 @@
  * 2. Scan out/ for built assets and emit out/sw.js with a precache manifest of
  *    the app shell, so the PWA works offline after first load.
  */
-import { rm, readdir, writeFile, stat, readFile } from 'node:fs/promises';
+import { rm, readdir, writeFile, stat, readFile, mkdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBuildMeta } from './build-meta.mjs';
@@ -24,6 +24,18 @@ if (await exists(NOT_FOUND)) {
   throw new Error('postbuild: out/404.html survived removal — Cloudflare Pages would disable the SPA fallback and every deep link would 404');
 }
 console.log('postbuild: removed out/404.html → Cloudflare Pages SPA fallback enabled');
+
+// A 404 page INSIDE the hashed-asset tree makes Pages answer a missing
+// /_next/static/* request with a real 404 instead of the SPA index.html.
+// Without it, a stale chunk URL gets 200 text/html + the immutable header from
+// public/_headers, and that HTML response poisons the URL for a year.
+const ASSET_404_DIR = new URL('../out/_next/static/', import.meta.url);
+await mkdir(ASSET_404_DIR, { recursive: true });
+await writeFile(
+  new URL('404.html', ASSET_404_DIR),
+  '<!doctype html><meta charset="utf-8"><title>Asset not found</title><p>Asset not found</p>\n',
+  'utf8',
+);
 
 // This build must really have produced a static export: a `next build` that
 // skipped the export leaves the previous out/ in place, which is what a stale
@@ -144,6 +156,19 @@ function cacheableAsset(res, pathname) {
   return true;
 }
 
+async function matchValidAsset(request, pathname) {
+  const keys = await caches.keys();
+  for (const key of keys) {
+    const cache = await caches.open(key);
+    const cached = await cache.match(request);
+    if (!cached) continue;
+    if (cacheableAsset(cached, pathname)) return cached;
+    // Drop a poisoned text/html fallback cached by an older worker.
+    await cache.delete(request);
+  }
+  return null;
+}
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   // Never intercept non-GET, same-origin API/auth/live events (cookies + realtime).
@@ -172,22 +197,26 @@ self.addEventListener('fetch', (event) => {
   // only touch the network on a miss. Never cache a Pages SPA-fallback HTML
   // response under a chunk URL (it breaks module loading permanently).
   if (url.pathname.startsWith('/_next/static/')) {
-    event.respondWith(
-      caches.match(event.request).then((cached) => {
-        if (cached) return cached;
-        return fetch(event.request).then((res) => {
-          if (cacheableAsset(res, url.pathname)) {
-            const copy = res.clone();
-            caches.open(VERSION).then((c) => c.put(event.request, copy)).catch(() => {});
-            return res;
-          }
-          if (res && res.ok) {
-            return new Response('', { status: 504, statusText: 'Chunk missing' });
-          }
-          return res;
-        });
-      })
-    );
+    event.respondWith((async () => {
+      const cached = await matchValidAsset(event.request, url.pathname);
+      if (cached) return cached;
+      // Bypass a poisoned HTTP/CDN cache entry for this exact asset URL by
+      // fetching a versioned query (Pages serves the same static file for it)
+      // and storing the bytes under the real URL in the current cache.
+      const bust = new URL(event.request.url);
+      bust.searchParams.set('__fos_v', VERSION);
+      const res = await fetch(bust.toString(), { cache: 'no-store' });
+      if (cacheableAsset(res, url.pathname)) {
+        const copy = res.clone();
+        const cache = await caches.open(VERSION);
+        await cache.put(event.request, copy);
+        return res;
+      }
+      if (res && res.ok) {
+        return new Response('', { status: 504, statusText: 'Chunk missing' });
+      }
+      return res;
+    })());
     return;
   }
 

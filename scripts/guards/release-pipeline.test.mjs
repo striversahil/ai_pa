@@ -60,7 +60,10 @@ describe('service worker + client update manager', () => {
     assert.match(postbuild, /MAX_CACHE_AGE_MS/);
     assert.match(postbuild, /cacheableAsset/);
     assert.match(postbuild, /text\/html/);
+    assert.match(postbuild, /matchValidAsset/);
+    assert.match(postbuild, /cache: 'no-store'/);
     assert.match(postbuild, /url\.pathname === '\/version\.json'/);
+    assert.match(boundary, /applyUpdate\(true\)/);
   });
 
   it('PwaRegister only registers the worker (no reload on controllerchange)', () => {
