@@ -23,7 +23,7 @@ export interface DelegationActor {
 
 export async function escalateQuote(
   d1: any,
-  input: { quoteId: string; memberId?: unknown; remark?: unknown; expectedVersion?: unknown },
+  input: { quoteId: string; userId?: unknown; memberId?: unknown; remark?: unknown; expectedVersion?: unknown },
   actor: DelegationActor,
 ): Promise<QuoteDelegationView> {
   const quoteId = String(input.quoteId ?? '').trim();
@@ -37,15 +37,17 @@ export async function escalateQuote(
   if (!Number.isFinite(claimedVersion) || claimedVersion !== (current?.version ?? 0)) {
     throw delegationConflict();
   }
+  const userId = String(input.userId ?? '').trim();
   const memberId = String(input.memberId ?? '').trim();
-  const target = (await eligibleDelegates(d1)).find((candidate) => candidate.memberId === memberId);
+  const target = (await eligibleDelegates(d1)).find((candidate) =>
+    userId ? candidate.userId === userId : !!memberId && candidate.memberId === memberId);
   if (!target) {
-    throw Object.assign(new Error('Choose an active Employee Master person who already has quotation access'), { status: 400 });
+    throw Object.assign(new Error('Choose an active employee or MD/management login with quotation access'), { status: 400 });
   }
   if (target.userId === String(actor.userId ?? '')) {
     throw Object.assign(new Error('You cannot escalate a quotation to yourself'), { status: 400 });
   }
-  if (current && (current.delegateMemberId === target.memberId || current.delegateUserId === target.userId)) {
+  if (current && ((!!target.memberId && current.delegateMemberId === target.memberId) || current.delegateUserId === target.userId)) {
     throw Object.assign(new Error(`This quotation is already escalated to ${current.delegateName || target.name}`), { status: 400 });
   }
 
@@ -112,13 +114,16 @@ export async function escalateQuote(
     throw asConflict(e);
   }
 
-  // Pull-model bell notification to the new delegate (never blocks the write).
-  await notifyUsers([{
-    employeeId: target.memberId,
-    title: action === 're_delegated' ? 'Quotation re-delegated to you' : 'Quotation escalated to you',
-    body: `${quote.quoteNo} · ${quote.clientName} — ${remark}`,
-    entityType: 'quotation', entityId: quoteId,
-  }], String(actor.userId ?? '')).catch(() => 0);
+  // Pull-model bell notification for HR-linked recipients (never blocks the write).
+  // Rosterless MD logins still receive the live quote event/queue.
+  if (target.memberId) {
+    await notifyUsers([{
+      employeeId: target.memberId,
+      title: action === 're_delegated' ? 'Quotation re-delegated to you' : 'Quotation escalated to you',
+      body: `${quote.quoteNo} · ${quote.clientName} — ${remark}`,
+      entityType: 'quotation', entityId: quoteId,
+    }], String(actor.userId ?? '')).catch(() => 0);
+  }
   return { current: next, history: await listQuoteDelegationEvents(d1, quoteId) };
 }
 

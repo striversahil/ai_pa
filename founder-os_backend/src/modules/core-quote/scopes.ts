@@ -7,5 +7,11 @@ export function canUseQuotes(viewer: { isAdmin?: boolean; has: (scope: string) =
   return !!viewer && (!!viewer.isAdmin || viewer.has('telecalling'));
 }
 
+/** Read + delegated follow-up (history, notes, re-delegation) also opens to
+ *  the Management Panel audience. Sales-only mutations stay on canUseQuotes. */
+export function canReadQuotes(viewer: { isAdmin?: boolean; has: (scope: string) => boolean } | null | undefined): boolean {
+  return canUseQuotes(viewer) || !!viewer?.has('enquiry-management');
+}
+
 /** Live event every quotation write broadcasts (FE subscribes to it). */
 export const QUOTE_LIVE_EVENT = 'core-quotes';

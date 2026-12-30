@@ -101,7 +101,7 @@ export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: stri
               ariaLabel="Sales Head sections"
               variant="segmented"
               items={[
-                ...tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon, emphasis: t.emphasis })),
+                ...tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon, emphasis: t.emphasis, count: t.count })),
                 ...extras.map((w) => ({ key: `ws:${w.slug}`, label: w.name, icon: "📊" })),
               ]}
               active={extra ? `ws:${extra.slug}` : active}

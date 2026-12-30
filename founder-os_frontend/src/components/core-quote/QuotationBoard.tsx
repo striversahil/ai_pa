@@ -10,8 +10,9 @@
 // Paging + search run on the SERVER (usePagedQuery): search covers the whole
 // quote table including the linked Enquiry's EST number, so a backfilled
 // quote like EST-024119 (quote no EST-26110129) is always findable.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Clock, RefreshCw, Search } from "lucide-react";
+import { canView } from "@/auth/permissions";
 import { useLiveEvent } from "@/hooks/useLiveData";
 import { useSharedLiveQuery } from "@/hooks/useSharedLiveQuery";
 import { useSavedFilterViews } from "@/hooks/useSavedFilterViews";
@@ -50,7 +51,7 @@ const TABS: Array<{ key: BoardTab; label: string }> = [
 const regionName = (id: string) => REGIONS.find((r) => r.id === id)?.name ?? "";
 const UNMAPPED_KEY = UNMAPPED;
 
-export default function QuotationBoard() {
+export default function QuotationBoard({ preferEscalated = false }: { preferEscalated?: boolean }) {
   const [tab, setTab] = useState<BoardTab>("sent");
   const [escalating, setEscalating] = useState<{ id: string; quoteNo: string; clientName: string; delegation: QuoteDelegation | null } | null>(null);
   const [regions, setRegions] = useState<string[]>([]);
@@ -66,6 +67,7 @@ export default function QuotationBoard() {
   const saved = useSavedFilterViews("quotes-board-filter-views");
 
   const { me } = useAuth();
+  const canWriteQuotes = canView(me, "telecalling");
   const isSalesManager = hasSalesManagerAccess(me);
   const campaignAccess = useCampaignAccess(!isSalesManager);
   const canCopyAnalysis = isSalesManager || !!campaignAccess?.canView;
@@ -114,6 +116,14 @@ export default function QuotationBoard() {
     delegatedToMe: tab === "delegated" ? "1" : "",
   }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, followUpDue, analysisParam, sort, tab]);
   const actions = useQuoteRowActions(list.refresh);
+
+  const pickedTab = useRef(!preferEscalated);
+  useEffect(() => {
+    if (pickedTab.current || !preferEscalated || list.loading || !list.data) return;
+    pickedTab.current = true;
+    if ((list.data.delegatedToMeCount ?? 0) > 0) setTab("delegated");
+  }, [preferEscalated, list.loading, list.data]);
+  const chooseTab = (key: BoardTab) => { pickedTab.current = true; setTab(key); };
 
   useEffect(() => {
     if (list.page > list.totalPages) list.setPage(list.totalPages);
@@ -203,7 +213,7 @@ export default function QuotationBoard() {
               <button
                 key={key}
                 type="button"
-                onClick={() => setTab(key)}
+                onClick={() => chooseTab(key)}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                   tab === key ? "bg-indigo-600 text-white shadow-sm" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 }`}
@@ -366,6 +376,7 @@ export default function QuotationBoard() {
       {openQuote ? (
         <QuotationDrawer
           id={openQuote.id}
+          canWrite={canWriteQuotes}
           initialPane={openQuote.initialPane}
           onClose={() => setOpenQuote(null)}
           onChanged={list.refresh}

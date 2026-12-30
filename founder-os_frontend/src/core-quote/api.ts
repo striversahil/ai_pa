@@ -136,10 +136,12 @@ export interface QuoteAuditRow {
 export const fetchQuote = (id: string) => req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`);
 export const fetchEligibleDelegates = () =>
   req<{ delegates: EligibleDelegate[] }>("/api/core-quotes/delegates");
+export const fetchDelegatedToMeCount = () =>
+  req<{ count: number }>("/api/core-quotes/delegated-to-me/count");
 export const fetchQuoteDelegation = (id: string) =>
   req<QuoteDelegationView>(`/api/core-quotes/${encodeURIComponent(id)}/delegation`);
 export const escalateQuote = (
-  id: string, body: { memberId: string; remark: string; expectedVersion: number },
+  id: string, body: { userId: string; remark: string; expectedVersion: number },
 ) => req<{ ok: true; delegation: QuoteDelegationView }>(
   `/api/core-quotes/${encodeURIComponent(id)}/escalate`, json("POST", body),
 );

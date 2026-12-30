@@ -47,7 +47,7 @@ export default function SalesWorkspace() {
     <SectionTabs
       title="Sales"
       subtitle="Leaderboard, lead engine, quotes, dispatch, products, customer book, field objections — one place."
-      tabs={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon, emphasis: t.emphasis }))}
+      tabs={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon, emphasis: t.emphasis, count: t.count }))}
       active={active}
       onChange={(k) => setActive(k)}
     >

@@ -14,6 +14,7 @@ import React from "react";
 import dynamic from "next/dynamic";
 import { SectionTabs } from "@/components/ui";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { useDelegatedToMeCount } from "@/core-quote/useDelegatedToMeCount";
 
 const ReviewQueue = dynamic(() => import("@/components/ManagementReview"), { ssr: false });
 const QuotationBoard = dynamic(() => import("@/components/core-quote/QuotationBoard"), { ssr: false });
@@ -24,6 +25,7 @@ type Tab = "review" | "quotes" | "product-line" | "dispatch";
 
 export default function ManagementPanel() {
   const [tab, setTab] = useLocalStorage<Tab>("management_panel_tab", "review");
+  const delegatedToMe = useDelegatedToMeCount();
 
   return (
     <SectionTabs
@@ -31,7 +33,7 @@ export default function ManagementPanel() {
       subtitle="Rate review, quotes, the product line and dispatch — one place."
       tabs={[
         { key: "review", label: "Review Queue", icon: "🧭" },
-        { key: "quotes", label: "Quotes", icon: "🧾" },
+        { key: "quotes", label: "Quotes", icon: "🧾", count: delegatedToMe || undefined },
         { key: "product-line", label: "Product Line", icon: "📦" },
         { key: "dispatch", label: "Dispatch", icon: "🚚" },
       ]}
@@ -39,7 +41,7 @@ export default function ManagementPanel() {
       onChange={setTab}
     >
       {tab === "review" && <ReviewQueue />}
-      {tab === "quotes" && <QuotationBoard />}
+      {tab === "quotes" && <QuotationBoard preferEscalated />}
       {tab === "product-line" && <ProductLinePanel mode="management" />}
       {tab === "dispatch" && <DispatchPanel />}
     </SectionTabs>

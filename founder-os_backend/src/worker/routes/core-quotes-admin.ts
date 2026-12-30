@@ -10,14 +10,14 @@ import type { Hono } from 'hono';
 import { createEnquiryStore, notifyLive, type Bindings } from '../context';
 import { getViewer } from '../viewer';
 import { readBody, writeError } from '../http';
-import { managerOr403, viewerOr403 } from './core-quote-access';
+import { managerOr403, viewerOr403, viewerReadOr403 } from './core-quote-access';
 import { getTemplate, saveTemplate } from '../../modules/core-quote/admin';
 import { prefillFor, readyEnquiries } from '../../modules/core-quote/service';
 import { quoteClientDefaults } from '../../modules/core-quote/client-defaults';
 import { QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
 import { resolvePlatformActorName } from '../../shared/employee-name-store';
 import { eligibleDelegates } from '../../modules/core-quote/delegation-resolve';
-import { getQuoteDelegationView } from '../../modules/core-quote/delegation-store';
+import { countDelegatedToMe, getQuoteDelegationView } from '../../modules/core-quote/delegation-store';
 import { escalateQuote } from '../../modules/core-quote/delegation';
 import { getQuote } from '../../modules/core-quote/store';
 
@@ -51,14 +51,21 @@ export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>):
   });
   app.get('/api/core-quotes/delegates', async (c) => {
     try {
-      const viewer = await viewerOr403(c);
+      const viewer = await viewerReadOr403(c);
       const delegates = await eligibleDelegates(c.env.DB, String(viewer.me?.user?.id ?? ''));
       return c.json({ delegates });
     } catch (e) { return writeError(c, e, 'delegates failed'); }
   });
+  app.get('/api/core-quotes/delegated-to-me/count', async (c) => {
+    try {
+      const viewer = await viewerReadOr403(c);
+      const count = await countDelegatedToMe(c.env.DB, String(viewer.me?.user?.id ?? ''));
+      return c.json({ count });
+    } catch (e) { return writeError(c, e, 'delegated count failed'); }
+  });
   app.get('/api/core-quotes/:id/delegation', async (c) => {
     try {
-      await viewerOr403(c);
+      await viewerReadOr403(c);
       const quote = await getQuote(c.env.DB, c.req.param('id'));
       if (!quote) return c.json({ error: 'quotation not found' }, 404);
       return c.json(await getQuoteDelegationView(c.env.DB, quote.id));
@@ -66,14 +73,14 @@ export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>):
   });
   app.post('/api/core-quotes/:id/escalate', async (c) => {
     try {
-      const viewer = await viewerOr403(c);
+      const viewer = await viewerReadOr403(c);
       const body = await readBody(c);
       const actor = {
         userId: String(viewer.me?.user?.id ?? ''),
         name: await resolvePlatformActorName(viewer.me!.user),
       };
       const delegation = await escalateQuote(c.env.DB, {
-        quoteId: c.req.param('id'), memberId: body?.memberId, remark: body?.remark,
+        quoteId: c.req.param('id'), userId: body?.userId, memberId: body?.memberId, remark: body?.remark,
         expectedVersion: body?.expectedVersion,
       }, actor);
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'escalated', id: c.req.param('id') });

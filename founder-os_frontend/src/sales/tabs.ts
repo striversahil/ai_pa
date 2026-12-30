@@ -13,6 +13,7 @@ import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { masterCapabilities } from "@/master-data/permissions";
 import { hasSalesManagerAccess } from "@/components/sales-controller-panel/helpers";
 import { useCampaignAccess } from "@/campaigns/api";
+import { useDelegatedToMeCount } from "@/core-quote/useDelegatedToMeCount";
 
 export type SalesTab = "quotation" | "products" | "quick-capture" | "leaderboard" | "campaigns" | "master" | "dispatch" | "field" | "objections" | "controller";
 
@@ -20,6 +21,8 @@ export interface SalesTabDef {
   key: SalesTab;
   label: string;
   icon: string;
+  /** Live count badge on the main tab (Quotes = active escalations to me). */
+  count?: number;
   /** Frequently-used agent tabs highlighted in the Sales tab bar. */
   emphasis?: boolean;
 }
@@ -39,6 +42,7 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
   useEffect(() => { if (storedTab !== rawTab) setStoredTab(storedTab); }, [storedTab, rawTab, setStoredTab]);
   const campaignAccess = useCampaignAccess(!canManage && canView(me, "telecalling"));
   const canCampaigns = canManage || !!campaignAccess?.canView;
+  const delegatedToMe = useDelegatedToMeCount(canView(me, "telecalling"));
 
   const tabs = useMemo<SalesTabDef[]>(() => {
     const out: SalesTabDef[] = [];
@@ -48,7 +52,7 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     if (canView(me, "enquiry-tracker") || canView(me, "telecalling")) {
       out.push({ key: "quick-capture", label: "Lead Engine", icon: "⚡", emphasis: true });
     }
-    if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotes", icon: "🧾", emphasis: true });
+    if (canView(me, "telecalling")) out.push({ key: "quotation", label: "Quotes", icon: "🧾", emphasis: true, count: delegatedToMe || undefined });
     // Dispatch sits next to Quotes — the sales agent's third frequent desk.
     if (canView(me, "crm") || canView(me, "telecalling") || canView(me, "dispatch")) {
       out.push({ key: "dispatch", label: "Dispatch", icon: "🚚", emphasis: true });
@@ -73,7 +77,7 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     // Controller is root/sales-head only and sits LAST so agents' tabs never shift.
     if (canManage) out.push({ key: "controller", label: "Controller", icon: "🎛️" });
     return out;
-  }, [me, caps.canView, canManage, canCampaigns]);
+  }, [me, caps.canView, canManage, canCampaigns, delegatedToMe]);
 
   // Never land on a tab this user cannot open. The pick persists across
   // reloads so the highlight always matches the view.

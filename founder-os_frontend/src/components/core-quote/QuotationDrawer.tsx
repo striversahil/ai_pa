@@ -27,7 +27,7 @@ import QuoteEditDetails from "./QuoteEditDetails";
 import QuoteNotes from "./QuoteNotes";
 import QuoteAnalysisPanel from "./QuoteAnalysisPanel";
 import QuoteSoBanner from "./QuoteSoBanner";
-import QuoteDelegationHistory from "./QuoteDelegationHistory";
+import QuoteDelegationIndicator from "./QuoteDelegationIndicator";
 import EscalateQuoteModal from "./EscalateQuoteModal";
 import SegmentChip from "@/components/SegmentChip";
 
@@ -45,9 +45,10 @@ function Fact({ label, value, mono }: { label: string; value?: string; mono?: bo
 }
 
 export default function QuotationDrawer({
-  id, initialPane = "document", onClose, onChanged, onCloned, navFilters, onNavigate, focusNotes = false,
+  id, initialPane = "document", onClose, onChanged, onCloned, navFilters, onNavigate, focusNotes = false, canWrite = true,
 }: {
   id: string;
+  canWrite?: boolean;
   initialPane?: Pane;
   /** Opened from the row's Comments action: focus the follow-up composer. */
   focusNotes?: boolean;
@@ -103,7 +104,7 @@ export default function QuotationDrawer({
     if (order && detail.quote.soId) return buildSoDocument(order, order.items ?? [], detail.template);
     return buildQuoteDocument(detail.quote, detail.items, detail.template);
   }, [detail, order]);
-  const editable = !!detail && (detail.quote.status === "draft" || detail.quote.status === "issued" || detail.quote.status === "sent");
+  const editable = canWrite && !!detail && (detail.quote.status === "draft" || detail.quote.status === "issued" || detail.quote.status === "sent");
 
   /** fn may return its own success text (e.g. the created SO number). */
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -176,14 +177,15 @@ export default function QuotationDrawer({
             </>
           ) : null}
           <Button size="sm" variant="secondary" icon={<Printer size={13} />} disabled={pdfBusy} onClick={() => { void downloadPdf(); }}>{pdfBusy ? "Preparing PDF…" : "Print PDF"}</Button>
+          <QuoteDelegationIndicator current={detail.delegation} history={detail.delegationHistory} quoteStatus={quote.status} onEscalate={() => setEscalateOpen(true)} />
           {quote.status === "sent" ? <Button size="sm" variant="secondary" icon={<ArrowRight size={13} />} disabled={busy} onClick={() => setEscalateOpen(true)}>{detail.delegation ? "Re-delegate" : "Escalate To"}</Button> : null}
           <span className="flex-1" />
-          {quote.status === "draft" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Sent to the client.")}>Send quotation</Button> : null}
-          {quote.status === "issued" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Marked sent to the client.")}>Mark sent</Button> : null}
+          {canWrite && quote.status === "draft" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Sent to the client.")}>Send quotation</Button> : null}
+          {canWrite && quote.status === "issued" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Marked sent to the client.")}>Mark sent</Button> : null}
           {editable ? (
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirm("clone")}>Clone</Button>
           ) : null}
-          {quote.status === "draft" || quote.status === "issued" || quote.status === "sent" ? (
+          {canWrite && (quote.status === "draft" || quote.status === "issued" || quote.status === "sent") ? (
             <>
               <Button size="sm" variant="danger" disabled={busy} onClick={() => setConfirm("decline")}>Declined</Button>
               <Button size="sm" variant="primary" disabled={busy} onClick={() => { setDispatchNote(""); setDispatchRefNo(""); setDispatchCategory(""); setDispatchMethod(""); setDispatchRemarks(""); setConfirm("accept"); }}>Accepted</Button>
@@ -191,7 +193,6 @@ export default function QuotationDrawer({
           ) : null}
         </div>
 
-        <QuoteDelegationHistory current={detail.delegation} history={detail.delegationHistory} quoteStatus={quote.status} />
         <QuoteSoBanner quote={quote} order={order} />
         {msg && pane !== "items" ? <p className={`text-xs font-semibold ${msg.tone === "ok" ? "text-emerald-600" : "text-[var(--color-danger)]"}`}>{msg.text}</p> : null}
 

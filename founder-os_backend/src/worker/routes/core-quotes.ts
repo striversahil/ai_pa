@@ -29,6 +29,7 @@ import { analyzeQuoteIfNeeded } from '../../modules/core-quote/analysis';
 import { parseAnalysisFilters } from '../../modules/core-quote/analysis-pure';
 import { campaignAccess } from '../../modules/campaigns/access';
 import { canUseQuotes, QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
+import { viewerReadOr403 } from './core-quote-access';
 import { QUOTE_STATUSES } from '../../modules/core-quote/types';
 import type { QuoteAction } from '../../modules/core-quote/pure';
 
@@ -116,8 +117,7 @@ function listFilters(c: any, viewerUserId = ''): ListFilters {
 export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/core-quotes', async (c) => {
     try {
-      await actorOr403(c);
-      const viewer = await getViewer(c);
+      const viewer = await viewerReadOr403(c);
       const userId = String(viewer.me?.user?.id ?? '');
       const page = await listQuotes(c.env.DB, parsePageQuery((k) => c.req.query(k)), listFilters(c, userId), userId);
       const fix = await nameFixer();
@@ -140,8 +140,7 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
 
   app.get('/api/core-quotes/:id/neighbors', async (c) => {
     try {
-      await actorOr403(c);
-      const viewer = await getViewer(c);
+      const viewer = await viewerReadOr403(c);
       const req = parsePageQuery((k) => c.req.query(k));
       const nav = await quoteNeighbors(c.env.DB, listFilters(c, String(viewer.me?.user?.id ?? '')), req.q, c.req.param('id'));
       return c.json(nav);
@@ -171,14 +170,14 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
 
   app.get('/api/core-quotes/:id', async (c) => {
     try {
-      await actorOr403(c);
+      await viewerReadOr403(c);
       return c.json(presentDetail(await quoteDetail(c.env.DB, c.req.param('id')), await nameFixer()));
     } catch (e) { return writeError(c, e, 'quotation failed'); }
   });
 
   app.get('/api/core-quotes/:id/audit', async (c) => {
     try {
-      await actorOr403(c);
+      await viewerReadOr403(c);
       const rows = await listQuoteAudit(c.req.param('id'));
       const fix = await nameFixer();
       return c.json({ rows: rows.map((r) => ({ ...r, actorName: r.actorName ? fix(r.actorName) : r.actorName })) });
@@ -197,7 +196,8 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
 
   app.post('/api/core-quotes/:id/comments', async (c) => {
     try {
-      const actor = await actorOr403(c);
+      const viewer = await viewerReadOr403(c);
+      const actor = await resolvePlatformActorName(viewer.me!.user);
       const body = await readBody(c);
       const r = await addNote(c.env.DB, c.req.param('id'), body?.text, actor, body?.nextFollowUpAt);
       notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'comment', id: r.comment.quoteId, hasFollowUp: !!r.comment.nextFollowUpAt });

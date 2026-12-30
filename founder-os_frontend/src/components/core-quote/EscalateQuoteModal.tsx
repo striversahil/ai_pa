@@ -28,31 +28,31 @@ export default function EscalateQuoteModal({
   const delegatesQ = useLiveQuery(useCallback(() => fetchEligibleDelegates(), []), { events: [], deps: [] });
   const view = viewQ.data ?? initialView ?? null;
   const current = view?.current ?? null;
-  const [memberId, setMemberId] = useState("");
+  const [targetUserId, setTargetUserId] = useState("");
   const [remark, setRemark] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const dirty = !!(memberId || remark.trim());
+  const dirty = !!(targetUserId || remark.trim());
   useUnsavedWork(`quote-escalate:${quoteId}`, dirty && !busy);
 
   const candidates = useMemo<EligibleDelegate[]>(
-    () => (delegatesQ.data?.delegates ?? []).filter((d) => d.memberId !== current?.delegateMemberId),
-    [delegatesQ.data, current?.delegateMemberId],
+    () => (delegatesQ.data?.delegates ?? []).filter((d) => d.userId !== current?.delegateUserId),
+    [delegatesQ.data, current?.delegateUserId],
   );
   const options = useMemo<SearchOption[]>(() => candidates.map((d) => ({
-    value: d.memberId,
+    value: d.userId,
     label: `${d.name}${d.designation ? ` · ${d.designation}` : ""}`,
     hint: d.department,
   })), [candidates]);
   const loading = (!view && viewQ.loading) || (delegatesQ.loading && !delegatesQ.data);
-  const canSubmit = !busy && !!memberId && !!remark.trim();
+  const canSubmit = !busy && !!targetUserId && !!remark.trim();
 
   const submit = async () => {
     if (!canSubmit) return;
     setBusy(true); setErr("");
     try {
       const res = await escalateQuote(quoteId, {
-        memberId, remark: remark.trim(), expectedVersion: current?.version ?? 0,
+        userId: targetUserId, remark: remark.trim(), expectedVersion: current?.version ?? 0,
       });
       onDone(res.delegation);
       onClose();
@@ -78,15 +78,15 @@ export default function EscalateQuoteModal({
           </label>
           <SearchSelect
             id="quote-escalate-to"
-            value={memberId}
+            value={targetUserId}
             options={options}
-            onChange={setMemberId}
-            placeholder={loading ? "Loading…" : candidates.length ? "Search Employee Master by name or designation…" : "No eligible employee available"}
+            onChange={setTargetUserId}
+            placeholder={loading ? "Loading…" : candidates.length ? "Search employee or MD/management login…" : "No eligible recipient available"}
             clearLabel={null}
             disabled={busy || loading || candidates.length === 0}
           />
           <p className="text-[10px] text-[var(--text-tertiary)]">
-            Only active Employee Master people linked to a login that already has quotation access appear here.
+            Active employees and MD/management logins that already have quotation or Management Panel access appear here.
           </p>
         </div>
         <label className="block space-y-1.5">
