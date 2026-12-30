@@ -4,6 +4,7 @@ import { itemBase, saveError } from "../enquiry/item-base";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveDashboard, useLiveEvent } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
+import { PurchasePriceProvider, usePurchasePrices } from '@/enquiry/usePurchasePrices';
 import { useDeskInbox } from "@/enquiry-threads/useThreads";
 import { isMyTurn } from "@/enquiry-threads/types";
 import { Table, thClass, tdClass } from "@/components/ui/Table";
@@ -13,7 +14,7 @@ import { itemNeedsDecision, isOpenSpecFlag, isManagementPendingEnquiry, isManage
 import { matchesEnquiryQuery } from "@/enquiry/search";
 import { revisionUndecidedItems } from "@/enquiry/revise";
 import { toEnquiry } from "@/enquiry/normalize";
-import { preserveItemMedia } from "@/enquiry/merge";
+import { isOlderCopy, preserveItemMedia } from "@/enquiry/merge";
 import { useHeldSaves } from "@/hooks/useHeldSaves";
 import { isManagementPending } from "./management-review/helpers";
 import ReviewDrawer from "./management-review/ReviewDrawer";
@@ -62,6 +63,7 @@ export default function ManagementReview() {
   // Queries with Sales and (privately) Procurement — Open = needs you first.
   // (The old loop-based "Estimates Query" tab is retired, founder ask 2026-11-21.)
   const inbox = useDeskInbox("management");
+  const prices = usePurchasePrices();
   // Management Review lists only queries that still owe Management a reply.
   // An answered thread waits on Sales/Procurement and must drop out of every
   // management query count, filter and item split (founder ask 2026-12-17).
@@ -622,7 +624,8 @@ export default function ManagementReview() {
 
   const allOpenRows = useMemo(() => [...pending, ...unprocessedEnquiries, ...visibleHistory], [pending, unprocessedEnquiries, visibleHistory]);
   const selQueued = selectedId ? allOpenRows.find((e) => e.id === selectedId) ?? null : null;
-  const sel = selFull && selFull.id === selectedId ? selFull : selQueued;
+  const sel = selFull && selFull.id === selectedId
+    ? (selQueued && isOlderCopy(selQueued, selFull) ? preserveItemMedia(selFull, selQueued) : selFull) : selQueued;
   // Lines the open revision still waits on (FE mirror of pure.ts#revisionIncomplete).
   const revisePending = sel ? revisionUndecidedItems(sel.items) : [];
   if (!queuesLoaded) {
@@ -925,6 +928,7 @@ export default function ManagementReview() {
       )}
 
       {sel && (
+        <PurchasePriceProvider value={prices}>
         <ReviewDrawer
           key={sel.id}
           sel={sel}
@@ -938,6 +942,7 @@ export default function ManagementReview() {
           onSave={(items, finalize, from) => handleSaveRates(sel.id, items, finalize, from)}
           onClose={closeDrawer}
         />
+        </PurchasePriceProvider>
       )}
     </div>
   );

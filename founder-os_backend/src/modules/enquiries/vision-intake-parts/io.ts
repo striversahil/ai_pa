@@ -7,7 +7,7 @@
 // confidence gate). No deterministic alias/substring/token/grade matcher.
 import { mutateEnquiry } from '../fresh-write';
 import { newLineId } from '../line-id';
-import { getProductDetail } from "../../../automations/product-line/service";
+import { getLiveCatalog } from "../../../automations/product-line/catalog-live";
 import type { EnquiryStore } from "../store";
 import { getGateway, buildVisionUserContent } from "../../../shared/ai-gateway";
 import { resolveAiChain } from "../../../shared/intake-chain";
@@ -16,7 +16,7 @@ import { resolveCatalogue } from "../../../automations/product-line/ai-resolve";
 import { mergeAiSpecFlags, aiSpecProgress } from "../ai-spec-flags";
 import type { RequiredSpecQuestion } from "../ai-spec-flags";
 import { ROUTER_SYSTEM, isRateLimited, composeSplitItem, itemSnapshot, MAX_INTAKE_ITEMS } from "./pure";
-import { runSpecCheckRaw } from "../spec-check";
+import { evaluateSpecCheck, productQuestions, type SpecCheckResult } from "../spec-check";
 
 // Intake runs on free-tier models that routinely take 60-90 s for a real
 // enquiry. The gateway owns the per-attempt cap and key failover; a second
@@ -410,113 +410,33 @@ export async function runVisionIntake(
     // product (same source the sales chat's stepped form uses); a failed check
     // marks all checkable as incomplete but never creates false AI flags.
     // Uncategorized / unresolved items get no checklist and no flags.
-    const guideCache = new Map<string, RequiredSpecQuestion[]>();
-    async function liveAttrs(productId: string): Promise<RequiredSpecQuestion[]> {
-      if (guideCache.has(productId)) return guideCache.get(productId)!;
-      let qs: RequiredSpecQuestion[] = [];
-      try {
-        const detail = await getProductDetail(productId).catch(() => null);
-        qs = (((detail as any)?.guide ?? []) as any[])
-          .filter((g: any) => g && g.active !== false && g.active !== 0 && (g.isRequired === true || g.isRequired === 1))
-          .sort((a: any, b: any) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
-          .map((g: any) => ({
-            key: String(g.attrKey ?? '').trim().slice(0, 120),
-            question: String(g.question ?? '').trim().slice(0, 2000),
-            productId,
-          }))
-          .filter((g: RequiredSpecQuestion) => !!g.question);
-      } catch { /* treat as no checklist */ }
-      guideCache.set(productId, qs);
-      return qs;
-    }
-    const perItemAttrs: RequiredSpecQuestion[][] = await Promise.all(storedItems.map(async (_it, i) => {
-      const pid = productIds[i];
-      if (!pid) return [];
-      const raw = await liveAttrs(pid);
-      // Conditional fallbacks like "If the client is unsure of the grade, request a picture..." are
-      // not hard requirements when the primary spec is already given. Filter them from the
-      // completeness gate so a fully-specified item can actually reach complete.
-      return raw.filter((a) => {
-        const low = a.question.toLowerCase();
-        if (low.includes('if the client is unsure of the grade')) return false;
-        if (low.includes('request a picture or a physical swatch')) return false;
-        // Generic "request a picture" fallbacks that are conditional on not knowing the spec
-        if (low.startsWith('if the client is unsure') && low.includes('request a picture')) return false;
-        return true;
-      });
-    }));
-    // kypMissing per row (subset of required_attributes that are still missing)
-    let kypMissing: (string[] | undefined)[] = storedItems.map(() => undefined);
-    let kypComplete: (boolean | undefined)[] = storedItems.map(() => undefined);
-    // Only rows with a valid AI verdict become spec flags. A failed/malformed
-    // check still marks completeness for the existing badges, but never raises
-    // false "missing spec" flags.
-    const missingSpecs: (RequiredSpecQuestion[] | undefined)[] = storedItems.map(() => undefined);
-    const checkableIdx: number[] = [];
-    storedItems.forEach((_it, i) => { if (productIds[i] && perItemAttrs[i].length > 0) checkableIdx.push(i); });
+    const products = new Map((await getLiveCatalog()).products.map(p => [p.id, p]));
+    const values: SpecCheckResult['specValues'][] = [];
+    const kypMissing: (string[] | undefined)[] = [];
+    const kypComplete: (boolean | undefined)[] = [];
+    const missingSpecs: (RequiredSpecQuestion[] | undefined)[] = [];
+    const checkableIdx = eligibleIdx.filter(i => products.has(productIds[i] ?? ''));
     if (checkableIdx.length > 0) {
-      const checkBatch = async (batchIdxs: number[]): Promise<Array<{ ok: boolean; misses: number[] }>> => {
-        const checksInput = batchIdxs.map((i, k) => {
-          const specText = [storedItems[i]?.verbatim, storedItems[i]?.spec, storedItems[i]?.qty].filter(Boolean).join(' | ').slice(0, 800);
-          const checklist = perItemAttrs[i].map((a, ai) => `${ai}. ${a.question}`).join('\n');
-          return `Item ${k} spec: "${specText}"\nChecklist:\n${checklist}`;
-        }).join('\n\n---\n\n');
-        try {
-          const raw = await runSpecCheckRaw(env, checksInput, {
-            provider: successLeg.provider,
-            ...(successLeg.model ? { model: successLeg.model } : {}),
-            timeoutMs: INTAKE_CALL_TIMEOUT_MS,
-            totalTimeoutMs: INTAKE_TOTAL_TIMEOUT_MS,
-          });
-          const checks = Array.isArray(raw?.checks) ? raw.checks : null;
-          if (!checks) return batchIdxs.map(() => ({ ok: false, misses: [] }));
-          return batchIdxs.map((_lineIdx, k) => {
-            const c = checks[k];
-            const hasVerdict = !!c && Array.isArray(c.missing);
-            return { ok: hasVerdict, misses: hasVerdict ? c.missing : [] };
-          });
-        } catch {
-          return batchIdxs.map(() => ({ ok: false, misses: [] }));
-        }
-      };
-      const verdicts = await mapInBatches(checkableIdx, PHASE2_BATCH, checkBatch);
+      const verdicts = await mapInBatches(checkableIdx, PHASE2_BATCH, (indices) =>
+        evaluateSpecCheck(env, indices.map(i => {
+          const product = products.get(productIds[i]!)!;
+          return { item: storedItems[i], questions: productQuestions(product), product };
+        }), {
+          provider: successLeg.provider,
+          ...(successLeg.model ? { model: successLeg.model } : {}),
+          timeoutMs: INTAKE_CALL_TIMEOUT_MS,
+          totalTimeoutMs: INTAKE_TOTAL_TIMEOUT_MS,
+        }));
       checkableIdx.forEach((lineIdx, k) => {
-        const verdict = verdicts[k];
-        const c = verdict && verdict.ok ? { missing: verdict.misses } : null;
-        if (!c || !Array.isArray(c.missing)) {
-          kypMissing[lineIdx] = perItemAttrs[lineIdx].map((m) => m.question);
-          kypComplete[lineIdx] = false;
-          return;
-        }
-        const idxs: number[] = c.missing
-          .map((n: any) => Number(n))
-          .filter((n: number) => Number.isFinite(n) && n >= 0 && n < perItemAttrs[lineIdx].length);
-        let missing = idxs.map((n) => perItemAttrs[lineIdx][n]).filter(Boolean);
-        // Deterministic fix for the micron/flour alternative: the single checklist entry covers
-        // "micron opening if known, else flour type". If spec already has "micron 80" or
-        // "maida"/"suji"/"rava"/"bran"/"chokar", that entry is satisfied regardless of LLM.
-        const hay = [storedItems[lineIdx]?.verbatim, storedItems[lineIdx]?.spec, storedItems[lineIdx]?.qty].join(' ').toLowerCase();
-        missing = missing.filter((m) => {
-          const low = m.question.toLowerCase();
-          if (low.includes('micron opening') && low.includes('flour it is sifting')) {
-            if (hay.includes('micron') || hay.includes('maida') || hay.includes('suji') || hay.includes('rava') || hay.includes('bran') || hay.includes('chokar')) return false;
-          }
-          return true;
-        });
-        kypMissing[lineIdx] = missing.map((m) => m.question);
-        kypComplete[lineIdx] = missing.length === 0;
+        const c = verdicts[k];
+        if (!c) { kypComplete[lineIdx] = false; return; }
+        const missing = c.missing ?? [];
+        values[lineIdx] = c.specValues;
+        kypMissing[lineIdx] = c.kypMissing;
+        kypComplete[lineIdx] = c.kypComplete;
         if (Array.isArray(c.missing)) missingSpecs[lineIdx] = missing;
       });
     }
-    // Resolved rows with empty checklist (should not happen) → complete;
-    // unresolved rows stay undefined.
-    storedItems.forEach((_it, i) => {
-      if (!productIds[i]) { kypMissing[i] = undefined; kypComplete[i] = undefined; return; }
-      if (kypMissing[i] === undefined) {
-        kypMissing[i] = [];
-        kypComplete[i] = true;
-      }
-    });
     const nComplete = kypComplete.filter((v) => v === true).length;
     const nIncomplete = kypComplete.filter((v) => v === false).length;
     if (checkableIdx.length > 0) console.log(`[vision-intake] ${id}: spec-check complete=${nComplete} incomplete=${nIncomplete}/${checkableIdx.length}`);
@@ -564,6 +484,7 @@ export async function runVisionIntake(
           category: cats[li] || 'Uncategorized',
           kypItem: kypItems[li],
           productId: productIds[li],
+          specValues: values[li],
           aiInferredProducts: productIds[li] ? undefined : inferred[li],
           classificationMarked: productIds[li] ? undefined : (it as any).classificationMarked,
           kypMissing: progress ? progress.kypMissing : kypMissing[li],

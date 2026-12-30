@@ -219,6 +219,7 @@ export async function reclassifyEnquiries(
         const progress = aiSpecProgress(loops);
         const next: any = {
           ...item,
+          specValues: undefined,
           category: p.newCat,
           loops,
         };

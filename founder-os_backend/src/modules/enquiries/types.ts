@@ -175,6 +175,8 @@ export interface EnquiryItem {
   /** Per-item spec completeness against KYP required_attributes. */
   kypMissing?: string[];
   kypComplete?: boolean;
+  /** Server-only extraction against the resolved product's live spec keys. */
+  specValues?: Record<string, import('../../automations/product-line/kyp-schema').SpecValue>;
   /** Outstanding amendment on an already-quoted enquiry (management panel
    *  stage strip). Set at the write that caused it, cleared when the item is
    *  decided (or, for 'spec_revised', when procurement lands the revised

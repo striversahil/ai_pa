@@ -384,6 +384,14 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
   // any LLM call). Never throws — a failed tick just retries next time.
   if (min % 15 === 0) {
     ctx.waitUntil(sweepStuckIntake(env));
+    ctx.waitUntil(import('../modules/enquiries/purchase-specs')
+      .then(async ({ sweepPurchaseSpecs }) => {
+        const changed = await sweepPurchaseSpecs(env as any, event.scheduledTime ?? 0);
+        if (!changed.length) return;
+        const { broadcastLive, LiveEvent } = await import('../live');
+        for (const id of changed) broadcastLive({ env, executionCtx: ctx }, LiveEvent.Enquiries, { action: 'updated', id });
+      })
+      .catch(e => console.error('[cron] purchase specs', e?.message)));
     // Client link (mig 0217): open (sent/draft) estimates without a Customer
     // Master link are matched natively. One indexed SELECT when nothing is
     // pending. D1-only.

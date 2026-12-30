@@ -4,6 +4,7 @@ import { useState, useCallback, useMemo, useRef, useEffect } from "react";
 import { useEnquiryData } from "@/hooks/useEnquiryData";
 import { useLiveEvent } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
+import { PurchasePriceProvider, usePurchasePrices } from '@/enquiry/usePurchasePrices';
 import ProcurementItemCard from "@/components/ProcurementItemCard";
 import ProcurementThread from "@/components/ProcurementThread";
 import Modal from "@/components/Modal";
@@ -52,6 +53,7 @@ export default function ProcurementQueue() {
   const [tabPick, setTabPick] = useState<ProcTab | null>(null);
   // Private Management <-> Procurement conversations (never served to sales).
   const inbox = useDeskInbox("procurement");
+  const prices = usePurchasePrices();
 
   // Server-partitioned queues off one KV-cached scan: Active arrives COMPLETE
   // Active pending arrives COMPLETE from the cached queue endpoint
@@ -703,6 +705,7 @@ export default function ProcurementQueue() {
               </div>
             );
           })()}
+          <PurchasePriceProvider value={prices}>
           <EnquiryThreadsProvider desk="procurement" enquiryId={selEnquiry.id}>
           <div className="space-y-2.5">
             {(() => {
@@ -745,6 +748,7 @@ export default function ProcurementQueue() {
                         item={item}
                         itemIdx={itemIdx}
                         lateQuote={lateQuoteEnquiry}
+                        enquiryId={selEnquiry.id}
                         onAddRate={(rate) => handleAddRate(selEnquiry.id, itemIdx, rate)}
                         onEditRate={(ri, rate) => handleEditRate(selEnquiry.id, itemIdx, ri, rate)}
                         onLoopOpen={(kind, text, media) => handleLoopOpen(selEnquiry.id, itemIdx, kind, text, media)}
@@ -773,6 +777,7 @@ export default function ProcurementQueue() {
             />
           </div>
           </EnquiryThreadsProvider>
+          </PurchasePriceProvider>
         </Modal>
       )}
 

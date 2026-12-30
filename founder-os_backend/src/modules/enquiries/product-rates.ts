@@ -61,7 +61,7 @@ export interface KnownRatesResult {
   catalogue: KnownRateCandidate[];
 }
 
-function toKnownRates(rows: any[]): KnownRateRow[] {
+export function toKnownRates(rows: any[]): KnownRateRow[] {
   return ((rows as any[]) ?? [])
     .filter((r) => r && (r as any).active !== false && (r as any).pricePerUnit != null)
     .map((r: any) => ({

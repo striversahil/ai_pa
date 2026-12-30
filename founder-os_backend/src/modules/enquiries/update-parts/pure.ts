@@ -7,6 +7,7 @@ import { applyLoopOps, auditNote, answerOpen, openLoops, migrateItemLoops } from
 import { aiSpecProgress, aiSpecLines, appendAiSpecAnswer, applyAiSpecAnswers } from "../ai-spec-flags";
 import type { LoopWriter } from "../loops";
 import type { ItemWriteCtx, RateWriteCtx } from "./types";
+import { itemSnapshot } from '../vision-intake-parts/pure';
 
 /** Retired pre-2026-12-28 ManagementRatesPanel auto-mark note ("Save/Finalize
  *  marks zero-only lines rate available"). Current UI never emits it, but a
@@ -591,6 +592,9 @@ export function normalizeItemWrites(items: any[], ctx: ItemWriteCtx): any[] {
         (base as any).kypComplete = progress.kypComplete;
       }
     }
+    // Only intake / spec extraction supply structured values. Invalidate after
+    // Sales answers have been appended, including edits from stale clients.
+    base.specValues = itemSnapshot(base) === itemSnapshot(stored) ? stored.specValues : undefined;
     // Server-authored audit notes (visible, same as the old trail remarks).
     {
       const internalSet = !stored.internalRates && base.internalRates;

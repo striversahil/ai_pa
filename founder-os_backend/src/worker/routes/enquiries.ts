@@ -71,6 +71,13 @@ async function runEnquiryAi(c: any, id: string, withIntake: boolean): Promise<vo
       }
       try { await cacheDel(`enquiry:redacted:${eid}`); } catch {}
     }
+    if (!withIntake) {
+      try {
+        const { priceStore, refreshPurchaseSpecs } = await import('../../modules/enquiries/purchase-specs');
+        const row = await store.getEnquiry(eid);
+        if (row && await refreshPurchaseSpecs(c.env, priceStore(c.env), row)) await onStage('classified');
+      } catch (err) { console.error('[purchase-specs]', eid, (err as Error).message); }
+    }
     // Enrichment (client fields + the procurement redaction cache) is
     // secondary: it goes after the split, and a slow or failed pass is
     // logged and retried by the next write.
@@ -316,6 +323,14 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
     }
     const clients = [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name));
     return c.json(clients);
+  });
+  app.get('/api/enquiries/purchase-prices', async (c) => {
+    const me = await enquiryMe(c);
+    if (!me) return c.json({ error: 'Authentication required' }, 401);
+    if (!canSeeProcurementRequests(me)) return c.json({ error: 'Procurement or Management access required' }, 403);
+    const { purchasePrices } = await import('../../modules/enquiries/purchase-prices');
+    c.header('Cache-Control', 'private, no-store');
+    return c.json(await purchasePrices(c.env.DB, createEnquiryStore(c.env)));
   });
   // Known Product Line vendor rates for one enquiry item (name-mapped).
   // Privileged desks only — procurement scope or Management Review. Sales

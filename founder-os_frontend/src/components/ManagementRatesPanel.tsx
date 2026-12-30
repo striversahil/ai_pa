@@ -13,7 +13,8 @@ import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import ItemPriceFacts from "@/components/management-rates-panel/ItemPriceFacts";
 import { enquiryStage } from "@/enquiry/stage";
 import KnownRatesPicker from "@/components/KnownRatesPicker";
-import type { KnownRateRow as KnownPick } from "@/enquiry/api";
+import { asVendorQuote, type KnownRateRow as KnownPick } from "@/enquiry/api";
+import { PurchasePriceFlash } from './enquiry/PurchasePriceFlash';
 import { openLoops } from "@/enquiry/loops";
 import Lightbox from "@/components/Lightbox";
 import { SpecPara } from "@/components/management-review/CaptureDisclosure";
@@ -485,19 +486,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
   // so one click both inserts and decides — Save/Finalize below commits
   // through buildItems (same gates, same stamps, trace note included).
   const stageKnownRate = (i: number, r: KnownPick) => {
-    const specBits = Object.entries(r.specs ?? {}).map(([k, v]) => `${k}: ${String(v)}`.slice(0, 80));
-    const metaBits = [
-      r.unit ? `Unit: ${r.unit}` : "",
-      r.moq ? `MOQ: ${r.moq}` : "",
-      r.deliveryDays != null ? `Delivery: ${r.deliveryDays}d` : "",
-    ].filter(Boolean);
-    const mapped: EnquiryItemRate = {
-      vendor: r.vendorName,
-      rate: r.pricePerUnit,
-      size: r.unit || undefined,
-      discountPercent: r.discountPercent ?? undefined,
-      description: [...specBits, ...metaBits].join(" · ").slice(0, 500) || undefined,
-    };
+    const mapped = asVendorQuote(r);
     const at = (baseItems[i]?.rates?.length ?? 0) + (stagedRates[i]?.length ?? 0);
     setStagedRates((prev) => ({ ...prev, [i]: [...(prev[i] ?? []), mapped] }));
     setSel((prev) => ({ ...prev, [i]: at }));
@@ -705,6 +694,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       const built = buildItems(finalize);
       await onSave(built, finalize, withSeedDecision(baseItems, seedRef.current));
       seedRef.current = decisionSeed(built);
+      setStagedRates({});
       // Success: drop the just-saved drafts so the panel shows stored truth.
       // Direct finals (blank vendor, no rates) reopen in Final ₹ mode —
       // otherwise the cleared mode would read them as undecided.
@@ -1161,6 +1151,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                 )}
                 <ItemMediaStrip media={it.media} onOpen={openLightbox} />
                 {flaggedBanner}
+                {!isItemLocked && <PurchasePriceFlash item={it} enquiryId={enquiry.id} onUse={r => stageKnownRate(i, r)} />}
                 <SalesClarification item={it} />
                 <LoopCards
                   item={it}

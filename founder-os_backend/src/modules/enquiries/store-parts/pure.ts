@@ -104,6 +104,7 @@ export function sanitize(e: any): Enquiry {
           kypItem: r?.kypItem ? String(r.kypItem).slice(0, 120) : undefined,
           kypMissing: Array.isArray(r?.kypMissing) ? r.kypMissing.slice(0, 25).map((s: any) => String(s).slice(0, 500)) : undefined,
           kypComplete: typeof r?.kypComplete === 'boolean' ? r.kypComplete : undefined,
+          specValues: r?.specValues,
           rates: parseItemRates(r?.rates),
           selectedVendor: r?.selectedVendor ? String(r.selectedVendor).slice(0, 200) : undefined,
           selectedRateIdx: rateIdxOrUndefined(r?.selectedRateIdx),

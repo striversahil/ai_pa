@@ -4,7 +4,7 @@
 // sales "AI inferred product" selection flow. The checklist comes from the
 // LIVE KypGuide rows for the chosen product; only a valid AI verdict
 // (`Array.isArray(c.missing)`) creates AI spec flags (see ai-spec-flags.ts).
-import { getProductDetail } from '../../automations/product-line/service';
+import { getLiveCatalog, type LiveProduct } from '../../automations/product-line/catalog-live';
 import { getGateway } from '../../shared/ai-gateway';
 import { resolveAiChain } from '../../shared/intake-chain';
 import { SPEC_CHECK_SYSTEM } from './vision-intake-parts/pure';
@@ -29,22 +29,15 @@ export async function listRequiredQuestions(
   const pid = String(productId ?? '').trim();
   if (!pid) return [];
   if (cache?.has(pid)) return cache.get(pid)!;
-  let qs: RequiredSpecQuestion[] = [];
-  try {
-    const detail = await getProductDetail(pid).catch(() => null);
-    qs = (((detail as any)?.guide ?? []) as any[])
-      .filter((g: any) => g && g.active !== false && g.active !== 0 && (g.isRequired === true || g.isRequired === 1))
-      .sort((a: any, b: any) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
-      .map((g: any) => ({
-        key: String(g.attrKey ?? '').trim().slice(0, 120),
-        question: String(g.question ?? '').trim().slice(0, 2000),
-        productId: pid,
-      }))
-      .filter((g: RequiredSpecQuestion) => !!g.question)
-      .filter(keepRequiredQuestion);
-  } catch { /* product without a guide — no checklist */ }
+  const product = (await getLiveCatalog()).products.find((p) => p.id === pid);
+  const qs = product ? productQuestions(product) : [];
   cache?.set(pid, qs);
   return qs;
+}
+
+export function productQuestions(product: LiveProduct): RequiredSpecQuestion[] {
+  return product.required.map((key) => ({ key, question: product.props[key].label, productId: product.id }))
+    .filter(keepRequiredQuestion);
 }
 
 export interface RawSpecCheckOptions {
@@ -103,7 +96,7 @@ export async function evaluateSpecCheck(
 ): Promise<SpecCheckResult[]> {
   const list = Array.isArray(entries) ? entries : [];
   if (list.length === 0) return [];
-  const checkable = list.filter((e) => (e.questions ?? []).length > 0);
+  const checkable = list.filter((e) => e.product || (e.questions ?? []).length > 0);
   if (checkable.length === 0) {
     return list.map(() => ({ missing: [], kypMissing: [], kypComplete: true }));
   }
@@ -113,7 +106,7 @@ export async function evaluateSpecCheck(
   return results.map((r, i) => {
     // A product with no required questions is complete without an AI verdict.
     if ((list[i].questions ?? []).length === 0) {
-      return { missing: [], kypMissing: [], kypComplete: true };
+      return { ...r, missing: [], kypMissing: [], kypComplete: true };
     }
     return r;
   });
@@ -124,7 +117,8 @@ export async function evaluateItemSpec(
   item: any,
   questions: RequiredSpecQuestion[],
   opts: RawSpecCheckOptions = {},
+  product?: LiveProduct,
 ): Promise<SpecCheckResult> {
-  const [r] = await evaluateSpecCheck(env, [{ item, questions }], opts);
+  const [r] = await evaluateSpecCheck(env, [{ item, questions, product }], opts);
   return r ?? { missing: null, kypMissing: questions.map((q) => q.question), kypComplete: false };
 }

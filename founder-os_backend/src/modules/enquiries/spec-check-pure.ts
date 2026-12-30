@@ -5,10 +5,13 @@
 // verdict normalisation (valid AI verdict = Array.isArray(c.missing)) and the
 // item-level verification remark.
 import type { RequiredSpecQuestion } from './ai-spec-flags';
+import type { LiveProduct } from '../../automations/product-line/catalog-live';
+import { EXTRA_SPEC_KEYS, validateSpecsFor, type SpecValue } from '../../automations/product-line/kyp-schema';
 
 export interface SpecCheckEntry {
   item: any;
   questions: RequiredSpecQuestion[];
+  product?: LiveProduct;
 }
 
 export interface SpecCheckResult {
@@ -16,6 +19,7 @@ export interface SpecCheckResult {
   missing: RequiredSpecQuestion[] | null;
   kypMissing: string[];
   kypComplete: boolean;
+  specValues?: Record<string, SpecValue>;
 }
 
 /** Conditional fallbacks like "If the client is unsure of the grade, request
@@ -32,10 +36,10 @@ export function keepRequiredQuestion(a: RequiredSpecQuestion): boolean {
  *  remark/note carried on the item. */
 export function specTextForItem(item: any): string {
   return [
-    item?.verbatim,
     item?.name,
     item?.spec,
     item?.qty,
+    item?.verbatim ? `Original wording: ${item.verbatim}` : '',
     item?.remark,
     item?.remarks,
     item?.note,
@@ -45,14 +49,16 @@ export function specTextForItem(item: any): string {
     .map((v) => String(v ?? '').trim())
     .filter(Boolean)
     .join(' | ')
-    .slice(0, 1200);
+    .slice(0, 4000);
 }
 
 export function buildSpecCheckInput(entries: SpecCheckEntry[]): string {
   return (Array.isArray(entries) ? entries : [])
-    .map(({ item, questions }, k) => {
+    .map(({ item, questions, product }, k) => {
       const checklist = (questions ?? []).map((a, ai) => `${ai}. ${a.question}`).join('\n');
-      return `Item ${k} spec: "${specTextForItem(item)}"\nChecklist:\n${checklist}`;
+      const fields = Object.fromEntries(Object.entries(product?.props ?? {}).map(([key, p]) => [key, [p.label, p.type, p.enum]]));
+      for (const key of EXTRA_SPEC_KEYS) fields[key] ??= [key, 'string'];
+      return `Item ${k} spec: ${JSON.stringify(specTextForItem(item))}\nChecklist:\n${checklist}\nFields: ${JSON.stringify(fields)}`;
     })
     .join('\n\n---\n\n');
 }
@@ -60,7 +66,7 @@ export function buildSpecCheckInput(entries: SpecCheckEntry[]): string {
 export function computeSpecCheckResults(checks: any, entries: SpecCheckEntry[]): SpecCheckResult[] {
   const list = Array.isArray(entries) ? entries : [];
   const rows = Array.isArray(checks) ? checks : [];
-  return list.map(({ item, questions }, k) => {
+  return list.map(({ item, questions, product }, k) => {
     const qs = Array.isArray(questions) ? questions : [];
     const allMissing = (): SpecCheckResult => ({
       missing: null,
@@ -68,7 +74,7 @@ export function computeSpecCheckResults(checks: any, entries: SpecCheckEntry[]):
       kypComplete: false,
     });
     const c = rows[k];
-    if (!c || !Array.isArray(c.missing)) return allMissing();
+    if (!c || !Array.isArray(c.missing) || (c.index !== undefined && c.index !== k)) return allMissing();
     const idxs: number[] = c.missing
       .map((n: any) => Number(n))
       .filter((n: number) => Number.isFinite(n) && n >= 0 && n < qs.length);
@@ -83,7 +89,19 @@ export function computeSpecCheckResults(checks: any, entries: SpecCheckEntry[]):
       }
       return true;
     });
+    // A missing-only verdict can still drive existing flags, but never
+    // authorizes a purchase match. Do not silently drop unsupported details.
+    let specValues: SpecCheckResult['specValues'];
+    if (product && rows.length === list.length && c.index === k && c.values && typeof c.values === 'object'
+        && !Array.isArray(c.values) && typeof c.unmapped === 'boolean') {
+      const check = validateSpecsFor(product, c.values);
+      // Empty snapshot = checked, no safe variant. Never retry ambiguous text
+      // until the underlying spec changes.
+      specValues = !c.unmapped && !c.missing.length && check.ok && !check.missing.length
+        && Object.keys(check.specs).length === Object.keys(c.values).length ? check.specs : {};
+    }
     return {
+      specValues,
       missing,
       kypMissing: missing.map((m) => m.question),
       kypComplete: missing.length === 0,

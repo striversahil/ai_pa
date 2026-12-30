@@ -8,6 +8,7 @@ import { getLiveCatalog } from '../../automations/product-line/catalog-live';
 import { mergeAiSpecFlags, aiSpecProgress } from './ai-spec-flags';
 import { evaluateItemSpec, listRequiredQuestions, specCheckRemark } from './spec-check';
 import type { EnquiryStore } from './store';
+import { itemSnapshot } from './vision-intake-parts/pure';
 
 export interface ClassifyItemArgs {
   itemIndex?: unknown;
@@ -42,7 +43,7 @@ export async function classifyEnquiryItem(
     let next: any = null;
     const updated: any = await mutateEnquiry(store, id, (row) => {
       const cur = (row.items ?? []).find((it: any) => it.lineId === item.lineId);
-      next = cur && cur.name === item.name && cur.spec === item.spec ? change(cur) : null;
+      next = cur && itemSnapshot(cur) === itemSnapshot(item) ? change(cur) : null;
       return next && { items: row.items.map((it: any) => (it.lineId === item.lineId ? next : it)) };
     });
     return updated && next ? { item: next, enquiry: updated } : null;
@@ -53,6 +54,7 @@ export async function classifyEnquiryItem(
     const saved = await save((cur) => {
       const nextItem: any = { ...cur, category: cur.category || 'Uncategorized', classificationMarked: 'unclassified' };
       delete nextItem.aiInferredProducts;
+      delete nextItem.specValues;
       return nextItem;
     });
     return saved ? { ok: true, action: 'unclassified', ...saved } : moved;
@@ -71,9 +73,7 @@ export async function classifyEnquiryItem(
     kypItem: product.label,
     category: product.category,
   };
-  const ev = questions.length > 0
-    ? await evaluateItemSpec(env, grounded, questions)
-    : { missing: [] as any[], kypMissing: [] as string[], kypComplete: true };
+  const ev = await evaluateItemSpec(env, grounded, questions, {}, product);
 
   const saved = await save((cur) => {
     let loops = (Array.isArray(cur.loops) ? cur.loops : []).filter(
@@ -89,6 +89,7 @@ export async function classifyEnquiryItem(
       loops,
       kypMissing: progress ? progress.kypMissing : ev.kypMissing,
       kypComplete: progress ? progress.kypComplete : ev.kypComplete,
+      specValues: ev.specValues,
       aiSpecRemark: specCheckRemark({ missing: ev.missing, kypMissing: ev.kypMissing }, questions.length),
       aiSpecCheckedAt: now,
     };

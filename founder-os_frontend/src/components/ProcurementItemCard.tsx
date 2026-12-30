@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import ItemRateForm from "@/components/ItemRateForm";
 import KnownRatesPicker from "@/components/KnownRatesPicker";
-import type { KnownRateRow as KnownPick } from "@/enquiry/api";
+import { asVendorQuote, type KnownRateRow as KnownPick } from "@/enquiry/api";
+import { PurchasePriceFlash } from './enquiry/PurchasePriceFlash';
 import LoopCards from "@/components/LoopCards";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
 import type { EnquiryItem, EnquiryItemRate } from "@/types";
@@ -12,6 +13,7 @@ import { isOpenSpecFlag, isSpecDraftPendingManagement, openLoops } from "@/enqui
 import { filesToUploadedMedia, dragHasFiles } from "@/lib/imageFiles";
 
 interface ProcurementItemCardProps {
+  enquiryId?: string;
   item: EnquiryItem;
   itemIdx: number;
   onAddRate: (rate: EnquiryItemRate) => void;
@@ -43,7 +45,7 @@ interface ProcurementItemCardProps {
 // vendor rates while Sales fixes the spec — they queue until the fix clears.
 export default function ProcurementItemCard({
   item, itemIdx, onAddRate, onEditRate, onLoopOpen, onLoopAnswer, onLoopWithdraw, onOpenLightbox, onAddItemMedia,
-  onReferPriceList, onRemoveRate, onRequestManagementRate,
+  enquiryId, onReferPriceList, onRemoveRate, onRequestManagementRate,
   readOnly = false,
   lateQuote = false,
 }: ProcurementItemCardProps) {
@@ -85,20 +87,8 @@ export default function ProcurementItemCard({
   // drawings / PDFs. The selected vendor's refs forward to sales with the
   // final rate; losing quotes' refs stay internal.
   const pickKnownRate = (r: KnownPick, productName: string) => {
-    const specBits = Object.entries(r.specs ?? {}).map(([k, v]) => `${k}: ${String(v)}`.slice(0, 80));
-    const metaBits = [
-      r.unit ? `Unit: ${r.unit}` : "",
-      r.moq ? `MOQ: ${r.moq}` : "",
-      r.deliveryDays != null ? `Delivery: ${r.deliveryDays}d` : "",
-    ].filter(Boolean);
-    onAddRate({
-      vendor: r.vendorName,
-      rate: r.pricePerUnit,
-      size: r.unit || undefined,
-      discountPercent: r.discountPercent ?? undefined,
-      description: [...specBits, ...metaBits].join(" · ").slice(0, 500) || undefined,
-    });
-    onLoopOpen("note", `Quote imported from Product Line · ${productName || item.name || "item"} — ${r.vendorName} ₹${Number(r.pricePerUnit).toLocaleString("en-IN")}`);
+    onAddRate(asVendorQuote(r));
+    onLoopOpen("note", `Quote imported from Product Line · ${productName || item.name || "item"}`);
     setShowKnown(false);
   };
   const attachRateRefs = async (ri: number, files: FileList | File[] | null) => {
@@ -162,6 +152,8 @@ export default function ProcurementItemCard({
         <p className="text-xs text-[var(--text-secondary)] font-medium whitespace-pre-wrap leading-relaxed">{item.spec}</p>
       )}
 
+      {enquiryId && !readOnly && <PurchasePriceFlash item={item} enquiryId={enquiryId}
+        onUse={r => onAddRate(asVendorQuote(r))} />}
       {item.expectedRate !== undefined && item.expectedRate !== null && (
         <div className="rounded-lg border border-sky-500/25 bg-sky-500/5 p-2 text-[11px] leading-relaxed">
           <p className="font-extrabold text-sky-600 dark:text-sky-400">

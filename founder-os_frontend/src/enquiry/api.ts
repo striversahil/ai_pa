@@ -7,6 +7,9 @@
 // Mirror: founder-os_backend/src/modules/enquiries/product-rates.ts
 // (KnownRateRow wire shape) — change both together.
 
+import { api } from '@/api/client';
+import type { EnquiryItemRate } from '@/types';
+
 export interface KnownRateRow {
   id: string;
   vendorName: string;
@@ -19,6 +22,30 @@ export interface KnownRateRow {
   quotedAt: string;
   /** Captured spec snapshot (attrKey → value), displayed as-is. */
   specs: Record<string, string>;
+}
+
+// Mirror: modules/enquiries/purchase-prices.ts. Never mix suggestions into rates[].
+export type PurchaseRate = KnownRateRow & { net: number; differences: string[] };
+export interface PurchasePrices {
+  key: string; productId: string; name: string; spec: string; qty: string;
+  verified: boolean; exact: PurchaseRate[]; similar: PurchaseRate[];
+}
+
+export async function fetchPurchasePrices() {
+  const rows = await api.get<PurchasePrices[]>('/enquiries/purchase-prices');
+  return new Map(rows.map(r => [r.key, r]));
+}
+
+/** Import the original vendor quote. Net is display-only; preserve the discount separately. */
+export function asVendorQuote(r: KnownRateRow): EnquiryItemRate {
+  const bits = [
+    ...Object.entries(r.specs ?? {}).map(([k, v]) => `${k}: ${String(v)}`.slice(0, 80)),
+    r.unit ? `Unit: ${r.unit}` : '', r.moq ? `MOQ: ${r.moq}` : '',
+    r.deliveryDays != null ? `Delivery: ${r.deliveryDays}d` : '',
+  ];
+  return { vendor: r.vendorName, rate: r.pricePerUnit, size: r.unit || undefined,
+    discountPercent: r.discountPercent ?? undefined, quotedAt: r.quotedAt || undefined,
+    description: bits.filter(Boolean).join(' · ').slice(0, 500) || undefined };
 }
 
 export interface KnownRateCandidate {
