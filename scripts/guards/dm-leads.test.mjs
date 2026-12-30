@@ -130,7 +130,14 @@ describe('ap_flow webhook intake', () => {
     assert.match(svc, /createCaptureLead\(/);
     assert.match(svc, /resolveSalesHeadId\(/);
     assert.match(svc, /findDmLeadByApflowId\(/);
-    assert.match(svc, /recordDmLeadOrigin\(/);
+    assert.match(svc, /reserveApflowLead\(/);
+    assert.match(svc, /finalizeApflowLead\(/);
+    assert.match(svc, /releaseApflowClaim\(/);
+    const apStore = readBe('src/modules/dm-leads/store.ts');
+    assert.match(apStore, /export async function reserveApflowLead/);
+    assert.match(apStore, /export async function finalizeApflowLead/);
+    assert.match(apStore, /export async function releaseApflowClaim/);
+    assert.match(apStore, /apflow-claim:/);
     assert.match(svc, /APFLOW_DECISION_MODEL/);
     assert.match(svc, /gw\.decide\(/);
     assert.match(svc, /processApflowInboundMessage\(/);

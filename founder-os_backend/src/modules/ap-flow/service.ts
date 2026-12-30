@@ -10,7 +10,14 @@ import { getAppSettings, parseAiProvidersJson } from '../../shared/app-settings'
 import { createCaptureLead } from '../core/leads';
 import { markFailed, markProcessed } from '../ingestion/store';
 import type { IngestRow } from '../ingestion/types';
-import { findDmLeadByApflowId, getDigitalLeadSummary, recordDmLeadOrigin, type DigitalLeadSummary } from '../dm-leads/store';
+import {
+  finalizeApflowLead,
+  findDmLeadByApflowId,
+  getDigitalLeadSummary,
+  releaseApflowClaim,
+  reserveApflowLead,
+  type DigitalLeadSummary,
+} from '../dm-leads/store';
 import { resolveSalesHeadId } from '../dm-leads/sales-head';
 import {
   APFLOW_DECISION_MODEL,
@@ -80,6 +87,22 @@ async function captureAcceptedApflowLead(
   decision: ApflowDecision,
 ): Promise<ApflowProcessOutcome> {
   const db = ctx.db;
+  const reservation = await reserveApflowLead(db, lead.id);
+  if (reservation.kind !== 'claimed') {
+    const existing = reservation.kind === 'existing' ? reservation.leadId : '';
+    await markProcessed(
+      db,
+      row.id,
+      JSON.stringify({
+        duplicate: true,
+        inProgress: reservation.kind === 'busy',
+        apflowLeadId: lead.id,
+        captureLeadId: existing,
+      }),
+      existing,
+    );
+    return { ok: true, coreRefId: existing, liveEvent: existing ? 'leads' : undefined };
+  }
   try {
     const salesHeadId = await resolveSalesHeadId(db);
     const created = await createCaptureLead(db, buildCaptureInput(lead, salesHeadId), {
@@ -88,12 +111,7 @@ async function captureAcceptedApflowLead(
       regions: null,
     });
     if (!created.ok || !created.id) throw new Error(created.error ?? 'capture failed');
-    await recordDmLeadOrigin(db, {
-      leadId: created.id,
-      origin: 'ap_flow',
-      apflowLeadId: lead.id,
-      decisionJson: JSON.stringify(decision),
-    });
+    await finalizeApflowLead(db, reservation.claimId, created.id, JSON.stringify(decision));
     await markProcessed(
       db,
       row.id,
@@ -103,6 +121,7 @@ async function captureAcceptedApflowLead(
     const digitalLead = await getDigitalLeadSummary(db, created.id);
     return { ok: true, coreRefId: created.id, liveEvent: 'leads', digitalLead };
   } catch (e: any) {
+    await releaseApflowClaim(db, reservation.claimId);
     const error = String(e?.message ?? e ?? 'capture failed');
     await markFailed(db, row.id, error);
     return { ok: false, error };

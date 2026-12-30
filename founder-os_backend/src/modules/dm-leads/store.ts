@@ -63,12 +63,82 @@ export async function recordDmLeadOrigin(db: any, input: DmLeadOriginInput): Pro
   ).run();
 }
 
+const APFLOW_CLAIM_PREFIX = 'apflow-claim:';
+const APFLOW_CLAIM_STALE_MS = 5 * 60 * 1000;
+
+const isApflowClaim = (leadId: string): boolean => leadId.startsWith(APFLOW_CLAIM_PREFIX);
+
+/** Reserve the ap_flow lead id atomically BEFORE creating the capture row.
+ *  Concurrent inbound messages for a new conversation then have exactly one
+ *  winner; late workers see the existing capture or the fresh in-flight claim.
+ *  A stale claim (worker died mid-flight) is released after 5 minutes. */
+export async function reserveApflowLead(
+  db: any,
+  apflowLeadId: string,
+): Promise<{ kind: 'claimed'; claimId: string } | { kind: 'existing'; leadId: string } | { kind: 'busy' }> {
+  const id = String(apflowLeadId);
+  const claimId = APFLOW_CLAIM_PREFIX + id;
+  const now = new Date().toISOString();
+  const claim = async (): Promise<boolean> => {
+    try {
+      const res: any = await db.prepare(
+        `INSERT OR IGNORE INTO hlp_dm_lead (leadId, origin, apflowLeadId, decisionJson, createdAt, updatedAt)
+         VALUES (?, 'ap_flow', ?, '', ?, ?)`,
+      ).bind(claimId, id, now, now).run();
+      return Number(res?.meta?.changes ?? 0) > 0;
+    } catch {
+      return false;
+    }
+  };
+  if (await claim()) return { kind: 'claimed', claimId };
+  const row: any = await db.prepare(
+    `SELECT leadId, createdAt FROM hlp_dm_lead WHERE apflowLeadId = ? LIMIT 1`,
+  ).bind(id).first().catch(() => null);
+  const leadId = String(row?.leadId ?? '');
+  if (!leadId) {
+    if (await claim()) return { kind: 'claimed', claimId };
+    return { kind: 'busy' };
+  }
+  if (!isApflowClaim(leadId)) return { kind: 'existing', leadId };
+  const created = Date.parse(String(row?.createdAt ?? ''));
+  if (Number.isFinite(created) && Date.now() - created > APFLOW_CLAIM_STALE_MS) {
+    await db.prepare(`DELETE FROM hlp_dm_lead WHERE leadId = ? AND apflowLeadId = ?`)
+      .bind(leadId, id).run().catch(() => null);
+    if (await claim()) return { kind: 'claimed', claimId };
+  }
+  return { kind: 'busy' };
+}
+
+export async function finalizeApflowLead(
+  db: any,
+  claimId: string,
+  leadId: string,
+  decisionJson: string,
+): Promise<void> {
+  await db.prepare(
+    `UPDATE hlp_dm_lead
+        SET leadId = ?, origin = 'ap_flow', decisionJson = ?, updatedAt = ?
+      WHERE leadId = ?`,
+  ).bind(String(leadId), String(decisionJson ?? ''), new Date().toISOString(), String(claimId)).run();
+}
+
+export async function releaseApflowClaim(db: any, claimId: string): Promise<void> {
+  await db.prepare(`DELETE FROM hlp_dm_lead WHERE leadId = ?`).bind(String(claimId)).run().catch(() => null);
+}
+
 export async function findDmLeadByApflowId(db: any, apflowLeadId: string): Promise<string> {
   try {
     const row: any = await db.prepare(
-      `SELECT leadId FROM hlp_dm_lead WHERE apflowLeadId = ? LIMIT 1`,
+      `SELECT leadId, createdAt FROM hlp_dm_lead WHERE apflowLeadId = ? LIMIT 1`,
     ).bind(String(apflowLeadId)).first().catch(() => null);
-    return String(row?.leadId ?? '');
+    const leadId = String(row?.leadId ?? '');
+    if (!leadId || !isApflowClaim(leadId)) return leadId;
+    const created = Date.parse(String(row?.createdAt ?? ''));
+    if (Number.isFinite(created) && Date.now() - created > APFLOW_CLAIM_STALE_MS) {
+      await db.prepare(`DELETE FROM hlp_dm_lead WHERE leadId = ? AND apflowLeadId = ?`)
+        .bind(leadId, String(apflowLeadId)).run().catch(() => null);
+    }
+    return '';
   } catch {
     return '';
   }
