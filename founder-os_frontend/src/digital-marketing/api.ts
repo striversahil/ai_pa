@@ -31,6 +31,9 @@ export async function createDigitalLeadCapture(
   return body as { ok: boolean; id: string };
 }
 
+export const deleteDigitalLead = (leadId: string) =>
+  api.del<{ ok: true }>(`/digital-marketing/leads/${encodeURIComponent(leadId)}`);
+
 export const setDmProductOrderSheet = (productId: string, orderSheetEnabled: boolean) =>
   api.patch<{ ok: true; orderSheetEnabled: boolean }>(
     `/digital-marketing/product-database/products/${encodeURIComponent(productId)}/order-sheet`,

@@ -232,6 +232,31 @@ describe('DM lead capture sources + dashboard', () => {
     assert.match(readFe('components/telecalling/BoardHeader.tsx'), /PeriodRangePicker/);
   });
 
+  it('DM dashboard can delete an unattended lead through the panel', () => {
+    const svc = readBe('src/modules/dm-leads/service.ts');
+    assert.match(svc, /export async function deleteDigitalLead/);
+    assert.match(svc, /unqualifyCaptureLead\(/);
+    assert.match(svc, /DM_DELETE_REMARK/);
+    assert.match(svc, /deleteDmLeadOrigin\(/);
+    const store = readBe('src/modules/dm-leads/store.ts');
+    assert.match(store, /export async function getDmLeadOrigin/);
+    assert.match(store, /export async function deleteDmLeadOrigin/);
+    const route = readBe('src/worker/routes/digital-marketing.ts');
+    assert.match(route, /app\.delete\('\/api\/digital-marketing\/leads\/:id'/);
+    assert.match(route, /requireDigitalMarketing\(c\)/);
+    assert.match(route, /deleteDigitalLead\(c\.env\.DB/);
+    assert.match(route, /notifyLive\(c, \{ type: LiveEvent\.Leads \}\)/);
+    assert.match(route, /notifyLive\(c, \{ type: LiveEvent\.DigitalMarketing \}\)/);
+    const api = readFe('digital-marketing/api.ts');
+    assert.match(api, /deleteDigitalLead/);
+    assert.match(api, /api\.del<\{ ok: true \}>\(`\/digital-marketing\/leads\//);
+    const lead = readFe('components/digital-marketing-dashboard/LeadDashboard.tsx');
+    assert.match(lead, /deleteDigitalLead/);
+    assert.match(lead, /lead\.stage === "new"/);
+    assert.match(lead, /Confirm delete/);
+    assert.match(readFe('components/DigitalMarketingDashboard.tsx'), /onChanged=\{\(\) => dash\.refresh\(\)\}/);
+  });
+
   it('Sales Quick Capture no longer offers Marketing; Enquiry conversion maps digital sources', () => {
     const modal = readFe('components/lead-engine/NewLeadModal.tsx');
     assert.match(modal, /allowMarketing=\{false\}/);

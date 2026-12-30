@@ -5,14 +5,15 @@
 // series (reporting-sheet autofill), ADS registry and Open Tasks.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
-import { adminGuard, notifyLive, LiveEvent, MAX_ATTACHMENT_BYTES, type Bindings } from '../context';
-import { createDigitalLeadCapture } from '../../modules/dm-leads/service';
+import { adminGuard, adminScopeError, notifyLive, LiveEvent, MAX_ATTACHMENT_BYTES, type Bindings } from '../context';
+import { createDigitalLeadCapture, deleteDigitalLead } from '../../modules/dm-leads/service';
 import { getDigitalMarketingMetricsSeries } from '../../automations/digital-marketing/metrics';
 import { getDigitalMarketingAds, createAd, updateAd, deleteAd, createAdAttachment, getAdAttachment, deleteAdAttachment, toAdAttachmentJson } from '../../automations/digital-marketing/ads';
 import { getDigitalMarketingOpenTasks, getOpenTaskById, createOpenTask, updateOpenTask, deleteOpenTask, upsertOpenTaskEntry, ensureEntryForDate, createOpenTaskAttachment, getOpenTaskAttachment, deleteOpenTaskAttachment, toOpenTaskAttachmentJson } from '../../automations/digital-marketing/open-tasks';
 import { getViewerMe } from '../viewer';
 import { readBody } from '../http';
 import { registerDigitalMarketingProductDatabaseRoutes } from './digital-marketing-product-database';
+import { requireDigitalMarketing } from './digital-marketing-guards';
 
 async function actorName(c: any): Promise<string | null> {
   try {
@@ -41,6 +42,24 @@ export function registerDigitalMarketingRoutes(app: Hono<{ Bindings: Bindings }>
       notifyLive(c, { type: LiveEvent.DigitalMarketing });
       return c.json({ ok: true, id: r.id }, 201);
     } catch (e: any) { return c.json({ error: e?.message ?? 'capture failed' }, 500); }
+  });
+
+  // ── Delete an unattended digital lead from the DM dashboard ──
+  app.delete('/api/digital-marketing/leads/:id', async (c) => {
+    try { await requireDigitalMarketing(c); } catch (e) { return adminScopeError(c, e); }
+    try {
+      const me = await getViewerMe(c);
+      const actor = {
+        name: String(me?.user?.name ?? me?.user?.email ?? 'digital-marketing'),
+        role: me?.isAdmin ? 'sales-head' : 'agent',
+        regions: null as string[] | null,
+      };
+      const r = await deleteDigitalLead(c.env.DB, c.req.param('id') ?? '', actor);
+      if (!r.ok) return c.json({ error: r.error ?? 'delete failed' }, r.notFound ? 404 : 400);
+      notifyLive(c, { type: LiveEvent.Leads });
+      notifyLive(c, { type: LiveEvent.DigitalMarketing });
+      return c.json({ ok: true });
+    } catch (e: any) { return c.json({ error: e?.message ?? 'delete failed' }, 500); }
   });
 
   // ── Historical KRA/KPI metrics series (reporting-sheet autofill) ──

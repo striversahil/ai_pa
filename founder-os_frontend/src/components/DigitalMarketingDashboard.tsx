@@ -105,7 +105,7 @@ export default function DigitalMarketingDashboard() {
           <button onClick={() => dash.refresh()} className="ml-2 underline cursor-pointer">Retry</button>
         </div>
       ) : null}
-      {view === "dashboard" && data ? <LeadDashboard data={data} /> : null}
+      {view === "dashboard" && data ? <LeadDashboard data={data} onChanged={() => dash.refresh()} /> : null}
       {view === "capture" ? <LeadCaptureTab onSaved={() => dash.refresh()} /> : null}
       {view === "database" ? <ProductDatabaseTab /> : null}
       {view === "ads" ? <DigitalMarketingAds /> : null}

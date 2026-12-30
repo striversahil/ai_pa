@@ -9,13 +9,25 @@
 // Sales leaderboard (resolvePeriod), stage counts + per-lead Enquiry number
 // (qualified) or agent remark (unqualified). No task-log dependency.
 import { getD1Database } from '../../shared/prisma-d1';
-import { createCaptureLead, type LeadActor } from '../core/leads';
+import { createCaptureLead, unqualifyCaptureLead, type LeadActor } from '../core/leads';
 import { withUnqualifiedStage } from '../enquiries/unqualify';
 import { resolvePeriod } from '../../automations/telecalling/service-parts/pure';
 import { kolkataDayString } from '../../shared/ist-time';
 import { resolveSalesHeadId } from './sales-head';
-import { enquiryLabelsByIds, getDigitalLeadSummary, listDmLeadsInRange, recordDmLeadOrigin, type DigitalLeadSummary } from './store';
+import {
+  deleteDmLeadOrigin,
+  enquiryLabelsByIds,
+  getDigitalLeadSummary,
+  getDmLeadOrigin,
+  listDmLeadsInRange,
+  recordDmLeadOrigin,
+  type DigitalLeadSummary,
+} from './store';
 import { isDmCaptureSource, DM_CAPTURE_SOURCES } from './sources';
+
+/** Saved on the Quick Capture row when Digital Marketing deletes an unattended
+ *  lead from its dashboard. The capture row is closed, never hard-deleted. */
+export const DM_DELETE_REMARK = 'Deleted from Digital Marketing dashboard';
 
 export interface DmCaptureInput {
   sourceName?: unknown;
@@ -61,6 +73,29 @@ export async function createDigitalLeadCapture(
     return { ok: true, id: created.id, digitalLead };
   } catch (e: any) {
     return { ok: false, error: e?.message ?? 'capture failed' };
+  }
+}
+
+/** Delete an UNATTENDED (stage new) digital lead from the DM dashboard.
+ *  Closes the Quick Capture row through locked core unqualify (saved remark,
+ *  terminal, audited) and removes its DM tag so it leaves the dashboard. */
+export async function deleteDigitalLead(
+  db: any,
+  leadId: string,
+  actor: LeadActor,
+): Promise<{ ok: boolean; error?: string; notFound?: boolean }> {
+  try {
+    if (!db) return { ok: false, error: 'unavailable' };
+    const id = String(leadId ?? '').trim();
+    if (!id) return { ok: false, error: 'lead is required' };
+    const tag = await getDmLeadOrigin(db, id);
+    if (!tag) return { ok: false, error: 'Digital lead not found', notFound: true };
+    const closed = await unqualifyCaptureLead(db, id, DM_DELETE_REMARK, actor);
+    if (!closed.ok) return { ok: false, error: closed.error ?? 'delete failed' };
+    await deleteDmLeadOrigin(db, id);
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? 'delete failed' };
   }
 }
 

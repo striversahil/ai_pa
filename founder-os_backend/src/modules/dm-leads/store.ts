@@ -144,6 +144,34 @@ export async function findDmLeadByApflowId(db: any, apflowLeadId: string): Promi
   }
 }
 
+export async function getDmLeadOrigin(db: any, leadId: string): Promise<{ leadId: string; origin: string; apflowLeadId: string | null } | null> {
+  try {
+    const row: any = await db.prepare(
+      `SELECT leadId, origin, apflowLeadId FROM hlp_dm_lead WHERE leadId = ? LIMIT 1`,
+    ).bind(String(leadId)).first().catch(() => null);
+    if (!row) return null;
+    return {
+      leadId: String(row.leadId ?? ''),
+      origin: String(row.origin ?? ''),
+      apflowLeadId: row.apflowLeadId ? String(row.apflowLeadId) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Remove a digital lead from the DM dashboard after its capture row has been
+ *  closed through core (the lead record stays in Quick Capture for audit). */
+export async function deleteDmLeadOrigin(db: any, leadId: string): Promise<boolean> {
+  try {
+    const res: any = await db.prepare(`DELETE FROM hlp_dm_lead WHERE leadId = ?`)
+      .bind(String(leadId)).run();
+    return Number(res?.meta?.changes ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function listDmLeadsInRange(db: any, from: string, to: string): Promise<any[]> {
   try {
     const res: any = await db.prepare(
