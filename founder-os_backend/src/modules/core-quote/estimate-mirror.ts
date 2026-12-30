@@ -32,6 +32,12 @@ export function mirrorEstimateId(q: Pick<CoreQuote, 'id' | 'zohoEstimateId'>): s
   return z ? z.replace(/^zq-/, '') : `cq:${q.id}`;
 }
 
+/** SQL counterpart of mirrorEstimateId for bulk reads (core_quote AS cq). */
+export const MIRROR_ESTIMATE_ID_SQL = `CASE
+  WHEN COALESCE(TRIM(cq.zohoEstimateId), '') = '' THEN 'cq:' || cq.id
+  WHEN TRIM(cq.zohoEstimateId) GLOB 'zq-*' THEN substr(TRIM(cq.zohoEstimateId), 4)
+  ELSE TRIM(cq.zohoEstimateId) END`;
+
 /** Estimate status for a quotation status (Zoho's vocabulary). */
 export function estimateStatusFor(s: QuoteStatus | string): string {
   return s === 'draft' || s === 'issued' ? 'draft' : String(s || 'draft');
@@ -125,7 +131,7 @@ export async function mirrorQuoteToEstimate(q: CoreQuote | null | undefined): Pr
  *  sync was retired. One read; ≤`cap` mirrors per tick. */
 export async function healQuoteEstimates(d1: any, cap = 40): Promise<{ scanned: number; mirrored: number }> {
   const sql = `SELECT cq.id, cq.status, e.status AS estStatus, e.estimateId AS estId FROM core_quote cq
-    LEFT JOIN "Estimate" e ON e.estimateId = CASE WHEN cq.zohoEstimateId <> '' THEN substr(cq.zohoEstimateId, 4) ELSE 'cq:' || cq.id END
+    LEFT JOIN "Estimate" e ON e.estimateId = ${MIRROR_ESTIMATE_ID_SQL}
     WHERE cq.zohoEstimateId = '' OR cq.updatedAt >= '2026-12-16'`;
   const rows: any[] = ((await d1.prepare(sql).all().catch(() => ({ results: [] })))?.results ?? []) as any[];
   const drift = rows.filter((r) => !r.estId || !sameStatus(String(r.estStatus ?? ''), String(r.status ?? ''))).slice(0, cap);

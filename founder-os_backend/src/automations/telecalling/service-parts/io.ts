@@ -4,7 +4,7 @@ import { prisma } from "../../../shared/prisma";
 import { logger } from "../../../shared/logger";
 import { sweepEnquiryEstimateLinks } from "../enquiry-links";
 import { getEpochDate, closePointsFor, getConvertersMap, EPOCH_SETTING_KEY } from "../scoring";
-import { loadCreatorIndex, loadAcceptedSnapshot, groupAcceptedByWeek, groupAcceptedByWeekFiltered, roundAgg } from "../accepted";
+import { loadCreatorIndex, loadAcceptedSnapshot, groupAcceptedByWeekFiltered, roundAgg } from "../accepted";
 import { displayNameForEmail } from '../../../shared/employee-name';
 import { loadEmployeeNameIndex } from '../../../shared/employee-name-store';
 import type { AcceptedSnapshot, AcceptedAgg, AcceptedEstimate } from "../accepted";
@@ -24,9 +24,7 @@ import { loadSalesRegions } from "../../../modules/sales-regions/regions";
 import type { TlLevel, RegionId } from "../regions";
 import { loadDeclinedSnapshot } from "../declined";
 import type { DeclinedEstimate, DeclinedAgg } from "../declined";
-import { classifyClients, normalizeClientKey } from "../client-segments";
-// Per-estimate pins live with the other segment modules; one reader, no copy.
-import { loadSegmentOverrides as loadEstimatePins } from "../../../modules/estimates/segment-override";
+import { getEstimateClassifications } from "../../../modules/estimates/segments";
 import type { ClientSegmentKind } from "../client-segments";
 import { getRiskItems } from "../risk";
 import { DEFAULT_TARGET_START, TARGET_START_KEY, weekStartOf, buildRegionTargets, workingDaysBetweenExcluding, DAILY_REGION_TARGET, isSunday } from "../targets";
@@ -316,8 +314,8 @@ export async function getTelecallingDashboardData(ctx?: AutomationContext): Prom
   const selfAgentId = typeof q.selfAgentId === 'string' && q.selfAgentId ? q.selfAgentId : '';
   const wantDaily = String(q.daily ?? '') === '1' || String(q.daily ?? '').toLowerCase() === 'true';
   const wantFollowUps = String(q.follow_ups ?? '') === '1' || String(q.follow_ups ?? '').toLowerCase() === 'true';
-  const cacheKey = `telecalling:dashboard:v4:${revs}:${periodToken}:${requestedDay}:${agent}:${wantDaily ? 'daily' : ''}`;
-  const lastBaseKey = `telecalling-swr:dashboard:v4:${periodToken}:${requestedDay}:${agent}:${wantDaily ? 'daily' : ''}`;
+  const cacheKey = `telecalling:dashboard:v5:${revs}:${periodToken}:${requestedDay}:${agent}:${wantDaily ? 'daily' : ''}`;
+  const lastBaseKey = `telecalling-swr:dashboard:v5:${periodToken}:${requestedDay}:${agent}:${wantDaily ? 'daily' : ''}`;
   const waitUntil = ctx?.waitUntil;
   const followUpsFor = async (scopeKey: string, allowed: string[] | null) => {
     const got = await swrCached<Record<string, any>>(
@@ -542,13 +540,9 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
 
   // ── Consumer vs reseller (founder 2026-11-02: the ₹1L/day target counts
   //  END-CONSUMER accepted ₹ only). Every accepted/declined row in the window
-  //  is classified: manual override → auto master match → unset (needs
-  //  review). Unset + reseller rows are EXCLUDED from target achievement but
+  //  is classified by its own linked account, with historical pins on top.
+  //  Unset + reseller rows are EXCLUDED from target achievement but
   //  stay in Won (bifurcated) so money never silently disappears.
-  const declinedNames: string[] = [];
-  for (const list of declinedSnapshot.byRegionItems.values()) {
-    for (const r of list as DeclinedEstimate[]) declinedNames.push(String(r?.customerName ?? ''));
-  }
   // Target-start + holiday set come from wave 1 (pure derivations, no I/O).
   // Hoisted so the ledger-window snapshot can load ALONGSIDE the classify
   // instead of after it — they do not depend on each other.
@@ -565,26 +559,14 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     }
   } catch { /* fresh DB without the table — behave as no holidays */ }
   const todayDay = istDate();
-  const [segmentByKey, segmentPins, targetSnapshot] = await Promise.all([
-    classifyClients([
-      ...wonSnapshot.rows.map((r) => String(r?.customerName ?? '')),
-      ...declinedNames,
-    ]),
-    // Per-estimate pins (Controller) outrank the client-wide decision — read
-    // through the SAME module the Analyzer uses, never a second rule.
-    loadEstimatePins(),
+  const [classes, targetSnapshot] = await Promise.all([
+    getEstimateClassifications(),
     // Reuse the wins snapshot when it already spans the whole ledger window.
     (wonFrom <= targetStart && todayDay <= wonTo
       ? Promise.resolve(wonSnapshot)
       : loadAcceptedSnapshot(targetStart, todayDay, { creatorIndex })) as Promise<AcceptedSnapshot>,
   ]);
-  const segOf = (customerName: unknown, estimateId?: unknown): { segment: ClientSegmentKind; source: string } => {
-    const pin = estimateId === undefined ? '' : segmentPins.get(String(estimateId ?? ''));
-    if (pin) return { segment: pin, source: 'manual' };
-    const cls = segmentByKey.get(normalizeClientKey(customerName));
-    if (!cls) return { segment: '', source: 'none' };
-    return { segment: cls.segment, source: cls.source };
-  };
+  const segOf = (estimateId: string) => classes[estimateId] ?? { segment: '', source: 'none', masterRegion: '' };
 
   // Historic penalties (−10 remark / −15 snatch) are the only ledger rows that
   // still move a staff score; positive close rows no longer define wins.
@@ -652,41 +634,17 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
   // retroactively reduce old dues by design.
   // (targetStart / holidays / todayDay / targetSnapshot were loaded as wave 3,
   // above, alongside the segment classify.)
-  // The ledger window can hold customer names the period classify never saw —
-  // merge them so segOf/regionOf cover every ledger row (else older-week
-  // reseller rows silently miss the TL ledger).
-  try {
-    const seen = new Set<string>();
-    for (const k of segmentByKey.keys()) seen.add(k);
-    const missingNames: string[] = [];
-    const missingKeys = new Set<string>();
-    for (const r of targetSnapshot.rows as any[]) {
-      const k = normalizeClientKey((r as any)?.customerName);
-      if (!k || seen.has(k) || missingKeys.has(k)) continue;
-      missingKeys.add(k);
-      missingNames.push(String((r as any)?.customerName ?? ''));
-    }
-    if (missingNames.length > 0) {
-      const extra = await classifyClients(missingNames);
-      for (const [k, v] of extra) segmentByKey.set(k, v);
-    }
-  } catch (e: any) {
-    logger.warn({ err: e?.message }, 'tl ledger classify merge failed — older weeks may undercount');
-  }
   // Sales-head direct re-homing (founder 2026-11-05): a direct row (HQ close,
   // no Estimate.region) is resolved through the Customer Master — consumer
   // direct goes back to its region, reseller direct to the TLs covering that
   // region. Unmatched/unset rows stay in `direct` (never guessed).
-  const regionOfKey = (key: string): string => {
-    const r = String(((segmentByKey.get(key) as any)?.masterRegion) ?? '').trim();
-    return isValidRegion(r) ? r : '';
-  };
-  const homeRegionOf = (row: { region?: unknown; customerName?: unknown; createdBy?: unknown }): string => {
+  const homeRegionOf = (row: { region?: unknown; estimateId: string; createdBy?: unknown }): string => {
     const own = String((row as any)?.region ?? '').trim();
     if (isValidRegion(own)) return own;
     const creator = String((row as any)?.createdBy ?? '').trim();
     if (!creator || !creatorIndex.knownIds.has(creator)) return '';
-    return regionOfKey(normalizeClientKey((row as any)?.customerName));
+    const home = segOf(row.estimateId).masterRegion;
+    return isValidRegion(home) ? home : '';
   };
   // Only true HQ/direct rows (creator known AND holding no roster region) are
   // re-homed. A blank estimate whose creator already has a region was already
@@ -705,7 +663,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     if (!isRehomedDirect(r)) continue;
     const home = homeRegionOf(r);
     if (!home) continue;
-    const seg = segOf((r as any)?.customerName, (r as any)?.estimateId).segment;
+    const seg = segOf(r.estimateId).segment;
     const week = weekStartOf(String((r as any)?.acceptedAt ?? ''));
     if (!week) continue;
     const v = Math.round(Number((r as any)?.total ?? 0) || 0);
@@ -717,7 +675,9 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
       rehomeTargetReseller.set(k, (rehomeTargetReseller.get(k) ?? 0) + v);
     }
   }
-  const regionLedgerWeeks = groupAcceptedByWeek(targetSnapshot.rows, weekStartOf);
+  const regionLedgerWeeks = groupAcceptedByWeekFiltered(
+    targetSnapshot.rows, weekStartOf, (row) => segOf(row.estimateId).segment === 'consumer',
+  );
   for (const [k, v] of rehomeTargetConsumer) {
     const sep = k.indexOf('|');
     const week = k.slice(0, sep);
@@ -787,7 +747,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     );
     const resellerByWeekRegion = groupAcceptedByWeekFiltered(
       targetSnapshot.rows, weekStartOf,
-      (row) => segOf(row.customerName, (row as any)?.estimateId).segment === 'reseller',
+      (row) => segOf(row.estimateId).segment === 'reseller',
     );
     for (const [k, v] of rehomeTargetReseller) {
       const sep = k.indexOf('|');
@@ -831,7 +791,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     const periodTeamByTl = new Map<string, { count: number; value: number }>();
     const itemsByTl = new Map<string, TlTargetRow['items']>();
     for (const row of wonSnapshot.rows) {
-      if (segOf(row.customerName, (row as any)?.estimateId).segment !== 'reseller') continue;
+      if (segOf(row.estimateId).segment !== 'reseller') continue;
       // Direct (sales-head) rows carry region '' — resolve through the master
       // so reseller direct flows to the TLs covering the home region.
       const effRegion = String((row as any).region ?? '').trim() || (isRehomedDirect(row as any) ? homeRegionOf(row as any) : '');
@@ -913,7 +873,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
   for (const r of wonSnapshot.rows) {
     const cid = String((r as any).createdBy ?? '');
     if (!cid) continue;
-    const seg = segOf((r as any).customerName, (r as any).estimateId).segment;
+    const seg = segOf(r.estimateId).segment;
     const cur = segSplitByCreator.get(cid) ?? { consumerWon: 0, consumerValue: 0, resellerWon: 0, resellerValue: 0, unclassifiedWon: 0, unclassifiedValue: 0 };
     const v = Math.round(Number((r as any).total ?? 0) || 0);
     if (seg === 'consumer') { cur.consumerWon += 1; cur.consumerValue += v; }
@@ -1076,7 +1036,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     if (!isRehomedDirect(r)) continue;
     const home = homeRegionOf(r);
     if (!home) continue;
-    const seg = segOf(r?.customerName, (r as any)?.estimateId).segment;
+    const seg = segOf(r.estimateId).segment;
     if (seg !== 'consumer' && seg !== 'reseller') continue;
     rehomedWon.push({ row: r as AcceptedEstimate, home, seg });
   }
@@ -1133,7 +1093,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     const splitOf = (kind: ClientSegmentKind): { count: number; value: number } => {
       let count = 0; let value = 0;
       for (const r of accRows) {
-        if (segOf(r.customerName, (r as any)?.estimateId).segment !== kind) continue;
+        if (segOf(r.estimateId).segment !== kind) continue;
         count += 1; value += Number(r.total ?? 0) || 0;
       }
       return { count, value: Math.round(value) };
@@ -1143,12 +1103,12 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
     const unclassified = splitOf('');
     const annotateItems = (items: AcceptedEstimate[]): AcceptedEstimate[] =>
       items.map((it) => {
-        const s = segOf(it.customerName, it.estimateId);
+        const s = segOf(it.estimateId);
         return { ...it, segment: s.segment, segmentSource: s.source } as AcceptedEstimate;
       });
     const annotateDeclined = (items: DeclinedEstimate[]): DeclinedEstimate[] =>
       items.map((it) => {
-        const s = segOf(it.customerName, it.estimateId);
+        const s = segOf(it.estimateId);
         return { ...it, segment: s.segment, segmentSource: s.source } as DeclinedEstimate;
       });
     // Filter target: elapsed working days × ₹1L vs consumer-only accepted.
@@ -1171,7 +1131,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
       acceptedItems: (() => {
         const base = annotateItems(wonSnapshot.byRegionItems.get(def.id) ?? []);
         const re = rehomedWon.filter((h) => h.home === def.id).map((h) => {
-          const s = segOf(h.row.customerName, (h.row as any)?.estimateId);
+          const s = segOf(h.row.estimateId);
           return { ...(h.row as any), segment: s.segment, segmentSource: s.source, region: def.id, viaSalesHead: true } as AcceptedEstimate;
         });
         const merged = [...base, ...re];
@@ -1237,7 +1197,7 @@ export async function computeTelecallingDashboardData(ctx?: AutomationContext): 
   let unclassifiedWon = 0; let unclassifiedValue = 0;
   for (const r of wonSnapshot.rows) {
     const v = Math.round(Number(r.total ?? 0) || 0);
-    const seg = segOf(r.customerName, (r as any)?.estimateId).segment;
+    const seg = segOf(r.estimateId).segment;
     if (seg === 'consumer') { consumerWon += 1; consumerValue += v; }
     else if (seg === 'reseller') { resellerWon += 1; resellerValue += v; }
     else { unclassifiedWon += 1; unclassifiedValue += v; }

@@ -20,7 +20,7 @@ const be = (...p) => readFileSync(join(BACKEND_DIR, 'src', ...p), 'utf8');
 
 let sql, db;
 const TABLES = ['core_quote', 'core_quote_item', 'core_quote_comment', 'core_quote_so_link', 'Enquiry',
-  'Estimate', 'core_customer', 'ClientTypeRule', 'ClientSegment', 'Setting', 'ClientLink', 'SalesRegion',
+  'Estimate', 'EstimateDetail', 'core_customer', 'ClientTypeRule', 'ClientSegment', 'Setting', 'ClientLink', 'SalesRegion',
   'SalesOrganization', 'CrmSalesOrder', 'core_quote_attachment'];
 
 beforeEach(() => {
@@ -36,10 +36,10 @@ beforeEach(() => {
     id, quoteNo: `EST-${id}`, clientName, status, total, region: 'R1', org: 'BUI', enquiryId: '',
     createdAt, updatedAt: createdAt, ...extra,
   });
-  row('q1', 'Mill A', 'sent', 100, '2026-12-01T10:00:00.000Z');
-  row('q2', 'Trader B', 'sent', 500, '2026-12-20T10:00:00.000Z', { region: 'R2', soId: 'so1' });
+  row('q1', 'Mill A', 'sent', 100, '2026-12-01T10:00:00.000Z', { customerId: 'c1' });
+  row('q2', 'Trader B', 'sent', 500, '2026-12-20T10:00:00.000Z', { customerId: 'c2', region: 'R2', soId: 'so1' });
   row('q3', 'Unknown C', 'draft', 50, '2026-12-28T10:00:00.000Z');
-  row('q4', 'Mill A', 'accepted', 300, '2026-12-22T10:00:00.000Z');
+  row('q4', 'Mill A', 'accepted', 300, '2026-12-22T10:00:00.000Z', { customerId: 'c1' });
 });
 
 const base = { status: [], region: '', org: '', segment: '' };

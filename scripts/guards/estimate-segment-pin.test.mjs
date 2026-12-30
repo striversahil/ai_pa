@@ -52,14 +52,13 @@ describe('estimate segment pin', () => {
   });
 
   it('the pin outranks the client decision on the leaderboard', () => {
-    assert.ok(boardIo.includes('loadSegmentOverrides as loadEstimatePins'), 'one reader, no copy');
-    assert.ok(/const pin = estimateId === undefined \? '' : segmentPins\.get/.test(boardIo), 'segOf consults the pin');
-    assert.ok(boardIo.includes("if (pin) return { segment: pin, source: 'manual' };"), 'pin wins');
+    assert.match(boardIo, /getEstimateClassifications\(\)/, 'same pinned map as Quotes and Analyzer');
+    assert.doesNotMatch(boardIo, /classifyClients\(|normalizeClientKey\(/);
     // Every split that reads a segment for a specific row must pass its id,
     // else a pinned deal would still count under its client's segment.
     const calls = boardIo.match(/segOf\(/g) ?? [];
     assert.ok(calls.length > 3, 'segOf is still the one resolver');
-    const withoutId = boardIo.split('\n').filter((l) => /segOf\([^,]*\)\.segment/.test(l));
+    const withoutId = boardIo.split('\n').filter((l) => l.includes('segOf(') && !/segOf\([\w.]+\.estimateId\)/.test(l));
     assert.deepEqual(withoutId, [], 'no segOf call may skip the estimate id');
   });
 

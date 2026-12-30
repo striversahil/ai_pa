@@ -17,9 +17,8 @@ describe('backend quote segments', () => {
     const store = be('modules', 'core-quote', 'store.ts');
     const facets = be('modules', 'core-quote', 'facets.ts');
     const segments = be('modules', 'core-quote', 'segments.ts');
-    assert.match(segments, /getEstimateSegments/);
-    assert.match(segments, /applySegmentKind/);
-    assert.match(segments, /classifyClients/);
+    assert.match(segments, /getEstimateClassifications/);
+    assert.doesNotMatch(segments, /classifyClients|normalizeClientKey/);
     assert.match(store, /resolveQuoteSegments/);
     assert.match(facets, /segmentCounts/);
     assert.match(facets, /segmentFilterValues/);

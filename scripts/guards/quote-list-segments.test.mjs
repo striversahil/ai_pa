@@ -14,7 +14,7 @@ const m = await import(pathToFileURL(await bundleWorkerToFile([
 
 let sql, db;
 const TABLES = ['core_quote', 'core_quote_item', 'core_quote_comment', 'core_quote_so_link', 'Enquiry',
-  'Estimate', 'core_customer', 'ClientTypeRule', 'ClientSegment', 'Setting', 'ClientLink', 'SalesRegion',
+  'Estimate', 'EstimateDetail', 'core_customer', 'ClientTypeRule', 'ClientSegment', 'Setting', 'ClientLink', 'SalesRegion',
   'SalesOrganization', 'CrmSalesOrder', 'core_quote_attachment'];
 
 beforeEach(() => {
@@ -27,8 +27,8 @@ beforeEach(() => {
   insertRow(sql, 'Estimate', { estimateId: 'cq:q1', estimateNumber: 'EST-1', customerName: 'Mill A', status: 'sent' });
   insertRow(sql, 'Estimate', { estimateId: 'cq:q2', estimateNumber: 'EST-2', customerName: 'Trader B', status: 'sent' });
   const base = { createdAt: '2026-12-28T10:00:00.000Z', updatedAt: '2026-12-28T10:00:00.000Z', region: 'R1', org: 'BUI', enquiryId: '' };
-  insertRow(sql, 'core_quote', { id: 'q1', quoteNo: 'EST-26120001', clientName: 'Mill A', status: 'sent', total: 100, ...base });
-  insertRow(sql, 'core_quote', { id: 'q2', quoteNo: 'EST-26120002', clientName: 'Trader B', status: 'sent', total: 200, ...base });
+  insertRow(sql, 'core_quote', { id: 'q1', customerId: 'c1', quoteNo: 'EST-26120001', clientName: 'Mill A', status: 'sent', total: 100, ...base });
+  insertRow(sql, 'core_quote', { id: 'q2', customerId: 'c2', quoteNo: 'EST-26120002', clientName: 'Trader B', status: 'sent', total: 200, ...base });
   insertRow(sql, 'core_quote', { id: 'q3', quoteNo: 'EST-26120003', clientName: 'Unknown C', status: 'draft', total: 50, ...base });
 });
 

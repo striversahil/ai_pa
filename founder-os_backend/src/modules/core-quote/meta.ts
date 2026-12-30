@@ -72,9 +72,7 @@ export async function loadQuoteMeta(d1: any, f: ListFilters, q: string, now = Da
       break;
     } catch { /* pre-migration fallback for QuoteAnalysis / nextFollowUpAt */ }
   }
-  const segMap = await resolveQuoteSegments(rawMeta.map((r) => ({
-    id: s(r.id), clientName: s(r.clientName), zohoEstimateId: s(r.zohoEstimateId),
-  })));
+  const segMap = await resolveQuoteSegments(rawMeta);
   return rawMeta.map((r) => {
     const latestNote: QuoteNotePreview | null = s(r.latestNoteId)
       ? {

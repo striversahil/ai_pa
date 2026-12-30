@@ -47,8 +47,7 @@ export class MasterDataError extends Error {
 
 /** Every write funnels through here so no caller forgets the invalidation. */
 export async function invalidateMasterDataCache(): Promise<void> {
-  await cacheDel(MASTER_CACHE_KEY);
-  await invalidateMasterSummaries();
+  await Promise.all([cacheDel(MASTER_CACHE_KEY), invalidateMasterSummaries(), cacheDelPrefix('zoho:segments')]);
 }
 
 /** Workspace data payload: the whole-book summary (no rows — customers page

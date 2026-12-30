@@ -112,6 +112,7 @@ export async function invalidateDerivedEstimateCaches(): Promise<void> {
     bumpRev('est'),
     cacheDelPrefix('telecalling:converters'),
     cacheDelPrefix('zoho:movement'),
+    cacheDelPrefix('zoho:segments'),
     cacheDel(KEY),
   ]);
 }

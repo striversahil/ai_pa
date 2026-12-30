@@ -154,7 +154,7 @@ export async function getQuote(d1: any, id: string): Promise<QuoteRow | null> {
     `SELECT cq.*, ${SO_SQL}, ${LISTED_SQL}, en.estNumber AS sourceEstimateNumber, en.enquiryNumber AS sourceEnquiryNumber FROM ${QUOTE_FROM} WHERE cq.id = ?`,
   ).bind(id).first();
   if (!r) return null;
-  const seg = await resolveQuoteSegments([{ id: s(r.id), clientName: s(r.clientName), zohoEstimateId: s(r.zohoEstimateId) }]).catch(() => new Map());
+  const seg = await resolveQuoteSegments([r]).catch(() => new Map());
   return { ...toQuote(r), segment: seg.get(s(r.id)) ?? '' };
 }
 

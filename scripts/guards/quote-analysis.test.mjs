@@ -30,7 +30,7 @@ const worker = await import(pathToFileURL(await bundleWorkerToFile([
 const H = 3600_000;
 let sql, db;
 const TABLES = ['core_quote', 'core_quote_item', 'core_quote_comment', 'core_quote_so_link', 'Enquiry',
-  'Estimate', 'core_customer', 'ClientTypeRule', 'ClientSegment', 'Setting', 'ClientLink', 'SalesRegion',
+  'Estimate', 'EstimateDetail', 'core_customer', 'ClientTypeRule', 'ClientSegment', 'Setting', 'ClientLink', 'SalesRegion',
   'SalesOrganization', 'CrmSalesOrder', 'core_quote_attachment', 'QuoteAnalysis'];
 
 beforeEach(() => {
