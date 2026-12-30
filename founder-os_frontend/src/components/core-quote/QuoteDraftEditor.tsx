@@ -38,6 +38,9 @@ export default function QuoteDraftEditor({
       <section className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
         <h4 className={LABEL}>Customer &amp; Addresses</h4>
         <ClientSearchPicker value={picker} onChange={(hit) => void onPickCustomer(hit)} disabled={busy} />
+        {header.customerUnitName ? (
+          <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">Unit / location: {header.customerUnitName}</p>
+        ) : null}
         <div className="grid gap-2 md:grid-cols-2">
           <label className="block"><span className={LABEL}>Client name</span><input className={INPUT} value={header.clientName} onChange={(e) => setHeader({ clientName: e.target.value })} /></label>
           <label className="block"><span className={LABEL}>Contact name</span><input className={INPUT} value={header.contactName} onChange={(e) => setHeader({ contactName: e.target.value })} /></label>

@@ -71,9 +71,10 @@ describe('migrations + quote customer link', () => {
     const m = be('migrations', '0257_sales_region_catalog.sql');
     assert.match(m, /ALTER TABLE "HumanResourcesRegion" RENAME TO "SalesRegion"/);
     assert.match(m, /CREATE VIEW "Telecaller"/);
-    const sync = be('src', 'modules', 'sales-regions', 'region-sync.ts');
+    const sync = be('src', 'modules', 'sales-regions', 'region-info.ts');
     assert.match(sync, /FROM "SalesRegion"/);
     assert.ok(!/HumanResourcesRegion|humanResourcesRegion/.test(sync), 'runtime never reads the HR-named table');
+    assert.match(be('src', 'modules', 'sales-regions', 'region-sync.ts'), /from '\.\/region-info'/);
     const route = be('src', 'worker', 'routes', 'sales-regions.ts');
     assert.match(route, /prisma\.salesRegion\.update/);
   });
@@ -106,9 +107,10 @@ describe('migrations + quote customer link', () => {
     const q = be('src', 'modules', 'core-quote', 'service.ts');
     assert.ok(!/telecaller\.findUnique/.test(q), 'quote region must not read the agent roster');
     assert.match(q, /resolveRegionForEnquiry\(d1, s\(e\.id\)\)/);
-    assert.match(q, /customerId, org,/);
+    assert.match(q, /customerUnitId, customerUnitName, org,/);
     const accept = be('src', 'modules', 'core-quote', 'accept-rows.ts');
     assert.match(accept, /customerId: q\.customerId \|\| ''/);
+    assert.match(accept, /customerUnitId: q\.customerUnitId \|\| ''/);
     assert.ok(!/customerId: ''/.test(accept), 'local SO carries the customer link');
   });
   it('Controller Unmapped estimates + Re-home estimates are deleted end to end', () => {
@@ -124,8 +126,9 @@ describe('migrations + quote customer link', () => {
     assert.ok(!panel.includes('RehomeEstimateSection'), 'Controller no longer mounts Re-home estimates');
     // The working moved to Customer Master edits, whose district propagation still reaches linked estimates.
     const sync = be('src', 'modules', 'sales-regions', 'region-sync.ts');
+    const units = be('src', 'modules', 'sales-regions', 'region-units.ts');
     assert.match(sync, /syncLinkedRowsForCustomer/);
-    assert.match(sync, /kind = 'estimate'/);
+    assert.match(units, /kind = 'estimate'/);
     const catalog = be('src', 'shared', 'audit-catalog.ts');
     assert.match(catalog, /key: 'estimate\.client_linked'[\s\S]*?status: 'retired'/, 'historical audit key retired, not dropped');
   });
@@ -172,12 +175,13 @@ describe('district is the route-synced column only', () => {
     assert.match(be('src', 'modules', 'sales-regions', 'geography-index.ts'), /stateResolvesWithoutDistrict[\s\S]*?isUniqueAmongRegion/);
     assert.match(helper, /resolveGeoRegion|resolveRegion|regionForCustomer as resolveRegion/);
     assert.match(helper, /loadGeoIndex/);
-    const sync = be('src', 'modules', 'sales-regions', 'region-sync.ts');
+    const sync = be('src', 'modules', 'sales-regions', 'region-info.ts');
     assert.match(sync, /regionForCustomer/);
     assert.match(sync, /loadGeoIndex/);
     assert.match(sync, /districts: parseStates\(r\.districts\)/);
     const cl = be('src', 'modules', 'client-link', 'service.ts');
-    assert.match(cl, /resolveClientLocation\(db, \{ country: 'India', \.\.\.account \}\)/);
+    assert.match(cl, /resolveClientLocation\(db, \{/);
+    assert.match(cl, /country, state: required\.value\.state/);
     assert.match(cl, /district \/ city is required for this state/);
     assert.match(fe('components', 'master-data', 'CreateCustomerModal.tsx'), /usePincodeLookup/);
     assert.match(fe('client-link', 'api.ts'), /6-digit pincode/);

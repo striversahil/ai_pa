@@ -63,9 +63,10 @@ describe('sales-dashboard detail writes', () => {
 });
 
 describe('client addresses inherit from Client Master and stay editable', () => {
-  it('Accept copies the linked core_customer billing + shipping addresses', () => {
+  it('Accept copies the linked client/unit billing + shipping addresses', () => {
     assert.match(accept, /customerIdForQuote/);
-    assert.match(accept, /SELECT billingAddress, shippingAddress FROM core_customer/);
+    assert.match(accept, /quoteClientDefaults/);
+    assert.match(accept, /q\.customerUnitId/);
     assert.match(acceptRows, /billingAddress: String\(so\.billingAddress/);
     assert.match(acceptRows, /shippingAddress: String\(so\.shippingAddress \|\| q\.shipAddress/);
   });

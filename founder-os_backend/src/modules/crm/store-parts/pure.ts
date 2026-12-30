@@ -64,6 +64,8 @@ export function toOrderView(row: any, items: CrmItemRow[]): CrmOrderRow {
     zohoId: str(row?.zohoId),
     customerName: str(row?.customerName),
     customerId: str(row?.customerId),
+    customerUnitId: str(row?.customerUnitId),
+    customerUnitName: str(row?.customerUnitName),
     value: num(row?.value),
     currency: str(row?.currency) || 'INR',
     orderStatus: str(row?.orderStatus),
@@ -258,7 +260,7 @@ export const REGION_LOOKUP_BATCH = 40;
 
 /** Column order is fixed so the raw INSERT is identical on every chunk. */
 export const ORDER_COLS = [
-  'id', 'org', 'soNumber', 'zohoId', 'customerName', 'customerId', 'value', 'currency',
+  'id', 'org', 'soNumber', 'zohoId', 'customerName', 'customerId', 'customerUnitId', 'customerUnitName', 'value', 'currency',
   'orderStatus', 'invoicedStatus', 'shippedStatus', 'paidStatus', 'status', 'salesperson',
   'referenceNumber', 'region', 'billingAddress', 'shippingAddress', 'createdDate', 'lifecycle', 'sourceState', 'soDelayReason',
   'fingerprint', 'missCount', 'firstSeenAt', 'lastSeenAt', 'deletedDetectedAt',

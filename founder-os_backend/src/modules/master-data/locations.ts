@@ -8,10 +8,14 @@
 // master-data writes bust the prefix with the summaries.
 import { cached } from '../../shared/cache';
 import { LIVE_WHERE, masterDb } from './store';
-import { isDomesticCountry } from '../sales-regions/region-policy';
+import {
+  isDomesticCountry, regionForCustomer as resolveRegion, type RegionCatalogRow,
+} from '../sales-regions/region-policy';
 import type { GeoCityInfo, GeoPincodeHit } from '../sales-regions/geography-parse';
 import { geoCitiesForState, geoPincodeHit } from '../sales-regions/geography-index';
 import { loadGeoIndex } from '../sales-regions/geography-store';
+import { loadRegionCatalog } from '../sales-regions/region-sync';
+import { canonicalDistrictForState, districtRequiredForState } from './location-resolve';
 
 export const LOCATIONS_PREFIX = 'master:locations:v2:';
 const LOCATIONS_TTL_MS = 5 * 60 * 1000;
@@ -31,10 +35,12 @@ export interface LocationCity {
 export interface LocationOptions {
   /** Distinct states/provinces of the chosen country (all countries when ''). */
   states: string[];
-  /** Distinct route-synced districts + catalog city hubs of the chosen state. */
+  /** Resolver-accepted districts for the chosen state (canonical spellings). */
   districts: string[];
   /** Catalog city metadata for the chosen state (coordinates + pincodes). */
   cities: LocationCity[];
+  /** True when the chosen state needs a district/pincode to resolve a region. */
+  districtRequired: boolean;
 }
 
 /** Case-insensitive dedupe, keeping the most frequent spelling (the book can
@@ -87,15 +93,20 @@ export async function getLocationOptions(country: string, state: string): Promis
   return cached(`${LOCATIONS_PREFIX}${countryKey}|${stateKey}`, LOCATIONS_TTL_MS, async () => {
     const db = masterDb();
     const india = countryKey.length > 0 && isDomesticCountry(countryKey);
-    const geoIndex = await loadGeoIndex(db).catch(() => null);
+    const [geoIndex, catalog] = await Promise.all([
+      loadGeoIndex(db).catch(() => null),
+      loadRegionCatalog(db ?? undefined).catch(() => [] as RegionCatalogRow[]),
+    ]);
     const geoStates = india && geoIndex ? geoIndex.states.map((s) => s.state) : [];
     const geoCities = india && stateKey && geoIndex ? geoCitiesForState(geoIndex, stateKey) : [];
+    const districtRequired = districtRequiredForState(stateKey, geoIndex);
     if (!db) {
       const cities = geoCities.map(toLocationCity).sort((a, b) => a.name.localeCompare(b.name));
       return {
         states: dedupeStrings([geoStates]),
         districts: cities.map((c) => c.name),
         cities,
+        districtRequired,
       };
     }
     const statesStmt = countryKey
@@ -125,10 +136,25 @@ export async function getLocationOptions(country: string, state: string): Promis
       citiesStmt ? citiesStmt.all() : Promise.resolve({ results: [] }),
     ]);
     const cities = geoCities.map(toLocationCity).sort((a, b) => a.name.localeCompare(b.name));
+    // Only offer districts the resolver accepts AND that derive a region for
+    // this country/state — a live-book spelling the resolver rejects must never
+    // appear as a selectable option.
+    const accepted = (raw: string): string => {
+      const canonical = canonicalDistrictForState(raw, stateKey, catalog, geoIndex);
+      if (!canonical) return '';
+      if (india && !resolveRegion(
+        { country: countryKey, state: stateKey, district: canonical, pincode: '' },
+        catalog, geoIndex ?? undefined,
+      )) return '';
+      return canonical;
+    };
+    const liveDistricts = distinctPlaces((citiesRes?.results ?? []) as any[])
+      .map(accepted).filter(Boolean);
     return {
       states: dedupeStrings([geoStates, distinctPlaces((statesRes?.results ?? []) as any[])]),
-      districts: dedupeStrings([cities.map((c) => c.name), distinctPlaces((citiesRes?.results ?? []) as any[])]),
+      districts: dedupeStrings([cities.map((c) => c.name), liveDistricts]),
       cities,
+      districtRequired,
     };
   });
 }

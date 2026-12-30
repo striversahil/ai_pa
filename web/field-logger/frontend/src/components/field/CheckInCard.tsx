@@ -17,6 +17,7 @@ function matchClient(client: ClientChoice, term: string): boolean {
 export default function CheckInCard({ store }: { store: FieldStore }) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<ClientChoice | null>(null);
+  const [unitId, setUnitId] = useState("");
   const [isNew, setIsNew] = useState(false);
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,10 +38,12 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
 
   const pick = (hit: ClientChoice) => {
     setPicked(hit);
+    setUnitId(hit.units?.length === 1 ? hit.units[0].id : "");
     setIsNew(false);
     setQ("");
     setNewName("");
   };
+  const pickedUnit = picked?.units?.find((u) => u.id === unitId) ?? null;
 
   const startNew = () => {
     setPicked(null);
@@ -51,6 +54,7 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
 
   const submit = async () => {
     if (!clientName) { setError("Pick the client you are visiting"); return; }
+    if ((picked?.units?.length ?? 0) > 0 && !pickedUnit) { setError("Choose which unit / location you are visiting"); return; }
     setBusy(true);
     setError(null);
     try {
@@ -61,6 +65,8 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
         clientId: picked?.id,
         clientName,
         clientType: picked?.typeBase ?? "",
+        unitId: pickedUnit?.id ?? "",
+        unitName: pickedUnit?.name ?? "",
         fix,
       });
     } catch (e) {
@@ -92,7 +98,7 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
             <strong>{picked.name}</strong>
             <small>{[picked.city, picked.typeBase].filter(Boolean).join(" · ")}</small>
           </div>
-          <Button variant="secondary" size="sm" onClick={() => { setPicked(null); }}>Change</Button>
+          <Button variant="secondary" size="sm" onClick={() => { setPicked(null); setUnitId(""); }}>Change</Button>
         </div>
       ) : (
         <>
@@ -149,6 +155,17 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
             </Field>
           )}
         </>
+      )}
+
+      {picked && (picked.units?.length ?? 0) > 0 && (
+        <Field label="Unit / location" required hint="Choose the unit you are visiting.">
+          <select className="select" value={unitId} onChange={(e) => setUnitId(e.target.value)} style={{ marginTop: 8 }}>
+            <option value="">Choose unit / location…</option>
+            {(picked.units ?? []).map((u) => (
+              <option key={u.id} value={u.id}>{[u.name, u.district, u.state].filter(Boolean).join(" — ")}</option>
+            ))}
+          </select>
+        </Field>
       )}
 
       <p className="muted" style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid rgba(16,24,40,0.08)", fontSize: 11.5 }}>

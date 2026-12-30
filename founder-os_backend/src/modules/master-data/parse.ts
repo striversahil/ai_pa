@@ -243,6 +243,7 @@ export function toCustomerDetail(row: any): MasterCustomerDetail {
     reviewedAt: normalizeDate(row?.reviewedAt),
     updatedAt: cleanText(row?.updatedAt, 40),
     businessHistory: parseBusinessHistory(row?.business_history),
+    units: [],
   };
 }
 

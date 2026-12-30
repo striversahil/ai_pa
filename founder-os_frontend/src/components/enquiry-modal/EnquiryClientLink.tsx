@@ -18,6 +18,7 @@ export default function EnquiryClientLink({ enquiryId }: { enquiryId: string }) 
     return (
       <p className="text-[11px] text-[var(--text-tertiary)]">
         Client account: <span className="font-semibold text-emerald-600">{link.customerName || link.customerId}</span>
+        {link.unitName ? <span className="text-[var(--text-tertiary)]"> · {link.unitName}</span> : null}
       </p>
     );
   }

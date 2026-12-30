@@ -8,7 +8,7 @@
 //
 // `value` is the JSON-safe value; `text` is the CSV/TSV cell rendering. A
 // strict default export stays byte-identical to the pre-registry projection.
-import type { BusinessHistory, MasterCustomer } from './types';
+import type { BusinessHistory, CustomerUnit, MasterCustomer } from './types';
 import type { CustomerAgeingRow } from '../../automations/debtors-tracker/types-parts/types';
 
 export interface ExportOutstanding {
@@ -22,6 +22,44 @@ export interface ExportCustomer extends MasterCustomer {
   extra?: Record<string, unknown>;
   businessHistory?: BusinessHistory;
   outstanding?: ExportOutstanding | null;
+  units?: CustomerUnit[];
+}
+
+/** Canonical import-ready unit shape: only non-null overrides are emitted so
+ *  a round-trip never turns inherited company defaults into unit overrides. */
+function exportUnit(unit: CustomerUnit) {
+  const o = unit.overrides;
+  const overrides: Record<string, unknown> = {};
+  if (o.contactPerson !== null) overrides.contactPerson = o.contactPerson;
+  if (o.designation !== null) overrides.designation = o.designation;
+  if (o.phones !== null) overrides.phones = o.phones;
+  if (o.emails !== null) overrides.emails = o.emails;
+  if (o.secondaryContacts !== null) overrides.secondaryContacts = o.secondaryContacts;
+  if (o.gstin !== null) overrides.gstin = o.gstin;
+  if (o.notes !== null) overrides.notes = o.notes;
+  if (o.shippingAddress !== null) overrides.shippingAddress = o.shippingAddress;
+  if (o.billingAddress !== null) overrides.billingAddress = o.billingAddress;
+  if (o.officeAddress !== null) overrides.officeAddress = o.officeAddress;
+  if (o.factoryAddress !== null) overrides.factoryAddress = o.factoryAddress;
+  if (o.extra !== null) overrides.extra = o.extra;
+  return {
+    'Unit ID': unit.id,
+    'Unit Name': unit.name,
+    Country: unit.country,
+    State: unit.state,
+    District: unit.district,
+    Pincode: unit.pincode,
+    Latitude: unit.latitude,
+    Longitude: unit.longitude,
+    Overrides: overrides,
+  };
+}
+
+function unitsText(customer: ExportCustomer): string {
+  return (customer.units ?? [])
+    .map((u) => [u.name, u.district, u.state].filter(Boolean).join(' — '))
+    .filter(Boolean)
+    .join(' | ');
 }
 
 export type ExportFieldValue = string | number | null | BusinessHistory | Record<string, unknown> | unknown[];
@@ -140,6 +178,20 @@ export const EXPORT_FIELD_GROUPS: ExportFieldGroup[] = [
     ],
   },
   {
+    key: 'units',
+    label: 'Units / locations',
+    hint: 'Physical units with their own geography and optional overrides (JSON round-trips)',
+    fields: [
+      {
+        key: 'units',
+        label: 'Units',
+        defaults: false,
+        value: (c) => (c.units ?? []).map(exportUnit),
+        text: unitsText,
+      },
+    ],
+  },
+  {
     key: 'locationDetail',
     label: 'Location detail',
     hint: 'Region, sub-area and the route-synced district',
@@ -234,11 +286,12 @@ export function resolveExportFields(raw: unknown): { keys: string[]; unknown: st
 }
 
 /** Which non-default columns the query must read / join for a key list. */
-export function exportNeeds(keys: string[]): { extra: boolean; history: boolean; outstanding: boolean } {
+export function exportNeeds(keys: string[]): { extra: boolean; history: boolean; outstanding: boolean; units: boolean } {
   return {
     extra: keys.includes('extra'),
     history: keys.includes('businessHistory'),
     outstanding: keys.some((key) => OUTSTANDING_KEYS.has(key)),
+    units: keys.includes('units'),
   };
 }
 

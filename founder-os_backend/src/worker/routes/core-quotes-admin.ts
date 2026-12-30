@@ -47,9 +47,13 @@ export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>):
   app.get('/api/core-quotes/client-defaults/:customerId', async (c) => {
     try {
       await viewerOr403(c);
-      const defaults = await quoteClientDefaults(c.env.DB, c.req.param('customerId'));
+      const customerId = c.req.param('customerId');
+      const defaults = await quoteClientDefaults(c.env.DB, customerId, String(c.req.query('unitId') ?? ''));
       if (!defaults) return c.json({ error: 'client not found' }, 404);
-      return c.json(defaults);
+      const units: any = await c.env.DB.prepare(
+        `SELECT id, name, district, state, region FROM "CustomerUnit" WHERE customerId = ? ORDER BY name COLLATE NOCASE, id`,
+      ).bind(customerId).all().catch(() => ({ results: [] }));
+      return c.json({ ...defaults, units: units?.results ?? [] });
     } catch (e) { return writeError(c, e, 'client defaults failed'); }
   });
 }

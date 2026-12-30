@@ -1,5 +1,5 @@
 // ── Client link: persistence (D1 only) ───────────────────────────────────────
-import type { AccountRequest, ClientLinkRow, ClientSearchHit, LinkKind, LinkMatchKind, NewAccountInput, RequestStatus } from './types';
+import type { AccountPayload, AccountRequest, ClientLinkRow, ClientSearchHit, LinkKind, LinkMatchKind, RequestStatus } from './types';
 
 type Db = D1Database;
 
@@ -15,6 +15,7 @@ export interface LinkWrite {
   kind: LinkKind;
   refId: string;
   customerId: string;
+  unitId?: string;
   matchKind: LinkMatchKind;
   score?: number;
   candidates?: unknown[];
@@ -24,22 +25,25 @@ export interface LinkWrite {
 
 export function linkStatement(db: Db, w: LinkWrite, at = new Date().toISOString()): D1PreparedStatement {
   return db.prepare(
-    `INSERT INTO ClientLink(kind, refId, customerId, matchKind, score, candidatesJson, linkedBy, linkedByName, updatedAt)
-     VALUES(?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(kind, refId) DO UPDATE SET customerId = excluded.customerId, matchKind = excluded.matchKind,
-       score = excluded.score, candidatesJson = excluded.candidatesJson, linkedBy = excluded.linkedBy,
-       linkedByName = excluded.linkedByName, updatedAt = excluded.updatedAt`,
-  ).bind(w.kind, w.refId, w.customerId, w.matchKind, Number(w.score ?? 0), JSON.stringify(w.candidates ?? []), w.by ?? '', w.byName ?? '', at);
+    `INSERT INTO ClientLink(kind, refId, customerId, unitId, matchKind, score, candidatesJson, linkedBy, linkedByName, updatedAt)
+     VALUES(?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(kind, refId) DO UPDATE SET customerId = excluded.customerId, unitId = excluded.unitId,
+       matchKind = excluded.matchKind, score = excluded.score, candidatesJson = excluded.candidatesJson,
+       linkedBy = excluded.linkedBy, linkedByName = excluded.linkedByName, updatedAt = excluded.updatedAt`,
+  ).bind(w.kind, w.refId, w.customerId, w.unitId ?? '', w.matchKind, Number(w.score ?? 0), JSON.stringify(w.candidates ?? []), w.by ?? '', w.byName ?? '', at);
 }
 
 export async function getLink(db: Db, kind: LinkKind, refId: string): Promise<ClientLinkRow | null> {
   const r: any = await db.prepare(
-    `SELECT l.*, ${NAME} AS customerName FROM ClientLink l LEFT JOIN core_customer c ON c.id = l.customerId
+    `SELECT l.*, ${NAME} AS customerName, COALESCE(u.name, '') AS unitName
+       FROM ClientLink l LEFT JOIN core_customer c ON c.id = l.customerId
+       LEFT JOIN "CustomerUnit" u ON u.id = l.unitId AND u.customerId = l.customerId
       WHERE l.kind = ? AND l.refId = ? LIMIT 1`,
   ).bind(kind, refId).first().catch(() => null);
   if (!r) return null;
   return {
     kind, refId, customerId: String(r.customerId ?? ''), customerName: String(r.customerName ?? ''),
+    unitId: String(r.unitId ?? ''), unitName: String(r.unitName ?? ''),
     matchKind: String(r.matchKind ?? '') as LinkMatchKind, score: Number(r.score ?? 0),
     candidates: json(r.candidatesJson, []), linkedByName: String(r.linkedByName ?? ''), updatedAt: String(r.updatedAt ?? ''),
   };
@@ -93,20 +97,34 @@ function toRequest(r: any): AccountRequest {
     customerId: String(r.customerId ?? ''), requestedByName: String(r.requestedByName ?? ''),
     decidedByName: String(r.decidedByName ?? ''), decisionNote: String(r.decisionNote ?? ''),
     createdAt: String(r.createdAt ?? ''), decidedAt: r.decidedAt ? String(r.decidedAt) : null,
+    payload: (() => {
+      const raw = json<Record<string, unknown> | null>(r.payloadJson, null);
+      return raw && typeof raw === 'object' && Object.keys(raw).length > 0 ? raw as unknown as AccountPayload : null;
+    })(),
   };
 }
 
-export async function insertRequest(db: Db, input: Required<NewAccountInput> & { enquiryId: string; region: string; by: string; byName: string }): Promise<AccountRequest> {
+export async function insertRequest(db: Db, input: AccountPayload & { enquiryId: string; region: string; by: string; byName: string }): Promise<AccountRequest> {
   const id = crypto.randomUUID();
   const at = new Date().toISOString();
+  const payload: AccountPayload = {
+    name: input.name, contactName: input.contactName, designation: input.designation,
+    phone: input.phone, phones: input.phones, email: input.email, customerType: input.customerType,
+    customerTypes: input.customerTypes, emails: input.emails, gstin: input.gstin,
+    country: input.country, state: input.state, district: input.district, pincode: input.pincode,
+    latitude: input.latitude, longitude: input.longitude,
+    shippingAddress: input.shippingAddress, billingAddress: input.billingAddress,
+    officeAddress: input.officeAddress, factoryAddress: input.factoryAddress, notes: input.notes,
+    units: input.units, enquiryUnitName: input.enquiryUnitName,
+  };
   await db.prepare(
     `INSERT INTO ClientAccountRequest(id, enquiryId, region, name, contactName, designation, phone, email, city, state, district,
-       pincode, latitude, longitude, customerType, status, requestedBy, requestedByName, createdAt)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)`,
+       pincode, latitude, longitude, customerType, payloadJson, status, requestedBy, requestedByName, createdAt)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending',?,?,?)`,
   ).bind(id, input.enquiryId, input.region, input.name, input.contactName,
     input.designation ?? '', input.phone, input.email, '',
     input.state, input.district, input.pincode ?? '', input.latitude ?? '', input.longitude ?? '',
-    input.customerType, input.by, input.byName, at).run();
+    input.customerType, JSON.stringify(payload), input.by, input.byName, at).run();
   return (await getRequest(db, id))!;
 }
 

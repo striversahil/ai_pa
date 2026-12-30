@@ -33,7 +33,8 @@ export async function cloneQuote(d1: any, sourceId: string, actor: string): Prom
   };
   const totals = computeTotals(items, charges);
   const header = {
-    id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: '', customerId: s(src.customerId, 120), org: s(src.org, 40),
+    id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: '', customerId: s(src.customerId, 120),
+    customerUnitId: s(src.customerUnitId, 60), customerUnitName: s(src.customerUnitName, 120), org: s(src.org, 40),
     clientName: s(src.clientName), contactName: s(src.contactName), contactEmail: s(src.contactEmail), contactPhone: s(src.contactPhone),
     shipAddress: s(src.shipAddress, 600), billingAddress: s(src.billingAddress, 600),
     notes: s(src.notes, 3000), terms: s(src.terms, 3000),

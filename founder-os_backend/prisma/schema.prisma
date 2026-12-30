@@ -2526,6 +2526,8 @@ model CrmSalesOrder {
   zohoId                  String    @default("")
   customerName            String    @default("")
   customerId              String    @default("")
+  customerUnitId          String    @default("")
+  customerUnitName        String    @default("")
   value                   Float     @default(0)
   currency                String    @default("INR")
   orderStatus             String    @default("")
@@ -3064,6 +3066,8 @@ model core_quote {
   quoteNo        String @unique
   enquiryId      String @default("")
   customerId     String @default("")
+  customerUnitId String @default("")
+  customerUnitName String @default("")
   org            String @default("")
   clientName     String @default("")
   contactName    String @default("")

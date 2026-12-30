@@ -54,13 +54,9 @@ const REVIEW = `(CASE WHEN duplicateReview IN ('keep-master', 'ignored') THEN du
 const IS_DUP = `(${T('duplicateGroup')} <> '')`;
 const NEVER_TOUCHED = `(COALESCE(estimateCount, 0) <= 0 AND COALESCE(salesOrderCount, 0) <= 0)`;
 
-/** Search haystack — same fields as the retired client `haystack()`. */
-const SEARCH_COLUMNS = [
-  'displayName', 'companyName', 'contactPerson', 'designation', 'country', 'state', 'district',
-  'subArea', 'pincode', 'gstin', 'owner', 'customerType', TYPE_BASE, 'customerTypeTag',
-  'duplicateGroup', 'suggestedAction', 'emailsJson', 'phonesJson', 'zohoCustomerId',
-  'secondaryContactsJson', 'shippingAddress', 'billingAddress', 'officeAddress', 'factoryAddress',
-];
+/** Search haystack — one write-maintained column (mig 0294), same fields as
+ *  the retired multi-column scan. Phone digits still match via phonesJson. */
+const SEARCH_COLUMNS = ['searchText'];
 
 const SORT_SQL: Record<CustomerSortKey, string> = {
   name: `${NAME} COLLATE NOCASE`,
@@ -95,7 +91,11 @@ export function customerWhere(f: Partial<CustomerFilters>, q: string): { where: 
   const where: string[] = [LIVE_WHERE];
   const binds: unknown[] = [];
   const eq = (expr: string, v: string | undefined) => { if (v) { where.push(`${expr} = ?`); binds.push(v); } };
-  eq(T('region'), f.region);
+  // Region matches the company row OR any of its units (multi-region clients).
+  if (f.region) {
+    where.push(`(${T('region')} = ? OR EXISTS (SELECT 1 FROM "CustomerUnit" cu WHERE cu.customerId = core_customer.id AND cu.region = ?))`);
+    binds.push(f.region, f.region);
+  }
   if (f.status === 'Inactive') where.push(INACTIVE);
   else if (f.status === 'Active') where.push(`NOT ${INACTIVE}`);
   eq(T('pipelineStage'), f.pipeline);
@@ -140,7 +140,26 @@ export async function listCustomersPaged(req: PageRequest, f: CustomerFilters): 
   const page = await pagedQuery<any>(masterDb(), {
     select: LIST_COLUMNS, from: 'core_customer', where, binds, orderBy: orderBy(f),
   }, req);
-  return { ...page, rows: page.rows.map(toCustomer) };
+  const rows = page.rows.map(toCustomer);
+  const ids = rows.map((r) => r.id).filter(Boolean);
+  if (ids.length) {
+    const db = masterDb();
+    const res: any = await db.prepare(
+      `SELECT customerId, DISTINCT_REGION AS region FROM (
+         SELECT customerId, TRIM(region) AS DISTINCT_REGION FROM "CustomerUnit"
+          WHERE customerId IN (${ids.map(() => '?').join(',')}) AND TRIM(region) <> ''
+       ) GROUP BY customerId, DISTINCT_REGION`,
+    ).bind(...ids).all().catch(() => ({ results: [] }));
+    const map = new Map<string, string[]>();
+    for (const r of (res?.results ?? []) as any[]) {
+      const cid = String(r.customerId ?? '');
+      const region = String(r.region ?? '');
+      if (!cid || !region) continue;
+      map.set(cid, [...(map.get(cid) ?? []), region]);
+    }
+    for (const row of rows) row.unitRegions = map.get(row.id) ?? [];
+  }
+  return { ...page, rows };
 }
 
 /** Every row matching the filters — the download ("exactly what the filters
@@ -210,7 +229,15 @@ export async function getMasterSummary(region: string, state: string, country = 
     const distinct = (expr: string, extra = '', extraBinds: unknown[] = []) =>
       db.prepare(`SELECT DISTINCT ${expr} AS v FROM core_customer WHERE ${W}${extra}`).bind(...b, ...extraBinds);
     const [byRegion, tiles, dups, types, countries, states, districts, subAreas, owners, pipelines] = await db.batch([
-      db.prepare(`SELECT ${T('region')} AS r, COUNT(*) AS n FROM core_customer WHERE ${LIVE_WHERE} GROUP BY 1`),
+      db.prepare(
+        `SELECT region AS r, COUNT(DISTINCT id) AS n FROM (
+           SELECT id, ${T('region')} AS region FROM core_customer WHERE ${LIVE_WHERE} AND ${T('region')} <> ''
+           UNION ALL
+           SELECT cu.customerId AS id, TRIM(cu.region) AS region
+             FROM "CustomerUnit" cu JOIN core_customer c ON c.id = cu.customerId
+            WHERE ${LIVE_WHERE} AND TRIM(cu.region) <> ''
+         ) GROUP BY region`,
+      ),
       db.prepare(
         `SELECT COUNT(*) AS total, SUM(${INACTIVE}) AS inactive, SUM(${NEVER_TOUCHED}) AS neverTouched,
                 SUM(COALESCE(salesOrderCount, 0) > 0) AS withOrders, SUM(NOT ${HAS_PHONE}) AS noPhone,
@@ -236,12 +263,12 @@ export async function getMasterSummary(region: string, state: string, country = 
       distinct(T('pipelineStage')),
     ]);
     const counts: Record<string, number> = {};
-    let total = 0;
     for (const r of ((byRegion as any)?.results ?? []) as any[]) {
       const n = Number(r.n) || 0;
-      total += n;
       if (r.r) counts[String(r.r)] = n;
     }
+    const totalRow: any = await db.prepare(`SELECT COUNT(*) AS n FROM core_customer WHERE ${LIVE_WHERE}`).first().catch(() => null);
+    const total = Number(totalRow?.n ?? 0) || 0;
     const t = (((tiles as any)?.results ?? [])[0] ?? {}) as any;
     const d = (((dups as any)?.results ?? [])[0] ?? {}) as any;
     const scopedTotal = Number(t.total) || 0;

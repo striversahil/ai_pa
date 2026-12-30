@@ -93,7 +93,7 @@ export function SalesOrderCard({
         className="mt-1.5 block min-h-10 w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium text-[var(--text-primary)] underline-offset-2 hover:text-indigo-600 hover:underline dark:hover:text-indigo-400"
         title="Open the full SO detail"
       >
-        {order.customerName || "—"}
+        {order.customerName || "—"}{order.customerUnitName ? ` · ${order.customerUnitName}` : ""}
       </button>
 
       <div className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-[var(--border-card)] pt-2.5 sm:grid-cols-4">

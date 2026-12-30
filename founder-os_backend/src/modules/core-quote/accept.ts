@@ -28,6 +28,7 @@ import { assertAcceptable, assertDispatchContext, buildOrderRows, insertSql } fr
 import { buildQuoteEntry } from './audit';
 import { logStatement } from '../../shared/core-log';
 import { customerIdForQuote, customerRegionInfo } from '../sales-regions/region-sync';
+import { quoteClientDefaults } from './client-defaults';
 import type { CoreQuote } from './types';
 
 export { assertAcceptable, buildOrderRows } from './accept-rows';
@@ -49,13 +50,10 @@ async function clientAddresses(d1: any, q: CoreQuote, resolvedCustomerId?: strin
   try {
     const customerId = String(resolvedCustomerId ?? '').trim() || (await customerIdForQuote(d1, q)).customerId;
     if (!customerId) return { billingAddress: '', shippingAddress: '' };
-    const row: any = await d1
-      .prepare(`SELECT billingAddress, shippingAddress FROM core_customer WHERE id = ? LIMIT 1`)
-      .bind(customerId)
-      .first();
+    const defaults = await quoteClientDefaults(d1, customerId, q.customerUnitId || '');
     return {
-      billingAddress: String(row?.billingAddress ?? '').trim().slice(0, 600),
-      shippingAddress: String(row?.shippingAddress ?? '').trim().slice(0, 600),
+      billingAddress: String(defaults?.billingAddress ?? '').trim().slice(0, 600),
+      shippingAddress: String(defaults?.shippingAddress ?? '').trim().slice(0, 600),
     };
   } catch {
     return { billingAddress: '', shippingAddress: '' };
@@ -119,9 +117,9 @@ export async function acceptQuote(d1: any, q: CoreQuote, actor: string, dispatch
   const matched = await customerIdForQuote(d1, q).catch(() => ({ customerId: '', via: '' }));
   const customerId = String(q.customerId || matched.customerId || '').trim();
   let region = String(q.region ?? '').trim();
-  if (!region && customerId) {
-    const info = await customerRegionInfo(d1, customerId).catch(() => null);
-    region = String(info?.region ?? '').trim();
+  if (customerId) {
+    const info = await customerRegionInfo(d1, customerId, q.customerUnitId || '').catch(() => null);
+    if (info?.region) region = String(info.region).trim();
   }
   const orderQuote: CoreQuote = { ...q, customerId, region };
   const headerPatch: Record<string, unknown> = {};

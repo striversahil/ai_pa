@@ -55,7 +55,7 @@ test('CRM dispatch and Customer Master audits route through writeLog', () => {
   const io = read('founder-os_backend/src/modules/crm/store-parts/io.ts');
   assert.match(io, /await logOrderEvent\(args\);/);
   const store = read('founder-os_backend/src/modules/master-data/store.ts');
-  assert.match(store, /writeLog\(masterDb\(\), \{\s*domain: 'master-data'/);
+  assert.match(store, /writeLog\(masterDb\(\), (?:masterAuditEntry\(entry\)|\{\s*domain: 'master-data')/);
 });
 
 test('the drawer mounts the audit trail over the per-record log route', () => {

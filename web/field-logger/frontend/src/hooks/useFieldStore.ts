@@ -59,7 +59,7 @@ export interface FieldStore {
   loadDistrictClients: (district: string) => Promise<void>;
   updateLocation: (fix: GeoFix) => Promise<void>;
   saveForm: (form: VisitFormState) => void;
-  checkIn: (input: { clientId?: string; clientName: string; clientType?: string; fix: GeoFix }) => Promise<void>;
+  checkIn: (input: { clientId?: string; clientName: string; clientType?: string; unitId?: string; unitName?: string; fix: GeoFix }) => Promise<void>;
   submitVisitForm: (input: Omit<VisitPayload, "visitId" | "sessionId" | "millName">) => Promise<void>;
   checkOut: (fix: GeoFix | null) => Promise<void>;
   cancelSession: () => Promise<void>;
@@ -333,7 +333,7 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
     commit((prev) => ({ ...prev, form, formSessionId: sid }));
   }, [commit]);
 
-  const checkIn: FieldStore["checkIn"] = useCallback(async ({ clientId, clientName, clientType, fix }) => {
+  const checkIn: FieldStore["checkIn"] = useCallback(async ({ clientId, clientName, clientType, unitId, unitName, fix }) => {
     const prev = stateRef.current;
     if (!prev || prev.session?.status === "active") throw new Error("You are already checked in");
     const id = newId();
@@ -343,6 +343,7 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
       id, memberId: prev.me?.member.id ?? "", deviceId: prev.me?.device.id ?? "",
       region: prev.location?.region ?? posting?.region ?? "", city: prev.location?.district ?? posting?.city ?? "",
       clientId: clientId ?? "", clientName, clientType: clientType ?? "",
+      unitId: unitId ?? "", unitName: unitName ?? "",
       status: "active", checkinAt: fix.capturedAt || now, checkinReceivedAt: "",
       checkinLat: fix.lat, checkinLon: fix.lon, checkinAccuracy: fix.accuracy,
       checkoutAt: "", checkoutReceivedAt: "", checkoutLat: null, checkoutLon: null,
@@ -359,6 +360,7 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
       id: newId(), kind: "checkin", sessionId: id, createdAt: now,
       payload: {
         sessionId: id, clientId: clientId ?? "", clientName, clientType: clientType ?? "",
+        unitId: unitId ?? "", unitName: unitName ?? "",
         lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy, capturedAt: fix.capturedAt || now,
       },
     });

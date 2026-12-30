@@ -11,7 +11,7 @@ import { Button, Drawer } from "@/components/ui";
 import { ErrorState, SkeletonCard } from "@/components/ui";
 import type { ClientSearchHit } from "@/client-link/api";
 import {
-  fetchPrefill, fetchQuote, fetchQuoteClient, QUOTE_EVENTS, returnQuoteToStage,
+  fetchPrefill, fetchQuote, fetchQuoteClientChoice, QUOTE_EVENTS, returnQuoteToStage,
   type QuotePrefillResponse,
 } from "@/core-quote/api";
 import {
@@ -78,11 +78,13 @@ function ReviewBody({
     setPicker(hit);
     if (!hit) { setDraft((d) => ({ ...d, header: { ...d.header, customerId: "" } })); return; }
     try {
-      const defaults = await fetchQuoteClient(hit.id);
+      const { defaults } = await fetchQuoteClientChoice(hit.id);
       setDraft((d) => ({
         ...d,
         header: {
-          ...d.header, customerId: defaults.client.id, clientName: defaults.clientName,
+          ...d.header, customerId: defaults.client.id,
+          customerUnitId: defaults.customerUnitId ?? "", customerUnitName: defaults.customerUnitName ?? "",
+          clientName: defaults.clientName,
           contactName: defaults.contactName, contactEmail: defaults.contactEmail, contactPhone: defaults.contactPhone,
           billingAddress: defaults.billingAddress, shipAddress: defaults.shippingAddress,
         },

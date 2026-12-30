@@ -4,6 +4,7 @@
 // file to the 400-line cap; parse.ts re-exports everything here, so callers
 // keep importing from './parse'.
 import type { ImportCustomer, MasterRegion } from './types';
+import { parseImportUnits } from './import-units';
 import { normalizeCustomerTypes } from './customer-schema';
 import { canonicalCountry, resolveCustomerCountry } from './countries';
 import { resolveRouteDistrict } from '../campaigns/route';
@@ -264,6 +265,8 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
   mark('suggestedAction', has(raw, ['Suggested Action', 'suggestedAction']));
   mark('notes', has(raw, NOTES_KEYS));
   mark('extra', has(raw, EXTRA_KEYS));
+  const unitParse = parseImportUnits(raw);
+  mark('units', unitParse.present);
   // A record with no primary contact person still has people on it — the first
   // named one fills the column instead of leaving it blank.
   const named = contacts.find((c) => c.name);
@@ -323,6 +326,7 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     // Lead notes (conveyor Product/Requirement) and the editable note column.
     notes: cleanBlock(raw?.notes ?? raw?.Notes ?? raw?.['Product / Requirement'] ?? '', 2000),
     extra: parseExtraValue(raw?.extra ?? raw?.['Additional information'] ?? raw?.['Additional Information'] ?? raw?.additionalInformation ?? raw?.extraJson),
+    ...(unitParse.present ? { units: unitParse.units } : {}),
     present: [...present],
   };
 }

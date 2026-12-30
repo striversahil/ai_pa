@@ -151,6 +151,31 @@ const SCHEMA_GROUPS: Array<{
     ],
   },
   {
+    title: "Units / locations (multi-location clients)",
+    rows: [
+      {
+        field: "Units",
+        keys: "Units · units · Customer Units · customerUnits",
+        type: "array — absent key leaves stored units untouched; present array upserts each unit, never deletes omitted units",
+      },
+      {
+        field: "Unit ID / Unit Name",
+        keys: "Unit ID · unitId · id / Unit Name · unitName · name",
+        type: "Unit ID matches an existing unit (must belong to this client); otherwise matched by case-insensitive Unit Name; a new name inserts",
+      },
+      {
+        field: "Unit geography",
+        keys: "Country · State · District · Pincode · Latitude · Longitude",
+        type: "REQUIRED per unit — unit-owned location + derived region; there is NO company fallback region once a client has units",
+      },
+      {
+        field: "Overrides",
+        keys: "Overrides { contactPerson, designation, phones, emails, secondaryContacts, gstin, notes, shippingAddress, billingAddress, officeAddress, factoryAddress, extra } (flat aliases also accepted)",
+        type: "only overridden keys are exported; absent key keeps existing override, null clears override back to company default, \"\"/[]/{} sets an explicit blank override",
+      },
+    ],
+  },
+  {
     title: "Notes, extra fields & counters",
     rows: [
       {
@@ -187,6 +212,7 @@ const IMPORT_RULES = [
   "A field key absent from a row keeps its stored value. A key present in the row overwrites it — even when blank or an empty list (e.g. \"Notes\": \"\" clears notes, \"Emails\": [] clears emails).",
   "Region is always re-derived from the effective District / State / Pincode; a Region value in the file is ignored. Blank geography keys can clear the stored geography and make the client Unmapped.",
   "Rows missing a valid Customer ID or a name are skipped. Matching is only by Customer ID, never by company name.",
+  "Units: omit the Units key to keep stored units. Inside a unit, an absent override key keeps its stored override, null clears it back to inherit, and \"\"/[]/{} sets an explicit blank override. Units missing from the file are never deleted.",
   "Business history, call logs and outstanding receivables are never touched by an import.",
 ];
 
@@ -213,7 +239,24 @@ const SAMPLE_JSON = `{
         { "Name": "Bahadur Singh", "Designation": "Miller", "Phone": "+918604381882" }
       ],
       "Notes": "Key account",
-      "Additional information": {}
+      "Additional information": {},
+      "Units": [
+        {
+          "Unit ID": "unit_hyderabad_01",
+          "Unit Name": "Hyderabad Plant",
+          "Country": "India",
+          "State": "Telangana",
+          "District": "Hyderabad",
+          "Pincode": "500001",
+          "Latitude": "17.3850",
+          "Longitude": "78.4867",
+          "Overrides": {
+            "contactPerson": "Asha Rao",
+            "phones": ["+919876543210"],
+            "shippingAddress": "Hyderabad Plant, Telangana"
+          }
+        }
+      ]
     }
   ]
 }`;

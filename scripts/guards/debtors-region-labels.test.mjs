@@ -41,7 +41,7 @@ describe('debtors region labels + master authority', () => {
     const sync = read('founder-os_backend', 'src', 'modules', 'sales-regions', 'debtors-sync.ts');
     assert.match(sync, /regionSource" = 'master'/, 'sync must target master-sourced rows only');
     assert.match(sync, /DebtorInvoice/, 'sync must mirror invoices');
-    assert.match(read('founder-os_backend', 'src', 'modules', 'sales-regions', 'region-sync.ts'), /syncMasterDebtorsRegion/);
+    assert.match(read('founder-os_backend', 'src', 'modules', 'sales-regions', 'region-units.ts'), /syncMasterDebtorsRegion/);
     assert.match(read('founder-os_backend', 'src', 'modules', 'sales-regions', 'region-all.ts'), /syncAllMasterDebtorsRegions/);
   });
 

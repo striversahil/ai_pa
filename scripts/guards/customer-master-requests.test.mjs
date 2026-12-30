@@ -47,15 +47,14 @@ describe('new enquiry raises an account-opening request (never creates directly)
   const editors = be('modules', 'master-data', 'editors.ts');
   const svc = be('modules', 'client-link', 'service.ts');
 
-  it('picker renders the inline new-account request form', () => {
-    assert.doesNotMatch(picker, /CreateCustomerModal/);
-    assert.doesNotMatch(picker, /createMasterCustomer/);
-    assert.match(picker, /EMPTY_ACCOUNT/);
+  it('picker opens the complete New client popup for direct create or full-payload request', () => {
+    assert.match(picker, /CreateCustomerModal/);
+    assert.match(picker, /onSubmitPayload/);
     assert.match(picker, /newAccount/);
-    assert.match(picker, /Request a new account/);
-    assert.match(picker, /contactName/);
-    assert.match(picker, /designation/);
-    assert.match(picker, /useLocationOptions/);
+    assert.match(picker, /fetchCustomerUnits/);
+    assert.match(picker, /fetchClientLinkCapabilities/);
+    assert.match(modal, /CustomerUnitInput/);
+    assert.match(modal, /onSubmitPayload/);
     assert.match(fe('client-link', 'api.ts'), /designation: string/);
     assert.match(fe('client-link', 'api.ts'), /New account: enter the primary contact person/);
     assert.match(fe('client-link', 'api.ts'), /New account: enter the contact designation/);
@@ -73,8 +72,9 @@ describe('new enquiry raises an account-opening request (never creates directly)
 
   it('request and approval enforce mandatory fields; team lead can review not raise', () => {
     assert.match(svc, /validateAccountMandatory/);
-    assert.match(svc, /designation: clean\(n\.designation/);
+    assert.match(svc, /designation = clean\(n\.designation/);
     assert.match(svc, /=== 'team_lead'/);
+    assert.match(svc, /canEditMaster\(me\)/);
     assert.match(svc, /updateRequestFieldsStatement/);
     const r = be('modules', 'client-link', 'store.ts');
     assert.match(r, /updateRequestFieldsStatement/);

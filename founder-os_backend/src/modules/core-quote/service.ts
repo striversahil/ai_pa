@@ -19,7 +19,7 @@ import {
   getQuote, listAttachments, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds,
 } from './store';
 import { customerRegionInfo, resolveRegionForEnquiry } from '../sales-regions/region-sync';
-import { quoteClientDefaults } from './client-defaults';
+import { quoteClientDefaults, resolveQuoteUnitChoice } from './client-defaults';
 import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteTemplate } from './types';
 
 const s = (v: unknown, max = 300) => String(v ?? '').trim().slice(0, max);
@@ -96,18 +96,29 @@ export async function prefillFor(e: any, db?: any) {
   const template = await getTemplate(s(e?.organizationId, 40));
   const [live, region] = await Promise.all([
     liveQuoteForEnquiry(s(e?.id)),
-    resolveRegionForEnquiry(db, s(e?.id)).catch(() => ({ customerId: '', region: '' })),
+    resolveRegionForEnquiry(db, s(e?.id)).catch(() => ({ customerId: '', region: '', unitId: '', unitName: '' })),
   ]);
-  const defaults = region.customerId ? await quoteClientDefaults(db, region.customerId) : null;
+  const defaults = region.customerId ? await quoteClientDefaults(db, region.customerId, region.unitId) : null;
+  const unitChosen = !!defaults?.customerUnitId;
   const draft = {
     customerId: region.customerId,
+    customerUnitId: defaults?.customerUnitId ?? '',
+    customerUnitName: defaults?.customerUnitName ?? '',
     region: region.region || defaults?.region || '',
-    clientName: s(e?.clientCompany) || s(e?.contactName) || defaults?.clientName || '',
-    contactName: s(e?.contactName) || defaults?.contactName || '',
-    contactEmail: s(e?.contactEmail) || defaults?.contactEmail || '',
-    contactPhone: s(e?.contactPhone) || defaults?.contactPhone || '',
+    clientName: defaults?.clientName || s(e?.clientCompany) || s(e?.contactName) || '',
+    contactName: unitChosen
+      ? (defaults?.contactName || s(e?.contactName) || '')
+      : (s(e?.contactName) || defaults?.contactName || ''),
+    contactEmail: unitChosen
+      ? (defaults?.contactEmail || s(e?.contactEmail) || '')
+      : (s(e?.contactEmail) || defaults?.contactEmail || ''),
+    contactPhone: unitChosen
+      ? (defaults?.contactPhone || s(e?.contactPhone) || '')
+      : (s(e?.contactPhone) || defaults?.contactPhone || ''),
     billingAddress: defaults?.billingAddress || '',
-    shipAddress: s(e?.location, 600) || defaults?.shippingAddress || '',
+    shipAddress: unitChosen
+      ? (defaults?.shippingAddress || s(e?.location, 600) || '')
+      : (s(e?.location, 600) || defaults?.shippingAddress || ''),
     notes: '', terms: '',
   };
   return {
@@ -142,8 +153,26 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
   const pickedCustomerId = s(body?.customerId, 120);
   const linked = await resolveRegionForEnquiry(d1, s(e.id));
   const customerId = pickedCustomerId || linked.customerId;
-  const pickedInfo = pickedCustomerId ? await customerRegionInfo(d1, pickedCustomerId).catch(() => null) : null;
-  const region = pickedCustomerId ? (pickedInfo?.region ?? '') : linked.region;
+  let customerUnitId = '';
+  let customerUnitName = '';
+  if (customerId) {
+    const requestedUnit = pickedCustomerId
+      ? s(body?.customerUnitId, 60)
+      : (s(body?.customerUnitId, 60) || linked.unitId || '');
+    const choice = await resolveQuoteUnitChoice(d1, customerId, requestedUnit);
+    if (choice.hasUnits && !choice.unitId) {
+      throw httpError('Choose which unit / location this quotation is for', 400);
+    }
+    customerUnitId = choice.unitId;
+    customerUnitName = choice.unitName || (pickedCustomerId ? '' : linked.unitName || '');
+  }
+  const info = customerId
+    ? await customerRegionInfo(d1, customerId, customerUnitId).catch(() => null)
+    : null;
+  const region = info?.region ?? '';
+  const defaults = customerId
+    ? await quoteClientDefaults(d1, customerId, customerUnitId).catch(() => null)
+    : null;
   const now = new Date().toISOString();
   const charges = normalizeQuoteCharges(body, {
     txDiscountMode: 'before_tax', txDiscountKind: 'pct', txDiscountValue: 0,
@@ -151,10 +180,14 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
   });
   const totals = computeTotals(items, charges);
   const header = {
-    id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: s(e.id), customerId, org,
-    clientName: s(body?.clientName) || s(e.clientCompany) || s(e.contactName), contactName: s(body?.contactName) || s(e.contactName),
-    contactEmail: s(body?.contactEmail) || s(e.contactEmail), contactPhone: s(body?.contactPhone) || s(e.contactPhone),
-    shipAddress: s(body?.shipAddress, 600) || s(e.location, 600), billingAddress: s(body?.billingAddress, 600),
+    id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: s(e.id), customerId,
+    customerUnitId, customerUnitName, org,
+    clientName: s(body?.clientName) || defaults?.clientName || s(e.clientCompany) || s(e.contactName),
+    contactName: s(body?.contactName) || defaults?.contactName || s(e.contactName),
+    contactEmail: s(body?.contactEmail) || defaults?.contactEmail || s(e.contactEmail),
+    contactPhone: s(body?.contactPhone) || defaults?.contactPhone || s(e.contactPhone),
+    shipAddress: s(body?.shipAddress, 600) || defaults?.shippingAddress || s(e.location, 600),
+    billingAddress: s(body?.billingAddress, 600) || defaults?.billingAddress || '',
     notes: s(body?.notes, 3000), terms: s(body?.terms, 3000),
     currency: 'INR', status: 'sent' as const, source: 'app' as const,
     itemsJson: JSON.stringify(items), gstPctDefault: tpl.defaultGstPct,
@@ -213,32 +246,33 @@ export async function patchQuote(d1: any, id: string, body: any, actor: string) 
   }
   if (data.billingAddress !== undefined) data.billingAddress = s(data.billingAddress, 600);
   if (data.shipAddress !== undefined) data.shipAddress = s(data.shipAddress, 600);
-  if (data.customerId !== undefined) {
-    const cid = s(data.customerId, 120);
+  if (body?.customerId !== undefined || body?.customerUnitId !== undefined) {
+    const cid = body?.customerId !== undefined ? s(body.customerId, 120) : s(q.customerId, 120);
     data.customerId = cid;
     if (cid) {
-      const info = await customerRegionInfo(d1, cid).catch(() => null);
-      if (info) data.region = info.region || '';
-      const cust: any = await d1.prepare(
-        `SELECT COALESCE(NULLIF(TRIM(displayName), ''), companyName) AS name, phonesJson, emailsJson, billingAddress, shippingAddress
-           FROM core_customer WHERE id = ? LIMIT 1`,
-      ).bind(cid).first().catch(() => null);
-      if (cust) {
-        const jsonList = (raw: unknown): string[] => {
-          try { const v = JSON.parse(String(raw ?? '[]')); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
-        };
-        if (body?.clientName === undefined && cust.name) data.clientName = s(cust.name, 300);
-        if (body?.contactPhone === undefined) {
-          const phone = jsonList(cust.phonesJson)[0] ?? '';
-          if (phone) data.contactPhone = s(phone, 300);
-        }
-        if (body?.contactEmail === undefined) {
-          const email = jsonList(cust.emailsJson)[0] ?? '';
-          if (email) data.contactEmail = s(email, 300);
-        }
-        if (body?.billingAddress === undefined && cust.billingAddress) data.billingAddress = s(cust.billingAddress, 600);
-        if (body?.shipAddress === undefined && cust.shippingAddress) data.shipAddress = s(cust.shippingAddress, 600);
+      const requestedUnit = body?.customerUnitId !== undefined
+        ? s(body.customerUnitId, 60)
+        : (body?.customerId !== undefined ? '' : s(q.customerUnitId, 60));
+      const choice = await resolveQuoteUnitChoice(d1, cid, requestedUnit);
+      if (choice.hasUnits && !choice.unitId) {
+        throw httpError('Choose which unit / location this quotation is for', 400);
       }
+      data.customerUnitId = choice.unitId;
+      data.customerUnitName = choice.unitName;
+      const info = await customerRegionInfo(d1, cid, choice.unitId).catch(() => null);
+      if (info) data.region = info.region || '';
+      const defaults = await quoteClientDefaults(d1, cid, choice.unitId).catch(() => null);
+      if (defaults) {
+        if (body?.clientName === undefined && defaults.clientName) data.clientName = s(defaults.clientName, 300);
+        if (body?.contactName === undefined && defaults.contactName) data.contactName = s(defaults.contactName, 300);
+        if (body?.contactPhone === undefined && defaults.contactPhone) data.contactPhone = s(defaults.contactPhone, 300);
+        if (body?.contactEmail === undefined && defaults.contactEmail) data.contactEmail = s(defaults.contactEmail, 300);
+        if (body?.billingAddress === undefined && defaults.billingAddress) data.billingAddress = s(defaults.billingAddress, 600);
+        if (body?.shipAddress === undefined && defaults.shippingAddress) data.shipAddress = s(defaults.shippingAddress, 600);
+      }
+    } else {
+      data.customerUnitId = '';
+      data.customerUnitName = '';
     }
   }
   Object.assign(data, normalizeQuoteCharges(body ?? {}, {

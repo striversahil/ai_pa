@@ -90,6 +90,7 @@ export function buildSoDocument(order: CrmOrder, items: CrmItem[], template: Quo
   const header: CoreQuote = {
     id: order.id, quoteNo: order.soNumber, enquiryId: order.referenceNumber, org: order.org,
     customerId: order.customerId || "",
+    customerUnitId: order.customerUnitId || "", customerUnitName: order.customerUnitName || "",
     clientName: order.customerName, contactName: "", contactEmail: "", contactPhone: "",
     shipAddress: order.shippingAddress, billingAddress: order.billingAddress || "",
     notes: order.notes || "", terms: order.terms || "",

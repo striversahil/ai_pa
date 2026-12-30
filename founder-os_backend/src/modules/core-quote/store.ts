@@ -23,7 +23,8 @@ const n = (v: unknown) => { const x = Number(v); return Number.isFinite(x) ? x :
 
 export function toQuote(r: any): QuoteRow {
   return {
-    id: s(r.id), quoteNo: s(r.quoteNo), enquiryId: s(r.enquiryId), customerId: s(r.customerId), org: s(r.org),
+    id: s(r.id), quoteNo: s(r.quoteNo), enquiryId: s(r.enquiryId), customerId: s(r.customerId),
+    customerUnitId: s(r.customerUnitId), customerUnitName: s(r.customerUnitName), org: s(r.org),
     clientName: s(r.clientName), contactName: s(r.contactName), contactEmail: s(r.contactEmail),
     contactPhone: s(r.contactPhone), shipAddress: s(r.shipAddress), billingAddress: s(r.billingAddress),
     notes: s(r.notes), terms: s(r.terms), currency: s(r.currency) || 'INR',

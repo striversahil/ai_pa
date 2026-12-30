@@ -7,6 +7,7 @@
 // value. Business history, call logs and receivables are not columns here and
 // can never be touched by this path.
 import { getD1Database } from '../../shared/prisma-d1';
+import { composeCustomerSearchText } from './search-text';
 import type { ImportCustomer } from './types';
 
 /** One prepared upsert. */
@@ -29,7 +30,7 @@ export function prepareUpsert(db: any, c: ImportCustomer): any {
     'longitude', 'billingAddress', 'gstin', 'owner', 'pipelineStage', 'estimateCount',
     'lastEstimateDate', 'salesOrderCount', 'lastSalesOrderDate', 'cityZoho', 'cityVerified',
     'citySource', 'locationBasis', 'duplicateGroup', 'duplicateConfidence', 'suggestedAction',
-    'notes', 'createdAt', 'updatedAt',
+    'notes', 'searchText', 'createdAt', 'updatedAt',
   ];
 
   const updates = [
@@ -74,6 +75,7 @@ export function prepareUpsert(db: any, c: ImportCustomer): any {
     overwrite('suggestedAction', 'suggestedAction'),
     overwrite('notes', 'notes'),
     overwrite('extraJson', 'extra'),
+    'searchText = excluded.searchText',
     'updatedAt = excluded.updatedAt',
   ];
 
@@ -94,7 +96,8 @@ export function prepareUpsert(db: any, c: ImportCustomer): any {
       c.pipelineStage, c.estimateCount,
       c.lastEstimateDate || null, c.salesOrderCount, c.lastSalesOrderDate || null,
       c.cityZoho, c.cityVerified, c.citySource, c.locationBasis, c.duplicateGroup,
-      c.duplicateConfidence, c.suggestedAction, c.notes ?? '', iso, iso,
+      c.duplicateConfidence, c.suggestedAction, c.notes ?? '',
+      composeCustomerSearchText(c as unknown as Record<string, unknown>), iso, iso,
     );
 }
 

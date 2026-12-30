@@ -19,9 +19,11 @@ import { AdditionalContactsSection, PrimaryContactSection } from "./ContactSecti
 import { AddressesSection, LocationTaxSection } from "./ProfileSections";
 import CustomerCallLog from "@/components/telecalling/auto-dialer/CustomerCallLog";
 import BusinessOutstanding from "@/components/master-data/BusinessOutstanding";
+import UnitsSection from "@/components/master-data/UnitsSection";
 
 export default function Sections({
   shown, detail, draft, editing, addressEditing = false, set, typeBases, canManage, extraSections, typeError, canEdit = false,
+  canDelete = false, onUnitsChanged,
 }: {
   shown: MasterCustomer & Partial<MasterCustomerDetail>;
   detail: MasterCustomerDetail | null;
@@ -30,6 +32,8 @@ export default function Sections({
   /** Address-only mode: billing + shipping editable, everything else read-only. */
   addressEditing?: boolean;
   canEdit?: boolean;
+  canDelete?: boolean;
+  onUnitsChanged?: () => void;
   set: (key: keyof Draft, value: unknown) => void;
   typeBases: TypeBaseEntry[];
   canManage: boolean;
@@ -125,6 +129,17 @@ export default function Sections({
       <AddressesSection shown={shown} draft={draft} editing={editing || addressEditing} onlyShippingBilling={addressEditing} set={set} canManage={canManage} />
 
       <LocationTaxSection shown={shown} draft={draft} editing={editing} set={set} canManage={canManage} />
+
+      {detail && !editing ? (
+        <UnitsSection
+          customer={detail}
+          canEdit={canEdit}
+          canManage={canManage}
+          canDelete={canDelete}
+          extraSections={extraSections}
+          onChanged={() => onUnitsChanged?.()}
+        />
+      ) : null}
 
       {extraSections.length > 0 ? (
         editing && draft ? (

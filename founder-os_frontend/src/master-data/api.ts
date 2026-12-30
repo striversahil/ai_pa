@@ -4,7 +4,7 @@
  */
 
 import type {
-  CreateCustomerInput, CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, EditorEntry, ExportFieldOptions, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
+  CreateCustomerInput, CustomerExtraSchema, CustomerPatch, CustomerSchemaConfig, CustomerSectionDef, CustomerUnit, CustomerUnitInput, EditorEntry, ExportFieldOptions, MasterCapabilities, MasterCustomer, MasterCustomerDetail,
   MasterImportResult, MasterOutstanding, MasterSummary, DuplicateReview, TypeBaseEntry,
 } from "./types";
 import type { CustomerLedger } from "@/debtors-tracker/types";
@@ -156,6 +156,27 @@ export async function patchMasterCustomerAddresses(
 
 /** Hard delete (managers only). Pipeline rows are refused server-side — the
  *  caller surfaces the error and suggests Inactive instead. */
+export async function createCustomerUnit(customerId: string, input: CustomerUnitInput): Promise<CustomerUnit> {
+  const res = await fetch(`/api/master-data/customers/${encodeURIComponent(customerId)}/units`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
+  });
+  return (await jsonOrThrow<{ unit: CustomerUnit }>(res)).unit;
+}
+
+export async function updateCustomerUnit(customerId: string, unitId: string, input: CustomerUnitInput): Promise<CustomerUnit> {
+  const res = await fetch(`/api/master-data/customers/${encodeURIComponent(customerId)}/units/${encodeURIComponent(unitId)}`, {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(input),
+  });
+  return (await jsonOrThrow<{ unit: CustomerUnit }>(res)).unit;
+}
+
+export async function deleteCustomerUnit(customerId: string, unitId: string): Promise<{ id: string; name: string }> {
+  const res = await fetch(`/api/master-data/customers/${encodeURIComponent(customerId)}/units/${encodeURIComponent(unitId)}`, {
+    method: "DELETE",
+  });
+  return jsonOrThrow<{ id: string; name: string }>(res);
+}
+
 export async function deleteMasterCustomer(id: string): Promise<{ id: string; name: string }> {
   const res = await fetch(`/api/master-data/customers/${encodeURIComponent(id)}`, {
     method: "DELETE",

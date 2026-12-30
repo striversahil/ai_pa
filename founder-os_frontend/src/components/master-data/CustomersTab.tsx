@@ -129,7 +129,9 @@ function CustomerRow({ row: r, onOpen }: { row: MasterCustomer; onOpen: (row: Ma
               {location && <span className="truncate">{location}</span>}
             </div>
             <p className="mt-0.5 hidden truncate text-[11px] text-zinc-500 dark:text-zinc-400 md:block">
-              {r.typeBase || "Unspecified"}{r.zone ? " · " + r.zone : ""}{secondary > 0 ? " · +" + secondary + " contact" + (secondary === 1 ? "" : "s") : ""}
+              {r.typeBase || "Unspecified"}{r.zone ? " · " + r.zone : ""}
+              {r.unitRegions && r.unitRegions.length > 0 ? " · Units in " + r.unitRegions.join(", ") : ""}
+              {secondary > 0 ? " · +" + secondary + " contact" + (secondary === 1 ? "" : "s") : ""}
             </p>
           </div>
         </div>

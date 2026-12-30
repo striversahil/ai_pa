@@ -10,7 +10,9 @@ import { createMasterCustomer, getTypeBases } from "@/master-data/api";
 import { COUNTRY_CHOICES } from "@/master-data/countries";
 import { findCityLocation, mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
 import { useLocationOptions, usePincodeLookup } from "@/master-data/useLocationOptions";
-import type { CreateCustomerInput, MasterCustomerDetail } from "@/master-data/types";
+import type { CreateCustomerInput, CustomerUnitInput, MasterCustomerDetail } from "@/master-data/types";
+import type { NewAccountInput } from "@/client-link/api";
+import UnitDraftRow from "./UnitDraftRow";
 
 const FIELD = "h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/15 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
 const FIELD_LOCKED = "h-10 w-full cursor-not-allowed rounded-xl border border-zinc-200 bg-zinc-100 px-3 text-sm text-zinc-500 outline-none dark:border-zinc-800 dark:bg-zinc-800/70 dark:text-zinc-400";
@@ -24,10 +26,17 @@ function splitList(value: string): string[] {
 
 export function CreateCustomerModal({
   open, onClose, onCreated, typeOptions, initialCompanyName = "", initialPhone = "",
+  onSubmitPayload, submitLabel = "Create client", subtitle,
 }: {
   open: boolean;
   onClose: () => void;
-  onCreated: (customer: MasterCustomerDetail) => void;
+  onCreated?: (customer: MasterCustomerDetail) => void;
+  /** Enquiry popup mode: hand the complete payload to the parent instead of
+   *  creating here (the server creates directly for approved users or stores
+   *  an approval request for everyone else). */
+  onSubmitPayload?: (payload: NewAccountInput) => void;
+  submitLabel?: string;
+  subtitle?: string;
   typeOptions: string[];
   /** Optional prefill from the enquiry client search (complete form still editable). */
   initialCompanyName?: string;
@@ -41,6 +50,8 @@ export function CreateCustomerModal({
   const [types, setTypes] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [status, setStatus] = useState("Active");
+  const [units, setUnits] = useState<CustomerUnitInput[]>([]);
+  const [enquiryUnitName, setEnquiryUnitName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -71,6 +82,8 @@ export function CreateCustomerModal({
     });
     setSelected([]);
     setStatus("Active");
+    setUnits([]);
+    setEnquiryUnitName("");
     setBusy(false);
   }, [open, initialCompanyName, initialPhone]);
 
@@ -85,8 +98,7 @@ export function CreateCustomerModal({
   // State and city are selection fields: the India geography catalog + live
   // book are the vocabulary (one cached read per country/state).
   const locations = useLocationOptions(form.country, form.state);
-  const districtOptional = locations.cities.length > 0
-    && new Set(locations.cities.map((city) => city.regionCode)).size === 1;
+  const districtOptional = !locations.districtRequired;
   const stateOptions = mergeStateOptions(form.country, locations.states, form.state);
   const districtOptions = mergeDistrictOptions(locations.districts, form.district);
   const selectedCity = findCityLocation(locations.cities, form.district);
@@ -151,9 +163,34 @@ export function CreateCustomerModal({
       setError("District / city is required for this state."); return;
     }
     if (selected.length === 0) { setError("Choose at least one client type."); return; }
+    for (const unit of units) {
+      if (!String(unit.name ?? "").trim()) { setError("Every unit needs a name."); return; }
+      if (!String(unit.state ?? "").trim()) { setError(`Unit "${unit.name}" needs a state / province.`); return; }
+    }
+    if (units.length > 1 && !enquiryUnitName) { setError("Choose which unit this enquiry is for."); return; }
     setBusy(true);
     setError("");
+    const cleanUnits = units.map((u) => ({
+      ...u, name: String(u.name ?? "").trim(),
+      country: u.country || "India", state: String(u.state ?? "").trim(),
+      district: String(u.district ?? "").trim(), pincode: String(u.pincode ?? "").trim(),
+    }));
     try {
+      if (onSubmitPayload) {
+        onSubmitPayload({
+          name: form.companyName.trim(), contactName: form.contactPerson,
+          designation: form.designation, phone: form.phone, phones: splitList(form.phone),
+          email: form.email, emails: splitList(form.email), customerType: selected[0] ?? "",
+          customerTypes: selected, gstin: form.gstin, country: form.country,
+          state: form.state, district: form.district, pincode: form.pincode,
+          latitude: form.latitude, longitude: form.longitude,
+          shippingAddress: form.shippingAddress, billingAddress: form.billingAddress,
+          officeAddress: form.officeAddress, factoryAddress: form.factoryAddress, notes: form.notes,
+          units: cleanUnits,
+          enquiryUnitName: units.length === 1 ? String(cleanUnits[0]?.name ?? "") : enquiryUnitName,
+        });
+        return;
+      }
       const input: CreateCustomerInput = {
         companyName: form.companyName.trim(),
         customerTypes: selected,
@@ -174,8 +211,9 @@ export function CreateCustomerModal({
         officeAddress: form.officeAddress,
         factoryAddress: form.factoryAddress,
         notes: form.notes,
+        units: cleanUnits,
       };
-      onCreated(await createMasterCustomer(input));
+      onCreated?.(await createMasterCustomer(input));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not create this client.");
     } finally {
@@ -188,7 +226,7 @@ export function CreateCustomerModal({
       open={open}
       onClose={() => { if (!busy) onClose(); }}
       title="New client"
-      subtitle="Add a client to Customer Master. You can complete additional information from the record."
+      subtitle={subtitle ?? "Add a client to Customer Master. You can complete additional information from the record."}
       wide
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -197,7 +235,7 @@ export function CreateCustomerModal({
             <button type="button" onClick={onClose} disabled={busy} className="h-9 rounded-xl border border-zinc-200 px-3.5 text-sm font-medium text-zinc-600 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">Cancel</button>
             <button form="create-customer-form" type="submit" disabled={busy} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60">
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-              {busy ? "Creating…" : "Create client"}
+              {busy ? "Saving…" : submitLabel}
             </button>
           </div>
         </div>
@@ -293,6 +331,43 @@ export function CreateCustomerModal({
             <label><span className={LABEL}>Factory</span><textarea className={AREA} value={form.factoryAddress} onChange={(e) => set("factoryAddress")(e.target.value)} /></label>
           </div>
         </details>
+
+        <section className="border-t border-zinc-100 pt-4 dark:border-zinc-800">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Units / locations <span className="font-normal text-zinc-400">(optional)</span></h4>
+            <button type="button" onClick={() => {
+              const next = [...units, { name: "", country: "India", state: "", district: "", pincode: "", latitude: "", longitude: "" }];
+              setUnits(next);
+              if (next.length === 1) setEnquiryUnitName("");
+            }} className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-zinc-700 dark:text-indigo-400 dark:hover:bg-indigo-950/30">
+              <Plus className="h-3 w-3" />Add unit
+            </button>
+          </div>
+          {units.length === 0 ? (
+            <p className="text-[11px] text-zinc-400">Add separate locations only when this business has multiple units (e.g. Hyderabad and Delhi). Each unit owns its geography and sales region.</p>
+          ) : (
+            <div className="space-y-2">
+              {units.map((unit, i) => (
+                <UnitDraftRow
+                  key={i}
+                  unit={unit}
+                  onChange={(next) => {
+                    const list = units.map((u, j) => (j === i ? next : u));
+                    setUnits(list);
+                    if (enquiryUnitName && i === units.findIndex((u) => u.name === enquiryUnitName)) setEnquiryUnitName(String(next.name ?? ""));
+                  }}
+                  onRemove={() => {
+                    const removed = units[i];
+                    setUnits(units.filter((_, j) => j !== i));
+                    if (removed?.name === enquiryUnitName) setEnquiryUnitName("");
+                  }}
+                  selected={units.length === 1 ? true : enquiryUnitName === String(unit.name ?? "")}
+                  onSelect={() => setEnquiryUnitName(String(unit.name ?? ""))}
+                />
+              ))}
+            </div>
+          )}
+        </section>
 
         <label className="block border-t border-zinc-100 pt-4 dark:border-zinc-800"><span className={LABEL}>Notes</span><textarea className={AREA} value={form.notes} onChange={(e) => set("notes")(e.target.value)} placeholder="Anything the next telecaller should know." /></label>
       </form>

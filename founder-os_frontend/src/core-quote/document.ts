@@ -307,7 +307,8 @@ export function buildQuoteDocument(quote: CoreQuote, items: QuoteCoreLine[], tem
     meta: design?.meta?.showMeta === false ? [] : allMeta
       .filter((m) => on?.[m.key] !== false && String(m.value || "").trim())
       .map(({ label, value }) => ({ label, value: String(value) })),
-    billTo: [quote.clientName, quote.contactName, quote.contactPhone, quote.contactEmail].filter((v) => String(v || "").trim()),
+    billTo: [quote.clientName, quote.customerUnitName, quote.contactName, quote.contactPhone, quote.contactEmail]
+      .filter((v): v is string => typeof v === "string" && v.trim().length > 0),
     billingAddress: String(quote.billingAddress ?? ""),
     shipTo: quote.shipAddress,
     salesperson: quote.createdBy,

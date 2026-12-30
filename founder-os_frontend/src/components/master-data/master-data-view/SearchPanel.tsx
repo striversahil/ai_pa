@@ -12,6 +12,15 @@ import { FilterPanel } from "./FilterPanel";
 
 type Chip = { id: string; label: string; remove: () => void };
 
+/** Pasted names often carry line breaks/control chars — flatten them and cap
+ *  the length before the controlled input/URL sees the value. */
+function normalizeSearchInput(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .slice(0, 200);
+}
+
 function typingTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el) return false;
@@ -64,9 +73,12 @@ export function SearchPanel({
   if (filters.hasGstin) add("gstin", "With GSTIN", () => set("hasGstin", false));
   if (filters.hasPincode) add("pincode", "With pincode", () => set("hasPincode", false));
   const query = list.q.trim();
-  const countLabel = query || chips.length > 0
-    ? list.total.toLocaleString("en-IN") + " matching client" + (list.total === 1 ? "" : "s")
-    : total.toLocaleString("en-IN") + " clients in the book";
+  const searching = list.loading || list.refreshing;
+  const countLabel = searching && query
+    ? "Searching…"
+    : query || chips.length > 0
+      ? list.total.toLocaleString("en-IN") + " matching client" + (list.total === 1 ? "" : "s")
+      : total.toLocaleString("en-IN") + " clients in the book";
 
   return (
     <section aria-label="Search customers" className="relative overflow-hidden rounded-3xl border border-zinc-200/90 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
@@ -87,7 +99,8 @@ export function SearchPanel({
                 className="h-12 w-full rounded-2xl border border-zinc-200 bg-white/90 pl-11 pr-24 text-sm text-zinc-900 shadow-sm outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-500/10 dark:border-zinc-700 dark:bg-zinc-900/80 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-indigo-500 dark:focus:bg-zinc-900"
                 placeholder="Company, contact, phone, email, GSTIN or Zoho ID…"
                 value={list.q}
-                onChange={(e) => list.setQ(e.target.value)}
+                maxLength={200}
+                onChange={(e) => list.setQ(normalizeSearchInput(e.target.value))}
                 aria-label="Search customers"
               />
               <div className="absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1">

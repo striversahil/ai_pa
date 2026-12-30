@@ -1,5 +1,6 @@
 // ── Client link: enquiries + open estimates → Customer Master (mig 0217) ─────
 // mirror: founder-os_frontend/src/client-link/api.ts (wire shapes).
+import type { CustomerUnitInput } from '../master-data/types';
 
 export type LinkKind = 'enquiry' | 'estimate';
 
@@ -14,6 +15,9 @@ export interface ClientLinkRow {
   refId: string;
   customerId: string;
   customerName: string;
+  /** Selected Customer Master unit ('' = customer has no units / legacy). */
+  unitId: string;
+  unitName: string;
   matchKind: LinkMatchKind | '';
   score: number;
   candidates: Array<{ id: string; name: string; region: string; score: number }>;
@@ -46,14 +50,47 @@ export interface AccountRequest {
   decisionNote: string;
   createdAt: string;
   decidedAt: string | null;
+  /** Full new-account payload stored with the request (null on legacy rows). */
+  payload: AccountPayload | null;
 }
 
-/** What the create form sends: an existing account, or a request for one. */
+/** Normalized full new-account payload (complete New client popup). */
+export interface AccountPayload {
+  name: string;
+  contactName: string;
+  designation: string;
+  phone: string;
+  phones: string[];
+  email: string;
+  customerType: string;
+  customerTypes: string[];
+  emails: string[];
+  gstin: string;
+  country: string;
+  state: string;
+  district: string;
+  pincode: string;
+  latitude: string;
+  longitude: string;
+  shippingAddress: string;
+  billingAddress: string;
+  officeAddress: string;
+  factoryAddress: string;
+  notes: string;
+  units: CustomerUnitInput[];
+  /** Unit name this enquiry is for (required when units were supplied). */
+  enquiryUnitName: string;
+}
+
+/** What the create form sends: an existing account, or a request for one.
+ *  Legacy inline fields (name/contactName/phone/customerType/email) remain
+ *  accepted; full popup fields override them when present. */
 export interface NewAccountInput {
   name?: string;
   contactName?: string;
   designation?: string;
   phone?: string;
+  phones?: string[];
   email?: string;
   district?: string;
   state?: string;
@@ -61,6 +98,17 @@ export interface NewAccountInput {
   latitude?: string;
   longitude?: string;
   customerType?: string;
+  customerTypes?: string[];
+  emails?: string[];
+  gstin?: string;
+  country?: string;
+  shippingAddress?: string;
+  billingAddress?: string;
+  officeAddress?: string;
+  factoryAddress?: string;
+  notes?: string;
+  units?: CustomerUnitInput[];
+  enquiryUnitName?: string;
 }
 
 export interface ClientSearchHit {

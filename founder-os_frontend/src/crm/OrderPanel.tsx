@@ -437,7 +437,7 @@ export default function OrderPanel({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="min-w-0 truncate text-base font-semibold tracking-tight">
-                  {order.customerName || order.soNumber}
+                  {order.customerName || order.soNumber}{order.customerUnitName ? ` · ${order.customerUnitName}` : ""}
                 </h2>
                 <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.chip}`}>{meta.label}</span>
                 {order.sourceState === "deleted_source" && (

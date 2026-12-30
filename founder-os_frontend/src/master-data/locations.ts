@@ -17,6 +17,8 @@ export interface LocationOptions {
   states: string[];
   districts: string[];
   cities: LocationCity[];
+  /** True when the selected state needs a district/pincode (server-owned). */
+  districtRequired: boolean;
 }
 
 /** State choices: the curated country vocabulary first (clean casing), then
@@ -53,4 +55,4 @@ export function findCityLocation(cities: LocationCity[] | undefined, district: s
   return (cities ?? []).find((city) => city.name.toLowerCase() === key);
 }
 
-export const EMPTY_LOCATION_OPTIONS: LocationOptions = { states: [], districts: [], cities: [] };
+export const EMPTY_LOCATION_OPTIONS: LocationOptions = { states: [], districts: [], cities: [], districtRequired: true };

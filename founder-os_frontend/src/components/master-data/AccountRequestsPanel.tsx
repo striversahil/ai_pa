@@ -5,7 +5,7 @@
 // reject needs a note the agent sees on the enquiry.
 import React, { useState } from "react";
 import { useClientSearch } from "@/client-link/hooks";
-import { approveAccountRequest, rejectAccountRequest, type AccountRequest } from "@/client-link/api";
+import { approveAccountRequest, fetchCustomerUnits, rejectAccountRequest, type AccountRequest, type ClientUnitOption } from "@/client-link/api";
 import { mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
 import { useLocationOptions } from "@/master-data/useLocationOptions";
 
@@ -23,6 +23,8 @@ function RequestRow({ r, types }: { r: AccountRequest; types: string[] }) {
   const [pincode, setPincode] = useState(r.pincode);
   const [mode, setMode] = useState<"" | "link" | "reject">("");
   const [q, setQ] = useState(r.name);
+  const [linkTarget, setLinkTarget] = useState<{ id: string; name: string } | null>(null);
+  const [linkUnits, setLinkUnits] = useState<ClientUnitOption[]>([]);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -30,8 +32,7 @@ function RequestRow({ r, types }: { r: AccountRequest; types: string[] }) {
   const locations = useLocationOptions("India", state);
   const stateOptions = mergeStateOptions("India", locations.states, state);
   const districtOptions = mergeDistrictOptions(locations.districts, district);
-  const districtOptional = locations.cities.length > 0
-    && new Set(locations.cities.map((city) => city.regionCode)).size === 1;
+  const districtOptional = !locations.districtRequired;
 
   const changeState = (next: string) => {
     setState(next);
@@ -99,10 +100,26 @@ function RequestRow({ r, types }: { r: AccountRequest; types: string[] }) {
                 onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
             </label>
           </div>
+          {r.payload && (
+            <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+              <p><span className="font-semibold">Request payload:</span> {[
+                (r.payload.customerTypes ?? []).join(" + "),
+                (r.payload.emails ?? []).join(", "),
+                r.payload.gstin,
+                [r.payload.shippingAddress, r.payload.billingAddress, r.payload.officeAddress, r.payload.factoryAddress].filter(Boolean).join(" | "),
+              ].filter(Boolean).join(" · ") || "Contact + location only"}</p>
+              {(r.payload.units?.length ?? 0) > 0 && (
+                <p className="mt-1"><span className="font-semibold">Units:</span> {(r.payload.units ?? []).map((u) => [u.name, u.district, u.state].filter(Boolean).join(" — ")).join(" | ")}
+                  {r.payload.enquiryUnitName ? ` · Enquiry unit: ${r.payload.enquiryUnitName}` : ""}</p>
+              )}
+              {r.payload.notes && <p className="mt-1 whitespace-pre-line"><span className="font-semibold">Notes:</span> {r.payload.notes}</p>}
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" disabled={busy || !canApprove}
               onClick={() => run(() => approveAccountRequest(r.id, {
                 name, contactName, designation, phone, state, district, pincode, customerType: type,
+                email: r.payload?.email || r.email,
               }))}
               className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Approve &amp; create</button>
             <button type="button" onClick={() => setMode("link")} className="text-xs font-bold text-brand-indigo">Link to existing</button>
@@ -113,14 +130,35 @@ function RequestRow({ r, types }: { r: AccountRequest; types: string[] }) {
       )}
       {mode === "link" && (
         <div className="space-y-1">
-          <input className={`${INPUT} w-full`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search Customer Master…" />
-          {hits.map((h) => (
-            <button key={h.id} type="button" disabled={busy} onClick={() => run(() => approveAccountRequest(r.id, { linkTo: h.id }))}
+          <input className={`${INPUT} w-full`} value={q} onChange={(e) => { setQ(e.target.value); setLinkTarget(null); setLinkUnits([]); }} placeholder="Search Customer Master…" />
+          {!linkTarget && hits.map((h) => (
+            <button key={h.id} type="button" disabled={busy} onClick={async () => {
+              setLinkTarget({ id: h.id, name: h.name });
+              const res = await fetchCustomerUnits(h.id).catch(() => ({ units: [] }));
+              const units = res.units ?? [];
+              setLinkUnits(units);
+              if (units.length <= 1) {
+                await run(() => approveAccountRequest(r.id, { linkTo: h.id, unitId: units[0]?.id ?? "" }));
+                setMode("");
+              }
+            }}
               className="block w-full rounded-lg px-2 py-1 text-left text-xs hover:bg-[var(--bg-input)]">
               <b>{h.name}</b> <span className="text-[var(--text-tertiary)]">{[h.district, h.state, h.zone, h.type].filter(Boolean).join(" · ")}</span>
             </button>
           ))}
-          <button type="button" onClick={() => setMode("")} className="text-xs font-bold text-[var(--text-secondary)]">Back</button>
+          {linkTarget && linkUnits.length > 1 && (
+            <div className="space-y-1 rounded-lg border border-[var(--border-card)] p-2">
+              <p className="text-[11px] font-semibold">Choose the unit / location for this enquiry:</p>
+              {linkUnits.map((u) => (
+                <button key={u.id} type="button" disabled={busy}
+                  onClick={() => run(() => approveAccountRequest(r.id, { linkTo: linkTarget.id, unitId: u.id })).then(() => setMode(""))}
+                  className="block w-full rounded-lg px-2 py-1 text-left text-xs hover:bg-[var(--bg-input)]">
+                  <b>{u.name}</b> <span className="text-[var(--text-tertiary)]">{[u.district, u.state, u.region].filter(Boolean).join(" · ")}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <button type="button" onClick={() => { setMode(""); setLinkTarget(null); setLinkUnits([]); }} className="text-xs font-bold text-[var(--text-secondary)]">Back</button>
         </div>
       )}
       {mode === "reject" && (

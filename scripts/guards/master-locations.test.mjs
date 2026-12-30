@@ -70,8 +70,11 @@ describe('the three forms select state/district; creation pincode confirms city 
       assert.match(src, /mergeStateOptions/, `${name} merges live + curated states`);
       assert.ok(!src.includes('fetch('), `${name} never fetches directly`);
     }
-    assert.match(PICKER, /useLocationOptions/);
-    assert.match(PICKER, /mergeStateOptions/);
+    const unitDraft = fe('components', 'master-data', 'UnitDraftRow.tsx');
+    assert.match(unitDraft, /useLocationOptions/);
+    assert.match(unitDraft, /mergeStateOptions/);
+    assert.ok(!unitDraft.includes('fetch('), 'unit row never fetches directly');
+    assert.match(PICKER, /CreateCustomerModal/);
     assert.ok(!PICKER.includes('fetch('), 'picker never fetches directly');
   });
 
@@ -97,10 +100,10 @@ describe('the three forms select state/district; creation pincode confirms city 
     assert.match(DRAWER, /value=\{draft\.longitude\} disabled readOnly/);
   });
 
-  it('new-enquiry client creation uses the inline account-opening request form', () => {
+  it('new-enquiry client creation opens the complete New client popup', () => {
     assert.match(PICKER, /newAccount/);
-    assert.match(PICKER, /contactName/);
-    assert.match(PICKER, /designation/);
+    assert.match(PICKER, /CreateCustomerModal/);
+    assert.match(PICKER, /fetchCustomerUnits/);
     assert.match(MODAL, /COUNTRY_CHOICES/);
     assert.match(MODAL, /<select[^>]*value=\{form\.state\}/);
     assert.match(MODAL, /<select[^>]*value=\{form\.district\}[^>]*disabled=\{!form\.state\}/);

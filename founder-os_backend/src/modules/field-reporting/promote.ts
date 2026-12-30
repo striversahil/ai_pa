@@ -48,8 +48,8 @@ function blankCustomer(): MasterCustomerDetail {
     duplicateGroup: "", duplicateConfidence: "", duplicateAction: "",
     duplicateReview: "open", hasNote: false, extra: {}, cityZoho: "",
     cityVerified: "", citySource: "", locationBasis: "", notes: "",
-    reviewedBy: "", reviewedAt: "", updatedAt: "",
-    businessHistory: emptyBusinessHistory(),
+    reviewedBy: "", reviewedAt: "", updatedAt: "", country: "",
+    businessHistory: emptyBusinessHistory(), units: [],
   } as MasterCustomerDetail;
 }
 

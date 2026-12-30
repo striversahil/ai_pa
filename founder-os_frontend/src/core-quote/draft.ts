@@ -8,6 +8,8 @@ import type { CoreQuote, CoreQuoteItem, QuoteTemplate } from "./types";
 
 export interface QuoteDraftHeader {
   customerId: string;
+  customerUnitId: string;
+  customerUnitName: string;
   clientName: string;
   contactName: string;
   contactEmail: string;
@@ -35,6 +37,8 @@ export function clientHitFromQuote(q: CoreQuote): ClientSearchHit | null {
 export function headerFromQuote(q: CoreQuote): QuoteDraftHeader {
   return {
     customerId: q.customerId || "",
+    customerUnitId: q.customerUnitId || "",
+    customerUnitName: q.customerUnitName || "",
     clientName: q.clientName || "",
     contactName: q.contactName || "",
     contactEmail: q.contactEmail || "",
@@ -56,6 +60,8 @@ export function draftFromQuote(q: CoreQuote, items: CoreQuoteItem[], template: Q
 
 export interface QuotePrefillDraft {
   customerId: string;
+  customerUnitId?: string;
+  customerUnitName?: string;
   region: string;
   clientName: string;
   contactName: string;
@@ -71,7 +77,9 @@ export function draftFromPrefill(prefill: { draft: QuotePrefillDraft; items: Cor
   const d = prefill.draft;
   return {
     header: {
-      customerId: d.customerId || "", clientName: d.clientName || "", contactName: d.contactName || "",
+      customerId: d.customerId || "",
+      customerUnitId: d.customerUnitId || "", customerUnitName: d.customerUnitName || "",
+      clientName: d.clientName || "", contactName: d.contactName || "",
       contactEmail: d.contactEmail || "", contactPhone: d.contactPhone || "",
       billingAddress: d.billingAddress || "", shipAddress: d.shipAddress || "",
       notes: d.notes || "", terms: d.terms || "",

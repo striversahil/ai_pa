@@ -33,12 +33,14 @@ import {
 } from '../../modules/master-data/editors';
 import type { CreateCustomerInput, CustomerPatch, DuplicateReview } from '../../modules/master-data/types';
 import { createCustomer } from '../../modules/master-data/create';
+import { listUnitsForCustomers } from '../../modules/master-data/units';
 import {
   exportCustomers, getMasterSummary, listCustomersPaged, listDuplicateRows, parseCustomerFilters,
 } from '../../modules/master-data/list-query';
 import { getLedgerForMaster, getOutstandingForMaster, outstandingIndex, saveSituationForMaster } from '../../modules/master-data/outstanding';
 import { requireRecordEdit, requireRecordView } from './master-data-access';
 import { registerMasterDataAddressRoutes } from './master-data-addresses';
+import { registerMasterDataUnitRoutes } from './master-data-units';
 import { buildCustomerExport, exportFilename, exportFormat } from '../../modules/master-data/export';
 import { exportFieldOptions, exportNeeds, resolveExportFields } from '../../modules/master-data/export-fields';
 import { parsePageQuery } from '../../shared/paging';
@@ -50,13 +52,11 @@ function actorOf(me: any): Actor {
 function fail(c: any, e: unknown) {
   return writeError(c, e, 'request failed', { rethrowUnknown: true });
 }
-
 async function requireView(c: any) {
   const me = await requireViewer(c);
   if (!canViewMaster(me)) throw new AuthError('FORBIDDEN', "Requires 'master-data' permission", 403);
   return me;
 }
-
 async function requireEdit(c: any) {
   const me = await requireView(c);
   if (!canEditMaster(me)) {
@@ -64,13 +64,11 @@ async function requireEdit(c: any) {
   }
   return me;
 }
-
 async function requireManager(c: any) {
   const me = await requireViewer(c);
   if (!isMasterManager(me)) throw new AuthError('FORBIDDEN', 'sales-head or root only', 403);
   return me;
 }
-
 /** Root only — export/import are data-transfer capabilities (founder decision
  *  2026-12-10), not editor/manager powers. */
 async function requireRoot(c: any) {
@@ -78,7 +76,6 @@ async function requireRoot(c: any) {
   if (!me.isRoot) throw new AuthError('FORBIDDEN', 'root only', 403);
   return me;
 }
-
 /** Customer Location edit / import: linked quotes, estimates and orders moved region. */
 function notifyRegionDerived(c: any, id: string) {
   for (const type of ['core-quotes', 'estimates', 'crm']) notifyLive(c, { type, action: 'region', id });
@@ -156,6 +153,10 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
       if (needs.outstanding) {
         const index = await outstandingIndex(rows);
         for (const row of rows) row.outstanding = index.get(row.id) ?? null;
+      }
+      if (needs.units) {
+        const units = await listUnitsForCustomers(rows.map((r) => r.id));
+        for (const row of rows) row.units = units.get(row.id) ?? [];
       }
       const built = buildCustomerExport(rows, format, keys);
       return c.body(built.body, 200, {
@@ -288,6 +289,7 @@ export function registerMasterDataRoutes(app: Hono<{ Bindings: Bindings }>): voi
   // Split into its own module (master-data-addresses.ts) to keep this route
   // file under the 400-line threshold; the SO inherits these at Accept.
   registerMasterDataAddressRoutes(app);
+  registerMasterDataUnitRoutes(app);
 
   // ── Manual new client (sales-head / root only; agents raise a request) ────
   app.post('/api/master-data/customers', async (c) => {

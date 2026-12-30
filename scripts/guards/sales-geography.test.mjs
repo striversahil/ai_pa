@@ -270,7 +270,8 @@ describe('autopopulation + pincode confirmation wiring', () => {
   it('New client + new-account request capture pincode + persisted coordinates', () => {
     assert.match(fe('components', 'master-data', 'CreateCustomerModal.tsx'), /usePincodeLookup\(form\.pincode\)/);
     assert.match(fe('components', 'master-data', 'CreateCustomerModal.tsx'), /latitude: form\.latitude/);
-    assert.match(fe('components', 'enquiry-modal', 'ClientAccountPicker.tsx'), /usePincodeLookup/);
+    assert.match(fe('components', 'master-data', 'UnitDraftRow.tsx'), /usePincodeLookup/);
+    assert.match(fe('components', 'enquiry-modal', 'ClientAccountPicker.tsx'), /CreateCustomerModal/);
     assert.match(be('src', 'modules', 'master-data', 'create.ts'), /latitude: input\.latitude/);
     assert.match(be('src', 'modules', 'master-data', 'location-resolve.ts'), /stateResolvesWithoutDistrict/);
     assert.match(be('src', 'modules', 'sales-regions', 'geography-index.ts'), /export function stateResolvesWithoutDistrict/);

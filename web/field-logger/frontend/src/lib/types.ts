@@ -64,6 +64,14 @@ export interface SchemaSection {
   fields: SchemaField[];
 }
 
+export interface ClientChoiceUnit {
+  id: string;
+  name: string;
+  district: string;
+  state: string;
+  region: string;
+}
+
 export interface ClientChoice {
   id: string;
   name: string;
@@ -71,6 +79,7 @@ export interface ClientChoice {
   city: string;
   region: string;
   typeBase: string;
+  units?: ClientChoiceUnit[];
 }
 
 export interface FieldLocationInput {
@@ -89,6 +98,8 @@ export interface VisitSession {
   clientId: string;
   clientName: string;
   clientType: string;
+  unitId?: string;
+  unitName?: string;
   status: "active" | "completed" | "cancelled";
   checkinAt: string;
   checkinReceivedAt: string;
@@ -122,6 +133,8 @@ export interface CheckInPayload {
   clientId?: string;
   clientName: string;
   clientType?: string;
+  unitId?: string;
+  unitName?: string;
   lat: number;
   lon: number;
   accuracy?: number;

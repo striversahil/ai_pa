@@ -20,6 +20,8 @@ import { loadGeoIndex } from '../../modules/sales-regions/geography-store';
 import { regionForCustomer } from '../../modules/sales-regions/region-policy';
 import { mapOpenEstimates } from '../../modules/client-link/estimates';
 import * as svc from '../../modules/client-link/service';
+import { listUnitsForCustomer } from '../../modules/master-data/units';
+import { canEditMaster } from '../../modules/master-data/editors';
 
 async function viewer(c: any) {
   return requireViewer(c).catch(() => null);
@@ -35,6 +37,14 @@ const deny = (c: any) => c.json({ error: 'sales head or team lead only' }, 403);
 const changed = (c: any, action: string) => notifyLive(c, { type: LiveEvent.MasterData, action: `client-link-${action}` });
 
 export function registerClientLinkRoutes(app: Hono<{ Bindings: Bindings }>): void {
+  // Approved user check for the New client popup (agents need only a signed-in
+  // session, not a Customer Master dashboard grant).
+  app.get('/api/client-link/capabilities', async (c) => {
+    const me = await viewer(c);
+    if (!me) return c.json({ error: 'Authentication required' }, 401);
+    return c.json({ canCreate: canEditMaster(me) });
+  });
+
   app.get('/api/client-link/search', async (c) => {
     if (!(await viewer(c))) return c.json({ error: 'Authentication required' }, 401);
     const hits = await searchCustomers(c.env.DB, String(c.req.query('q') ?? ''), zoneForRegion(c.req.query('region')));
@@ -46,6 +56,18 @@ export function registerClientLinkRoutes(app: Hono<{ Bindings: Bindings }>): voi
       hits: hits.map((h) => ({
         ...h,
         region: regionForCustomer({ country: h.country, state: h.state, district: h.district }, catalog, geo ?? undefined),
+      })),
+    });
+  });
+
+  // Lightweight unit vocabulary for the enquiry picker (any signed-in viewer;
+  // only label/location, never contacts or overrides).
+  app.get('/api/client-link/customers/:id/units', async (c) => {
+    if (!(await viewer(c))) return c.json({ error: 'Authentication required' }, 401);
+    const units = await listUnitsForCustomer(c.req.param('id'));
+    return c.json({
+      units: units.map((u) => ({
+        id: u.id, name: u.name, district: u.district, state: u.state, region: u.region, zone: u.zone,
       })),
     });
   });
@@ -63,7 +85,6 @@ export function registerClientLinkRoutes(app: Hono<{ Bindings: Bindings }>): voi
       const exists: any = await c.env.DB.prepare('SELECT id FROM Enquiry WHERE id = ? LIMIT 1').bind(id).first();
       if (!exists) return c.json({ error: 'Enquiry not found' }, 404);
       const plan = await svc.planClientLink(c.env.DB, await readBody(c));
-      if (plan.mode === 'request') await svc.assertCanRaiseAccountRequest(c.env.DB, me);
       const state = await svc.applyClientLink(c.env.DB, id, plan, me);
       changed(c, 'enquiry');
       return c.json(state);

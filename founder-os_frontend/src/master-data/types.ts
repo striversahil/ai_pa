@@ -54,6 +54,7 @@ export interface MasterCustomer {
   contact: string;
   designation: string;
   region: string;
+  unitRegions?: string[];
   zone: string;
   subArea: string;
   state: string;
@@ -77,6 +78,62 @@ export interface MasterCustomer {
   hasNote: boolean;
 }
 
+export interface CustomerUnitOverrides {
+  contactPerson: string | null;
+  designation: string | null;
+  phones: string[] | null;
+  emails: string[] | null;
+  secondaryContacts: MasterContact[] | null;
+  gstin: string | null;
+  notes: string | null;
+  shippingAddress: string | null;
+  billingAddress: string | null;
+  officeAddress: string | null;
+  factoryAddress: string | null;
+  extra: Record<string, unknown> | null;
+}
+
+/** One physical unit/location of a customer (mig 0295) — mirror of backend. */
+export interface CustomerUnit {
+  id: string;
+  customerId: string;
+  name: string;
+  country: string;
+  state: string;
+  district: string;
+  pincode: string;
+  latitude: string;
+  longitude: string;
+  region: string;
+  zone: string;
+  overrides: CustomerUnitOverrides;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerUnitInput {
+  id?: string;
+  name?: string;
+  country?: string;
+  state?: string;
+  district?: string;
+  pincode?: string;
+  latitude?: string;
+  longitude?: string;
+  contactPerson?: string | null;
+  designation?: string | null;
+  phones?: string[] | null;
+  emails?: string[] | null;
+  secondaryContacts?: MasterContact[] | null;
+  gstin?: string | null;
+  notes?: string | null;
+  shippingAddress?: string | null;
+  billingAddress?: string | null;
+  officeAddress?: string | null;
+  factoryAddress?: string | null;
+  extra?: Record<string, unknown> | null;
+}
+
 export interface MasterCustomerDetail extends MasterCustomer {
   /** Typed answers to the Controller-owned additional-information schema. */
   extra: Record<string, unknown>;
@@ -90,6 +147,8 @@ export interface MasterCustomerDetail extends MasterCustomer {
   updatedAt: string;
   /** Per-year accepted/declined history (read-only; mig 0211/0212). */
   businessHistory: BusinessHistory;
+  /** Physical units/locations (empty = company-only client). */
+  units: CustomerUnit[];
 }
 
 /** Region-scoped KPI tiles — COUNT/SUM over the whole region, never a page.
@@ -212,6 +271,7 @@ export interface MasterImportResult {
     contactPerson: number; phones: number; emails: number; gstin: number; city: number;
     secondaryContacts: number; shippingAddress: number; billingAddress: number;
     officeAddress: number; factoryAddress: number; latitude: number; longitude: number;
+    units?: number;
   };
   errors: string[];
 }
@@ -270,4 +330,6 @@ export interface CreateCustomerInput {
   officeAddress?: string;
   factoryAddress?: string;
   notes?: string;
+  /** Optional units/locations created with the client. */
+  units?: CustomerUnitInput[];
 }

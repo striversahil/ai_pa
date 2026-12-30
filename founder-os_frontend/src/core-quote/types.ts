@@ -58,6 +58,8 @@ export interface CoreQuote {
   quoteNo: string;
   enquiryId: string;
   customerId?: string;
+  customerUnitId?: string;
+  customerUnitName?: string;
   org: string;
   clientName: string;
   contactName: string;

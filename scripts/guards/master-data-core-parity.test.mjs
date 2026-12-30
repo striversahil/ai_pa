@@ -224,7 +224,7 @@ describe('a re-import overwrites only the fields the file carries', () => {
       assert.ok(upsert.includes(`overwrite('${col}', `), `${col} must be presence-gated`);
     }
     const unconditional = [...upsert.matchAll(/'(\w+) = excluded\./g)].map((m) => m[1]);
-    assert.deepEqual(unconditional, ['updatedAt'], 'only updatedAt may be written unconditionally');
+    assert.deepEqual(unconditional, ['searchText', 'updatedAt'], 'only the derived search haystack + updatedAt may be written unconditionally');
   });
 
   it('protected stores are never touched by the write path', () => {

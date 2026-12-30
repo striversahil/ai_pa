@@ -90,6 +90,8 @@ export interface CrmOrderRow {
   zohoId: string;
   customerName: string;
   customerId: string;
+  customerUnitId: string;
+  customerUnitName: string;
   value: number;
   currency: string;
   orderStatus: string;

@@ -138,7 +138,8 @@ export interface QuotePrefillResponse {
   live: { id: string; quoteNo: string; status: string } | null;
   client: ClientSearchHit | null;
   draft: {
-    customerId: string; region: string; clientName: string; contactName: string;
+    customerId: string; customerUnitId?: string; customerUnitName?: string;
+    region: string; clientName: string; contactName: string;
     contactEmail: string; contactPhone: string; billingAddress: string; shipAddress: string;
     notes: string; terms: string;
   };
@@ -147,11 +148,35 @@ export interface QuotePrefillResponse {
 }
 export const fetchPrefill = (enquiryId: string) =>
   req<QuotePrefillResponse>(`/api/core-quotes/prefill/${encodeURIComponent(enquiryId)}`);
-export const fetchQuoteClient = (customerId: string) =>
+export const fetchQuoteClient = (customerId: string, unitId = "") =>
   req<{
     client: ClientSearchHit; clientName: string; contactName: string; contactEmail: string;
     contactPhone: string; billingAddress: string; shippingAddress: string; region: string;
-  }>(`/api/core-quotes/client-defaults/${encodeURIComponent(customerId)}`);
+    customerUnitId?: string; customerUnitName?: string;
+    units?: Array<{ id: string; name: string; district: string; state: string; region: string }>;
+  }>(`/api/core-quotes/client-defaults/${encodeURIComponent(customerId)}${unitId ? `?unitId=${encodeURIComponent(unitId)}` : ""}`);
+
+/** Pick a quote client with its unit when the customer has units. Customers
+ *  with units require an explicit unit choice (no company fallback region). */
+export async function fetchQuoteClientChoice(customerId: string): Promise<{
+  defaults: Awaited<ReturnType<typeof fetchQuoteClient>>; unitId: string;
+}> {
+  const first = await fetchQuoteClient(customerId);
+  const units = first.units ?? [];
+  if (units.length === 0) return { defaults: first, unitId: "" };
+  if (units.length === 1) {
+    const defaults = await fetchQuoteClient(customerId, units[0].id);
+    return { defaults, unitId: units[0].id };
+  }
+  const labels = units.map((u, i) => `${i + 1}. ${u.name}${u.district ? ` — ${u.district}` : ""}`).join("\n");
+  const answer = typeof window !== "undefined"
+    ? window.prompt(`Choose the unit / location for this quotation:\n${labels}`, "1")
+    : "1";
+  const idx = Math.max(1, Math.min(units.length, Number(answer) || 1)) - 1;
+  const chosen = units[idx];
+  const defaults = await fetchQuoteClient(customerId, chosen.id);
+  return { defaults, unitId: chosen.id };
+}
 export type QuoteDraftPatch = QuoteHeaderPatch & { items?: CoreQuoteItem[] };
 export const createQuote = (enquiryId: string, draft?: QuoteDraftPatch) =>
   req<{ quote: CoreQuote }>("/api/core-quotes", json("POST", { enquiryId, ...(draft ?? {}) }));
@@ -159,7 +184,7 @@ export const createQuote = (enquiryId: string, draft?: QuoteDraftPatch) =>
 export const cloneQuote = (id: string) => req<{ quote: CoreQuote }>(`/api/core-quotes/${encodeURIComponent(id)}/clone`, json("POST", {}));
 export type QuoteHeaderPatch = Partial<Pick<CoreQuote,
   "clientName" | "contactName" | "contactEmail" | "contactPhone" | "shipAddress" | "billingAddress" |
-  "customerId" | "notes" | "terms" | "txDiscountMode" | "txDiscountKind" | "txDiscountValue" |
+  "customerId" | "customerUnitId" | "notes" | "terms" | "txDiscountMode" | "txDiscountKind" | "txDiscountValue" |
   "shippingCharge" | "shippingGstPct" | "roundOff"
 >>;
 export const saveQuote = (id: string, patch: QuoteDraftPatch) =>

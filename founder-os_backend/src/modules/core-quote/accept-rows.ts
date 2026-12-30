@@ -67,6 +67,7 @@ export function buildOrderRows(q: CoreQuote, items: CoreQuoteItem[], so: { id: s
   }
   const order = {
     id: so.id, org: so.org, soNumber: so.soNumber, zohoId: '', customerName: q.clientName, customerId: q.customerId || '',
+    customerUnitId: q.customerUnitId || '', customerUnitName: q.customerUnitName || '',
     value: round2(q.total), currency: q.currency || 'INR', orderStatus: 'local', invoicedStatus: 'local',
     shippedStatus: 'local', paidStatus: 'local', status: 'open', salesperson: so.actor,
     referenceNumber: q.quoteNo, region: q.region,

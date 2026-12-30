@@ -22,6 +22,8 @@ export interface FieldVisitSessionRow {
   clientId: string;
   clientName: string;
   clientType: string;
+  unitId: string;
+  unitName: string;
   status: 'active' | 'completed' | 'cancelled';
   checkinAt: string;
   checkinReceivedAt: string;
@@ -40,7 +42,7 @@ export interface FieldVisitSessionRow {
   updatedAt: string;
 }
 
-const COLUMNS = `id, memberId, deviceId, region, city, clientId, clientName, clientType, status,
+const COLUMNS = `id, memberId, deviceId, region, city, clientId, clientName, clientType, unitId, unitName, status,
   checkinAt, checkinReceivedAt, checkinLat, checkinLon, checkinAccuracy,
   checkoutAt, checkoutReceivedAt, checkoutLat, checkoutLon, checkoutAccuracy, checkoutGps,
   visitId, visitFiledAt, createdAt, updatedAt`;
@@ -61,6 +63,8 @@ export function sessionJson(row: any): FieldVisitSessionRow {
     clientId: String(row?.clientId ?? ''),
     clientName: String(row?.clientName ?? ''),
     clientType: String(row?.clientType ?? ''),
+    unitId: String(row?.unitId ?? ''),
+    unitName: String(row?.unitName ?? ''),
     status: (String(row?.status ?? 'active') as FieldVisitSessionRow['status']),
     checkinAt: String(row?.checkinAt ?? ''),
     checkinReceivedAt: String(row?.checkinReceivedAt ?? ''),
@@ -130,6 +134,8 @@ export interface CheckInInput {
   clientId?: unknown;
   clientName?: unknown;
   clientType?: unknown;
+  unitId?: unknown;
+  unitName?: unknown;
   lat?: unknown;
   lon?: unknown;
   accuracy?: unknown;
@@ -153,6 +159,19 @@ export async function startVisitSession(
   if (!clientName) throw new FieldError('Pick the client you are visiting');
   const clientId = String(input?.clientId ?? '').trim().slice(0, 80);
   const clientType = String(input?.clientType ?? '').trim().slice(0, 80);
+  let unitId = String(input?.unitId ?? '').trim().slice(0, 80);
+  let unitName = String(input?.unitName ?? '').trim().slice(0, 120);
+  if (unitId) {
+    if (!clientId) throw new FieldError('Pick the client before its unit');
+    const unit: any = await db.prepare(
+      `SELECT id, name FROM "CustomerUnit" WHERE id = ? AND customerId = ? LIMIT 1`,
+    ).bind(unitId, clientId).first().catch(() => null);
+    if (!unit) throw new FieldError('That unit does not belong to this client — pick again', 400);
+    unitId = String(unit.id);
+    unitName = String(unit.name ?? '');
+  } else {
+    unitName = '';
+  }
   const lat = cleanCoord(input?.lat, -90, 90, 'Latitude');
   const lon = cleanCoord(input?.lon, -180, 180, 'Longitude');
   const accuracy = cleanAccuracy(input?.accuracy);
@@ -178,12 +197,13 @@ export async function startVisitSession(
   try {
     await db.prepare(
       `INSERT INTO "FieldVisitSession"
-        (id, memberId, deviceId, region, city, clientId, clientName, clientType, status,
+        (id, memberId, deviceId, region, city, clientId, clientName, clientType, unitId, unitName, status,
          checkinAt, checkinReceivedAt, checkinLat, checkinLon, checkinAccuracy, visitId, visitFiledAt, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       sessionId, String(member.id), String(device?.id ?? ''), region, city,
-      clientId, clientName, clientType, 'active', checkinAt, now, lat, lon, accuracy, '', '', now, now,
+      clientId, clientName, clientType, unitId, unitName, 'active',
+      checkinAt, now, lat, lon, accuracy, '', '', now, now,
     ).run();
   } catch (e: any) {
     // The partial unique index closes the race between two concurrent check-ins.
@@ -194,7 +214,7 @@ export async function startVisitSession(
   }
   const session = sessionJson({
     id: sessionId, memberId: member.id, deviceId: device?.id, region, city,
-    clientId, clientName, clientType, status: 'active', checkinAt, checkinReceivedAt: now,
+    clientId, clientName, clientType, unitId, unitName, status: 'active', checkinAt, checkinReceivedAt: now,
     checkinLat: lat, checkinLon: lon, checkinAccuracy: accuracy, createdAt: now, updatedAt: now,
   });
   await logFieldVisit({

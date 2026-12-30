@@ -118,7 +118,7 @@ export function OrderCard({
         className="mt-1.5 block w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left text-sm font-medium text-zinc-800 underline-offset-2 hover:text-indigo-600 hover:underline dark:text-zinc-100 dark:hover:text-indigo-400"
         title="Open the full SO detail"
       >
-        {order.customerName || "—"}
+        {order.customerName || "—"}{order.customerUnitName ? ` · ${order.customerUnitName}` : ""}
       </button>
 
       {/* The sales hand-off ref rides on the SO number itself (SO-…(ref));

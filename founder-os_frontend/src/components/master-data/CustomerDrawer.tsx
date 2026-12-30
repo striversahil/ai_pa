@@ -345,6 +345,13 @@ export default function CustomerDrawer({
             extraSections={extraSections}
             typeError={typeError}
             canEdit={canEdit}
+            canDelete={canDelete}
+            onUnitsChanged={() => {
+              if (!customerId) return;
+              getMasterCustomer(customerId)
+                .then((c) => { setDetail(c); setDraft(toDraft(c)); })
+                .catch(() => { /* keep the visible copy on a failed refresh */ });
+            }}
           />
 
           {detail ? <FieldReportsCard customerId={detail.id} /> : null}

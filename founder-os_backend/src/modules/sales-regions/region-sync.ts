@@ -7,91 +7,16 @@
 // state/district changes in Customer Master or the region catalog is edited.
 // Unlinked / unmatched rows stay '' (Unmapped) and are reported, never guessed.
 // ─────────────────────────────────────────────────────────────────────────────
-import { getD1Database } from '../../shared/prisma-d1';
-import { cacheDelPrefix } from '../../shared/cache';
-import { invalidateDerivedEstimateCaches } from '../../shared/estimates-cache';
-import { invalidateCrmFloorCache } from '../crm/store-parts/cache';
-import { updateCustomerRegionRow, updateCustomerRegionsBatch } from '../master-data/store';
 import { setQuotesCustomer, setQuotesRegion } from '../core-quote/store';
-import { regionForCustomer as resolveCustomerRegion, type RegionCatalogRow } from './region-policy';
-import { REGIONS as DEFAULT_REGIONS } from '../../automations/telecalling/regions';
-import { fallbackDistrictsForRegion } from './regions';
-import { loadGeoIndex } from './geography-store';
-import { invalidateDebtorsCache } from '../../automations/debtors-tracker/cache';
-import { syncMasterDebtorsRegion } from './debtors-sync';
+import {
+  all, bustRegionCaches, chunk, customerRegionInfo, dbOf, one, str, type Db,
+} from './region-info';
 
-type Db = any;
-const dbOf = (db?: Db): Db => db || getD1Database();
-const str = (v: unknown) => String(v ?? '');
-
-function parseStates(raw: unknown): string[] {
-  if (Array.isArray(raw)) return raw.map((s) => String(s)).filter(Boolean);
-  try { const v = JSON.parse(String(raw ?? '[]')); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
-}
-
-function chunk<T>(list: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
-  return out;
-}
-
-async function all<T = any>(db: Db, sql: string, binds: unknown[] = []): Promise<T[]> {
-  try { const res = await db.prepare(sql).bind(...binds).all(); return (res?.results ?? []) as T[]; } catch { return []; }
-}
-async function one<T = any>(db: Db, sql: string, binds: unknown[] = []): Promise<T | null> {
-  try { return ((await db.prepare(sql).bind(...binds).first()) as T) ?? null; } catch { return null; }
-}
-
-/** Live region catalog (DB rows, bundled taxonomy fallback). */
-export async function loadRegionCatalog(db?: Db): Promise<RegionCatalogRow[]> {
-  const d = dbOf(db);
-  const rows = await all<any>(d, `SELECT code, states, districts, active FROM "SalesRegion" ORDER BY "order"`);
-  if (rows.length) {
-    return rows.map((r) => ({
-      code: str(r.code), states: parseStates(r.states), districts: parseStates(r.districts),
-      active: r.active !== 0 && r.active !== false,
-    }));
-  }
-  return DEFAULT_REGIONS.map((r) => ({
-    code: r.id, states: r.states, districts: fallbackDistrictsForRegion(r.id), active: true,
-  }));
-}
-
-/** Region for one customer location (district-first for India, geography map
- *  when the district sequence has no match, state fallback for non-domestic). */
-export async function regionForCustomer(
-  db: Db | undefined,
-  customer: { country?: unknown; state?: unknown; district?: unknown; pincode?: unknown },
-): Promise<string> {
-  const [catalog, geo] = await Promise.all([
-    loadRegionCatalog(db),
-    loadGeoIndex(db).catch(() => null),
-  ]);
-  return resolveCustomerRegion(customer, catalog, geo ?? undefined);
-}
-
-/** The client's canonical state fields. */
-export interface CustomerRegionInfo { customerId: string; region: string; state: string; district: string; country: string }
-
-export async function customerRegionInfo(db: Db | undefined, customerId: string): Promise<CustomerRegionInfo | null> {
-  if (!customerId) return null;
-  const d = dbOf(db);
-  const row = await one<any>(d, `SELECT id, country, state, district, pincode, region FROM core_customer WHERE id = ? LIMIT 1`, [customerId]);
-  if (!row) return null;
-  const [catalog, geo] = await Promise.all([
-    loadRegionCatalog(d),
-    loadGeoIndex(d).catch(() => null),
-  ]);
-  const region = resolveCustomerRegion(
-    { country: row.country, state: row.state, district: row.district, pincode: row.pincode },
-    catalog,
-    geo ?? undefined,
-  );
-  return {
-    customerId: str(row.id), region, state: str(row.state),
-    district: str(row.district), country: str(row.country),
-  };
-}
+export {
+  bustRegionCaches, customerRegionInfo, loadRegionCatalog, regionForCustomer, unitRegionsForCustomer,
+} from './region-info';
+export { recomputeCustomerRegion, syncLinkedRowsForCustomer } from './region-units';
+export type { CustomerRegionInfo } from './region-info';
 
 async function linkCustomer(db: Db, kind: 'enquiry' | 'estimate', refId: string): Promise<string> {
   if (!refId) return '';
@@ -174,9 +99,15 @@ export async function customerIdForQuote(db: Db | undefined, q: { customerId?: u
 /** Region for an enquiry's linked customer. A missing ClientLink falls back
  *  to the safe exact/phone/email matcher (one unambiguous live client only);
  *  legal-suffix duplicates stay unmatched rather than guessing a region. */
-export async function resolveRegionForEnquiry(db: Db | undefined, enquiryId: string): Promise<{ customerId: string; region: string }> {
+export async function resolveRegionForEnquiry(
+  db: Db | undefined, enquiryId: string,
+): Promise<{ customerId: string; region: string; unitId: string; unitName: string }> {
   const d = dbOf(db);
-  let cid = await linkCustomer(d, 'enquiry', enquiryId);
+  const linked = await one<any>(d,
+    `SELECT customerId, unitId FROM ClientLink WHERE kind = 'enquiry' AND refId = ? AND customerId <> '' LIMIT 1`,
+    [enquiryId]);
+  let cid = str(linked?.customerId);
+  let unitId = str(linked?.unitId);
   if (!cid) {
     const enq = await one<any>(d, `SELECT clientCompany, contactName, contactPhone, contactEmail FROM Enquiry WHERE id = ? LIMIT 1`, [enquiryId]);
     if (enq) {
@@ -185,11 +116,12 @@ export async function resolveRegionForEnquiry(db: Db | undefined, enquiryId: str
         phone: enq.contactPhone,
         email: enq.contactEmail,
       });
+      unitId = '';
     }
   }
-  if (!cid) return { customerId: '', region: '' };
-  const info = await customerRegionInfo(d, cid);
-  return { customerId: cid, region: info?.region ?? '' };
+  if (!cid) return { customerId: '', region: '', unitId: '', unitName: '' };
+  const info = await customerRegionInfo(d, cid, unitId);
+  return { customerId: cid, region: info?.region ?? '', unitId: info?.unitId ?? '', unitName: info?.unitName ?? '' };
 }
 
 /** Client id from an estimate number that already has an enquiry mapping. */
@@ -203,97 +135,16 @@ export async function customerIdForEnquiryNumber(db: Db | undefined, estNumber: 
   return str(rows[0]?.customerId);
 }
 
-export async function bustRegionCaches(): Promise<void> {
-  await invalidateDerivedEstimateCaches().catch(() => {});
-  await invalidateCrmFloorCache().catch(() => {});
-  await cacheDelPrefix('telecalling:dashboard').catch(() => {});
-}
-
-/** Update the customer row + every linked estimate/quote/order. */
-export async function syncLinkedRowsForCustomer(db: Db | undefined, customerId: string, region: string): Promise<{ quotes: number; estimates: number; orders: number }> {
-  const d = dbOf(db);
-  if (!customerId) return { quotes: 0, estimates: 0, orders: 0 };
-  const enquiryIds = (await all<any>(d, `SELECT refId FROM ClientLink WHERE kind = 'enquiry' AND customerId = ?`, [customerId])).map((r) => str(r.refId)).filter(Boolean);
-  const estimateIds = (await all<any>(d, `SELECT refId FROM ClientLink WHERE kind = 'estimate' AND customerId = ?`, [customerId])).map((r) => str(r.refId)).filter(Boolean);
-  const estNumbers = new Set<string>();
-  for (const c of chunk(enquiryIds, 80)) {
-    for (const r of await all<any>(d, `SELECT DISTINCT estNumber FROM Enquiry WHERE id IN (${c.map(() => '?').join(',')}) AND TRIM(COALESCE(estNumber, '')) <> ''`, c)) estNumbers.add(str(r.estNumber).trim());
-  }
-  for (const c of chunk(estimateIds, 80)) {
-    for (const r of await all<any>(d, `SELECT DISTINCT estimateNumber FROM "Estimate" WHERE estimateId IN (${c.map(() => '?').join(',')}) AND TRIM(COALESCE(estimateNumber, '')) <> ''`, c)) estNumbers.add(str(r.estimateNumber).trim());
-  }
-  // Quotes linked by customerId, enquiry id, or the backfilled estimate id.
-  const quoteIds = new Set<string>();
-  const quoteNos = new Set<string>();
-  const zohoEstIds = new Set<string>();
-  const addQuoteRows = (rows: any[]) => { for (const r of rows) { if (str(r.id)) quoteIds.add(str(r.id)); if (str(r.quoteNo)) quoteNos.add(str(r.quoteNo)); if (str(r.zohoEstimateId)) zohoEstIds.add(str(r.zohoEstimateId)); } };
-  addQuoteRows(await all<any>(d, `SELECT id, quoteNo, zohoEstimateId FROM core_quote WHERE customerId = ?`, [customerId]));
-  for (const c of chunk(enquiryIds, 80)) addQuoteRows(await all<any>(d, `SELECT id, quoteNo, zohoEstimateId FROM core_quote WHERE enquiryId IN (${c.map(() => '?').join(',')})`, c));
-  for (const c of chunk(estimateIds, 80)) addQuoteRows(await all<any>(d, `SELECT id, quoteNo, zohoEstimateId FROM core_quote WHERE zohoEstimateId IN (${c.map(() => '?').join(',')})`, c.map((e) => `zq-${e}`)));
-
-  await setQuotesCustomer([...quoteIds], customerId);
-  const quotes = await setQuotesRegion([...quoteIds], region);
-
-  // Estimates: ClientLink ids + enquiry estNumber rows + quote mirrors.
-  let estimates = 0;
-  const estimateChunks: string[][] = [];
-  if (estimateIds.length) estimateChunks.push(estimateIds);
-  const mirrorIds = new Set<string>();
-  for (const qid of quoteIds) {
-    const row = await one<any>(d, `SELECT zohoEstimateId FROM core_quote WHERE id = ? LIMIT 1`, [qid]);
-    const z = str(row?.zohoEstimateId).trim();
-    mirrorIds.add(z ? z.replace(/^zq-/, '') : `cq:${qid}`);
-  }
-  for (const c of chunk([...mirrorIds], 80)) estimateChunks.push(c);
-  for (const c of estimateChunks) {
-    const r = await d.prepare(`UPDATE "Estimate" SET region = ? WHERE estimateId IN (${c.map(() => '?').join(',')})`).bind(region, ...c).run().catch(() => null);
-    estimates += Number(r?.meta?.changes ?? 0) || 0;
-  }
-  const nums = [...estNumbers];
-  for (const c of chunk(nums, 80)) {
-    const r = await d.prepare(`UPDATE "Estimate" SET region = ? WHERE estimateNumber IN (${c.map(() => '?').join(',')})`).bind(region, ...c).run().catch(() => null);
-    estimates += Number(r?.meta?.changes ?? 0) || 0;
-  }
-
-  // Orders: customerId or reference = quoteNo / estimate number.
-  let orders = 0;
-  const refs = [...new Set([...quoteNos, ...nums])];
-  const r1 = await d.prepare(`UPDATE "CrmSalesOrder" SET region = ?, customerId = CASE WHEN COALESCE(customerId, '') = '' THEN ? ELSE customerId END WHERE customerId = ?`)
-    .bind(region, customerId, customerId).run().catch(() => null);
-  orders += Number(r1?.meta?.changes ?? 0) || 0;
-  for (const c of chunk(refs, 80)) {
-    const r = await d.prepare(`UPDATE "CrmSalesOrder" SET region = ?, customerId = CASE WHEN COALESCE(customerId, '') = '' THEN ? ELSE customerId END WHERE referenceNumber IN (${c.map(() => '?').join(',')})`)
-      .bind(region, customerId, ...c).run().catch(() => null);
-    orders += Number(r?.meta?.changes ?? 0) || 0;
-  }
-  if (quotes || estimates || orders) await bustRegionCaches();
-  return { quotes, estimates, orders };
-}
-
-/** Recompute one customer's stored region from state + propagate to linked rows. */
-export async function recomputeCustomerRegion(db: Db | undefined, customerId: string): Promise<{ customerId: string; region: string; changed: { customer: boolean; quotes: number; estimates: number; orders: number } } | null> {
-  const d = dbOf(db);
-  const info = await customerRegionInfo(d, customerId);
-  if (!info) return null;
-  const row = await one<any>(d, `SELECT region FROM core_customer WHERE id = ?`, [customerId]);
-  const changedCustomer = str(row?.region) !== info.region;
-  if (changedCustomer) await updateCustomerRegionRow(customerId, info.region);
-  const linked = await syncLinkedRowsForCustomer(d, customerId, info.region);
-  // Mirror onto master-sourced Debtors rows so stored snapshot / Region map /
-  // ledger stay aligned (manual and sheet rows are never touched).
-  const synced = await syncMasterDebtorsRegion(d, customerId, info.region);
-  if (changedCustomer) await bustRegionCaches();
-  if (changedCustomer || synced > 0) await invalidateDebtorsCache();
-  return { customerId, region: info.region, changed: { customer: changedCustomer, ...linked } };
-}
-
 /** Propagate a newly written enquiry ClientLink to its estimate, quote and orders. */
 export async function syncEnquiryLinkRegion(db: Db | undefined, enquiryId: string): Promise<void> {
   const d = dbOf(db);
   if (!enquiryId) return;
-  const cid = await linkCustomer(d, 'enquiry', enquiryId);
+  const linked = await one<any>(d,
+    `SELECT customerId, unitId FROM ClientLink WHERE kind = 'enquiry' AND refId = ? AND customerId <> '' LIMIT 1`,
+    [enquiryId]);
+  const cid = str(linked?.customerId);
   if (!cid) return;
-  const info = await customerRegionInfo(d, cid);
+  const info = await customerRegionInfo(d, cid, str(linked?.unitId));
   if (!info) return;
   const region = info.region;
   const rows = await all<any>(d, `SELECT id, quoteNo, zohoEstimateId FROM core_quote WHERE enquiryId = ?`, [enquiryId]);

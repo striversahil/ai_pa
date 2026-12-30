@@ -5,7 +5,7 @@
 // KPI tiles, filter options). Writes are narrow (a record patch, a
 // duplicate-group review, a JSON re-import) and every one of them invalidates
 // the summaries + audits the actor.
-import { cacheDel, cacheDelPrefix } from '../../shared/cache';
+import { cacheDelPrefix } from '../../shared/cache';
 import type { CustomerPatch, DuplicateReview, MasterCustomerDetail, MasterImportResult, MasterSummary } from './types';
 import { isDuplicateReview } from './types';
 import { canonicalCountry } from './countries';
@@ -30,12 +30,14 @@ import { loadGeoIndex } from '../sales-regions/geography-store';
 import { zoneForRegion } from '../customer-push/pure';
 import { recomputeAllRegions } from '../sales-regions/region-all';
 import { regionForCustomer as resolveCustomerRegion } from '../sales-regions/region-policy';
+import { composeCustomerSearchText } from './search-text';
+import { listUnitsForCustomer } from './units';
+import { importCustomerUnits } from './unit-service';
 
 export { getAllowedTypeBases } from './type-bases';
 
-/** Legacy whole-book payload key (rows left the payload 2026-11-21) — still
- *  deleted on writes so a stale v2 blob can never be served. */
-export const MASTER_CACHE_KEY = 'master:data:v2';
+export { MASTER_CACHE_KEY, invalidateMasterDataCache } from './invalidate';
+import { invalidateMasterDataCache } from './invalidate';
 
 export class MasterDataError extends Error {
   status: number;
@@ -43,11 +45,6 @@ export class MasterDataError extends Error {
     super(message);
     this.status = status;
   }
-}
-
-/** Every write funnels through here so no caller forgets the invalidation. */
-export async function invalidateMasterDataCache(): Promise<void> {
-  await Promise.all([cacheDel(MASTER_CACHE_KEY), invalidateMasterSummaries(), cacheDelPrefix('zoho:segments')]);
 }
 
 /** Workspace data payload: the whole-book summary (no rows — customers page
@@ -69,7 +66,8 @@ export async function getCustomerDetail(id: string): Promise<MasterCustomerDetai
   if (!key) throw new MasterDataError('customer id is required', 400);
   const row = await getCustomerRow(key);
   if (!row) throw new MasterDataError('customer not found', 404);
-  return toCustomerDetail(row);
+  const units = await listUnitsForCustomer(key);
+  return { ...toCustomerDetail(row), units };
 }
 
 // ── Writes ──────────────────────────────────────────────────────────────────
@@ -181,6 +179,9 @@ export async function updateCustomer(
     );
   }
   const { columns, values } = patchToColumns(clean);
+  // Keep the single-column search haystack in step with the row (mig 0294).
+  columns.push('searchText');
+  values.push(composeCustomerSearchText({ ...(existing as any), ...clean }));
   await updateCustomerRow(key, columns, values, { id: actor.id, reason: auditAction });
   // The trail stores before AND after per field so the drawer's audit log can
   // print "old → new" without diffing snapshots (core_log, mig 0218).
@@ -318,7 +319,7 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
   const fields = {
     contactPerson: 0, phones: 0, emails: 0, gstin: 0, city: 0,
     secondaryContacts: 0, shippingAddress: 0, billingAddress: 0,
-    officeAddress: 0, factoryAddress: 0, latitude: 0, longitude: 0,
+    officeAddress: 0, factoryAddress: 0, latitude: 0, longitude: 0, units: 0,
   };
   for (const c of parsed.customers) {
     if (existing.has(c.zohoCustomerId)) updated++;
@@ -338,6 +339,20 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
   }
   await upsertRegions(parsed.regions);
   await upsertCustomers(parsed.customers);
+  // Nested Units: upsert-only per customer (missing units stay untouched).
+  let unitsCreated = 0;
+  let unitsUpdated = 0;
+  let unitsCarried = 0;
+  const unitErrors: string[] = [];
+  for (const c of parsed.customers) {
+    if (!Array.isArray(c.units)) continue;
+    unitsCarried += c.units.length;
+    const res = await importCustomerUnits(c.id, c.units);
+    unitsCreated += res.created;
+    unitsUpdated += res.updated;
+    if (res.errors.length) unitErrors.push(`"${c.displayName}" ${res.errors.slice(0, 3).join('; ')}`);
+  }
+  fields.units = unitsCarried;
   // Propagate state-derived regions to linked estimates/quotes/orders.
   await recomputeAllRegions(masterDb()).catch(() => null);
   const errors = parsed.skipped
@@ -346,12 +361,16 @@ export async function importMasterData(json: unknown, actor: Actor): Promise<Mas
   if (extraErrors.length) {
     errors.push(`${extraErrors.length} row(s) had invalid additional information: ${extraErrors.slice(0, 5).join(' · ')}`);
   }
+  if (unitErrors.length) {
+    errors.push(`${unitErrors.length} customer row(s) had invalid units: ${unitErrors.slice(0, 5).join(' · ')}`);
+  }
   await insertAudit({
     actorId: actor.id, actorName: actor.name, action: 'import', entityId: 'master',
     detail: {
       received: parsed.customers.length, inserted, updated,
       skipped: parsed.skipped, skippedNoId: parsed.skippedNoId, skippedNoName: parsed.skippedNoName,
       regions: parsed.regions.length, fields,
+      units: { carried: unitsCarried, created: unitsCreated, updated: unitsUpdated },
     },
   });
   await invalidateMasterDataCache();

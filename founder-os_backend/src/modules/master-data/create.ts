@@ -16,6 +16,7 @@ import {
 } from './service';
 import { getAllowedTypeBases } from './type-bases';
 import { insertAudit, masterDb, prepareUpsert } from './store';
+import { prepareUnit, prepareUnitInsert, UnitError, type PreparedUnit } from './units';
 import type { CreateCustomerInput, ImportCustomer, MasterCustomerDetail } from './types';
 
 type Actor = { id: string; name: string };
@@ -134,13 +135,34 @@ export async function createCustomer(input: CreateCustomerInput, actor: Actor): 
   const id = manualId();
   const row = toImportCustomer(input, types, id, region, zone, district, country, state, pincode, latitude, longitude,
     contactPerson, designation, phones);
-  await db.batch([prepareUpsert(db, row)]);
+  // Optional units created atomically with the client; each owns its own
+  // geography/region and validates against the same shared client types.
+  const rawUnits = Array.isArray(input.units) ? input.units : [];
+  if (rawUnits.length > 20) throw new MasterDataError('at most 20 units per client', 400);
+  const preparedUnits: PreparedUnit[] = [];
+  const seenNames = new Set<string>();
+  for (const raw of rawUnits) {
+    const prepared = await prepareUnit(db, { id, country, customerTypes: types }, raw, null);
+    if (seenNames.has(prepared.nameKey)) {
+      throw new UnitError(`A unit named "${prepared.name}" appears twice`, 400);
+    }
+    seenNames.add(prepared.nameKey);
+    preparedUnits.push(prepared);
+  }
+  await db.batch([
+    prepareUpsert(db, row),
+    ...preparedUnits.map((unit) => prepareUnitInsert(db, unit)),
+  ]);
   await insertAudit({
     actorId: actor.id,
     actorName: actor.name,
     action: 'customer-create',
     entityId: id,
-    detail: { source: 'manual', company, customerTypes: types, zone: row.zone, state: row.state, district: row.district, region: row.region, country: row.country },
+    detail: {
+      source: 'manual', company, customerTypes: types, zone: row.zone, state: row.state,
+      district: row.district, region: row.region, country: row.country,
+      units: preparedUnits.map((u) => ({ id: u.id, name: u.name, region: u.region })),
+    },
   });
   await invalidateMasterDataCache();
   // A new client type re-maps the leaderboard's consumer/reseller split.

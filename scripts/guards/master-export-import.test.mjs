@@ -118,7 +118,8 @@ describe('export field registry keeps the historical default', () => {
     assert.deepEqual(options.defaultKeys, HISTORICAL_KEYS);
     const labels = options.groups.flatMap((group) => group.fields).filter((field) => field.defaults).map((field) => field.label);
     assert.deepEqual(labels.sort(), [...HISTORICAL_LABELS].sort(), 'every historical label is still offered');
-    assert.equal(options.groups.length, 9, 'picker groups: identity, client, contact, addresses + 5 depth groups');
+    assert.equal(options.groups.length, 10, 'picker groups: identity, client, contact, addresses, units + 5 depth groups');
+    assert.ok(options.groups.some((g) => g.key === 'units'), 'Units export group exists');
   });
 
   it('omitted selection resolves to the defaults; unknown keys are reported', () => {
@@ -131,10 +132,10 @@ describe('export field registry keeps the historical default', () => {
   });
 
   it('extra query columns are requested only by their fields', () => {
-    assert.deepEqual(fieldsModule.exportNeeds(HISTORICAL_KEYS), { extra: false, history: false, outstanding: false });
-    assert.deepEqual(fieldsModule.exportNeeds(['notes']), { extra: false, history: false, outstanding: false });
-    assert.deepEqual(fieldsModule.exportNeeds(['extra', 'businessHistory', 'outstandingNet']), {
-      extra: true, history: true, outstanding: true,
+    assert.deepEqual(fieldsModule.exportNeeds(HISTORICAL_KEYS), { extra: false, history: false, outstanding: false, units: false });
+    assert.deepEqual(fieldsModule.exportNeeds(['notes']), { extra: false, history: false, outstanding: false, units: false });
+    assert.deepEqual(fieldsModule.exportNeeds(['extra', 'businessHistory', 'outstandingNet', 'units']), {
+      extra: true, history: true, outstanding: true, units: true,
     });
     assert.match(LIST, /needs\.extra \? 'extraJson' : ''/, 'extraJson is selected only when asked');
     assert.match(LIST, /needs\.history \? 'business_history' : ''/, 'business history is selected only when asked');

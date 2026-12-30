@@ -11,7 +11,7 @@ import { Button, Drawer } from "@/components/ui";
 import { SkeletonCard } from "@/components/ui";
 import { ErrorState } from "@/components/ui";
 import type { ClientSearchHit } from "@/client-link/api";
-import { createQuote, fetchPrefill, fetchQuoteClient, QUOTE_EVENTS } from "@/core-quote/api";
+import { createQuote, fetchPrefill, fetchQuoteClientChoice, QUOTE_EVENTS } from "@/core-quote/api";
 import { draftFromPrefill, draftPayload, type QuoteDraft } from "@/core-quote/draft";
 import type { ReadyEnquiry } from "@/core-quote/types";
 import QuoteDraftEditor from "./QuoteDraftEditor";
@@ -41,11 +41,13 @@ export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
     setPicker(hit);
     if (!hit) { setDraft({ ...editable, header: { ...editable.header, customerId: "" } }); return; }
     try {
-      const defaults = await fetchQuoteClient(hit.id);
+      const { defaults } = await fetchQuoteClientChoice(hit.id);
       setDraft({
         ...editable,
         header: {
-          ...editable.header, customerId: defaults.client.id, clientName: defaults.clientName,
+          ...editable.header, customerId: defaults.client.id,
+          customerUnitId: defaults.customerUnitId ?? "", customerUnitName: defaults.customerUnitName ?? "",
+          clientName: defaults.clientName,
           contactName: defaults.contactName, contactEmail: defaults.contactEmail, contactPhone: defaults.contactPhone,
           billingAddress: defaults.billingAddress, shipAddress: defaults.shippingAddress,
         },

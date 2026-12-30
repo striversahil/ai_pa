@@ -54,6 +54,8 @@ export interface MasterCustomer {
   contact: string;
   designation: string;
   region: string;
+  /** Distinct regions of this client's units (multi-region clients). */
+  unitRegions?: string[];
   zone: string;
   subArea: string;
   state: string;
@@ -93,6 +95,67 @@ export interface MasterCustomer {
   hasNote: boolean;
 }
 
+/** Fields a unit may override (NULL = inherit company default; explicit
+ *  ''/[]/{} = blank override). Client types stay company-level. */
+export interface CustomerUnitOverrides {
+  contactPerson: string | null;
+  designation: string | null;
+  phones: string[] | null;
+  emails: string[] | null;
+  secondaryContacts: MasterContact[] | null;
+  gstin: string | null;
+  notes: string | null;
+  shippingAddress: string | null;
+  billingAddress: string | null;
+  officeAddress: string | null;
+  factoryAddress: string | null;
+  extra: Record<string, unknown> | null;
+}
+
+/** One physical unit/location of a customer (mig 0295). Geography + region
+ *  are unit-owned and required; no company fallback region. */
+export interface CustomerUnit {
+  id: string;
+  customerId: string;
+  name: string;
+  country: string;
+  state: string;
+  district: string;
+  pincode: string;
+  latitude: string;
+  longitude: string;
+  region: string;
+  zone: string;
+  overrides: CustomerUnitOverrides;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Unit create/update payload. Absent key = keep existing override; null =
+ *  clear override (inherit); value (including '') = set explicit override. */
+export interface CustomerUnitInput {
+  id?: string;
+  name?: string;
+  country?: string;
+  state?: string;
+  district?: string;
+  pincode?: string;
+  latitude?: string;
+  longitude?: string;
+  contactPerson?: string | null;
+  designation?: string | null;
+  phones?: string[] | null;
+  emails?: string[] | null;
+  secondaryContacts?: MasterContact[] | null;
+  gstin?: string | null;
+  notes?: string | null;
+  shippingAddress?: string | null;
+  billingAddress?: string | null;
+  officeAddress?: string | null;
+  factoryAddress?: string | null;
+  extra?: Record<string, unknown> | null;
+}
+
 /** Full record for the drawer (list rows stay lean; addresses are heavy). */
 export interface MasterCustomerDetail extends MasterCustomer {
   /** Typed answers to the Controller-owned additional-information schema
@@ -108,6 +171,8 @@ export interface MasterCustomerDetail extends MasterCustomer {
   updatedAt: string;
   /** Per-year accepted/declined history (read-only; mig 0211/0212). */
   businessHistory: BusinessHistory;
+  /** Physical units/locations (empty = company-only client). */
+  units: CustomerUnit[];
 }
 
 export type DuplicateReview = 'open' | 'keep-master' | 'ignored';
@@ -232,6 +297,8 @@ export interface CreateCustomerInput {
   officeAddress?: string;
   factoryAddress?: string;
   notes?: string;
+  /** Optional units/locations created in the same request. */
+  units?: CustomerUnitInput[];
 }
 
 /** Audit log row (insert-only) — who changed what, when. */
@@ -239,7 +306,8 @@ export interface MasterDataAuditEntry {
   actorId: string;
   actorName: string;
   action: 'editor-grant' | 'editor-revoke' | 'customer-create' | 'customer-edit' | 'customer-delete' | 'duplicate-review' | 'customer-schema' | 'import' | 'field-report-update' | 'field-report-create'
-    | 'change-requested' | 'change-approved' | 'change-rejected' | 'history-append';
+    | 'change-requested' | 'change-approved' | 'change-rejected' | 'history-append'
+    | 'unit-create' | 'unit-edit' | 'unit-delete';
   entityId: string;
   /** Client name (or other label) carried on the core_log row. */
   label?: string;
@@ -260,6 +328,7 @@ export interface MasterImportResult {
     contactPerson: number; phones: number; emails: number; gstin: number; city: number;
     secondaryContacts: number; shippingAddress: number; billingAddress: number;
     officeAddress: number; factoryAddress: number; latitude: number; longitude: number;
+    units?: number;
   };
   errors: string[];
 }
@@ -319,4 +388,6 @@ export interface ImportCustomer {
   /** Lead requirement text (conveyor/trader imports). Seeded on insert; on update
    *  it overwrites only when the file carries a notes key. */
   notes: string;
+  /** Units carried by the file (only when the file carries a Units key). */
+  units?: CustomerUnitInput[];
 }

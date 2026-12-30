@@ -8,8 +8,12 @@ import { confirmedForCustomer } from "./store";
 import { customerTypesFromRow } from "../master-data/customer-schema";
 import type { FieldReportDraft } from "./types";
 
+export interface CustomerChoiceUnit {
+  id: string; name: string; district: string; state: string; region: string;
+}
 export interface CustomerChoice {
   id: string; name: string; company: string; city: string; region: string; typeBase: string;
+  units?: CustomerChoiceUnit[];
 }
 
 function text(value: unknown): string {
@@ -29,6 +33,27 @@ function toChoice(row: any): CustomerChoice {
   };
 }
 
+async function attachUnits(db: any, rows: CustomerChoice[]): Promise<CustomerChoice[]> {
+  if (!rows.length) return rows;
+  const out = rows.map((r) => ({ ...r, units: [] as CustomerChoiceUnit[] }));
+  const byId = new Map(out.map((r) => [r.id, r]));
+  for (let i = 0; i < out.length; i += 80) {
+    const ids = out.slice(i, i + 80).map((r) => r.id);
+    const res: any = await db.prepare(
+      `SELECT id, customerId, name, district, state, region FROM "CustomerUnit"
+        WHERE customerId IN (${ids.map(() => '?').join(',')}) ORDER BY name COLLATE NOCASE, id`,
+    ).bind(...ids).all().catch(() => ({ results: [] }));
+    for (const u of (res?.results ?? []) as any[]) {
+      const hit = byId.get(text(u.customerId));
+      if (hit) hit.units!.push({
+        id: text(u.id), name: text(u.name), district: text(u.district),
+        state: text(u.state), region: text(u.region),
+      });
+    }
+  }
+  return out;
+}
+
 export async function searchCustomerChoices(q: string, city = ""): Promise<CustomerChoice[]> {
   const db = masterDb();
   const term = text(q);
@@ -44,7 +69,7 @@ export async function searchCustomerChoices(q: string, city = ""): Promise<Custo
     scope +
     'ORDER BY "companyName" ASC LIMIT 20',
   ).bind(...binds).all();
-  return ((res?.results ?? []) as any[]).map(toChoice);
+  return attachUnits(db, ((res?.results ?? []) as any[]).map(toChoice));
 }
 
 /** Compact district-scoped client index for the phone's offline check-in search. */
@@ -57,7 +82,7 @@ export async function listCustomerChoicesForDistrict(district: string, limit = 1
     'FROM core_customer WHERE "status" <> \'DELETED\' AND "district" = ? ' +
     'ORDER BY "companyName" ASC LIMIT ?',
   ).bind(scope, Math.max(1, Math.min(3000, limit))).all().catch(() => ({ results: [] }));
-  return ((res?.results ?? []) as any[]).map(toChoice);
+  return attachUnits(db, ((res?.results ?? []) as any[]).map(toChoice));
 }
 
 /** Back-compat alias for the old posted-city caller. */

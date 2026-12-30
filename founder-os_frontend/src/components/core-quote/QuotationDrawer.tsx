@@ -204,7 +204,14 @@ export default function QuotationDrawer({
                 onSave={async (patch) => { setMsg(null); await q.saveHeader(patch); onChanged?.(); }}
                 onSaved={() => setPane("document")}
                 onPickCustomer={async (hit) => {
-                  const res = await q.saveHeader({ customerId: hit.id, clientName: hit.name });
+                  const { defaults, unitId } = await import("@/core-quote/api").then((m) => m.fetchQuoteClientChoice(hit.id));
+                  const res = await q.saveHeader({
+                    customerId: hit.id, customerUnitId: unitId,
+                    clientName: defaults.clientName || hit.name,
+                    contactName: defaults.contactName, contactEmail: defaults.contactEmail,
+                    contactPhone: defaults.contactPhone, billingAddress: defaults.billingAddress,
+                    shipAddress: defaults.shippingAddress,
+                  });
                   onChanged?.();
                   return res?.quote ?? null;
                 }}

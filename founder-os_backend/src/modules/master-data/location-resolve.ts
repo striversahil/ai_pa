@@ -9,7 +9,9 @@ import {
 } from '../campaigns/route';
 import { loadRegionCatalog } from '../sales-regions/region-sync';
 import { loadGeoIndex } from '../sales-regions/geography-store';
-import { geoStateKey, type GeoCityInfo, type GeoStateRecord } from '../sales-regions/geography-parse';
+import {
+  geoStateKey, type GeoCityInfo, type GeoIndex, type GeoStateRecord,
+} from '../sales-regions/geography-parse';
 import {
   findGeoState, geoPincodeHit, matchGeoCity, stateResolvesWithoutDistrict,
 } from '../sales-regions/geography-index';
@@ -74,6 +76,33 @@ function matchRouteDistrict(raw: string, zone: string): string {
   if (!key) return '';
   const list = zone ? routeFor(zone) : allRouteDistricts();
   return list.find((d) => districtLookupKey(d) === key) ?? '';
+}
+
+/** Canonical district spelling accepted by the resolver (geography map city,
+ *  Sales-region catalog or route map). One vocabulary for pickers + writes. */
+export function canonicalDistrictForState(
+  raw: string,
+  state: string,
+  catalog: readonly RegionCatalogRow[],
+  geoIndex: GeoIndex | null,
+): string {
+  const name = clean(raw, 80);
+  if (!name) return '';
+  const geoState = state && geoIndex ? findGeoState(geoIndex, state) : null;
+  const stateCity = geoIndex ? matchGeoCity(geoIndex, geoState, name) : null;
+  if (stateCity) return stateCity.name;
+  const catalogDistrict = matchCatalogDistrict(name, catalog);
+  if (catalogDistrict) return catalogDistrict;
+  return matchRouteDistrict(name, '');
+}
+
+/** True only when the state genuinely needs a district (shared state or one
+ *  absent from the geography map). Mirrors the resolver's own check. */
+export function districtRequiredForState(state: string, geoIndex: GeoIndex | null): boolean {
+  const cleanState = clean(state, 80);
+  if (!cleanState) return false;
+  const geoState = geoIndex ? findGeoState(geoIndex, cleanState) : null;
+  return !stateResolvesWithoutDistrict(geoState);
 }
 
 /** Resolve/validate one client location against the live catalog + geography map. */

@@ -1,17 +1,17 @@
 // enquiry-modal/ClientAccountPicker.tsx — every new enquiry names its Customer
-// Master account (founder decision 2026-12-08): pick an existing account, or
-// raise a new-account request that a team lead of the region / the sales head
-// reviews and approves. Agents never create the account directly.
+// Master account. Pick an existing account (+ its unit/location when the client
+// has units), or open the complete New client popup. Approved users
+// (master editors / sales-head / root) create the account directly; everyone
+// else submits the full payload as an approval request.
 import React, { useEffect, useState } from "react";
 import { useClientSearch, useClientTypes } from "@/client-link/hooks";
-import { EMPTY_ACCOUNT, type ClientLinkInput, type ClientSearchHit, type NewAccountInput } from "@/client-link/api";
-import { COUNTRY_CHOICES } from "@/master-data/countries";
-import { findCityLocation, mergeDistrictOptions, mergeStateOptions } from "@/master-data/locations";
-import { useLocationOptions, usePincodeLookup } from "@/master-data/useLocationOptions";
+import {
+  fetchClientLinkCapabilities, fetchCustomerUnits, type ClientLinkInput, type ClientSearchHit, type ClientUnitOption, type NewAccountInput,
+} from "@/client-link/api";
+import CreateCustomerModal from "@/components/master-data/CreateCustomerModal";
 
 const INPUT = "w-full px-3 py-2 bg-[var(--bg-input)] border border-[var(--border-card)] rounded-lg outline-none focus:border-brand-indigo text-sm text-[var(--text-primary)]";
 const LABEL = "block text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider";
-const REQ = <span className="text-rose-500">*</span>;
 
 interface Props {
   value: ClientLinkInput | null;
@@ -22,56 +22,49 @@ interface Props {
 export default function ClientAccountPicker({ value, onChange, error }: Props) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<ClientSearchHit | null>(null);
-  const [country, setCountry] = useState("India");
+  const [units, setUnits] = useState<ClientUnitOption[]>([]);
+  const [unitId, setUnitId] = useState("");
+  const [unitsLoading, setUnitsLoading] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [canCreate, setCanCreate] = useState(false);
   const { hits, loading } = useClientSearch(picked || (value && "newAccount" in value) ? "" : q);
   const types = useClientTypes();
   const account = value && "newAccount" in value ? value.newAccount : null;
-  const locations = useLocationOptions(account ? country : "", account?.state ?? "");
-  const stateOptions = mergeStateOptions(country, locations.states, account?.state ?? "");
-  const districtOptions = mergeDistrictOptions(locations.districts, account?.district ?? "");
-  const districtOptional = locations.cities.length > 0
-    && new Set(locations.cities.map((city) => city.regionCode)).size === 1;
-  const selectedCity = findCityLocation(locations.cities, account?.district ?? "");
-  const autoZone = selectedCity?.zone
-    ?? (locations.cities.length > 0 && new Set(locations.cities.map((c) => c.zone)).size === 1 ? locations.cities[0].zone : "");
-  const pincodeLookup = usePincodeLookup(account?.pincode ?? "");
 
   useEffect(() => {
-    const hit = pincodeLookup.hit;
-    if (!hit || !account) return;
-    if ((account.pincode ?? "").replace(/\D/g, "") !== hit.pincode) return;
-    setCountry("India");
-    onChange({ newAccount: {
-      ...account, state: hit.state, district: hit.city, pincode: hit.pincode,
-      latitude: String(hit.latitude), longitude: String(hit.longitude),
-    } });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pincodeLookup.hit]);
+    let alive = true;
+    fetchClientLinkCapabilities()
+      .then((caps) => { if (alive) setCanCreate(!!caps.canCreate); })
+      .catch(() => { if (alive) setCanCreate(false); });
+    return () => { alive = false; };
+  }, []);
 
-  const pick = (hit: ClientSearchHit) => { setPicked(hit); onChange({ customerId: hit.id }); };
-  const clear = () => { setPicked(null); onChange(null); };
-  const startRequest = () => { setPicked(null); onChange({ newAccount: { ...EMPTY_ACCOUNT, name: q.trim() } }); };
-  const setField = (k: keyof NewAccountInput, v: string) => account && onChange({ newAccount: { ...account, [k]: v } });
-  const changeCountry = (next: string) => {
-    setCountry(next);
-    if (account && (account.state || account.district || account.pincode)) {
-      onChange({ newAccount: { ...account, state: "", district: "", pincode: "", latitude: "", longitude: "" } });
-    }
+  const pick = (hit: ClientSearchHit) => {
+    setPicked(hit);
+    setUnits([]);
+    setUnitId("");
+    onChange({ customerId: hit.id, unitId: "" });
+    setUnitsLoading(true);
+    fetchCustomerUnits(hit.id)
+      .then((res) => {
+        const list = res.units ?? [];
+        setUnits(list);
+        const sole = list.length === 1 ? list[0].id : "";
+        setUnitId(sole);
+        onChange({ customerId: hit.id, unitId: sole });
+      })
+      .catch(() => { setUnits([]); })
+      .finally(() => setUnitsLoading(false));
   };
-  const changeState = (next: string) => {
-    if (account) onChange({ newAccount: { ...account, state: next, district: "", pincode: "", latitude: "", longitude: "" } });
+  const clear = () => { setPicked(null); setUnits([]); setUnitId(""); onChange(null); };
+  const chooseUnit = (next: string) => {
+    setUnitId(next);
+    if (picked) onChange({ customerId: picked.id, unitId: next });
   };
-  const changeDistrict = (next: string) => {
-    if (!account) return;
-    const city = findCityLocation(locations.cities, next);
-    const keepPin = city
-      ? (city.pincodes.includes(account.pincode) ? account.pincode : (city.pincodes.length === 1 ? city.pincodes[0] : ""))
-      : account.pincode;
-    onChange({ newAccount: {
-      ...account, district: next, pincode: keepPin,
-      latitude: city ? String(city.latitude) : account.latitude,
-      longitude: city ? String(city.longitude) : account.longitude,
-    } });
+  const startNew = () => { setPicked(null); setUnits([]); setUnitId(""); setShowNew(true); };
+  const submitNew = (payload: NewAccountInput) => {
+    onChange({ newAccount: payload });
+    setShowNew(false);
   };
 
   return (
@@ -79,51 +72,52 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
       <label className={LABEL}>Client account (Customer Master) <span className="text-rose-500">*</span></label>
 
       {picked && value && "customerId" in value ? (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{picked.name}</p>
-            <p className="truncate text-[11px] text-[var(--text-tertiary)]">{[picked.district, picked.state, picked.zone, picked.type].filter(Boolean).join(" · ")}</p>
+        <div className="space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{picked.name}</p>
+              <p className="truncate text-[11px] text-[var(--text-tertiary)]">{[picked.district, picked.state, picked.zone, picked.type].filter(Boolean).join(" · ")}</p>
+            </div>
+            <button type="button" onClick={clear} className="shrink-0 text-xs font-bold text-brand-indigo bg-transparent border-0 cursor-pointer">Change</button>
           </div>
-          <button type="button" onClick={clear} className="shrink-0 text-xs font-bold text-brand-indigo bg-transparent border-0 cursor-pointer">Change</button>
+          {unitsLoading && <p className="text-[10px] text-[var(--text-tertiary)]">Loading units…</p>}
+          {!unitsLoading && units.length > 0 && (
+            <div>
+              <select className={INPUT} value={unitId} onChange={(e) => chooseUnit(e.target.value)} aria-label="Unit / location">
+                <option value="">{units.length === 1 ? "Select unit / location" : "Choose unit / location *"}</option>
+                {units.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {[u.name, u.district, u.state, u.region].filter(Boolean).join(" — ")}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[10px] text-[var(--text-tertiary)]">
+                Each unit has its own geography and sales region — choose the location this enquiry is for.
+              </p>
+            </div>
+          )}
         </div>
       ) : account ? (
         <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-bold text-amber-700 dark:text-amber-300">New account request — a team lead or the sales head approves it</p>
-            <button type="button" onClick={clear} className="shrink-0 text-xs font-bold text-brand-indigo bg-transparent border-0 cursor-pointer">Search instead</button>
+            <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
+              {canCreate ? "New client — will be created directly" : "New account request — a team lead or the sales head approves it"}
+            </p>
+            <div className="flex shrink-0 items-center gap-2">
+              <button type="button" onClick={() => setShowNew(true)} className="text-xs font-bold text-brand-indigo bg-transparent border-0 cursor-pointer">Edit</button>
+              <button type="button" onClick={clear} className="text-xs font-bold text-brand-indigo bg-transparent border-0 cursor-pointer">Search instead</button>
+            </div>
           </div>
-          <input className={INPUT} placeholder="Company name *" value={account.name} onChange={(e) => setField("name", e.target.value)} />
-          <div className="grid grid-cols-2 gap-2">
-            <input className={INPUT} placeholder="Phone (10 digits) *" value={account.phone} onChange={(e) => setField("phone", e.target.value)} />
-            <input className={INPUT} placeholder="Contact person *" value={account.contactName} onChange={(e) => setField("contactName", e.target.value)} />
-            <input className={INPUT} placeholder="Designation *" value={account.designation} onChange={(e) => setField("designation", e.target.value)} />
-            <input className={INPUT} placeholder="Email" value={account.email} onChange={(e) => setField("email", e.target.value)} />
-            <select className={INPUT} value={account.customerType} onChange={(e) => setField("customerType", e.target.value)}>
-              <option value="">Client type…</option>
-              {types.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-            <select className={INPUT} value={country} onChange={(e) => changeCountry(e.target.value)}>
-              {COUNTRY_CHOICES.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select className={INPUT} value={account.state} onChange={(e) => changeState(e.target.value)}>
-              <option value="">State / province *</option>
-              {stateOptions.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-            <select className={INPUT} value={account.district} disabled={!account.state}
-              onChange={(e) => changeDistrict(e.target.value)}>
-              <option value="">{account.state ? (locations.loading ? "Loading districts…" : districtOptional ? "District / city (optional)" : "District / city *") : "Pick a state first"}</option>
-              {districtOptions.map((c) => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <input className={INPUT} inputMode="numeric" maxLength={6} placeholder="Pincode (confirms city)" value={account.pincode}
-              onChange={(e) => setField("pincode", e.target.value.replace(/\D/g, "").slice(0, 6))} />
-            <input className={INPUT} value={autoZone} disabled readOnly placeholder="Zone auto from state / city" />
+          <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+            <p className="font-semibold text-[var(--text-primary)]">{account.name || "New client"}</p>
+            <p>{[account.contactName, account.designation, account.phone, account.email].filter(Boolean).join(" · ")}</p>
+            <p>{[account.state, account.district, account.pincode, account.customerType].filter(Boolean).join(" · ")}</p>
+            {(account.units?.length ?? 0) > 0 && (
+              <p className="mt-1">Units: {(account.units ?? []).map((u) => [u.name, u.district, u.state].filter(Boolean).join(" — ")).join(" | ")}
+                {account.enquiryUnitName ? ` · Enquiry unit: ${account.enquiryUnitName}` : ""}
+              </p>
+            )}
           </div>
-          <p className="text-[10px] text-[var(--text-tertiary)]">
-            {REQ} Company name, contact person, designation, phone and state are required. District / city is required when the state spans multiple regions.
-          </p>
-          {account.pincode.length === 6 && (pincodeLookup.loading || pincodeLookup.error) && (
-            <p className="text-[10px] text-[var(--text-tertiary)]">{pincodeLookup.loading ? "Checking pincode…" : pincodeLookup.error}</p>
-          )}
         </div>
       ) : (
         <div className="space-y-1">
@@ -143,12 +137,28 @@ export default function ClientAccountPicker({ value, onChange, error }: Props) {
               ))}
             </div>
           )}
-          <button type="button" onClick={startRequest} className="text-[11px] font-bold text-brand-indigo bg-transparent border-0 cursor-pointer p-0">
-            Client not in Customer Master? Request a new account
+          <button type="button" onClick={startNew} className="text-[11px] font-bold text-brand-indigo bg-transparent border-0 cursor-pointer p-0">
+            Client not in Customer Master? {canCreate ? "Add new client" : "Request a new account"}
           </button>
         </div>
       )}
       {error && <p className="text-[11px] font-semibold text-rose-500">{error}</p>}
+      {picked && !unitId && units.length > 1 && (
+        <p className="text-[11px] font-semibold text-amber-600">Choose which unit / location this enquiry is for.</p>
+      )}
+      {showNew && (
+        <CreateCustomerModal
+          open
+          onClose={() => setShowNew(false)}
+          onSubmitPayload={submitNew}
+          typeOptions={types}
+          initialCompanyName={q.trim()}
+          submitLabel={canCreate ? "Create client" : "Submit for approval"}
+          subtitle={canCreate
+            ? "This client will be created directly and linked to the enquiry."
+            : "This complete request goes to a team lead / the sales head for approval."}
+        />
+      )}
     </div>
   );
 }

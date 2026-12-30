@@ -42,7 +42,9 @@ export function usePagedQuery<T, R extends Paged<T> = Paged<T>>(base: string, op
   const quietUntil = useRef(0);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQ(q.trim()), SEARCH_DEBOUNCE_MS);
+    // Match the server's 200-char bound before the value reaches the URL, so a
+    // huge paste can never build a giant request or stall the tab.
+    const t = setTimeout(() => setDebouncedQ(q.trim().slice(0, 200)), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [q]);
 

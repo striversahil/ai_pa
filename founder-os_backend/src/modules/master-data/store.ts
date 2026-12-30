@@ -5,7 +5,7 @@
 // keyset-paginated because D1 caps rows per query; the dashboard payload is
 // KV-cached (service.ts), so this cost is paid once per cache window.
 import { getD1Database } from '../../shared/prisma-d1';
-import { writeLog } from '../../shared/core-log';
+import { writeLog, type LogEntry } from '../../shared/core-log';
 import type { MasterDataAuditEntry, MasterRegion, DuplicateReview } from './types';
 export { prepareUpsert, upsertCustomers } from './upsert';
 import { toRegion } from './parse';
@@ -264,13 +264,16 @@ const MASTER_EVENT: Record<string, string> = {
   'region-derived': 'customer.region_updated',
   'type-category-changed': 'customer.type_category_changed',
   'segment-changed': 'customer.segment_changed',
+  'unit-create': 'customer.unit_created',
+  'unit-edit': 'customer.unit_updated',
+  'unit-delete': 'customer.unit_deleted',
 };
 
 /** Customer Master audit → the shared core_log (mig 0218; MasterDataAudit is
  *  now a read-only view of it). `refLabel` carries the client name so the
  *  trail reads without a join. */
-export async function insertAudit(entry: MasterDataAuditEntry): Promise<void> {
-  await writeLog(masterDb(), {
+export function masterAuditEntry(entry: MasterDataAuditEntry): LogEntry {
+  return {
     domain: 'master-data',
     entityType: auditEntityType(entry.action),
     entityId: entry.entityId,
@@ -281,7 +284,11 @@ export async function insertAudit(entry: MasterDataAuditEntry): Promise<void> {
     actorName: entry.actorName,
     note: entry.note ?? null,
     changes: (entry.detail ?? {}) as Record<string, unknown>,
-  });
+  };
+}
+
+export async function insertAudit(entry: MasterDataAuditEntry): Promise<void> {
+  await writeLog(masterDb(), masterAuditEntry(entry));
 }
 
 function auditEntityType(action: string): string {
@@ -290,6 +297,7 @@ function auditEntityType(action: string): string {
   if (action === 'client-type-changed') return 'customer-type';
   if (action === 'duplicate-review') return 'duplicate-group';
   if (action === 'import' || action === 'wipe') return 'book';
+  if (action.startsWith('unit-')) return 'customer-unit';
   return 'customer';
 }
 
