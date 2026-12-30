@@ -256,7 +256,7 @@ describe('dashboard, store and worker wiring', () => {
     const board = fe('components', 'core-quote', 'QuotationBoard.tsx');
     const strip = fe('components', 'core-quote', 'QuoteAnalysisStrip.tsx');
     assert.doesNotMatch(board, /All open/);
-    assert.match(board, /useState<QuoteListTab>\("sent"\)/);
+    assert.match(board, /useState<BoardTab>\("sent"\)/);
     assert.match(board, /aria-label="Quote status"[\s\S]*<QuoteAnalysisStrip/);
     assert.match(board, /analysis: analysisParam/);
     assert.match(board, /meta: \{ valueFilter, from, to, sort, analysis: analysisParam, followUpDue \}/);

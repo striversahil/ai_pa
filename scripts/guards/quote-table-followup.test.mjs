@@ -72,7 +72,7 @@ describe('quotes compact table + inline update wiring', () => {
     const board = fe('components', 'core-quote', 'QuotationBoard.tsx');
     const table = fe('components', 'core-quote', 'QuotationTable.tsx');
     assert.match(board, /<QuotationTable/);
-    assert.match(board, /sent=\{tab === "sent"\}/);
+    assert.match(board, /sent=\{tab === "sent" \|\| tab === "delegated"\}/);
     assert.match(board, /useQuoteRowActions/);
     assert.match(board, /useState\("priority"\)/);
     assert.match(fe("core-quote", "filters.ts"), /key: "priority", label: "Priority"/);

@@ -5,7 +5,7 @@
 // Accept creates ONE unscheduled Sales Order. A quote that owns a sales order
 // prints that order's own sheet: its lines/stage come from the floor order.
 import React, { useEffect, useMemo, useState } from "react";
-import { Printer } from "lucide-react";
+import { ArrowRight, Printer } from "lucide-react";
 import { Badge, Button, ConfirmDialog, Drawer, ErrorState, SkeletonCard, TabBar } from "@/components/ui";
 import { inr } from "@/lib/format";
 import { buildQuoteDocument } from "@/core-quote/document";
@@ -27,6 +27,8 @@ import QuoteEditDetails from "./QuoteEditDetails";
 import QuoteNotes from "./QuoteNotes";
 import QuoteAnalysisPanel from "./QuoteAnalysisPanel";
 import QuoteSoBanner from "./QuoteSoBanner";
+import QuoteDelegationHistory from "./QuoteDelegationHistory";
+import EscalateQuoteModal from "./EscalateQuoteModal";
 import SegmentChip from "@/components/SegmentChip";
 
 type Pane = "document" | "items";
@@ -69,6 +71,7 @@ export default function QuotationDrawer({
   const [pdfBusy, setPdfBusy] = useState(false);
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"accept" | "decline" | "clone" | null>(null);
+  const [escalateOpen, setEscalateOpen] = useState(false);
   const [reason, setReason] = useState("");
   // Accept is the hand-off to dispatch: reference, payment note and the
   // nested Transport & Delivery category + method are mandatory; remarks are
@@ -173,6 +176,7 @@ export default function QuotationDrawer({
             </>
           ) : null}
           <Button size="sm" variant="secondary" icon={<Printer size={13} />} disabled={pdfBusy} onClick={() => { void downloadPdf(); }}>{pdfBusy ? "Preparing PDF…" : "Print PDF"}</Button>
+          {quote.status === "sent" ? <Button size="sm" variant="secondary" icon={<ArrowRight size={13} />} disabled={busy} onClick={() => setEscalateOpen(true)}>{detail.delegation ? "Re-delegate" : "Escalate To"}</Button> : null}
           <span className="flex-1" />
           {quote.status === "draft" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Sent to the client.")}>Send quotation</Button> : null}
           {quote.status === "issued" ? <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => q.act("send"), "Marked sent to the client.")}>Mark sent</Button> : null}
@@ -187,6 +191,7 @@ export default function QuotationDrawer({
           ) : null}
         </div>
 
+        <QuoteDelegationHistory current={detail.delegation} history={detail.delegationHistory} quoteStatus={quote.status} />
         <QuoteSoBanner quote={quote} order={order} />
         {msg && pane !== "items" ? <p className={`text-xs font-semibold ${msg.tone === "ok" ? "text-emerald-600" : "text-[var(--color-danger)]"}`}>{msg.text}</p> : null}
 
@@ -374,6 +379,20 @@ export default function QuotationDrawer({
           }, action === "accept" ? "Accepted." : "Marked declined.");
         }}
       />
+      {escalateOpen ? (
+        <EscalateQuoteModal
+          quoteId={currentId}
+          quoteNo={quote.quoteNo}
+          clientName={quote.clientName}
+          initialView={{ current: detail.delegation ?? null, history: detail.delegationHistory ?? [] }}
+          onClose={() => setEscalateOpen(false)}
+          onDone={() => {
+            setMsg({ tone: "ok", text: "Quotation escalation updated." });
+            q.refresh();
+            onChanged?.();
+          }}
+        />
+      ) : null}
     </Drawer>
   );
 }

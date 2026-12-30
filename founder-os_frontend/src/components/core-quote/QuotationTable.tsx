@@ -5,7 +5,7 @@
 // actions; Accepted/Declined/Draft rows are read-only status rows (no AI, no
 // status actions). Inline Update expands inside the row so context is kept.
 import React, { useState } from "react";
-import { AlertTriangle, Check, Clock, MessageSquare, MoreHorizontal, Pencil, Phone } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Clock, MessageSquare, MoreHorizontal, Pencil, Phone } from "lucide-react";
 import Popover from "@/components/ui/Popover";
 import { inrWhole } from "@/lib/format";
 import { relativeTime } from "@/master-data/normalize";
@@ -122,15 +122,17 @@ function Quality({ quote }: { quote: CoreQuote }) {
 }
 
 function Row({
-  row, sent, expanded, onExpand, onOpen, onCall, onSaveFollowup, callBusy,
+  row, sent, queueMode, expanded, onExpand, onOpen, onCall, onSaveFollowup, onEscalate, callBusy,
 }: {
   row: QuoteRow;
   sent: boolean;
+  queueMode?: boolean;
   expanded: boolean;
   onExpand: () => void;
   onOpen: (focusNotes?: boolean) => void;
   onCall: () => void;
   onSaveFollowup: (text: string, nextIso: string) => Promise<void>;
+  onEscalate: () => void;
   callBusy: boolean;
 }) {
   const q = row.quote;
@@ -139,6 +141,7 @@ function Row({
   const when = note?.at || q.lastNoteAt || q.acceptedAt || q.declinedAt || q.updatedAt || q.createdAt;
   const f = followUpOf(q);
   const lastText = note?.text || (sent ? "No follow-up comment yet." : `${quoteStatusLabel(q)} ${relativeTime(when)}`);
+  const delegation = q.delegation ?? null;
   return (
     <>
       <tr
@@ -154,6 +157,11 @@ function Row({
             <span className="font-mono">{q.quoteNo}</span>
             {row.region ? <span>· {row.region}</span> : null}
             <SegmentChip segment={q.segment} />
+            {delegation ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[9px] font-bold text-indigo-600 dark:text-indigo-300">
+                <ArrowRight className="h-2.5 w-2.5" /> Escalated to {delegation.delegateName}
+              </span>
+            ) : null}
             {q.soNumber ? (
               <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
                 {q.soNumber}{q.soLifecycle ? ` · ${LIFECYCLE_META[q.soLifecycle as Lifecycle]?.label ?? q.soLifecycle}` : ""}
@@ -164,12 +172,21 @@ function Row({
         <td className="px-3 py-2.5 align-top text-right font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{inrWhole(row.value)}</td>
         <td className="max-w-[260px] px-3 py-2.5 align-top">
           {sent ? (
-            <>
-              <div className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">
-                {relativeTime(when) || "no update yet"} {note?.author ? <span className="font-normal text-zinc-400">· {note.author}</span> : null}
-              </div>
-              <div className="mt-0.5 line-clamp-1 text-[10px] text-zinc-500" title={lastText}>{lastText}</div>
-            </>
+            queueMode && delegation ? (
+              <>
+                <div className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">
+                  By {delegation.delegatedByName || "Unknown"} · {relativeTime(delegation.delegatedAt)}
+                </div>
+                <div className="mt-0.5 line-clamp-2 text-[10px] text-zinc-500" title={delegation.remark}>{delegation.remark}</div>
+              </>
+            ) : (
+              <>
+                <div className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">
+                  {relativeTime(when) || "no update yet"} {note?.author ? <span className="font-normal text-zinc-400">· {note.author}</span> : null}
+                </div>
+                <div className="mt-0.5 line-clamp-1 text-[10px] text-zinc-500" title={lastText}>{lastText}</div>
+              </>
+            )
           ) : (
             <>
               <div className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">{relativeTime(when)}</div>
@@ -194,10 +211,18 @@ function Row({
                   onClick={() => onOpen(true)} className={BTN}><MessageSquare className="h-3 w-3" /></button>
                 <button type="button" title="Update follow-up inline" aria-label={`Update follow-up ${q.quoteNo}`}
                   onClick={onExpand} className={BTN}><Pencil className="h-3 w-3" /> Update</button>
+                {queueMode ? (
+                  <button type="button" title="Re-delegate this quotation" onClick={onEscalate} className={BTN}>
+                    <ArrowRight className="h-3 w-3" /> Re-delegate
+                  </button>
+                ) : null}
                 <Popover open={moreOpen} onOpenChange={setMoreOpen} align="right" widthClass="w-44"
                   trigger={<button type="button" title="More actions" aria-label="More actions" className={BTN}><MoreHorizontal className="h-3 w-3" /></button>}>
                   <div className="p-1.5">
                     <button type="button" onClick={() => { setMoreOpen(false); onOpen(false); }} className="block w-full rounded-md px-2 py-1.5 text-left text-[11px] font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800">Open quote</button>
+                    <button type="button" onClick={() => { setMoreOpen(false); onEscalate(); }} className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-[11px] font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                      <ArrowRight className="h-3 w-3" /> {delegation ? "Re-delegate" : "Escalate To"}
+                    </button>
                     <button type="button" disabled={!q.contactPhone} onClick={() => { setMoreOpen(false); void copyText(q.contactPhone); }} className="block w-full rounded-md px-2 py-1.5 text-left text-[11px] font-semibold hover:bg-zinc-100 disabled:opacity-40 dark:hover:bg-zinc-800">Copy phone</button>
                   </div>
                 </Popover>
@@ -222,13 +247,15 @@ function Row({
 }
 
 export default function QuotationTable({
-  rows, sent, onOpen, onCall, onSaveFollowup, callBusy, notice,
+  rows, sent, queueMode = false, onOpen, onCall, onSaveFollowup, onEscalate, callBusy, notice,
 }: {
   rows: QuoteRow[];
   sent: boolean;
+  queueMode?: boolean;
   onOpen: (quoteId: string, focusNotes?: boolean) => void;
   onCall: (quoteId: string) => void;
   onSaveFollowup: (quoteId: string, text: string, nextIso: string) => Promise<void>;
+  onEscalate: (quoteId: string) => void;
   callBusy: string | null;
   notice?: RowNotice | null;
 }) {
@@ -248,7 +275,7 @@ export default function QuotationTable({
             <tr className="border-b border-zinc-200 bg-zinc-50/80 text-[10px] font-bold uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
               <th className="px-3 py-2.5">Client / Quote</th>
               <th className="px-3 py-2.5 text-right">Amount</th>
-              <th className="px-3 py-2.5">Last update</th>
+              <th className="px-3 py-2.5">{queueMode ? "Delegated / reason" : "Last update"}</th>
               {sent ? (
                 <>
                   <th className="px-3 py-2.5">Comment quality</th>
@@ -264,11 +291,13 @@ export default function QuotationTable({
                 key={row.key}
                 row={row}
                 sent={sent}
+                queueMode={queueMode}
                 expanded={expanded === row.quote.id}
                 onExpand={() => setExpanded((v) => (v === row.quote.id ? null : row.quote.id))}
                 onOpen={(focus) => onOpen(row.quote.id, focus)}
                 onCall={() => onCall(row.quote.id)}
                 onSaveFollowup={(text, nextIso) => onSaveFollowup(row.quote.id, text, nextIso)}
+                onEscalate={() => onEscalate(row.quote.id)}
                 callBusy={callBusy === row.quote.id}
               />
             ))}

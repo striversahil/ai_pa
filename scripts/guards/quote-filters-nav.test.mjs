@@ -164,7 +164,7 @@ describe('sort/filter frontend + mirror', () => {
     assert.doesNotMatch(board, /label: "Follow-up"/);
     assert.match(board, /groups: \{ segments, regions, orgs \}/);
     assert.doesNotMatch(board, /All open/);
-    assert.match(board, /useState<QuoteListTab>\("sent"\)/);
+    assert.match(board, /useState<BoardTab>\("sent"\)/);
     assert.match(board, /aria-label="Quote status"[\s\S]*<QuoteAnalysisStrip/);
     assert.match(board, /updating=\{kpiUpdating\}/);
     const strip = fe('components', 'core-quote', 'QuoteAnalysisStrip.tsx');

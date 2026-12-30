@@ -350,6 +350,8 @@ const ID_FIELDS: Record<string, string> = {
   core_quote_comment: 'id',
   core_quote_so_link: 'quoteId',
   core_quote_attachment: 'id',
+  core_quote_delegation: 'quoteId',
+  core_quote_delegation_event: 'id',
   CrmScheduleEvent: 'id',
   CrmDispatchProof: 'id',
   TelecallerScoreEvent: 'id',
@@ -567,6 +569,8 @@ const FLOAT_FIELDS: Record<string, string[]> = {
   core_quote_comment: [],
   core_quote_so_link: [],
   core_quote_attachment: [],
+  core_quote_delegation: [],
+  core_quote_delegation_event: [],
   Estimate: ['total'],
   PriceQuote: ['unitPrice'],
   VendorRate: ['pricePerUnit', 'discountPercent', 'baseRate', 'weightPerUnit'],
@@ -1383,6 +1387,8 @@ export class D1PrismaClient {
   get coreQuoteComment() { return this.model('core_quote_comment'); }
   get coreQuoteSoLink() { return this.model('core_quote_so_link'); }
   get coreQuoteAttachment() { return this.model('core_quote_attachment'); }
+  get coreQuoteDelegation() { return this.model('core_quote_delegation'); }
+  get coreQuoteDelegationEvent() { return this.model('core_quote_delegation_event'); }
   get coreStageEvent() { return this.model('CoreStageEvent'); }
   get coreDispatchProof() { return this.model('CoreDispatchProof'); }
   get coreAttachment() { return this.model('CoreAttachment'); }

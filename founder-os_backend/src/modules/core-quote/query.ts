@@ -25,6 +25,8 @@ export interface ListFilters {
   analysis?: AnalysisFilter[];
   /** Sort key (see facets.ts#normalizeSort). */
   sort?: string;
+  /** Internal viewer scope for the Escalated to me queue (never client-supplied). */
+  delegatedToUserId?: string;
 }
 
 export interface QuoteKpis {
@@ -103,6 +105,10 @@ export function quoteWhere(f: ListFilters, q: string, omit?: 'status' | 'region'
   }
   if (f.hasSo === 'yes') where.push(`COALESCE(cq.soId, '') <> ''`);
   if (f.hasSo === 'no') where.push(`COALESCE(cq.soId, '') = ''`);
+  if (f.delegatedToUserId) {
+    where.push(`EXISTS (SELECT 1 FROM core_quote_delegation d WHERE d.quoteId = cq.id AND d.delegateUserId = ?)`);
+    binds.push(f.delegatedToUserId);
+  }
   // Mirror of the FE's istDayOf: the stored instant's IST calendar day.
   if (f.from) { where.push(`date(cq.createdAt, '+330 minutes') >= ?`); binds.push(f.from); }
   if (f.to) { where.push(`date(cq.createdAt, '+330 minutes') <= ?`); binds.push(f.to); }

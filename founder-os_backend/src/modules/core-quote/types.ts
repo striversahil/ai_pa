@@ -7,7 +7,7 @@
 import type { ItemMedia } from '../../shared/item-media';
 import type { QuoteAnalysisView, QuoteNotePreview } from './analysis-pure';
 import type { FollowUpState } from './followup-pure';
-
+import type { QuoteDelegation } from './delegation-types';
 export type QuoteStatus = 'draft' | 'issued' | 'sent' | 'accepted' | 'declined';
 export const QUOTE_STATUSES: readonly QuoteStatus[] = ['draft', 'issued', 'sent', 'accepted', 'declined'];
 
@@ -115,8 +115,7 @@ export interface CoreQuote extends QuoteTotals {
 }
 
 /** Customer segment resolved with the SAME rule as the leaderboard
- *  (ClientTypeRule + per-estimate pin; Reseller wins for multi-type clients).
- *  '' = unclassified / unset. */
+ *  (ClientTypeRule + pin; Reseller wins); '' = unclassified. */
 export type QuoteSegment = 'consumer' | 'reseller' | '';
 
 /** A quotation as the API serves it: the stored header PLUS the live floor
@@ -125,6 +124,7 @@ export type QuoteSegment = 'consumer' | 'reseller' | '';
 export interface QuoteRow extends CoreQuote {
   /** Consumer/reseller classification used by the Quotes board chips + filter. */
   segment?: QuoteSegment;
+  delegation?: QuoteDelegation | null;
   /** CrmSalesOrder.lifecycle ('' when the quote has no order). */
   soLifecycle: string;
   /** The order's gross value (0 when the quote has no order). */

@@ -15,6 +15,11 @@ import { getTemplate, saveTemplate } from '../../modules/core-quote/admin';
 import { prefillFor, readyEnquiries } from '../../modules/core-quote/service';
 import { quoteClientDefaults } from '../../modules/core-quote/client-defaults';
 import { QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
+import { resolvePlatformActorName } from '../../shared/employee-name-store';
+import { eligibleDelegates } from '../../modules/core-quote/delegation-resolve';
+import { getQuoteDelegationView } from '../../modules/core-quote/delegation-store';
+import { escalateQuote } from '../../modules/core-quote/delegation';
+import { getQuote } from '../../modules/core-quote/store';
 
 export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>): void {
   app.get('/api/core-quotes/template', async (c) => {
@@ -43,6 +48,37 @@ export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>):
       if (!e) return c.json({ error: 'enquiry not found' }, 404);
       return c.json(await prefillFor(e, c.env.DB));
     } catch (e) { return writeError(c, e, 'prefill failed'); }
+  });
+  app.get('/api/core-quotes/delegates', async (c) => {
+    try {
+      const viewer = await viewerOr403(c);
+      const delegates = await eligibleDelegates(c.env.DB, String(viewer.me?.user?.id ?? ''));
+      return c.json({ delegates });
+    } catch (e) { return writeError(c, e, 'delegates failed'); }
+  });
+  app.get('/api/core-quotes/:id/delegation', async (c) => {
+    try {
+      await viewerOr403(c);
+      const quote = await getQuote(c.env.DB, c.req.param('id'));
+      if (!quote) return c.json({ error: 'quotation not found' }, 404);
+      return c.json(await getQuoteDelegationView(c.env.DB, quote.id));
+    } catch (e) { return writeError(c, e, 'delegation failed'); }
+  });
+  app.post('/api/core-quotes/:id/escalate', async (c) => {
+    try {
+      const viewer = await viewerOr403(c);
+      const body = await readBody(c);
+      const actor = {
+        userId: String(viewer.me?.user?.id ?? ''),
+        name: await resolvePlatformActorName(viewer.me!.user),
+      };
+      const delegation = await escalateQuote(c.env.DB, {
+        quoteId: c.req.param('id'), memberId: body?.memberId, remark: body?.remark,
+        expectedVersion: body?.expectedVersion,
+      }, actor);
+      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'escalated', id: c.req.param('id') });
+      return c.json({ ok: true, delegation });
+    } catch (e) { return writeError(c, e, 'escalation failed'); }
   });
   app.get('/api/core-quotes/client-defaults/:customerId', async (c) => {
     try {

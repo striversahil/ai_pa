@@ -165,6 +165,9 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
   { key: 'quote.comment_added', domain: 'quote', status: 'covered', atomic: false,
     summary: 'A note was added to a quotation',
     file: 'src/modules/core-quote/audit.ts' },
+  { key: 'quote.escalated', domain: 'quote', status: 'covered', atomic: true, summary: 'A quotation was escalated to a delegate', file: 'src/modules/core-quote/delegation.ts' },
+  { key: 'quote.re_delegated', domain: 'quote', status: 'covered', atomic: true, summary: 'A quotation was re-delegated to another person', file: 'src/modules/core-quote/delegation.ts' },
+  { key: 'quote.delegation_closed', domain: 'quote', status: 'covered', atomic: true, summary: 'A quotation closed its active delegation', file: 'src/modules/core-quote/delegation.ts' },
 
 // ── Telecalling / calls ─────────────────────────────────────────────────────
 // A connected/disposed call is a business fact (who spoke to which client, for

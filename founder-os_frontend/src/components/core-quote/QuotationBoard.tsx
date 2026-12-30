@@ -35,10 +35,14 @@ import QuotationDrawer from "./QuotationDrawer";
 import QuoteFilterExtras from "./QuoteFilterExtras";
 import QuoteSortControl from "./QuoteSortControl";
 import QuoteAnalysisStrip from "./QuoteAnalysisStrip";
+import EscalateQuoteModal from "./EscalateQuoteModal";
+import type { QuoteDelegation } from "@/core-quote/delegation-types";
 
 const PAGE = 50;
-const TABS: Array<{ key: QuoteListTab; label: string }> = [
+type BoardTab = QuoteListTab | "delegated";
+const TABS: Array<{ key: BoardTab; label: string }> = [
   { key: "sent", label: "Sent" },
+  { key: "delegated", label: "Escalated to me" },
   { key: "accepted", label: "Accepted" },
   { key: "declined", label: "Declined" },
   { key: "draft", label: "Draft" },
@@ -47,7 +51,8 @@ const regionName = (id: string) => REGIONS.find((r) => r.id === id)?.name ?? "";
 const UNMAPPED_KEY = UNMAPPED;
 
 export default function QuotationBoard() {
-  const [tab, setTab] = useState<QuoteListTab>("sent");
+  const [tab, setTab] = useState<BoardTab>("sent");
+  const [escalating, setEscalating] = useState<{ id: string; quoteNo: string; clientName: string; delegation: QuoteDelegation | null } | null>(null);
   const [regions, setRegions] = useState<string[]>([]);
   const [orgs, setOrgs] = useState<string[]>([]);
   const [segments, setSegments] = useState<string[]>([]);
@@ -69,7 +74,7 @@ export default function QuotationBoard() {
   const segment = segments.join(",");
   const valueBounds = useMemo(() => quoteValueBounds(valueFilter.op, valueFilter.a, valueFilter.b), [valueFilter]);
   const valueActive = valueBounds.valueMin !== undefined || valueBounds.valueMax !== undefined;
-  const statusParam = tab;
+  const statusParam = tab === "delegated" ? "sent" : tab;
   const analysisParam = serializeAnalysisFilters(analysis);
   const list = usePagedQuery<CoreQuote, QuotePage>("/core-quotes", {
     events: ["core-quotes"],
@@ -77,6 +82,7 @@ export default function QuotationBoard() {
       status: statusParam, region, org, segment, from, to,
       valueMin: valueBounds.valueMin ?? "", valueMax: valueBounds.valueMax ?? "",
       followUpDue: followUpDue ? "1" : "", analysis: analysisParam, sort,
+      delegatedToMe: tab === "delegated" ? "1" : "",
     },
     limit: PAGE,
   });
@@ -89,11 +95,12 @@ export default function QuotationBoard() {
   const statusCounts = facets?.statusCounts ?? {};
   const kpis = facets?.kpis;
   const kpiUpdating = list.loading && list.hasData;
-  const tabCounts: Record<QuoteListTab, number> = {
+  const tabCounts: Record<BoardTab, number> = {
     draft: kpis?.draft ?? statusCounts.draft ?? 0,
     sent: kpis?.sent ?? statusCounts.sent ?? 0,
     accepted: kpis?.accepted ?? statusCounts.accepted ?? 0,
     declined: kpis?.declined ?? statusCounts.declined ?? 0,
+    delegated: list.data?.delegatedToMeCount ?? 0,
   };
   const rows = useMemo(() => list.rows.map((q) => quoteRow(q)), [list.rows]);
   const navFilters = useMemo<QuoteQueryParams>(() => ({
@@ -104,7 +111,8 @@ export default function QuotationBoard() {
     valueMax: valueBounds.valueMax,
     analysis: analysisParam,
     sort,
-  }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, followUpDue, analysisParam, sort]);
+    delegatedToMe: tab === "delegated" ? "1" : "",
+  }), [statusParam, list.appliedQ, region, org, segment, from, to, valueBounds, followUpDue, analysisParam, sort, tab]);
   const actions = useQuoteRowActions(list.refresh);
 
   useEffect(() => {
@@ -220,17 +228,19 @@ export default function QuotationBoard() {
         </button>
       </header>
 
-      <QuoteAnalysisStrip
-        counts={facets?.analysisCounts}
-        active={analysis}
-        onToggle={toggleAnalysis}
-        onReverse={reverseAnalysis}
-        filters={{ ...navFilters, status: "sent" }}
-        total={tabCounts.sent}
-        updating={kpiUpdating}
-        canCopy={canCopyAnalysis}
-        sentValue={facets?.sentValue ?? 0}
-      />
+      {tab !== "delegated" ? (
+        <QuoteAnalysisStrip
+          counts={facets?.analysisCounts}
+          active={analysis}
+          onToggle={toggleAnalysis}
+          onReverse={reverseAnalysis}
+          filters={{ ...navFilters, status: "sent" }}
+          total={tabCounts.sent}
+          updating={kpiUpdating}
+          canCopy={canCopyAnalysis}
+          sentValue={facets?.sentValue ?? 0}
+        />
+      ) : null}
 
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative min-w-[220px] flex-1 max-w-xl basis-full sm:basis-auto">
@@ -316,22 +326,42 @@ export default function QuotationBoard() {
         <DispatchSkeleton />
       ) : rows.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          {list.q.trim() ? "No quote matches this search." : tab === "sent" ? "No sent quotes — open a rates-ready enquiry in Lead Engine to create one." : tab === "draft" ? "No draft quotes — clone an active quote from its drawer." : "No quotes in this view."}
+          {list.q.trim() ? "No quote matches this search." : tab === "delegated" ? "No open quotations are escalated to you." : tab === "sent" ? "No sent quotes — open a rates-ready enquiry in Lead Engine to create one." : tab === "draft" ? "No draft quotes — clone an active quote from its drawer." : "No quotes in this view."}
         </div>
       ) : (
         <>
           <QuotationTable
             rows={rows}
-            sent={tab === "sent"}
+            sent={tab === "sent" || tab === "delegated"}
+            queueMode={tab === "delegated"}
             onOpen={(id, focusNotes) => setOpenQuote({ id, focusNotes })}
             onCall={actions.callQuote}
             onSaveFollowup={actions.saveFollowup}
+            onEscalate={(id) => {
+              const q = list.rows.find((row) => row.id === id);
+              if (!q) return;
+              setEscalating({
+                id: q.id, quoteNo: q.quoteNo, clientName: q.clientName,
+                delegation: q.delegation ?? null,
+              });
+            }}
             callBusy={actions.callBusy}
             notice={actions.notice}
           />
           <Pager page={list.page} limit={PAGE} total={list.total} totalPages={list.totalPages} onPage={list.setPage} noun="quotes" />
         </>
       )}
+
+      {escalating ? (
+        <EscalateQuoteModal
+          quoteId={escalating.id}
+          quoteNo={escalating.quoteNo}
+          clientName={escalating.clientName}
+          initialView={{ current: escalating.delegation, history: [] }}
+          onClose={() => setEscalating(null)}
+          onDone={() => { list.refresh(); }}
+        />
+      ) : null}
 
       {openQuote ? (
         <QuotationDrawer

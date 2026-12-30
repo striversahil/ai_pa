@@ -3164,6 +3164,44 @@ model core_quote_attachment {
   @@index([quoteId])
 }
 
+// Quotation escalation (mig 0297): one current delegate + append-only history.
+model core_quote_delegation {
+  quoteId             String @id
+  delegateMemberId    String
+  delegateUserId      String
+  delegateName        String @default("")
+  delegateDesignation String @default("")
+  delegatedByUserId   String @default("")
+  delegatedByName     String @default("")
+  remark              String @default("")
+  delegatedAt         String
+  version             Int    @default(1)
+  updatedAt           String
+
+  @@index([delegateUserId, delegatedAt])
+  @@index([delegateMemberId])
+}
+
+model core_quote_delegation_event {
+  id            String @id
+  quoteId       String
+  action        String
+  fromMemberId  String @default("")
+  fromUserId    String @default("")
+  fromName      String @default("")
+  toMemberId    String @default("")
+  toUserId      String @default("")
+  toName        String @default("")
+  toDesignation String @default("")
+  actorUserId   String @default("")
+  actorName     String @default("")
+  remark        String @default("")
+  createdAt     String
+
+  @@index([quoteId, createdAt])
+  @@index([toUserId, createdAt])
+}
+
 /// Office geofence for the attendance scanner (migration 0224). One active
 /// site is what the employee app authenticates a punch against.
 model AttendanceSite {

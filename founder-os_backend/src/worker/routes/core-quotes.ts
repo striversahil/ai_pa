@@ -92,10 +92,13 @@ const num = (raw: string | undefined): number | undefined => {
 const flag = (raw: string | undefined): boolean => ['1', 'true', 'yes'].includes(String(raw ?? '').trim().toLowerCase());
 
 /** Parse the shared Quotes-board list filters (list + drawer neighbours). */
-function listFilters(c: any): ListFilters {
+function listFilters(c: any, viewerUserId = ''): ListFilters {
   const hasSoRaw = String(c.req.query('hasSo') ?? '').trim().toLowerCase();
+  const delegatedToMe = flag(c.req.query('delegatedToMe')) && !!viewerUserId;
+  const status = String(c.req.query('status') ?? '').split(',').filter((s) => (QUOTE_STATUSES as readonly string[]).includes(s));
   return {
-    status: String(c.req.query('status') ?? '').split(',').filter((s) => (QUOTE_STATUSES as readonly string[]).includes(s)),
+    status: delegatedToMe ? ['sent'] : status,
+    delegatedToUserId: delegatedToMe ? viewerUserId : undefined,
     region: String(c.req.query('region') ?? ''),
     org: String(c.req.query('org') ?? ''),
     segment: String(c.req.query('segment') ?? ''),
@@ -114,7 +117,9 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
   app.get('/api/core-quotes', async (c) => {
     try {
       await actorOr403(c);
-      const page = await listQuotes(c.env.DB, parsePageQuery((k) => c.req.query(k)), listFilters(c));
+      const viewer = await getViewer(c);
+      const userId = String(viewer.me?.user?.id ?? '');
+      const page = await listQuotes(c.env.DB, parsePageQuery((k) => c.req.query(k)), listFilters(c, userId), userId);
       const fix = await nameFixer();
       return c.json({ ...page, rows: page.rows.map((r) => presentQuote(r, fix)) });
     } catch (e) { return writeError(c, e, 'quotations failed'); }
@@ -125,8 +130,9 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
     try {
       await actorOr403(c);
       if (!(await canCopyQuoteAnalysis(c))) return c.json({ error: 'Team lead or sales head only' }, 403);
+      const viewer = await getViewer(c);
       const req = parsePageQuery((k) => c.req.query(k));
-      const rows = await listQuotesForExport(c.env.DB, listFilters(c), req.q);
+      const rows = await listQuotesForExport(c.env.DB, listFilters(c, String(viewer.me?.user?.id ?? '')), req.q);
       const fix = await nameFixer();
       return c.json({ rows: rows.map((r) => presentQuote(r, fix)), total: rows.length });
     } catch (e) { return writeError(c, e, 'quote export failed'); }
@@ -135,8 +141,9 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
   app.get('/api/core-quotes/:id/neighbors', async (c) => {
     try {
       await actorOr403(c);
+      const viewer = await getViewer(c);
       const req = parsePageQuery((k) => c.req.query(k));
-      const nav = await quoteNeighbors(c.env.DB, listFilters(c), req.q, c.req.param('id'));
+      const nav = await quoteNeighbors(c.env.DB, listFilters(c, String(viewer.me?.user?.id ?? '')), req.q, c.req.param('id'));
       return c.json(nav);
     } catch (e) { return writeError(c, e, 'quote neighbours failed'); }
   });

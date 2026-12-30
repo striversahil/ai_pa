@@ -1,6 +1,7 @@
 // core-quote/types.ts — Sales → Quotation shapes.
 // mirror: founder-os_backend/src/modules/core-quote/types.ts
 import type { EnquiryMedia } from "@/types";
+import type { QuoteDelegation, QuoteDelegationEvent } from "./delegation-types";
 export type QuoteStatus = "draft" | "issued" | "sent" | "accepted" | "declined";
 export type RateSource = "management" | "rate-available" | "manual";
 export type GstMode = "exclusive" | "inclusive";
@@ -116,6 +117,8 @@ export interface CoreQuote {
   analysis?: QuoteAnalysisView;
   followUpState?: FollowUpState;
   nextFollowUpAt?: string;
+  /** Current quotation delegate (Escalate To). */
+  delegation?: QuoteDelegation | null;
 }
 
 export interface QuoteCharges {
@@ -367,6 +370,8 @@ export interface QuoteDetail {
   template: QuoteTemplate;
   attachments?: QuoteAttachment[];
   analysis?: QuoteAnalysisView;
+  delegation?: QuoteDelegation | null;
+  delegationHistory?: QuoteDelegationEvent[];
 }
 
 export interface ReadyEnquiry {

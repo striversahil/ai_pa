@@ -11,6 +11,7 @@ import { safeJsonParse } from '../../shared/json';
 import { parseItemMedia } from '../../shared/item-media';
 import { computeQuoteFacets, filterQuoteMeta, sortQuoteMeta } from './facets';
 import { loadQuoteMeta } from './meta';
+import { countDelegatedToMe, currentDelegationsForQuotes } from './delegation-store';
 import { resolveQuoteSegments } from './segments';
 import { QUOTE_FROM, type ListFilters, type QuoteFacets } from './query';
 import type { CoreQuote, CoreQuoteItem, QuoteAttachment, QuoteComment, QuoteRow, QuoteStatus } from './types';
@@ -77,10 +78,15 @@ const SO_FROM = `core_quote cq LEFT JOIN "CrmSalesOrder" so ON so.id = cq.soId`;
  * come from the SAME leaderboard classifier, so chips/filters match the board.
  */
 export async function listQuotes(
-  d1: any, req: PageRequest, f: ListFilters,
-): Promise<Paged<QuoteRow & { lastNoteAt: string; sourceEstimateNumber: string; sourceEnquiryNumber: string }> & { facets: QuoteFacets }> {
+  d1: any, req: PageRequest, f: ListFilters, viewerUserId = '',
+): Promise<Paged<QuoteRow & { lastNoteAt: string; sourceEstimateNumber: string; sourceEnquiryNumber: string }> & { facets: QuoteFacets; delegatedToMeCount: number }> {
   const meta = await loadQuoteMeta(d1, f, req.q);
-  const facets = computeQuoteFacets(meta, f);
+  // The personal queue is a view, not a global filter: tab badges stay based
+  // on the whole board under the current search/region/value filters.
+  const facetsMeta = f.delegatedToUserId
+    ? await loadQuoteMeta(d1, { ...f, delegatedToUserId: undefined }, req.q)
+    : meta;
+  const facets = computeQuoteFacets(facetsMeta, f);
   const filtered = sortQuoteMeta(filterQuoteMeta(meta, f), f.sort ?? '');
   const total = filtered.length;
   const pageSlice = filtered.slice(req.offset, req.offset + req.limit);
@@ -94,12 +100,17 @@ export async function listQuotes(
     fullRows = ((fullRes as any)?.results ?? []) as any[];
   }
   const byId = new Map(fullRows.map((r) => [s(r.id), r]));
+  const [delegations, delegatedToMeCount] = await Promise.all([
+    currentDelegationsForQuotes(d1, ids),
+    countDelegatedToMe(d1, viewerUserId),
+  ]);
   const rows = pageSlice.map((metaRow) => {
     const r = byId.get(metaRow.id);
     if (!r) return null;
     return {
       ...toQuote(r),
       segment: metaRow.segment,
+      delegation: delegations.get(metaRow.id) ?? null,
       lastNoteAt: s(r.lastNoteAt),
       sourceEstimateNumber: s(r.sourceEstimateNumber),
       sourceEnquiryNumber: s(r.sourceEnquiryNumber),
@@ -112,6 +123,7 @@ export async function listQuotes(
   return {
     ...pageResult(rows, total, req),
     facets,
+    delegatedToMeCount,
   };
 }
 

@@ -13,6 +13,7 @@ import { buildQuoteEntry } from './audit';
 import { commitQuote, insertComment, insertHeader, insertItems, replaceItems, stillCurrent, stillUnquoted, updateHeader } from './commit';
 import { nextStamp, rateStatusStatement } from '../enquiries/fresh-write';
 import { mirrorQuoteToEstimate } from './estimate-mirror';
+import { closeQuoteDelegation, getQuoteDelegationView } from './delegation';
 import { quoteAnalysisViewForDetail } from './analysis-store';
 import { cleanNextFollowUpAt } from './followup-pure';
 import {
@@ -219,11 +220,15 @@ async function mustQuote(d1: any, id: string): Promise<CoreQuote> {
 export async function quoteDetail(d1: any, id: string) {
   const quote = await getQuote(d1, id);
   if (!quote) throw httpError('quotation not found', 404);
-  const [items, comments, template, attachments] = await Promise.all([
+  const [items, comments, template, attachments, delegation] = await Promise.all([
     listItems(id), listComments(id), getTemplate(quote.org), listAttachments(id),
+    getQuoteDelegationView(d1, id),
   ]);
   const analysis = await quoteAnalysisViewForDetail(d1, quote, comments);
-  return { quote, items, comments, template, attachments, analysis };
+  return {
+    quote, items, comments, template, attachments, analysis,
+    delegation: delegation.current, delegationHistory: delegation.history,
+  };
 }
 
 const HEADER_KEYS = [
@@ -325,6 +330,7 @@ export async function transitionQuote(
   if (action === 'accept') {
     const so = await acceptQuote(d1, q, actor, dispatch);
     const accepted = (await getQuote(d1, id))!;
+    await closeQuoteDelegation(d1, id, actor, 'Quotation accepted').catch(() => false);
     await mirrorQuoteToEstimate(accepted); // the win lands on the leaderboard
     return { quote: accepted, so };
   }
@@ -355,6 +361,9 @@ export async function transitionQuote(
     actorName: actor, source: 'UI', from: q.status, to: STAMP[action].status, note: why || undefined,
   }), [updateHeader(d1, id, data), insertComment(d1, said)]);
   const moved = (await getQuote(d1, id))!;
+  if (action === 'decline') {
+    await closeQuoteDelegation(d1, id, actor, 'Quotation declined').catch(() => false);
+  }
   await mirrorQuoteToEstimate(moved);
   return { quote: moved };
 }

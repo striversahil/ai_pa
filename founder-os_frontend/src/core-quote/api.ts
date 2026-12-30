@@ -2,6 +2,7 @@
 // this domain; components never fetch). Routes: worker/routes/core-quotes*.ts.
 import type { CrmOrder } from "@/crm/types";
 import type { ClientSearchHit } from "@/client-link/api";
+import type { EligibleDelegate, QuoteDelegationView } from "./delegation-types";
 import type { CoreQuote, CoreQuoteItem, QuoteAttachment, QuoteComment, QuoteDetail, QuoteTemplate, ReadyEnquiry } from "./types";
 
 export const QUOTE_EVENTS = ["core-quotes", "enquiries"];
@@ -38,6 +39,7 @@ export interface QuoteFacets {
 export interface QuotePage {
   rows: CoreQuote[]; total: number; page: number; limit: number; totalPages: number;
   facets: QuoteFacets;
+  delegatedToMeCount?: number;
 }
 
 /** Shared list/neighbour query params (strings match the Worker route). */
@@ -57,6 +59,8 @@ export interface QuoteQueryParams {
   followUpDue?: boolean | string;
   /** 'yes' | 'no' — Sales Order linked or not. */
   hasSo?: string;
+  /** 1 = current viewer's open escalated-to-me queue (server uses the session). */
+  delegatedToMe?: boolean | string;
   /** Follow-up analyzer tokens: field:1 positive, field:0 reversed. */
   analysis?: string;
   /** newest | oldest | value_desc | value_asc | activity_desc | activity_asc | due */
@@ -80,6 +84,7 @@ function quoteQuery(opts: QuoteQueryParams): URLSearchParams {
   if (opts.valueMax !== undefined && opts.valueMax !== "") p.set("valueMax", String(opts.valueMax));
   if (opts.followUpDue === true || opts.followUpDue === "1" || opts.followUpDue === "true") p.set("followUpDue", "1");
   if (opts.hasSo) p.set("hasSo", opts.hasSo);
+  if (opts.delegatedToMe === true || opts.delegatedToMe === "1" || opts.delegatedToMe === "true") p.set("delegatedToMe", "1");
   if (opts.analysis) p.set("analysis", opts.analysis);
   if (opts.sort) p.set("sort", opts.sort);
   return p;
@@ -129,6 +134,15 @@ export interface QuoteAuditRow {
 }
 
 export const fetchQuote = (id: string) => req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`);
+export const fetchEligibleDelegates = () =>
+  req<{ delegates: EligibleDelegate[] }>("/api/core-quotes/delegates");
+export const fetchQuoteDelegation = (id: string) =>
+  req<QuoteDelegationView>(`/api/core-quotes/${encodeURIComponent(id)}/delegation`);
+export const escalateQuote = (
+  id: string, body: { memberId: string; remark: string; expectedVersion: number },
+) => req<{ ok: true; delegation: QuoteDelegationView }>(
+  `/api/core-quotes/${encodeURIComponent(id)}/escalate`, json("POST", body),
+);
 export const fetchQuoteAudit = (id: string) =>
   req<{ rows: QuoteAuditRow[] }>(`/api/core-quotes/${encodeURIComponent(id)}/audit`);
 export const fetchReady = () => req<{ enquiries: ReadyEnquiry[] }>("/api/core-quotes/ready");
