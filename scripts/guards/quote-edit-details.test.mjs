@@ -96,9 +96,11 @@ describe('Edit Details UI + document', () => {
     assert.match(drawer, /label: "Edit Details"/);
     assert.doesNotMatch(drawer, /Edit items/);
     assert.match(editor, /Add section/);
-    assert.match(details, /Billing address/);
-    assert.match(details, /QuoteChargesEditor/);
-    assert.match(details, /QuoteNotesTermsEditor/);
+    const draftEditor = readFileSync(join(FRONTEND_SRC, 'components/core-quote/QuoteDraftEditor.tsx'), 'utf8');
+    assert.match(details, /QuoteDraftEditor/);
+    assert.match(draftEditor, /Billing address/);
+    assert.match(draftEditor, /QuoteChargesEditor/);
+    assert.match(draftEditor, /QuoteNotesTermsEditor/);
     assert.match(details, /Attachments \(carried to the Sales Order\)/);
     // The charges block itself is shared with the dispatch floor editor.
     const charges = readFileSync(join(FRONTEND_SRC, 'components/core-quote/QuoteChargesEditor.tsx'), 'utf8');

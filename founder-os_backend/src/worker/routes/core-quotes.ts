@@ -20,7 +20,10 @@ import { listQuotes, listQuotesForExport } from '../../modules/core-quote/store'
 import { quoteNeighbors } from '../../modules/core-quote/neighbors';
 import type { ListFilters } from '../../modules/core-quote/query';
 import { listQuoteAudit } from '../../modules/core-quote/audit';
+import { getQuote } from '../../modules/core-quote/store';
 import { addNote, createFromEnquiry, patchQuote, quoteDetail, transitionQuote } from '../../modules/core-quote/service';
+import { enquiryUpdate } from '../../modules/enquiries/routes-parts/io';
+import { revisionIncomplete } from '../../modules/enquiries/update';
 import { cloneQuote } from '../../modules/core-quote/clone';
 import { analyzeQuoteIfNeeded } from '../../modules/core-quote/analysis';
 import { parseAnalysisFilters } from '../../modules/core-quote/analysis-pure';
@@ -204,6 +207,34 @@ export function registerCoreQuoteRoutes(app: Hono<{ Bindings: Bindings }>): void
       notifyLive(c, { type: 'estimates', action: 'quote-created', id: quote.id });
       return c.json({ ok: true, quote: presentQuote(quote, await nameFixer()) });
     } catch (e) { return writeError(c, e, 'clone failed'); }
+  });
+
+  app.post('/api/core-quotes/:id/return-to-quote', async (c) => {
+    try {
+      const viewer = await getViewer(c);
+      const actor = await actorOr403(c);
+      const quote = await getQuote(c.env.DB, c.req.param('id'));
+      if (!quote) return c.json({ error: 'quotation not found' }, 404);
+      const store = createEnquiryStore(c.env, { actorName: actor, actorId: String(viewer.me?.user?.id ?? '') });
+      const enquiry = quote.enquiryId ? await store.getEnquiry(quote.enquiryId) : null;
+      if (!enquiry || !String((enquiry as any).sentRevisionAt ?? '').trim()) {
+        return c.json({ error: 'This enquiry has no open revision' }, 409);
+      }
+      if (revisionIncomplete(Array.isArray((enquiry as any).items) ? (enquiry as any).items : [], 'finalized') >= 0) {
+        return c.json({ error: 'Revision still open — decide every new item before you conclude the revision' }, 400);
+      }
+      // Save the reviewed quotation first; the enquiry returns only after the
+      // quotation write succeeds. The enquiry update re-checks its own scope.
+      const detail = await patchQuote(c.env.DB, quote.id, await readBody(c), actor);
+      const returned = await enquiryUpdate(store, viewer.me as any, quote.enquiryId, { concludeRevision: true });
+      if (returned.status !== 200) {
+        throw Object.assign(new Error(String((returned.body as any)?.error ?? 'Could not return to Quote Stage')), { status: returned.status });
+      }
+      notifyLive(c, { type: QUOTE_LIVE_EVENT, action: 'edited', id: quote.id });
+      notifyLive(c, { type: 'estimates', action: 'quote-edited', id: quote.id });
+      notifyLive(c, { type: LiveEvent.Enquiries, action: 'updated', id: quote.enquiryId });
+      return c.json({ ok: true, ...presentDetail(detail, await nameFixer()), enquiry: returned.body });
+    } catch (e) { return writeError(c, e, 'return to Quote Stage failed'); }
   });
 
   app.post('/api/core-quotes/:id/:action', async (c) => {

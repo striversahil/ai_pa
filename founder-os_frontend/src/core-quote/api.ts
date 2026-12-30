@@ -1,6 +1,7 @@
 // core-quote/api.ts — Sales → Quotation worker calls (the only fetches for
 // this domain; components never fetch). Routes: worker/routes/core-quotes*.ts.
 import type { CrmOrder } from "@/crm/types";
+import type { ClientSearchHit } from "@/client-link/api";
 import type { CoreQuote, CoreQuoteItem, QuoteAttachment, QuoteComment, QuoteDetail, QuoteTemplate, ReadyEnquiry } from "./types";
 
 export const QUOTE_EVENTS = ["core-quotes", "enquiries"];
@@ -131,11 +132,29 @@ export const fetchQuote = (id: string) => req<QuoteDetail>(`/api/core-quotes/${e
 export const fetchQuoteAudit = (id: string) =>
   req<{ rows: QuoteAuditRow[] }>(`/api/core-quotes/${encodeURIComponent(id)}/audit`);
 export const fetchReady = () => req<{ enquiries: ReadyEnquiry[] }>("/api/core-quotes/ready");
+export interface QuotePrefillResponse {
+  enquiry: ReadyEnquiry;
+  ready: boolean;
+  live: { id: string; quoteNo: string; status: string } | null;
+  client: ClientSearchHit | null;
+  draft: {
+    customerId: string; region: string; clientName: string; contactName: string;
+    contactEmail: string; contactPhone: string; billingAddress: string; shipAddress: string;
+    notes: string; terms: string;
+  };
+  items: CoreQuoteItem[];
+  template: QuoteTemplate;
+}
 export const fetchPrefill = (enquiryId: string) =>
-  req<{ enquiry: ReadyEnquiry; ready: boolean; live: { id: string; quoteNo: string; status: string } | null; items: CoreQuoteItem[]; template: QuoteTemplate }>(
-    `/api/core-quotes/prefill/${encodeURIComponent(enquiryId)}`,
-  );
-export const createQuote = (enquiryId: string, items?: CoreQuoteItem[]) => req<{ quote: CoreQuote }>("/api/core-quotes", json("POST", { enquiryId, items }));
+  req<QuotePrefillResponse>(`/api/core-quotes/prefill/${encodeURIComponent(enquiryId)}`);
+export const fetchQuoteClient = (customerId: string) =>
+  req<{
+    client: ClientSearchHit; clientName: string; contactName: string; contactEmail: string;
+    contactPhone: string; billingAddress: string; shippingAddress: string; region: string;
+  }>(`/api/core-quotes/client-defaults/${encodeURIComponent(customerId)}`);
+export type QuoteDraftPatch = QuoteHeaderPatch & { items?: CoreQuoteItem[] };
+export const createQuote = (enquiryId: string, draft?: QuoteDraftPatch) =>
+  req<{ quote: CoreQuote }>("/api/core-quotes", json("POST", { enquiryId, ...(draft ?? {}) }));
 /** Clone an existing quote as a NEW draft (client + lines prefilled, prices editable). */
 export const cloneQuote = (id: string) => req<{ quote: CoreQuote }>(`/api/core-quotes/${encodeURIComponent(id)}/clone`, json("POST", {}));
 export type QuoteHeaderPatch = Partial<Pick<CoreQuote,
@@ -143,8 +162,11 @@ export type QuoteHeaderPatch = Partial<Pick<CoreQuote,
   "customerId" | "notes" | "terms" | "txDiscountMode" | "txDiscountKind" | "txDiscountValue" |
   "shippingCharge" | "shippingGstPct" | "roundOff"
 >>;
-export const saveQuote = (id: string, patch: QuoteHeaderPatch & { items?: CoreQuoteItem[] }) =>
+export const saveQuote = (id: string, patch: QuoteDraftPatch) =>
   req<QuoteDetail>(`/api/core-quotes/${encodeURIComponent(id)}`, json("PATCH", patch));
+/** Save the reviewed quotation and only then clear its open revision. */
+export const returnQuoteToStage = (id: string, patch: QuoteDraftPatch) =>
+  req<QuoteDetail & { enquiry: unknown }>(`/api/core-quotes/${encodeURIComponent(id)}/return-to-quote`, json("POST", patch));
 export const addQuoteNote = (id: string, text: string, nextFollowUpAt = "") =>
   req<{ comment: QuoteComment }>(`/api/core-quotes/${encodeURIComponent(id)}/comments`, json("POST", { text, nextFollowUpAt }));
 /** Trigger an immediate call on the agent's paired Auto Dialer phone. */

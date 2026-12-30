@@ -1,20 +1,20 @@
 "use client";
 
-// CreateQuoteDrawer — the Ready-to-quote preview, now opened from inside a
-// maximized enquiry instead of a separate pane (Lead Engine 2026-12-15).
-// Same flow: prefilled lines (management price, agent's own price for a
-// rate-available line) → adjust → create → the new quotation opens.
-import React, { useCallback, useState } from "react";
+// CreateQuoteDrawer — full quotation draft from a ready enquiry: all four
+// details sections before Create, with the shared editor also used by review
+// and Edit Details.
+import React, { useCallback, useMemo, useState } from "react";
 import { FilePlus2 } from "lucide-react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { useUnsavedWork } from "@/hooks/useUnsavedWork";
 import { Button, Drawer } from "@/components/ui";
 import { SkeletonCard } from "@/components/ui";
 import { ErrorState } from "@/components/ui";
-import { createQuote, fetchPrefill, QUOTE_EVENTS } from "@/core-quote/api";
-import { computeTotals, money } from "@/core-quote/document";
-import type { CoreQuoteItem, ReadyEnquiry } from "@/core-quote/types";
-import QuoteItemEditor from "./QuoteItemEditor";
+import type { ClientSearchHit } from "@/client-link/api";
+import { createQuote, fetchPrefill, fetchQuoteClient, QUOTE_EVENTS } from "@/core-quote/api";
+import { draftFromPrefill, draftPayload, type QuoteDraft } from "@/core-quote/draft";
+import type { ReadyEnquiry } from "@/core-quote/types";
+import QuoteDraftEditor from "./QuoteDraftEditor";
 import QuotationDrawer from "./QuotationDrawer";
 
 export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
@@ -23,19 +23,41 @@ export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
   onCreated: (id: string) => void;
 }) {
   const pre = useLiveQuery(useCallback(() => fetchPrefill(enquiry.id), [enquiry.id]), { events: QUOTE_EVENTS, deps: [enquiry.id] });
-  const [items, setItems] = useState<CoreQuoteItem[] | null>(null);
+  const [draft, setDraft] = useState<QuoteDraft | null>(null);
+  const [picker, setPicker] = useState<ClientSearchHit | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
-  const lines = items ?? pre.data?.items ?? [];
-  useUnsavedWork(`quote-create:${enquiry.id}`, items !== null && !busy);
+  const defaultDraft = useMemo(() => (pre.data ? draftFromPrefill(pre.data) : null), [pre.data]);
+  const editable = draft ?? defaultDraft;
+  const pickerValue = picker === undefined ? (pre.data?.client ?? null) : picker;
+  useUnsavedWork(`quote-create:${enquiry.id}`, draft !== null && !busy);
   const tpl = pre.data?.template;
-  const totals = computeTotals(lines);
+  const lines = editable?.items ?? [];
+
+  const pickCustomer = async (hit: ClientSearchHit | null) => {
+    if (!editable) return;
+    setErr("");
+    setPicker(hit);
+    if (!hit) { setDraft({ ...editable, header: { ...editable.header, customerId: "" } }); return; }
+    try {
+      const defaults = await fetchQuoteClient(hit.id);
+      setDraft({
+        ...editable,
+        header: {
+          ...editable.header, customerId: defaults.client.id, clientName: defaults.clientName,
+          contactName: defaults.contactName, contactEmail: defaults.contactEmail, contactPhone: defaults.contactPhone,
+          billingAddress: defaults.billingAddress, shipAddress: defaults.shippingAddress,
+        },
+      });
+    } catch (e: any) { setErr(String(e?.message || "Could not load client addresses")); }
+  };
 
   const create = async () => {
+    if (!editable) return;
     setBusy(true); setErr("");
     try {
-      const r = await createQuote(enquiry.id, items ?? undefined);
+      const r = await createQuote(enquiry.id, draftPayload(editable));
       onCreated(r.quote.id);
     } catch (x: any) {
       const existing = x?.body?.quoteId;
@@ -46,7 +68,7 @@ export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
 
   return (
     <>
-      <Drawer title={enquiry.clientCompany || "Enquiry"} subtitle={`Enquiry ${enquiry.enquiryNumber} · new quotation`} onClose={onClose} width="max-w-4xl">
+      <Drawer title={enquiry.clientCompany || "Enquiry"} subtitle={`Enquiry ${enquiry.enquiryNumber} · new quotation`} onClose={onClose} width="max-w-5xl">
         <div className="space-y-4 p-0 md:p-5">
           {pre.loading && !pre.data ? <SkeletonCard /> : pre.error && !pre.data ? <ErrorState message="Could not load the prefill." onRetry={pre.refresh} /> : null}
           {pre.data?.live ? (
@@ -55,21 +77,25 @@ export default function CreateQuoteDrawer({ enquiry, onClose, onCreated }: {
               <Button size="sm" variant="secondary" className="ml-2" onClick={() => setOpenId(pre.data!.live!.id)}>Open it</Button>
             </p>
           ) : null}
-          {tpl ? (
+          {tpl && editable ? (
             <>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                Prices and Management discounts are prefilled. A rate-available line has no management price — enter your own rate. Remove any line the client did not ask for.
+                Prices and Management discounts are prefilled. A rate-available line has no management price — enter your own rate. Review customer, items, charges, notes and terms before creating.
               </p>
               {lines.length === 0 && (
                 <p className="rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-3 text-xs">
                   Every line on this enquiry is marked not available. Use <b>Add item</b> to enter the line(s) you are quoting.
                 </p>
               )}
-              <QuoteItemEditor items={lines} onChange={setItems} labels={tpl.columnLabels} gstMode={tpl.gstMode} defaultGst={tpl.defaultGstPct} showSummary={false} />
+              <QuoteDraftEditor
+                draft={editable}
+                onChange={setDraft}
+                template={tpl}
+                picker={pickerValue}
+                onPickCustomer={pickCustomer}
+                busy={busy}
+              />
               <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-xs md:-mx-5 md:-mb-5 md:gap-3 md:px-5">
-                <span>Sub total <b className="tabular-nums">₹{money(totals.subTotal)}</b></span>
-                <span>GST <b className="tabular-nums">₹{money(totals.gstTotal)}</b></span>
-                <span>Total <b className="tabular-nums">₹{money(totals.total)}</b></span>
                 {err ? <span className="text-[var(--color-danger)]">{err}</span> : null}
                 <Button variant="primary" size="sm" icon={<FilePlus2 size={13} />} className="ml-auto w-full sm:w-auto" onClick={create} disabled={busy || lines.length === 0 || !!pre.data?.live}>
                   {busy ? "Creating…" : "Create quotation"}

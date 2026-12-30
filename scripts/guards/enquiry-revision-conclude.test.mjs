@@ -168,7 +168,9 @@ describe("management desk exposes the conclusion", () => {
     assert.match(review, /const revisePending = sel \? revisionUndecidedItems\(sel\.items\) : \[\]/);
     // The enquiry opens in the side drawer (2026-12-07): the button lives there.
     const drawer = readFileSync(join(FRONTEND_SRC, "components", "management-review", "ReviewDrawer.tsx"), "utf8");
-    assert.match(review, /<ReviewDrawer[\s\S]*revisePending=\{revisePending\}[\s\S]*onConclude=\{\(\) => void handleConclude\(sel\.id\)\}/);
+    assert.match(review, /<ReviewDrawer[\s\S]*revisePending=\{revisePending\}[\s\S]*onConclude=\{\(\) => \{/);
+    assert.match(review, /setReturnReviewQuoteId\(quoteId\)/);
+    assert.match(review, /<QuoteReturnReviewDrawer/);
     assert.match(drawer, /disabled=\{p\.concludeBusy \|\| p\.revisePending\.length > 0\}/);
     assert.match(drawer, /\{p\.concludeBusy \? "Returning…" : "Return to Quote Stage"\}/);
     assert.doesNotMatch(drawer, /Under revision/);

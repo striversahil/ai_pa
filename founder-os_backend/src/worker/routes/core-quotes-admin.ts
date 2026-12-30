@@ -13,6 +13,7 @@ import { readBody, writeError } from '../http';
 import { managerOr403, viewerOr403 } from './core-quote-access';
 import { getTemplate, saveTemplate } from '../../modules/core-quote/admin';
 import { prefillFor, readyEnquiries } from '../../modules/core-quote/service';
+import { quoteClientDefaults } from '../../modules/core-quote/client-defaults';
 import { QUOTE_LIVE_EVENT } from '../../modules/core-quote/scopes';
 
 export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>): void {
@@ -40,7 +41,15 @@ export function registerCoreQuoteAdminRoutes(app: Hono<{ Bindings: Bindings }>):
       await viewerOr403(c);
       const e = await createEnquiryStore(c.env).getEnquiry(c.req.param('enquiryId'));
       if (!e) return c.json({ error: 'enquiry not found' }, 404);
-      return c.json(await prefillFor(e));
+      return c.json(await prefillFor(e, c.env.DB));
     } catch (e) { return writeError(c, e, 'prefill failed'); }
+  });
+  app.get('/api/core-quotes/client-defaults/:customerId', async (c) => {
+    try {
+      await viewerOr403(c);
+      const defaults = await quoteClientDefaults(c.env.DB, c.req.param('customerId'));
+      if (!defaults) return c.json({ error: 'client not found' }, 404);
+      return c.json(defaults);
+    } catch (e) { return writeError(c, e, 'client defaults failed'); }
   });
 }

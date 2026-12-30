@@ -73,7 +73,8 @@ describe('unified Packaging & Forwarding charge', () => {
     assert.match(charges, /Packaging &amp; Forwarding \(₹\)/);
     assert.match(charges, /Packaging &amp; Forwarding GST %/);
     assert.match(charges, /Discounts, Packaging &amp; Forwarding &amp; Round-off/);
-    assert.match(details, /QuoteChargesEditor/);
+    assert.match(details, /QuoteDraftEditor/);
+    assert.match(readFileSync(join(FRONTEND_SRC, 'components/core-quote/QuoteDraftEditor.tsx'), 'utf8'), /QuoteChargesEditor/);
     assert.match(soDetails, /QuoteChargesEditor/);
   });
 

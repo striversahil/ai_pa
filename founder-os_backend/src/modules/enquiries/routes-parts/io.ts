@@ -485,6 +485,8 @@ async function updateOnce(store: EnquiryStore, me: MeResponse, id: string, body:
   const { retitleOnSourceChange } = await import('../update');
   retitleOnSourceChange(updates, storedForItems);
   // Submit-to-Management lifecycle + reopen + auto-finalize — see update.ts.
+  const concludingRevision = (updates as any).concludeRevision === true
+    && !!String((storedForItems as any)?.sentRevisionAt ?? '').trim();
   {
     const { applyRateLifecycles, applySentRevision } = await import('../update');
     const reviseErr = applySentRevision(updates, {
@@ -515,15 +517,22 @@ async function updateOnce(store: EnquiryStore, me: MeResponse, id: string, body:
     if (gateErr) return json(400, { error: gateErr });
   }
   if (!privileged) {
-    // Sales "Mark as sent": finalized → sent, and only with an EST No. on
-    // the row. Anything else rateStatus-wise stays Management-only.
+    // Sales "Mark as sent" / revision conclusion: a local quotation is the
+    // document. The old Zoho EST No. is historical metadata, never a gate once
+    // the enquiry has a live local quote. Legacy rows without one keep the
+    // old EST check so their finalisation path does not regress.
     if ((updates as any).rateStatus === 'sent') {
       const current = await store.getEnquiry(id).catch(() => null);
       if (!current) return json(404, { error: 'not found' });
-      if (String((current as any).rateStatus ?? '') !== 'finalized') {
+      if (!concludingRevision && String((current as any).rateStatus ?? '') !== 'finalized') {
         return json(400, { error: 'Only finalized enquiries can be marked as sent' });
       }
-      if (!String((current as any).estNumber ?? '').trim()) {
+      const { liveQuoteForEnquiry } = await import('../../core-quote/store');
+      const localQuote = await liveQuoteForEnquiry(id).catch(() => null);
+      if (!localQuote && concludingRevision) {
+        return json(400, { error: 'Create the quotation before returning to Quote Stage' });
+      }
+      if (!localQuote && !String((current as any).estNumber ?? '').trim()) {
         return json(400, { error: 'Add EST No. before marking as sent', needEstNumber: true });
       }
     } else {

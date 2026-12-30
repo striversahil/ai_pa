@@ -25,6 +25,35 @@ const num = (v: unknown): number => {
 };
 const txt = (v: unknown, max: number): string => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
 
+/** Header-level money inputs shared by Create and Edit Details. Present keys
+ *  are validated; absent keys keep the caller's fallback (template defaults on
+ *  create, stored values on edit). */
+export function normalizeQuoteCharges(input: any, fallback: QuoteCharges = {}): Required<QuoteCharges> {
+  const pickNumeric = (key: 'txDiscountValue' | 'shippingCharge' | 'shippingGstPct' | 'roundOff'): number => {
+    const raw = input?.[key];
+    if (raw === undefined) return round2(num(fallback[key]));
+    const value = Number(raw);
+    if (!Number.isFinite(value)) throw httpError(`${key} must be a number`, 400);
+    if (key === 'shippingGstPct') return clampGst(value, 0);
+    if (key === 'roundOff') return round2(value);
+    return Math.max(0, round2(value));
+  };
+  const mode = input?.txDiscountMode !== undefined
+    ? (String(input.txDiscountMode) === 'after_tax' ? 'after_tax' : 'before_tax')
+    : (String(fallback.txDiscountMode) === 'after_tax' ? 'after_tax' : 'before_tax');
+  const kind = input?.txDiscountKind !== undefined
+    ? (String(input.txDiscountKind) === 'amount' ? 'amount' : 'pct')
+    : (String(fallback.txDiscountKind) === 'amount' ? 'amount' : 'pct');
+  return {
+    txDiscountMode: mode,
+    txDiscountKind: kind,
+    txDiscountValue: pickNumeric('txDiscountValue'),
+    shippingCharge: pickNumeric('shippingCharge'),
+    shippingGstPct: pickNumeric('shippingGstPct'),
+    roundOff: pickNumeric('roundOff'),
+  };
+}
+
 /** GST % is clamped to 0–100 (a typo can never print a negative tax). */
 export function clampGst(v: unknown, fallback = 18): number {
   const n = Number(v);

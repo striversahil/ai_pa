@@ -7,7 +7,7 @@ import { logStatement } from '../../shared/core-log';
 import { acceptQuote, type AcceptResult } from './accept';
 import { allocateQuoteNo, getTemplate } from './admin';
 import { defaultOrgCode } from '../sales-organizations/admin';
-import { canEditQuote, canTransition, changedHeaderLabels, clampGst, cleanNote, computeTotals, describeItemChanges, httpError, normalizeItems, quoteChangeSummary, round2, type QuoteAction } from './pure';
+import { canEditQuote, canTransition, changedHeaderLabels, cleanNote, computeTotals, describeItemChanges, httpError, normalizeItems, normalizeQuoteCharges, quoteChangeSummary, type QuoteAction } from './pure';
 import { isQuotableItem, isReadyToQuote, prefillItems } from './queues';
 import { buildQuoteEntry } from './audit';
 import { commitQuote, insertComment, insertHeader, insertItems, replaceItems, stillCurrent, stillUnquoted, updateHeader } from './commit';
@@ -19,6 +19,7 @@ import {
   getQuote, listAttachments, listComments, listItems, liveQuoteForEnquiry, quotedEnquiryIds,
 } from './store';
 import { customerRegionInfo, resolveRegionForEnquiry } from '../sales-regions/region-sync';
+import { quoteClientDefaults } from './client-defaults';
 import type { CoreQuote, CoreQuoteItem, QuoteComment, QuoteTemplate } from './types';
 
 const s = (v: unknown, max = 300) => String(v ?? '').trim().slice(0, max);
@@ -91,10 +92,30 @@ async function applySellingDefaults(
   return out;
 }
 
-export async function prefillFor(e: any) {
+export async function prefillFor(e: any, db?: any) {
   const template = await getTemplate(s(e?.organizationId, 40));
-  const live = await liveQuoteForEnquiry(s(e?.id));
-  return { enquiry: enquirySummary(e), ready: isReadyToQuote(e), live: live ? { id: live.id, quoteNo: live.quoteNo, status: live.status } : null, items: await prefillLines(e, template), template };
+  const [live, region] = await Promise.all([
+    liveQuoteForEnquiry(s(e?.id)),
+    resolveRegionForEnquiry(db, s(e?.id)).catch(() => ({ customerId: '', region: '' })),
+  ]);
+  const defaults = region.customerId ? await quoteClientDefaults(db, region.customerId) : null;
+  const draft = {
+    customerId: region.customerId,
+    region: region.region || defaults?.region || '',
+    clientName: s(e?.clientCompany) || s(e?.contactName) || defaults?.clientName || '',
+    contactName: s(e?.contactName) || defaults?.contactName || '',
+    contactEmail: s(e?.contactEmail) || defaults?.contactEmail || '',
+    contactPhone: s(e?.contactPhone) || defaults?.contactPhone || '',
+    billingAddress: defaults?.billingAddress || '',
+    shipAddress: s(e?.location, 600) || defaults?.shippingAddress || '',
+    notes: '', terms: '',
+  };
+  return {
+    enquiry: enquirySummary(e), ready: isReadyToQuote(e),
+    live: live ? { id: live.id, quoteNo: live.quoteNo, status: live.status } : null,
+    client: defaults?.client ?? null, draft,
+    items: await prefillLines(e, template), template,
+  };
 }
 
 /** Quick Capture → "Ready to quote": priced enquiries with no live quotation. */
@@ -116,13 +137,18 @@ export async function createFromEnquiry(d1: any, e: any, body: any, actor: strin
   const tpl = await getTemplate(org);
   const items = Array.isArray(body?.items) ? normalizeItems(body.items, tpl.defaultGstPct, tpl.gstMode) : await prefillLines(e, tpl);
   if (!items.length) throw httpError('No quotable item on this enquiry', 400);
-  // Region comes from the linked Customer Master row's state (never the agent).
-  const { customerId, region } = await resolveRegionForEnquiry(d1, s(e.id));
+  // A quote may override the linked client; region always follows that
+  // Customer Master row's saved geography (never the agent).
+  const pickedCustomerId = s(body?.customerId, 120);
+  const linked = await resolveRegionForEnquiry(d1, s(e.id));
+  const customerId = pickedCustomerId || linked.customerId;
+  const pickedInfo = pickedCustomerId ? await customerRegionInfo(d1, pickedCustomerId).catch(() => null) : null;
+  const region = pickedCustomerId ? (pickedInfo?.region ?? '') : linked.region;
   const now = new Date().toISOString();
-  const charges = {
+  const charges = normalizeQuoteCharges(body, {
     txDiscountMode: 'before_tax', txDiscountKind: 'pct', txDiscountValue: 0,
     shippingCharge: 0, shippingGstPct: tpl.defaultGstPct, roundOff: 0,
-  };
+  });
   const totals = computeTotals(items, charges);
   const header = {
     id: crypto.randomUUID(), quoteNo: await allocateQuoteNo(), enquiryId: s(e.id), customerId, org,
@@ -172,7 +198,6 @@ const HEADER_KEYS = [
   'customerId', 'notes', 'terms',
 ] as const;
 const LONG_HEADER_KEYS = new Set(['shipAddress', 'billingAddress', 'notes', 'terms']);
-const NUMERIC_HEADER_KEYS = ['txDiscountValue', 'shippingCharge', 'shippingGstPct', 'roundOff'] as const;
 
 /** Header + individual item edits — only while draft/issued (plan §5). */
 export async function patchQuote(d1: any, id: string, body: any, actor: string) {
@@ -216,20 +241,11 @@ export async function patchQuote(d1: any, id: string, body: any, actor: string) 
       }
     }
   }
-  if (body?.txDiscountMode !== undefined) {
-    data.txDiscountMode = String(body.txDiscountMode) === 'after_tax' ? 'after_tax' : 'before_tax';
-  }
-  if (body?.txDiscountKind !== undefined) {
-    data.txDiscountKind = String(body.txDiscountKind) === 'amount' ? 'amount' : 'pct';
-  }
-  for (const k of NUMERIC_HEADER_KEYS) {
-    if (body?.[k] === undefined) continue;
-    const v = Number(body[k]);
-    if (!Number.isFinite(v)) throw httpError(`${k} must be a number`, 400);
-    if (k === 'shippingGstPct') data[k] = clampGst(v, 0);
-    else if (k === 'roundOff') data[k] = round2(v);
-    else data[k] = Math.max(0, round2(v));
-  }
+  Object.assign(data, normalizeQuoteCharges(body ?? {}, {
+    txDiscountMode: q.txDiscountMode, txDiscountKind: q.txDiscountKind,
+    txDiscountValue: q.txDiscountValue, shippingCharge: q.shippingCharge,
+    shippingGstPct: q.shippingGstPct, roundOff: q.roundOff,
+  }));
   const beforeItems = await listItems(id);
   let items = beforeItems;
   let itemNote = '';

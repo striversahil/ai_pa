@@ -18,6 +18,7 @@ import { isOlderCopy, preserveItemMedia } from "@/enquiry/merge";
 import { useHeldSaves } from "@/hooks/useHeldSaves";
 import { isManagementPending } from "./management-review/helpers";
 import ReviewDrawer from "./management-review/ReviewDrawer";
+import QuoteReturnReviewDrawer from "./core-quote/QuoteReturnReviewDrawer";
 import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
 import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
 import { enquiryStage, STAGE_HINT, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
@@ -574,6 +575,7 @@ export default function ManagementReview() {
   // the revision is also Management (founder report 2026-12-02: the chip sat
   // next to no action).
   const [concludeBusy, setConcludeBusy] = useState(false);
+  const [returnReviewQuoteId, setReturnReviewQuoteId] = useState<string | null>(null);
   const handleConclude = useCallback(async (id: string) => {
     setConcludeBusy(true);
     setReviseError(null);
@@ -938,12 +940,25 @@ export default function ManagementReview() {
           revisePending={revisePending}
           concludeBusy={concludeBusy}
           reviseError={reviseError}
-          onConclude={() => void handleConclude(sel.id)}
+          onConclude={() => {
+            const quoteId = String((sel as any).quoteId ?? "");
+            if (quoteId) setReturnReviewQuoteId(quoteId);
+            else void handleConclude(sel.id);
+          }}
           onSave={(items, finalize, from) => handleSaveRates(sel.id, items, finalize, from)}
           onClose={closeDrawer}
         />
         </PurchasePriceProvider>
       )}
+
+      {sel && returnReviewQuoteId ? (
+        <QuoteReturnReviewDrawer
+          quoteId={returnReviewQuoteId}
+          enquiryId={sel.id}
+          onClose={() => setReturnReviewQuoteId(null)}
+          onReturned={() => setReturnReviewQuoteId(null)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -57,8 +57,9 @@ describe('quote item editor drag & drop', () => {
   });
 
   it('is shared by both create and edit quotation drawers', () => {
-    assert.match(src('components', 'core-quote', 'CreateQuoteDrawer.tsx'), /QuoteItemEditor/);
-    assert.match(src('components', 'core-quote', 'QuoteEditDetails.tsx'), /QuoteItemEditor/);
+    assert.match(src('components', 'core-quote', 'CreateQuoteDrawer.tsx'), /QuoteDraftEditor/);
+    assert.match(src('components', 'core-quote', 'QuoteEditDetails.tsx'), /QuoteDraftEditor/);
+    assert.match(src('components', 'core-quote', 'QuoteDraftEditor.tsx'), /QuoteItemEditor/);
     assert.match(src('components', 'core-quote', 'QuotationDrawer.tsx'), /QuoteEditDetails/);
   });
 });

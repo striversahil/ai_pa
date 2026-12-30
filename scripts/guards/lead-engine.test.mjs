@@ -237,7 +237,8 @@ describe("lead-engine — quotation from the enquiry header", () => {
     const editor = read("founder-os_frontend/src/components/core-quote/QuoteItemEditor.tsx");
     assert.match(editor, /showSummary/);
     const preview = read("founder-os_frontend/src/components/core-quote/CreateQuoteDrawer.tsx");
-    assert.match(preview, /showSummary=\{false\}/);
+    assert.match(read("founder-os_frontend/src/components/core-quote/QuoteDraftEditor.tsx"), /showSummary=\{false\}/);
+    assert.match(preview, /QuoteDraftEditor/);
     assert.doesNotMatch(preview, /Sub total.*GST.*Total[\s\S]*Sub total/, "totals must appear once");
   });
 });

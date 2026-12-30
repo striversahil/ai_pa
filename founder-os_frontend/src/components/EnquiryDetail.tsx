@@ -7,6 +7,7 @@ import { canView } from "@/auth/permissions";
 import { canCreateQuote } from "@/core-quote/queue";
 import CreateQuoteDrawer from "./core-quote/CreateQuoteDrawer";
 import QuotationDrawer from "./core-quote/QuotationDrawer";
+import QuoteReturnReviewDrawer from "./core-quote/QuoteReturnReviewDrawer";
 import ClientProfile from "./ClientProfile";
 import SpecificationsSection from "./SpecificationsSection";
 import { ConfirmDialog } from "./ui";
@@ -63,8 +64,10 @@ export default function EnquiryDetail({
   // Return to Quote Stage: allowed once every line the revision added is
   // decided (the server re-checks the same scope).
   const [confirmConclude, setConfirmConclude] = useState(false);
+  const [returnReviewOpen, setReturnReviewOpen] = useState(false);
   const [concludeBusy, setConcludeBusy] = useState(false);
   const [concludeError, setConcludeError] = useState<string | null>(null);
+  const localQuoteId = String(selectedEnquiry.quoteId ?? "");
   // Sent is Zoho-driven: any non-draft Zoho status auto-means internal `sent`.
   const state = enquiryRateState(selectedEnquiry);
   const sentState = String(selectedEnquiry.rateStatus ?? "");
@@ -98,7 +101,11 @@ export default function EnquiryDetail({
         onCreateQuote={() => setQuoteOpen(true)}
         onOpenQuote={selectedEnquiry.quoteId ? () => setOpenQuoteId(selectedEnquiry.quoteId!) : undefined}
         onEdit={() => onOpenEdit(selectedEnquiry)}
-        onConcludeRevision={!redacted && onConcludeRevision ? () => { setConcludeError(null); setConfirmConclude(true); } : undefined}
+        onConcludeRevision={!redacted && onConcludeRevision ? () => {
+          setConcludeError(null);
+          if (localQuoteId) setReturnReviewOpen(true);
+          else setConfirmConclude(true);
+        } : undefined}
         onToggleCopilot={() => toggleCopilot(!copilotOpen)}
         onDelete={() => setConfirmDelete(true)}
       />
@@ -160,6 +167,13 @@ export default function EnquiryDetail({
         />
       )}
       {openQuoteId && <QuotationDrawer id={openQuoteId} onClose={() => setOpenQuoteId(null)} />}
+      {returnReviewOpen && localQuoteId && (
+        <QuoteReturnReviewDrawer
+          quoteId={localQuoteId}
+          enquiryId={selectedEnquiry.id}
+          onClose={() => setReturnReviewOpen(false)}
+        />
+      )}
 
 
       <ConfirmDialog
