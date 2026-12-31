@@ -38,6 +38,47 @@ test('ap_flow activity, claims and replay exclude archived providers without del
   assert.equal(sql.prepare('SELECT count(*) AS n FROM hlp_ingested_data').get().n, 4);
 });
 
+test('legacy adoption pauses a duplicate subscription only after the signed test passes', async t => {
+  const { sql, db } = sqliteD1(['hlp_integration_instance', 'core_log']);
+  const env = { DB: db, VAULT_KEY: 'test-key', AP_FLOW_WEBHOOK_SECRET: 'test-signature' };
+  mod.bindGatewayContext({ db, env });
+  insertRow(sql, 'hlp_integration_instance', { id: 'account', provider: 'ap_flow', instanceKey: 'main', enabled: 1,
+    configJson: '{}', encryptedSecrets: await mod.encryptSecrets({ apiKey: 'test-outbound' }, env.VAULT_KEY) });
+  const oldSub = { id: 'old', name: 'Legacy', url: legacy, enabled: true, events: ['lead.created', 'message.inbound'], channels: [] };
+  const duplicate = { id: 'dup', name: 'Manual duplicate', url: endpoint, enabled: true, events: ['*'], channels: [] };
+  let pausedDuplicate = false;
+  let tested = false;
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const path = url.pathname.slice(8);
+    const method = opts.method;
+    const ok = data => Response.json({ data });
+    if (method === 'GET' && path === 'me') return ok({ api_key: { scopes: ['read', 'webhooks:manage'] } });
+    if (method === 'GET' && path === 'webhooks/events') return ok({ events: ['lead.created', 'message.inbound', 'lead.updated'] });
+    if (method === 'GET' && path === 'webhooks/subscriptions') return ok({ subscriptions: [oldSub, duplicate] });
+    if (method === 'PATCH' && path === 'webhooks/subscriptions/old') { Object.assign(oldSub, JSON.parse(opts.body)); return ok({ subscription: oldSub }); }
+    if (method === 'PATCH' && path === 'webhooks/subscriptions/dup') {
+      const body = JSON.parse(opts.body);
+      if (body.enabled === false) pausedDuplicate = true;
+      Object.assign(duplicate, body);
+      return ok({ subscription: duplicate });
+    }
+    if (method === 'POST' && path === 'webhooks/subscriptions/old/test') {
+      tested = true;
+      return ok({ delivery: { subscription_id: oldSub.id, status: 'DELIVERED', response_status: 202 } });
+    }
+    assert.fail(`${method} ${path}`);
+  });
+  const result = await mod.manageConnection('account', origin, {
+    action: 'save', events: ['lead.updated'], enabled: true, channels: [],
+  });
+  assert.equal(tested, true);
+  assert.equal(pausedDuplicate, true);
+  assert.match(result.message, /Paused 1 duplicate/);
+  assert.equal(oldSub.url, endpoint);
+  assert.equal(duplicate.enabled, false);
+  assert.match(sql.prepare("SELECT configJson FROM hlp_integration_instance WHERE id='account'").get().configJson, /"subscriptionId":"old"/);
+});
+
 test('adopt one subscription, preserve dedupe across URLs, reject forged callbacks and isolate staging', async t => {
   const { sql, db } = sqliteD1(['hlp_integration_instance', 'hlp_ingested_data', 'core_log']);
   sql.exec('CREATE UNIQUE INDEX dedup ON hlp_ingested_data(source,externalEventId)');
@@ -91,7 +132,9 @@ test('adopt one subscription, preserve dedupe across URLs, reject forged callbac
   assert.equal((await send(endpoint, 'good')).status, 202);
   assert.equal(sql.prepare(`SELECT count(*) AS n FROM hlp_ingested_data WHERE externalEventId IN ('old','expired')`).get().n, 0);
   assert.doesNotMatch(JSON.stringify([await run('status'), await run('activity')]), /rotated-secret|test-outbound|test-signature/);
-  assert.throws(() => mod.matchingSubscription([sub, sub], endpoint, legacy), /Multiple/);
+  const selected = mod.matchingSubscription([sub, { ...sub, id: 'duplicate', url: endpoint }], endpoint, legacy);
+  assert.equal(selected.sub.id, sub.id);
+  assert.equal(selected.duplicates.length, 1);
   const n = ops.length;
   env.STAGING_PROXY_SECRET = 'isolated';
   await assert.rejects(run('save'), /staging/);

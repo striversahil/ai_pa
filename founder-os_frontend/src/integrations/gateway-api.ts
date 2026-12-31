@@ -34,6 +34,7 @@ export const fetchInstances = () => api.get<InstancesPayload>("/integrations/ins
 export type ApflowStatus = {
   scopes: string[]; catalog: string[]; required: string[]; managed: boolean; legacy: boolean;
   subscription: { id: string; enabled: boolean; events: string[]; channels: string[]; lastSuccess: string; lastFailure: string } | null;
+  duplicates?: { id: string; name: string; url: string }[];
   deliveries: { id: string; event: string; at: string; status: string; http: number; attempts: number }[];
 };
 export type OutboundCall = { createdAt: string; operation: string; status: number; duration: number };

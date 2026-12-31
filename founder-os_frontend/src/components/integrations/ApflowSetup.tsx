@@ -92,6 +92,7 @@ export function ApflowSetup({ accounts, selected, onSelect, onChanged }: {
         <div className="flex items-center gap-2"><code className="min-w-0 flex-1 break-all">{selected.webhookUrl}</code><CopyButton value={selected.webhookUrl} label="Copy" /></div>
         {!data.catalog.length ? <p>Grant webhooks:manage to manage inbound events.</p> : <>
           {data.legacy && <p>The existing subscription will be tested and moved to this endpoint. Its ID and history are preserved.</p>}
+          {!!data.duplicates?.length && <p className="text-amber-600">{data.duplicates.length} duplicate subscription{data.duplicates.length === 1 ? '' : 's'} also target this account. Saving will pause them after the selected subscription passes its signed test.</p>}
           {sub && <p>Last delivery: {sub.lastSuccess ? relAgo(sub.lastSuccess) : '—'} · Last failure: {sub.lastFailure ? relAgo(sub.lastFailure) : '—'}</p>}
           <label className="flex gap-2"><input type="checkbox" checked={enabled} disabled={busy} onChange={e => setEnabled(e.target.checked)} /> Receive events</label>
           {!enabled && <p className="text-amber-600">ap_flow does not queue new events while paused. They will not arrive on resume.</p>}

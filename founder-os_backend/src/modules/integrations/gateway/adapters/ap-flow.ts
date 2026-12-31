@@ -36,7 +36,9 @@ export function apflowClient(instance: ResolvedInstance) {
       apflowError('Unsupported ap_flow operation', 400);
     }
     if (!instance.secrets.apiKey) apflowError('Re-enter the ap_flow API key in Connections');
-    const url = new URL(`${apflowBase}/${path}`);
+    const rawBase = String(instance.baseUrl || apflowBase).replace(/\/+$/, '');
+    const base = rawBase === 'https://ap-flow.connect-bui2.workers.dev' ? `${rawBase}/api/v1` : rawBase;
+    const url = new URL(`${base}/${path}`);
     for (const [key, val] of Object.entries(opts.query || {})) url.searchParams.set(key, String(val));
     const headers = new Headers({ authorization: `Bearer ${instance.secrets.apiKey}` });
     if (method !== 'GET') headers.set('Idempotency-Key', opts.idempotencyKey || crypto.randomUUID());

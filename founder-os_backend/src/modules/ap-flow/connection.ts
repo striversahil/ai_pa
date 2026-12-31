@@ -17,10 +17,20 @@ const subs = 'webhooks/subscriptions';
 // arbitrary subscription ID, URL or secret from the browser.
 export function matchingSubscription(all: Subscription[], endpoint: string, legacy: string, storedId?: string) {
   const matches = all.filter(s => s.url === endpoint || s.url === legacy);
-  if (matches.length > 1) apflowError('Multiple matching subscriptions. Reconcile duplicates before setup.');
-  const found = matches[0];
-  if (storedId && found?.id !== storedId) apflowError('Managed subscription was moved or deleted in ap_flow. Check its endpoint.');
-  return found;
+  if (!matches.length) {
+    if (storedId) apflowError('Managed subscription was moved or deleted in ap_flow. Check its endpoint.');
+    return { sub: undefined as Subscription | undefined, duplicates: [] as Subscription[] };
+  }
+  if (storedId) {
+    const found = matches.find(s => s.id === storedId);
+    if (!found) apflowError('Managed subscription was moved or deleted in ap_flow. Check its endpoint.');
+    return { sub: found, duplicates: matches.filter(s => s.id !== found.id && s.enabled) };
+  }
+  // During migration, prefer the legacy subscription because its signing
+  // secret is already configured; any manually-created duplicate is paused
+  // only after the selected subscription passes a signed test.
+  const chosen = matches.find(s => s.url === legacy) || matches[0];
+  return { sub: chosen, duplicates: matches.filter(s => s.id !== chosen.id && s.enabled) };
 }
 
 function deliveryView(d: any) {
@@ -36,13 +46,13 @@ async function testDelivery(client: ApflowClient, id: string) {
 
 async function inspect(client: ApflowClient, endpoint: string, legacy: string, storedId?: string) {
   const { scopes } = await client.ping();
-  if (!scopes.includes('webhooks:manage') && !scopes.includes('admin')) return { scopes, catalog: [] as string[], sub: undefined };
+  if (!scopes.includes('webhooks:manage') && !scopes.includes('admin')) return { scopes, catalog: [] as string[], sub: undefined, duplicates: [] };
   const [{ events }, { subscriptions }] = await Promise.all([
     client.request('GET', 'webhooks/events'), client.request('GET', subs),
   ]);
   if (!Array.isArray(events) || !Array.isArray(subscriptions)) apflowError('Invalid webhook catalog', 502);
-  const sub = matchingSubscription(subscriptions, endpoint, legacy, storedId);
-  return { scopes, catalog: events.filter(e => typeof e === 'string' && e !== '*') as string[], sub };
+  const { sub, duplicates } = matchingSubscription(subscriptions, endpoint, legacy, storedId);
+  return { scopes, catalog: events.filter(e => typeof e === 'string' && e !== '*') as string[], sub, duplicates };
 }
 
 export async function manageConnection(id: string, origin: string, body: any, actorId = '') {
@@ -61,7 +71,7 @@ export async function manageConnection(id: string, origin: string, body: any, ac
     await client.request('GET', body.operation);
     return { message: `GET ${body.operation} succeeded.` };
   }
-  const { scopes, catalog, sub } = await inspect(client, endpoint, legacy, config.subscriptionId);
+  const { scopes, catalog, sub, duplicates } = await inspect(client, endpoint, legacy, config.subscriptionId);
   const managed = !!config.subscriptionId;
   if (action === 'status') {
     const result = managed && sub ? await client.request('GET', 'webhooks/deliveries', {
@@ -71,6 +81,7 @@ export async function manageConnection(id: string, origin: string, body: any, ac
       scopes, catalog, required, managed, legacy: sub?.url === legacy,
       subscription: sub ? { id: sub.id, events: sub.events, channels: sub.channels, enabled: sub.enabled,
         lastSuccess: sub.last_success_at, lastFailure: sub.last_failure_at } : null,
+      duplicates: duplicates.map(s => ({ id: s.id, name: (s as any).name || s.id, url: s.url })),
       deliveries: (result?.deliveries || []).filter((d: any) => d.subscription_id === sub?.id).map(deliveryView),
     };
   }
@@ -114,11 +125,11 @@ export async function manageConnection(id: string, origin: string, body: any, ac
         secrets.signingSecret = String(env.AP_FLOW_WEBHOOK_SECRET);
         config.legacy = true;
       } else if (sub) {
-        if (sub.enabled) apflowError('Unmanaged active endpoint found. Check the subscription in ap_flow first.');
-        // Recover a disabled create whose secret could not be persisted.
+        // A subscription manually created in ap_flow can be adopted by rotating
+        // its signing secret now; deliveries stay blocked until we store it and
+        // prove a signed test succeeds.
         secrets.signingSecret = (await client.request('POST', `${path}/rotate`)).secret;
       } else {
-        if (env.AP_FLOW_WEBHOOK_SECRET) apflowError('No matching legacy subscription found. Check the deployed origin before creating another feed.');
         const created = await client.request('POST', subs, {
           body: { ...settings, enabled: false, name: `Founder OS · ${row.label}` },
         });
@@ -137,7 +148,13 @@ export async function manageConnection(id: string, origin: string, body: any, ac
       if (sub?.url === legacy) await client.request('PATCH', target, { body: { url: legacy, events: sub.events, channels: sub.channels, enabled: sub.enabled } });
       throw e;
     }
-    return { message: enabled ? 'Subscription saved and signed delivery verified.' : 'Subscription paused.' };
+    let paused = 0;
+    for (const duplicate of duplicates) {
+      if (duplicate.id === subscriptionId) continue;
+      await client.request('PATCH', `${subs}/${resourceId(duplicate.id)}`, { body: { enabled: false } });
+      paused += 1;
+    }
+    return { message: `${enabled ? 'Subscription saved and signed delivery verified.' : 'Subscription paused.'}${paused ? ` Paused ${paused} duplicate subscription${paused === 1 ? '' : 's'}.` : ''}` };
   } finally {
     await finish();
   }
