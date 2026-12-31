@@ -39,3 +39,12 @@ export const activateLmsVersion = (versionId: string) =>
   api.post<{ ok: boolean; id: string; title: string; activatedAt: string; unchanged: boolean }>(
     `/lms/versions/${encodeURIComponent(versionId)}/activate`, {},
   );
+
+export const bulkAddLmsModules = (sectionId: string, modules: unknown) =>
+  api.post<{
+    ok: boolean; id: string; addedCounts: { modules: number; chapters: number; cards: number; questions: number };
+    addedModuleIds: string[];
+  }>('/lms/modules/bulk-add', { sectionId, modules });
+
+export const bulkDeleteLmsModules = (moduleIds: string[]) =>
+  api.post<{ ok: boolean; id: string; deletedModuleIds: string[] }>('/lms/modules/bulk-delete', { moduleIds });

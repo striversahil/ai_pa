@@ -98,3 +98,54 @@ export const LMS_SAMPLE_COURSE = {
     },
   ],
 };
+
+export const LMS_MODULE_TEMPLATE = {
+  id: 'mod-new-module',
+  title: 'New module',
+  description: 'Describe what this module teaches.',
+  accent: 'indigo',
+  estimatedMinutes: 10,
+  quiz: {
+    requiredForCompletion: false,
+    questions: [
+      {
+        id: 'q-mod-new-module-1',
+        type: 'single_choice',
+        prompt: 'Sample module quiz question?',
+        options: [{ id: 'a', label: 'Correct option' }, { id: 'b', label: 'Other option' }],
+        correctOptionIds: ['a'],
+        explanation: 'Explain why the answer is correct.',
+      },
+    ],
+  },
+  chapters: [
+    {
+      id: 'ch-new-module-1',
+      title: 'Chapter 1',
+      cards: [
+        {
+          id: 'card-new-module-1',
+          title: 'First card',
+          description: 'Write the card explanation in markdown.',
+          conversation: [
+            { role: 'customer', name: 'Buyer', text: 'Customer question or concern.' },
+            { role: 'agent', name: 'Sales', text: 'How the sales agent should respond.' },
+          ],
+          output: 'Key takeaway for this card.',
+          estimatedMinutes: 4,
+          questions: [
+            {
+              id: 'q-card-new-module-1',
+              type: 'single_choice',
+              prompt: 'Check your understanding?',
+              options: [{ id: 'a', label: 'Correct option' }, { id: 'b', label: 'Other option' }],
+              correctOptionIds: ['a'],
+              explanation: 'Short explanation.',
+              requiredForCompletion: true,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};

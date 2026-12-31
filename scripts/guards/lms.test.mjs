@@ -16,6 +16,7 @@ const validate = await import(pathToFileURL(bundleToFile(join(BE, 'validate.ts')
 const grading = await import(pathToFileURL(bundleToFile(join(BE, 'grading.ts'))).href);
 const importer = await import(pathToFileURL(bundleToFile(join(BE, 'import.ts'))).href);
 const service = await import(pathToFileURL(bundleToFile(join(BE, 'service.ts'))).href);
+const modulesMod = await import(pathToFileURL(bundleToFile(join(BE, 'modules.ts'))).href);
 
 const COURSE = {
   schemaVersion: 1,
@@ -145,6 +146,64 @@ describe('lms import + learner flow (real SQLite)', () => {
   });
 });
 
+describe('lms bulk module management (real SQLite)', () => {
+  it('adds multiple modules at once, rejects duplicate IDs, deletes selected modules and preserves unchanged progress', async () => {
+    const { db } = sqliteD1([
+      'LmsVersion', 'LmsSection', 'LmsModule', 'LmsChapter', 'LmsCard', 'LmsQuestion',
+      'LmsProgress', 'LmsAnswer', 'core_log',
+    ]);
+    const actor = { userId: 'root-1', name: 'Root' };
+    const checked = validate.validateCourse(COURSE);
+    assert.equal(checked.ok, true);
+    await importer.publishCourse(db, checked.course, actor);
+
+    await service.markCardProgress(db, 'card-1', 'u1', 'in_progress', actor);
+    await service.submitAnswer(db, 'q-card-1', 'u1', 'a', actor);
+    await service.markCardProgress(db, 'card-1', 'u1', 'completed', actor);
+
+    const m2 = {
+      id: 'mod-2', title: 'Second module',
+      chapters: [{ id: 'ch-2', title: 'Chapter two', cards: [{ id: 'card-2', title: 'Second card', description: 'Two' }] }],
+    };
+    const m3 = {
+      id: 'mod-3', title: 'Third module',
+      chapters: [{ id: 'ch-3', title: 'Chapter three', cards: [{ id: 'card-3', title: 'Third card', output: 'Three' }] }],
+    };
+    const added = await modulesMod.bulkAddModules(db, 'sec-1', [m2, m3], actor);
+    assert.equal(added.addedCounts.modules, 2);
+    assert.deepEqual(added.addedModuleIds, ['mod-2', 'mod-3']);
+    let outline = await service.getOutline(db, 'u1');
+    assert.equal(outline.sections[0].modules.length, 3);
+    assert.equal(outline.stats.completedCards, 1, 'unchanged learner progress survives bulk add');
+
+    await assert.rejects(
+      () => modulesMod.bulkAddModules(db, 'sec-1', { ...m2, id: 'mod-4' }, actor),
+      (e) => e.status === 409 && Array.isArray(e.errors),
+      'existing card/chapter IDs are rejected',
+    );
+    await assert.rejects(
+      () => modulesMod.bulkAddModules(db, 'nope', m2, actor),
+      (e) => e.status === 404,
+    );
+
+    const deleted = await modulesMod.bulkDeleteModules(db, ['mod-2', 'mod-3'], actor);
+    assert.deepEqual(deleted.deletedModuleIds, ['mod-2', 'mod-3']);
+    outline = await service.getOutline(db, 'u1');
+    assert.equal(outline.sections[0].modules.length, 1);
+    assert.equal(outline.stats.completedCards, 1, 'remaining module progress survives bulk delete');
+
+    await assert.rejects(
+      () => modulesMod.bulkDeleteModules(db, ['mod-1'], actor),
+      (e) => e.status === 409,
+      'cannot delete the last module',
+    );
+    await assert.rejects(
+      () => modulesMod.bulkDeleteModules(db, [], actor),
+      (e) => e.status === 400,
+    );
+  });
+});
+
 describe('lms frontend + backend surface guards', () => {
   it('migration creates versioned content/progress/answer tables and capture triggers', () => {
     const mig = be('migrations', '0301_lms.sql');
@@ -161,6 +220,8 @@ describe('lms frontend + backend surface guards', () => {
     assert.match(route, /requireLmsRoot/);
     assert.match(route, /\/api\/lms\/import/);
     assert.match(route, /dryRun/);
+    assert.match(route, /\/api\/lms\/modules\/bulk-add/);
+    assert.match(route, /\/api\/lms\/modules\/bulk-delete/);
     assert.match(route, /notifyLive\(c, \{ type: 'lms'/);
     assert.match(be('src', 'worker.ts'), /registerLmsRoutes\(app\)/);
     assert.match(be('src', 'shared', 'audit-catalog.ts'), /key: 'lms\.imported'/);
@@ -187,6 +248,19 @@ describe('lms frontend + backend surface guards', () => {
     assert.match(studio, /<Modal/);
     assert.match(studio, /ConfirmDialog/);
     assert.doesNotMatch(studio, /full title=/, 'compact modal, not full-screen studio');
+    const manager = fe('components', 'lms', 'LmsModuleManager.tsx');
+    assert.match(manager, /bulkAddLmsModules/);
+    assert.match(manager, /bulkDeleteLmsModules/);
+    assert.match(manager, /Type="checkbox"|type="checkbox"/);
+    assert.match(shell, /LmsModuleManager/);
+    assert.match(shell, /sticky z-30/);
+    assert.match(shell, /--lms-header-h/);
+    const learn = fe('components', 'lms', 'LmsLearnTab.tsx');
+    assert.match(learn, /lms-sidebar-pane/);
+    assert.match(learn, /lms-reader-pane/);
+    assert.match(learn, /overflow-y-scroll/);
+    assert.match(style, /\.lms-sidebar-pane/);
+    assert.match(style, /100dvh/);
     const products = fe('components', 'lms', 'LmsProductsTab.tsx');
     assert.match(products, /import SalesProductsTab/);
     assert.match(products, /return <SalesProductsTab \/>/);

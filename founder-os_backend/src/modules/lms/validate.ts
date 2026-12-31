@@ -286,3 +286,35 @@ export function validateCourse(raw: unknown): { ok: true; course: LmsCourseInput
   if (errors.length) return { ok: false, errors };
   return { ok: true, course: { schemaVersion: 1, title, description, sections } };
 }
+
+/** Validate one module, an array of modules, or { modules: [...] } without
+ *  requiring a full course wrapper. Reuses the exact course validator so the
+ *  bulk-add path can never drift from full JSON import. Error paths are
+ *  rewritten to $.modules[...] for the module manager. */
+export function validateModulesInput(raw: unknown): { ok: true; modules: LmsModuleInput[] } | { ok: false; errors: LmsValidationError[] } {
+  let listRaw: unknown;
+  if (Array.isArray(raw)) listRaw = raw;
+  else {
+    const o = obj(raw);
+    if (o && Array.isArray(o.modules)) listRaw = o.modules;
+    else if (o && ('id' in o || 'title' in o || 'chapters' in o || 'parts' in o)) listRaw = [o];
+    else return { ok: false, errors: [{ path: '$.modules', message: 'Expected a module, an array of modules, or { "modules": [...] }' }] };
+  }
+  if (!Array.isArray(listRaw) || !listRaw.length) return { ok: false, errors: [{ path: '$.modules', message: 'At least one module is required' }] };
+  const synthetic = {
+    schemaVersion: 1,
+    title: 'Module batch',
+    sections: [{ id: 'lms-batch-section-temp', title: 'Batch', modules: listRaw }],
+  };
+  const res = validateCourse(synthetic);
+  if (!res.ok) {
+    return {
+      ok: false,
+      errors: res.errors.map((e) => ({
+        path: e.path.replace(/^\$\.sections\[0\]\.modules/, '$.modules'),
+        message: e.message,
+      })),
+    };
+  }
+  return { ok: true, modules: res.course.sections[0].modules };
+}

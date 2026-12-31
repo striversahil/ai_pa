@@ -1,7 +1,9 @@
 "use client";
 
 // LmsLearnTab.tsx — compact curriculum sidebar + card/quiz reader.
-import React, { useEffect, useMemo, useState } from 'react';
+// Desktop is a viewport-height two-pane workspace: sidebar and reader have
+// aligned independent scrollbars below the sticky LMS header.
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Menu } from 'lucide-react';
 import { Drawer } from '@/components/ui';
 import type { LmsOutline } from '@/lms/types';
@@ -31,6 +33,7 @@ export default function LmsLearnTab({ outline, focusCardId, onRefreshOutline }: 
   const [cardId, setCardId] = useState(focusCardId || fallback);
   const [quizModuleId, setQuizModuleId] = useState('');
   const [railOpen, setRailOpen] = useState(false);
+  const readerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (focusCardId) { setCardId(focusCardId); setQuizModuleId(''); }
@@ -40,6 +43,10 @@ export default function LmsLearnTab({ outline, focusCardId, onRefreshOutline }: 
     const exists = outline.sections.some((s) => s.modules.some((m) => m.chapters.some((c) => c.cards.some((k) => k.id === cardId))));
     if (!exists && fallback) { setCardId(fallback); setQuizModuleId(''); }
   }, [outline, cardId, fallback]);
+
+  useEffect(() => {
+    readerRef.current?.scrollTo({ top: 0 });
+  }, [cardId, quizModuleId]);
 
   if (!outline.version || !outline.sections.length) return null;
 
@@ -59,44 +66,45 @@ export default function LmsLearnTab({ outline, focusCardId, onRefreshOutline }: 
     />
   );
 
-  return (
-    <div className="space-y-3">
-      {resume && outline.stats ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2">
-          <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">
-              {resume.card.status === 'in_progress' ? 'Continue learning' : 'Up next'}
-            </p>
-            <p className="truncate text-xs font-bold text-[var(--text-primary)]">
-              {resume.card.title}
-              <span className="ml-1.5 font-normal text-[var(--text-tertiary)]">{resume.section.title} · {resume.module.title}</span>
-            </p>
-          </div>
-          <LmsGhostButton onClick={() => pickCard(resume.card.id)}>
-            {resume.card.status === 'in_progress' ? 'Continue' : 'Start'} <ArrowRight size={11} />
-          </LmsGhostButton>
-        </div>
-      ) : null}
+  const resumeStrip = resume && outline.stats ? (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2">
+      <div className="min-w-0">
+        <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">
+          {resume.card.status === 'in_progress' ? 'Continue learning' : 'Up next'}
+        </p>
+        <p className="truncate text-xs font-bold text-[var(--text-primary)]">
+          {resume.card.title}
+          <span className="ml-1.5 font-normal text-[var(--text-tertiary)]">{resume.section.title} · {resume.module.title}</span>
+        </p>
+      </div>
+      <LmsGhostButton onClick={() => pickCard(resume.card.id)}>
+        {resume.card.status === 'in_progress' ? 'Continue' : 'Start'} <ArrowRight size={11} />
+      </LmsGhostButton>
+    </div>
+  ) : null;
 
-      <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <aside className="hidden lg:block">
-          <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] p-2">
-            <p className="px-1 pb-1.5 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Curriculum</p>
-            <div className="lms-scroll max-h-[calc(100vh-250px)] overflow-y-auto pr-0.5">{rail}</div>
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2 lg:hidden">
+        <button
+          type="button" onClick={() => setRailOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-primary)]"
+        >
+          <Menu size={13} /> Curriculum
+        </button>
+        <span className="truncate text-[10px] font-semibold text-[var(--text-tertiary)]">{outline.version.title}</span>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
+        <aside className="lms-sidebar-pane hidden lg:block">
+          <div className="flex h-full min-h-0 flex-col rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] p-2">
+            <p className="shrink-0 px-1 pb-1.5 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Curriculum</p>
+            <div className="lms-scroll min-h-0 flex-1 overflow-y-scroll overscroll-contain pr-1">{rail}</div>
           </div>
         </aside>
 
-        <div className="min-w-0 space-y-2">
-          <div className="flex items-center justify-between gap-2 lg:hidden">
-            <button
-              type="button" onClick={() => setRailOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-primary)]"
-            >
-              <Menu size={13} /> Curriculum
-            </button>
-            <span className="truncate text-[10px] font-semibold text-[var(--text-tertiary)]">{outline.version.title}</span>
-          </div>
-
+        <div ref={readerRef} className="lms-reader-pane lms-scroll min-w-0 space-y-2">
+          {resumeStrip}
           {quizModuleId ? (
             <LmsQuizStage
               key={quizModuleId}

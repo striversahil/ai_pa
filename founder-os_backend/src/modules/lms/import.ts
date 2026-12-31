@@ -157,7 +157,7 @@ export async function diffAgainstActive(db: Db, course: LmsCourseInput) {
   };
 }
 
-export async function publishCourse(db: Db, course: LmsCourseInput, actor: { userId: string; name: string }) {
+export async function publishCourse(db: Db, course: LmsCourseInput, actor: { userId: string; name: string }, meta?: { action?: string; extra?: Record<string, unknown> }) {
   const now = new Date().toISOString();
   const staged = await stageCourse(db, course, actor, now);
   try {
@@ -165,7 +165,7 @@ export async function publishCourse(db: Db, course: LmsCourseInput, actor: { use
       db.prepare(`UPDATE "LmsVersion" SET status = 'archived' WHERE status = 'active' AND id <> ?`).bind(staged.id),
       db.prepare(`UPDATE "LmsVersion" SET status = 'active', activatedAt = ? WHERE id = ? AND status = 'staging'`).bind(now, staged.id),
     ];
-    await db.batch(withLmsImportAudit(db, statements, actor, staged.id, 'publish', { title: course.title, checksum: staged.checksum, counts: staged.counts }));
+    await db.batch(withLmsImportAudit(db, statements, actor, staged.id, meta?.action ?? 'publish', { title: course.title, checksum: staged.checksum, counts: staged.counts, ...(meta?.extra ?? {}) }));
     return { id: staged.id, checksum: staged.checksum, counts: staged.counts, activatedAt: now };
   } catch (e) {
     await deleteStagedVersion(db, staged.id).catch(() => {});

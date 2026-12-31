@@ -5,6 +5,7 @@ import { adminScopeError, notifyLive, type Bindings } from '../context';
 import { readBody, writeError } from '../http';
 import { validateCourse } from '../../modules/lms/validate';
 import { inspectCourse, diffAgainstActive, publishCourse, rollbackVersion } from '../../modules/lms/import';
+import { bulkAddModules, bulkDeleteModules } from '../../modules/lms/modules';
 import { listVersions, getActiveVersion } from '../../modules/lms/store';
 import {
   actorOf, getCardForUser, getLeaderboard, getModuleQuizForUser, getOutline,
@@ -15,6 +16,8 @@ import { requireLmsRoot, requireSalesRead } from './sales-read-access';
 const MAX_IMPORT_BYTES = 3_000_000;
 
 function lmsError(c: any, e: unknown) {
+  const errs = (e as any)?.errors;
+  if (Array.isArray(errs)) return c.json({ error: (e as any)?.message ?? 'Invalid input', errors: errs }, ((e as any)?.status ?? 400) as any);
   try { return adminScopeError(c, e); } catch { return writeError(c, e, 'LMS request failed'); }
 }
 
@@ -101,6 +104,26 @@ export function registerLmsRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const published = await publishCourse(c.env.DB, checked.course, actor);
       notifyLive(c, { type: 'lms', action: 'published', versionId: published.id });
       return c.json({ ok: true, ...published });
+    } catch (e) { return lmsError(c, e); }
+  });
+
+  app.post('/api/lms/modules/bulk-add', async (c) => {
+    try {
+      const me = await requireLmsRoot(c);
+      const body = await readBody<any>(c);
+      const out = await bulkAddModules(c.env.DB, String(body?.sectionId ?? ''), body?.modules, actorOf(me));
+      notifyLive(c, { type: 'lms', action: 'modules-added', versionId: out.id });
+      return c.json({ ok: true, ...out });
+    } catch (e) { return lmsError(c, e); }
+  });
+
+  app.post('/api/lms/modules/bulk-delete', async (c) => {
+    try {
+      const me = await requireLmsRoot(c);
+      const body = await readBody<any>(c);
+      const out = await bulkDeleteModules(c.env.DB, body?.moduleIds, actorOf(me));
+      notifyLive(c, { type: 'lms', action: 'modules-deleted', versionId: out.id });
+      return c.json({ ok: true, ...out });
     } catch (e) { return lmsError(c, e); }
   });
 

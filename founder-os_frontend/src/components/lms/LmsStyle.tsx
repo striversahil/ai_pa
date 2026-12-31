@@ -28,8 +28,20 @@ export default function LmsStyle() {
       @keyframes lmsCorrect { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,.32); } 100% { box-shadow: 0 0 0 5px rgba(16,185,129,0); } }
       .lms-shimmer { background: linear-gradient(90deg, rgba(148,163,184,.10) 25%, rgba(148,163,184,.22) 50%, rgba(148,163,184,.10) 75%); background-size: 800px 100%; animation: lmsShimmer 1.4s infinite linear; }
       @keyframes lmsShimmer { from { background-position: -400px 0; } to { background-position: 400px 0; } }
-      .lms-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
-      .lms-scroll::-webkit-scrollbar-thumb { background: var(--border-card); border-radius: 99px; }
+      .lms-scroll { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--border-card) transparent; }
+      .lms-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+      .lms-scroll::-webkit-scrollbar-track { background: transparent; }
+      .lms-scroll::-webkit-scrollbar-thumb { background: var(--border-card); border-radius: 99px; border: 2px solid transparent; background-clip: content-box; }
+      .lms-scroll::-webkit-scrollbar-thumb:hover { background: var(--text-tertiary); background-clip: content-box; }
+      @media (min-width: 1024px) {
+        .lms-sidebar-pane, .lms-reader-pane {
+          position: sticky;
+          top: calc(var(--lms-sticky-top, 0px) + var(--lms-header-h, 96px) + 4px);
+          height: calc(100dvh - var(--lms-sticky-top, 0px) - var(--lms-header-h, 96px) - 12px);
+          overflow-y: scroll;
+          overscroll-behavior: contain;
+        }
+      }
       @media (prefers-reduced-motion: reduce) {
         .lms-fade, .lms-stage, .lms-correct, .lms-shimmer, .lms-bar { animation: none !important; transition: none !important; }
       }
