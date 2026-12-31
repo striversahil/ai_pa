@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { bundleWorkerToFile } from './_bundle.mjs';
 import { sqliteD1, insertRow } from './_sqlite-d1.mjs';
 
@@ -16,6 +18,13 @@ const origin = 'https://crm.example';
 const legacy = origin + '/api/webhooks/ap-flow';
 const endpoint = origin + '/api/webhooks/ap_flow/main';
 const run = (action, params = {}) => mod.manageConnection('account', origin, { action, ...params });
+
+test('ap_flow outbound fetch avoids unsupported Workers redirect error mode', () => {
+  const adapter = readFileSync(join(import.meta.dirname, '..', '..', 'founder-os_backend', 'src', 'modules', 'integrations', 'gateway', 'adapters', 'ap-flow.ts'), 'utf8');
+  assert.match(adapter, /redirect: 'manual'/);
+  assert.doesNotMatch(adapter, /redirect: 'error'/);
+  assert.match(adapter, /unexpected redirect/);
+});
 
 test('ap_flow activity, claims and replay exclude archived providers without deleting history', async () => {
   const { sql, db } = sqliteD1(['hlp_ingested_data']);
@@ -50,6 +59,7 @@ test('adopt one subscription, preserve dedupe across URLs, reject forged callbac
   t.mock.method(globalThis, 'fetch', async (url, opts) => {
     assert.equal(url.origin, 'https://ap-flow.connect-bui2.workers.dev');
     assert.equal(opts.headers.get('authorization'), 'Bearer test-outbound');
+    assert.equal(opts.redirect, 'manual');
     const op = `${opts.method} ${url.pathname.slice(8)}`;
     ops.push(op);
     const ok = data => Response.json({ data });

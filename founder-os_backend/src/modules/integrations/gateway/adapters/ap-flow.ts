@@ -46,14 +46,15 @@ export function apflowClient(instance: ResolvedInstance) {
     let status = 0;
     try {
       const res = await fetch(url, {
-        method, headers, redirect: 'error', signal: AbortSignal.timeout(20000),
+        method, headers, redirect: 'manual', signal: AbortSignal.timeout(20000),
         body: form ? opts.body as FormData : JSON.stringify(opts.body),
       });
       status = res.status;
+      if (status >= 300 && status < 400) apflowError('ap_flow returned an unexpected redirect', 502);
       if (!res.ok) {
         const reason = status === 401 ? 'Check the API key' : status === 403 ? 'Missing permission' :
           status === 429 ? 'Rate limited; retry later' : 'Request failed';
-        apflowError(`ap_flow: ${reason} (HTTP ${status})`, 502);
+        apflowError(`ap_flow: ${reason} (HTTP ${status})`, status >= 400 && status < 500 ? status : 502);
       }
       if (opts.binary) return res as T;
       const envelope: any = await res.json();
