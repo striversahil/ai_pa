@@ -131,7 +131,11 @@ describe('lead attribution + inbound merge wiring', () => {
     const chip = readFe('components/lead-attribution/AttributionChip.tsx');
     assert.match(chip, /Primary campaign/);
     assert.match(chip, /Earlier campaign matches/);
+    assert.match(chip, /onLoadRef\.current\(\)/);
+    assert.ok(!chip.includes('Check campaign'), 'campaign name auto-loads instead of a manual check label');
     assert.ok(!chip.includes('ap-flow.connect') && !/Open in ap_flow/i.test(chip), 'no external ap_flow links');
+    assert.match(readFe('components/digital-marketing-dashboard/LeadDashboard.tsx'), /fetchDmLeadAttribution/);
+    assert.match(readFe('components/lead-engine/LeadDetailModal.tsx'), /fetchCaptureLeadAttribution/);
     const dash = readFe('components/digital-marketing-dashboard/LeadDashboard.tsx');
     assert.match(dash, /AttributionChip/);
     assert.match(dash, /refreshDmLeadAttribution/);

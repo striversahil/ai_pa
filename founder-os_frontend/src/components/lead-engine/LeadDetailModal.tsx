@@ -14,7 +14,7 @@ import { formatElapsed } from "@/lead-engine/elapsed";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { QUOTE_EVENTS, fetchPrefill } from "@/core-quote/api";
 import { fmtIstDateTime, inr } from "@/lib/format";
-import { refreshCaptureLeadAttribution } from "@/lead-attribution/api";
+import { fetchCaptureLeadAttribution, refreshCaptureLeadAttribution } from "@/lead-attribution/api";
 import AttributionChip from "@/components/lead-attribution/AttributionChip";
 import LeadStageChip from "./LeadStageChip";
 import NewLeadModal from "./NewLeadModal";
@@ -67,7 +67,9 @@ export default function LeadDetailModal({ lead, nowMs, onClose, onChanged, onCre
           <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">Campaign</span>
           <AttributionChip
             attribution={lead.attribution}
+            leadId={lead.id}
             leadLabel={lead.leadNo}
+            onLoad={() => fetchCaptureLeadAttribution(lead.id)}
             onRefresh={async () => {
               const res = await refreshCaptureLeadAttribution(lead.id);
               onChanged();

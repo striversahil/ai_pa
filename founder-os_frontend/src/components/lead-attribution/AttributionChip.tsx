@@ -2,27 +2,32 @@
 
 // AttributionChip — compact campaign label + details modal for a digital lead.
 // Shared by Digital Marketing Dashboard and Sales Quick Capture. Pure UI:
-// callers supply the refresh request (domain api), so no fetch lives here.
-import { useEffect, useState } from "react";
+// callers supply load/refresh requests (domain api), so no fetch lives here.
+import { useEffect, useRef, useState } from "react";
 import Modal from "@/components/Modal";
 import { fmtIstDateTime } from "@/lib/format";
 import type { LeadAttribution, LeadAttributionMatch } from "@/lead-attribution/types";
 
 export interface AttributionChipProps {
   attribution?: LeadAttribution | null;
+  leadId?: string;
   leadLabel?: string;
+  /** Auto-resolve a missing snapshot (GET; cached or resolved server-side). */
+  onLoad?: () => Promise<{ attribution: LeadAttribution | null }>;
+  /** Force-refresh the snapshot from the modal button (POST). */
   onRefresh?: () => Promise<{ attribution: LeadAttribution | null }>;
   interactive?: boolean;
   className?: string;
 }
 
-function chipText(attribution?: LeadAttribution | null): string {
+function chipText(attribution: LeadAttribution | null | undefined, loading: boolean): string {
   const primary = attribution?.primary;
   if (primary) {
     const campaign = primary.campaignName || primary.adName || primary.subject || "Campaign";
     return `${primary.channelLabel} · ${campaign}`;
   }
-  return attribution?.resolvedAt ? "No campaign match" : "Check campaign";
+  if (loading) return "Loading campaign…";
+  return "No campaign match";
 }
 
 function matchRows(match: LeadAttributionMatch): Array<[string, string]> {
@@ -55,7 +60,9 @@ function MatchCard({ match }: { match: LeadAttributionMatch }) {
 
 export default function AttributionChip({
   attribution,
+  leadId,
   leadLabel,
+  onLoad,
   onRefresh,
   interactive = true,
   className = "",
@@ -64,10 +71,24 @@ export default function AttributionChip({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
+  const onLoadRef = useRef(onLoad);
+  onLoadRef.current = onLoad;
 
-  useEffect(() => { setCurrent(attribution ?? null); }, [attribution]);
+  // Auto-resolve missing snapshots so the campaign name appears without a click.
+  useEffect(() => {
+    setCurrent(attribution ?? null);
+    if (attribution?.resolvedAt || !onLoadRef.current) return;
+    let cancelled = false;
+    setLoading(true);
+    setErr("");
+    onLoadRef.current()
+      .then((res) => { if (!cancelled) setCurrent(res.attribution ?? null); })
+      .catch(() => { /* keep the chip quiet; Refresh stays available in the modal */ })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [attribution, leadId]);
 
-  const text = chipText(current);
+  const text = chipText(current, loading);
   const baseClass = `inline-flex items-center gap-1 rounded-full border border-[var(--border-card)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] ${className}`;
 
   if (!interactive) {
@@ -88,11 +109,6 @@ export default function AttributionChip({
     }
   };
 
-  const openModal = () => {
-    setOpen(true);
-    if (!current?.resolvedAt && onRefresh) void refresh();
-  };
-
   const primary = current?.primary ?? null;
   const earlier = (current?.matches ?? []).filter((m) => m !== primary);
 
@@ -100,7 +116,7 @@ export default function AttributionChip({
     <>
       <button
         type="button"
-        onClick={(e) => { e.stopPropagation(); openModal(); }}
+        onClick={(e) => { e.stopPropagation(); setOpen(true); }}
         title="Show which campaign this lead arrived from"
         className={`${baseClass} cursor-pointer hover:border-[var(--color-brand-indigo)]/40 hover:text-[var(--text-primary)]`}
       >

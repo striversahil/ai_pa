@@ -5,7 +5,7 @@
 // shows the sales agent's mandatory reason.
 import { useState } from "react";
 import { deleteDigitalLead } from "@/digital-marketing/api";
-import { refreshDmLeadAttribution } from "@/lead-attribution/api";
+import { fetchDmLeadAttribution, refreshDmLeadAttribution } from "@/lead-attribution/api";
 import AttributionChip from "@/components/lead-attribution/AttributionChip";
 import type { DmLeadDashboard, DmLeadRow } from "@/digital-marketing/types";
 
@@ -54,7 +54,9 @@ function LeadCard({ lead, onDeleted }: { lead: DmLeadRow; onDeleted: () => void 
         ) : null}
         <AttributionChip
           attribution={lead.attribution}
+          leadId={lead.id}
           leadLabel={lead.leadNo}
+          onLoad={() => fetchDmLeadAttribution(lead.id)}
           onRefresh={() => refreshDmLeadAttribution(lead.id)}
         />
         <span className="ml-auto font-mono text-[10px] text-[var(--text-tertiary)]">{lead.occurredAt}</span>
