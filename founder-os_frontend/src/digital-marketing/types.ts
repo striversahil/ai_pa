@@ -1,5 +1,7 @@
 // digital-marketing/types.ts — live DM lead dashboard payload (mirror of
 // founder-os_backend/src/modules/dm-leads/service.ts#getDigitalMarketingLeadDashboard).
+import type { LeadAttribution } from "@/lead-attribution/types";
+
 export type DmLeadStage = "new" | "qualified" | "unqualified";
 
 export interface DmLeadRow {
@@ -19,6 +21,7 @@ export interface DmLeadRow {
   estNumber: string;
   reason: string;
   unqualifiedBy: string;
+  attribution?: LeadAttribution | null;
 }
 
 /** Product Database tab — read-only catalogue + type choices + media counts. */

@@ -172,6 +172,34 @@ export async function deleteDmLeadOrigin(db: any, leadId: string): Promise<boole
   }
 }
 
+export interface UnattendedApflowLead {
+  leadId: string;
+  apflowLeadId: string;
+  contactPhone: string;
+  contactEmail: string;
+}
+
+/** New (unattended) ap_flow capture leads for phone/email fallback merging. */
+export async function listUnattendedApflowLeads(db: any): Promise<UnattendedApflowLead[]> {
+  try {
+    const res: any = await db.prepare(
+      `SELECT d.leadId, d.apflowLeadId, l.contactPhone, l.contactEmail
+         FROM hlp_dm_lead d
+         INNER JOIN "core_lead" l ON l."id" = d.leadId
+        WHERE d.origin = 'ap_flow' AND l."stage" = 'new'
+        ORDER BY l."createdAt" DESC LIMIT 500`,
+    ).all().catch(() => null);
+    return ((res?.results ?? []) as any[]).map((r) => ({
+      leadId: String(r.leadId ?? ''),
+      apflowLeadId: String(r.apflowLeadId ?? ''),
+      contactPhone: String(r.contactPhone ?? ''),
+      contactEmail: String(r.contactEmail ?? ''),
+    })).filter((r) => r.leadId);
+  } catch {
+    return [];
+  }
+}
+
 export async function listDmLeadsInRange(db: any, from: string, to: string): Promise<any[]> {
   try {
     const res: any = await db.prepare(

@@ -6,6 +6,7 @@ import type { CaptureLead } from "@/lead-engine/types";
 import { fmtIstDateTime } from "@/lib/format";
 import { isFollowUpOverdue } from "@/lead-engine/followups";
 import { formatElapsed } from "@/lead-engine/elapsed";
+import AttributionChip from "@/components/lead-attribution/AttributionChip";
 import LeadStageChip from "./LeadStageChip";
 
 // One Quick Capture row: the raw language is the subject, plus source and a
@@ -32,6 +33,7 @@ export default function LeadRow({ lead, nowMs = Date.now(), onOpen }: {
         <span className="font-mono text-[11px] font-bold text-[var(--color-brand-indigo)]">{title}</span>
         <LeadStageChip stage={lead.stage} />
         {lead.sourceName ? <Badge tone="neutral">{lead.sourceName}</Badge> : null}
+        {lead.attribution ? <AttributionChip attribution={lead.attribution} interactive={false} /> : null}
         {lead.estNumber ? <Badge tone="neutral">{lead.estNumber}</Badge> : null}
         {lead.followupCount ? <Badge tone="neutral">{lead.followupCount} follow-up{lead.followupCount === 1 ? "" : "s"}</Badge> : null}
         {nextAt ? (

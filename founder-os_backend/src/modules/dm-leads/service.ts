@@ -23,6 +23,8 @@ import {
   recordDmLeadOrigin,
   type DigitalLeadSummary,
 } from './store';
+import { deleteLeadAttribution, getLeadAttributions } from './attribution-store';
+import type { LeadAttribution } from './attribution-pure';
 import { isDmCaptureSource, DM_CAPTURE_SOURCES } from './sources';
 
 /** Saved on the Quick Capture row when Digital Marketing deletes an unattended
@@ -93,6 +95,7 @@ export async function deleteDigitalLead(
     const closed = await unqualifyCaptureLead(db, id, DM_DELETE_REMARK, actor);
     if (!closed.ok) return { ok: false, error: closed.error ?? 'delete failed' };
     await deleteDmLeadOrigin(db, id);
+    await deleteLeadAttribution(db, id);
     return { ok: true };
   } catch (e: any) {
     return { ok: false, error: e?.message ?? 'delete failed' };
@@ -116,6 +119,7 @@ export interface DmLeadRow {
   estNumber: string;
   reason: string;
   unqualifiedBy: string;
+  attribution?: LeadAttribution | null;
 }
 
 export async function getDigitalMarketingLeadDashboard(
@@ -134,6 +138,7 @@ export async function getDigitalMarketingLeadDashboard(
     .filter((r) => String(r?.stage ?? '') === 'qualified' && String(r?.enquiryId ?? ''))
     .map((r) => String(r.enquiryId));
   const labels = await enquiryLabelsByIds(db, qualifiedIds);
+  const attributions = await getLeadAttributions(db, rows.map((r) => String(r?.id ?? '')));
 
   const out: DmLeadRow[] = rows.map((r) => {
     const stage = String(r?.stage ?? '');
@@ -158,6 +163,7 @@ export async function getDigitalMarketingLeadDashboard(
       estNumber: String(r?.estNumber ?? ''),
       reason: stage === 'unqualified' ? String(r?.reasonDetail ?? '') : '',
       unqualifiedBy: String(r?.unqualifiedBy ?? ''),
+      attribution: attributions.get(String(r?.id ?? '')) ?? null,
     };
   });
 

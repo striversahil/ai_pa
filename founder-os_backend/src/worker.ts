@@ -101,6 +101,7 @@ import { registerOrgRoutes } from './worker/routes/org';
 import { registerOrgChartRoutes } from './worker/routes/org-chart';
 import { registerDashboardRoutes } from './worker/routes/dashboards';
 import { registerLeadRoutes } from './worker/routes/leads';
+import { registerLeadAttributionRoutes } from './worker/routes/leads-attribution';
 import { registerLeadFollowupRoutes } from './worker/routes/lead-followups';
 import { registerAiRoutes } from './worker/routes/ai';
 import { scheduled } from './worker/cron';
@@ -199,6 +200,7 @@ registerOrgRoutes(app);
 registerOrgChartRoutes(app);
 registerDashboardRoutes(app);
 registerLeadRoutes(app);
+registerLeadAttributionRoutes(app);
 registerLeadFollowupRoutes(app);
 registerAiRoutes(app);
 // Attendance scanner: HR tools (office QR + pairing codes) and the paired phone.

@@ -20,6 +20,7 @@ import { withUnqualifiedCounts, withUnqualifiedStage } from '../../modules/enqui
 import { canUseCaptureDesk } from '../../modules/lead-followups/access';
 import { listFollowupSummaries } from '../../modules/lead-followups/store';
 import { mirrorLeadFollowupsToEnquiry } from '../../modules/lead-followups/service';
+import { getLeadAttributions } from '../../modules/dm-leads/attribution-store';
 
 function shapeLead(r: any): any {
   return {
@@ -246,8 +247,13 @@ export function registerLeadRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const totalPages = Math.max(1, Math.ceil(total / limit));
       const pageRows = scoped.slice((page - 1) * limit, page * limit);
       const summaries = await listFollowupSummaries(db, pageRows.map((r) => String(r.id)));
+      const attributions = await getLeadAttributions(db, pageRows.map((r) => String(r.id)));
       return c.json({
-        leads: pageRows.map((r) => ({ ...shapeLead(r), ...(summaries.get(String(r.id)) ?? {}) })),
+        leads: pageRows.map((r) => ({
+          ...shapeLead(r),
+          ...(summaries.get(String(r.id)) ?? {}),
+          attribution: attributions.get(String(r.id)) ?? null,
+        })),
         total, page, limit, totalPages, scope: caller.scope,
       });
     } catch (e: any) {

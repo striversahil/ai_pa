@@ -14,6 +14,8 @@ import { formatElapsed } from "@/lead-engine/elapsed";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { QUOTE_EVENTS, fetchPrefill } from "@/core-quote/api";
 import { fmtIstDateTime, inr } from "@/lib/format";
+import { refreshCaptureLeadAttribution } from "@/lead-attribution/api";
+import AttributionChip from "@/components/lead-attribution/AttributionChip";
 import LeadStageChip from "./LeadStageChip";
 import NewLeadModal from "./NewLeadModal";
 import UnqualifyDialog from "./UnqualifyDialog";
@@ -61,6 +63,18 @@ export default function LeadDetailModal({ lead, nowMs, onClose, onChanged, onCre
   return (
     <Modal wide title={lead.leadNo || "Lead"} subtitle={subtitle} onClose={onClose} headerRight={<LeadStageChip stage={lead.stage} />}>
       <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">Campaign</span>
+          <AttributionChip
+            attribution={lead.attribution}
+            leadLabel={lead.leadNo}
+            onRefresh={async () => {
+              const res = await refreshCaptureLeadAttribution(lead.id);
+              onChanged();
+              return res;
+            }}
+          />
+        </div>
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Fact label="Lead no." value={lead.leadNo} />
           <Fact label="Source" value={lead.sourceName || lead.sourceRaw} />

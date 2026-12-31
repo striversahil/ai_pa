@@ -5,6 +5,8 @@
 // shows the sales agent's mandatory reason.
 import { useState } from "react";
 import { deleteDigitalLead } from "@/digital-marketing/api";
+import { refreshDmLeadAttribution } from "@/lead-attribution/api";
+import AttributionChip from "@/components/lead-attribution/AttributionChip";
 import type { DmLeadDashboard, DmLeadRow } from "@/digital-marketing/types";
 
 const STAGE_META: Record<string, { label: string; cls: string }> = {
@@ -50,6 +52,11 @@ function LeadCard({ lead, onDeleted }: { lead: DmLeadRow; onDeleted: () => void 
         {lead.sourceName ? (
           <span className="rounded-full border border-[var(--border-card)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">{lead.sourceName}</span>
         ) : null}
+        <AttributionChip
+          attribution={lead.attribution}
+          leadLabel={lead.leadNo}
+          onRefresh={() => refreshDmLeadAttribution(lead.id)}
+        />
         <span className="ml-auto font-mono text-[10px] text-[var(--text-tertiary)]">{lead.occurredAt}</span>
       </div>
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[var(--text-secondary)]">

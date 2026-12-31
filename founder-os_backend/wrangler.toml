@@ -19,6 +19,14 @@ binding = "DB"
 database_name = "waba-worker"
 database_id = "45619af3-feab-48d3-b442-df18f4eadc9b"
 
+# Read-only attribution source: ap_flow Global Inbox campaign/recipient data.
+# Only SELECT queries run against this binding (modules/dm-leads/attribution.ts).
+# Production only — staging keeps its isolated bindings and uses snapshots.
+[[d1_databases]]
+binding = "APFLOW_DB"
+database_name = "apflow-db"
+database_id = "e7d765b1-a801-40b0-a255-8de43ebd3f8c"
+
 [[kv_namespaces]]
 binding = "CHAT_FILES"
 id = "233eb9aa540f48a9a2e21b993252f1aa"

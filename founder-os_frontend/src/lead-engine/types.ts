@@ -1,5 +1,7 @@
 // lead-engine/types.ts — Lead Engine capture pipeline shapes.
 // mirror: founder-os_backend/src/modules/core/leads.ts (capture section).
+import type { LeadAttribution } from "@/lead-attribution/types";
+
 export type CaptureStage = "new" | "qualified" | "unqualified";
 
 export interface CaptureLead {
@@ -35,6 +37,8 @@ export interface CaptureLead {
   followupCount?: number;
   lastFollowupAt?: string;
   nextFollowUpAt?: string;
+  /** Campaign attribution snapshot (ap_flow WhatsApp/Meta/email campaigns). */
+  attribution?: LeadAttribution | null;
 }
 
 export type FollowupAttachmentType = "image" | "video" | "pdf";

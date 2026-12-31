@@ -19,6 +19,12 @@ import {
   type DigitalLeadSummary,
 } from '../dm-leads/store';
 import { resolveSalesHeadId } from '../dm-leads/sales-head';
+import { resolveAndSaveApflowAttribution } from '../dm-leads/attribution';
+import {
+  findUnattendedApflowLeadByContact,
+  mergeInboundMessageIntoCapture,
+  type MergeInboundMessage,
+} from './merge';
 import {
   APFLOW_DECISION_MODEL,
   buildCaptureInput,
@@ -39,6 +45,7 @@ export interface ApflowProcessOutcome {
   coreRefId?: string;
   liveEvent?: string;
   digitalLead?: DigitalLeadSummary | null;
+  merged?: boolean;
 }
 
 /** The Decisions API lives on OpenRouter; pick the enabled provider that owns
@@ -85,11 +92,40 @@ async function captureAcceptedApflowLead(
   row: IngestRow,
   lead: ApflowLead,
   decision: ApflowDecision,
+  mergeMessage?: MergeInboundMessage | null,
 ): Promise<ApflowProcessOutcome> {
   const db = ctx.db;
   const reservation = await reserveApflowLead(db, lead.id);
   if (reservation.kind !== 'claimed') {
-    const existing = reservation.kind === 'existing' ? reservation.leadId : '';
+    let existing = reservation.kind === 'existing' ? reservation.leadId : '';
+    // A simultaneous first message lost the claim while the winner is still
+    // finishing createCaptureLead — wait briefly and merge instead of dropping it.
+    if (mergeMessage && !existing) {
+      for (let attempt = 0; attempt < 4 && !existing; attempt += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 150 * (attempt + 1)));
+        existing = await findDmLeadByApflowId(db, lead.id);
+      }
+    }
+    if (mergeMessage && existing) {
+      const merged = await mergeInboundMessageIntoCapture(db, existing, mergeMessage);
+      await markProcessed(
+        db,
+        row.id,
+        JSON.stringify({
+          duplicate: true,
+          mergedInto: existing,
+          apflowLeadId: lead.id,
+          captureLeadId: existing,
+          merged: merged.merged,
+        }),
+        existing,
+      );
+      return {
+        ok: true,
+        coreRefId: existing,
+        ...(merged.merged ? { merged: true, liveEvent: 'leads' } : {}),
+      };
+    }
     await markProcessed(
       db,
       row.id,
@@ -118,6 +154,7 @@ async function captureAcceptedApflowLead(
       JSON.stringify({ decision, apflowLeadId: lead.id, captureLeadId: created.id }),
       created.id,
     );
+    await resolveAndSaveApflowAttribution(ctx.env, db, created.id);
     const digitalLead = await getDigitalLeadSummary(db, created.id);
     return { ok: true, coreRefId: created.id, liveEvent: 'leads', digitalLead };
   } catch (e: any) {
@@ -144,14 +181,57 @@ async function processApflowInboundMessage(
     await markProcessed(db, row.id, JSON.stringify({ skipped: 'inbound message has no lead/conversation id', messageId: msg.messageId }), '');
     return { ok: true };
   }
+  const mergeMessage: MergeInboundMessage = {
+    body: msg.body,
+    contactName: msg.contactName,
+    company: msg.company,
+    contactPhone: msg.contactPhone,
+    contactEmail: msg.contactEmail,
+  };
   const existing = await findDmLeadByApflowId(db, apflowLeadId);
   if (existing) {
-    await markProcessed(db, row.id, JSON.stringify({ duplicate: true, apflowLeadId, captureLeadId: existing, messageId: msg.messageId }), existing);
-    return { ok: true, coreRefId: existing, liveEvent: 'leads' };
+    const merged = await mergeInboundMessageIntoCapture(db, existing, mergeMessage);
+    await markProcessed(
+      db,
+      row.id,
+      JSON.stringify({
+        duplicate: true,
+        apflowLeadId,
+        captureLeadId: existing,
+        messageId: msg.messageId,
+        merged: merged.merged,
+      }),
+      existing,
+    );
+    return {
+      ok: true,
+      coreRefId: existing,
+      ...(merged.merged ? { merged: true, liveEvent: 'leads' } : {}),
+    };
   }
   if (!msg.body.trim()) {
     await markProcessed(db, row.id, JSON.stringify({ skipped: 'inbound message has no text content', apflowLeadId, messageId: msg.messageId }), '');
     return { ok: true };
+  }
+  const contactLeadId = await findUnattendedApflowLeadByContact(db, mergeMessage);
+  if (contactLeadId) {
+    const merged = await mergeInboundMessageIntoCapture(db, contactLeadId, mergeMessage);
+    await markProcessed(
+      db,
+      row.id,
+      JSON.stringify({
+        mergedInto: contactLeadId,
+        apflowLeadId,
+        messageId: msg.messageId,
+        merged: merged.merged,
+      }),
+      contactLeadId,
+    );
+    return {
+      ok: true,
+      coreRefId: contactLeadId,
+      ...(merged.merged ? { merged: true, liveEvent: 'leads' } : {}),
+    };
   }
   const lead = inboundMessageAsLead(msg);
   let decision: ApflowDecision;
@@ -166,7 +246,7 @@ async function processApflowInboundMessage(
     await markProcessed(db, row.id, JSON.stringify({ decision, apflowLeadId, captureLeadId: '', messageId: msg.messageId }), '');
     return { ok: true };
   }
-  return captureAcceptedApflowLead(ctx, row, lead, decision);
+  return captureAcceptedApflowLead(ctx, row, lead, decision, mergeMessage);
 }
 
 export async function processApflowIngestRow(

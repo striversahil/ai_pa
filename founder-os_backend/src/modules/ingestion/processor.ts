@@ -29,6 +29,7 @@ export interface ProcessOutcome {
   liveEvent?: string;
   skipped?: string;
   digitalLead?: DigitalLeadSummary | null;
+  merged?: boolean;
 }
 
 function systemViewer(source: string): any {
