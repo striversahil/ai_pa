@@ -221,7 +221,7 @@ describe('Sales tabs: Analyzer removed, Dispatch beside Quotes, frequent tabs hi
     assert.equal(tabs.includes('"analyzer"'), false);
     assert.equal(tabs.includes('key: "analyzer"'), false);
     assert.match(tabs, /analyzer: "quotation"/);
-    const order = ['key: "quick-capture"', 'key: "quotation"', 'key: "dispatch"', 'key: "products"'].map((x) => tabs.indexOf(x));
+    const order = ['key: "quick-capture"', 'key: "quotation"', 'key: "dispatch"', 'key: "lms"'].map((x) => tabs.indexOf(x));
     assert.ok(order.every((n) => n > 0) && order[0] < order[1] && order[1] < order[2] && order[2] < order[3], 'Lead Engine → Quotes → Dispatch → Products');
     for (const key of ['quick-capture', 'quotation', 'dispatch']) {
       const line = tabs.split('\n').find((l) => l.includes(`key: "${key}"`)) ?? '';

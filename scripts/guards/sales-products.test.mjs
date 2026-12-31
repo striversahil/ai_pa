@@ -95,9 +95,11 @@ describe('sales-products backend surface', () => {
     const route = be('src', 'worker', 'routes', 'sales-products.ts');
     assert.match(route, /registerSalesProductRoutes/);
     assert.match(route, /app\.get\('\/api\/sales\/products'/);
-    assert.match(route, /ScopeKeys\.Telecalling/);
-    assert.match(route, /ScopeKeys\.SalesHead/);
-    assert.match(route, /ScopeKeys\.Sales/);
+    const access = be('src', 'worker', 'routes', 'sales-read-access.ts');
+    assert.match(route, /requireSalesRead/);
+    assert.match(access, /ScopeKeys\.Telecalling/);
+    assert.match(access, /ScopeKeys\.SalesHead/);
+    assert.match(access, /ScopeKeys\.Sales/);
     assert.equal(existsSync(join(BACKEND_DIR, 'src', 'routes', 'sales-products.ts')), false, 'Worker-only; Express stays frozen');
     assert.match(be('src', 'worker.ts'), /registerSalesProductRoutes\(app\)/);
   });
@@ -113,17 +115,20 @@ describe('sales-products backend surface', () => {
 });
 
 describe('sales-products frontend surface', () => {
-  it('adds Products to the shared Sales tabs on both Sales surfaces', () => {
+  it('mounts Products inside the shared Sales LMS tab on both Sales surfaces', () => {
     const tabs = fe('sales', 'tabs.ts');
-    assert.match(tabs, /"products"/);
-    assert.match(tabs, /label: "Products"/);
-    assert.match(tabs, /canView\(me, "telecalling"\)\) out\.push\(\{ key: "products"/);
+    assert.match(tabs, /"lms"/);
+    assert.match(tabs, /label: "LMS"/);
+    assert.match(tabs, /canView\(me, "telecalling"\)\) out\.push\(\{ key: "lms"/);
+    assert.match(tabs, /products: "lms"/);
     const sales = fe('components', 'SalesWorkspace.tsx');
-    assert.match(sales, /SalesProductsTab/);
-    assert.match(sales, /active === "products"/);
+    assert.match(sales, /LmsShell/);
+    assert.match(sales, /active === "lms"/);
     const head = fe('views', 'workspace', 'SalesHeadDashboard.tsx');
-    assert.match(head, /SalesProductsTab/);
-    assert.match(head, /products: SalesProductsTab/);
+    assert.match(head, /LmsShell/);
+    assert.match(head, /lms: LmsShell/);
+    const products = fe('components', 'lms', 'LmsProductsTab.tsx');
+    assert.match(products, /SalesProductsTab/);
   });
 
   it('reuses the read-only shared attachment gallery and live hook', () => {

@@ -19,7 +19,7 @@ import { SectionTabs } from "@/components/ui";
 const TelecallingDashboard = dynamic(() => import("./TelecallingDashboard"), { ssr: false });
 const CampaignsPanel = dynamic(() => import("./campaigns/CampaignsPanel"), { ssr: false });
 const QuotationBoard = dynamic(() => import("./core-quote/QuotationBoard"), { ssr: false });
-const SalesProductsTab = dynamic(() => import("./sales-products/SalesProductsTab"), { ssr: false });
+const LmsShell = dynamic(() => import("./lms/LmsShell"), { ssr: false });
 const LeadEnginePanel = dynamic(() => import("./lead-engine/LeadEnginePanel"), { ssr: false });
 const DigitalLeadAlert = dynamic(() => import("./lead-engine/DigitalLeadAlert"), { ssr: false });
 const MasterDataView = dynamic(() => import("./master-data/MasterDataView"), { ssr: false });
@@ -46,13 +46,13 @@ export default function SalesWorkspace() {
   return (
     <SectionTabs
       title="Sales"
-      subtitle="Leaderboard, lead engine, quotes, dispatch, products, customer book, field objections — one place."
+      subtitle="Leaderboard, lead engine, quotes, dispatch, LMS, customer book, field objections — one place."
       tabs={tabs.map((t) => ({ key: t.key, label: t.label, icon: t.icon, emphasis: t.emphasis, count: t.count }))}
       active={active}
       onChange={(k) => setActive(k)}
     >
       {active === "quotation" && <QuotationBoard />}
-      {active === "products" && <SalesProductsTab />}
+      {active === "lms" && <LmsShell />}
       {active === "quick-capture" && (
         <LeadEnginePanel
           openCaptureSignal={leadCaptureSignal}

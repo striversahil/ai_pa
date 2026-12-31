@@ -15,7 +15,7 @@ import { hasSalesManagerAccess } from "@/components/sales-controller-panel/helpe
 import { useCampaignAccess } from "@/campaigns/api";
 import { useDelegatedToMeCount } from "@/core-quote/useDelegatedToMeCount";
 
-export type SalesTab = "quotation" | "products" | "quick-capture" | "leaderboard" | "campaigns" | "master" | "dispatch" | "field" | "objections" | "controller";
+export type SalesTab = "quotation" | "lms" | "quick-capture" | "leaderboard" | "campaigns" | "master" | "dispatch" | "field" | "objections" | "controller";
 
 export interface SalesTabDef {
   key: SalesTab;
@@ -30,7 +30,7 @@ export interface SalesTabDef {
 export const SALES_TAB_STORAGE_KEY = "sales_tab";
 
 /** One-time rename (2026-12-09): a pick stored under the old keys lands on the renamed tab. */
-export const LEGACY_SALES_TABS: Record<string, SalesTab> = { followup: "quotation", enquiries: "quick-capture", analyzer: "quotation" };
+export const LEGACY_SALES_TABS: Record<string, SalesTab> = { followup: "quotation", enquiries: "quick-capture", analyzer: "quotation", products: "lms" };
 
 /** Tabs this viewer may open (controller sits last so agent tabs never shift). */
 export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActive: (t: SalesTab) => void } {
@@ -57,9 +57,9 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     if (canView(me, "crm") || canView(me, "telecalling") || canView(me, "dispatch")) {
       out.push({ key: "dispatch", label: "Dispatch", icon: "🚚", emphasis: true });
     }
-    // Products: read-only Product Line encyclopedia for Sales (all specs,
-    // resolved required specs by type, every attachment preview/download).
-    if (canView(me, "telecalling")) out.push({ key: "products", label: "Products", icon: "📚" });
+    // Sales Academy (LMS): learning modules, progress, leaderboard and the
+    // product knowledge library (the old Products tab now lives inside LMS).
+    if (canView(me, "telecalling")) out.push({ key: "lms", label: "LMS", icon: "🎓", emphasis: false });
     // Campaigns: timed dialer campaigns — sales head / root and team leads only.
     if (canCampaigns) out.push({ key: "campaigns", label: "Campaigns", icon: "🎯" });
     if (caps.canView) out.push({ key: "master", label: "Customer Master", icon: "👥" });

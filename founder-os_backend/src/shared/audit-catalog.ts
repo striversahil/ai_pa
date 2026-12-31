@@ -46,12 +46,11 @@ export const AUDIT_CATALOG: readonly AuditEventDef[] = [
 // ── Master data (Customer Master) ───────────────────────────────────────────
 // The client book is the record every other module keys on: a wrong overwrite is
 // unrecoverable from the row alone, so every write is a CRITICAL mutation.
-  { key: 'customer.created', domain: 'master-data', status: 'covered', atomic: true,
-    summary: 'A client was added to the Customer Master',
-    file: 'src/modules/master-data/upsert.ts' },
-  { key: 'customer.updated', domain: 'master-data', status: 'covered', atomic: true,
-    summary: 'A client record was edited',
-    file: 'src/modules/master-data/upsert.ts' },
+  { key: 'lms.imported', domain: 'lms', status: 'covered', atomic: true, summary: 'An LMS curriculum version was published or restored', file: 'src/modules/lms/audit.ts' },
+  { key: 'lms.progress_recorded', domain: 'lms', status: 'covered', atomic: false, summary: 'A learner viewed or completed an LMS card', file: 'src/modules/lms/audit.ts' },
+  { key: 'lms.question_answered', domain: 'lms', status: 'covered', atomic: false, summary: 'A learner answered an LMS question', file: 'src/modules/lms/audit.ts' },
+  { key: 'customer.created', domain: 'master-data', status: 'covered', atomic: true, summary: 'A client was added to the Customer Master', file: 'src/modules/master-data/upsert.ts' },
+  { key: 'customer.updated', domain: 'master-data', status: 'covered', atomic: true, summary: 'A client record was edited', file: 'src/modules/master-data/upsert.ts' },
   { key: 'customer.imported', domain: 'master-data', status: 'covered', atomic: true,
     summary: 'Clients were imported or re-imported from a file',
     file: 'src/modules/master-data/upsert.ts' },

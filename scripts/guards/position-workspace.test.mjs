@@ -137,9 +137,10 @@ describe('position workspace builder (phase 1, root-only)', () => {
     // 2026-12-15: Quick Capture became the Lead Engine — LeadEnginePanel
     // mounts the real EnquiryTracker (board toggle hidden) beside Quick
     // Capture and Queries.
-    for (const panel of ['TelecallingDashboard', 'LeadEnginePanel', 'QuotationBoard', 'SalesProductsTab', 'MasterDataView', 'SalesDispatchPanel', 'FieldStaffPanel', 'SalesObjectionsPanel', 'SalesControllerPanel']) {
+    for (const panel of ['TelecallingDashboard', 'LeadEnginePanel', 'QuotationBoard', 'LmsShell', 'MasterDataView', 'SalesDispatchPanel', 'FieldStaffPanel', 'SalesObjectionsPanel', 'SalesControllerPanel']) {
       assert.ok(head.includes(panel), `Sales Head page must compose the real ${panel} (never a copy)`);
     }
+    assert.ok(fe('components/lms/LmsProductsTab.tsx').includes('SalesProductsTab'), 'LMS Products tab reuses the real Sales Products encyclopedia');
     assert.ok(fe('components/lead-engine/LeadEnginePanel.tsx').includes('import("@/components/EnquiryTracker")'), 'Lead Engine mounts the real EnquiryTracker');
     assert.ok(!head.includes('NotificationDock'), 'dashboard-only delay bell retired (global FAB instead)');
     assert.ok(fe('components/notifications/NotificationOverlay.tsx').includes('NotificationFab'), 'always-on bottom-right FAB mounts once, globally');

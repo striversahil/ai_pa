@@ -14,7 +14,9 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || `HTTP ${res.status}`);
+    const error = new Error(err.error || `HTTP ${res.status}`);
+    if (Array.isArray(err.errors)) (error as any).errors = err.errors;
+    throw error;
   }
   return res.json();
 }
