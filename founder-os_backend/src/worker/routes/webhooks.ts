@@ -51,7 +51,8 @@ export function registerWebhookRoutes(app: Hono<{ Bindings: any }>): void {
     // second account makes the bare URL ambiguous and it 404s).
     const instanceKey = String(c.req.param('instanceKey') ?? '').trim().toLowerCase();
     const manifest = getProviderManifest(source);
-    if (!manifest || !manifest.inbound.supported) {
+    // ap_flow is POST-only and signs timestamp.rawBody, never rawBody alone.
+    if (!manifest || !manifest.inbound.supported || manifest.provider === 'ap_flow') {
       return c.json({ error: `not a webhook provider: ${source}` }, 404);
     }
     bindGatewayContext({ db: c.env.DB, env: c.env });

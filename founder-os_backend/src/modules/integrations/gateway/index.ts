@@ -16,6 +16,7 @@ import { customHttpAdapter, portalAdapters } from './adapters/custom-http';
 import { gmailAdapter } from './adapters/gmail';
 import { googleMapsAdapter } from './adapters/google-maps';
 import { googleSearchAdapter } from './adapters/google-search';
+import { apflowAdapter } from './adapters/ap-flow';
 import {
   IntegrationError,
   type CallOptions,
@@ -49,7 +50,7 @@ export function registerAdapter(adapter: IntegrationAdapter<any>): void {
 
 for (const adapter of [
   openAiAdapter, zohoAdapter, whatsappAdapter, customHttpAdapter,
-  gmailAdapter, googleMapsAdapter, googleSearchAdapter,
+  gmailAdapter, googleMapsAdapter, googleSearchAdapter, apflowAdapter,
   ...portalAdapters,
 ]) {
   registerAdapter(adapter);

@@ -30,6 +30,16 @@ function toRow(raw: any): IngestedRow {
 
 export const fetchInstances = () => api.get<InstancesPayload>("/integrations/instances");
 
+// Mirrors modules/ap-flow/connection.ts. Only control metadata crosses this boundary.
+export type ApflowStatus = {
+  scopes: string[]; catalog: string[]; required: string[]; managed: boolean; legacy: boolean;
+  subscription: { id: string; enabled: boolean; events: string[]; channels: string[]; lastSuccess: string; lastFailure: string } | null;
+  deliveries: { id: string; event: string; at: string; status: string; http: number; attempts: number }[];
+};
+export type OutboundCall = { createdAt: string; operation: string; status: number; duration: number };
+export const apflowAction = <T = { message: string }>(id: string, action: string, params = {}) =>
+  api.post<T>(`/integrations/instances/${encodeURIComponent(id)}/ap-flow`, { action, ...params });
+
 export const saveInstance = (body: Record<string, unknown>, id?: string) =>
   id
     ? api.patch<{ instance: InstanceView }>(`/integrations/instances/${id}`, body)

@@ -51,7 +51,8 @@ test('manifest.json v2.0.0 is the only provider list', () => {
   assert.equal(manifest.version, '2.0.0');
   assert.equal(manifest.defaults.maxRetriesBeforeDeadLetter, 3);
   const providers = Object.entries(manifest.providers);
-  assert.equal(providers.length, 17, `expected 17 providers after Tally.so removal, saw ${providers.length}`);
+  assert.equal(providers.length, 18);
+  assert.equal(manifest.providers.ap_flow.direction, 'bidirectional');
   assert.ok(!manifest.providers.neodove, 'NeoDove must not be an integration provider');
   assert.ok(!manifest.providers.tally, 'Tally.so must not be an integration provider');
   for (const [key, provider] of providers) {

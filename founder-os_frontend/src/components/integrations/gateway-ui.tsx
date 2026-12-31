@@ -17,6 +17,7 @@ export const selectClass = `${inputClass} cursor-pointer`;
 /** One entry per manifest provider; the guard asserts coverage. */
 const BRAND_FILES: Record<string, string> = {
   openai: "openai.png",
+  ap_flow: "ap_flow.svg",
   zoho: "zoho.svg",
   indiamart: "indiamart.png",
   tradeindia: "tradeindia.png",

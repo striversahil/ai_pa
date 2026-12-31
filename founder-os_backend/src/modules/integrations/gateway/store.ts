@@ -9,7 +9,7 @@
 // very next call() without a deploy.
 
 import { bumpRev } from '../../../shared/cache';
-import type { InstanceRow, SqlDb } from './types';
+import { IntegrationError, type InstanceRow, type SqlDb } from './types';
 
 const SELECT_ALL = 'SELECT * FROM hlp_integration_instance';
 
@@ -93,18 +93,19 @@ export async function upsertInstance(
 ): Promise<string> {
   const at = nowIso();
   if (existing) {
-    await db
+    const result: any = await db
       .prepare(
         'UPDATE hlp_integration_instance SET "label" = ?, "enabled" = ?, ' +
           '"deliveryMode" = ?, "baseUrl" = ?, "encryptedSecrets" = ?, "configJson" = ?, "updatedAt" = ? ' +
-          'WHERE "id" = ?',
+          'WHERE "id" = ? AND (provider <> \'ap_flow\' OR (configJson = ? AND encryptedSecrets = ?))',
       )
       .bind(
         write.label, write.enabled ? 1 : 0,
         write.deliveryMode, write.baseUrl, write.encryptedSecrets, write.configJson, at,
-        existing.id,
+        existing.id, existing.configJson, existing.encryptedSecrets,
       )
       .run();
+    if (result?.meta?.changes === 0) throw new IntegrationError(write.provider, 'Account changed. Refresh and retry.', 409);
     await bumpRev('integrations').catch(() => undefined);
     return existing.id;
   }
@@ -138,7 +139,11 @@ export async function updateInstanceConfig(
   await bumpRev('integrations').catch(() => undefined);
 }
 
-export async function deleteInstance(db: SqlDb, id: string): Promise<void> {
-  await db.prepare('DELETE FROM hlp_integration_instance WHERE "id" = ?').bind(id).run();
+export async function deleteInstance(db: SqlDb, id: string): Promise<boolean> {
+  const result: any = await db.prepare(`DELETE FROM hlp_integration_instance WHERE id = ? AND
+    (provider <> 'ap_flow' OR (json_extract(configJson,'$.subscriptionId') IS NULL AND
+      COALESCE(json_extract(configJson,'$.busyUntil'),0) < ?))`).bind(id, Date.now()).run();
+  if (!result?.meta?.changes) return false;
   await bumpRev('integrations').catch(() => undefined);
+  return true;
 }

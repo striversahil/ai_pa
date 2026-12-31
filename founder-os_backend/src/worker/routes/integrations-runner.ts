@@ -21,6 +21,7 @@ export function registerIntegrationsRunnerRoutes(app: Hono<{ Bindings: any }>): 
     const instanceKey = String(c.req.query('instanceKey') ?? '') || undefined;
     try {
       const instance = await resolveInstance(provider, { instanceKey });
+      if (instance.provider === 'ap_flow') return c.json({ error: 'Worker-only credentials' }, 403);
       const out: Record<string, unknown> = {
         provider: instance.provider,
         instanceKey: instance.instanceKey,

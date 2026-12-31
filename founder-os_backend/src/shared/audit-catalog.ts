@@ -1,9 +1,7 @@
 // audit-catalog.ts — the ONE list of business events this system records.
 //
-// Why a catalogue and not free-text `action` strings: the database can only answer
-// 'who did what, as part of which journey' for events that were declared. This file
-// is the contract the audit explorer, the guards and the docs all read, so an event
-// that exists in code but not here is a finding, not a typo.
+// The audit explorer, guards and docs share this contract. An undeclared event
+// in a writer is a coverage finding.
 //
 // `atomic` says how the event must be written — and it is enforced, not advisory:
 //
@@ -23,13 +21,16 @@
 //   planned     declared here, not emitted yet (the next phase's work queue).
 //   retired     no longer emitted; kept so historical rows still resolve a label.
 //
-// Naming: `<subject>.<verb-past>` — 'estimate.sent', 'customer.updated'. The subject
-// is the business thing, never the table or the module.
+// Naming: `<business subject>.<verb-past>` — 'estimate.sent', 'customer.updated'.
 
 import type { AuditEventDef } from './audit-types';
 export type { AuditStatus, AuditEventDef } from './audit-types';
 
 export const AUDIT_CATALOG: readonly AuditEventDef[] = [
+  { key: 'integration.secured', domain: 'integrations', status: 'covered', atomic: true,
+    summary: 'Webhook signing credential stored or rotated', file: 'src/modules/integrations/gateway/audit.ts' },
+  { key: 'integration.requested', domain: 'integration-api', status: 'covered', atomic: false,
+    summary: 'Outbound provider HTTP request completed or failed', file: 'src/modules/integrations/gateway/audit.ts' },
   // Technical observations have no application batch requirement. Trigger atomicity
   // is mandatory and tested separately against SQLite (event-capture.test.mjs).
   { key: 'database.created', domain: 'database', status: 'covered', atomic: false, capture: 'trigger',

@@ -20,6 +20,7 @@ import type { InstanceView, ProviderManifest, SourceStat } from "@/integrations/
 import { AccountForm } from "./AccountForm";
 import { ProviderActivity } from "./ProviderActivity";
 import { ProviderSetup } from "./ProviderSetup";
+import { ApflowSetup, OutboundActivity } from './ApflowSetup';
 import { CategoryBadge, DeliveryBadge, DirectionBadge, EmptyState, ProviderMark } from "./gateway-ui";
 
 type DrawerTab = "accounts" | "setup" | "activity";
@@ -47,6 +48,7 @@ function AccountCard({
   onSetup: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const managed = row.provider === 'ap_flow' && !!row.config.subscriptionId;
   const copy = async () => {
     if (!row.webhookUrl) return;
     if (await copyText(row.webhookUrl)) { setCopied(true); setTimeout(() => setCopied(false), 1500); }
@@ -61,7 +63,7 @@ function AccountCard({
           </div>
           <p className="mt-0.5 font-mono text-[10px] text-[var(--text-tertiary)]">{sourceFor(row.provider, row.instanceKey)} · updated {relAgo(row.updatedAt)}</p>
         </div>
-        <EnabledSwitch on={row.enabled} busy={busy} onToggle={onToggle} label={row.label} />
+        {managed ? <Badge tone="neutral">Managed webhook</Badge> : <EnabledSwitch on={row.enabled} busy={busy} onToggle={onToggle} label={row.label} />}
       </div>
 
       <div className="mt-2.5 rounded-lg bg-[var(--bg-input)] px-2.5 py-2">
@@ -86,8 +88,8 @@ function AccountCard({
         <Button size="sm" variant="secondary" icon={<Activity size={12} />} onClick={onTest} disabled={busy}>Test</Button>
         <Button size="sm" variant="ghost" icon={<Pencil size={12} />} onClick={onEdit} disabled={busy}>Edit</Button>
         <Button size="sm" variant="ghost" icon={<Settings2 size={12} />} onClick={onSetup}>Setup</Button>
-        <Button size="sm" variant="ghost" icon={row.enabled ? <CirclePause size={12} /> : <CirclePlay size={12} />} onClick={onToggle} disabled={busy}>{row.enabled ? "Pause" : "Enable"}</Button>
-        <Button size="sm" variant="ghost" icon={<Trash2 size={12} />} onClick={onDelete} disabled={busy} className="ml-auto text-[var(--color-danger)]">Delete</Button>
+        {!managed && <><Button size="sm" variant="ghost" icon={row.enabled ? <CirclePause size={12} /> : <CirclePlay size={12} />} onClick={onToggle} disabled={busy}>{row.enabled ? "Pause" : "Enable"}</Button>
+        <Button size="sm" variant="ghost" icon={<Trash2 size={12} />} onClick={onDelete} disabled={busy} className="ml-auto text-[var(--color-danger)]">Delete</Button></>}
       </div>
     </div>
   );
@@ -131,7 +133,7 @@ export function ProviderDrawer({
   const test = (row: InstanceView) => run(row.id, async () => {
     const result = await testInstance(row.id);
     if (!result.ok) throw new Error(result.detail || "Connection test failed.");
-    return `Connection test passed for ${row.label}.`;
+    return `Connection test passed for ${row.label}.` + (row.provider === 'ap_flow' ? ` ${result.detail}` : '');
   });
 
   const toggle = (row: InstanceView) => run(row.id, async () => {
@@ -217,12 +219,16 @@ export function ProviderDrawer({
             {tab === "setup" && (
               <>
                 {notice && <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-success)]"><Check size={12} /> {notice}</p>}
-                <ProviderSetup manifest={manifest} instances={instances} selectedId={selected?.id || ""} onSelect={setSelectedId} />
+                {manifest.provider === 'ap_flow' ? <ApflowSetup key={selected?.id} accounts={instances} selected={selected} onSelect={setSelectedId} onChanged={onChanged} /> :
+                  <ProviderSetup manifest={manifest} instances={instances} selectedId={selected?.id || ""} onSelect={setSelectedId} />}
               </>
             )}
 
             {tab === "activity" && (
-              <ProviderActivity provider={manifest.provider} onViewActivity={() => onViewActivity(manifest.provider)} />
+              <>
+                {manifest.provider === 'ap_flow' && instances.map(row => <OutboundActivity key={row.id} account={row} />)}
+                <ProviderActivity provider={manifest.provider} onViewActivity={() => onViewActivity(manifest.provider)} />
+              </>
             )}
 
             {!instances.length && manifest.instanceRequired && providerSources.length > 0 && (

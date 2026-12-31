@@ -9,6 +9,30 @@
     "batchClaimSize": 50
   },
   "providers": {
+    "ap_flow": {
+      "label": "ap_flow",
+      "category": "social",
+      "direction": "bidirectional",
+      "multiInstance": true,
+      "description": "Global Inbox, WhatsApp and marketing. Manage signed lead deliveries to Sales Quick Capture and authenticated API access here.",
+      "auth": {
+        "strategy": "bearer",
+        "defaultBaseUrl": "https://ap-flow.connect-bui2.workers.dev/api/v1",
+        "configFields": [],
+        "secretFields": [{"key":"apiKey","label":"API key","required":true,"hint":"read + webhooks:manage for automatic setup"}]
+      },
+      "outbound": {
+        "supported": true, "adapter": "ap_flow",
+        "operations": ["me", "overview", "dashboard", "leads", "contacts", "conversations", "whatsapp", "email", "ads", "schedules", "lead-sources", "marketplaces", "webhooks"]
+      },
+      "inbound": {
+        "supported": true, "transport": "webhook", "methods": ["POST"],
+        "defaultDeliveryMode": "realtime", "allowedDeliveryModes": ["realtime"],
+        "verification": {"signaturePost":{"header":"X-Apflow-Signature", "algorithm":"sha256", "encoding":"hex", "prefix":"sha256=", "secretField":"signingSecret"}},
+        "idempotencyKey": {"strategy":"path", "paths":["data.message.id", "id"]},
+        "mapper":"ap_flow", "canonicalType":"digital lead", "targetSink":"Sales Quick Capture", "liveEvent":"leads"
+      }
+    },
     "openai": {
       "label": "OpenAI-Compatible AI Provider",
       "category": "ai",

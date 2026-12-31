@@ -6,6 +6,7 @@
 
 import type { Hono } from 'hono';
 import { adminGuard } from '../context';
+import { getViewerMe } from '../viewer';
 import { readBody } from '../http';
 import {
   bindGatewayContext,
@@ -24,6 +25,19 @@ import { parsePageQuery } from '../../shared/paging';
 import { safeJsonObject } from '../../shared/json';
 import { getRow, ingestStats, listIngested, replayRow } from '../../modules/ingestion/store';
 import { processIngestedRow } from '../../modules/ingestion/processor';
+import { manageConnection } from '../../modules/ap-flow/connection';
+import { apflowBase, isolated } from '../../modules/integrations/gateway/adapters/ap-flow';
+
+function accountError(body: any, env: any, row?: InstanceRow): string {
+  if (isolated(env)) return 'Live ap_flow credentials are disabled on staging';
+  if (Object.keys(body.config || {}).length || Object.keys(body.secrets || {}).some(k => k !== 'apiKey')) return 'Use Setup to manage the webhook';
+  if (body.baseUrl && body.baseUrl !== apflowBase) return 'Use the registered ap_flow API origin';
+  if (body.deliveryMode && body.deliveryMode !== 'realtime') return 'Global Inbox requires real-time delivery';
+  const config = safeJsonObject(row?.configJson || '{}');
+  if (Number(config.busyUntil) > Date.now()) return 'Webhook update in progress';
+  if (config.subscriptionId && body.enabled === false) return 'Pause inbound deliveries in Setup instead';
+  return '';
+}
 
 function normalizeKey(value: unknown): string {
   return String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40);
@@ -82,6 +96,18 @@ function merge(base: Record<string, unknown>, patch: unknown): Record<string, un
 }
 
 export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>): void {
+  app.post('/api/integrations/instances/:id/ap-flow', async (c) => {
+    const denied = await adminGuard(c);
+    if (denied) return denied;
+    bindGatewayContext({ db: c.env.DB, env: c.env });
+    try {
+      const me = await getViewerMe(c);
+      return c.json(await manageConnection(c.req.param('id'), originOf(c), await readBody(c), me?.user?.id));
+    } catch (e) {
+      if (e instanceof IntegrationError) return c.json({ error: e.message }, e.status as any);
+      return c.json({ error: 'ap_flow connection update failed. Refresh to check its status.' }, 500);
+    }
+  });
   app.get('/api/integrations/manifest', async (c) => {
     const denied = await adminGuard(c);
     if (denied) return denied;
@@ -107,6 +133,8 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     const provider = String(body?.provider ?? '').toLowerCase();
     const manifest = manifestFor(provider);
     if (!manifest) return c.json({ error: `unknown provider "${provider}"` }, 400);
+    const issue = provider === 'ap_flow' && accountError(body, c.env);
+    if (issue) return c.json({ error: issue }, 400);
 
     // The operator names the account; the key is derived once and never moves,
     // so the webhook URL pasted into the provider stays valid forever.
@@ -134,7 +162,7 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
       label: name,
       enabled: body?.enabled !== false,
       deliveryMode,
-      baseUrl: String(body?.baseUrl ?? '').trim(),
+      baseUrl: provider === 'ap_flow' ? apflowBase : String(body?.baseUrl ?? '').trim(),
       encryptedSecrets: await encryptSecrets(secrets, key),
       configJson: JSON.stringify(config),
     }, null);
@@ -150,6 +178,8 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     if (!row) return c.json({ error: 'instance not found' }, 404);
     const body = await readBody(c);
     const manifest = manifestFor(row.provider);
+    const issue = row.provider === 'ap_flow' && accountError(body, c.env, row);
+    if (issue) return c.json({ error: issue }, 400);
     if (body?.instanceKey !== undefined && normalizeKey(body.instanceKey) !== row.instanceKey) {
       return c.json({ error: 'The account key is permanent — create a new account to change the endpoint' }, 400);
     }
@@ -161,6 +191,9 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     }
     const key = vaultKey(c.env);
     const previousSecrets = await decryptSecrets(row.encryptedSecrets, key);
+    if (row.provider === 'ap_flow' && safeJsonObject(row.configJson).subscriptionId && !previousSecrets.signingSecret) {
+      return c.json({ error: 'Cannot decrypt the current signing secret' }, 409);
+    }
     const secrets = merge(previousSecrets, body?.secrets) as Record<string, string>;
     const config = merge(safeJsonObject(row.configJson), body?.config);
     const check = manifest ? validateInstancePayload(row.provider, config, secrets) : { ok: true, errors: [] };
@@ -186,7 +219,7 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     if (denied) return denied;
     const row = await getInstance(c.env.DB, c.req.param('id') ?? '');
     if (!row) return c.json({ error: 'instance not found' }, 404);
-    await deleteInstance(c.env.DB, row.id);
+    if (!await deleteInstance(c.env.DB, row.id)) return c.json({ error: 'Managed Global Inbox: pause its subscription in Setup instead.' }, 409);
     return c.json({ ok: true });
   });
 
@@ -235,6 +268,10 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     const denied = await adminGuard(c);
     if (denied) return denied;
     bindGatewayContext({ db: c.env.DB, env: c.env });
+    const current = await getRow(c.env.DB, c.req.param('id'));
+    if (current?.source.split(':')[0] === 'ap_flow' && (current.coreRefId || current.status === 'processing')) {
+      return c.json({ error: 'Already linked or processing. Replaying could duplicate a capture.' }, 409);
+    }
     const replayed = await replayRow(c.env.DB, c.req.param('id') ?? '');
     if (!replayed) return c.json({ error: 'row not found' }, 404);
     const outcome = await processIngestedRow({ db: c.env.DB, env: c.env }, c.req.param('id') ?? '');

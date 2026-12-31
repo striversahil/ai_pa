@@ -12,6 +12,7 @@ import { notifyLive, LiveEvent } from '../context';
 import { insertIngested } from '../../modules/ingestion/store';
 import { processIngestedRow } from '../../modules/ingestion/processor';
 import { apflowExternalId, parseApflowEvent, verifyApflowSignature } from '../../modules/ap-flow/pure';
+import { webhookAccount } from '../../modules/ap-flow/connection-store';
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -28,23 +29,30 @@ function safeHeaders(c: any): Record<string, string> {
   const raw = c.req.header();
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw ?? {})) {
-    if (/^(authorization|cookie)$/i.test(k)) continue;
+    if (!/^(x-apflow-(timestamp|signature|delivery|event|event-id)|content-type)$/i.test(k)) continue;
     out[k.toLowerCase()] = String(v ?? '');
   }
   return out;
 }
 
 export function registerApFlowRoutes(app: Hono<{ Bindings: Bindings }>): void {
-  app.post('/api/webhooks/ap-flow', async (c) => {
-    const secret = String((c.env as any).AP_FLOW_WEBHOOK_SECRET ?? '');
-    if (!secret) return c.json({ error: 'AP_FLOW_WEBHOOK_SECRET is not configured' }, 503);
+  app.on('POST', ['/api/webhooks/ap-flow', '/api/webhooks/ap_flow/:instanceKey'], async (c) => {
+    const account = await webhookAccount(c.env.DB, c.env as any, c.req.param('instanceKey'));
+    if (!account) return c.json({ error: 'Webhook not enabled' }, 404);
+    const { secret } = account;
+    if (!secret) return c.json({ error: 'Webhook signing secret unavailable' }, 503);
     const raw = await c.req.text();
     if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) {
       return c.json({ error: 'payload too large' }, 413);
     }
     const headers = safeHeaders(c);
+    const timestamp = Number(headers['x-apflow-timestamp']);
+    if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300) {
+      return c.json({ error: 'invalid timestamp' }, 401);
+    }
     const ok = await verifyApflowSignature(raw, headers, secret);
     if (!ok) return c.json({ error: 'invalid signature' }, 401);
+    delete headers['x-apflow-signature'];
     let payload: any;
     try {
       payload = JSON.parse(raw);
@@ -52,10 +60,12 @@ export function registerApFlowRoutes(app: Hono<{ Bindings: Bindings }>): void {
       return c.json({ error: 'invalid JSON' }, 400);
     }
     const parsed = parseApflowEvent(payload);
-    const externalEventId = apflowExternalId(payload) || headers['x-apflow-event-id'] || null;
+    const externalEventId = parsed.eventType === 'message.inbound' ? payload?.data?.message?.id || payload?.id :
+      parsed.eventType === 'lead.created' ? apflowExternalId(payload) : payload?.id;
+    if (!parsed.eventType || typeof externalEventId !== 'string' || !externalEventId.trim()) return c.json({ error: 'Invalid event envelope' }, 400);
     const staged = await insertIngested(c.env.DB, {
-      source: 'ap_flow',
-      instanceKey: 'default',
+      source: account.source,
+      instanceKey: account.key,
       eventType: parsed.eventType || headers['x-apflow-event'] || 'lead.created',
       externalEventId,
       deliveryMode: 'realtime',
@@ -64,6 +74,7 @@ export function registerApFlowRoutes(app: Hono<{ Bindings: Bindings }>): void {
     });
     if (staged.inserted) {
       const job = processIngestedRow({ db: c.env.DB, env: c.env as any }, staged.id).then((outcome) => {
+        notifyLive(c, { type: LiveEvent.Integrations, action: 'processed', id: staged.id });
         if (outcome.ok && outcome.merged) {
           notifyLive(c, { type: LiveEvent.Leads });
           notifyLive(c, { type: LiveEvent.DigitalMarketing });

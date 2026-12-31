@@ -10,6 +10,7 @@ import React, { useMemo, useState } from "react";
 import { AlertCircle, ArrowLeft, Check, Eye, EyeOff, Link2, Lock, Save } from "lucide-react";
 import { Button } from "@/components/ui";
 import { saveInstance } from "@/integrations/gateway-api";
+import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { buildPayload, deriveKey, fieldRequired, fieldVisible, hasStoredSecret, initialDraft, validateWithStored } from "@/integrations/gateway-pure";
 import type { Draft } from "@/integrations/gateway-pure";
 import type { InstanceView, ProviderField, ProviderManifest } from "@/integrations/gateway-types";
@@ -75,10 +76,13 @@ export function AccountForm({
   onSaved: (message: string) => void;
 }) {
   const editing = !!instance;
+  const apflow = manifest.provider === 'ap_flow';
   const [draft, setDraft] = useState<Draft>(() => initialDraft(manifest, instance));
   const [errors, setErrors] = useState<string[]>([]);
   const [saveError, setSaveError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useUnsavedWork(`integration-account-${manifest.provider}`, busy || dirty);
   const [reveal, setReveal] = useState<Record<string, boolean>>({});
 
   const configFields = useMemo(
@@ -105,7 +109,7 @@ export function AccountForm({
     setBusy(true);
     try {
       await saveInstance(buildPayload(manifest, draft, editing), instance?.id);
-      onSaved(editing ? "Integration updated." : "Integration created — copy its endpoint from the account card.");
+      onSaved(editing ? "Integration updated." : apflow ? "Account saved. Open Setup to connect Global Inbox." : "Integration created — copy its endpoint from the account card.");
     } catch (error: any) {
       setSaveError(String(error?.message || "Could not save this integration"));
     } finally {
@@ -114,7 +118,7 @@ export function AccountForm({
   };
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} onChange={() => setDirty(true)} className="space-y-4">
       <button type="button" onClick={onCancel} className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]">
         <ArrowLeft size={13} /> Back to {manifest.label} integrations
       </button>
@@ -149,16 +153,16 @@ export function AccountForm({
         </div>
         <div>
           <FieldLabel hint="optional for hosted APIs">Base URL</FieldLabel>
-          <input className={inputClass} value={draft.baseUrl} onChange={(e) => patch({ baseUrl: e.target.value })}
+          <input className={inputClass} value={draft.baseUrl} readOnly={apflow} onChange={(e) => patch({ baseUrl: e.target.value })}
             placeholder={manifest.defaultBaseUrl || "https://api.example.com"} />
         </div>
         <div className="flex flex-wrap items-center gap-4 rounded-lg bg-[var(--bg-input)] px-3 py-2.5">
           <label className="flex items-center gap-2 text-[11px] font-semibold text-[var(--text-secondary)]">
-            <Toggle checked={draft.enabled} onChange={(enabled) => patch({ enabled })} label="Enabled" /> Enabled
+            {apflow && instance?.config.subscriptionId ? 'Manage inbound delivery in Setup' : <><Toggle checked={draft.enabled} onChange={(enabled) => patch({ enabled })} label="Enabled" /> Enabled</>}
           </label>
           <div className="ml-auto flex items-center gap-1.5">
             <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Inbound mode</span>
-            {(["realtime", "batch"] as const).map((mode) => (
+            {(["realtime", "batch"] as const).filter(mode => !apflow || mode === 'realtime').map((mode) => (
               <button key={mode} type="button" onClick={() => patch({ deliveryMode: mode })}
                 className={`rounded-md px-2 py-1 text-[10px] font-bold transition ${draft.deliveryMode === mode ? "bg-[var(--color-brand-indigo)] text-white" : "bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>
                 {mode === "realtime" ? "Real-time" : "Batch"}
