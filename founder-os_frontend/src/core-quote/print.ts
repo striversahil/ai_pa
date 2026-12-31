@@ -29,7 +29,7 @@ async function waitForAssets(frameDoc: Document): Promise<void> {
  * page and save a single PDF with the exact paper size. The browser downloads
  * it automatically via jsPDF.save(fileName).
  */
-export async function downloadQuotePdf(doc: QuoteDocument, tpl: QuoteTemplate): Promise<void> {
+export async function quotePdfBytes(doc: QuoteDocument, tpl: QuoteTemplate): Promise<ArrayBuffer> {
   if (typeof document === "undefined") throw new Error("PDF download is only available in the browser");
   const rendered = renderQuoteHtml(doc, tpl, { baseHref: baseHref() });
   const { widthMm, heightMm, pageCount } = rendered;
@@ -75,8 +75,20 @@ export async function downloadQuotePdf(doc: QuoteDocument, tpl: QuoteTemplate): 
       if (i > 0) pdf.addPage([widthMm, heightMm], orientation);
       pdf.addImage(image, "PNG", 0, 0, widthMm, heightMm, undefined, "FAST");
     }
-    pdf.save(doc.fileName || `${doc.quoteNo || "Quotation"}.pdf`);
+    return pdf.output("arraybuffer") as ArrayBuffer;
   } finally {
     frame.remove();
   }
+}
+
+export async function downloadQuotePdf(doc: QuoteDocument, tpl: QuoteTemplate): Promise<void> {
+  const bytes = await quotePdfBytes(doc, tpl);
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = doc.fileName || `${doc.quoteNo || "Quotation"}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }

@@ -1001,7 +1001,13 @@ Before this, every outside service had its own door and its own credential story
 
 `hlp_integration_instance` stores named connections with permanent keys, unique labels per provider and vault-encrypted credentials. `/api/integrations/instances` lists only ap_flow accounts. The setup surface manages their remote subscriptions through `/api/integrations/instances/:id/ap-flow`. `hlp_ingested_data` deduplicates on `(source, externalEventId)` before the decision model runs. Only `ap_flow` and `ap_flow:<key>` deliveries appear in the log, stats, detail, retry and replay paths. Archived accounts and deliveries remain in place. Linked captures cannot be replayed. The five-minute batch runner retains its authenticated claim/ack endpoints for failed processing. No generic portal delivery may create an Enquiry.
 
-Guards: `integrations-accounts`, `integrations-ingestion`, `ap-flow-connection`, `dm-leads`.
+### 9.3 ap_flow messaging automations (mig 0300)
+
+`Integrations → ap_flow` owns the central messaging automation surface: **Automations** (quotation delivery, quote follow-up, dispatch invoice), **Templates** (create/submit/sync WhatsApp templates through ap_flow), **Scheduled** (per-recipient jobs, consent, pause/retry) and existing Connections/Setup/Activity. Only root may edit templates, field mappings or publish rules. Active telecallers with quote access can only change timing for a sent quotation from the quote drawer (`PUT /api/core-quotes/:id/messaging`); the server allow-lists `kind`, `mode`, `at`, `days` and `version` and rejects template, recipient or content changes.
+
+Rules live in `hlp_apflow_rule` and are not seeded. Publishing a rule activates future events only; the five-minute cron reconciles committed quotes and dispatch proofs into `hlp_apflow_job`, deduped by `(kind, ref)`. Quotation delivery waits three minutes for the quote PDF snapshot (the browser stores a versioned PDF in `ENQUIRY_FILES`; recurring sends reuse it). Dispatch uses the verified `SoAttachment` invoice. `hlp_apflow_consent` records opt-in per phone/purpose; the runner checks consent, opt-out, active rule, current quote/order state and template approval immediately before sending. WhatsApp sends use approved templates only; quote/dispatch PDFs are served by expiring unguessable `wa-` media capabilities. Delivery receipts are saved on the job and `messaging.changed` audit rows record configuration, schedule and send actions. Inbound WhatsApp replies stop open follow-up jobs for that phone and earlier sent quotes. Staging blocks live sends. Email campaign/test APIs exist, but transactional email attachments are not exposed by ap_flow yet and are not part of this rollout.
+
+Guards: `integrations-accounts`, `integrations-ingestion`, `ap-flow-connection`, `dm-leads`, `apflow-messaging`.
 
 ## 10. Attendance device punch — pairing + QR/GPS check-in inside HR (mig 0224)
 
@@ -1060,8 +1066,8 @@ statements sequentially) and may never satisfy an audit requirement.
 key, domain, summary, `status` (`covered` | `planned` | `retired`) and `atomic`.
 Coverage is honest and, since 2026-12-13, near-total: master-data, the CRM dispatch
 trail, enquiries, estimates, quotations, calls, threads, stock, HR, debtors,
-accounts and field visits are `covered`; only `messaging` (WhatsApp) and `access`
-(role changes / view-as) are still `planned` with a written blocker.
+accounts, field visits and ap_flow messaging are `covered`; `access`
+(role changes / view-as) is still `planned` with a written blocker.
 `estimate.accepted` is explicitly never derived from `sent` or from a comment.
 The full reference (schema, catalogue, emitters, read SQL) is
 `resources/markdown/core_log_ingestion.md`; the human mirror is
@@ -1182,7 +1188,7 @@ through ONE small `src/<domain>/audit.ts` emitter — call sites never build a
 | `debtor` | `automations/debtors-tracker/audit.ts` | `imported/situation_changed` |
 | `accounts` | `automations/accounts/audit.ts` | `task_logged/cash_posted/cash_updated/cash_voided` |
 | `fieldvisit` | `modules/field-reporting/audit.ts` | `received/reviewed/confirmed/discarded` |
-| `messaging` | — (planned) | `message.sent/failed`, `conversation.assigned` |
+| `messaging` | `modules/ap-flow/messaging/audit.ts` | `messaging.changed` (rule, schedule, consent and send events) |
 | `access` | — (planned) | `role_changed`, `view_as_started` |
 
 **Atomicity where it matters.** `quote.accepted` and `order.created` are written

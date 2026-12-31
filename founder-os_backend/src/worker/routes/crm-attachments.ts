@@ -119,6 +119,10 @@ export function registerCrmAttachmentRoutes(app: Hono<{ Bindings: Bindings }>): 
   // session. Listing/upload/delete above stay gated.
   app.get('/api/crm/files/:id', async (c) => {
     if (!c.env.CHAT_FILES) return c.json({ error: 'File storage is not configured' }, 501);
+    if (/^wa-[0-9a-f-]{36}\.pdf$/.test(c.req.param('id'))) {
+      const { serveMedia } = await import('../../modules/ap-flow/messaging/documents');
+      return serveMedia(c.env, c.req.param('id'));
+    }
     const { prisma } = deps();
     const row: any = await findSoAttachment(prisma, c.req.param('id') ?? '');
     if (!row?.kvKey) return c.json({ error: 'Attachment not found' }, 404);

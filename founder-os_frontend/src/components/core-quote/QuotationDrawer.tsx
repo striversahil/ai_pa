@@ -11,13 +11,10 @@ import { inr } from "@/lib/format";
 import { buildQuoteDocument } from "@/core-quote/document";
 import { buildSoDocument } from "@/core-quote/so-document";
 import { downloadQuotePdf } from "@/core-quote/print";
+import { useQuotePdfSnapshot } from "@/core-quote/useQuotePdfSnapshot";
+import QuoteMessagingSchedule from "./QuoteMessagingSchedule";
 import { quoteStatusLabel } from "@/core-quote/queue";
-import {
-  DISPATCH_CATEGORIES,
-  DISPATCH_REMARKS_MAX,
-  dispatchRemarksPlaceholder,
-  resolveDispatchSelection,
-} from "@/core-quote/dispatch-config";
+import { DISPATCH_CATEGORIES, DISPATCH_REMARKS_MAX, dispatchRemarksPlaceholder, resolveDispatchSelection } from "@/core-quote/dispatch-config";
 import { useQuote } from "@/core-quote/useQuote";
 import type { QuoteQueryParams } from "@/core-quote/api";
 import QuoteAuditTrail from "./QuoteAuditTrail";
@@ -30,19 +27,9 @@ import QuoteSoBanner from "./QuoteSoBanner";
 import QuoteDelegationIndicator from "./QuoteDelegationIndicator";
 import EscalateQuoteModal from "./EscalateQuoteModal";
 import SegmentChip from "@/components/SegmentChip";
+import { day, Fact } from "./QuoteMeta";
 
 type Pane = "document" | "items";
-
-const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) : "");
-
-function Fact({ label, value, mono }: { label: string; value?: string; mono?: boolean }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">{label}</dt>
-      <dd className={`truncate text-xs text-[var(--text-primary)] ${mono ? "font-mono" : ""}`} title={value}>{value || "—"}</dd>
-    </div>
-  );
-}
 
 export default function QuotationDrawer({
   id, initialPane = "document", onClose, onChanged, onCloned, navFilters, onNavigate, focusNotes = false, canWrite = true,
@@ -105,6 +92,16 @@ export default function QuotationDrawer({
     return buildQuoteDocument(detail.quote, detail.items, detail.template);
   }, [detail, order]);
   const editable = canWrite && !!detail && (detail.quote.status === "draft" || detail.quote.status === "issued" || detail.quote.status === "sent");
+
+  useQuotePdfSnapshot({
+    quoteId: detail?.quote.id || "",
+    updatedAt: detail?.quote.updatedAt || "",
+    status: detail?.quote.status || "",
+    quoteNo: detail?.quote.quoteNo || "",
+    canWrite,
+    doc,
+    template: detail?.template || null,
+  });
 
   /** fn may return its own success text (e.g. the created SO number). */
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -261,6 +258,7 @@ export default function QuotationDrawer({
               <Fact label="GST" value={inr(Number(quote.gstTotal) || 0)} />
             </dl>
             <QuoteAnalysisPanel analysis={detail.analysis ?? quote.analysis} sent={quote.status === "sent"} />
+            {quote.status === "sent" ? <QuoteMessagingSchedule quoteId={quote.id} status={quote.status} canWrite={canWrite} /> : null}
             <div>
               <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Follow-up notes</h4>
               <QuoteNotes comments={detail.comments} requireNextFollowUp={quote.status === "sent"} autoFocus={focusNotes}

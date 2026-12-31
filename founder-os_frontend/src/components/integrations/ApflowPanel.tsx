@@ -15,9 +15,11 @@ import type { InstanceView, ProviderManifest, SourceStat } from "@/integrations/
 import { AccountForm } from "./AccountForm";
 import { DeliveriesTab } from "./DeliveriesTab";
 import { ApflowSetup, OutboundActivity } from './ApflowSetup';
+import { Messaging } from "./Messaging";
+import { ScheduledMessages } from "./ScheduledMessages";
 import { DeliveryBadge, EmptyState, ProviderMark } from "./gateway-ui";
 
-type PanelTab = "accounts" | "setup" | "activity";
+type PanelTab = "accounts" | "messaging" | "templates" | "scheduled" | "setup" | "activity";
 
 function EnabledSwitch({ on, busy, onToggle, label }: { on: boolean; busy: boolean; onToggle: () => void; label: string }) {
   return (
@@ -143,6 +145,9 @@ export function ApflowPanel({ manifest, instances, stats, onChanged, onNotice }:
 
   const tabs = [
     { key: "accounts" as const, label: "Connections", count: instances.length },
+    { key: "messaging" as const, label: "Automations" },
+    { key: "templates" as const, label: "Templates" },
+    { key: "scheduled" as const, label: "Scheduled" },
     { key: "setup" as const, label: "Setup" },
     { key: "activity" as const, label: "Activity" },
   ];
@@ -185,6 +190,12 @@ export function ApflowPanel({ manifest, instances, stats, onChanged, onNotice }:
                 )}
               </div>
             )}
+
+            {tab === "messaging" && <Messaging account={selected?.instanceKey || ""} templates={false} />}
+
+            {tab === "templates" && <Messaging account={selected?.instanceKey || ""} templates />}
+
+            {tab === "scheduled" && <ScheduledMessages />}
 
             {tab === "setup" && (
               <>

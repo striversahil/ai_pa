@@ -57,6 +57,8 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `QuotationDrawer.tsx` — —
 - `QuoteDocumentView.tsx` — —
 - `QuoteItemEditor.tsx` — functions/values: `priceLines`
+- `QuoteMessagingSchedule.tsx` — telecaller timing controls (no template selection)
+- `QuoteMeta.tsx` — day formatter and Fact display atom
 - `QuoteNotes.tsx` — —
 
 ### `components/debtors-tracker/`
@@ -160,6 +162,8 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `IntegrationsDashboard.tsx` — —
 - `ApflowPanel.tsx` — named Global Inbox accounts and activity
 - `ApflowSetup.tsx` — subscription controls and `OutboundActivity`
+- `Messaging.tsx` — ap_flow rule editor, template sync/create/submit and CRM-field preview
+- `ScheduledMessages.tsx` — owner schedule ledger, consent, pause and retry
 - `gateway-ui.tsx` — components: `ProviderGlyph`, `ProviderMark`, `DeliveryBadge`, `StatusPill`, `CopyButton`, `FieldLabel`, `EmptyState`; functions/values: `inputClass`, `textareaClass`, `selectClass`
 
 ### `components/layout/`

@@ -15,18 +15,18 @@
 //   atomic: false  non-critical (a view, a technical transport failure). writeLog()
 //                  is fine: it never throws, so it never breaks the action.
 //
-// `status` is the honest coverage state, never an aspiration:
-//
+// Coverage:
 //   covered     production emits it today. `file` names where.
 //   planned     declared here, not emitted yet (the next phase's work queue).
 //   retired     no longer emitted; kept so historical rows still resolve a label.
 //
-// Naming: `<business subject>.<verb-past>` — 'estimate.sent', 'customer.updated'.
 
 import type { AuditEventDef } from './audit-types';
 export type { AuditStatus, AuditEventDef } from './audit-types';
 
 export const AUDIT_CATALOG: readonly AuditEventDef[] = [
+  { key: 'messaging.changed', domain: 'messaging', status: 'covered', atomic: true,
+    summary: 'Messaging automation configuration, schedule or delivery changed', file: 'src/modules/ap-flow/messaging/audit.ts' },
   { key: 'integration.secured', domain: 'integrations', status: 'covered', atomic: true,
     summary: 'Webhook signing credential stored or rotated', file: 'src/modules/integrations/gateway/audit.ts' },
   { key: 'integration.requested', domain: 'integration-api', status: 'covered', atomic: false,

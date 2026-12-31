@@ -17,7 +17,9 @@ describe('Print PDF auto-download', () => {
     assert.match(pdf, /await import\("html2canvas"\)/);
     assert.match(pdf, /querySelectorAll<HTMLElement>\("\.sheet"\)/);
     assert.match(pdf, /format: \[widthMm, heightMm\]/);
-    assert.match(pdf, /pdf\.save\(doc\.fileName/);
+    assert.match(pdf, /export async function quotePdfBytes/);
+    assert.match(pdf, /pdf\.output\("arraybuffer"\)/);
+    assert.match(pdf, /link\.download = doc\.fileName/);
     assert.doesNotMatch(pdf, /window\.open\(/);
     assert.doesNotMatch(pdf, /\.print\(\)/);
     assert.doesNotMatch(pdf, /printQuote/);

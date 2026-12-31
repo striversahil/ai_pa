@@ -186,6 +186,10 @@ async function processApflowInboundMessage(
     return { ok: true };
   }
   const apflowLeadId = msg.leadId || msg.conversationId;
+  if (msg.contactPhone && msg.channel.toUpperCase() === 'WHATSAPP') {
+    const { stopOnReply } = await import('./messaging/service');
+    await stopOnReply(db,msg.contactPhone,payload.created_at || row.receivedAt).catch(() => console.warn('[ap_flow] reply check failed'));
+  }
   if (!apflowLeadId) {
     await markProcessed(db, row.id, JSON.stringify({ skipped: 'inbound message has no lead/conversation id', messageId: msg.messageId }), '');
     return { ok: true };
