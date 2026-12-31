@@ -9,6 +9,7 @@ import { sqliteD1, insertRow } from './_sqlite-d1.mjs';
 const mod = await import(await bundleWorkerToFile([
   ['manageConnection, matchingSubscription', 'modules/ap-flow/connection.ts'],
   ['bindGatewayContext, call', 'modules/integrations/gateway/index.ts'],
+  ['apflowClient', 'modules/integrations/gateway/adapters/ap-flow.ts'],
   ['encryptSecrets', 'modules/integrations/gateway/vault.ts'],
   ['registerApFlowRoutes', 'worker/routes/ap-flow.ts'],
   ['ingestStats, getRow, claimBatch, replayRow', 'modules/ingestion/store.ts'],
@@ -24,6 +25,34 @@ test('ap_flow outbound fetch avoids unsupported Workers redirect error mode', ()
   assert.match(adapter, /redirect: 'manual'/);
   assert.doesNotMatch(adapter, /redirect: 'error'/);
   assert.match(adapter, /unexpected redirect/);
+  const wrangler = readFileSync(join(import.meta.dirname, '..', '..', 'founder-os_backend', 'wrangler.toml'), 'utf8');
+  assert.match(wrangler, /\[\[services\]\]\s+binding = "AP_FLOW"\s+service = "ap-flow"/);
+});
+
+test('ap_flow outbound requests use the AP_FLOW service binding when present', async t => {
+  const { db } = sqliteD1(['core_log']);
+  const seen = [];
+  const AP_FLOW = {
+    async fetch(request) {
+      seen.push(request);
+      return Response.json({ data: { api_key: { scopes: ['read'] } } });
+    },
+  };
+  const env = { DB: db, AP_FLOW };
+  mod.bindGatewayContext({ db, env });
+  const globalFetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('global fetch should not be used'); });
+  const client = mod.apflowClient({
+    id: 'account', provider: 'ap_flow', instanceKey: 'main', label: 'ap_flow',
+    deliveryMode: 'realtime', baseUrl: 'https://ap-flow.connect-bui2.workers.dev/api/v1',
+    config: {}, secrets: { apiKey: 'test-outbound' },
+  });
+  assert.deepEqual(await client.ping(), { ok: true, scopes: ['read'] });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].url, 'https://ap-flow.connect-bui2.workers.dev/api/v1/me');
+  assert.equal(seen[0].method, 'GET');
+  assert.equal(seen[0].headers.get('authorization'), 'Bearer test-outbound');
+  assert.equal(seen[0].redirect, 'manual');
+  assert.equal(globalFetch.mock.callCount(), 0);
 });
 
 test('ap_flow activity, claims and replay exclude archived providers without deleting history', async () => {

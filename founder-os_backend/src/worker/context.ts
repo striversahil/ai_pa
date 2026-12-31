@@ -49,6 +49,8 @@ export type Bindings = {
   EVENT_HUB?: DurableObjectNamespace;
   ASYNC_RUNNER?: DurableObjectNamespace;
   CHAT_ROOM?: DurableObjectNamespace;
+  /** Service binding to the same-account ap_flow Worker for outbound API calls. */
+  AP_FLOW?: { fetch(request: Request): Promise<Response> };
   /** Shared `crm` queue producer (attendance scanner events). */
   ATTENDANCE_QUEUE?: any;
   SHARED_SECRET?: string;

@@ -7,6 +7,13 @@ main = "dist-worker/worker.js"
 compatibility_date = "2024-09-01"
 compatibility_flags = ["nodejs_compat"]
 
+# ap_flow is a separate Worker in this account. A public workers.dev fetch from
+# a Worker to the same account is blocked by Cloudflare (HTTP 404 / error 1042),
+# so outbound API calls use this service binding instead.
+[[services]]
+binding = "AP_FLOW"
+service = "ap-flow"
+
 [triggers]
 # Router pattern: ONE `* * * * *` Cron Trigger (free plan, ≤3 allowed per worker).
 # The scheduled handler runs every minute and routes by UTC minute alignment:

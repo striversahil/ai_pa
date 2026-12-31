@@ -47,10 +47,16 @@ export function apflowClient(instance: ResolvedInstance) {
     const start = Date.now();
     let status = 0;
     try {
-      const res = await fetch(url, {
+      const init: RequestInit = {
         method, headers, redirect: 'manual', signal: AbortSignal.timeout(20000),
-        body: form ? opts.body as FormData : JSON.stringify(opts.body),
-      });
+        body: form ? opts.body as FormData : opts.body ? JSON.stringify(opts.body) : undefined,
+      };
+      // Same-account workers.dev fetches are blocked before reaching ap-flow.
+      // Production uses the AP_FLOW service binding; local/Node keeps fetch.
+      const binding = (env as { AP_FLOW?: { fetch(request: Request): Promise<Response> } }).AP_FLOW;
+      const res = binding
+        ? await binding.fetch(new Request(url, init))
+        : await fetch(url, init);
       status = res.status;
       if (status >= 300 && status < 400) apflowError('ap_flow returned an unexpected redirect', 502);
       if (!res.ok) {
