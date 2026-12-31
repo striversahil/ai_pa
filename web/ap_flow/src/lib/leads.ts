@@ -4,8 +4,10 @@ import { getContact, listContactIdentities } from "./contacts";
 import { isLeadPriority, isLeadStatus, leadEventSummary, mergeTimeline } from "./lead-utils";
 import { getLeadSource, resolveLeadSource } from "./lead-sources";
 import { emitWebhookEvent } from "./webhook-events";
+import { getLeadAttribution, saveLeadAttribution } from "./attribution";
 import type {
   Channel,
+  LeadAttributionRecord,
   LeadDetail,
   LeadEventRecord,
   LeadPriority,
@@ -173,6 +175,7 @@ export async function getLeadTimeline(
 export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   const lead = await getLead(id);
   if (!lead) return null;
+  lead.attribution = await getLeadAttribution(id);
   const [contact, identities] = await Promise.all([
     getContact(lead.contact_id),
     listContactIdentities(lead.contact_id),
@@ -203,6 +206,7 @@ export interface NewLeadInput {
   payload?: unknown;
   lastActivityAt?: string | null;
   actor?: string | null;
+  attribution?: LeadAttributionRecord | null;
 }
 
 export async function createLead(input: NewLeadInput): Promise<LeadRecord> {
@@ -249,7 +253,19 @@ export async function createLead(input: NewLeadInput): Promise<LeadRecord> {
     createdAt: input.lastActivityAt || null,
   });
   const created = (await getLead(id)) as LeadRecord;
-  await emitWebhookEvent("lead.created", { lead: created }, { channels: [input.channel] });
+  if (input.attribution && input.attribution.kind !== "none") {
+    await saveLeadAttribution({
+      leadId: id,
+      conversationId: input.conversationId || null,
+      attribution: input.attribution,
+    });
+    created.attribution = (await getLeadAttribution(id)) || input.attribution;
+  }
+  await emitWebhookEvent(
+    "lead.created",
+    { lead: created, ...(created.attribution ? { attribution: created.attribution } : {}) },
+    { channels: [input.channel] }
+  );
   return created;
 }
 
@@ -261,6 +277,7 @@ export async function ensureLeadForConversation(args: {
   title?: string | null;
   description?: string | null;
   actor?: string | null;
+  attribution?: LeadAttributionRecord | null;
 }): Promise<LeadRecord> {
   const existing = await one<LeadRecord>(
     "SELECT * FROM leads WHERE conversation_id = $1 ORDER BY created_at ASC LIMIT 1",
@@ -271,6 +288,13 @@ export async function ensureLeadForConversation(args: {
       "UPDATE conversations SET lead_id = COALESCE(lead_id, $2), contact_id = COALESCE(contact_id, $3) WHERE id = $1",
       [args.conversationId, existing.id, args.contactId]
     );
+    if (args.attribution && args.attribution.kind !== "none") {
+      await saveLeadAttribution({
+        leadId: existing.id,
+        conversationId: args.conversationId,
+        attribution: args.attribution,
+      });
+    }
     return (await getLead(existing.id)) as LeadRecord;
   }
   const source = await resolveLeadSource(args.channel, args.sourceId);
@@ -282,6 +306,7 @@ export async function ensureLeadForConversation(args: {
     title: args.title || null,
     description: args.description || null,
     actor: args.actor || null,
+    attribution: args.attribution || null,
   });
   return lead;
 }

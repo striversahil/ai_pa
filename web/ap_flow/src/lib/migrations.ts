@@ -72,6 +72,19 @@ export const MIGRATIONS: Migration[] = [
         WHERE channel = 'WHATSAPP' AND contact_id IS NULL`,
     ],
   },
+  {
+    id: "0002_campaign_attribution",
+    statements: [
+      "ALTER TABLE messages ADD COLUMN campaign_id TEXT",
+      "ALTER TABLE messages ADD COLUMN campaign_recipient_id TEXT",
+      "ALTER TABLE campaign_recipients ADD COLUMN conversation_id TEXT",
+      "ALTER TABLE campaign_recipients ADD COLUMN contact_id TEXT",
+      "ALTER TABLE campaign_recipients ADD COLUMN message_id TEXT",
+      "ALTER TABLE campaign_recipients ADD COLUMN sent_at TEXT",
+      "CREATE INDEX IF NOT EXISTS idx_messages_campaign ON messages(campaign_id)",
+      "CREATE INDEX IF NOT EXISTS idx_recipients_conversation ON campaign_recipients(conversation_id)",
+    ],
+  },
 ];
 
 export async function runMigrations(db: D1Database): Promise<void> {

@@ -19,7 +19,7 @@ import {
   type DigitalLeadSummary,
 } from '../dm-leads/store';
 import { resolveSalesHeadId } from '../dm-leads/sales-head';
-import { resolveAndSaveApflowAttribution } from '../dm-leads/attribution';
+import { saveExplicitApflowAttribution } from '../dm-leads/attribution';
 import {
   findUnattendedApflowLeadByContact,
   mergeInboundMessageIntoCapture,
@@ -31,6 +31,7 @@ import {
   buildDecisionQuestions,
   buildDecisionState,
   inboundMessageAsLead,
+  parseApflowAttribution,
   parseApflowDecision,
   parseApflowEvent,
   parseApflowInboundMessage,
@@ -46,6 +47,10 @@ export interface ApflowProcessOutcome {
   liveEvent?: string;
   digitalLead?: DigitalLeadSummary | null;
   merged?: boolean;
+}
+
+function payloadFromRow(row: IngestRow): any {
+  try { return JSON.parse(String(row.rawPayload ?? '{}')); } catch { return {}; }
 }
 
 /** The Decisions API lives on OpenRouter; pick the enabled provider that owns
@@ -108,6 +113,8 @@ async function captureAcceptedApflowLead(
     }
     if (mergeMessage && existing) {
       const merged = await mergeInboundMessageIntoCapture(db, existing, mergeMessage);
+      const explicit = parseApflowAttribution(payloadFromRow(row));
+      if (explicit) await saveExplicitApflowAttribution(db, existing, explicit);
       await markProcessed(
         db,
         row.id,
@@ -154,7 +161,9 @@ async function captureAcceptedApflowLead(
       JSON.stringify({ decision, apflowLeadId: lead.id, captureLeadId: created.id }),
       created.id,
     );
-    await resolveAndSaveApflowAttribution(ctx.env, db, created.id);
+    let attributionPayload: any = null;
+    try { attributionPayload = JSON.parse(String(row.rawPayload ?? '{}')); } catch { /* ignore */ }
+    await saveExplicitApflowAttribution(db, created.id, parseApflowAttribution(attributionPayload));
     const digitalLead = await getDigitalLeadSummary(db, created.id);
     return { ok: true, coreRefId: created.id, liveEvent: 'leads', digitalLead };
   } catch (e: any) {
@@ -191,6 +200,8 @@ async function processApflowInboundMessage(
   const existing = await findDmLeadByApflowId(db, apflowLeadId);
   if (existing) {
     const merged = await mergeInboundMessageIntoCapture(db, existing, mergeMessage);
+    const explicit = parseApflowAttribution(payload);
+    if (explicit) await saveExplicitApflowAttribution(db, existing, explicit);
     await markProcessed(
       db,
       row.id,
@@ -216,6 +227,8 @@ async function processApflowInboundMessage(
   const contactLeadId = await findUnattendedApflowLeadByContact(db, mergeMessage);
   if (contactLeadId) {
     const merged = await mergeInboundMessageIntoCapture(db, contactLeadId, mergeMessage);
+    const explicit = parseApflowAttribution(payload);
+    if (explicit) await saveExplicitApflowAttribution(db, contactLeadId, explicit);
     await markProcessed(
       db,
       row.id,

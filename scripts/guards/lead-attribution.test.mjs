@@ -11,6 +11,7 @@ const readFe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
 
 const attrPure = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'dm-leads', 'attribution-pure.ts')));
 const mergePure = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'ap-flow', 'merge-pure.ts')));
+const apPure = await import(bundleToFile(join(BACKEND_DIR, 'src', 'modules', 'ap-flow', 'pure.ts')));
 
 describe('lead attribution pure rules', () => {
   it('normalises phone/email and checks campaign send time before lead arrival', () => {
@@ -68,17 +69,28 @@ describe('Global Inbox message merge pure rules', () => {
 });
 
 describe('lead attribution + inbound merge wiring', () => {
-  it('resolves campaign attribution from read-only ap_flow tables and caches a snapshot', () => {
-    const resolver = readBe('src/modules/dm-leads/attribution.ts');
-    assert.match(resolver, /meta_ad_responses/);
-    assert.match(resolver, /meta_ads_campaigns/);
-    assert.match(resolver, /tracking_events/);
-    assert.match(resolver, /email_recipients/);
-    assert.match(resolver, /email_campaigns/);
-    assert.match(resolver, /campaign_recipients/);
-    assert.match(resolver, /JOIN campaigns/);
-    assert.match(resolver, /APFLOW_DB/);
-    assert.ok(!/\b(?:INSERT|UPDATE|DELETE)\b[\s\S]{0,80}\b(?:meta_ad_responses|campaign_recipients|email_recipients|tracking_events)\b/i.test(resolver), 'ap_flow binding is read-only');
+  it('stores explicit ap_flow attribution snapshots (no phone/time resolver, no ap_flow binding)', () => {
+    const parsed = apPure.parseApflowAttribution({
+      type: 'message.inbound',
+      data: {
+        attribution: {
+          kind: 'whatsapp', channelLabel: 'WhatsApp', campaignId: 'c1',
+          campaignName: 'Conveyor belt quick quote', templateName: 'tpl', matchedBy: 'campaign_reply_context',
+        },
+      },
+    });
+    assert.equal(parsed.kind, 'whatsapp');
+    assert.equal(parsed.campaignName, 'Conveyor belt quick quote');
+    assert.equal(parsed.channelLabel, 'WhatsApp');
+    assert.equal(apPure.parseApflowAttribution({ data: { lead: { attribution: { kind: 'meta', adName: 'Ad 1' } } } }).kind, 'meta');
+    assert.equal(apPure.parseApflowAttribution({ data: { attribution: { kind: 'none' } } }), null);
+    assert.equal(apPure.parseApflowAttribution({}), null);
+    const pure = readBe('src/modules/ap-flow/pure.ts');
+    assert.match(pure, /export function parseApflowAttribution/);
+    assert.match(pure, /payload\?\.data\?\.attribution/);
+    const attr = readBe('src/modules/dm-leads/attribution.ts');
+    assert.match(attr, /saveExplicitApflowAttribution/);
+    assert.ok(!attr.includes('meta_ad_responses') && !attr.includes('campaign_recipients') && !attr.includes('APFLOW_DB'), 'heuristic resolver removed from CRM');
     const store = readBe('src/modules/dm-leads/attribution-store.ts');
     assert.match(store, /hlp_dm_lead_attribution/);
     assert.match(store, /saveLeadAttribution/);
@@ -89,8 +101,37 @@ describe('lead attribution + inbound merge wiring', () => {
     assert.match(sql, /fos_capture_hlp_dm_lead_attribution_updated/);
     assert.match(sql, /fos_capture_hlp_dm_lead_attribution_deleted/);
     const wrangler = readFileSync(join(BACKEND_DIR, 'wrangler.toml'), 'utf8');
-    assert.match(wrangler, /binding = "APFLOW_DB"/);
-    assert.match(wrangler, /database_name = "apflow-db"/);
+    assert.ok(!wrangler.includes('APFLOW_DB'), 'CRM no longer reads ap_flow D1 directly');
+    const svc = readBe('src/modules/ap-flow/service.ts');
+    assert.match(svc, /parseApflowAttribution\(/);
+    assert.match(svc, /saveExplicitApflowAttribution\(/);
+    assert.ok(!svc.includes('resolveAndSaveApflowAttribution'), 'no resolver call on intake');
+  });
+
+  it('ap_flow writes campaign sends into Global Inbox threads with explicit attribution', () => {
+    const apflow = (p) => readFileSync(join(REPO_ROOT, 'web', 'ap_flow', p), 'utf8');
+    const schema = apflow('src/lib/schema.ts');
+    assert.match(schema, /CREATE TABLE IF NOT EXISTS lead_attributions/);
+    const migrations = apflow('src/lib/migrations.ts');
+    assert.match(migrations, /0002_campaign_attribution/);
+    assert.match(migrations, /ALTER TABLE messages ADD COLUMN campaign_id TEXT/);
+    assert.match(migrations, /ALTER TABLE campaign_recipients ADD COLUMN conversation_id TEXT/);
+    const send = apflow('src/lib/campaign-send.ts');
+    assert.match(send, /recordCampaignSend/);
+    assert.match(send, /'OUTBOUND','TEMPLATE'/);
+    assert.match(send, /campaign_id/);
+    assert.match(apflow('src/lib/runner.ts'), /recordCampaignSend\(/);
+    const inbox = apflow('src/lib/inbox.ts');
+    assert.match(inbox, /resolveInboundAttribution\(/);
+    assert.match(inbox, /CAMPAIGN_REPLY/);
+    assert.match(inbox, /emitWebhookEvent\("message\.inbound", \{[\s\S]{0,120}attribution/);
+    const leads = apflow('src/lib/leads.ts');
+    assert.match(leads, /lead\.created[\s\S]{0,120}attribution/);
+    assert.match(apflow('src/lib/meta-webhook.ts'), /ensureConversationForPhone\(phone, profileName, \{ createLead: false \}\)/);
+    assert.match(apflow('src/lib/meta-webhook.ts'), /handleWhatsAppReferral\(/);
+    assert.match(apflow('src/components/inbox/conversation-thread.tsx'), /message\.campaign_id/);
+    assert.match(apflow('src/components/inbox/lead-panel.tsx'), /item\.attribution/);
+    assert.ok(existsSync(join(REPO_ROOT, 'web', 'ap_flow', 'scripts', 'backfill-campaign-attribution.mjs')));
   });
 
   it('merges new Global Inbox messages only into stage new capture leads via locked core', () => {
@@ -104,7 +145,6 @@ describe('lead attribution + inbound merge wiring', () => {
     const svc = readBe('src/modules/ap-flow/service.ts');
     assert.match(svc, /mergeInboundMessageIntoCapture\(/);
     assert.match(svc, /findUnattendedApflowLeadByContact\(/);
-    assert.match(svc, /resolveAndSaveApflowAttribution\(/);
     assert.match(svc, /if \(mergeMessage && !existing\)/);
     assert.match(svc, /if \(mergeMessage && existing\)/);
     assert.match(readBe('src/modules/ap-flow/merge-pure.ts'), /CAPTURE_RAW_MAX = 2000/);
@@ -117,8 +157,7 @@ describe('lead attribution + inbound merge wiring', () => {
     const dmRoute = readBe('src/worker/routes/digital-marketing.ts');
     assert.match(dmRoute, /'\/api\/digital-marketing\/leads\/:id\/attribution'/);
     assert.match(dmRoute, /requireDigitalMarketing\(c\)/);
-    assert.match(dmRoute, /'\/api\/runner\/apflow-attribution-backfill'/);
-    assert.match(dmRoute, /requireSecret\(c\)/);
+    assert.ok(!dmRoute.includes('APFLOW_DB'), 'no direct ap_flow DB binding in CRM routes');
     const leadRoute = readBe('src/worker/routes/leads-attribution.ts');
     assert.match(leadRoute, /'\/api\/leads\/capture\/:id\/attribution'/);
     assert.match(leadRoute, /canUseCaptureDesk\(me\)/);

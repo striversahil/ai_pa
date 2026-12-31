@@ -3,6 +3,7 @@ import { getMetaSettings } from "./settings";
 import { MetaError, sendTemplateMessage, sleep } from "./meta";
 import { buildSendComponents } from "./template-payload";
 import { getCampaign, recountCampaign } from "./campaigns";
+import { recordCampaignSend } from "./campaign-send";
 import { emitWebhookEvent } from "./webhook-events";
 import type { CampaignRecord, CampaignRecipient, TemplateRecord } from "./types";
 
@@ -162,6 +163,21 @@ export async function runCampaignSlice(
         "UPDATE campaign_recipients SET status = $2, wamid = $3, error_code = NULL, error_message = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
         [item.id, result.status, result.wamid]
       );
+      try {
+        await recordCampaignSend({
+          campaign,
+          template,
+          recipient: { ...item, status: result.status, wamid: result.wamid },
+          wamid: result.wamid,
+          status: result.status,
+        });
+      } catch (error) {
+        console.error("[campaign] could not record inbox message", {
+          campaignId,
+          recipientId: item.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     } catch (error) {
       const metaError =
         error instanceof MetaError

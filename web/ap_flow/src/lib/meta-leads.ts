@@ -2,6 +2,7 @@ import { one } from "./db";
 import { getMetaAdsSettings, getMetaSettings } from "./settings";
 import { ingestLead } from "./lead-ingest";
 import { createLeadEvent } from "./leads";
+import { attributionForMetaLead, saveLeadAttribution } from "./attribution";
 import { fetchLeadGenData, sendMetaEvents } from "./meta-ads-api";
 import { findMetaResponse, getMetaResponseForLead, recordMetaResponse } from "./ads-store";
 import { buildCtwaCapiPayload, deriveConversionEvent, parseLeadGenData, parseReferral } from "./ads-utils";
@@ -119,6 +120,14 @@ export async function handleLeadGenWebhook(value: Record<string, unknown>): Prom
     },
     occurredAt: createdTime,
     actor: "meta",
+    attribution: attributionForMetaLead({
+      campaignMetaId: attribution.campaignMetaId,
+      campaignName: attribution.campaignName,
+      adMetaId: attribution.adMetaId,
+      adName: attribution.adName,
+      headline: title,
+      createdAt: createdTime,
+    }),
   });
 
   await recordMetaResponse({
@@ -203,6 +212,30 @@ export async function handleWhatsAppReferral(args: {
   });
 
   if (conversation?.lead_id) {
+    await saveLeadAttribution({
+      leadId: conversation.lead_id,
+      conversationId: conversation.id,
+      attribution: {
+        kind: "meta",
+        channelLabel: "Meta Ads",
+        campaignId: attribution.campaignMetaId,
+        campaignName: attribution.campaignName || "",
+        adId: attribution.adMetaId,
+        adName: attribution.adName || "",
+        templateId: null,
+        templateName: "",
+        subject: "",
+        sentAt: (args.occurredAt || new Date()).toISOString(),
+        matchedBy: "ctwa_referral",
+        messageId: null,
+        wamid: args.wamid,
+        conversationId: conversation.id,
+        details: {
+          ...(parsed.ctwaClid ? { ctwa_clid: parsed.ctwaClid } : {}),
+          ...(parsed.headline ? { headline: parsed.headline } : {}),
+        },
+      },
+    });
     await createLeadEvent({
       leadId: conversation.lead_id,
       contactId: conversation.contact_id,

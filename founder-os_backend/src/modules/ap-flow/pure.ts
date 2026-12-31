@@ -32,6 +32,60 @@ export interface ApflowDecision {
   reason: string;
 }
 
+export interface ApflowAttribution {
+  kind: "whatsapp" | "meta" | "email";
+  channelLabel: string;
+  campaignId: string;
+  campaignName: string;
+  adId: string;
+  adName: string;
+  templateId: string;
+  templateName: string;
+  subject: string;
+  sentAt: string;
+  matchedBy: string;
+  messageId: string;
+  wamid: string;
+  conversationId: string;
+  details: Record<string, unknown>;
+}
+
+/** Explicit attribution emitted by ap_flow on lead.created / message.inbound. */
+export function parseApflowAttribution(payload: any): ApflowAttribution | null {
+  const candidates = [
+    payload?.attribution,
+    payload?.data?.attribution,
+    payload?.data?.lead?.attribution,
+    payload?.data?.conversation?.attribution,
+    payload?.lead?.attribution,
+    payload?.conversation?.attribution,
+  ];
+  const raw = candidates.find((v) => v && typeof v === "object" && !Array.isArray(v));
+  if (!raw) return null;
+  const kind = str(raw.kind, 20).toLowerCase();
+  if (kind !== "whatsapp" && kind !== "meta" && kind !== "email") return null;
+  const details = raw.details && typeof raw.details === "object" && !Array.isArray(raw.details)
+    ? (raw.details as Record<string, unknown>)
+    : (raw.payload && typeof raw.payload === "object" && !Array.isArray(raw.payload) ? (raw.payload as Record<string, unknown>) : {});
+  return {
+    kind,
+    channelLabel: str(raw.channelLabel ?? raw.channel_label, 60) || (kind === "whatsapp" ? "WhatsApp" : kind === "meta" ? "Meta Ads" : "Email"),
+    campaignId: str(raw.campaignId ?? raw.campaign_id, 160),
+    campaignName: str(raw.campaignName ?? raw.campaign_name, 240),
+    adId: str(raw.adId ?? raw.ad_id, 160),
+    adName: str(raw.adName ?? raw.ad_name, 240),
+    templateId: str(raw.templateId ?? raw.template_id, 160),
+    templateName: str(raw.templateName ?? raw.template_name, 240),
+    subject: str(raw.subject, 300),
+    sentAt: str(raw.sentAt ?? raw.sent_at, 60),
+    matchedBy: str(raw.matchedBy ?? raw.matched_by, 80),
+    messageId: str(raw.messageId ?? raw.message_id, 160),
+    wamid: str(raw.wamid, 300),
+    conversationId: str(raw.conversationId ?? raw.conversation_id, 160),
+    details,
+  };
+}
+
 export interface ApflowInboundMessage {
   eventId: string;
   eventType: string;

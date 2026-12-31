@@ -5,6 +5,12 @@ import { leadEventSummary } from "./lead-utils";
 import { ensureWhatsAppContact, renameContact, updateContactFields } from "./contacts";
 import { createLeadEvent, ensureLeadForConversation } from "./leads";
 import { emitWebhookEvent } from "./webhook-events";
+import {
+  getLeadAttribution,
+  linkMetaResponseToLead,
+  resolveInboundAttribution,
+  saveLeadAttribution,
+} from "./attribution";
 import type {
   ConversationMode,
   ConversationRecord,
@@ -12,6 +18,7 @@ import type {
   InboxFilter,
   InboxQuery,
   Channel,
+  LeadAttributionRecord,
   MessageRecord,
   MessageStatus,
 } from "./types";
@@ -110,7 +117,9 @@ export async function listConversations(query: InboxQuery = {}): Promise<Convers
 }
 
 export async function getConversation(id: string): Promise<ConversationRecord | null> {
-  return one<ConversationRecord>(CONVERSATION_SELECT + " WHERE c.id = $1", [id]);
+  const conversation = await one<ConversationRecord>(CONVERSATION_SELECT + " WHERE c.id = $1", [id]);
+  if (conversation?.lead_id) conversation.attribution = await getLeadAttribution(conversation.lead_id);
+  return conversation;
 }
 
 export async function getConversationByPhone(phone: string): Promise<ConversationRecord | null> {
@@ -136,7 +145,8 @@ export async function getInboxCounts(): Promise<InboxCounts> {
 
 export async function ensureConversationForPhone(
   phone: string,
-  profileName?: string | null
+  profileName?: string | null,
+  opts: { createLead?: boolean } = {}
 ): Promise<ConversationRecord> {
   const name = profileName?.trim() || null;
   const contact = await ensureWhatsAppContact(phone, name);
@@ -163,7 +173,7 @@ export async function ensureConversationForPhone(
     );
     await updateContactFields(contact.id, { name });
   }
-  if (!conversation.lead_id) {
+  if (!conversation.lead_id && opts.createLead !== false) {
     await ensureLeadForConversation({
       conversationId: conversation.id,
       contactId: conversation.contact_id || contact.id,
@@ -214,23 +224,31 @@ export async function getMessage(id: string, conversationId: string): Promise<Me
 export async function listMessages(conversationId: string, before?: string | null, limit = 100): Promise<MessageRecord[]> {
   if (before) {
     const result = await q<MessageRecord>(
-      `SELECT * FROM (
-         SELECT * FROM messages
-         WHERE conversation_id = $1 AND created_at < $2
-         ORDER BY created_at DESC
-         LIMIT $3
-       ) recent ORDER BY created_at ASC`,
+      `SELECT recent.*, c.name AS campaign_name, t.name AS template_name
+         FROM (
+           SELECT * FROM messages
+           WHERE conversation_id = $1 AND created_at < $2
+           ORDER BY created_at DESC
+           LIMIT $3
+         ) recent
+         LEFT JOIN campaigns c ON c.id = recent.campaign_id
+         LEFT JOIN templates t ON t.id = recent.template_id
+        ORDER BY recent.created_at ASC`,
       [conversationId, before, limit]
     );
     return result.rows;
   }
   const result = await q<MessageRecord>(
-    `SELECT * FROM (
-       SELECT * FROM messages
-       WHERE conversation_id = $1
-       ORDER BY created_at DESC
-       LIMIT $2
-     ) recent ORDER BY created_at ASC`,
+    `SELECT recent.*, c.name AS campaign_name, t.name AS template_name
+       FROM (
+         SELECT * FROM messages
+         WHERE conversation_id = $1
+         ORDER BY created_at DESC
+         LIMIT $2
+       ) recent
+       LEFT JOIN campaigns c ON c.id = recent.campaign_id
+       LEFT JOIN templates t ON t.id = recent.template_id
+      ORDER BY recent.created_at ASC`,
     [conversationId, limit]
   );
   return result.rows;
@@ -246,8 +264,8 @@ export async function recordInboundMessage(args: {
   mediaMime?: string | null;
   timestamp?: Date;
   raw?: unknown;
-}): Promise<{ conversation: ConversationRecord; message: MessageRecord } | null> {
-  const conversation = await ensureConversationForPhone(args.phone, args.profileName);
+}): Promise<{ conversation: ConversationRecord; message: MessageRecord; attribution?: LeadAttributionRecord | null } | null> {
+  const conversation = await ensureConversationForPhone(args.phone, args.profileName, { createLead: false });
   const timestamp = args.timestamp && !Number.isNaN(args.timestamp.getTime()) ? args.timestamp : new Date();
   const iso = timestamp.toISOString();
   const windowExpires = new Date(timestamp.getTime() + 24 * 60 * 60 * 1000).toISOString();
@@ -272,6 +290,16 @@ export async function recordInboundMessage(args: {
   const message = inserted.rows[0];
   if (!message) return null;
 
+  const attribution = await resolveInboundAttribution({
+    conversationId: conversation.id,
+    raw: args.raw,
+    occurredAt: iso,
+  });
+  if (attribution) {
+    attribution.messageId = attribution.messageId || message.id;
+    attribution.wamid = attribution.wamid || args.wamid;
+  }
+
   await q(
     `UPDATE conversations SET
        name = COALESCE(NULLIF($2, ''), name),
@@ -286,17 +314,79 @@ export async function recordInboundMessage(args: {
      WHERE id = $1`,
     [conversation.id, args.profileName || "", iso, previewText(args.body), windowExpires]
   );
+
+  let leadId = conversation.lead_id || "";
+  let contactId = conversation.contact_id || "";
+  let createdLead = false;
+  if (!leadId) {
+    const lead = await ensureLeadForConversation({
+      conversationId: conversation.id,
+      contactId: contactId,
+      channel: "WHATSAPP",
+      title: conversation.name || args.phone,
+      attribution,
+    });
+    leadId = lead.id;
+    contactId = lead.contact_id;
+    createdLead = true;
+  }
+  if (attribution) {
+    await saveLeadAttribution({
+      leadId,
+      conversationId: conversation.id,
+      attribution,
+    });
+    await linkMetaResponseToLead(conversation.id, leadId, contactId);
+    if (attribution.kind === "whatsapp") {
+      await createLeadEvent({
+        leadId,
+        contactId,
+        conversationId: conversation.id,
+        type: "CAMPAIGN_REPLY",
+        channel: "WHATSAPP",
+        actor: "campaign",
+        summary: `Replied to campaign: ${attribution.campaignName || attribution.campaignId || "Campaign"}`,
+        detail: previewText(args.body),
+        payload: {
+          campaign_id: attribution.campaignId,
+          campaign_name: attribution.campaignName,
+          template_id: attribution.templateId,
+          template_name: attribution.templateName,
+          matched_by: attribution.matchedBy,
+          message_id: message.id,
+        },
+        createdAt: iso,
+      });
+    } else if (attribution.kind === "meta" && createdLead) {
+      await createLeadEvent({
+        leadId,
+        contactId,
+        conversationId: conversation.id,
+        type: "AD_REFERRAL",
+        channel: "META_ADS",
+        actor: "meta",
+        summary: "Meta Ads: " + (attribution.campaignName || attribution.adName || "Ad referral"),
+        detail: attribution.adName || null,
+        payload: attribution.details || {},
+        createdAt: iso,
+      });
+    }
+  }
   await q(
     `UPDATE leads SET
        last_activity_at = CASE WHEN last_activity_at IS NULL OR datetime(last_activity_at) < datetime($2) THEN $2 ELSE last_activity_at END,
        updated_at = CURRENT_TIMESTAMP
      WHERE id = $1`,
-    [conversation.lead_id || "", iso]
+    [leadId, iso]
   );
 
   const updated = (await getConversation(conversation.id)) as ConversationRecord;
-  await emitWebhookEvent("message.inbound", { conversation: updated, message });
-  return { conversation: updated, message };
+  await emitWebhookEvent("message.inbound", {
+    conversation: updated,
+    message,
+    ...(attribution ? { attribution } : {}),
+  });
+  return { conversation: updated, message, attribution };
 }
 
 export async function recordOutboundMessage(args: {

@@ -211,6 +211,26 @@ CREATE TABLE IF NOT EXISTS lead_events (
  payload TEXT NOT NULL DEFAULT '{}',
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS lead_attributions (
+ lead_id TEXT PRIMARY KEY,
+ kind TEXT NOT NULL DEFAULT 'none',
+ channel_label TEXT NOT NULL DEFAULT '',
+ campaign_id TEXT,
+ campaign_name TEXT NOT NULL DEFAULT '',
+ ad_id TEXT,
+ ad_name TEXT NOT NULL DEFAULT '',
+ template_id TEXT,
+ template_name TEXT NOT NULL DEFAULT '',
+ subject TEXT NOT NULL DEFAULT '',
+ sent_at TEXT,
+ matched_by TEXT NOT NULL DEFAULT '',
+ message_id TEXT,
+ wamid TEXT,
+ conversation_id TEXT,
+ payload TEXT NOT NULL DEFAULT '{}',
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS webhook_events (
  id TEXT PRIMARY KEY,
  field TEXT NOT NULL,
@@ -492,6 +512,8 @@ CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
 CREATE INDEX IF NOT EXISTS idx_leads_assignee ON leads(assignee);
 CREATE INDEX IF NOT EXISTS idx_leads_conversation ON leads(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_lead_events_lead ON lead_events(lead_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_lead_attributions_campaign ON lead_attributions(campaign_id);
+CREATE INDEX IF NOT EXISTS idx_lead_attributions_conversation ON lead_attributions(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_meta_ads_adsets_campaign ON meta_ads_adsets(campaign_meta_id);
 CREATE INDEX IF NOT EXISTS idx_meta_ads_ads_adset ON meta_ads_ads(adset_meta_id);
 CREATE INDEX IF NOT EXISTS idx_meta_ads_ads_campaign ON meta_ads_ads(campaign_meta_id);

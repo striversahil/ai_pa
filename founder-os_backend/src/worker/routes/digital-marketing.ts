@@ -5,9 +5,9 @@
 // series (reporting-sheet autofill), ADS registry and Open Tasks.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Hono } from 'hono';
-import { adminGuard, adminScopeError, notifyLive, LiveEvent, requireSecret, MAX_ATTACHMENT_BYTES, type Bindings } from '../context';
+import { adminGuard, adminScopeError, notifyLive, LiveEvent, MAX_ATTACHMENT_BYTES, type Bindings } from '../context';
 import { createDigitalLeadCapture, deleteDigitalLead } from '../../modules/dm-leads/service';
-import { backfillApflowAttribution, getDigitalLeadAttribution } from '../../modules/dm-leads/attribution';
+import { getDigitalLeadAttribution } from '../../modules/dm-leads/attribution';
 import { getDigitalMarketingMetricsSeries } from '../../automations/digital-marketing/metrics';
 import { getDigitalMarketingAds, createAd, updateAd, deleteAd, createAdAttachment, getAdAttachment, deleteAdAttachment, toAdAttachmentJson } from '../../automations/digital-marketing/ads';
 import { getDigitalMarketingOpenTasks, getOpenTaskById, createOpenTask, updateOpenTask, deleteOpenTask, upsertOpenTaskEntry, ensureEntryForDate, createOpenTaskAttachment, getOpenTaskAttachment, deleteOpenTaskAttachment, toOpenTaskAttachmentJson } from '../../automations/digital-marketing/open-tasks';
@@ -67,12 +67,7 @@ export function registerDigitalMarketingRoutes(app: Hono<{ Bindings: Bindings }>
   app.get('/api/digital-marketing/leads/:id/attribution', async (c) => {
     try { await requireDigitalMarketing(c); } catch (e) { return adminScopeError(c, e); }
     try {
-      const attribution = await getDigitalLeadAttribution(
-        c.env.DB,
-        (c.env as any).APFLOW_DB,
-        c.req.param('id') ?? '',
-        { force: false },
-      );
+      const attribution = await getDigitalLeadAttribution(c.env.DB, c.req.param('id') ?? '');
       if (!attribution) return c.json({ error: 'Digital lead not found' }, 404);
       return c.json({ attribution });
     } catch (e: any) { return c.json({ error: e?.message ?? 'attribution failed' }, 500); }
@@ -81,24 +76,10 @@ export function registerDigitalMarketingRoutes(app: Hono<{ Bindings: Bindings }>
   app.post('/api/digital-marketing/leads/:id/attribution', async (c) => {
     try { await requireDigitalMarketing(c); } catch (e) { return adminScopeError(c, e); }
     try {
-      const attribution = await getDigitalLeadAttribution(
-        c.env.DB,
-        (c.env as any).APFLOW_DB,
-        c.req.param('id') ?? '',
-        { force: true },
-      );
+      const attribution = await getDigitalLeadAttribution(c.env.DB, c.req.param('id') ?? '');
       if (!attribution) return c.json({ error: 'Digital lead not found' }, 404);
       return c.json({ attribution });
     } catch (e: any) { return c.json({ error: e?.message ?? 'attribution failed' }, 500); }
-  });
-
-  // Runner: refresh attribution snapshots for existing ap_flow leads.
-  app.post('/api/runner/apflow-attribution-backfill', async (c) => {
-    if (!requireSecret(c)) return c.json({ error: 'Unauthorized' }, 401);
-    try {
-      const out = await backfillApflowAttribution(c.env.DB, (c.env as any).APFLOW_DB);
-      return c.json({ ok: true, ...out });
-    } catch (e: any) { return c.json({ error: e?.message ?? 'backfill failed' }, 500); }
   });
 
   // ── Historical KRA/KPI metrics series (reporting-sheet autofill) ──

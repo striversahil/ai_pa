@@ -154,6 +154,28 @@ export interface CampaignRecipient {
   error_message: string | null;
   attempts: number;
   updated_at: string;
+  conversation_id?: string | null;
+  contact_id?: string | null;
+  message_id?: string | null;
+  sent_at?: string | null;
+}
+
+export interface LeadAttributionRecord {
+  kind: "whatsapp" | "meta" | "email" | "none";
+  channelLabel: string;
+  campaignId: string | null;
+  campaignName: string;
+  adId: string | null;
+  adName: string;
+  templateId: string | null;
+  templateName: string;
+  subject: string;
+  sentAt: string | null;
+  matchedBy: string;
+  messageId: string | null;
+  wamid: string | null;
+  conversationId: string | null;
+  details?: Record<string, unknown>;
 }
 
 export type ConversationMode = "AUTO" | "HUMAN";
@@ -233,6 +255,7 @@ export interface LeadRecord {
   source_name?: string | null;
   channel?: Channel | null;
   assignee_name?: string | null;
+  attribution?: LeadAttributionRecord | null;
 }
 
 export interface LeadEventRecord {
@@ -300,6 +323,7 @@ export interface ConversationRecord {
   source_name?: string | null;
   source_channel?: Channel | null;
   assignee_name?: string | null;
+  attribution?: LeadAttributionRecord | null;
 }
 
 export interface MessageRecord {
@@ -318,6 +342,10 @@ export interface MessageRecord {
   raw: Record<string, unknown>;
   created_at: string;
   updated_at: string;
+  campaign_id?: string | null;
+  campaign_recipient_id?: string | null;
+  campaign_name?: string | null;
+  template_name?: string | null;
 }
 
 export type InboxFilter = "all" | "unread" | "open" | "needs_template";

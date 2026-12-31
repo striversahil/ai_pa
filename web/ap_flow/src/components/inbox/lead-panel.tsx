@@ -95,11 +95,16 @@ export function LeadSection({
         {item.description ? (
           <p className="mt-1 line-clamp-3 text-[10.5px] leading-relaxed text-[var(--muted)]">{item.description}</p>
         ) : null}
-        {item.assignee_name || item.channel ? (
+        {item.assignee_name || item.channel || item.attribution ? (
           <div className="mt-1.5 flex flex-wrap gap-1.5 text-[9px]">
             {item.channel ? (
               <span className="rounded-md bg-[#f1f1e9] px-1.5 py-0.5 font-semibold uppercase tracking-[0.08em] text-[var(--muted)]">
                 {item.channel}
+              </span>
+            ) : null}
+            {item.attribution ? (
+              <span className="rounded-md bg-[var(--brand-soft)] px-1.5 py-0.5 font-semibold text-[#4b5d12]">
+                Campaign · {item.attribution.campaignName || item.attribution.adName || item.attribution.subject || "Campaign"}
               </span>
             ) : null}
             {item.assignee_name ? (

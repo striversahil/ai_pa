@@ -54,8 +54,6 @@ export type Bindings = {
   SHARED_SECRET?: string;
   /** ap_flow outbound webhook signing secret (X-Apflow-Signature). */
   AP_FLOW_WEBHOOK_SECRET?: string;
-  /** Read-only ap_flow D1 binding (campaign attribution lookup). */
-  APFLOW_DB?: D1Database;
   /** When set (staging only), direct Worker requests must carry this secret
    *  from the Pages proxy (`x-fos-proxy-secret`); browsers hit Pages. */
   STAGING_PROXY_SECRET?: string;

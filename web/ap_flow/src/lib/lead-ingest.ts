@@ -6,7 +6,7 @@ import { createLead, getLead } from "./leads";
 import { emitWebhookEvent } from "./webhook-events";
 import { resolveLeadSource } from "./lead-sources";
 import { isChannel, isLeadPriority, isLeadStatus, leadTitleFallback, normalizeIdentity } from "./lead-utils";
-import type { Channel, LeadPriority, LeadRecord, LeadStatus } from "./types";
+import type { Channel, LeadAttributionRecord, LeadPriority, LeadRecord, LeadStatus } from "./types";
 
 export interface LeadIngestInput {
   channel: Channel | string;
@@ -28,6 +28,7 @@ export interface LeadIngestInput {
   occurredAt?: string | null;
   actor?: string | null;
   defaultCountry?: string;
+  attribution?: LeadAttributionRecord | null;
 }
 
 export interface LeadIngestResult {
@@ -172,6 +173,7 @@ export async function ingestLead(input: LeadIngestInput): Promise<LeadIngestResu
     payload: input.payload ?? {},
     lastActivityAt: occurredAt,
     actor: input.actor || null,
+    attribution: input.attribution || null,
   });
   if (["INDIAMART", "TRADEINDIA", "ALIBABA", "JUSTDIAL", "OTHER"].includes(source.channel)) {
     await emitWebhookEvent(

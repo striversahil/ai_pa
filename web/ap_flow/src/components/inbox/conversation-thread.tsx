@@ -216,15 +216,16 @@ export function ConversationThread({
                         outbound ? "message-out" : "message-in"
                       )}
                     >
-                      {message.type !== "TEXT" ? (
+                      {message.type !== "TEXT" || message.campaign_id ? (
                         <p
                           className={cn(
                             "mb-1 text-[8.5px] font-semibold uppercase tracking-[0.12em]",
                             outbound ? "text-white/45" : "text-[var(--muted)]"
                           )}
                         >
-                          {message.type}
-                          {message.template_id ? " · template" : ""}
+                          {message.type !== "TEXT" ? message.type : "CAMPAIGN"}
+                          {message.template_id ? " · " + (message.template_name || "template") : ""}
+                          {message.campaign_id ? " · " + (message.campaign_name || "Campaign") : ""}
                         </p>
                       ) : null}
                       {message.type === "CONTACTS" ? (

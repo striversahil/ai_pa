@@ -97,6 +97,10 @@ export function ContactPanel({
     setEditing(false);
   }
 
+  const attribution = conversation.attribution || lead?.lead.attribution || null;
+  const campaignLabel = attribution
+    ? [attribution.channelLabel, attribution.campaignName || attribution.adName || attribution.subject || "Campaign"].filter(Boolean).join(" · ")
+    : "";
   const facts: Array<[string, string]> = whatsapp
     ? [
         ["Free-form window", windowLabel(conversation.service_window_expires_at, now)],
@@ -104,6 +108,7 @@ export function ContactPanel({
         ["Window expires", fullDate(conversation.service_window_expires_at)],
         ["First seen", fullDate(conversation.created_at)],
         ["Profile name", conversation.profile_name || "Not shared"],
+        ...(campaignLabel ? ([["Campaign", campaignLabel]] as Array<[string, string]>) : []),
       ]
     : ([
         ["Source", conversation.source_name || "Unknown"],
@@ -111,6 +116,7 @@ export function ContactPanel({
         ["Email", conversation.contact_email || "Not shared"],
         ["First seen", fullDate(conversation.created_at)],
         ["Last activity", fullDate(conversation.last_message_at)],
+        ...(campaignLabel ? ([["Campaign", campaignLabel]] as Array<[string, string]>) : []),
       ] as Array<[string, string]>);
 
   return (

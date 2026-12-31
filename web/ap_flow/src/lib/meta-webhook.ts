@@ -5,7 +5,7 @@ import { getMetaSettings } from "./settings";
 import { applyWebhookStatus } from "./campaigns";
 import { applyTemplateWebhook } from "./templates";
 import { normalizePhone } from "./phone";
-import { applyMessageStatus, recordInboundMessage } from "./inbox";
+import { applyMessageStatus, ensureConversationForPhone, recordInboundMessage } from "./inbox";
 import { describeInboundMessage } from "./inbox-utils";
 import { handleLeadGenWebhook, handleWhatsAppReferral } from "./meta-leads";
 
@@ -72,23 +72,13 @@ async function handleMessagesField(value: Record<string, unknown>): Promise<void
     const profileName = contactNames.get(String(message.from)) || null;
     const content = describeInboundMessage(message);
     const timestamp = Number(message.timestamp) * 1000;
-    let recordedConversationId: string | null = null;
+    const occurredAt = Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp) : new Date();
+    let conversationId: string | null = null;
     try {
-      const recorded = await recordInboundMessage({
-        phone,
-        profileName,
-        wamid: String(message.id || "wamid.inbound." + randomUUID()),
-        type: content.type,
-        body: content.body,
-        mediaId: content.mediaId,
-        mediaMime: content.mediaMime,
-        timestamp: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp) : new Date(),
-        raw: message,
-      });
-      recordedConversationId = recorded?.conversation.id || null;
+      const base = await ensureConversationForPhone(phone, profileName, { createLead: false });
+      conversationId = base.id;
     } catch (error) {
-      console.error("Could not record inbound WhatsApp message", {
-        wamid: String(message.id || ""),
+      console.error("Could not prepare WhatsApp conversation", {
         phone,
         error: error instanceof Error ? error.message : String(error),
       });
@@ -97,11 +87,11 @@ async function handleMessagesField(value: Record<string, unknown>): Promise<void
     if (referral && typeof referral === "object") {
       try {
         await handleWhatsAppReferral({
-          conversationId: recordedConversationId,
+          conversationId,
           phone,
           wamid: String(message.id || "wamid.referral." + randomUUID()),
           referral,
-          occurredAt: Number.isFinite(timestamp) && timestamp > 0 ? new Date(timestamp) : new Date(),
+          occurredAt,
         });
       } catch (error) {
         console.error("Could not record WhatsApp ad referral", {
@@ -110,6 +100,25 @@ async function handleMessagesField(value: Record<string, unknown>): Promise<void
           error: error instanceof Error ? error.message : String(error),
         });
       }
+    }
+    try {
+      await recordInboundMessage({
+        phone,
+        profileName,
+        wamid: String(message.id || "wamid.inbound." + randomUUID()),
+        type: content.type,
+        body: content.body,
+        mediaId: content.mediaId,
+        mediaMime: content.mediaMime,
+        timestamp: occurredAt,
+        raw: message,
+      });
+    } catch (error) {
+      console.error("Could not record inbound WhatsApp message", {
+        wamid: String(message.id || ""),
+        phone,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
     const text = content.type === "TEXT" ? content.body : "";
     if (/^(stop|unsubscribe|opt.?out)$/i.test(text.trim())) {

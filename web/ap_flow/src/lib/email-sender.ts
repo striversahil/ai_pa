@@ -6,6 +6,7 @@ import { getEmailSentToday, recordEmailEvent, refreshEmailCampaignCounts } from 
 import { getEmailConfig, isEmailSenderConfigured } from "./email-settings";
 import { withJobLock } from "./job-locks";
 import { envValue } from "./env";
+import { recordEmailCampaignAttribution } from "./attribution";
 import {
   buildEmailContent,
   buildUnsubscribeHeaders,
@@ -37,6 +38,8 @@ interface RunnerRecipient {
   name: string | null;
   unsubscribe_token: string;
   attempts: number;
+  lead_id?: string | null;
+  contact_id?: string | null;
 }
 
 export interface EmailSliceResult {
@@ -147,7 +150,7 @@ export async function runEmailSlice(now: Date = new Date()): Promise<EmailSliceR
       await execute("UPDATE email_campaigns SET status = 'RUNNING', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [campaign.id]);
     }
     const pending = await q<RunnerRecipient>(
-      "SELECT id, campaign_id, email, name, unsubscribe_token, attempts FROM email_recipients WHERE campaign_id = $1 AND status = 'PENDING' ORDER BY created_at ASC LIMIT $2",
+      "SELECT id, campaign_id, email, name, unsubscribe_token, attempts, lead_id, contact_id FROM email_recipients WHERE campaign_id = $1 AND status = 'PENDING' ORDER BY created_at ASC LIMIT $2",
       [campaign.id, Math.max(1, Math.min(200, budget * 3))]
     );
     for (const recipient of pending.rows) {
@@ -194,6 +197,17 @@ export async function runEmailSlice(now: Date = new Date()): Promise<EmailSliceR
         });
         const messageId = response && "messageId" in response ? response.messageId || null : null;
         await setRecipient(recipient.id, "SENT", { messageId, sent: true });
+        if (recipient.lead_id) {
+          await recordEmailCampaignAttribution({
+            leadId: recipient.lead_id,
+            contactId: recipient.contact_id || null,
+            campaignId: campaign.id,
+            campaignName: campaign.name,
+            subject: campaign.subject,
+            sentAt: new Date().toISOString(),
+            messageId,
+          });
+        }
         await recordEmailEvent({
           campaignId: campaign.id,
           recipientId: recipient.id,
