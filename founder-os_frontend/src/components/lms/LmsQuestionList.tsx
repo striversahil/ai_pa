@@ -1,16 +1,13 @@
 "use client";
 
-// LmsQuestionList.tsx — interactive card checks and module quizzes.
+// LmsQuestionList.tsx — compact inline card checks and module quizzes.
 import React, { useMemo, useState } from 'react';
 import { Check, RefreshCw, X } from 'lucide-react';
 import { submitLmsAnswer, type LmsQuestionFeedbackResponse } from '@/lms/api';
 import type { LmsQuestion } from '@/lms/types';
 import { LmsPill, LmsPrimaryButton } from './LmsBits';
 
-function emptyAnswer(q: LmsQuestion): unknown {
-  return q.type === 'multi_choice' ? [] : '';
-}
-
+function emptyAnswer(q: LmsQuestion): unknown { return q.type === 'multi_choice' ? [] : ''; }
 function optionLabels(q: LmsQuestion, ids: string[]) {
   return ids.map((id) => q.options.find((o) => o.id === id)?.label ?? id).join(', ');
 }
@@ -57,53 +54,44 @@ export default function LmsQuestionList({ questions, onAnswered }: {
   if (!questions.length) return null;
 
   return (
-    <div className="space-y-3">
+    <div className="divide-y divide-[var(--border-card)]">
       {questions.map((q, qi) => {
         const value = valueOf(q);
         const fb = feedbackOf(q);
         const isMulti = q.type === 'multi_choice';
         const isText = q.type === 'short_text' || q.type === 'long_text';
         const selected = isMulti ? (Array.isArray(value) ? value as string[] : []) : String(value ?? '');
-        const tone = fb ? (fb.graded ? (fb.correct ? 'correct' : 'wrong') : 'saved') : '';
         const disabled = !!busy[q.id];
         return (
-          <div
-            key={q.id}
-            className={`lms-surface rounded-2xl p-4 transition-colors ${tone === 'correct' ? 'lms-correct border-emerald-500/45' : tone === 'wrong' ? 'lms-wrong border-rose-500/40' : ''}`}
-            style={{ animationDelay: `${qi * 50}ms` }}
-          >
-            <div className="mb-3 flex items-start justify-between gap-2">
-              <p className="text-sm font-extrabold leading-snug">
-                <span className="mr-2 text-[var(--lms-accent)]">Q{qi + 1}</span>{q.prompt}
+          <div key={q.id} className={`py-3 first:pt-0 last:pb-0 ${fb?.correct && fb.graded ? 'lms-correct' : ''}`}>
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <p className="text-xs font-bold leading-snug text-[var(--text-primary)]">
+                <span className="mr-1.5 text-indigo-500">Q{qi + 1}</span>{q.prompt}
               </p>
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 {q.requiredForCompletion ? <LmsPill tone="info">Required</LmsPill> : null}
-                {fb ? (
-                  <LmsPill tone={!fb.graded ? 'neutral' : fb.correct ? 'good' : 'warn'}>
-                    {!fb.graded ? 'Saved' : fb.correct ? 'Correct' : 'Try again'}
-                  </LmsPill>
-                ) : null}
+                {fb ? <LmsPill tone={!fb.graded ? 'neutral' : fb.correct ? 'good' : 'warn'}>{!fb.graded ? 'Saved' : fb.correct ? 'Correct' : 'Try again'}</LmsPill> : null}
               </div>
             </div>
 
             {isText ? (
               q.type === 'long_text' ? (
                 <textarea
-                  rows={4} disabled={disabled} value={String(value ?? '')}
+                  rows={3} disabled={disabled} value={String(value ?? '')}
                   onChange={(e) => setAnswer(q.id, e.target.value)}
                   placeholder="Write your answer…"
-                  className="w-full resize-y rounded-xl border border-[var(--lms-line)] bg-[var(--lms-bg-2)] px-3 py-2.5 text-sm outline-none focus:border-[var(--lms-accent)]"
+                  className="w-full resize-y rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] px-2.5 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-brand-indigo)]"
                 />
               ) : (
                 <input
                   disabled={disabled} value={String(value ?? '')}
                   onChange={(e) => setAnswer(q.id, e.target.value)}
                   placeholder="Type your answer…"
-                  className="w-full rounded-xl border border-[var(--lms-line)] bg-[var(--lms-bg-2)] px-3 py-2.5 text-sm outline-none focus:border-[var(--lms-accent)]"
+                  className="w-full rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] px-2.5 py-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--color-brand-indigo)]"
                 />
               )
             ) : (
-              <div className="grid gap-2">
+              <div className="space-y-1.5">
                 {q.options.map((opt, oi) => {
                   const active = isMulti ? selected.includes(opt.id) : selected === opt.id;
                   const showCorrect = !!fb && fb.graded && fb.correctOptionIds.includes(opt.id);
@@ -111,61 +99,51 @@ export default function LmsQuestionList({ questions, onAnswered }: {
                   return (
                     <button
                       key={opt.id}
-                      type="button"
-                      disabled={disabled}
+                      type="button" disabled={disabled}
                       onClick={() => {
                         if (isMulti) {
                           const current = Array.isArray(selected) ? selected : [];
-                          const next = active ? current.filter((x) => x !== opt.id) : [...current, opt.id];
-                          setAnswer(q.id, next);
+                          setAnswer(q.id, active ? current.filter((x) => x !== opt.id) : [...current, opt.id]);
                         } else setAnswer(q.id, opt.id);
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition-all hover:-translate-y-0.5 ${
-                        showCorrect ? 'border-emerald-500/60 bg-emerald-500/10'
-                          : showWrong ? 'border-rose-500/60 bg-rose-500/10'
-                            : active ? 'border-[var(--lms-accent)] bg-[color-mix(in_srgb,var(--lms-accent)_12%,transparent)] shadow-sm'
-                              : 'border-[var(--lms-line)] bg-[var(--lms-bg-2)] hover:border-[var(--lms-accent)]/45'
+                      className={`flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[11.5px] font-medium transition-colors ${
+                        showCorrect ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                          : showWrong ? 'border-rose-500/50 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                            : active ? 'border-indigo-500/60 bg-indigo-500/10 text-[var(--text-primary)]'
+                              : 'border-[var(--border-card)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-input)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      <span className={`flex h-5 w-5 shrink-0 items-center justify-center ${isMulti ? 'rounded-md' : 'rounded-full'} border text-[10px] font-black ${
-                        active ? 'border-[var(--lms-accent)] bg-[var(--lms-accent)] text-white' : 'border-[var(--lms-line)] text-[var(--lms-muted)]'
-                      }`}>{active ? <Check size={11} /> : String.fromCharCode(65 + oi)}</span>
+                      <span className={`flex h-4 w-4 shrink-0 items-center justify-center ${isMulti ? 'rounded' : 'rounded-full'} border text-[9px] font-bold ${
+                        active ? 'border-indigo-500 bg-indigo-500 text-white' : 'border-[var(--border-card)] text-[var(--text-tertiary)]'
+                      }`}>{active ? <Check size={9} /> : String.fromCharCode(65 + oi)}</span>
                       <span className="min-w-0 flex-1">{opt.label}</span>
-                      {showCorrect ? <Check size={14} className="text-emerald-500" /> : null}
-                      {showWrong ? <X size={14} className="text-rose-500" /> : null}
+                      {showCorrect ? <Check size={12} className="text-emerald-500" /> : null}
+                      {showWrong ? <X size={12} className="text-rose-500" /> : null}
                     </button>
                   );
                 })}
               </div>
             )}
 
-            {errors[q.id] ? <p className="mt-2 text-[11px] font-semibold text-rose-500">{errors[q.id]}</p> : null}
+            {errors[q.id] ? <p className="mt-1.5 text-[10px] font-semibold text-rose-500">{errors[q.id]}</p> : null}
 
             {fb ? (
-              <div className={`mt-3 rounded-xl border px-3 py-2.5 text-xs leading-relaxed ${
-                !fb.graded ? 'border-[var(--lms-line)] bg-[var(--lms-bg-2)]'
-                  : fb.correct ? 'border-emerald-500/30 bg-emerald-500/8 text-emerald-800 dark:text-emerald-200'
-                    : 'border-rose-500/30 bg-rose-500/8 text-rose-800 dark:text-rose-200'
+              <div className={`mt-2 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
+                !fb.graded ? 'border-[var(--border-card)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
+                  : fb.correct ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300'
+                    : 'border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-300'
               }`}>
-                {fb.graded ? (
-                  <p className="font-extrabold">
-                    {fb.correct ? `Correct · ${fb.score}/${fb.maxScore}` : `Not quite · ${fb.score}/${fb.maxScore}`}
-                  </p>
-                ) : <p className="font-extrabold">Answer saved</p>}
-                {!fb.correct && fb.graded && fb.correctOptionIds.length ? (
-                  <p className="mt-1"><span className="font-bold">Correct answer:</span> {optionLabels(q, fb.correctOptionIds)}</p>
-                ) : null}
-                {!fb.correct && fb.graded && !fb.correctOptionIds.length && fb.acceptedAnswers.length ? (
-                  <p className="mt-1"><span className="font-bold">Accepted:</span> {fb.acceptedAnswers.join(' / ')}</p>
-                ) : null}
-                {fb.explanation ? <p className="mt-1.5 opacity-90">{fb.explanation}</p> : null}
+                {fb.graded ? <p className="font-bold">{fb.correct ? `Correct · ${fb.score}/${fb.maxScore}` : `Not quite · ${fb.score}/${fb.maxScore}`}</p> : <p className="font-bold">Answer saved</p>}
+                {!fb.correct && fb.graded && fb.correctOptionIds.length ? <p className="mt-0.5"><span className="font-semibold">Correct:</span> {optionLabels(q, fb.correctOptionIds)}</p> : null}
+                {!fb.correct && fb.graded && !fb.correctOptionIds.length && fb.acceptedAnswers.length ? <p className="mt-0.5"><span className="font-semibold">Accepted:</span> {fb.acceptedAnswers.join(' / ')}</p> : null}
+                {fb.explanation ? <p className="mt-0.5 opacity-90">{fb.explanation}</p> : null}
               </div>
             ) : null}
 
-            <div className="mt-3 flex items-center justify-between gap-2">
-              <span className="text-[10px] font-semibold text-[var(--lms-muted)]">{q.points} pt{q.points === 1 ? '' : 's'}</span>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span className="text-[10px] text-[var(--text-tertiary)]">{q.points} pt{q.points === 1 ? '' : 's'}</span>
               <LmsPrimaryButton onClick={() => submit(q)} disabled={disabled}>
-                {disabled ? 'Checking…' : fb ? <><RefreshCw size={12} /> Try again</> : 'Check answer'}
+                {disabled ? 'Checking…' : fb ? <><RefreshCw size={10} /> Try again</> : 'Check answer'}
               </LmsPrimaryButton>
             </div>
           </div>

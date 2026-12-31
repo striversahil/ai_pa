@@ -167,26 +167,30 @@ describe('lms frontend + backend surface guards', () => {
     assert.equal(existsSync(join(BACKEND_DIR, 'src', 'routes', 'lms.ts')), false, 'Worker-only; Express stays frozen');
   });
 
-  it('frontend has an LMS shell, shared tabs, animations, reduced motion and no inline fetch', () => {
+  it('frontend has a compact LMS shell, shared tabs, reduced motion and no inline fetch', () => {
     const shell = fe('components', 'lms', 'LmsShell.tsx');
-    assert.match(shell, /Learning Studio/);
+    assert.match(shell, /Sales Academy/);
     assert.match(shell, /Import JSON/);
-    for (const tab of ['overview', 'learn', 'progress', 'leaderboard', 'products']) assert.match(shell, new RegExp(`'${tab}'`));
+    for (const tab of ['learn', 'progress', 'leaderboard', 'products']) assert.match(shell, new RegExp(`'${tab}'`));
+    assert.doesNotMatch(shell, /'overview'|lms-shell|lms-aurora/, 'compact shell without the old overview or decorative wrapper');
     const style = fe('components', 'lms', 'LmsStyle.tsx');
     assert.match(style, /prefers-reduced-motion/);
-    assert.match(style, /lmsStageNext/);
-    assert.match(style, /lmsParticle/);
+    assert.match(style, /lmsStage/);
+    assert.doesNotMatch(style, /lmsParticle|lmsAurora|lmsPodium/, 'decorative motion removed');
     const files = [
-      'LmsShell.tsx', 'LmsOverviewTab.tsx', 'LmsLearnTab.tsx', 'LmsCardStage.tsx', 'LmsQuizStage.tsx',
+      'LmsShell.tsx', 'LmsLearnTab.tsx', 'LmsCardStage.tsx', 'LmsQuizStage.tsx',
       'LmsQuestionList.tsx', 'LmsProgressTab.tsx', 'LmsLeaderboardTab.tsx', 'LmsProductsTab.tsx',
-      'LmsImportStudio.tsx', 'LmsCurriculumRail.tsx', 'LmsConversation.tsx', 'LmsCelebration.tsx',
+      'LmsImportStudio.tsx', 'LmsCurriculumRail.tsx', 'LmsConversation.tsx',
     ];
     for (const f of files) assert.doesNotMatch(fe('components', 'lms', f), /\bfetch\(/, `${f} must not call fetch inline`);
     const studio = fe('components', 'lms', 'LmsImportStudio.tsx');
     assert.match(studio, /<Modal/);
     assert.match(studio, /ConfirmDialog/);
+    assert.doesNotMatch(studio, /full title=/, 'compact modal, not full-screen studio');
     const products = fe('components', 'lms', 'LmsProductsTab.tsx');
     assert.match(products, /import SalesProductsTab/);
+    assert.match(products, /return <SalesProductsTab \/>/);
+    assert.doesNotMatch(products, /lms-surface|Product knowledge library/, 'no extra wrapper chrome');
     const api = fe('lms', 'api.ts');
     assert.match(api, /\/lms\/import/);
     assert.match(api, /\/lms\/leaderboard/);

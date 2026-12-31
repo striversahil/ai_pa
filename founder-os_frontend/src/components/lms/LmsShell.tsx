@@ -1,9 +1,9 @@
 "use client";
 
-// LmsShell.tsx — Sales Academy surface: Overview · Learn · Progress ·
-// Leaderboard · Products, plus root-only JSON import.
+// LmsShell.tsx — compact Sales Academy surface.
+// Tabs: Learn · Progress · Leaderboard · Products.
 import React, { useState } from 'react';
-import { BookOpen, FileJson, GraduationCap, RefreshCw } from 'lucide-react';
+import { FileJson, GraduationCap, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
 import { TabBar, type TabBarItem } from '@/components/ui';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
@@ -11,16 +11,14 @@ import { useLmsOutline } from '@/lms/hooks';
 import LmsImportStudio from './LmsImportStudio';
 import LmsLeaderboardTab from './LmsLeaderboardTab';
 import LmsLearnTab from './LmsLearnTab';
-import LmsOverviewTab from './LmsOverviewTab';
 import LmsProductsTab from './LmsProductsTab';
 import LmsProgressTab from './LmsProgressTab';
 import { LmsEmpty, LmsGhostButton, LmsPrimaryButton, LmsSkeleton } from './LmsBits';
 import LmsStyle from './LmsStyle';
 
-type LmsTab = 'overview' | 'learn' | 'progress' | 'leaderboard' | 'products';
+type LmsTab = 'learn' | 'progress' | 'leaderboard' | 'products';
 
 const TABS: TabBarItem<LmsTab>[] = [
-  { key: 'overview', label: 'Overview', icon: '✦' },
   { key: 'learn', label: 'Learn', icon: '📖' },
   { key: 'progress', label: 'Progress', icon: '📈' },
   { key: 'leaderboard', label: 'Leaderboard', icon: '🏆' },
@@ -31,80 +29,69 @@ export default function LmsShell() {
   const { me } = useAuth();
   const isRoot = !!me?.isRoot;
   const outline = useLmsOutline();
-  const [tab, setTab] = useLocalStorage<LmsTab>('lms_tab', 'overview');
+  const [rawTab, setTab] = useLocalStorage<string>('lms_tab', 'learn');
   const [focusCardId, setFocusCardId] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const data = outline.data ?? null;
-  const activeTab: LmsTab = TABS.some((t) => t.key === tab) ? tab : 'overview';
+  const activeTab: LmsTab = TABS.some((t) => t.key === rawTab) ? rawTab as LmsTab : 'learn';
 
   function openCard(cardId: string) {
     if (!cardId) return;
     setFocusCardId(cardId);
     setTab('learn');
   }
-  function openTab(next: 'leaderboard' | 'progress') {
-    setTab(next);
-  }
 
   return (
-    <div className="lms-shell">
+    <div className="space-y-3">
       <LmsStyle />
-      <div className="lms-aurora" aria-hidden="true" />
 
-      <header className="relative mb-3 flex flex-wrap items-center justify-between gap-3 px-1">
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[.2em] text-[var(--lms-accent)]">
-            <GraduationCap size={13} /> Sales Academy
-          </p>
-          <h2 className="mt-0.5 text-xl font-black tracking-[-.025em] sm:text-2xl">Learning Studio</h2>
-          <p className="text-[11px] text-[var(--lms-muted)]">
-            {data?.version ? `${data.version.title} · ${data.version.counts.cards} cards · ${data.version.counts.modules} modules` : 'Modules, cards, questionnaires and product knowledge in one place.'}
-          </p>
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-500">
+            <GraduationCap size={16} />
+          </span>
+          <div className="min-w-0">
+            <h2 className="truncate text-base font-extrabold tracking-tight text-[var(--text-primary)]">Sales Academy</h2>
+            <p className="truncate text-[10px] text-[var(--text-tertiary)]">
+              {data?.version ? `${data.version.title} · ${data.version.counts.cards} cards · ${data.version.counts.modules} modules` : 'Learning modules, questionnaires and product knowledge'}
+            </p>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {isRoot ? (
-            <LmsPrimaryButton onClick={() => setImportOpen(true)}><FileJson size={13} /> Import JSON</LmsPrimaryButton>
+            <LmsPrimaryButton onClick={() => setImportOpen(true)}><FileJson size={12} /> Import JSON</LmsPrimaryButton>
           ) : null}
           <LmsGhostButton onClick={() => outline.refresh()} disabled={outline.loading && !data}>
-            <RefreshCw size={12} className={outline.loading ? 'animate-spin' : ''} /> Refresh
+            <RefreshCw size={11} className={outline.loading ? 'animate-spin' : ''} /> Refresh
           </LmsGhostButton>
         </div>
       </header>
 
-      <div className="relative mb-4 rounded-2xl border border-[var(--lms-line)] bg-[var(--lms-bg-2)]/55 p-1">
-        <TabBar
-          ariaLabel="Learning Studio sections"
-          variant="segmented"
-          items={TABS}
-          active={activeTab}
-          onChange={(k) => setTab(k)}
-          className="w-fit max-w-full"
-        />
-      </div>
+      <TabBar
+        ariaLabel="Learning Studio sections"
+        variant="segmented"
+        size="sm"
+        items={TABS}
+        active={activeTab}
+        onChange={(k) => setTab(k)}
+        className="w-fit max-w-full"
+      />
 
       {outline.error && !data ? (
-        <div className="lms-surface rounded-3xl p-8 text-center">
-          <p className="text-sm font-bold">Could not load the academy.</p>
-          <p className="mt-1 text-xs text-[var(--lms-muted)]">{String((outline.error as any)?.message ?? outline.error)}</p>
-          <div className="mt-3 flex justify-center"><LmsGhostButton onClick={() => outline.refresh()}><RefreshCw size={12} /> Retry</LmsGhostButton></div>
+        <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] p-6 text-center">
+          <p className="text-sm font-bold text-[var(--text-primary)]">Could not load the academy.</p>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">{String((outline.error as any)?.message ?? outline.error)}</p>
+          <div className="mt-3 flex justify-center"><LmsGhostButton onClick={() => outline.refresh()}><RefreshCw size={11} /> Retry</LmsGhostButton></div>
         </div>
       ) : outline.loading && !data ? (
-        <div className="lms-surface rounded-3xl p-5"><LmsSkeleton lines={7} /></div>
+        <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] p-4"><LmsSkeleton lines={6} /></div>
       ) : activeTab === 'products' ? (
         <LmsProductsTab />
       ) : !data?.version ? (
         <LmsEmpty
-          title="The academy is ready for its first curriculum"
-          body={isRoot ? 'Import a JSON course to publish modules, chapters, cards and questionnaires.' : 'Your admin has not published a learning curriculum yet. Check back soon.'}
-          action={isRoot ? <LmsPrimaryButton onClick={() => setImportOpen(true)}><FileJson size={13} /> Import JSON</LmsPrimaryButton> : undefined}
-        />
-      ) : activeTab === 'overview' ? (
-        <LmsOverviewTab
-          outline={data}
-          onOpenCard={openCard}
-          onOpenTab={openTab}
-          isRoot={isRoot}
-          onOpenImport={() => setImportOpen(true)}
+          title="No curriculum published yet"
+          body={isRoot ? 'Import a JSON course to publish modules, chapters, cards and questionnaires.' : 'Your admin has not published a learning curriculum yet.'}
+          action={isRoot ? <LmsPrimaryButton onClick={() => setImportOpen(true)}><FileJson size={12} /> Import JSON</LmsPrimaryButton> : undefined}
         />
       ) : activeTab === 'learn' ? (
         <LmsLearnTab outline={data} focusCardId={focusCardId} onRefreshOutline={() => outline.refresh()} />
@@ -113,11 +100,6 @@ export default function LmsShell() {
       ) : activeTab === 'leaderboard' ? (
         <LmsLeaderboardTab />
       ) : null}
-
-      <footer className="relative mt-5 flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] text-[var(--lms-muted)]">
-        <span className="inline-flex items-center gap-1.5"><BookOpen size={11} /> Learn at your pace · progress is saved automatically</span>
-        <span>{data?.version ? `Version ${data.version.id.slice(0, 8)}` : ''}</span>
-      </footer>
 
       <LmsImportStudio
         open={importOpen && isRoot}
