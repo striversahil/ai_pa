@@ -33,18 +33,10 @@ describe('integration lead intake halt', () => {
     assert.match(block, /default: 'off'/);
   });
 
-  it('halts ONLY the lead branch and stages the row as skipped', () => {
-    const gate = processor.indexOf("canonical?.kind === 'lead' && (await intakePaused())");
-    const route = processor.indexOf('await routeLead(');
-    assert.ok(gate > 0, 'the gate must exist on the lead branch');
-    assert.ok(route > gate, 'the gate must sit ABOVE routeLead (nothing may slip past it)');
-    assert.match(processor, /skipped: 'intake_paused'/);
-    assert.match(processor, /markProcessed\(ctx\.db, id, JSON\.stringify\(\{ skipped: 'intake_paused', canonical \}\), ''\)/);
-  });
-
-  it('fails CLOSED: an unreadable Setting halts, never admits', () => {
-    assert.match(processor, /async function intakePaused\(\): Promise<boolean> \{[\s\S]*?catch \{\s*return true;/);
-    assert.match(processor, /!== 'on'/);
+  it('retired portals cannot create enquiries even when the historical setting is on', () => {
+    assert.doesNotMatch(processor, /enquiryCreate|routeLead|intakePaused/);
+    assert.match(processor, /Retired integration source/);
+    assert.match(processor, /processApflowIngestRow/);
   });
 });
 

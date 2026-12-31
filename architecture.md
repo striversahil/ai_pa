@@ -794,7 +794,7 @@ One ingestion job rides this dispatch: `ingestion-batch` in the 5-minute workflo
 ### 6.4 Runner conventions
 
 - Every runner is `scripts/<job>-runner.js` and imports `scripts/runner-lib.js`: env validation, `workerRequest(path, {method, body, timeoutMs})` with `Authorization: Bearer ${SHARED_SECRET}` (default 90 s), and AI access **only** through `POST /api/ai/complete`. No runner holds an AI key.
-- Runners write through `/api/runner/*` only. That surface is 27 secret-gated endpoints (the three ingestion ones live in `worker/routes/integrations-runner.ts`); adding one means adding it to a runner route module, not opening a new public path.
+- Runners write through `/api/runner/*` only. That surface is 27 secret-gated endpoints (the ingestion ones live in `worker/routes/integrations-runner.ts`); adding one means adding it to a runner route module, not opening a new public path.
 - Long jobs are resumable/idempotent: marker rows or `Setting` claim keys, one row per unit, and a re-run must not duplicate.
 - A failed run must exit non-zero so GitHub marks it red; swallow-logging a failure is how a silent stall happens.
 
@@ -991,81 +991,17 @@ Core changes take the slow path: propose in `docs/core-change-requests/<date>-<t
 
 Before this, every outside service had its own door and its own credential story (`sent_estimates.txt` + a coupled Zoho analyzer, a per-portal script, a WABA client reading env). §9 replaces that with **two** primitives: one outbound facade, one inbound staging table. Migration `0183_integrations_and_ingestion.sql` creates `hlp_integration_instance` and `hlp_ingested_data`; the hub from mig 0180 (§5) keeps its own nouns (`IntegrationConnector`/`IntegrationSource`/`IntegrationEvent`) and is **not** replaced — its console is gone, so `/integrations` is the v2 gateway workspace and the 0180 hub is API-only.
 
-### 9.1 Outbound: `call(provider, { instanceKey })`
+### 9.1 Integrations console (root-only)
 
-```ts
-const zoho  = await call('zoho', { instanceKey: 'dpg' });  // an account, by key
-const indiamart = await call('indiamart');                // that provider's only enabled account
-const ai    = await call('openai');                            // thin adapter over §4.1
-```
-
-- **Address** = `(provider, instanceKey)`; `hlp_integration_instance` is UNIQUE on that pair and holds `label`, `enabled`, `deliveryMode`, `baseUrl`, `configJson` and `encryptedSecrets` (AES-256-GCM, `VAULT_KEY`, falls back to `SHARED_SECRET` with one warning). Secret values are never returned by any route — the console sees only `secretKeys`.
-- **There is no default account (mig 0194)**. An instance IS a named account: `label` is the operator's name for it (2–60 chars, unique per provider, case-insensitive) and `instanceKey` is the slug minted at create (`^[a-z0-9][a-z0-9_-]{1,39}$`) and **immutable afterwards** — live webhook URLs encode it, so renaming a key would silently 404 a customer's push. Ten portal accounts are ten rows, ten keys, ten endpoints; `PATCH` refuses a key change (400 "account key is permanent").
-- **Providers are data**: `modules/integrations/manifest.json` (v2.0.0) is the ONLY provider list — 18 providers with `category`, `direction`, `configFields`/`secretFields` (`type`, `required`, `requiredWhen`, `options`, `defaultValue`), `outbound.operations` and `inbound` (`transport`, `allowedDeliveryModes`, `challengeGet`, `verification`, `idempotencyKey`, `fieldMap`, `normalizeQueryToBodyOnGet`, `poller`, `liveEvent`, `quietHoursIst`). `manifest.ts` imports the JSON and hydrates it (flat legacy `fields`, `supportsWebhook`, `webhookPath`, `defaultDeliveryMode`); adding a provider = JSON entry + adapter registration, never an edit to a list. `openai` is a facade over §4.1 (`instanceRequired: false`, falls back to the global pool).
-- **Resolution** = manifest → named row (`int:inst:<provider>:<key>:<rev>`, 300 s, `cacheRevs(['integrations'])`) → decrypt → `adapter.connect(instance)`. A named key must exist (404 "has no account named …") and be enabled (409). An OMITTED key resolves the provider's enabled accounts via `int:insts:<provider>:<rev>`: exactly one wins; **two or more is a 400 that lists their labels** ("name one of: …") instead of guessing; zero is a 404 ("has no account connected — add one in Integrations"), except providers with `instanceRequired: false` (`openai`), which fall back to the AI pool. The webhook door maps those resolution errors to 404 so a provider never retries a request we cannot route. Unknown provider 400.
-- **Auth per provider**: Zoho OAuth2 (cached `Token` `source = zoho:<instanceKey>`, refresh on expiry/401) OR `authMode: raw_headers_bridge` (parses `secrets.rawCurlHeaders` — JSON, `-H 'k: v'` lines or `k: v` — and sends them verbatim); Gmail OAuth2 cached `gmail:<instanceKey>`; WhatsApp wraps the WABA client with `config.phoneNumberId`/`secrets.accessToken`; OpenAI rotates `secrets.apiKeys` (comma/newline separated) against `config.baseUrl`/`config.model` with `embed()`; Google Maps uses `X-Goog-Api-Key` + per-call `X-Goog-FieldMask` (`places:searchText`, Routes `directions/v2:computeRoutes`); Google Search uses `key`+`cx` with optional `config.baseUrlOverride`; `custom` + portals support `bearer|custom_header|basic|query_param|none`. Runners never see client secrets — `GET /api/runner/integrations/resolve?provider=zoho` returns a fresh token.
-- **Webhook URL** comes from `resolveWebhookUrl(origin, provider, instanceKey)` (manifest path + the account's key) and `GET /api/integrations/instances` returns it per row (`webhookUrl` + `source`); the console prints and copies the per-account URL, never a shared one.
-
-### 9.2 Inbound: one door, one staging table
-
-| Provider | Path |
-| --- | --- |
-| any `inbound.supported` provider (Zoho, WhatsApp, portals, Meta/LinkedIn/Telegram, Google Forms, custom) | `POST /api/webhooks/<source>/<instanceKey>` (the bare `/<source>` form still works while exactly one account is enabled) |
-| providers with `inbound.challengeGet` (Meta handshake) | `GET /api/webhooks/<source>?hub.mode=subscribe…` (echoes `hub.challenge` when `hub.verify_token` matches `config.verifyToken`/`secrets.webhookVerifyToken`) |
-| GET-only portals with `normalizeQueryToBodyOnGet` | the query string is normalized to a JSON body before verification |
-
-Order is fixed and guarded: manifest lookup (404 when the provider is not an inbound provider) → resolve the named instance (404 if absent or ambiguous) → `verifyInbound(provider, …)` over the **RAW body** (401; `hmac` = `x-hub-signature-256`/`x-ingest-signature`, bare hex/base64/sha1 accepted; `field_match` = e.g. Justdial `parentid`; `optional_header_token` = Zoho/Telegram/Google Forms push tokens; `none`) → `INSERT OR IGNORE` into `hlp_ingested_data` → 202.
-
-- `deliveryMode` is the **instance's** choice. `realtime` processes in `executionCtx.waitUntil` and broadcasts `enquiries` + `integrations`; `batch` leaves the row `pending` for the 5-minute runner. Both answer `202` in milliseconds, so a slow mapper can never make a provider retry a row already stored.
-- Dedupe is the partial UNIQUE `(source, externalEventId) WHERE externalEventId IS NOT NULL`; `extractIdempotencyKey` reads the manifest (`path` e.g. WhatsApp `messages.0.id`, `composite` e.g. Zoho `estimate_id`+`last_modified_time`, `config_path`, with optional prefixes). A duplicate answers `duplicate: true` and is **not** reprocessed. `eventType`/`liveEvent` also come from the manifest.
-- `status` lifecycle: `pending → processing → processed | pending(retry) → dead_letter` after 3 attempts. A `processing` row older than 15 minutes is reclaimable (a Worker that died mid-flight). `replay` on the console resets a row and re-runs it immediately.
-- Raw body is capped at 256 KB (413), stored verbatim in `rawPayload`; `Authorization`/`Cookie` headers are stripped from `headersJson`.
-
-### 9.3 Processing (the only writer)
-
-`modules/ingestion/processor.ts` maps + routes a staged row; `mappers/` is pure. `mapperFor(source)` picks the specialized mapper (`whatsapp`, `zoho-estimate`, `gmail`, portals/social/forms/custom groups) and otherwise falls back to `genericMapper(provider)` — a manifest-driven lead/message mapper (flat / `data.*` / `fields[{label,value}]` / Meta `entry[].changes[]` shapes, `fieldMap` first then fuzzy aliases). Every `inbound.supported` provider therefore has a mapper by construction.
-
-| Canonical | Destination | Rule |
-| --- | --- | --- |
-| `lead` (portals, forms, Gmail, social lead ads, custom) | `Enquiry` via `enquiryCreate` | Server-side intake, never a core write. Dedupes by `contactPhone` (normalized `+91…` or bare 10 digits) → links the existing enquiry instead of duplicating. `source='B2B'`, `sourceLead='<provider>[:key]'`. **Halted by default (2026-12-03)**: Setting `enquiries:integration_intake` (`on|off`, default `off`) is read by `processor.ts#intakePaused` ABOVE `routeLead`; while off the row is `processed` with `normalizedJson.skipped='intake_paused'` — nothing is created, nothing retries, nothing is lost, and re-enabling never back-floods. Manual (`POST /api/enquiries`) and field-staff leads never pass this gate. |
-| `message` (WhatsApp, Messenger/Instagram DM, Telegram) | `Message` | `wahaMessageId = 'wa:<wamid>'` (or the channel's event id) is UNIQUE, so a provider retry is a duplicate success, not a dead letter. |
-| `estimate` (Zoho) | link only | Normalized into `normalizedJson`, `coreRefId = estimateNumber || externalId`. The `Estimate` row itself stays owned by `scripts/zoho-sync/persist.js` — one writer for org/status rules (core lock intact). |
-| status callbacks / pings | none | `processed` with no `coreRefId`; never routed to a domain table. |
-
-### 9.4 Runners & schedules
-
-- `scripts/ingestion-batch-runner.js` (job `ingestion-batch`, 5-min workflow, serial group): `POST /api/runner/ingestion/claim {mode:'batch'}` → rows, then `POST /api/runner/ingestion/ack {results:[{id}]}`. The **ack** runs `processIngestedRow` server-side, so the mapper never leaves the Worker. A runner that dies leaves `processing` rows that the 15-minute stale rule reclaims.
-- Gmail is the ONLY 0183 ingester poller (`modules/ingestion/gmail-poll.ts`, native Worker cron every 5 min, all hours): enabled Gmail instances are listed, the Gmail adapter lists inbox messages since the `lastPollAt` cursor, and each message is staged through `insertIngested` (idempotent on the Gmail message id). Every other 0183 inbound provider is webhook-only — there is no portal poller and no generic `pollUrl` fetch loop.
-- **The Zoho Books estimate sync is retired** (2026-12-16). `zoho-sent-analyzer`, `crm-runner`, `zoho-sent-runner`, `scripts/zoho-sync/` and `cron-every-15min.yml` are deleted: Sales reads local quotations, the Analyzer reads `/api/core-quotes`, and the CRM floor runs on `CrmSalesOrder`/`CrmSoItem` in D1. Nothing polls the provider, so there is no quiet-hours gate. The `zoho` entry in the integration manifest stays as an inbound webhook provider (push, not poll) and the saved curl exports under `founder-os_backend/zoho_sent/` remain only until the Estimate-table consumers are repointed.
-### 9.5 Console (root-only, /integrations)
+`components/integrations/IntegrationsDashboard.tsx` opens directly on **ap_flow** with Connections, Setup and Activity inside its panel. **AI Providers** opens `AiGatewayPanel` independently of the connection list and uses the existing `ai:providers` settings pool. Only `ap_flow` and the `openai` facade remain in the gateway manifest. The provider catalogue, generic webhook receiver, portal mappers, credential resolver endpoint and gateway Gmail poller are retired. The separate email outbox and 0180 hub are independent.
 
 **ap_flow (2026-12-31)** — Connections → ap_flow → Setup uses the API v1 `read` + `webhooks:manage` scopes. The API key and signing secret are separate gateway vault fields; runner resolution excludes this provider. One named connection can own Global Inbox. Adopt the existing `/api/webhooks/ap-flow` subscription by testing it, importing its current signing secret server-side, switching its URL to `/api/webhooks/ap_flow/:instanceKey` and verifying a signed test. A failed post-switch test attempts to restore the previous settings. Both routes use the same intake and dedupe namespace for the adopted account. For new installations a disabled subscription is provisioned before enabling. `lead.created` and `message.inbound` are mandatory; extra selected events are recorded only. A remote pause stops generation, not just delivery. Activity shows inbound history and outbound HTTP metadata (`integration.requested`); the Worker uses `call<ApflowClient>('ap_flow', { instanceKey })`. Staging blocks live credentials and API calls. Guard: `ap-flow-connection.test.mjs`.
 
-The gateway console is the routed `/integrations` workspace (`views/integrations/IntegrationsDashboard.tsx` → `components/integrations/`), NOT a Settings tab. Four views over one manifest payload:
+### 9.2 Data and retries
 
-- **Overview** — provider/account/queue/dead-letter KPIs, coverage by category, event ledger and source activity derived from `GET /api/integrations/instances`.
-- **Connections** — all 18 manifests as cards carrying the provider's **real brand mark** (`founder-os_frontend/public/integrations/<provider>.svg|png`, monogram fallback on a broken file) and searchable by provider OR integration name. A card shows active/total integrations, last activity and a one-click endpoint copy only while the provider has exactly one. The provider drawer lists its named accounts — each with its OWN endpoint + copy, an `Enabled` switch (no star, no "default"), Test/Edit/Setup/Delete — and **New integration** asks for the operator's name, previews the derived permanent key and URL, then saves.
-- **Activity** — the paged `hlp_ingested_data` ledger (source/status/mode filters, whole-table search), raw-vs-normalized **EventDrawer** with headers, and confirmed Replay against the current mapper.
-- **AI providers** — the BYOK pool now lives here instead of Settings: the same `AiGatewayPanel` (provider + key toggles, health policy, live pinned-key playground) plus the `ai:strategy` control (`PUT /api/settings/ai:strategy`, `least-used-first` | `round-robin`). `openai` appears in Connections but its card routes to this tab; `SettingsDashboard` no longer mounts the panel (one owner, Setting `ai:providers` unchanged).
+`hlp_integration_instance` stores named connections with permanent keys, unique labels per provider and vault-encrypted credentials. `/api/integrations/instances` lists only ap_flow accounts. The setup surface manages their remote subscriptions through `/api/integrations/instances/:id/ap-flow`. `hlp_ingested_data` deduplicates on `(source, externalEventId)` before the decision model runs. Only `ap_flow` and `ap_flow:<key>` deliveries appear in the log, stats, detail, retry and replay paths. Archived accounts and deliveries remain in place. Linked captures cannot be replayed. The five-minute batch runner retains its authenticated claim/ack endpoints for failed processing. No generic portal delivery may create an Enquiry.
 
-The FE mirrors `manifest.ts#validateInstancePayload` client-side (`gateway-pure.ts`); the server re-validates `required`+`requiredWhen` on every save. The legacy 0180 hub remains API-only (no UI): its `/api/ingest/:sourceId/:token` door and tables are untouched for compatibility.
-
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /api/integrations/manifest` | provider manifests (fields, secret names, webhook path) |
-| `GET/POST /api/integrations/instances` · `PATCH/DELETE /api/integrations/instances/:id` | list/upsert/delete (secrets merged; `''` clears a stored key) |
-| `POST /api/integrations/instances/:id/test` | adapter health probe |
-| `GET /api/integrations/ingested[/stats]` · `GET /api/integrations/ingested/:id` | paged staging log + counts + one raw/normalized row |
-| `POST /api/integrations/ingested/:id/replay` | re-stage + reprocess |
-| `GET /api/runner/integrations/resolve` · `POST /api/runner/ingestion/claim` · `POST /api/runner/ingestion/ack` | runner surface (`requireSecret`) |
-
-All console paths are root-gated (`adminGuard`); `/api/webhooks/` is in `AUTH_EXEMPT` (the HMAC is the credential) and in `LIVE_NO_AUTO` (the door broadcasts typed events, never a generic `data-changed`).
-
-**Ops.** Apply before deploying: `wrangler d1 execute waba-worker --remote --file migrations/0183_integrations_and_ingestion.sql`, then (2026-12-02, named accounts) `… --file migrations/0194_integration_named_accounts.sql` — it drops `isDefault` + its index and backfills empty labels as `<provider> <instanceKey>`; keys are never rewritten, so every existing webhook URL keeps working. Rotating `VAULT_KEY` makes existing ciphertext undecryptable — re-enter the instance secrets afterwards.
-
-Guard: `scripts/guards/integrations-ingestion.test.mjs` (tables/indexes, shim registration, manifest v2 schema + adapter/mapper parity, verify-before-stage, processor never writes `core_*`, quiet hours, runner/workflow wiring, console mount) + `scripts/guards/integrations-accounts.test.mjs` (mig 0194 drop/backfill, no `isDefault` in code or schema, name uniqueness + permanent key, ambiguity is an error, every provider has a vendored brand file + glyph entry, AI pool mounted only in Integrations).
-
-**Manifest provenance.** The replacement implementation's original v2.0.0 payload was not in version control (the file was deleted before the first commit and `prompt.md` carried a paste placeholder). The checked-in `manifest.json` is a reconstruction from the written spec; the loader validates generically, so swapping in the founder's canonical JSON needs no code change — run the guard afterwards.
+Guards: `integrations-accounts`, `integrations-ingestion`, `ap-flow-connection`, `dm-leads`.
 
 ## 10. Attendance device punch — pairing + QR/GPS check-in inside HR (mig 0224)
 

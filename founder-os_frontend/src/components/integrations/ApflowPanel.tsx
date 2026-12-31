@@ -1,29 +1,23 @@
 "use client";
 
-// ProviderDrawer.tsx — one provider: its accounts (each a named integration with
-// its OWN inbound endpoint), the setup sheet for the selected one, and recent
-// activity. Creating/editing an account replaces the body instead of stacking a
-// second drawer.
-
 import React, { useState } from "react";
 import {
   Activity, AlertCircle, ArrowUpRight, Check, CirclePause, CirclePlay, Inbox,
-  Link2, Pencil, Plus, Settings2, Trash2, XCircle,
+  Link2, Pencil, Plus, Settings2, Trash2,
 } from "lucide-react";
-import { Badge, Button, Drawer, TabBar } from "@/components/ui";
+import { Badge, Button, TabBar } from "@/components/ui";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { relAgo } from "@/lib/format";
 import { removeInstance, saveInstance, testInstance } from "@/integrations/gateway-api";
 import { copyText } from "@/integrations/gateway-copy";
-import { categoryLabel, sourceFor, sourcesForProvider } from "@/integrations/gateway-pure";
+import { sourceFor } from "@/integrations/gateway-pure";
 import type { InstanceView, ProviderManifest, SourceStat } from "@/integrations/gateway-types";
 import { AccountForm } from "./AccountForm";
-import { ProviderActivity } from "./ProviderActivity";
-import { ProviderSetup } from "./ProviderSetup";
+import { DeliveriesTab } from "./DeliveriesTab";
 import { ApflowSetup, OutboundActivity } from './ApflowSetup';
-import { CategoryBadge, DeliveryBadge, DirectionBadge, EmptyState, ProviderMark } from "./gateway-ui";
+import { DeliveryBadge, EmptyState, ProviderMark } from "./gateway-ui";
 
-type DrawerTab = "accounts" | "setup" | "activity";
+type PanelTab = "accounts" | "setup" | "activity";
 
 function EnabledSwitch({ on, busy, onToggle, label }: { on: boolean; busy: boolean; onToggle: () => void; label: string }) {
   return (
@@ -95,19 +89,14 @@ function AccountCard({
   );
 }
 
-export function ProviderDrawer({
-  manifest, instances, categories, stats, onClose, onChanged, onViewActivity, onOpenAi,
-}: {
+export function ApflowPanel({ manifest, instances, stats, onChanged, onNotice }: {
   manifest: ProviderManifest;
   instances: InstanceView[];
-  categories: Record<string, string>;
   stats: SourceStat[];
-  onClose: () => void;
   onChanged: () => void;
-  onViewActivity: (provider: string) => void;
-  onOpenAi: () => void;
+  onNotice: (message: string, tone?: "success" | "danger") => void;
 }) {
-  const [tab, setTab] = useState<DrawerTab>("accounts");
+  const [tab, setTab] = useState<PanelTab>("accounts");
   const [mode, setMode] = useState<"list" | "form">("list");
   const [editing, setEditing] = useState<InstanceView | null>(null);
   const [selectedId, setSelectedId] = useState(instances[0]?.id || "");
@@ -153,53 +142,37 @@ export function ProviderDrawer({
   };
 
   const tabs = [
-    { key: "accounts" as const, label: "Integrations", count: instances.length },
+    { key: "accounts" as const, label: "Connections", count: instances.length },
     { key: "setup" as const, label: "Setup" },
     { key: "activity" as const, label: "Activity" },
   ];
-  const providerSources = sourcesForProvider(stats, manifest.provider);
-  const webhookCount = instances.filter((row) => !!row.webhookUrl).length;
-
+  const count = stats.reduce((sum, item) => sum + item.n, 0);
   return (
-    <>
-      <Drawer
-        width="max-w-3xl"
-        title={mode === "form" ? (editing ? `Edit ${editing.label}` : `New ${manifest.label} integration`) : manifest.label}
-        subtitle={mode === "form"
-          ? `${manifest.label} · each integration keeps its own endpoint`
-          : `${categoryLabel(categories, manifest.category)} · ${instances.length} integration${instances.length === 1 ? "" : "s"} · ${webhookCount} endpoint${webhookCount === 1 ? "" : "s"}`}
-        onClose={onClose}
-        headerRight={mode === "list" && manifest.instanceRequired ? (
-          <Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => { setEditing(null); setMode("form"); }}>New integration</Button>
-        ) : null}
-      >
+    <section className="space-y-4 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-4">
+      <header className="flex flex-wrap items-center gap-3">
+        <ProviderMark provider={manifest.provider} size={42} />
+        <div className="mr-auto">
+          <h2 className="font-bold text-[var(--text-primary)]">ap_flow</h2>
+          <p className="text-xs text-[var(--text-secondary)]">Global Inbox · {count.toLocaleString("en-IN")} inbound events</p>
+        </div>
+        {mode === "list" && !!instances.length && <Button size="sm" variant="secondary" icon={<Plus size={13} />} onClick={() => { setEditing(null); setMode("form"); }}>Add account</Button>}
+      </header>
         {mode === "form" ? (
           <AccountForm key={editing?.id || "new"} manifest={manifest} instance={editing}
             onCancel={() => { setMode("list"); setEditing(null); }}
             onSaved={(message) => { setMode("list"); setEditing(null); setNotice(message); setActionError(""); onChanged(); }} />
         ) : (
           <div className="space-y-4">
-            <div className="flex items-start gap-3 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-4">
-              <ProviderMark provider={manifest.provider} size={44} />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5"><CategoryBadge category={manifest.category} label={categoryLabel(categories, manifest.category)} /><DirectionBadge direction={manifest.direction} /></div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">{manifest.description}</p>
-              </div>
-            </div>
-
             <TabBar items={tabs} active={tab} onChange={setTab} variant="segmented" size="sm" ariaLabel="Provider sections" />
 
             {tab === "accounts" && (
               <div className="space-y-3">
                 {notice && <p className="flex items-start gap-1.5 rounded-lg bg-[var(--color-success)]/10 px-3 py-2 text-[11px] font-semibold text-[var(--color-success)]"><Check size={12} className="mt-0.5" /> {notice}</p>}
                 {actionError && <p className="flex items-start gap-1.5 rounded-lg bg-[var(--color-danger)]/10 px-3 py-2 text-[11px] font-semibold text-[var(--color-danger)]"><AlertCircle size={12} className="mt-0.5" /> {actionError}</p>}
-                {!manifest.instanceRequired ? (
-                  <EmptyState icon={<XCircle size={18} />} title="Managed in the AI tab"
-                    body="OpenAI-compatible providers run on the shared AI pool: keys, strategy, health and live tests live in the AI tab, not on this page."
-                    action={<Button size="sm" variant="primary" onClick={onOpenAi}>Open AI providers</Button>} />
-                ) : !instances.length ? (
-                  <EmptyState icon={<Inbox size={18} />} title="No integration yet" body={`Create the first ${manifest.label} integration. It gets its own endpoint, so adding a second one never touches the first.`}
-                    action={<Button size="sm" variant="primary" icon={<Plus size={13} />} onClick={() => { setEditing(null); setMode("form"); }}>Create integration</Button>} />
+                {!instances.length ? (
+                  <EmptyState icon={<Inbox size={18} />} title="Connect your ap_flow account"
+                    body={count ? "Delivery history is available in Activity. Add an API key to manage your existing subscription here." : "Add an API key to manage Global Inbox webhooks and outbound access."}
+                    action={<Button size="sm" onClick={() => { setEditing(null); setMode("form"); }}>Connect ap_flow</Button>} />
                 ) : (
                   instances.map((row) => (
                     <AccountCard key={row.id} row={row} selected={selected?.id === row.id} busy={busyId === row.id}
@@ -210,33 +183,25 @@ export function ProviderDrawer({
                       onSetup={() => { setSelectedId(row.id); setTab("setup"); }} />
                   ))
                 )}
-                {!!instances.length && (
-                  <p className="text-[10px] text-[var(--text-tertiary)]">Pausing keeps already-staged events; new outbound calls skip paused integrations. Deleting one never deletes the ingest log.</p>
-                )}
               </div>
             )}
 
             {tab === "setup" && (
               <>
                 {notice && <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--color-success)]"><Check size={12} /> {notice}</p>}
-                {manifest.provider === 'ap_flow' ? <ApflowSetup key={selected?.id} accounts={instances} selected={selected} onSelect={setSelectedId} onChanged={onChanged} /> :
-                  <ProviderSetup manifest={manifest} instances={instances} selectedId={selected?.id || ""} onSelect={setSelectedId} />}
+                <ApflowSetup key={selected?.id} accounts={instances} selected={selected} onSelect={setSelectedId} onChanged={onChanged} />
               </>
             )}
 
             {tab === "activity" && (
               <>
-                {manifest.provider === 'ap_flow' && instances.map(row => <OutboundActivity key={row.id} account={row} />)}
-                <ProviderActivity provider={manifest.provider} onViewActivity={() => onViewActivity(manifest.provider)} />
+                <DeliveriesTab sources={stats} onChanged={onChanged} onNotice={onNotice} />
+                {instances.map(row => <OutboundActivity key={row.id} account={row} />)}
               </>
             )}
 
-            {!instances.length && manifest.instanceRequired && providerSources.length > 0 && (
-              <p className="text-[10px] text-[var(--text-tertiary)]">{providerSources.reduce((sum, row) => sum + row.n, 0)} existing events were recorded before this integration was removed; they remain replayable in Activity.</p>
-            )}
           </div>
         )}
-      </Drawer>
       <ConfirmDialog
         open={!!deleteRow}
         title="Delete this integration?"
@@ -246,6 +211,6 @@ export function ProviderDrawer({
         onCancel={() => setDeleteRow(null)}
         onConfirm={() => void confirmDelete()}
       />
-    </>
+    </section>
   );
 }

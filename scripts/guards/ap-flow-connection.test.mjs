@@ -9,12 +9,25 @@ const mod = await import(await bundleWorkerToFile([
   ['bindGatewayContext, call', 'modules/integrations/gateway/index.ts'],
   ['encryptSecrets', 'modules/integrations/gateway/vault.ts'],
   ['registerApFlowRoutes', 'worker/routes/ap-flow.ts'],
+  ['ingestStats, getRow, claimBatch, replayRow', 'modules/ingestion/store.ts'],
   ['Hono', '../node_modules/hono/dist/index.js'],
 ]));
 const origin = 'https://crm.example';
 const legacy = origin + '/api/webhooks/ap-flow';
 const endpoint = origin + '/api/webhooks/ap_flow/main';
 const run = (action, params = {}) => mod.manageConnection('account', origin, { action, ...params });
+
+test('ap_flow activity, claims and replay exclude archived providers without deleting history', async () => {
+  const { sql, db } = sqliteD1(['hlp_ingested_data']);
+  for (const source of ['ap_flow', 'ap_flow:main', 'apXflow:other', 'tally:form']) {
+    insertRow(sql, 'hlp_ingested_data', { id: source, source, status: 'pending' });
+  }
+  assert.equal((await mod.ingestStats(db)).counts.pending, 2);
+  assert.equal(await mod.getRow(db, 'tally:form'), null);
+  assert.equal(await mod.replayRow(db, 'tally:form'), false);
+  assert.deepEqual((await mod.claimBatch(db)).map(r => r.source).sort(), ['ap_flow', 'ap_flow:main']);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM hlp_ingested_data').get().n, 4);
+});
 
 test('adopt one subscription, preserve dedupe across URLs, reject forged callbacks and isolate staging', async t => {
   const { sql, db } = sqliteD1(['hlp_integration_instance', 'hlp_ingested_data', 'core_log']);

@@ -26,12 +26,6 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-export async function listInstances(db: SqlDb): Promise<InstanceRow[]> {
-  return rows<InstanceRow>(
-    (await db.prepare(`${SELECT_ALL} ORDER BY provider ASC, label ASC`).all()) as never,
-  );
-}
-
 export async function getInstance(db: SqlDb, id: string): Promise<InstanceRow | null> {
   return (await db.prepare(`${SELECT_ALL} WHERE "id" = ?`).bind(id).first()) as InstanceRow | null;
 }
@@ -124,19 +118,6 @@ export async function upsertInstance(
     .run();
   await bumpRev('integrations').catch(() => undefined);
   return id;
-}
-
-/** Merge one provider-owned cursor into an instance's config (no secret change). */
-export async function updateInstanceConfig(
-  db: SqlDb,
-  id: string,
-  config: Record<string, unknown>,
-): Promise<void> {
-  await db
-    .prepare('UPDATE hlp_integration_instance SET "configJson" = ?, "updatedAt" = ? WHERE "id" = ?')
-    .bind(JSON.stringify(config), nowIso(), id)
-    .run();
-  await bumpRev('integrations').catch(() => undefined);
 }
 
 export async function deleteInstance(db: SqlDb, id: string): Promise<boolean> {

@@ -6,7 +6,6 @@ import type {
   InstanceView,
   ProviderField,
   ProviderManifest,
-  SourceStat,
 } from "./gateway-types";
 
 export interface Draft {
@@ -17,17 +16,6 @@ export interface Draft {
   enabled: boolean;
   config: Record<string, unknown>;
   secrets: Record<string, string>;
-}
-
-export function categoryLabel(categories: Record<string, string>, key: string): string {
-  return categories[key] || key.replace(/_/g, " ");
-}
-
-export function directionLabel(direction: string | undefined): string {
-  if (direction === "both") return "Two-way";
-  if (direction === "inbound") return "Inbound";
-  if (direction === "outbound") return "Outbound";
-  return "Connector";
 }
 
 export function conditionMatches(
@@ -177,30 +165,6 @@ export function buildPayload(manifest: ProviderManifest, draft: Draft, editing: 
 
 export function sourceFor(provider: string, instanceKey: string): string {
   return instanceKey && instanceKey !== "default" ? `${provider}:${instanceKey}` : provider;
-}
-
-/** Every account owns its own URL — the key is ALWAYS in the path, so two
- *  forms never share one endpoint. Mirrors manifest#resolveWebhookUrl. */
-export function webhookUrl(manifest: ProviderManifest, instanceKey: string, origin: string): string {
-  const path = manifest.webhookPath || `/api/webhooks/${manifest.provider}`;
-  const base = origin.replace(/\/+$/, "");
-  return instanceKey ? `${base}${path}/${encodeURIComponent(instanceKey)}` : `${base}${path}`;
-}
-
-export function sourceMatchesProvider(source: string, provider: string): boolean {
-  return source === provider || source.startsWith(`${provider}:`);
-}
-
-export function sourcesForProvider(sources: SourceStat[], provider: string): SourceStat[] {
-  return sources.filter((s) => sourceMatchesProvider(s.source, provider));
-}
-
-export function lastActivityFor(sources: SourceStat[], provider: string): string {
-  return sourcesForProvider(sources, provider).reduce((latest, row) => (row.lastAt > latest ? row.lastAt : latest), "");
-}
-
-export function countFor(sources: SourceStat[], provider: string): number {
-  return sourcesForProvider(sources, provider).reduce((sum, row) => sum + Number(row.n || 0), 0);
 }
 
 export function prettyJson(value: unknown): string {

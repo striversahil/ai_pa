@@ -158,12 +158,9 @@ Shared kits: `@/components/ui` (Badge, Card, KpiCard, Skeleton, EmptyState/Error
 - `DeliveriesTab.tsx` — components: `DeliveriesTab`
 - `EventDrawer.tsx` — components: `EventDrawer`
 - `IntegrationsDashboard.tsx` — —
-- `OverviewTab.tsx` — components: `OverviewTab`
-- `ProviderActivity.tsx` — components: `ProviderActivity`
-- `ProviderDrawer.tsx` — components: `ProviderDrawer`
-- `ProviderSetup.tsx` — components: `ProviderSetup`
-- `ProvidersTab.tsx` — components: `ProvidersTab`
-- `gateway-ui.tsx` — components: `ProviderGlyph`, `ProviderMark`, `CategoryBadge`, `DirectionBadge`, `DeliveryBadge`, `StatusPill`, `CopyButton`, `FieldLabel`, `EmptyState`; functions/values: `inputClass`, `textareaClass`, `selectClass`
+- `ApflowPanel.tsx` — named Global Inbox accounts and activity
+- `ApflowSetup.tsx` — subscription controls and `OutboundActivity`
+- `gateway-ui.tsx` — components: `ProviderGlyph`, `ProviderMark`, `DeliveryBadge`, `StatusPill`, `CopyButton`, `FieldLabel`, `EmptyState`; functions/values: `inputClass`, `textareaClass`, `selectClass`
 
 ### `components/layout/`
 - `ViewAsBanner.tsx` — components: `ViewAsBanner`

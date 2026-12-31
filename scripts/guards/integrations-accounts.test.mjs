@@ -64,10 +64,7 @@ test('unnamed resolution is exact: one account wins, two are an error', () => {
   assert.match(index, /has no account connected/);
   assert.match(index, /enabled\.length === 1/);
   assert.doesNotMatch(index, /\|\| 'default'/, 'the resolver must not fall back to a default key');
-  const door = readBackend('src/worker/routes/webhooks.ts');
-  assert.doesNotMatch(door, /\?\? 'default'/);
-  assert.match(door, /resolveInstance\(source, instanceKey \? \{ instanceKey \} : \{\}\)/);
-  assert.match(door, /source: `\$\{source\}:\$\{instance\.instanceKey\}`/);
+  assert.match(readBackend('src/modules/ap-flow/connection-store.ts'), /getByKey\(db, 'ap_flow', key\)/);
 });
 
 test('creating an account requires a name and mints a permanent key', () => {
@@ -95,17 +92,15 @@ test('the frontend speaks name + per-account endpoint, never a default flag', ()
   assert.match(pure, /Integration name is required/);
   assert.match(pure, /name: draft\.label\.trim\(\)/);
   assert.doesNotMatch(pure, /isDefault/);
-  assert.match(pure, /return instanceKey \? `\$\{base\}\$\{path\}\/\$\{encodeURIComponent\(instanceKey\)\}` : `\$\{base\}\$\{path\}`/);
   for (const rel of [
     'src/components/integrations/AccountForm.tsx',
-    'src/components/integrations/ProviderDrawer.tsx',
-    'src/components/integrations/ProvidersTab.tsx',
-    'src/components/integrations/ProviderSetup.tsx',
+    'src/components/integrations/ApflowPanel.tsx',
+    'src/components/integrations/ApflowSetup.tsx',
   ]) {
     assert.doesNotMatch(readFe(rel), /isDefault/, `${rel} still renders a default account`);
   }
   assert.match(readFe('src/components/integrations/AccountForm.tsx'), /deriveKey\(draft\.label\)/);
-  assert.match(readFe('src/components/integrations/ProviderDrawer.tsx'), /row\.webhookUrl/);
+  assert.match(readFe('src/components/integrations/ApflowPanel.tsx'), /row\.webhookUrl/);
 });
 
 test('every provider ships its real brand mark and the glyph map covers it', () => {
@@ -144,5 +139,5 @@ test('AI providers live in Integrations with strategy + live testing', () => {
   assert.match(gateway, /ai:strategy/);
   assert.match(gateway, /STRATEGIES/);
   assert.match(gateway, /PlaygroundPanel/, 'live key testing must stay on the AI surface');
-  assert.match(readFe('src/components/integrations/ProvidersTab.tsx'), /onOpenAi/);
+  assert.match(panel, /label: "AI Providers"/);
 });

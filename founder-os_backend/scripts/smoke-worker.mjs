@@ -45,7 +45,7 @@ const tests = [
   ['POST /api/runner/estimates/baseline auth', '/api/runner/estimates/baseline', { method: 'POST', headers: { Authorization: 'Bearer test-secret' } }],
   ['POST /api/runner/telecalling/effort-sync no-auth', '/api/runner/telecalling/effort-sync', { method: 'POST', headers: { Authorization: 'Bearer wrong' } }],
   ['POST /api/runner/telecalling/effort-sync auth', '/api/runner/telecalling/effort-sync', { method: 'POST', headers: { Authorization: 'Bearer test-secret' } }],
-  ['POST /api/runner/integrations/poll no-auth', '/api/runner/integrations/poll', { method: 'POST', headers: { Authorization: 'Bearer wrong' } }],
+  ['POST /api/integrations/instances/test/ap-flow no-auth', '/api/integrations/instances/test/ap-flow', { method: 'POST' }],
   ['GET /api/runner/roster no-auth', '/api/runner/roster'],
   ['GET /api/automations/accounts/data', '/api/automations/accounts/data'],
   ['GET /api/session (auth disabled → 401)', '/api/session'],

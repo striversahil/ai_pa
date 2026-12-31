@@ -10,12 +10,6 @@ import { getProviderManifest, manifestFor } from './manifest';
 import { getByKey, listByProvider } from './store';
 import { decryptSecrets, vaultKey } from './vault';
 import { openAiAdapter } from './adapters/openai';
-import { zohoAdapter } from './adapters/zoho';
-import { whatsappAdapter } from './adapters/whatsapp';
-import { customHttpAdapter, portalAdapters } from './adapters/custom-http';
-import { gmailAdapter } from './adapters/gmail';
-import { googleMapsAdapter } from './adapters/google-maps';
-import { googleSearchAdapter } from './adapters/google-search';
 import { apflowAdapter } from './adapters/ap-flow';
 import {
   IntegrationError,
@@ -48,11 +42,7 @@ export function registerAdapter(adapter: IntegrationAdapter<any>): void {
   adapters.set(adapter.provider, adapter);
 }
 
-for (const adapter of [
-  openAiAdapter, zohoAdapter, whatsappAdapter, customHttpAdapter,
-  gmailAdapter, googleMapsAdapter, googleSearchAdapter, apflowAdapter,
-  ...portalAdapters,
-]) {
+for (const adapter of [openAiAdapter, apflowAdapter]) {
   registerAdapter(adapter);
 }
 

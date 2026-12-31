@@ -18,7 +18,7 @@ import {
   testInstance,
   IntegrationError,
 } from '../../modules/integrations/gateway';
-import { deleteInstance, getByKey, getInstance, labelTaken, listInstances, upsertInstance } from '../../modules/integrations/gateway/store';
+import { deleteInstance, getByKey, getInstance, labelTaken, listByProvider, upsertInstance } from '../../modules/integrations/gateway/store';
 import { decryptSecrets, encryptSecrets, vaultKey } from '../../modules/integrations/gateway/vault';
 import type { InstanceRow, InstanceView } from '../../modules/integrations/gateway/types';
 import { parsePageQuery } from '../../shared/paging';
@@ -118,7 +118,7 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     const denied = await adminGuard(c);
     if (denied) return denied;
     bindGatewayContext({ db: c.env.DB, env: c.env });
-    const rows = await listInstances(c.env.DB);
+    const rows = await listByProvider(c.env.DB, 'ap_flow');
     const origin = originOf(c);
     const instances = await Promise.all(rows.map((row) => toView(row, c.env, origin)));
     const stats = await ingestStats(c.env.DB);
@@ -132,7 +132,7 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     const body = await readBody(c);
     const provider = String(body?.provider ?? '').toLowerCase();
     const manifest = manifestFor(provider);
-    if (!manifest) return c.json({ error: `unknown provider "${provider}"` }, 400);
+    if (!manifest || provider !== 'ap_flow') return c.json({ error: 'Only ap_flow supports named connections' }, 400);
     const issue = provider === 'ap_flow' && accountError(body, c.env);
     if (issue) return c.json({ error: issue }, 400);
 
@@ -175,7 +175,7 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     if (denied) return denied;
     bindGatewayContext({ db: c.env.DB, env: c.env });
     const row = await getInstance(c.env.DB, c.req.param('id') ?? '');
-    if (!row) return c.json({ error: 'instance not found' }, 404);
+    if (row?.provider !== 'ap_flow') return c.json({ error: 'instance not found' }, 404);
     const body = await readBody(c);
     const manifest = manifestFor(row.provider);
     const issue = row.provider === 'ap_flow' && accountError(body, c.env, row);
@@ -218,7 +218,7 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     const denied = await adminGuard(c);
     if (denied) return denied;
     const row = await getInstance(c.env.DB, c.req.param('id') ?? '');
-    if (!row) return c.json({ error: 'instance not found' }, 404);
+    if (row?.provider !== 'ap_flow') return c.json({ error: 'instance not found' }, 404);
     if (!await deleteInstance(c.env.DB, row.id)) return c.json({ error: 'Managed Global Inbox: pause its subscription in Setup instead.' }, 409);
     return c.json({ ok: true });
   });
@@ -228,7 +228,7 @@ export function registerIntegrationsGatewayRoutes(app: Hono<{ Bindings: any }>):
     if (denied) return denied;
     bindGatewayContext({ db: c.env.DB, env: c.env });
     const row = await getInstance(c.env.DB, c.req.param('id') ?? '');
-    if (!row) return c.json({ error: 'instance not found' }, 404);
+    if (row?.provider !== 'ap_flow') return c.json({ error: 'instance not found' }, 404);
     try {
       const result = await testInstance(row.provider, row.instanceKey);
       return c.json(result);

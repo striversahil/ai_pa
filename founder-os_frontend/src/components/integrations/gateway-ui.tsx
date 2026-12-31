@@ -5,7 +5,7 @@
 // an <img loading="lazy" decoding="async"> with a monogram fallback, never an approximate lucide shape.
 
 import React, { useEffect, useState } from "react";
-import { Check, Copy, Plug, Send, Timer } from "lucide-react";
+import { Check, Copy, Send, Timer } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
 import type { Tone } from "@/components/ui";
 import { copyText } from "@/integrations/gateway-copy";
@@ -18,21 +18,6 @@ export const selectClass = `${inputClass} cursor-pointer`;
 const BRAND_FILES: Record<string, string> = {
   openai: "openai.png",
   ap_flow: "ap_flow.svg",
-  zoho: "zoho.svg",
-  indiamart: "indiamart.png",
-  tradeindia: "tradeindia.png",
-  justdial: "justdial.png",
-  exportersindia: "exportersindia.png",
-  alibaba: "alibaba.png",
-  whatsapp: "whatsapp.svg",
-  facebook: "facebook.svg",
-  instagram: "instagram.svg",
-  linkedin: "linkedin.png",
-  telegram: "telegram.svg",
-  google_forms: "google_forms.svg",
-  gmail: "gmail.svg",
-  google_maps: "google_maps.svg",
-  google_search: "google_search.svg",
 };
 
 function Monogram({ provider, size }: { provider: string; size: number }) {
@@ -49,7 +34,7 @@ export function ProviderGlyph({ provider, size = 20 }: { provider: string; size?
   const file = BRAND_FILES[provider];
   const [failed, setFailed] = useState(!file);
   useEffect(() => { setFailed(!file); }, [file]);
-  if (failed) return provider === "custom" ? <Plug size={size} strokeWidth={2} /> : <Monogram provider={provider} size={size} />;
+  if (failed) return <Monogram provider={provider} size={size} />;
   return (
     <img src={`/integrations/${file}`} alt="" width={size} height={size} loading="lazy" decoding="async"
       onError={() => setFailed(true)} style={{ width: size, height: size }} className="object-contain" />
@@ -64,21 +49,6 @@ export function ProviderMark({ provider, size = 40, iconSize }: { provider: stri
       <ProviderGlyph provider={provider} size={iconSize ?? Math.round(size * 0.52)} />
     </span>
   );
-}
-
-const categoryTone: Record<string, Tone> = {
-  ai: "violet", accounting: "success", b2b_portal: "sky", social: "brand",
-  forms: "cyan", email: "warning", geo_enrichment: "info",
-  search_enrichment: "purple", custom: "neutral",
-};
-
-export function CategoryBadge({ category, label }: { category: string; label: string }) {
-  return <Badge tone={categoryTone[category] || "neutral"}>{label}</Badge>;
-}
-
-export function DirectionBadge({ direction }: { direction?: string }) {
-  const label = direction === "both" ? "Two-way" : direction === "inbound" ? "Inbound" : direction === "outbound" ? "Outbound" : "Connector";
-  return <Badge tone={direction === "inbound" ? "sky" : direction === "outbound" ? "violet" : "brand"}>{label}</Badge>;
 }
 
 export function DeliveryBadge({ mode }: { mode: string }) {

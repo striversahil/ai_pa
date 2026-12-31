@@ -87,7 +87,7 @@ export function EventDrawer({
       subtitle={row ? `${row.id} · received ${fmtIstDateTime(row.receivedAt)}` : "Loading…"}
       width="max-w-3xl"
       onClose={onClose}
-      headerRight={row ? <Button size="sm" variant="secondary" icon={<RotateCcw size={12} />} disabled={busy || row.status === "processing"} onClick={() => setConfirmReplay(true)}>{busy ? "Replaying…" : "Replay"}</Button> : null}
+      headerRight={row && !row.coreRefId ? <Button size="sm" variant="secondary" icon={<RotateCcw size={12} />} disabled={busy || row.status === "processing"} onClick={() => setConfirmReplay(true)}>{busy ? "Replaying…" : "Replay"}</Button> : null}
     >
       {error && <p className="mb-3 flex items-center gap-1.5 rounded-lg bg-[var(--color-danger)]/10 px-3 py-2 text-[11px] font-bold text-[var(--color-danger)]"><AlertTriangle size={12} /> {error}</p>}
       {!row ? (

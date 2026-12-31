@@ -292,26 +292,6 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
     );
   }
 
-  // Gmail polling — the ONE 0183 ingester poller, every 5 minutes, all hours.
-  // Gmail has no push API; every other 0183 inbound provider is webhook-only.
-  // The manifest owns the interval + cursor field, and staging is idempotent on
-  // the message id.
-  if (min % 5 === 0) {
-    ctx.waitUntil(
-      (async () => {
-        try {
-          const { pollGmail } = await import('../modules/ingestion/gmail-poll');
-          const r = await pollGmail((env as any).DB, env as unknown as Record<string, unknown>);
-          if (r.staged > 0 || r.errors.length > 0) {
-            console.log(`[cron] gmail poll: instances=${r.instances} staged=${r.staged} dup=${r.duplicates} errors=${r.errors.length}`);
-          }
-        } catch (e: any) {
-          console.error('[cron] gmail poll failed:', e?.message);
-        }
-      })(),
-    );
-  }
-
   // Debtors Tracker daily reminder dry-run at 10:00 IST (04:30 UTC). Native,
   // D1-only, all hours. Logs one preview row
   // per eligible customer; live sending stays disabled until WABA template +

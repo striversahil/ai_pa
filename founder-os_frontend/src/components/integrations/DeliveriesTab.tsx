@@ -64,7 +64,7 @@ export function DeliveriesTab({
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-base font-extrabold text-[var(--text-primary)]">Activity</h2>
+          <h2 className="text-base font-extrabold text-[var(--text-primary)]">Inbound deliveries</h2>
           <p className="text-[11px] text-[var(--text-secondary)]">Every accepted webhook, mapped result and dead letter. {counts.toLocaleString("en-IN")} events across {sources.length} sources.</p>
         </div>
         <Button size="sm" variant="secondary" icon={<RefreshCw size={12} />} onClick={query.refresh} disabled={query.refreshing}>{query.refreshing ? "Refreshing…" : "Refresh"}</Button>
@@ -115,7 +115,7 @@ export function DeliveriesTab({
         </div>
       ) : !query.rows.length ? (
         <EmptyState icon={<Inbox size={18} />} title={activeFilters ? "No events match" : "No events yet"}
-          body={activeFilters ? "Change the filters or search text." : "Point a provider webhook at its Setup URL; accepted events land here."}
+          body={activeFilters ? "Change the filters or search text." : "Connect Global Inbox in Setup to receive events."}
           action={activeFilters ? <Button size="sm" onClick={clearAll}>Clear filters</Button> : undefined} />
       ) : (
         <div className="overflow-hidden rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)]">
@@ -147,7 +147,7 @@ export function DeliveriesTab({
                     <td className="px-3 py-2.5 text-right" onClick={(event) => event.stopPropagation()}>
                       <div className="inline-flex items-center gap-1">
                         <Button size="sm" variant="ghost" icon={<ArrowUpRight size={12} />} onClick={() => setOpenId(row.id)}>Open</Button>
-                        {row.status !== "processing" && (
+                        {row.status !== "processing" && !row.coreRefId && (
                           <Button size="sm" variant="ghost" icon={<RotateCcw size={12} />} onClick={() => setReplayRow(row)}>Replay</Button>
                         )}
                       </div>

@@ -89,7 +89,6 @@ import { registerIngestRoutes } from './worker/routes/ingest';
 import { registerIntegrationRoutes } from './worker/routes/integrations';
 import { registerIntegrationsGatewayRoutes } from './worker/routes/integrations-gateway';
 import { registerIntegrationsRunnerRoutes } from './worker/routes/integrations-runner';
-import { registerWebhookRoutes } from './worker/routes/webhooks';
 import { registerApFlowRoutes } from './worker/routes/ap-flow';
 import { registerSalesObjectionsRoutes } from './worker/routes/sales-objections';
 import { registerSalesProductRoutes } from './worker/routes/sales-products';
@@ -181,7 +180,6 @@ registerFieldStaffRoutes(app);
 registerFieldReportingRoutes(app);
 // Integration hub: the public webhook door first, then the root-only console.
 registerApFlowRoutes(app);
-registerWebhookRoutes(app);
 registerIngestRoutes(app);
 registerIntegrationRoutes(app);
 // Unified gateway console + runner API. Registered AFTER the hub so the literal

@@ -1,11 +1,12 @@
 // store.ts — hlp_ingested_data persistence. D1 raw SQL: one staging table,
 // one queue index, one partial unique index (provider retries dedupe).
 
-import { parsePageQuery, pagedQuery, searchClause, type PageRequest } from '../../shared/paging';
-import { listProviderManifests } from '../integrations/gateway/manifest';
+import { pagedQuery, searchClause, type PageRequest } from '../../shared/paging';
 import type { IngestInsert, IngestRow, SqlDb } from './types';
 
 const SELECT_ALL = 'SELECT * FROM hlp_ingested_data';
+// GLOB matches the literal underscore in ap_flow (LIKE would treat it as a wildcard).
+const APFLOW_SOURCE = `(source = 'ap_flow' OR source GLOB 'ap_flow:?*')`;
 const MAX_ATTEMPTS = 3;
 const STALE_PROCESSING_MS = 15 * 60 * 1000;
 
@@ -47,24 +48,11 @@ export async function insertIngested(db: SqlDb, row: IngestInsert): Promise<Inse
 }
 
 export async function getRow(db: SqlDb, id: string): Promise<IngestRow | null> {
-  return (await db.prepare(`${SELECT_ALL} WHERE "id" = ?`).bind(id).first()) as IngestRow | null;
+  return (await db.prepare(`${SELECT_ALL} WHERE "id" = ? AND ${APFLOW_SOURCE}`).bind(id).first()) as IngestRow | null;
 }
 
 /** Claim up to `limit` rows for the runner: pending, or processing for a
  *  worker that died mid-flight (15 min). */
-/** Providers inside their declared quiet window (IST) are not claimed. */
-export function quietSourcesNow(now = new Date()): string[] {
-  const hourIst = new Date(now.getTime() + 5.5 * 3600_000).getUTCHours();
-  return listProviderManifests()
-    .filter((m) => {
-      const window = m.inbound.quietHoursIst;
-      if (!window) return false;
-      const [start, end] = window;
-      return start < end ? hourIst >= start && hourIst < end : hourIst >= start || hourIst < end;
-    })
-    .map((m) => m.provider);
-}
-
 export async function claimBatch(
   db: SqlDb,
   opts: { limit?: number; source?: string; mode?: string } = {},
@@ -73,12 +61,7 @@ export async function claimBatch(
   const staleBefore = new Date(Date.now() - STALE_PROCESSING_MS).toISOString();
   const conds = ['(("status" = \'pending\') OR ("status" = \'processing\' AND "receivedAt" < ?))'];
   const binds: unknown[] = [staleBefore];
-  const quiet = quietSourcesNow();
-  for (const provider of quiet) {
-    // Instance rows are staged as provider:key; quiet hours apply to both.
-    conds.push('("source" != ? AND "source" NOT LIKE ?)');
-    binds.push(provider, `${provider}:%`);
-  }
+  conds.push(APFLOW_SOURCE);
   if (opts.source) { conds.push('"source" = ?'); binds.push(opts.source); }
   if (opts.mode) { conds.push('"deliveryMode" = ?'); binds.push(opts.mode); }
   const claimed = rows<IngestRow>(
@@ -126,7 +109,8 @@ export async function markFailed(db: SqlDb, id: string, error: string): Promise<
 
 export async function replayRow(db: SqlDb, id: string): Promise<boolean> {
   const res: any = await db
-    .prepare('UPDATE hlp_ingested_data SET "status" = \'pending\', "errorLog" = \'\', "retryCount" = 0 WHERE "id" = ?')
+    .prepare(`UPDATE hlp_ingested_data SET status = 'pending', errorLog = '', retryCount = 0
+      WHERE id = ? AND ${APFLOW_SOURCE} AND status <> 'processing' AND COALESCE(coreRefId,'') = ''`)
     .bind(id)
     .run();
   return Number(res?.meta?.changes ?? 0) > 0;
@@ -143,7 +127,7 @@ export async function listIngested(
   query: PageRequest,
   filters: IngestedFilters,
 ) {
-  const where: string[] = [];
+  const where: string[] = [APFLOW_SOURCE];
   const binds: unknown[] = [];
   for (const [column, value] of [
     ['source', filters.source],
@@ -171,16 +155,14 @@ export async function listIngested(
 
 export async function ingestStats(db: SqlDb) {
   const byStatus = rows<{ status: string; n: number }>(
-    (await db.prepare('SELECT "status", COUNT(*) AS n FROM hlp_ingested_data GROUP BY "status"').all()) as never,
+    (await db.prepare(`SELECT status, COUNT(*) AS n FROM hlp_ingested_data WHERE ${APFLOW_SOURCE} GROUP BY status`).all()) as never,
   );
   const bySource = rows<{ source: string; n: number; lastAt: string }>(
     (await db
-      .prepare('SELECT "source", COUNT(*) AS n, MAX("receivedAt") AS lastAt FROM hlp_ingested_data GROUP BY "source"')
+      .prepare(`SELECT source, COUNT(*) AS n, MAX(receivedAt) AS lastAt FROM hlp_ingested_data WHERE ${APFLOW_SOURCE} GROUP BY source`)
       .all()) as never,
   );
   const counts: Record<string, number> = { pending: 0, processing: 0, processed: 0, dead_letter: 0 };
   for (const row of byStatus) counts[row.status] = Number(row.n);
   return { counts, sources: bySource.map((s) => ({ ...s, n: Number(s.n) })) };
 }
-
-export { parsePageQuery };

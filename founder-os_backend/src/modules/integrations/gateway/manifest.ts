@@ -133,14 +133,7 @@ const FILE = raw as unknown as RawManifest;
 
 const CATEGORY_LABELS: Record<string, string> = {
   ai: 'AI',
-  accounting: 'Accounting',
-  b2b_portal: 'B2B Portals',
   social: 'Social',
-  forms: 'Forms',
-  email: 'Email',
-  geo_enrichment: 'Geo Enrichment',
-  search_enrichment: 'Search Enrichment',
-  custom: 'Custom',
 };
 
 export const MANIFEST_VERSION = FILE.version;

@@ -200,14 +200,15 @@ describe('no form-source path (external intake removed)', () => {
   const processor = readBe('modules/ingestion/processor.ts');
   const route = readBe('worker/routes/field-reporting.ts');
 
-  it('ingestion maps straight to leads with no draft branch', () => {
+  it('ingestion reaches Global Inbox processing with no draft branch', () => {
     assert.ok(!processor.includes('../field-reporting/sources'), 'processor still reaches the sources module');
     assert.ok(!processor.includes('../field-reporting/providers'), 'processor still reaches the form providers');
     assert.ok(!processor.includes('sourceLookup'), 'a form source can still be looked up');
     assert.ok(!processor.includes('extractSubmission'), 'a form submission can still be extracted');
     assert.ok(!processor.includes('lookup.source'), 'a looked-up source can still become a draft');
     assert.ok(!processor.includes("skipped: 'source_paused'"), 'paused-source ack is dead code');
-    assert.ok(processor.includes('const mapped = mapInbound'), 'lead mapping must remain the first step');
+    assert.match(processor, /processApflowIngestRow/);
+    assert.doesNotMatch(processor, /mapInbound/);
   });
 
   it('no source can be configured, listed or paused', () => {
