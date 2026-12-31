@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import Picker from "@emoji-mart/react";
 import data from "@emoji-mart/data";
 import { OverlayPortal, OVERLAY_PANEL_Z, OVERLAY_TOP_Z } from "@/components/ui/Overlay";
+import { CHAT_VARS } from "./theme";
 
 const PANEL_W = 360;
 const PANEL_H = 430;
@@ -93,7 +94,7 @@ export default function EmojiPopover({
       <div
         ref={panelRef}
         className={`${OVERLAY_PANEL_Z} overflow-hidden rounded-xl border border-[var(--chat-border)] bg-[var(--chat-panel)] shadow-2xl`}
-        style={style}
+        style={{ ...CHAT_VARS, ...style }}
       >
         {picker}
       </div>

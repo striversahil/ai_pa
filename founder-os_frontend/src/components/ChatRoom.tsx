@@ -16,6 +16,7 @@ import ContextMenu, { type ContextMenuItem } from "./chat/ContextMenu";
 import { chatListChanged, fetchChannels, fetchChannelMessages as fetchChannelMessagesApi, notifyChannelsChanged } from "./chat/api";
 import { filterMentionCandidates, findMentionQuery, insertMention, pruneMentions, type MentionQuery } from "./chat/mentions";
 import { useTheme } from "@/hooks/useTheme";
+import { CHAT_VARS } from "./chat/theme";
 import {
   Channel, ChatAttachment, ChatMessage, ChatReaction, ChatUser, LiveChatEvent,
   isPpt, mergeFromServer, upsert, userColor,
@@ -41,28 +42,6 @@ function cacheChannelMessages(map: Map<string, ChatMessage[]>, id: string, msgs:
     if (key !== id) map.delete(key);
   }
 }
-
-/**
- * Chat surfaces follow the global theme tokens so light/dark presets +
- * custom accents apply with zero per-chat settings.
- * `--chat-accent` points at the global brand token, so accent-coloured bits
- * (badges, send button, typing dots) track Appearance automatically.
- */
-const CHAT_VARS = {
-  "--chat-bg": "var(--bg-card)",
-  "--chat-side": "var(--bg-sidebar)",
-  "--chat-panel": "var(--bg-card)",
-  "--chat-float": "var(--surface-raised)",
-  "--chat-input": "var(--bg-input)",
-  "--chat-text": "var(--text-primary)",
-  "--chat-muted": "var(--text-tertiary)",
-  "--chat-border": "var(--border-card)",
-  "--chat-hover": "var(--surface-sunken)",
-  "--chat-active": "var(--surface-soft)",
-  "--chat-bubble": "var(--surface-soft)",
-  "--chat-divider": "var(--border-card)",
-  "--chat-accent": "var(--color-brand-indigo)",
-} as React.CSSProperties;
 
 export default function ChatRoom() {
   const { me, canView } = useAuth();
@@ -1262,7 +1241,7 @@ export default function ChatRoom() {
       {viewer && (
         <OverlayPortal>
         <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs animate-fade-in`}
-          onClick={() => setViewer(null)}>
+          style={CHAT_VARS} onClick={() => setViewer(null)}>
           <button
             className="absolute top-4 right-4 z-50 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white transition-colors hover:text-white/70"
             onClick={() => setViewer(null)} type="button" title="Close">
@@ -1305,7 +1284,7 @@ export default function ChatRoom() {
 
       {showDmPicker && (
         <OverlayPortal>
-        <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/70 p-4`} onClick={() => setShowDmPicker(false)}>
+        <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/70 p-4`} style={CHAT_VARS} onClick={() => setShowDmPicker(false)}>
           <div className="w-full max-w-sm rounded-2xl border border-[var(--chat-border)] bg-[var(--chat-panel)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
@@ -1336,7 +1315,7 @@ export default function ChatRoom() {
 
       {manageChannel && isAdmin && (
         <OverlayPortal>
-        <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/70 p-4`} onClick={() => setManageChannel(null)}>
+        <div className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/70 p-4`} style={CHAT_VARS} onClick={() => setManageChannel(null)}>
           <div className="w-full max-w-sm rounded-2xl border border-[var(--chat-border)] bg-[var(--chat-panel)] p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
@@ -1380,7 +1359,7 @@ export default function ChatRoom() {
 
       {dragging && (
         <OverlayPortal>
-        <div className={`pointer-events-none fixed inset-0 ${OVERLAY_Z} flex items-center justify-center backdrop-blur-[2px]`} style={{ backgroundColor: "color-mix(in srgb, var(--color-brand-indigo) 12%, transparent)" }}>
+        <div className={`pointer-events-none fixed inset-0 ${OVERLAY_Z} flex items-center justify-center backdrop-blur-[2px]`} style={{ ...CHAT_VARS, backgroundColor: "color-mix(in srgb, var(--color-brand-indigo) 12%, transparent)" }}>
           <div className="rounded-2xl border-2 border-dashed px-10 py-8 text-center shadow-2xl"
             style={{ borderColor: "var(--color-brand-indigo)", background: "var(--chat-panel)" }}>
             <Paperclip className="mx-auto h-10 w-10" style={{ color: "var(--color-brand-indigo)" }} />

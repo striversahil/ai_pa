@@ -10,7 +10,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { bundleToFile, BACKEND_DIR } from './_bundle.mjs';
+import { bundleToFile, BACKEND_DIR, FRONTEND_SRC } from './_bundle.mjs';
+
+const readFe = (p) => readFileSync(join(FRONTEND_SRC, p), 'utf8');
 
 const display = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src/modules/chat/display.ts'))).href);
 const users = [
@@ -64,5 +66,18 @@ describe('chat display and root exclusion', () => {
     const doSource = readFileSync(join(BACKEND_DIR, 'src/durable/chat-room.ts'), 'utf8');
     assert.match(doSource, /senderId: r\.senderId/);
     assert.match(doSource, /messages:v2/);
+  });
+
+  it('portaled chat overlays carry CHAT_VARS (they render outside ChatRoom wrapper)', () => {
+    const theme = readFe('components/chat/theme.ts');
+    assert.match(theme, /export const CHAT_VARS = \{/);
+    const room = readFe('components/ChatRoom.tsx');
+    assert.match(room, /import \{ CHAT_VARS \} from "\.\/chat\/theme"/);
+    assert.match(room, /style=\{CHAT_VARS\} onClick=\{\(\) => setShowDmPicker\(false\)\}/);
+    assert.match(room, /style=\{CHAT_VARS\} onClick=\{\(\) => setManageChannel\(null\)\}/);
+    assert.match(room, /style=\{CHAT_VARS\} onClick=\{\(\) => setViewer\(null\)\}/);
+    assert.match(room, /\.\.\.CHAT_VARS, backgroundColor/);
+    assert.match(readFe('components/chat/EmojiPopover.tsx'), /\.\.\.CHAT_VARS, \.\.\.style/);
+    assert.match(readFe('components/chat/ContextMenu.tsx'), /\.\.\.CHAT_VARS, \.\.\.pos/);
   });
 });
