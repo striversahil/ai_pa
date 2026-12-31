@@ -18,6 +18,16 @@ const feFilters = await import(pathToFileURL(await bundleToFile(join(FRONTEND_SR
 const fe = (...p) => readFileSync(join(FRONTEND_SRC, ...p), 'utf8');
 const be = (...p) => readFileSync(join(BACKEND_DIR, 'src', ...p), 'utf8');
 
+// Fixture dates are relative to run time: stale/follow-up thresholds are real
+// clock windows (3 days), so hardcoded dates made this guard fail after 10:00 UTC.
+const NOW = Date.now();
+const ago = (days) => new Date(NOW - days * 86_400_000).toISOString();
+const istDay = (iso) => new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 10);
+const Q1_AT = ago(20);
+const Q2_AT = ago(8);
+const Q3_AT = ago(2);
+const Q4_AT = ago(5);
+
 let sql, db;
 const TABLES = ['core_quote', 'core_quote_item', 'core_quote_comment', 'core_quote_so_link', 'Enquiry',
   'Estimate', 'EstimateDetail', 'core_customer', 'ClientTypeRule', 'ClientSegment', 'Setting', 'ClientLink', 'SalesRegion',
@@ -36,10 +46,10 @@ beforeEach(() => {
     id, quoteNo: `EST-${id}`, clientName, status, total, region: 'R1', org: 'BUI', enquiryId: '',
     createdAt, updatedAt: createdAt, ...extra,
   });
-  row('q1', 'Mill A', 'sent', 100, '2026-12-01T10:00:00.000Z', { customerId: 'c1' });
-  row('q2', 'Trader B', 'sent', 500, '2026-12-20T10:00:00.000Z', { customerId: 'c2', region: 'R2', soId: 'so1' });
-  row('q3', 'Unknown C', 'draft', 50, '2026-12-28T10:00:00.000Z');
-  row('q4', 'Mill A', 'accepted', 300, '2026-12-22T10:00:00.000Z', { customerId: 'c1' });
+  row('q1', 'Mill A', 'sent', 100, Q1_AT, { customerId: 'c1' });
+  row('q2', 'Trader B', 'sent', 500, Q2_AT, { customerId: 'c2', region: 'R2', soId: 'so1' });
+  row('q3', 'Unknown C', 'draft', 50, Q3_AT);
+  row('q4', 'Mill A', 'accepted', 300, Q4_AT, { customerId: 'c1' });
 });
 
 const base = { status: [], region: '', org: '', segment: '' };
@@ -84,7 +94,7 @@ describe('sort + rich filters + KPI facets (runtime)', () => {
   });
 
   it('date window + search narrow rows and KPI tiles', async () => {
-    const window = await m.listQuotes(db, { page: 1, limit: 10, offset: 0, q: '' }, { ...base, from: '2026-12-20', to: '2026-12-28', sort: 'value_desc' });
+    const window = await m.listQuotes(db, { page: 1, limit: 10, offset: 0, q: '' }, { ...base, from: istDay(Q2_AT), to: istDay(Q3_AT), sort: 'value_desc' });
     assert.deepEqual(ids(window), ['q2', 'q4', 'q3']);
     assert.equal(window.facets.kpis.open, 2);
     const search = await m.listQuotes(db, { page: 1, limit: 10, offset: 0, q: 'Trader' }, { ...base });
