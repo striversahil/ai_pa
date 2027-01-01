@@ -123,8 +123,14 @@ export async function confirmPromotion(
   } else {
     customerId = await createCustomerFromDraft(draft, built.patch, draft.clientType, actor, opts.isManager);
   }
+  const summary = preview.changes
+    .filter((change) => change.selected && !change.blocked)
+    .map((change) => ({
+      target: change.target, label: change.label, before: change.before, after: change.after,
+      policy: change.policy, kind: change.kind, remark: change.remark,
+    }));
   const confirmed = await confirmDraftRow(
-    db, draft, action, customerId, built.applied, actor,
+    db, draft, action, customerId, built.applied, actor, summary,
   );
   return { draft: confirmed, preview, customerId };
 }

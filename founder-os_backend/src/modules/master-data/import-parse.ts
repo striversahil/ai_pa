@@ -119,11 +119,13 @@ function parseContactsText(text: string): Array<{ name: string; designation: str
   for (const part of text.split('|')) {
     const at = part.indexOf(':');
     const label = at >= 0 ? part.slice(0, at) : part;
-    const phones = at >= 0 ? parseValueList(part.slice(at + 1)).map(normalizePhone).filter(Boolean) : [];
+    const tail = at >= 0 ? parseValueList(part.slice(at + 1)) : [];
+    const phones = tail.filter((v) => !v.includes('@')).map(normalizePhone).filter(Boolean);
+    const emails = tail.filter((v) => v.includes('@')).map(normalizeEmail).filter(Boolean);
     const pieces = label.split(' — ');
     const name = cleanText(pieces[0], 120);
     const designation = cleanText(pieces.slice(1).join(' — '), 80);
-    if (name || phones.length) out.push({ name, designation, phones: uniqueList(phones), emails: [] });
+    if (name || phones.length || emails.length) out.push({ name, designation, phones: uniqueList(phones), emails: uniqueList(emails) });
   }
   return out;
 }
@@ -292,7 +294,7 @@ export function toImportCustomer(raw: any, fallbackRegion: string): ImportCustom
     designation: cleanText(pickFirst(raw, DESIGNATION_KEYS) ?? primary?.designation ?? named?.designation, 80),
     phones,
     emails,
-    secondaryContacts: contacts.map((c) => ({ name: c.name, designation: c.designation, phones: c.phones })),
+    secondaryContacts: contacts.map((c) => ({ name: c.name, designation: c.designation, phones: c.phones, emails: c.emails })),
     shippingAddress: shipping,
     billingAddress: billing,
     officeAddress: office,

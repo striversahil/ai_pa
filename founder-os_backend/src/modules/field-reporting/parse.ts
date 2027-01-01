@@ -133,6 +133,8 @@ export function buildReviewReasons(input: {
   return [...new Set(reasons)];
 }
 
+/** Requirement / follow-up rules are enforced on intake; drafts with neither
+ *  still surface a review reason instead of blocking a historical correction. */
 export function rawSnapshot(submission: FieldSubmission): Record<string, unknown> {
   return {
     formId: submission.formId,

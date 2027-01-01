@@ -72,6 +72,14 @@ export interface ClientChoiceUnit {
   region: string;
 }
 
+export interface VisitContact {
+  name: string;
+  designation: string;
+  phones: string[];
+  emails: string[];
+  primary?: boolean;
+}
+
 export interface ClientChoice {
   id: string;
   name: string;
@@ -80,6 +88,32 @@ export interface ClientChoice {
   region: string;
   typeBase: string;
   units?: ClientChoiceUnit[];
+  contacts?: VisitContact[];
+}
+
+export interface VisitAttachment {
+  id: string;
+  draftId: string;
+  sessionId: string;
+  memberId: string;
+  visitId: string;
+  name: string;
+  mime: string;
+  bytes: number;
+  kind: string;
+  createdAt: string;
+}
+
+export interface PhoneVisit {
+  visitId: string;
+  draftId: string;
+  status: "draft" | "needs_review" | "confirmed" | "discarded";
+  day: string;
+  clientType: string;
+  mapped: Record<string, string>;
+  extra: Array<{ key: string; label: string; value: string; type: string }>;
+  contacts: VisitContact[];
+  updatedAt: string;
 }
 
 export interface FieldLocationInput {
@@ -124,6 +158,8 @@ export interface FieldBootstrap {
   schemas: Record<string, SchemaSection[]>;
   active: VisitSession | null;
   sessions: VisitSession[];
+  visits?: PhoneVisit[];
+  attachments?: VisitAttachment[];
   location?: FieldLocation | null;
   generatedAt: string;
 }
@@ -154,14 +190,18 @@ export interface VisitPayload {
   visitId: string;
   sessionId: string;
   day: string;
-  millName: string;
+  millName?: string;
   keyContact?: string;
   designation?: string;
   phone?: string;
+  email?: string;
   clientType: string;
   fields?: Record<string, string>;
   extra?: Record<string, string>;
+  requirement?: string;
+  nextFollowUpAt?: string;
   remarks?: string;
+  contacts?: VisitContact[];
 }
 
 export interface ExpenseReceipt {

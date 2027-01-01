@@ -3381,6 +3381,25 @@ model FieldExpenseReport {
   @@index([region, day])
 }
 
+/// Visit attachment metadata (mig 0302); bytes live in R2 (FIELD_RECEIPTS).
+model FieldVisitAttachment {
+  id        String   @id @default(uuid())
+  draftId   String   @default("")
+  sessionId String   @default("")
+  memberId  String   @default("")
+  visitId   String   @default("")
+  name      String   @default("")
+  mime      String   @default("")
+  bytes     Int      @default(0)
+  r2Key     String   @unique
+  kind      String   @default("file")
+  createdAt DateTime @default(now())
+
+  @@index([draftId, createdAt])
+  @@index([sessionId, createdAt])
+  @@index([visitId, createdAt])
+}
+
 /// Expense receipt metadata; bytes live in R2 (FIELD_RECEIPTS).
 model FieldExpenseReceipt {
   id         String   @id @default(uuid())

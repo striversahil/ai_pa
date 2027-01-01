@@ -38,21 +38,26 @@ function parseContacts(raw: unknown): MasterContact[] {
     ? raw.split('|').map((part) => {
         const at = part.indexOf(':');
         const label = at >= 0 ? part.slice(0, at) : part;
-        const phones = at >= 0 ? listValue(part.slice(at + 1)).map(normalizePhone).filter(Boolean) : [];
+        const tail = at >= 0 ? listValue(part.slice(at + 1)) : [];
+        const phones = tail.filter((v) => !v.includes('@')).map(normalizePhone).filter(Boolean);
+        const emails = tail.filter((v) => v.includes('@')).map(normalizeEmail).filter(Boolean);
         const pieces = label.split(' — ');
-        return { name: cleanText(pieces[0], 120), designation: cleanText(pieces.slice(1).join(' — '), 80), phones };
+        return { name: cleanText(pieces[0], 120), designation: cleanText(pieces.slice(1).join(' — '), 80), phones, emails };
       })
     : Array.isArray(raw) ? raw : [];
   return list.map((c: any) => {
-    if (typeof c === 'string') return { name: cleanText(c, 120), designation: '', phones: [] };
+    if (typeof c === 'string') return { name: cleanText(c, 120), designation: '', phones: [], emails: [] };
     const phones = ['phones', 'phone', 'Phone', 'Mobile', 'Phones', 'Mobiles']
       .flatMap((k) => listValue(c?.[k])).map(normalizePhone).filter(Boolean);
+    const emails = ['emails', 'email', 'Email', 'Emails']
+      .flatMap((k) => listValue(c?.[k])).map(normalizeEmail).filter(Boolean);
     return {
       name: cleanText(c?.name ?? c?.Name ?? c?.Contact, 120),
       designation: cleanText(c?.designation ?? c?.Designation ?? c?.Title, 80),
       phones: uniqueList(phones).slice(0, 20),
+      emails: uniqueList(emails).slice(0, 20),
     };
-  }).filter((c) => c.name || c.phones.length).slice(0, 10);
+  }).filter((c) => c.name || c.phones.length || c.emails.length).slice(0, 10);
 }
 
 function parseExtra(raw: unknown): Record<string, unknown> {

@@ -388,7 +388,8 @@ describe('field visit sessions + offline phone + routing failover (mig 0262)', (
     const sessions = be('modules/field-logger/sessions.ts');
     assert.match(sessions, /startVisitSession/);
     assert.match(sessions, /finishVisitSession/);
-    assert.match(sessions, /File the visit before checking out/);
+    assert.doesNotMatch(sessions, /File the visit before checking out/, 'check-out must not block on a filed visit');
+    assert.match(sessions, /checkoutVisitFields/);
     assert.match(sessions, /checkinVisitFields/);
     assert.match(sessions, /appendCheckoutToDraft/);
     const visits = be('modules/field-logger/visits.ts');
@@ -426,7 +427,7 @@ describe('field visit sessions + offline phone + routing failover (mig 0262)', (
     assert.match(web('public/_headers'), /\/sw\.js[\s\S]*no-cache/);
     const offline = web('src/lib/offline.ts');
     assert.match(offline, /indexedDB\.open/);
-    assert.match(offline, /type QueueKind = "checkin" \| "visit" \| "checkout" \| "cancel"/);
+    assert.match(offline, /type QueueKind = "checkin" \| "visit" \| "visit-update" \| "checkout" \| "cancel" \| "attachment" \| "attachment-delete"/);
     const store = web('src/hooks/useFieldStore.ts');
     assert.match(store, /readQueue/);
     assert.match(store, /if \(item\.error\)/);
@@ -436,7 +437,8 @@ describe('field visit sessions + offline phone + routing failover (mig 0262)', (
     assert.match(web('src/components/field/FieldApp.tsx'), /useFieldStore/);
     const visitTab = web('src/components/field/VisitTab.tsx');
     assert.match(visitTab, /!session && <CheckInCard/);
-    assert.match(visitTab, /status === "active" && !session\.visitId/);
+    assert.match(visitTab, /visitEditable &&/);
+    assert.match(visitTab, /<VisitForm/);
     assert.match(visitTab, /wakeLock/);
     const geo = web('src/lib/geo.ts');
     assert.match(geo, /enableHighAccuracy: true/);

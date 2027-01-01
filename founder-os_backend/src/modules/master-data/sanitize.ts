@@ -43,8 +43,9 @@ export function sanitizePatch(patch: CustomerPatch): { clean: Record<string, unk
         name: cleanText(contact?.name, 120),
         designation: cleanText(contact?.designation, 80),
         phones: (Array.isArray(contact?.phones) ? contact.phones : []).map(normalizePhone).filter(Boolean).slice(0, 20),
+        emails: (Array.isArray(contact?.emails) ? contact.emails : []).map(normalizeEmail).filter(Boolean).slice(0, 20),
       }))
-      .filter((contact) => contact.name || contact.phones.length > 0)
+      .filter((contact) => contact.name || contact.phones.length > 0 || contact.emails.length > 0)
       .slice(0, 10));
   }
   if ('notes' in patch) put('notes', cleanBlock(patch.notes, 2000));

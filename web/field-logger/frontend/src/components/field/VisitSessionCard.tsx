@@ -18,9 +18,12 @@ export default function VisitSessionCard({ store, session }: { store: FieldStore
   const [error, setError] = useState<string | null>(null);
   const active = session.status === "active";
   const completed = session.status === "completed";
+  const visit = session.visitId ? store.visits[session.visitId] : undefined;
   const visitPending = session.visitSync === "pending";
-  const visitError = store.queue.find((q) => q.sessionId === session.id && q.kind === "visit" && q.error);
+  const visitError = store.queue.find((q) => q.sessionId === session.id
+    && (q.kind === "visit" || q.kind === "visit-update") && q.error);
   const checkoutError = store.queue.find((q) => q.sessionId === session.id && q.kind === "checkout" && q.error);
+  const attachmentErrors = store.attachments.filter((att) => att.sessionId === session.id && att.status === "error");
 
   const checkout = async () => {
     setCheckingOut(true);
@@ -79,8 +82,13 @@ export default function VisitSessionCard({ store, session }: { store: FieldStore
         </div>
         <div>
           <span><FileText size={13} /> Visit report</span>
-          <strong>{session.visitId ? (visitPending ? "Saved on phone" : "Filed") : "Not filed"}</strong>
-          <small>{session.visitId ? formatDateTime(session.visitFiledAt) : "Fill the form below"}</small>
+          <strong>{session.visitId
+            ? visitPending || visit?.status === "pending_sync" ? "Saved on phone"
+              : visit?.status === "confirmed" ? "Confirmed"
+                : visit?.status === "discarded" ? "Discarded"
+                  : visit?.status === "needs_review" ? "Needs review" : "Filed — pending review"
+            : "Not filed"}</strong>
+          <small>{session.visitId ? (session.visitFiledAt ? formatDateTime(session.visitFiledAt) : "Editable below") : "Fill the form below — before or after check-out"}</small>
         </div>
         <div>
           <span><RefreshCw size={13} /> Sync</span>
@@ -91,10 +99,15 @@ export default function VisitSessionCard({ store, session }: { store: FieldStore
 
       {visitError && (
         <div style={{ marginTop: 14 }}>
-          <Notice tone="error">Visit not accepted: {visitError.error}. Edit the visit and file again.</Notice>
+          <Notice tone="error">Visit not accepted: {visitError.error}. Fix the details below and save again.</Notice>
           <div style={{ marginTop: 8 }}>
-            <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={() => void store.revertVisit(session.id)}>Edit visit</Button>
+            <Button variant="secondary" icon={<RotateCcw size={15} />} onClick={() => void store.revertVisit(session.id)}>Clear failed attempt</Button>
           </div>
+        </div>
+      )}
+      {attachmentErrors.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <Notice tone="error">{attachmentErrors.length} attachment{attachmentErrors.length === 1 ? "" : "s"} could not upload: {attachmentErrors[0].error}. Remove or retry sync below.</Notice>
         </div>
       )}
       {checkoutError && (
@@ -108,13 +121,13 @@ export default function VisitSessionCard({ store, session }: { store: FieldStore
 
       {error && <Notice tone="error">{error}</Notice>}
 
-      {active && session.visitId && (
+      {active && (
         <div style={{ marginTop: 16 }}>
           <Button size="lg" className="btn-block" loading={checkingOut} icon={<LogOut size={18} />} onClick={() => void checkout()}>
             Check out of {session.clientName}
           </Button>
           <p className="muted" style={{ marginTop: 8, fontSize: 11, textAlign: "center" }}>
-            Check-out records your time and location (GPS is best-effort). The visit stays saved either way.
+            Check-out records your time and location (GPS is best-effort). You can still add or edit the visit details afterwards.
           </p>
         </div>
       )}

@@ -86,7 +86,7 @@ const list = (values: string[]) => values.filter(Boolean).join('; ');
 const contacts = (customer: ExportCustomer) => customer.secondaryContacts
   .map((contact) => {
     const name = [contact.name, contact.designation].filter(Boolean).join(' — ');
-    return [name, list(contact.phones)].filter(Boolean).join(': ');
+    return [name, list([...(contact.phones ?? []), ...(contact.emails ?? [])])].filter(Boolean).join(': ');
   })
   .filter(Boolean)
   .join(' | ');

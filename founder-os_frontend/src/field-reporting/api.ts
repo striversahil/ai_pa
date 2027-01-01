@@ -3,10 +3,11 @@
 //
 // Phone-native intake only: the Field Logger phone files visits straight
 // into drafts, so there is no source-configuration surface here (it was
-// removed with the external form-source path). Review/confirm/discard and
-// the customer pickers are all the inbox needs.
+// removed with the external form-source path). Review/confirm/discard,
+// attachments and region-scoped CSV export are all the inbox needs.
 import type {
-  CustomerChoice, FieldReportCapabilities, FieldReportDraft, PromotionPreview,
+  CustomerChoice, FieldReportCapabilities, FieldReportDraft, FieldVisitAttachment,
+  PromotionPreview,
 } from "./types";
 
 async function req(path: string, init?: RequestInit): Promise<any> {
@@ -31,13 +32,14 @@ export interface DraftList {
 
 export async function fetchDraftList(params: {
   status?: string; staffId?: string; sourceId?: string; q?: string;
-  from?: string; to?: string; page?: number; limit?: number;
+  region?: string; from?: string; to?: string; page?: number; limit?: number;
 } = {}): Promise<DraftList> {
   const q = new URLSearchParams();
   if (params.status) q.set("status", params.status);
   if (params.staffId) q.set("staffId", params.staffId);
   if (params.sourceId) q.set("sourceId", params.sourceId);
   if (params.q) q.set("q", params.q);
+  if (params.region) q.set("region", params.region);
   if (params.from) q.set("from", params.from);
   if (params.to) q.set("to", params.to);
   if (params.page) q.set("page", String(params.page));
@@ -85,4 +87,44 @@ export async function fetchCustomerReports(customerId: string): Promise<{
 export async function fetchStaff(): Promise<Array<{ id: string; name: string; region: string }>> {
   const body = await req("/api/field-reporting/staff");
   return body.staff ?? [];
+}
+
+export async function fetchDraftAttachments(draftId: string): Promise<FieldVisitAttachment[]> {
+  const body = await req(`/api/field-reporting/drafts/${encodeURIComponent(draftId)}/attachments`);
+  return body.attachments ?? [];
+}
+
+export function attachmentUrl(draftId: string, attachmentId: string, download = false): string {
+  const base = `/api/field-reporting/drafts/${encodeURIComponent(draftId)}/attachments/${encodeURIComponent(attachmentId)}`;
+  return download ? `${base}?download=1` : base;
+}
+
+export async function downloadFieldReportCsv(params: {
+  region?: string; status?: string; staffId?: string; from?: string; to?: string;
+}): Promise<{ count: number; filename: string }> {
+  const q = new URLSearchParams();
+  if (params.region) q.set("region", params.region);
+  if (params.status) q.set("status", params.status);
+  if (params.staffId) q.set("staffId", params.staffId);
+  if (params.from) q.set("from", params.from);
+  if (params.to) q.set("to", params.to);
+  const res = await fetch(`/api/field-reporting/export.csv?${q.toString()}`, { cache: "no-store" });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(String((body as any)?.error ?? `Export failed (${res.status})`));
+  }
+  const blob = await res.blob();
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename = match?.[1] || `field-reports-${params.region || "all"}.csv`;
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { count: Number(res.headers.get("x-report-count") || 0), filename };
 }

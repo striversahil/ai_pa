@@ -4,9 +4,10 @@
 // returns the minimum identity fields for a picker and the confirmed reports
 // card for one customer. Writes still go through master-data’s service.
 import { masterDb } from "../master-data/store";
+import { cleanText, normalizeEmail, normalizePhone, parseJsonList, uniqueList } from "../master-data/parse";
 import { confirmedForCustomer } from "./store";
 import { customerTypesFromRow } from "../master-data/customer-schema";
-import type { FieldReportDraft } from "./types";
+import type { FieldReportDraft, ReportContact } from "./types";
 
 export interface CustomerChoiceUnit {
   id: string; name: string; district: string; state: string; region: string;
@@ -14,6 +15,7 @@ export interface CustomerChoiceUnit {
 export interface CustomerChoice {
   id: string; name: string; company: string; city: string; region: string; typeBase: string;
   units?: CustomerChoiceUnit[];
+  contacts?: ReportContact[];
 }
 
 function text(value: unknown): string {
@@ -26,10 +28,39 @@ function primaryType(row: any): string {
   return text(types[0] ?? row?.customerTypeBase);
 }
 
+function rowContacts(row: any): ReportContact[] {
+  const out: ReportContact[] = [];
+  const primary: ReportContact = {
+    name: cleanText(row?.contactPerson, 200),
+    designation: cleanText(row?.designation, 120),
+    phones: uniqueList(parseJsonList(row?.phonesJson).map(normalizePhone)).slice(0, 20),
+    emails: uniqueList(parseJsonList(row?.emailsJson).map(normalizeEmail)).slice(0, 20),
+    primary: true,
+  };
+  if (primary.name || primary.phones.length || primary.emails.length || primary.designation) out.push(primary);
+  let secondary: any[] = [];
+  try {
+    const parsed = JSON.parse(String(row?.secondaryContactsJson ?? "[]") || "[]");
+    if (Array.isArray(parsed)) secondary = parsed;
+  } catch { secondary = []; }
+  for (const raw of secondary.slice(0, 10)) {
+    const contact: ReportContact = {
+      name: cleanText(raw?.name, 200),
+      designation: cleanText(raw?.designation, 120),
+      phones: uniqueList((Array.isArray(raw?.phones) ? raw.phones : []).map(normalizePhone).filter(Boolean)).slice(0, 20),
+      emails: uniqueList((Array.isArray(raw?.emails) ? raw.emails : []).map(normalizeEmail).filter(Boolean)).slice(0, 20),
+      primary: false,
+    };
+    if (contact.name || contact.phones.length || contact.emails.length) out.push(contact);
+  }
+  return out;
+}
+
 function toChoice(row: any): CustomerChoice {
   return {
     id: text(row.id), name: text(row.companyName), company: text(row.companyName),
     city: text(row.district), region: text(row.region), typeBase: primaryType(row),
+    contacts: rowContacts(row),
   };
 }
 
@@ -63,7 +94,8 @@ export async function searchCustomerChoices(q: string, city = ""): Promise<Custo
   const scope = text(city) ? 'AND "district" = ? ' : "";
   const binds = text(city) ? [like, like, like, text(city)] : [like, like, like];
   const res = await db.prepare(
-    'SELECT "id","companyName","district","region","customerTypeBase","customerTypesJson" ' +
+    'SELECT "id","companyName","district","region","customerTypeBase","customerTypesJson",' +
+    '"contactPerson","designation","phonesJson","emailsJson","secondaryContactsJson" ' +
     'FROM core_customer WHERE "status" <> \'DELETED\' AND ' +
     '("companyName" LIKE ? OR "contactPerson" LIKE ? OR "phonesJson" LIKE ?) ' +
     scope +
@@ -78,7 +110,8 @@ export async function listCustomerChoicesForDistrict(district: string, limit = 1
   const scope = text(district);
   if (!db || !scope) return [];
   const res: any = await db.prepare(
-    'SELECT "id","companyName","district","region","customerTypeBase","customerTypesJson" ' +
+    'SELECT "id","companyName","district","region","customerTypeBase","customerTypesJson",' +
+    '"contactPerson","designation","phonesJson","emailsJson","secondaryContactsJson" ' +
     'FROM core_customer WHERE "status" <> \'DELETED\' AND "district" = ? ' +
     'ORDER BY "companyName" ASC LIMIT ?',
   ).bind(scope, Math.max(1, Math.min(3000, limit))).all().catch(() => ({ results: [] }));

@@ -161,8 +161,9 @@ function rowSecondaryContacts(row: any): MasterContact[] {
         name: cleanText(contact?.name, 120),
         designation: cleanText(contact?.designation, 80),
         phones: uniqueList(parseJsonList(contact?.phones).map(normalizePhone)),
+        emails: uniqueList(parseJsonList(contact?.emails).map(normalizeEmail)),
       }))
-      .filter((contact: MasterContact) => contact.name || contact.phones.length > 0)
+      .filter((contact: MasterContact) => contact.name || contact.phones.length > 0 || contact.emails.length > 0)
       .slice(0, 10);
   } catch {
     return [];

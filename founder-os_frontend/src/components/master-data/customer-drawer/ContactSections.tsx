@@ -96,7 +96,7 @@ export function PrimaryContactSection({ shown, draft, editing, set }: Props) {
 
 export function AdditionalContactsSection({ shown, draft, editing, set }: Props) {
   const contacts = draft?.secondaryContacts ?? [];
-  const updateContact = (index: number, key: "name" | "designation" | "phones", value: string) => {
+  const updateContact = (index: number, key: "name" | "designation" | "phones" | "emails", value: string) => {
     set("secondaryContacts", contacts.map((c, i) => (i === index ? { ...c, [key]: value } : c)));
   };
 
@@ -110,6 +110,7 @@ export function AdditionalContactsSection({ shown, draft, editing, set }: Props)
               <Field label={`Name ${i + 1}`}><input className={inputClass} value={contact.name} onChange={(e) => updateContact(i, "name", e.target.value)} /></Field>
               <Field label="Designation"><input className={inputClass} value={contact.designation} onChange={(e) => updateContact(i, "designation", e.target.value)} /></Field>
               <Field label="Phone numbers" className="sm:col-span-2"><textarea rows={2} className={inputClass} value={contact.phones} onChange={(e) => updateContact(i, "phones", e.target.value)} placeholder="One per line" /></Field>
+              <Field label="E-mails" className="sm:col-span-2"><textarea rows={2} className={inputClass} value={contact.emails ?? ""} onChange={(e) => updateContact(i, "emails", e.target.value)} placeholder="One per line (optional)" /></Field>
               <div className="sm:col-span-2">
                 <button type="button" onClick={() => set("secondaryContacts", contacts.filter((_, index) => index !== i))}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline dark:text-rose-400">
@@ -119,7 +120,7 @@ export function AdditionalContactsSection({ shown, draft, editing, set }: Props)
             </div>
           ))}
           {contacts.length < 10 && (
-            <button type="button" onClick={() => set("secondaryContacts", [...contacts, { name: "", designation: "", phones: "" }])}
+            <button type="button" onClick={() => set("secondaryContacts", [...contacts, { name: "", designation: "", phones: "", emails: "" }])}
               className="inline-flex items-center gap-1 rounded-lg border border-dashed border-zinc-300 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
               <Plus className="h-3 w-3" /> Add contact
             </button>
@@ -162,6 +163,15 @@ export function AdditionalContactsSection({ shown, draft, editing, set }: Props)
                   </a>
                 )) : <span className="text-[11px] text-zinc-400">No number on file</span>}
               </div>
+              {(contact.emails ?? []).length > 0 ? (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {(contact.emails ?? []).map((email) => (
+                    <a key={email} href={`mailto:${email}`} className="inline-flex items-center gap-1 break-all text-[11px] font-medium text-zinc-600 hover:text-indigo-600 hover:underline dark:text-zinc-300 dark:hover:text-indigo-300">
+                      <Mail className="h-3 w-3 shrink-0 text-zinc-400" /> {email}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
             </div>
           ))}
         </div>

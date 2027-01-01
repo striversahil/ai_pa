@@ -10,6 +10,8 @@ import { getCustomerRow } from "../master-data/store";
 import {
   buildReviewReasons, mapSubmission, normalizeDay, normalizeFieldRegion, rawSnapshot,
 } from "./parse";
+import { normalizeReportContacts, primaryContactFromMapped, syncContactsWithMapped } from "./contacts";
+import { validateRequirementFollowUp } from "./requirement";
 import { logFieldVisit, fieldVisitEntry } from "./audit";
 import { commitGated } from "../../shared/commit";
 import { logStatementIfRow } from "../../shared/core-log";
@@ -18,7 +20,7 @@ import {
   markDraftDiscarded, updateDraftReview,
 } from "./store";
 import {
-  DRAFT_FIELDS, isDraftField, type FieldReportDraft, type FieldReportSource,
+  DRAFT_FIELDS, isDraftField, type ChangeSummaryItem, type FieldReportDraft, type FieldReportSource,
   type FieldSubmission, type MatchInfo,
 } from "./types";
 
@@ -79,7 +81,8 @@ export async function createDraftFromSubmission(
     staffId, staffName: staffNameOf(staff as any[]).get(staffId) ?? "",
     match, reviewReasons: reasons,
     status: reasons.length > 0 ? "needs_review" : "draft",
-    customerAction: "", confirmedCustomerId: "", appliedPatch: {}, discardReason: "",
+    customerAction: "", confirmedCustomerId: "", appliedPatch: {},
+    contacts: [], changeSummary: [], discardReason: "",
     confirmedBy: "", confirmedByName: "", confirmedAt: "",
     updatedBy: "", updatedByName: "", createdAt: now, updatedAt: now,
   };
@@ -144,7 +147,7 @@ function recomputeStatus(draft: FieldReportDraft, extraReasons: string[]): void 
 
 export interface DraftReviewInput {
   mapped?: unknown; extra?: unknown; region?: unknown; staffId?: unknown;
-  customerId?: unknown; rematch?: unknown;
+  customerId?: unknown; rematch?: unknown; contacts?: unknown;
 }
 
 export async function reviewDraft(
@@ -162,9 +165,35 @@ export async function reviewDraft(
       if (!isDraftField(key)) continue;
       draft.mapped[key] = text(mappedIn[key]).slice(0, 20_000);
     }
+    if (Object.prototype.hasOwnProperty.call(mappedIn, "requirement")
+      || Object.prototype.hasOwnProperty.call(mappedIn, "nextFollowUpAt")) {
+      const check = validateRequirementFollowUp({
+        requirement: draft.mapped.requirement,
+        nextFollowUpAt: draft.mapped.nextFollowUpAt,
+      });
+      if (!check.ok) throw Object.assign(new Error(check.error), { status: 400 });
+      draft.mapped.requirement = check.requirement;
+      draft.mapped.nextFollowUpAt = check.nextFollowUpAt;
+    }
     draft.day = normalizeDay(draft.mapped.day ?? "");
     if (draft.mapped.day && !draft.day) extraReasons.push("Visit date is not readable");
     if (draft.day) draft.mapped.day = draft.day;
+  }
+  if (input.contacts !== undefined) {
+    const normalized = normalizeReportContacts(input.contacts, primaryContactFromMapped(draft.mapped));
+    const primary = normalized.find((row) => row.primary);
+    if (primary) {
+      draft.mapped.keyContact = primary.name;
+      draft.mapped.designation = primary.designation;
+      draft.mapped.phone = primary.phones.join(", ");
+      draft.mapped.email = primary.emails.join(", ");
+    }
+    draft.contacts = normalized;
+  } else {
+    draft.contacts = syncContactsWithMapped(draft.contacts, draft.mapped);
+    if (Object.prototype.hasOwnProperty.call(draft.mapped, "email")) {
+      draft.mapped.email = text(draft.mapped.email);
+    }
   }
   if (input.extra && typeof input.extra === "object" && !Array.isArray(input.extra)) {
     const extraIn = input.extra as Record<string, unknown>;
@@ -254,12 +283,12 @@ export async function discardDraft(
 
 export async function confirmDraftRow(
   db: Db, draft: FieldReportDraft, action: "update" | "create", customerId: string,
-  appliedPatch: Record<string, unknown>, actor: Actor,
+  appliedPatch: Record<string, unknown>, actor: Actor, changeSummary: ChangeSummaryItem[] = [],
 ): Promise<FieldReportDraft> {
   if (draft.status === "confirmed") return draft;
   if (draft.status === "discarded") throw Object.assign(new Error("A discarded report cannot be confirmed"), { status: 409 });
   const changed = await markDraftConfirmed(
-    db, draft.id, action, customerId, appliedPatch, actor, new Date().toISOString(),
+    db, draft.id, action, customerId, appliedPatch, changeSummary, actor, new Date().toISOString(),
   );
   if (!changed) {
     const fresh = await getDraft(db, draft.id);

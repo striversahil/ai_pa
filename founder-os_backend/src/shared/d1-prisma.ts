@@ -200,6 +200,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   FieldStaffPosting: ['assignedAt', 'createdAt', 'updatedAt'],
   FieldExpenseReport: ['submittedAt', 'reviewedAt', 'createdAt', 'updatedAt'],
   FieldExpenseReceipt: ['createdAt'],
+  FieldVisitAttachment: ['createdAt'],
   AttendanceDevice: ['createdAt', 'lastSeenAt', 'revokedAt'],
   AttendancePunch: ['capturedAt', 'createdAt'],
   AttendanceQueueOutbox: ['createdAt', 'lastAttemptAt', 'sentAt'],
@@ -499,6 +500,7 @@ const ID_FIELDS: Record<string, string> = {
   FieldDevice: 'id',
   FieldStaffPosting: 'id',
   FieldExpenseReceipt: 'id',
+  FieldVisitAttachment: 'id',
   AttendanceQueueOutbox: 'eventId',
   AttendanceQueueEvent: 'eventId',
 };
@@ -559,6 +561,7 @@ const UNIQUE_FIELDS: Record<string, string[]> = {
   FieldDevice: ['tokenHash'],
   FieldStaffPosting: ['memberId'],
   FieldExpenseReceipt: ['r2Key'],
+  FieldVisitAttachment: ['r2Key'],
   FieldExpenseReport: ['memberId', 'day'],
 };
 
@@ -1451,6 +1454,7 @@ export class D1PrismaClient {
   get fieldStaffPosting() { return this.model('FieldStaffPosting'); }
   get fieldExpenseReport() { return this.model('FieldExpenseReport'); }
   get fieldExpenseReceipt() { return this.model('FieldExpenseReceipt'); }
+  get fieldVisitAttachment() { return this.model('FieldVisitAttachment'); }
   get humanResourcesPositionDoc() { return this.model('HumanResourcesPositionDoc'); }
   get humanResourcesHiringDoc() { return this.model('HumanResourcesHiringDoc'); }
   get humanResourcesDocumentType() { return this.model('HumanResourcesDocumentType'); }

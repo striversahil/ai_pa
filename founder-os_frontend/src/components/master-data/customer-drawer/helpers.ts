@@ -64,8 +64,9 @@ export function draftToPatch(draft: Draft, original: Draft, canManage: boolean):
           name: contact.name.trim(),
           designation: contact.designation.trim(),
           phones: listOf(contact.phones),
+          emails: listOf(contact.emails ?? ""),
         }))
-        .filter((contact) => contact.name || contact.phones.length > 0);
+        .filter((contact) => contact.name || contact.phones.length > 0 || contact.emails.length > 0);
       continue;
     }
     if (key === "customerTypes") {

@@ -138,7 +138,7 @@ export default function FieldStaffPanel() {
           All {current} field reports
         </summary>
         <div className="border-t border-zinc-200 p-3 dark:border-zinc-800">
-          <DraftInbox title={`All ${current} field reports`} />
+          <DraftInbox title={`All ${current} field reports`} region={current} />
         </div>
       </details>
 

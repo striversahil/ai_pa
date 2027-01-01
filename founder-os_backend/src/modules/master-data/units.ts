@@ -70,8 +70,9 @@ function cleanContacts(raw: unknown): MasterContact[] {
       name: cleanText(c?.name, 120),
       designation: cleanText(c?.designation, 80),
       phones: uniqueList((Array.isArray(c?.phones) ? c.phones : []).map(normalizePhone).filter(Boolean)).slice(0, 20),
+      emails: uniqueList((Array.isArray(c?.emails) ? c.emails : []).map(normalizeEmail).filter(Boolean)).slice(0, 20),
     }))
-    .filter((c) => c.name || c.phones.length > 0)
+    .filter((c) => c.name || c.phones.length > 0 || c.emails.length > 0)
     .slice(0, 10);
 }
 

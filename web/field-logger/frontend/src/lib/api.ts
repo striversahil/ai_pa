@@ -4,14 +4,14 @@
 // and prod). Every call carries the paired `fl_` token; there is no session.
 import type {
   CheckInPayload, CheckOutPayload, ClientChoice, ExpenseInput, ExpenseReceipt, FieldBootstrap,
-  FieldExpense, FieldLocation, FieldLocationInput, FieldMe, FieldPairResult, SchemaSection,
-  VisitPayload, VisitSession,
+  FieldExpense, FieldLocation, FieldLocationInput, FieldMe, FieldPairResult, PhoneVisit, SchemaSection,
+  VisitAttachment, VisitContact, VisitPayload, VisitSession,
 } from "./types";
 
 export type {
   CheckInPayload, CheckOutPayload, ClientChoice, ExpenseInput, ExpenseReceipt, FieldBootstrap,
-  FieldExpense, FieldLocation, FieldLocationInput, FieldMe, FieldPairResult, SchemaSection,
-  VisitPayload, VisitSession,
+  FieldExpense, FieldLocation, FieldLocationInput, FieldMe, FieldPairResult, PhoneVisit, SchemaSection,
+  VisitAttachment, VisitContact, VisitPayload, VisitSession,
 };
 
 export class ApiError extends Error {
@@ -81,8 +81,53 @@ export function searchClients(token: string, q: string): Promise<{ results: Clie
   return request(token, `/api/field-logger/customers/search?q=${encodeURIComponent(q)}`);
 }
 
-export function submitVisit(token: string, body: VisitPayload): Promise<{ draft: { id: string; status: string }; created: boolean }> {
+export function submitVisit(token: string, body: VisitPayload): Promise<{ draft: PhoneVisit | { id?: string; status?: string }; created: boolean }> {
   return request(token, "/api/field-logger/visits", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function updateVisit(token: string, visitId: string, body: Partial<VisitPayload>): Promise<{ draft: PhoneVisit }> {
+  return request(token, `/api/field-logger/visits/${encodeURIComponent(visitId)}`, {
+    method: "PATCH", body: JSON.stringify(body),
+  });
+}
+
+export function fetchVisit(token: string, visitId: string): Promise<{ visit: PhoneVisit; attachments: VisitAttachment[] }> {
+  return request(token, `/api/field-logger/visits/${encodeURIComponent(visitId)}`);
+}
+
+export function fetchSessionVisit(token: string, sessionId: string): Promise<{
+  session: VisitSession; visit: PhoneVisit | null; attachments: VisitAttachment[];
+}> {
+  return request(token, `/api/field-logger/visit-sessions/${encodeURIComponent(sessionId)}/visit`);
+}
+
+export function fetchVisitAttachments(token: string, visitId: string): Promise<{ attachments: VisitAttachment[] }> {
+  return request(token, `/api/field-logger/visits/${encodeURIComponent(visitId)}/attachments`);
+}
+
+export async function uploadVisitAttachment(
+  token: string, visitId: string, kind: string, file: Blob, name: string, mime = "",
+): Promise<{ attachment: VisitAttachment }> {
+  const res = await fetch(`/api/field-logger/visits/${encodeURIComponent(visitId)}/attachments`, {
+    method: "PUT",
+    headers: {
+      ...auth(token),
+      "content-type": mime || file.type || "application/octet-stream",
+      "x-file-name": name,
+      "x-attachment-kind": kind,
+    },
+    body: file,
+    cache: "no-store",
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(typeof body?.error === "string" && body.error ? body.error : `Upload failed (${res.status})`, res.status);
+  return body as { attachment: VisitAttachment };
+}
+
+export function deleteVisitAttachment(token: string, visitId: string, attachmentId: string): Promise<{ ok: true }> {
+  return request(token, `/api/field-logger/visits/${encodeURIComponent(visitId)}/attachments/${encodeURIComponent(attachmentId)}`, {
+    method: "DELETE",
+  });
 }
 
 export function fetchMyVisits(token: string): Promise<{ visits: Array<{ id: string; status: string; day: string }> }> {

@@ -154,7 +154,7 @@ check('district-scoped search answers', search.status === 200 && Array.isArray(s
 const sessionPayload = { sessionId: 'e2e-session-1', clientId: 'c1', clientName: 'Other Mill', clientType: 'Flour Mill', lat: 28.46, lon: 77.03, accuracy: 20, capturedAt: now };
 const ci = await call('POST', '/api/field-logger/checkin', { token, body: sessionPayload });
 check('check-in detects region/district', ci.status === 201 && ci.json?.session?.region === 'R1' && ci.json?.session?.city === 'Gurugram', `status=${ci.status} ${JSON.stringify(ci.json)?.slice(0, 180)}`);
-const visit = { visitId: 'e2e-visit-1', sessionId: 'e2e-session-1', day: '2026-12-01', millName: 'E2E Test Mill', clientType: 'Flour Mill', keyContact: 'Ram', phone: '9811111111', region: 'R9', city: 'Atlantis' };
+const visit = { visitId: 'e2e-visit-1', sessionId: 'e2e-session-1', day: '2026-12-01', millName: 'E2E Test Mill', clientType: 'Flour Mill', keyContact: 'Ram', designation: 'Owner', phone: '9811111111', nextFollowUpAt: '2026-12-08', region: 'R9', city: 'Atlantis' };
 const v1 = await call('POST', '/api/field-logger/visits', { token, body: visit });
 check('visit filed (201, draft pipeline)', v1.status === 201 && !!v1.json?.draft?.id, `status=${v1.status} ${JSON.stringify(v1.json)?.slice(0, 160)}`);
 const v2 = await call('POST', '/api/field-logger/visits', { token, body: visit });
@@ -166,6 +166,93 @@ check('console check-in detail returns linked draft summary', detail.status === 
   && detail.json?.draft?.id === v1.json?.draft?.id
   && detail.json?.draft?.status === v1.json?.draft?.status, `status=${detail.status} ${JSON.stringify(detail.json)?.slice(0, 200)}`);
 check('outsider cannot read a check-in detail', (await call('GET', '/api/sales/field/visit-sessions/e2e-session-1', { session: 'nobody' })).status === 403);
+
+// 5b. Requirement/follow-up rule + post-checkout editing + contacts/email + attachments
+check('visit without requirement or follow-up is refused', (await call('POST', '/api/field-logger/visits', {
+  token, body: { ...visit, visitId: 'e2e-visit-0', requirement: '', nextFollowUpAt: '' },
+})).status === 400);
+const edited = await call('PATCH', '/api/field-logger/visits/e2e-visit-1', {
+  token, body: {
+    day: '2026-12-01', clientType: 'Flour Mill', requirement: '2 roller mills, quote requested', nextFollowUpAt: '',
+    remarks: 'Edited after visit', contacts: [
+      { name: 'Ram', designation: 'Owner', phones: ['9811111111'], emails: ['ram@example.com'], primary: true },
+      { name: 'Sita', designation: 'Manager', phones: ['9822222222'], emails: ['sita@example.com'] },
+    ],
+  },
+});
+check('visit can be edited while pending review', edited.status === 200
+  && edited.json?.draft?.mapped?.email === 'ram@example.com'
+  && edited.json?.draft?.mapped?.requirement === '2 roller mills, quote requested'
+  && edited.json?.draft?.contacts?.length === 2
+  && edited.json?.draft?.contacts?.[1]?.emails?.[0] === 'sita@example.com', `status=${edited.status} ${JSON.stringify(edited.json)?.slice(0, 260)}`);
+const contactMissingDesig = await call('PATCH', '/api/field-logger/visits/e2e-visit-1', {
+  token, body: { day: '2026-12-01', clientType: 'Flour Mill', requirement: 'x', contacts: [{ name: 'No Desig', phones: ['1'], emails: [] }] },
+});
+check('every contact needs a designation', contactMissingDesig.status === 400, `status=${contactMissingDesig.status}`);
+const attUp = await call('PUT', '/api/field-logger/visits/e2e-visit-1/attachments', {
+  token, rawBody: new TextEncoder().encode('fake-card-bytes'),
+  headers: { 'content-type': 'image/png', 'x-file-name': 'card.png', 'x-attachment-kind': 'card' },
+});
+check('visit attachment upload stored in R2 + metadata', attUp.status === 201 && !!attUp.json?.attachment?.id && attUp.json?.attachment?.kind === 'card', `status=${attUp.status} ${JSON.stringify(attUp.json)?.slice(0, 160)}`);
+const attList = await call('GET', '/api/field-logger/visits/e2e-visit-1/attachments', { token });
+check('phone lists visit attachments', attList.status === 200 && attList.json?.attachments?.length === 1);
+const attRead = await call('GET', `/api/field-logger/visits/e2e-visit-1/attachments/${attUp.json?.attachment?.id}`, { token });
+check('phone reads attachment bytes', attRead.status === 200 && attRead.text === 'fake-card-bytes', `status=${attRead.status}`);
+const consoleAtts = await call('GET', `/api/field-reporting/drafts/${v1.json?.draft?.id}/attachments`, { session: 'sh1' });
+check('CRM lists report attachments', consoleAtts.status === 200 && consoleAtts.json?.attachments?.length === 1, `status=${consoleAtts.status} ${JSON.stringify(consoleAtts.json)?.slice(0, 160)}`);
+const consoleAttRead = await call('GET', `/api/field-reporting/drafts/${v1.json?.draft?.id}/attachments/${attUp.json?.attachment?.id}`, { session: 'sh1' });
+check('CRM reads attachment bytes', consoleAttRead.status === 200 && consoleAttRead.text === 'fake-card-bytes');
+
+const checkin1 = await call('POST', '/api/field-logger/checkout', { token, body: { sessionId: 'e2e-session-1', gps: 'unavailable', capturedAt: now } });
+check('checkout closes the visit session', checkin1.status === 201 && checkin1.json?.session?.status === 'completed', `status=${checkin1.status}`);
+const ci2 = await call('POST', '/api/field-logger/checkin', { token, body: { ...sessionPayload, sessionId: 'e2e-session-2' } });
+check('second check-in starts after checkout', ci2.status === 201);
+const co2 = await call('POST', '/api/field-logger/checkout', { token, body: { sessionId: 'e2e-session-2', lat: 28.46, lon: 77.03, accuracy: 15, gps: 'ok', capturedAt: now } });
+check('checkout is allowed before filing a visit', co2.status === 201 && co2.json?.session?.status === 'completed', `status=${co2.status} ${JSON.stringify(co2.json)?.slice(0, 160)}`);
+const visit2 = {
+  visitId: 'e2e-visit-2', sessionId: 'e2e-session-2', day: '2026-12-02', clientType: 'Flour Mill',
+  requirement: '', nextFollowUpAt: '2026-12-12', remarks: 'Filed after check-out',
+  contacts: [{ name: 'Mohan', designation: 'Owner', phones: ['9833333333'], emails: ['mohan@example.com'], primary: true }],
+};
+const v3 = await call('POST', '/api/field-logger/visits', { token, body: visit2 });
+check('visit can be filed after check-out', v3.status === 201 && v3.json?.draft?.day === '2026-12-02', `status=${v3.status} ${JSON.stringify(v3.json)?.slice(0, 220)}`);
+const extra2 = (v3.json?.draft?.extra ?? []).reduce((acc, row) => ({ ...acc, [row.key]: row.value }), {});
+const checkinAtOriginal = extra2.checkinAt;
+const checkoutAtOriginal = extra2.checkoutAt;
+const patch2 = await call('PATCH', '/api/field-logger/visits/e2e-visit-2', {
+  token, body: {
+    day: '2026-12-02', clientType: 'Flour Mill', requirement: '', nextFollowUpAt: '2026-12-15',
+    remarks: 'Edited after check-out', extra: { checkinAt: '1999-01-01T00:00:00.000Z', checkoutAt: '1999-01-01T00:00:00.000Z', checkinLatitude: '0' },
+  },
+});
+const extra2After = (patch2.json?.draft?.extra ?? []).reduce((acc, row) => ({ ...acc, [row.key]: row.value }), {});
+check('post-checkout edit keeps check-in/check-out evidence immutable', patch2.status === 200
+  && extra2After.checkinAt === checkinAtOriginal && extra2After.checkoutAt === checkoutAtOriginal
+  && extra2After.checkinLatitude === extra2.checkinLatitude, `status=${patch2.status} ${JSON.stringify({ before: [checkinAtOriginal, checkoutAtOriginal], after: [extra2After.checkinAt, extra2After.checkoutAt] })}`);
+check('no requirement without follow-up refused on edit', (await call('PATCH', '/api/field-logger/visits/e2e-visit-2', {
+  token, body: { day: '2026-12-02', clientType: 'Flour Mill', requirement: '', nextFollowUpAt: '' },
+})).status === 400);
+
+// 5c. CRM preview/confirm stores change snapshot; confirmed report locks phone edits; CSV export
+const preview1 = await call('POST', `/api/field-reporting/drafts/${v1.json?.draft?.id}/preview`, { session: 'sh1', body: { action: 'update' } });
+check('CRM preview builds comparison changes with new/update kinds', preview1.status === 200
+  && Array.isArray(preview1.json?.preview?.changes)
+  && preview1.json.preview.changes.every((c) => c.kind === 'new' || c.kind === 'update')
+  && preview1.json.preview.changes.some((c) => c.target === 'secondaryContacts' && /Sita/.test(JSON.stringify(c.after))), `status=${preview1.status} ${JSON.stringify(preview1.json)?.slice(0, 300)}`);
+const confirm1 = await call('POST', `/api/field-reporting/drafts/${v1.json?.draft?.id}/confirm`, {
+  session: 'sh1', body: { action: 'update', selectedTargets: preview1.json?.preview?.selectedTargets ?? [] },
+});
+check('confirm stores the applied change snapshot', confirm1.status === 200
+  && (confirm1.json?.draft?.changeSummary?.length ?? 0) > 0
+  && confirm1.json?.draft?.changeSummary?.every((c) => c.kind === 'new' || c.kind === 'update'), `status=${confirm1.status} ${JSON.stringify(confirm1.json)?.slice(0, 300)}`);
+check('confirmed draft rejects further phone edits', (await call('PATCH', '/api/field-logger/visits/e2e-visit-1', {
+  token, body: { day: '2026-12-01', clientType: 'Flour Mill', requirement: 'again' },
+})).status === 409);
+const exportCsv = await call('GET', '/api/field-reporting/export.csv?region=R1&status=all', { session: 'sh1' });
+check('region CSV export classifies changes and counts', exportCsv.status === 200
+  && exportCsv.text.includes('"Change type"')
+  && exportCsv.text.includes('"New data"')
+  && exportCsv.text.includes(`"${v1.json?.draft?.id}"`), `status=${exportCsv.status} ${exportCsv.text.slice(0, 200)}`);
 
 // 6. expenses: merged fares, mandatory proof per head, server total, review
 const exp = { day: '2026-12-01', fromPlace: 'A', toPlace: 'B', dealerName: 'E2E Mill', fares: '150', hotelStay: '0', outstationMeal: '25.5', lat: 28.46, lon: 77.03 };

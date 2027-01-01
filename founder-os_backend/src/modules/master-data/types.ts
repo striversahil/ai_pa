@@ -34,6 +34,7 @@ export interface MasterContact {
   name: string;
   designation: string;
   phones: string[];
+  emails: string[];
 }
 
 /** A customer row as served to the dashboard (compact — table + search). */

@@ -206,7 +206,7 @@ describe('import reads a Customer Master JSON export back', () => {
     assert.equal(parsed.cityZoho, '', 'legacy Zoho city is no longer populated');
     assert.equal(parsed.district, 'Pune District');
     assert.equal(parsed.notes, 'SECRET INTERNAL NOTE');
-    assert.deepEqual(parsed.secondaryContacts, [{ name: 'Ravi', designation: 'Buyer', phones: ['+919000000000'] }]);
+    assert.deepEqual(parsed.secondaryContacts, [{ name: 'Ravi', designation: 'Buyer', phones: ['+919000000000'], emails: [] }]);
   });
 
   it('presence is key-based: carried keys (even empty) overwrite, absent keys keep', () => {
@@ -245,8 +245,8 @@ describe('import reads a Customer Master JSON export back', () => {
       'Additional Contacts': 'Ravi — Buyer: +91 90000 00000 | Asha: +91 91111 11111',
     }]).customers[0];
     assert.equal(parsed.secondaryContacts.length, 2);
-    assert.deepEqual(parsed.secondaryContacts[0], { name: 'Ravi', designation: 'Buyer', phones: ['+919000000000'] });
-    assert.deepEqual(parsed.secondaryContacts[1], { name: 'Asha', designation: '', phones: ['+919111111111'] });
+    assert.deepEqual(parsed.secondaryContacts[0], { name: 'Ravi', designation: 'Buyer', phones: ['+919000000000'], emails: [] });
+    assert.deepEqual(parsed.secondaryContacts[1], { name: 'Asha', designation: '', phones: ['+919111111111'], emails: [] });
     assert.deepEqual(parsed.phones, ['+919000000000', '+919111111111']);
   });
 

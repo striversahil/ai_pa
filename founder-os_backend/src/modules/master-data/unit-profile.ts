@@ -35,7 +35,8 @@ function cleanContacts(raw: unknown): MasterContact[] {
     name: cleanText(c?.name, 120),
     designation: cleanText(c?.designation, 80),
     phones: Array.isArray(c?.phones) ? c.phones.map(String).filter(Boolean).slice(0, 20) : [],
-  })).filter((c) => c.name || c.phones.length > 0).slice(0, 10);
+    emails: Array.isArray(c?.emails) ? c.emails.map(String).filter(Boolean).slice(0, 20) : [],
+  })).filter((c) => c.name || c.phones.length > 0 || c.emails.length > 0).slice(0, 10);
 }
 
 function rowList(raw: unknown): string[] {

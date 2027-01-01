@@ -13,6 +13,7 @@ import { deps } from "../context";
 import { campaignAccess, canManageRegion } from "../../modules/campaigns/access";
 import { searchCustomerChoices, listCustomerChoicesForDistrict } from "../../modules/field-reporting/customers";
 import { listDrafts } from "../../modules/field-reporting/store";
+import { canAccessFieldRegion, fieldReportScope } from "../../modules/field-reporting/scope";
 import { listTypeSchemas } from "../../modules/master-data/type-bases";
 import { employeeDisplayName } from "../../shared/employee-name";
 import {
@@ -106,12 +107,13 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     if (!me) return c.json({ error: "Authentication required" }, 401);
     if (!isSalesViewer(me)) return c.json({ error: "Sales / Field access required" }, 403);
     try {
-      const [regions, staff] = await Promise.all([
+      const [regions, staff, scope] = await Promise.all([
         loadSalesRegions(deps().prisma as any).catch(() => []),
         listActiveFieldStaff().catch(() => []),
+        fieldReportScope(me),
       ]);
       return c.json({
-        regions: (regions as any[]).map((r) => {
+        regions: (regions as any[]).filter((r) => canAccessFieldRegion(scope, String(r.code ?? "").toUpperCase())).map((r) => {
           const code = String(r.code ?? "").toUpperCase();
           const members = (staff as any[])
             .filter((m) => memberRegions(m).includes(code))

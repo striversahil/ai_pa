@@ -37,6 +37,7 @@ export interface MasterContact {
   name: string;
   designation: string;
   phones: string[];
+  emails: string[];
 }
 
 export interface MasterCustomer {

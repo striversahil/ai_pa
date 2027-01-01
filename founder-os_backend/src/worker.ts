@@ -45,6 +45,7 @@ import { registerAttendanceDeviceRoutes } from './worker/routes/attendance-devic
 import { registerFieldLoggerRoutes } from './worker/routes/field-logger';
 import { registerFieldLoggerExpenseRoutes } from './worker/routes/field-logger-expenses';
 import { registerFieldLoggerSessionRoutes } from './worker/routes/field-logger-sessions';
+import { registerFieldLoggerVisitRoutes } from './worker/routes/field-logger-visits';
 import { registerMarketingRoutes } from './worker/routes/whatsapp-marketing';
 import { registerSessionRoutes } from './worker/routes/session';
 import { registerAccountsRoutes } from './worker/routes/accounts';
@@ -85,6 +86,7 @@ import { registerEstimateItemRoutes } from './worker/routes/estimate-items';
 import { registerCustomerChangeRoutes } from './worker/routes/customer-changes';
 import { registerFieldStaffRoutes } from './worker/routes/field-staff';
 import { registerFieldReportingRoutes } from './worker/routes/field-reporting';
+import { registerFieldReportingExtraRoutes } from './worker/routes/field-reporting-extras';
 import { registerIngestRoutes } from './worker/routes/ingest';
 import { registerIntegrationRoutes } from './worker/routes/integrations';
 import { registerIntegrationsGatewayRoutes } from './worker/routes/integrations-gateway';
@@ -181,6 +183,7 @@ registerEstimateItemRoutes(app);
 registerCustomerChangeRoutes(app);
 registerFieldStaffRoutes(app);
 registerFieldReportingRoutes(app);
+registerFieldReportingExtraRoutes(app);
 // Integration hub: the public webhook door first, then the root-only console.
 registerApFlowRoutes(app);
 registerIngestRoutes(app);
@@ -212,6 +215,7 @@ registerAttendanceDeviceRoutes(app);
 registerFieldLoggerRoutes(app);
 registerFieldLoggerExpenseRoutes(app);
 registerFieldLoggerSessionRoutes(app);
+registerFieldLoggerVisitRoutes(app);
 
 export default {
   fetch: app.fetch,

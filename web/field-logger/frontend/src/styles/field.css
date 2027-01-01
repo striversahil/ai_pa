@@ -69,6 +69,25 @@
 .picked-client small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
 .picked-client .btn { flex: 0 0 auto; }
 
+/* ---------- Visit contacts, requirement & attachments ---------- */
+.stack.gap-12 { display: flex; flex-direction: column; gap: 12px; }
+.contact-row { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid rgba(16, 24, 40, 0.08); border-radius: 16px; background: #fcfcfd; }
+.contact-row.contact-primary { border-color: rgba(15, 118, 110, 0.2); background: #f0fdfa; }
+.contact-row-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.contact-row-head strong { font-size: 12.5px; font-weight: 750; color: var(--ink); flex: 1 1 auto; }
+.contact-pick { min-height: 36px; max-width: 100%; flex: 1 1 180px; font-size: 11.5px; padding: 6px 10px; }
+.choice-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.choice-btn { min-height: 46px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 14px; background: #fff; color: var(--ink-soft); font-size: 12px; font-weight: 700; cursor: pointer; transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease; }
+.choice-btn.active { border-color: var(--green); background: #f0fdfa; color: var(--green); box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.08); }
+.attach-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.attach-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: #fff; color: var(--ink-soft); font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.attach-btn:hover { border-color: #98a2b3; background: #fcfcfd; }
+.attach-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.attach-chip { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 12px; background: #f2f4f7; }
+.attach-chip-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.attach-chip-main strong { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-chip-main small { font-size: 10px; color: var(--muted); margin-top: 1px; }
+
 /* ---------- Expense entry ---------- */
 .money-list { display: flex; flex-direction: column; gap: 10px; }
 .money-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 10px; cursor: text; }

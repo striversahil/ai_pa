@@ -3,7 +3,7 @@
 // Rows keep snapshots (mappingJson, rawJson, mappedJson) so the review desk
 // sees what arrived even after Sales Controller changes the mapping.
 import type {
-  ExtraAnswer, FieldMapping, FieldReportDraft, MatchInfo,
+  ChangeSummaryItem, ExtraAnswer, FieldMapping, FieldReportDraft, MatchInfo, ReportContact,
 } from "./types";
 
 type Db = any;
@@ -65,6 +65,8 @@ export function draftFromRow(row: any): FieldReportDraft {
     customerAction: (text(row.customerAction) || "") as FieldReportDraft["customerAction"],
     confirmedCustomerId: text(row.confirmedCustomerId),
     appliedPatch: parseObject(row.appliedPatchJson),
+    contacts: parseArray<ReportContact>(row.contactsJson),
+    changeSummary: parseArray<ChangeSummaryItem>(row.changeSummaryJson),
     discardReason: text(row.discardReason),
     confirmedBy: text(row.confirmedBy), confirmedByName: text(row.confirmedByName),
     confirmedAt: text(row.confirmedAt), updatedBy: text(row.updatedBy),
@@ -76,6 +78,7 @@ export function draftFromRow(row: any): FieldReportDraft {
 export interface DraftFilters {
   status?: string; staffId?: string; sourceId?: string; q?: string;
   from?: string; to?: string; page?: number; limit?: number;
+  region?: string; regions?: string[];
 }
 
 function draftWhere(filters: DraftFilters): { sql: string; binds: unknown[] } {
@@ -88,6 +91,15 @@ function draftWhere(filters: DraftFilters): { sql: string; binds: unknown[] } {
   }
   if (filters.staffId) { where.push('"staffId" = ?'); binds.push(filters.staffId); }
   if (filters.sourceId) { where.push('"sourceId" = ?'); binds.push(filters.sourceId); }
+  if (filters.region) { where.push('"region" = ?'); binds.push(String(filters.region).toUpperCase()); }
+  if (filters.regions) {
+    const regions = [...new Set(filters.regions.map((r) => String(r ?? "").trim().toUpperCase()).filter(Boolean))];
+    if (regions.length === 0) where.push("1 = 0");
+    else {
+      where.push(`"region" IN (${regions.map(() => "?").join(",")})`);
+      binds.push(...regions);
+    }
+  }
   if (filters.from) { where.push('"day" >= ?'); binds.push(filters.from); }
   if (filters.to) { where.push('"day" <= ?'); binds.push(filters.to); }
   const q = text(filters.q).trim();
@@ -113,6 +125,14 @@ export async function listDrafts(db: Db, filters: DraftFilters): Promise<{ rows:
   };
 }
 
+export async function listAllDrafts(db: Db, filters: DraftFilters): Promise<FieldReportDraft[]> {
+  const where = draftWhere(filters);
+  const res = await db.prepare(
+    'SELECT * FROM "FieldReportDraft"' + where.sql + ' ORDER BY "day" DESC, "receivedAt" DESC, "id" DESC LIMIT 5000',
+  ).bind(...where.binds).all();
+  return ((res?.results ?? []) as any[]).map(draftFromRow);
+}
+
 export async function getDraft(db: Db, id: string): Promise<FieldReportDraft | null> {
   const row = await db.prepare('SELECT * FROM "FieldReportDraft" WHERE "id" = ?').bind(id).first();
   return row ? draftFromRow(row) : null;
@@ -136,8 +156,8 @@ const DRAFT_INSERT = 'INSERT OR IGNORE INTO "FieldReportDraft" (' +
   '"matchMasterId","matchMasterName","matchKind","matchSource","matchCandidatesJson",' +
   '"status","reviewReasonsJson","customerAction","confirmedCustomerId","appliedPatchJson",' +
   '"discardReason","confirmedBy","confirmedByName","confirmedAt","updatedBy",' +
-  '"updatedByName","createdAt","updatedAt"' +
-  ') VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
+  '"updatedByName","createdAt","updatedAt","contactsJson","changeSummaryJson"' +
+  ') VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
 
 /** The draft INSERT (INSERT OR IGNORE), prepared for a gated log batch.
  *  Because `draft.id` is minted per attempt, a duplicate leaves no row with that
@@ -154,6 +174,7 @@ export function insertDraftStatement(db: Db, draft: FieldReportDraft): any {
     draft.customerAction, draft.confirmedCustomerId, JSON.stringify(draft.appliedPatch),
     draft.discardReason, draft.confirmedBy, draft.confirmedByName, draft.confirmedAt,
     draft.updatedBy, draft.updatedByName, draft.createdAt, draft.updatedAt,
+    JSON.stringify(draft.contacts ?? []), JSON.stringify(draft.changeSummary ?? []),
   );
 }
 
@@ -161,7 +182,7 @@ const DRAFT_REVIEW_UPDATE = 'UPDATE "FieldReportDraft" SET ' +
   '"day"=?, "mappedJson"=?, "extraJson"=?, "regionRaw"=?, "region"=?, "staffId"=?, ' +
   '"staffName"=?, "matchMasterId"=?, "matchMasterName"=?, "matchKind"=?, ' +
   '"matchSource"=?, "matchCandidatesJson"=?, "status"=?, "reviewReasonsJson"=?, ' +
-  '"updatedBy"=?, "updatedByName"=?, "updatedAt"=? ' +
+  '"contactsJson"=?, "updatedBy"=?, "updatedByName"=?, "updatedAt"=? ' +
   'WHERE "id"=? AND "status" IN (\'draft\',\'needs_review\')';
 
 export async function updateDraftReview(db: Db, draft: FieldReportDraft, actor: { id: string; name: string }, now: string): Promise<void> {
@@ -170,22 +191,42 @@ export async function updateDraftReview(db: Db, draft: FieldReportDraft, actor: 
     draft.regionRaw, draft.region, draft.staffId, draft.staffName,
     draft.match.masterId, draft.match.masterName, draft.match.kind, draft.match.source,
     JSON.stringify(draft.match.candidates), draft.status, JSON.stringify(draft.reviewReasons),
+    JSON.stringify(draft.contacts ?? []), actor.id, actor.name, now, draft.id,
+  ).run();
+}
+
+const DRAFT_VISIT_UPDATE = 'UPDATE "FieldReportDraft" SET ' +
+  '"clientType"=?, "day"=?, "mappedJson"=?, "extraJson"=?, "rawJson"=?, "contactsJson"=?, ' +
+  '"mappingJson"=?, "status"=?, "reviewReasonsJson"=?, "staffId"=?, "staffName"=?, ' +
+  '"updatedBy"=?, "updatedByName"=?, "updatedAt"=? ' +
+  'WHERE "id"=? AND "status" IN (\'draft\',\'needs_review\')';
+
+/** Phone-side visit edit (post-check-in/check-out). Never touches match or session evidence. */
+export async function updateDraftVisit(
+  db: Db, draft: FieldReportDraft, actor: { id: string; name: string }, now: string,
+): Promise<boolean> {
+  const res = await db.prepare(DRAFT_VISIT_UPDATE).bind(
+    draft.clientType, draft.day, JSON.stringify(draft.mapped), JSON.stringify(draft.extra),
+    JSON.stringify(draft.raw), JSON.stringify(draft.contacts ?? []), JSON.stringify(draft.mapping),
+    draft.status, JSON.stringify(draft.reviewReasons), draft.staffId, draft.staffName,
     actor.id, actor.name, now, draft.id,
   ).run();
+  return Number(res?.meta?.changes ?? 0) > 0;
 }
 
 const DRAFT_CONFIRM = 'UPDATE "FieldReportDraft" SET ' +
   '"status"=\'confirmed\', "customerAction"=?, "confirmedCustomerId"=?, "appliedPatchJson"=?, ' +
-  '"confirmedBy"=?, "confirmedByName"=?, "confirmedAt"=?, "updatedBy"=?, "updatedByName"=?, ' +
-  '"updatedAt"=? WHERE "id"=? AND "status" IN (\'draft\',\'needs_review\')';
+  '"changeSummaryJson"=?, "confirmedBy"=?, "confirmedByName"=?, "confirmedAt"=?, ' +
+  '"updatedBy"=?, "updatedByName"=?, "updatedAt"=? WHERE "id"=? AND "status" IN (\'draft\',\'needs_review\')';
 
 export async function markDraftConfirmed(
   db: Db, id: string, action: "update" | "create", customerId: string,
-  appliedPatch: Record<string, unknown>, actor: { id: string; name: string }, now: string,
+  appliedPatch: Record<string, unknown>, changeSummary: ChangeSummaryItem[],
+  actor: { id: string; name: string }, now: string,
 ): Promise<boolean> {
   const res = await db.prepare(DRAFT_CONFIRM).bind(
-    action, customerId, JSON.stringify(appliedPatch), actor.id, actor.name, now,
-    actor.id, actor.name, now, id,
+    action, customerId, JSON.stringify(appliedPatch), JSON.stringify(changeSummary ?? []),
+    actor.id, actor.name, now, actor.id, actor.name, now, id,
   ).run();
   return Number(res?.meta?.changes ?? 0) > 0;
 }

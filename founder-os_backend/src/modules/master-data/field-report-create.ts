@@ -77,6 +77,7 @@ function importCustomer(
   const company = text(patch.companyName) || text(draft.mapped.millName);
   const phones = Array.isArray(patch.phones) ? patch.phones : [];
   const emails = Array.isArray(patch.emails) ? patch.emails : [];
+  const secondaryContacts = Array.isArray(patch.secondaryContacts) ? patch.secondaryContacts : [];
   const country = text((patch as any).country) || "India";
   return {
     id, zohoCustomerId: id, region, zone: zoneForRegion(region),
@@ -86,7 +87,7 @@ function importCustomer(
     customerTypes: [clientType], typeBase: clientType, typeTag: "",
     status: "Active", contactPerson: text(patch.contactPerson),
     designation: text(patch.designation),
-    phones, emails, secondaryContacts: [],
+    phones, emails, secondaryContacts,
     shippingAddress: "", billingAddress: "",
     officeAddress: "", factoryAddress: text(patch.factoryAddress),
     latitude: "", longitude: "", gstin: text(patch.gstin),

@@ -231,8 +231,8 @@ export async function linkVisitToSession(
   if (!session || session.memberId !== String(memberId)) {
     throw new FieldError('Check in at the client before filing this visit', 409);
   }
-  if (session.status !== 'active') {
-    throw new FieldError('This check-in is already closed — check in again to file another visit', 409);
+  if (session.status === 'cancelled') {
+    throw new FieldError('This check-in was cancelled — check in again to file a visit', 409);
   }
   if (session.visitId && session.visitId !== visitId) {
     throw new FieldError('A visit is already filed for this check-in', 409);
@@ -241,7 +241,7 @@ export async function linkVisitToSession(
     const now = new Date().toISOString();
     await db.prepare(
       `UPDATE "FieldVisitSession" SET visitId = ?, visitFiledAt = ?, updatedAt = ?
-        WHERE id = ? AND memberId = ? AND status = 'active' AND visitId = ''`,
+        WHERE id = ? AND memberId = ? AND status IN ('active','completed') AND visitId = ''`,
     ).bind(visitId, now, now, sessionId, String(memberId)).run();
   }
   return (await getVisitSession(db, sessionId)) ?? session;
@@ -264,6 +264,15 @@ export function checkinVisitFields(session: FieldVisitSessionRow) {
     ...sessionFields(session, 'checkin'),
     { key: 'checkinReceivedAt', label: 'Check-in received at', type: 'text', value: session.checkinReceivedAt },
     { key: 'visitSessionId', label: 'Visit session', type: 'text', value: session.id },
+  ].filter((row) => row.value !== '');
+}
+
+export function checkoutVisitFields(session: FieldVisitSessionRow) {
+  if (session.status !== 'completed') return [];
+  return [
+    ...sessionFields(session, 'checkout'),
+    { key: 'checkoutReceivedAt', label: 'Check-out received at', type: 'text', value: session.checkoutReceivedAt },
+    { key: 'checkoutGps', label: 'Check-out GPS', type: 'text', value: session.checkoutGps },
   ].filter((row) => row.value !== '');
 }
 
@@ -309,7 +318,6 @@ export async function finishVisitSession(
   if (!session || session.memberId !== String(member.id)) throw new FieldError('Visit session not found', 404);
   if (session.status === 'completed') return { session, created: false };
   if (session.status === 'cancelled') throw new FieldError('This check-in was cancelled', 409);
-  if (!session.visitId) throw new FieldError('File the visit before checking out', 409);
   const now = new Date().toISOString();
   let lat: number | null = null;
   let lon: number | null = null;
@@ -330,12 +338,7 @@ export async function finishVisitSession(
       WHERE id = ? AND memberId = ? AND status = 'active'`,
   ).bind(checkoutAt, now, lat, lon, accuracy, gps, now, sessionId, String(member.id)).run();
   const next = (await getVisitSession(db, sessionId)) ?? session;
-  const checkoutFields = [
-    ...sessionFields(next, 'checkout'),
-    { key: 'checkoutReceivedAt', label: 'Check-out received at', type: 'text', value: next.checkoutReceivedAt },
-    { key: 'checkoutGps', label: 'Check-out GPS', type: 'text', value: next.checkoutGps },
-  ].filter((row) => row.value !== '');
-  await appendCheckoutToDraft(db, String(member.id), next.visitId, checkoutFields).catch(() => undefined);
+  await appendCheckoutToDraft(db, String(member.id), next.visitId, checkoutVisitFields(next)).catch(() => undefined);
   await logFieldVisit({
     draftId: sessionId, sourceLabel: 'Field Logger', eventType: 'fieldvisit.checked_out',
     actorName: employeeDisplayName(member),

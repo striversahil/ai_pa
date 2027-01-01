@@ -3,19 +3,20 @@
 // The app shell is cached by the service worker; this file keeps the staffer's
 // data (posted-city clients, schemas, active visit session, form draft, queued
 // writes) on the device so check-in → visit → check-out works with no signal.
-import type { ClientChoice, FieldLocation, FieldMe, SchemaSection, VisitSession } from "./types";
+import type { ClientChoice, FieldLocation, FieldMe, PhoneVisit, SchemaSection, VisitSession } from "./types";
 
 const DB_NAME = "fos-field-logger";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STATE_KEY = "state";
 
-export type QueueKind = "checkin" | "visit" | "checkout" | "cancel";
+export type QueueKind = "checkin" | "visit" | "visit-update" | "checkout" | "cancel" | "attachment" | "attachment-delete";
 
 export interface QueueItem {
   seq?: number;
   id: string;
   kind: QueueKind;
   sessionId: string;
+  visitId?: string;
   payload: Record<string, unknown>;
   createdAt: string;
   error?: string;
@@ -27,14 +28,47 @@ export interface LocalSession extends VisitSession {
   checkoutSync?: "pending" | "synced";
 }
 
+export interface VisitFormContact {
+  name: string;
+  designation: string;
+  phone: string;
+  email: string;
+  primary: boolean;
+}
+
 export interface VisitFormState {
   day: string;
   clientType: string;
   keyContact: string;
   designation: string;
   phone: string;
+  email?: string;
   extra: Record<string, string>;
   remarks: string;
+  requirement?: string;
+  hasRequirement?: boolean;
+  nextFollowUpAt?: string;
+  contacts?: VisitFormContact[];
+}
+
+export interface LocalVisit extends Omit<PhoneVisit, "status"> {
+  status: PhoneVisit["status"] | "pending_sync";
+  sessionId: string;
+  synced?: boolean;
+}
+
+export interface LocalAttachment {
+  localId: string;
+  sessionId: string;
+  visitId: string;
+  serverId?: string;
+  name: string;
+  mime: string;
+  bytes: number;
+  kind: "photo" | "card" | "file";
+  status: "pending" | "uploading" | "synced" | "error";
+  error?: string;
+  createdAt: string;
 }
 
 export interface OfflineState {
@@ -49,6 +83,9 @@ export interface OfflineState {
   history?: VisitSession[];
   form?: VisitFormState | null;
   formSessionId?: string;
+  visitForms?: Record<string, VisitFormState>;
+  visits?: Record<string, LocalVisit>;
+  attachments?: LocalAttachment[];
   lastSyncAt?: string;
   bootstrapAt?: string;
 }
@@ -65,6 +102,9 @@ function openDb(): Promise<IDBDatabase> {
         if (!db.objectStoreNames.contains("queue")) {
           const queue = db.createObjectStore("queue", { keyPath: "seq", autoIncrement: true });
           queue.createIndex("id", "id", { unique: true });
+        }
+        if (!db.objectStoreNames.contains("blobs")) {
+          db.createObjectStore("blobs", { keyPath: "id" });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -112,9 +152,39 @@ export async function writeState(state: OfflineState): Promise<void> {
 export async function clearState(deviceId: string): Promise<void> {
   try {
     const db = await openDb();
-    const tx = db.transaction(["kv", "queue"], "readwrite");
+    const tx = db.transaction(["kv", "queue", "blobs"], "readwrite");
     tx.objectStore("kv").delete(STATE_KEY);
     tx.objectStore("queue").clear();
+    tx.objectStore("blobs").clear();
+    await txDone(tx);
+  } catch { /* ignore */ }
+}
+
+// ── Attachment bytes (IndexedDB blobs; never in the JSON sync queue) ──────
+export async function saveBlob(localId: string, blob: Blob): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction("blobs", "readwrite");
+    tx.objectStore("blobs").put({ id: localId, blob });
+    await txDone(tx);
+  } catch { /* storage full/private mode */ }
+}
+
+export async function readBlob(localId: string): Promise<Blob | null> {
+  try {
+    const db = await openDb();
+    const row: any = await reqResult(db.transaction("blobs", "readonly").objectStore("blobs").get(localId));
+    return row?.blob instanceof Blob ? row.blob : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteBlob(localId: string): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction("blobs", "readwrite");
+    tx.objectStore("blobs").delete(localId);
     await txDone(tx);
   } catch { /* ignore */ }
 }
@@ -162,6 +232,45 @@ export async function removeSessionItems(sessionId: string, kinds: QueueKind[]):
     }
   }
   await txDone(tx);
+}
+
+export function formFromVisit(visit: LocalVisit, schemaKeys?: string[]): VisitFormState {
+  const mapped = visit.mapped ?? {};
+  const allowed = schemaKeys && schemaKeys.length ? new Set(schemaKeys) : null;
+  const reserved = new Set([
+    "checkinAt", "checkinReceivedAt", "checkinLatitude", "checkinLongitude", "checkinAccuracy",
+    "checkoutAt", "checkoutReceivedAt", "checkoutLatitude", "checkoutLongitude",
+    "checkoutAccuracy", "checkoutGps", "visitSessionId", "clientId",
+  ]);
+  const extra: Record<string, string> = {};
+  for (const row of visit.extra ?? []) {
+    if (!row?.key || reserved.has(row.key)) continue;
+    if (allowed && !allowed.has(row.key)) continue;
+    extra[row.key] = String(row.value ?? "");
+  }
+  const contacts = (visit.contacts ?? []).map((contact, index) => ({
+    name: contact.name ?? "",
+    designation: contact.designation ?? "",
+    phone: (contact.phones ?? [])[0] ?? "",
+    email: (contact.emails ?? [])[0] ?? "",
+    primary: contact.primary ?? index === 0,
+  }));
+  const primary = contacts.find((row) => row.primary) ?? contacts[0];
+  const requirement = mapped.requirement ?? "";
+  return {
+    day: visit.day || "",
+    clientType: visit.clientType || "",
+    keyContact: mapped.keyContact ?? primary?.name ?? "",
+    designation: mapped.designation ?? primary?.designation ?? "",
+    phone: mapped.phone ?? primary?.phone ?? "",
+    email: mapped.email ?? primary?.email ?? "",
+    extra,
+    remarks: mapped.remarks ?? "",
+    requirement,
+    hasRequirement: requirement.trim().length > 0,
+    nextFollowUpAt: mapped.nextFollowUpAt ?? "",
+    contacts: contacts.length > 0 ? contacts : undefined,
+  };
 }
 
 export function newId(): string {

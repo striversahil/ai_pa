@@ -141,7 +141,8 @@ export function patchToColumns(patch: Record<string, unknown>): { columns: strin
         name: String(c?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
         designation: String(c?.designation ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
         phones: Array.isArray(c?.phones) ? c.phones.map(String).filter(Boolean).slice(0, 20) : [],
-      })).filter((c) => c.name || c.phones.length).slice(0, 10));
+        emails: Array.isArray(c?.emails) ? c.emails.map(String).filter(Boolean).slice(0, 20) : [],
+      })).filter((c) => c.name || c.phones.length || c.emails.length).slice(0, 10));
     }
     else if (key === 'customerTypes') value = JSON.stringify(Array.isArray(raw) ? raw.map(String).filter(Boolean) : []);
     else if (key === 'extra') value = JSON.stringify(raw && typeof raw === 'object' ? raw : {});

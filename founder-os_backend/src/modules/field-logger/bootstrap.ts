@@ -11,6 +11,8 @@ import { getFieldLocation } from './location';
 import {
   getActiveVisitSession, listVisitSessionsForMember,
 } from './sessions';
+import { listDrafts } from '../field-reporting/store';
+import { visitForPhone } from './visits';
 
 type Db = any;
 
@@ -52,13 +54,27 @@ export async function fieldMePayload(db: Db, member: any, device: any, posting: 
 
 export async function buildFieldBootstrap(db: Db, member: any, device: any, posting: any) {
   const me = await fieldMePayload(db, member, device, posting);
-  const [clients, schemas, active, sessions, location] = await Promise.all([
+  const [clients, schemas, active, sessions, location, drafts, attachments] = await Promise.all([
     // Legacy fallback for an existing posting; new phones fetch by detected district.
     posting?.city ? listCustomerChoicesForCity(String(posting.city)) : Promise.resolve([]),
     listTypeSchemas().catch(() => [] as any[]),
     getActiveVisitSession(db, String(member.id)).catch(() => null),
     listVisitSessionsForMember(db, String(member.id), 20).catch(() => []),
     getFieldLocation(db, String(member.id)).catch(() => null),
+    listDrafts(db, { staffId: String(member.id), status: "all", limit: 20, page: 1 })
+      .then((page) => page.rows.filter((row) => row.provider === "field-logger" && row.formId === "visit"))
+      .catch(() => []),
+    db.prepare(
+      `SELECT * FROM "FieldVisitAttachment" WHERE "memberId" = ? ORDER BY "createdAt" DESC LIMIT 100`,
+    ).bind(String(member.id)).all()
+      .then((res: any) => (res?.results ?? []).map((row: any) => ({
+        id: String(row.id ?? ""), draftId: String(row.draftId ?? ""),
+        sessionId: String(row.sessionId ?? ""), memberId: String(row.memberId ?? ""),
+        visitId: String(row.visitId ?? ""), name: String(row.name ?? ""),
+        mime: String(row.mime ?? ""), bytes: Number(row.bytes ?? 0),
+        kind: String(row.kind ?? "file"), createdAt: String(row.createdAt ?? ""),
+      })))
+      .catch(() => []),
   ]);
   const byType: Record<string, FieldSchemaSection[]> = {};
   for (const type of me.clientTypes) byType[type] = schemaSections(schemas as any[], type);
@@ -68,6 +84,8 @@ export async function buildFieldBootstrap(db: Db, member: any, device: any, post
     schemas: byType,
     active,
     sessions,
+    visits: drafts.map(visitForPhone),
+    attachments,
     location,
     generatedAt: new Date().toISOString(),
   };

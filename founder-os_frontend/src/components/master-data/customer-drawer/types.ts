@@ -11,6 +11,7 @@ export interface DraftContact {
   name: string;
   designation: string;
   phones: string;
+  emails: string;
 }
 
 export interface Draft {
@@ -45,5 +46,6 @@ export function secondaryFromCustomer(contacts: MasterContact[]): DraftContact[]
     name: c.name,
     designation: c.designation,
     phones: c.phones.join("\n"),
+    emails: (c.emails ?? []).join("\n"),
   }));
 }
