@@ -54,9 +54,9 @@ export default function OrderPanel({
   initialMode,
   canWrite,
   canEditDetails,
+  canViewInvoice = false,
   promiseOnly = false,
   salesView = false,
-  invoiceGate = "enforce",
   onClose,
   onChanged,
 }: {
@@ -67,6 +67,8 @@ export default function OrderPanel({
       reader, across regions (server-enforced, 2026-12-21). Defaults to the
       old floor-write flag for callers that predate the split. */
   canEditDetails?: boolean;
+  /** Authorised viewer for invoice QR details and PDF (server-enforced). */
+  canViewInvoice?: boolean;
   /** Server invoice gate: `off` unlocks dispatch with no invoice PDF
       (Setting `crm:invoice_gate`, root-toggled in Settings). */
   invoiceGate?: "enforce" | "off";
@@ -365,7 +367,7 @@ export default function OrderPanel({
       return validateDispatch({
         items,
         entries: pickedItems.map((it) => ({ itemId: it.id, qty: qty[it.id] ? Number(qty[it.id]) : null })),
-        requireInvoice: invoiceGate !== "off",
+        requireInvoice: true,
         proof: proofIds,
       });
     }
@@ -378,7 +380,7 @@ export default function OrderPanel({
       });
     }
     return { ok: true as const };
-  }, [mode, today, items, pickedItems, dates, reasons, soReason, moveReason, qty, proofIds, invoiceGate]);
+  }, [mode, today, items, pickedItems, dates, reasons, soReason, moveReason, qty, proofIds]);
 
   const anyDated = pickedItems.some((it) => !!dates[it.id]);
 
@@ -634,9 +636,7 @@ export default function OrderPanel({
                   ? "Set the tentative dispatch date for each item — this is the promise the dispatch floor works to. Anything you cannot date needs a reason."
                   : "Pick the items going out and the tentative dispatch date for each. Anything you cannot date needs a reason — leave every item undated to keep the whole order unscheduled with one order-level reason.")}
               {mode === "dispatch" &&
-                (invoiceGate === "off"
-                  ? "Tick what is actually leaving today. Quantity defaults to the full remaining amount; a smaller number records a partial dispatch. The invoice check is off — attach the invoice PDF now or later, it does not block Mark dispatched. Transport receipt, courier receipt, packing list and the packing photos stay optional."
-                  : "Tick what is actually leaving today. Quantity defaults to the full remaining amount; a smaller number records a partial dispatch. Add the invoice PDF below — Mark dispatched stays locked until it is attached. Transport receipt, courier receipt, packing list and the packing photos are optional and can be attached now or later from the dispatch proof.")}
+                "Tick what is actually leaving today. Quantity defaults to the full remaining amount; a smaller number records a partial dispatch. Add a valid GST invoice PDF below — Mark dispatched stays locked until its QR is verified. Transport receipt, courier receipt, packing list and the packing photos are optional and can be attached now or later from the dispatch proof."}
               {mode === "reschedule" &&
                 "The committed date slipped. Give every selected item a new date and explain the slip — that reason is the audit trail."}
             </p>
@@ -928,13 +928,11 @@ export default function OrderPanel({
               upload on pick; the server burns them on dispatch. */}
           {mode === "dispatch" && (
             <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
-              <h3 className={`text-[10px] font-bold uppercase tracking-wider ${invoiceGate === "off" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}`}>
-                {invoiceGate === "off" ? "Dispatch proof — invoice optional (gate off)" : "Dispatch proof — invoice required"}
+              <h3 className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                Dispatch proof — invoice required
               </h3>
               <p className="mt-1 text-[11px] text-zinc-600 dark:text-zinc-300">
-                {invoiceGate === "off"
-                  ? "The accounting invoice check is off — material can go out now and the invoice follows later. The batch is still recorded with its items, day and operator."
-                  : "Each dispatch needs a fresh invoice PDF — it works once, so the next partial needs a new one."}
+                Each dispatch needs a fresh GST invoice PDF with a readable, valid e-invoice QR — it works once, so the next partial needs a new one.
                 {" "}Packing photos, transport receipt, courier receipt and packing
                 list can be added when available.
               </p>
@@ -960,6 +958,8 @@ export default function OrderPanel({
                             {" "}·{" "}
                             {p.noInvoice ? (
                               <span className="font-semibold text-amber-600 dark:text-amber-400">no invoice</span>
+                            ) : p.invoiceRestricted ? (
+                              <span className="font-semibold text-zinc-400">invoice restricted</span>
                             ) : (
                               <>
                                 <button
@@ -969,7 +969,7 @@ export default function OrderPanel({
                                 >
                                   View
                                 </button>
-                                {" "}<a href={`/api/crm/files/${p.invoiceId}?download=1`} className="font-bold text-indigo-600 hover:underline dark:text-indigo-400">Download</a>
+                                {" "}<a href={`${p.files?.invoice?.url ?? `/api/crm/orders/${encodeURIComponent(order.id)}/proofs/${encodeURIComponent(p.id)}/invoice/file`}?download=1`} className="font-bold text-indigo-600 hover:underline dark:text-indigo-400">Download</a>
                               </>
                             )}
                             {!p.beforeId && <span className="text-amber-600 dark:text-amber-400"> · Before pending</span>}
@@ -1015,9 +1015,7 @@ export default function OrderPanel({
                           ? "Uploading…"
                           : done
                             ? `✓ ${proofNames[slot]}`
-                            : slot === "invoice" && invoiceGate === "off"
-                              ? "Optional — attach now or later"
-                              : meta.hint}
+                            : meta.hint}
                       </span>
                       <input
                         type="file"
@@ -1082,6 +1080,7 @@ export default function OrderPanel({
                     soNumber={order.soNumber}
                     proof={p}
                     canWrite={floorWrite}
+                    canViewInvoice={canViewInvoice}
                     onOpenDoc={openProofDoc}
                     onChanged={loadDetail}
                   />

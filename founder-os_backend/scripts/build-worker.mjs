@@ -84,6 +84,7 @@ const result = await build({
   minify: true,
   sourcemap: false,
   legalComments: 'none',
+  loader: { '.wasm': 'base64' },
   external: ['__STATIC_CONTENT_MANIFEST', 'node:async_hooks'],
   define: {
     'process.env.NODE_ENV': '"production"',

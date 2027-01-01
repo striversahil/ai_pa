@@ -2,7 +2,7 @@
 
 // Extracted verbatim from OrderPanel.tsx by scripts/refactor/split-module.mjs.
 // OrderPanel.tsx re-exports everything public here, so existing imports keep working.
-import type { CrmDispatchProof, CrmProofFile } from "../types";
+import type { CrmDispatchProof, CrmInvoiceQr, CrmProofFile } from "../types";
 import { useState } from "react";
 import { crmApi } from "../api";
 import { CheckCircle2 } from "lucide-react";
@@ -16,6 +16,7 @@ export function ProofCard({
   soNumber,
   proof,
   canWrite,
+  canViewInvoice = false,
   onOpenDoc,
   onChanged,
 }: {
@@ -23,6 +24,8 @@ export function ProofCard({
   soNumber: string;
   proof: CrmDispatchProof;
   canWrite: boolean;
+  /** Server-authorised viewer for invoice QR details and PDF. */
+  canViewInvoice?: boolean;
   /** Opens a document in the shared big view (Lightbox / PdfViewer). */
   onOpenDoc: (file: CrmProofFile) => void;
   onChanged: () => void;
@@ -39,6 +42,25 @@ export function ProofCard({
   };
   const [busy, setBusy] = useState<AttachSlot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [invoice, setInvoice] = useState<CrmInvoiceQr | null>(null);
+  const [invoiceFile, setInvoiceFile] = useState<{ name: string; url: string } | null>(null);
+  const [invoiceLoading, setInvoiceLoading] = useState(false);
+  const [invoiceError, setInvoiceError] = useState<string | null>(null);
+
+  const loadInvoice = async () => {
+    if (invoice || invoiceLoading || !canViewInvoice || !proof.hasInvoiceQr) return;
+    setInvoiceLoading(true);
+    setInvoiceError(null);
+    try {
+      const r = await crmApi.proofInvoice(orderId, proof.id);
+      setInvoice(r.invoice);
+      setInvoiceFile(r.file);
+    } catch (e: any) {
+      setInvoiceError(e?.message || "Could not load invoice details.");
+    } finally {
+      setInvoiceLoading(false);
+    }
+  };
 
   const addDoc = async (slot: AttachSlot, file: File | null) => {
     if (!file || busy) return;
@@ -82,7 +104,8 @@ export function ProofCard({
     // A gate-off batch has no invoice file — say so instead of drawing an
     // inert tile out of the `no-invoice:` sentinel.
     const missingInvoice = slot === "invoice" && !!proof.noInvoice;
-    const found = missingInvoice ? null : proof.files?.[slot];
+    const restricted = slot === "invoice" && !!proof.invoiceRestricted;
+    const found = missingInvoice || restricted ? null : proof.files?.[slot];
     const fallbackId = missingInvoice ? "" :
       slot === "invoice" ? proof.invoiceId
       : slot === "before" ? proof.beforeId
@@ -124,7 +147,9 @@ export function ProofCard({
         <span className="min-w-0 flex-1">
           <span className="block font-bold text-zinc-700 dark:text-zinc-200">{label}</span>
           {missingInvoice ? (
-            <span className="block text-[10px] font-semibold text-amber-600 dark:text-amber-400">No invoice — gate was off</span>
+            <span className="block text-[10px] font-semibold text-amber-600 dark:text-amber-400">No invoice — legacy batch</span>
+          ) : restricted ? (
+            <span className="block text-[10px] font-semibold text-zinc-400">Restricted</span>
           ) : file?.fileName ? (
             <span className="block truncate text-[10px] text-zinc-400">{file.fileName}</span>
           ) : null}
@@ -207,6 +232,51 @@ export function ProofCard({
             </li>
           ))}
         </ul>
+      )}
+      {canViewInvoice && proof.hasInvoiceQr && (
+        <details
+          className="mt-1 rounded-lg border border-zinc-200 bg-zinc-50/60 px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-900/40"
+          onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) void loadInvoice(); }}
+        >
+          <summary className="cursor-pointer select-none text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            Invoice QR details
+          </summary>
+          {invoiceLoading && <p className="mt-1 text-[10px] text-zinc-400">Loading…</p>}
+          {invoiceError && <p className="mt-1 text-[10px] font-semibold text-rose-500">{invoiceError}</p>}
+          {invoice && (
+            <div className="mt-1.5">
+              <dl className="grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-2">
+                {([
+                  ["Seller GSTIN", invoice.SellerGstin],
+                  ["Buyer GSTIN", invoice.BuyerGstin],
+                  ["Document No.", invoice.DocNo],
+                  ["Document type", invoice.DocTyp],
+                  ["Document date", invoice.DocDt],
+                  ["Total invoice value", String(invoice.TotInvVal)],
+                  ["Item count", String(invoice.ItemCnt)],
+                  ["Main HSN", invoice.MainHsnCode],
+                  ["IRN", invoice.Irn],
+                  ["IRN date", invoice.IrnDt],
+                ] as Array<[string, string]>).map(([label, value]) => (
+                  <div key={label} className="flex min-w-0 gap-1">
+                    <dt className="shrink-0 text-zinc-500">{label}:</dt>
+                    <dd className="min-w-0 break-all font-medium text-zinc-700 dark:text-zinc-200">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {invoiceFile && (
+                <div className="mt-1.5 flex gap-3">
+                  <a href={invoiceFile.url} target="_blank" rel="noreferrer" className="font-bold text-indigo-600 hover:underline dark:text-indigo-400">
+                    View invoice PDF
+                  </a>
+                  <a href={`${invoiceFile.url}?download=1`} className="font-bold text-indigo-600 hover:underline dark:text-indigo-400">
+                    Download
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+        </details>
       )}
       {error && <p className="mt-1 font-bold text-rose-500">{error}</p>}
     </li>

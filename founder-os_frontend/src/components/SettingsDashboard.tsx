@@ -216,17 +216,10 @@ export default function SettingsDashboard() {
             />
           )}
           {section("CRM dispatch floor",
-            "The invoicing check on dispatch. The floor normally needs a fresh invoice PDF for every batch; with the gate off material can go out now and the invoice follows later — the batch is recorded either way.",
-            <>
-              {row(spec["crm:invoice_gate"]?.label ?? "Invoice gate",
-                spec["crm:invoice_gate"]?.hint ?? "",
-                providerControl("crm:invoice_gate"))}
-              {(settings["crm:invoice_gate"] ?? "enforce") === "off" && (
-                <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                  Accounting check is lifted — dispatches go out without an invoice and are recorded as such.
-                </p>
-              )}
-            </>
+            "Every dispatch requires a fresh invoice PDF whose GST e-invoice QR verifies against the official IRP public key. The old gate-off bypass is retired; historical no-invoice batches remain visible.",
+            <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+              Invoice + QR verification is mandatory on every dispatch.
+            </p>
           )}
         </>
       )}

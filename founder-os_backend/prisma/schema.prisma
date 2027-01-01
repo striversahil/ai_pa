@@ -2707,6 +2707,36 @@ model CrmDispatchProof {
   @@index([soNumber])
 }
 
+// Verified GST e-invoice QR data for one uploaded invoice PDF. `irn` is unique
+// so one e-invoice cannot be attached to two dispatches; `proofId` links it to
+// the dispatch-log row once consumed. Created by migration 0303.
+model CrmDispatchInvoice {
+  id           String    @id @default(uuid())
+  invoiceId    String    @unique
+  soId         String    @default("")
+  soNumber     String    @default("")
+  sellerGstin  String
+  buyerGstin   String
+  docNo        String
+  docTyp       String
+  docDt        String
+  totInvVal    Float
+  itemCnt      Int
+  mainHsnCode  String
+  irn          String    @unique
+  irnDt        String
+  qrToken      String
+  keyId        String
+  pdfSha256    String
+  proofId      String?   @unique
+  uploadedBy   String    @default("")
+  createdAt    DateTime  @default(now())
+  usedAt       DateTime?
+
+  @@index([soId])
+  @@index([proofId])
+}
+
 // ── Manual connected-call log (TEMPORARY, founder 2026-11-03) ───────────────
 // Backfill while NeoDove is unreliable: one row per (agent, IST day) with the
 // hand-counted connected calls + screenshot proof in CHAT_FILES KV. Remove

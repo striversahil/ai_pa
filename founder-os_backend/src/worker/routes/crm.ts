@@ -52,6 +52,8 @@ import { getViewerMe } from '../viewer';
 import { readBody } from '../http';
 import { getAppSetting } from '../../shared/app-settings';
 import { redactOrderForSales, isSalesSurface } from '../../modules/crm/sales-redact';
+import { findSoAttachment } from '../../modules/crm/attachments';
+import { invoiceByInvoiceId, sha256Hex } from '../../modules/crm/invoice-qr';
 import { loadLabelResolver, resolvePlatformActorName } from '../../shared/employee-name-store';
 
 interface Viewer {
@@ -152,6 +154,28 @@ export async function requireRead(c: any): Promise<Viewer | Response> {
   };
 }
 
+/** Invoice QR details and the invoice PDF are restricted to dispatch/accounts
+ *  leadership. Plain sales agents (`telecalling`) can operate the floor but
+ *  cannot read the invoice metadata or file bytes. */
+export function canViewDispatchInvoice(v: Viewer | null | undefined): boolean {
+  if (!v) return false;
+  if (v.isAdmin) return true;
+  if (v.roles.includes('sales-head')) return true;
+  return v.scopes.includes(ScopeKeys.Crm)
+    || v.scopes.includes(ScopeKeys.Dispatch)
+    || v.scopes.includes(ScopeKeys.Accounts)
+    || v.scopes.includes(ScopeKeys.SalesHead);
+}
+
+export async function requireDispatchInvoiceRead(c: any): Promise<Viewer | Response> {
+  const v = await requireRead(c);
+  if (v instanceof Response) return v;
+  if (!canViewDispatchInvoice(v)) {
+    return denial(c, 'You are not authorised to view dispatch invoice details or files.');
+  }
+  return v;
+}
+
 /** Agents act on their OWN region's orders only; managers (all-region
  * visibility) are never narrowed, and a request-supplied region is never read. */
 async function ownRegionDenial(c: any, v: Viewer, idOrSo: string): Promise<Response | null> {
@@ -219,6 +243,7 @@ function viewerMeta(v: Viewer) {
     // Sales-dashboard detail writes (addresses, amend, cancel, packaging) are
     // open to every floor/sales reader, across regions (2026-12-21).
     canEditDetails: true,
+    canViewInvoice: canViewDispatchInvoice(v),
     invoiceGate: v.invoiceGate,
   };
 }
@@ -234,7 +259,19 @@ async function sanitizeOrders(c: any, v: Viewer, orders: any[]): Promise<any[]> 
     try { fix = await loadLabelResolver(); } catch { fix = null; }
   }
   return orders.map((o) => {
-    const safe: any = redacted ? redactOrderForSales(o) : o;
+    let safe: any = redacted ? redactOrderForSales(o) : o;
+    if (Array.isArray(safe?.proofs) && !canViewDispatchInvoice(v)) {
+      safe = {
+        ...safe,
+        proofs: safe.proofs.map((p: any) => ({
+          ...p,
+          invoiceId: '',
+          invoiceRestricted: true,
+          hasInvoiceQr: false,
+          files: p?.files ? { ...p.files, invoice: null } : p?.files,
+        })),
+      };
+    }
     return fix && safe?.salesperson ? { ...safe, salesperson: fix(safe.salesperson) } : safe;
   });
 }
@@ -426,9 +463,21 @@ export function registerCrmRoutes(app: Hono<{ Bindings: Bindings }>): void {
     const body = await readBody(c);
     const entries = Array.isArray(body?.items) ? body.items : [];
     const proof = body?.proof && typeof body.proof === 'object' ? body.proof : null;
-    // Gate off (carried on the viewer) = the invoice PDF is optional here.
-    const requireInvoice = v.invoiceGate !== 'off';
+    // Mandatory invoice + verified QR (the old gate-off bypass is retired).
+    const requireInvoice = true;
     try {
+      const invoiceId = String(proof?.invoiceId ?? '').trim();
+      if (invoiceId && !invoiceId.startsWith('no-invoice:')) {
+        const att = await findSoAttachment(deps().prisma, invoiceId);
+        const inv = await invoiceByInvoiceId(deps().prisma, invoiceId);
+        if (!att || !inv) {
+          return c.json({ error: 'Attach a valid GST invoice PDF before dispatching.', code: 'invoice_qr_missing' }, 400);
+        }
+        const bytes = c.env.CHAT_FILES ? await c.env.CHAT_FILES.get(String(att.kvKey), 'arrayBuffer') : null;
+        if (!bytes || (await sha256Hex(bytes)) !== inv.pdfSha256) {
+          return c.json({ error: 'The invoice PDF changed after verification. Upload it again.', code: 'invoice_pdf_changed' }, 400);
+        }
+      }
       const res = await dispatchOrder({
         idOrSo: c.req.param('id'),
         requireInvoice,

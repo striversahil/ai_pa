@@ -34,7 +34,7 @@ export function bundleToFile(entry, { alias = {}, extraArgs = [], external = [],
   const dir = outDir || mkdtempSync(join(tmpdir(), 'guard-'));
   const out = join(dir, 'bundle.mjs');
   const bin = esbuildBin();
-  const args = [entry, '--bundle', '--platform=node', '--format=esm', `--outfile=${out}`, '--log-level=error'];
+  const args = [entry, '--bundle', '--platform=node', '--format=esm', '--loader:.wasm=base64', `--outfile=${out}`, '--log-level=error'];
   for (const [find, replacement] of Object.entries(alias)) args.push(`--alias:${find}=${replacement}`);
   for (const ext of external) args.push(`--external:${ext}`);
   for (const [k, v] of Object.entries(define)) args.push(`--define:${k}=${v}`);
@@ -54,7 +54,7 @@ export async function bundleWorkerToFile(exports) {
   const outfile = join(mkdtempSync(join(tmpdir(), 'guard-worker-')), 'bundle.mjs');
   await build({
     stdin: { contents: exports.map(([names, file]) => `export { ${names} } from ${JSON.stringify('./' + file)};`).join('\n'), resolveDir: src, loader: 'ts' },
-    bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error',
+    bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error', loader: { '.wasm': 'base64' },
     plugins: [{
       name: 'worker-twins',
       setup(b) {

@@ -306,6 +306,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   CrmSoItem: ['dispatchedAt', 'scheduledAt', 'removedAt', 'createdAt', 'updatedAt'],
   CrmScheduleEvent: ['createdAt'],
   CrmDispatchProof: ['createdAt'],
+  CrmDispatchInvoice: ['createdAt', 'usedAt'],
   WaTask: ['lastInboundAt', 'lastOutboundAt', 'waitingSince', 'waitTimeoutAt', 'followUpDueAt', 'createdAt', 'updatedAt'],
   MessageLineage: ['createdAt'],
   WaTaskHistory: ['occurredAt'],
@@ -355,6 +356,7 @@ const ID_FIELDS: Record<string, string> = {
   core_quote_delegation_event: 'id',
   CrmScheduleEvent: 'id',
   CrmDispatchProof: 'id',
+  CrmDispatchInvoice: 'id',
   TelecallerScoreEvent: 'id',
   WaTask: 'id',
   MessageLineage: 'id',
@@ -1351,6 +1353,7 @@ export class D1PrismaClient {
   get crmSoItem() { return this.model('CrmSoItem'); }
   get crmScheduleEvent() { return this.model('CrmScheduleEvent'); }
   get crmDispatchProof() { return this.model('CrmDispatchProof'); }
+  get crmDispatchInvoice() { return this.model('CrmDispatchInvoice'); }
   get comment() { return this.model('Comment'); }
   get classification() { return this.model('Classification'); }
   get auditLog() { return this.model('AuditLog'); }

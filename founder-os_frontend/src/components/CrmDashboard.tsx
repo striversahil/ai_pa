@@ -331,6 +331,7 @@ export default function CrmDashboard() {
               initialMode={panel.mode}
               canWrite
               canEditDetails
+              canViewInvoice={list.data?.viewer?.canViewInvoice ?? false}
               onClose={() => setPanel(null)}
               onChanged={() => {
                 list.refresh();

@@ -163,6 +163,12 @@ export const crmApi = {
       docs,
     ),
 
+  /** Verified GST QR details for one dispatch proof (authorised roles only). */
+  proofInvoice: (id: string, proofId: string) =>
+    api.get<{ invoice: import("./types").CrmInvoiceQr; file: { name: string; url: string } }>(
+      `/crm/orders/${encodeURIComponent(id)}/proofs/${encodeURIComponent(proofId)}/invoice`,
+    ),
+
   confirmSourceDeletion: (id: string) =>
     api.post<{ ok: true; soNumber: string; removed: boolean }>(
       `/crm/orders/${encodeURIComponent(id)}/confirm-source-deletion`,

@@ -89,56 +89,8 @@ export interface CrmEvent {
   createdAt: string | null;
 }
 
-/** One batch line of a consumed dispatch proof (what went out, how much). */
-export interface CrmProofItem {
-  itemId: string;
-  name: string;
-  qty: number;
-  unit?: string;
-}
-
-/** One attachment on a consumed dispatch proof — enough to draw a thumbnail
- *  and open the image/PDF in the shared big-view components. */
-export interface CrmProofFile {
-  id: string;
-  kind: string;
-  fileName: string;
-  mime: string;
-  size: number;
-  /** Authed file route (`/api/crm/files/:id`), never a raw KV key. */
-  url: string;
-  uploadedBy: string;
-  createdAt: string | null;
-}
-
-/** One consumed dispatch proof: invoice (required) + optional packing photos
- *  and transport/courier/packing-list documents. */
-export interface CrmDispatchProof {
-  id: string;
-  invoiceId: string;
-  /** True when the batch went out with the invoice gate off — `invoiceId` is
-   *  a `no-invoice:` sentinel, not a file. */
-  noInvoice?: boolean;
-  beforeId: string | null;
-  afterId: string | null;
-  transportId: string | null;
-  courierId: string | null;
-  packingListId: string | null;
-  /** Batch snapshot written at dispatch time — what went out in this batch. */
-  items: CrmProofItem[];
-  actor: string;
-  day: string;
-  createdAt: string | null;
-  /** Resolved attachment metadata per slot (null when that slot was empty). */
-  files?: {
-    invoice: CrmProofFile | null;
-    before: CrmProofFile | null;
-    after: CrmProofFile | null;
-    transport: CrmProofFile | null;
-    courier: CrmProofFile | null;
-    packingList: CrmProofFile | null;
-  };
-}
+export type { CrmProofItem, CrmProofFile, CrmInvoiceQr, CrmDispatchProof } from "./proof-types";
+import type { CrmDispatchProof } from "./proof-types";
 
 export interface CrmOrder {
   id: string;
@@ -269,6 +221,8 @@ export interface CrmViewerMeta {
   /** Addresses, amend, cancel items/order — every sales-dashboard
    *  reader, across regions (server-enforced, 2026-12-21). */
   canEditDetails?: boolean;
+  /** Authorised to read dispatch invoice QR details + invoice PDF. */
+  canViewInvoice?: boolean;
   /** Invoice gate (Setting `crm:invoice_gate`): `off` = dispatch without one. */
   invoiceGate: "enforce" | "off";
 }

@@ -329,6 +329,7 @@ export default function SalesDispatchPanel() {
           initialMode={panel.mode}
           canWrite={canActOn(panel.order)}
           canEditDetails={canEditDetails}
+          canViewInvoice={viewer?.canViewInvoice ?? false}
           promiseOnly={!viewer?.canWrite}
           salesView
           onClose={() => setPanel(null)}

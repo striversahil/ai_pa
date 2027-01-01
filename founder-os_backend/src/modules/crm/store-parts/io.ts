@@ -13,6 +13,7 @@ import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchE
 import { logger } from "../../../shared/logger";
 import { commitWith } from "../../../shared/commit";
 import { logOrderEvent, orderEventEntry } from "../audit";
+import { InvoiceQrError, requireUsableInvoice, verifyInvoiceQr } from "../invoice-qr";
 import type { OrderEventInput } from "../audit";
 import { getD1Database } from "../../../shared/prisma-d1";
 import { ITEM_BATCH, toItemView, str, toOrderView, num, iso, proofFile, CrmError, isPdfFile, isImageFile, assertWorkable, PROOF_DOC_SLOTS, PROOF_DOC_RULES, REGION_LOOKUP_BATCH, dayAdd, FLOOR_WINDOW_DAYS, SCORE_STAGES, STAGE_COMPLETION, isCompleteInZoho, orderStage, STAGE_DEPT, ORDER_COLS, sqlValue, ITEM_COLS, isChargeLine, lineKeyFor, matchesFloorSearch } from "./pure";
@@ -327,6 +328,14 @@ export async function proofsForOrder(soId: string, itemRows?: any[], eventRows?:
         /* metadata best-effort — the IDs still render as inert tiles */
       }
     }
+    const invoiceIds = rows.map((p) => str((p as any)?.invoiceId)).filter((id) => id && !isNoInvoiceId(id));
+    const invoiceQrIds = new Set<string>();
+    if (invoiceIds.length) {
+      try {
+        const qrRows = await (prisma as any).crmDispatchInvoice.findMany({ where: { invoiceId: { in: Array.from(new Set(invoiceIds)) } } });
+        for (const qr of (qrRows as any[]) ?? []) invoiceQrIds.add(str((qr as any).invoiceId));
+      } catch { /* older DB / best-effort: no QR dropdown */ }
+    }
     const pickFile = (id: unknown): ProofFile | null => {
       const key = str(id);
       // A gate-off batch carries a sentinel, not a file — never draw a tile.
@@ -379,8 +388,12 @@ export async function proofsForOrder(soId: string, itemRows?: any[], eventRows?:
         actor: str(p.actor),
         day: str(p.day),
         createdAt: iso(p.createdAt),
+        hasInvoiceQr: invoiceQrIds.has(str(p.invoiceId)),
         files: {
-          invoice: pickFile(p.invoiceId),
+          invoice: (() => {
+            const f = pickFile(p.invoiceId);
+            return f ? { ...f, url: `/api/crm/orders/${encodeURIComponent(soId)}/proofs/${encodeURIComponent(str(p.id))}/invoice/file` } : null;
+          })(),
           before: pickFile(p.beforeId),
           after: pickFile(p.afterId),
           transport: pickFile(p.transportId),
@@ -788,6 +801,8 @@ export async function dispatchOrder(args: {
   requireInvoice?: boolean;
   actor?: string | null;
   today?: string;
+  /** Test/guard override for the official IRP key registry. */
+  invoiceKeys?: import('../invoice-qr/keys').OfficialIrpKey[];
 }): Promise<ActionResult & { credited: boolean }> {
   const today = args.today || istToday();
   const orderRow = await loadRawOrder(args.idOrSo);
@@ -804,12 +819,21 @@ export async function dispatchOrder(args: {
     removedAt: (r as any).removedAt ? iso((r as any).removedAt) : null,
   })) as ItemLike[];
 
-  const check = validateDispatch({ items, entries: args.entries, proof: args.proof, requireInvoice: args.requireInvoice });
+  // Mandatory invoice + verified GST QR: the old gate-off bypass is retired.
+  const check = validateDispatch({ items, entries: args.entries, proof: args.proof, requireInvoice: true });
   if (!check.ok) throw new CrmError(check.message, 400, check.code);
 
   // Proof files are verified BEFORE anything moves — a bad triple fails the
   // whole dispatch and consumes nothing.
-  const proofIds = await verifyDispatchProof(str(orderRow.id), str(orderRow.soNumber), args.proof, args.requireInvoice !== false);
+  const proofIds = await verifyDispatchProof(str(orderRow.id), str(orderRow.soNumber), args.proof, true);
+  let invoiceRow: any;
+  try {
+    invoiceRow = await requireUsableInvoice(prisma, proofIds.invoiceId, str(orderRow.id), str(orderRow.soNumber));
+    await verifyInvoiceQr(invoiceRow.qrToken, args.invoiceKeys);
+  } catch (e) {
+    if (e instanceof InvoiceQrError) throw new CrmError(e.message, e.status, e.code);
+    throw e;
+  }
 
   const byId = new Map(itemRows.map((r) => [str(r.id), r]));
   const now = new Date();
@@ -852,38 +876,59 @@ export async function dispatchOrder(args: {
       },
     });
   }
-  await commitItemMoves(moves);
+  const proofId = crypto.randomUUID();
+  const db = getD1Database();
+  const proofModel: any = (prisma as any).crmDispatchProof;
+  const invoiceModel: any = (prisma as any).crmDispatchInvoice;
+  const itemModel: any = (prisma as any).crmSoItem;
+  const proofData = {
+    id: proofId,
+    soId: str(orderRow.id),
+    soNumber: str(orderRow.soNumber),
+    invoiceId: proofIds.invoiceId,
+    beforeId: proofIds.beforeId,
+    afterId: proofIds.afterId,
+    items: JSON.stringify(batchItems),
+    transportId: proofIds.transportId,
+    courierId: proofIds.courierId,
+    packingListId: proofIds.packingListId,
+    actor: args.actor || '',
+    day: today,
+    createdAt: now,
+  };
+  const proofStmt = proofModel.createStatement({ data: proofData });
+  const invoiceStmt = invoiceModel.updateStatement({
+    where: { invoiceId: proofIds.invoiceId },
+    data: { proofId, usedAt: now },
+  });
+  if (db && typeof db.batch === 'function' && typeof itemModel?.updateStatement === 'function') {
+    const stmts = moves.map((m) => {
+      const u = itemModel.updateStatement({ where: { id: m.id }, data: m.data });
+      return db.prepare(u.sql).bind(...u.params);
+    });
+    stmts.push(db.prepare(proofStmt.sql).bind(...proofStmt.params));
+    stmts.push(db.prepare(invoiceStmt.sql).bind(...invoiceStmt.params));
+    try {
+      await commitWith({ DB: db }, moves.map((m) => orderEventEntry(m.entry)), stmts, {});
+    } catch (e: any) {
+      if (/unique|constraint/i.test(String(e?.message || ''))) {
+        throw new CrmError(
+          'This proof was already used for a dispatch — upload a fresh invoice.',
+          400,
+          'proof_reused',
+        );
+      }
+      throw e;
+    }
+  } else {
+    // Frozen Express fallback (not production): preserve the same order.
+    await commitItemMoves(moves);
+    await prisma.crmDispatchProof.create({ data: proofData });
+    await (prisma as any).crmDispatchInvoice.update({ where: { invoiceId: proofIds.invoiceId }, data: { proofId, usedAt: now } });
+  }
 
   const fresh = await loadRawItems(str(orderRow.id));
   const lifecycle = await refreshLifecycle(orderRow, fresh);
-  // Consume the proof AFTER the items moved: a failed dispatch must not burn
-  // a fresh invoice, and the UNIQUE columns turn a double-submit race into a
-  // clean `proof_reused` instead of a double dispatch.
-  try {
-    await prisma.crmDispatchProof.create({
-      data: {
-        id: crypto.randomUUID(),
-        soId: str(orderRow.id),
-        soNumber: str(orderRow.soNumber),
-        invoiceId: proofIds.invoiceId,
-        beforeId: proofIds.beforeId,
-        afterId: proofIds.afterId,
-        items: JSON.stringify(batchItems),
-        transportId: proofIds.transportId,
-        courierId: proofIds.courierId,
-        packingListId: proofIds.packingListId,
-        actor: args.actor || '',
-        day: today,
-        createdAt: new Date(),
-      },
-    });
-  } catch (e: any) {
-    throw new CrmError(
-      'This proof was already used for a dispatch — upload a fresh invoice.',
-      400,
-      'proof_reused',
-    );
-  }
   const credited = await creditDispatch(
     str(orderRow.soNumber),
     lifecycle === 'dispatched',
