@@ -18,9 +18,10 @@ import { ApflowSetup, OutboundActivity } from './ApflowSetup';
 import { Messaging } from "./Messaging";
 import { ScheduledMessages } from "./ScheduledMessages";
 import { Workflows } from './Workflows';
+import { WorkflowAnalytics } from './WorkflowAnalytics';
 import { DeliveryBadge, EmptyState, ProviderMark } from "./gateway-ui";
 
-type PanelTab = "accounts" | "messaging" | "templates" | "scheduled" | "runs" | "setup" | "activity";
+type PanelTab = "accounts" | "messaging" | "templates" | "scheduled" | "runs" | "analytics" | "setup" | "activity";
 
 function EnabledSwitch({ on, busy, onToggle, label }: { on: boolean; busy: boolean; onToggle: () => void; label: string }) {
   return (
@@ -150,6 +151,7 @@ export function ApflowPanel({ manifest, instances, stats, onChanged, onNotice }:
     { key: "templates" as const, label: "Templates" },
     { key: "scheduled" as const, label: "Scheduled" },
     { key: "runs" as const, label: "Executions" },
+    { key: "analytics" as const, label: "Analytics" },
     { key: "setup" as const, label: "Setup" },
     { key: "activity" as const, label: "Activity" },
   ];
@@ -195,6 +197,7 @@ export function ApflowPanel({ manifest, instances, stats, onChanged, onNotice }:
 
             {tab === "messaging" && <Workflows account={selected?.instanceKey} accounts={instances.map(i=>i.instanceKey)} />}
             {tab === "runs" && <Workflows kind="runs" />}
+            {tab === "analytics" && <WorkflowAnalytics />}
 
             {tab === "templates" && <Messaging account={selected?.instanceKey || ""} templates />}
 

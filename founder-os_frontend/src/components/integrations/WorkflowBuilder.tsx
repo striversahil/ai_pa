@@ -2,23 +2,32 @@
 import { useState,useRef,useMemo } from 'react';
 import { ReactFlow,Background,Controls,MiniMap,Handle,Position,MarkerType } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Clock3,GitBranch,Zap,Mail,MessageCircle,Megaphone,Bell,SquareCheck,StickyNote,Octagon,Hand,Undo2,Redo2,Play,Plus } from 'lucide-react';
+import { Clock3,GitBranch,Zap,Mail,MessageCircle,Megaphone,Bell,SquareCheck,StickyNote,Octagon,Hand,Undo2,Redo2,Play,Plus,
+  Sparkles,Repeat,Hourglass,Database,Pencil,Workflow as WorkflowIcon,Braces } from 'lucide-react';
 import { Button,Modal } from '@/components/ui';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { command,getDraft,labels,makeStep,ports,type Draft,type Graph,type Library,type Step,type Trace } from '@/integrations/workflows';
 import { Inspector } from './WorkflowInspector';
 import { inputClass,selectClass,textareaClass } from './gateway-ui';
 
-const icons:Record<string,typeof Zap>={trigger:Zap,wait:Clock3,condition:GitBranch,email:Mail,campaign:Megaphone,whatsapp:MessageCircle,task:SquareCheck,notify:Bell,note:StickyNote,approval:Hand,stop:Octagon};
+const icons:Record<string,typeof Zap>={trigger:Zap,wait:Clock3,wait_event:Hourglass,condition:GitBranch,foreach:Repeat,search:Database,update:Pencil,set_output:Braces,run_workflow:WorkflowIcon,ai:Sparkles,email:Mail,campaign:Megaphone,whatsapp:MessageCircle,task:SquareCheck,notify:Bell,note:StickyNote,approval:Hand,stop:Octagon};
 function symbol(kind:string) {
   const Icon=icons[kind]||Zap;
-  const bg=kind==='trigger'?'bg-indigo-600':kind==='condition'?'bg-violet-600':['wait','approval','note'].includes(kind)?'bg-amber-500':kind==='stop'?'bg-slate-500':'bg-teal-600';
+  const bg=kind==='trigger'?'bg-indigo-600':kind==='condition'?'bg-violet-600':['wait','wait_event','approval','note','foreach'].includes(kind)?'bg-amber-500':kind==='ai'?'bg-violet-600':kind==='stop'?'bg-slate-500':'bg-teal-600';
   return <span className={`inline-flex shrink-0 rounded-lg p-2 text-white ${bg}`}><Icon size={15}/></span>;
 }
 function tileText(n:Step) {
   if(n.kind==='trigger') return `${n.source} · ${n.mode==='schedule'?n.times:n.mode}`;
   if(n.kind==='condition') return n.rules?.map(r=>r.rules?'Group':[r.field,r.op,r.value].join(' ')).join(n.join==='any'?' OR ':' AND ');
   if(n.kind==='wait') return `${n.amount} ${n.unit} ${n.time||''}`;
+  if(n.kind==='wait_event') return n.rules?.map(r=>[r.field,r.op,r.value].filter(Boolean).join(' ')).join(' AND ')||'condition';
+  if(n.kind==='foreach') return `${n.items||'records'} each`;
+  if(n.kind==='search') return `${n.source||'customer'} filter`;
+  if(n.kind==='update') return `${n.target||''} ${Object.keys(n.fields||{}).join(', ')}`;
+  if(n.kind==='ai') return n.operation||'ai';
+  if(n.kind==='run_workflow') return n.workflowId||'choose workflow';
+  if(n.kind==='set_output') return `${(n.outputs||[]).length} value(s)`;
+  if(n.kind==='approval') return n.body||'approval';
   return n.template?.name||n.subject||n.body||n.purpose||labels[n.kind];
 }
 function Tile({data}:{data:{step:Step;active:boolean;hit:boolean}}) {
@@ -27,7 +36,8 @@ function Tile({data}:{data:{step:Step;active:boolean;hit:boolean}}) {
     {!['trigger','note'].includes(n.kind)&&<Handle type="target" position={Position.Left}/>}
     <div className="flex items-center gap-2">{symbol(n.kind)}<div className="min-w-0"><div className="text-[9px] uppercase tracking-wider opacity-60">{labels[n.kind]}</div><strong className="block truncate text-xs">{n.label||tileText(n)}</strong></div></div>
     {n.label&&<p className="mt-1 truncate text-[10px] opacity-70">{tileText(n)}</p>}
-    {ports(n.kind).map((k,i)=><Handle key={k} id={k} type="source" position={Position.Right} style={{top:n.kind==='condition'?(i?'77%':'23%'):'50%',height:11,width:11,background:k==='no'?'#e56e58':'#089e91'}}/>) }
+    {ports(n.kind).map((k,i)=>{const two=ports(n.kind).length===2;const fail=['no','error','timeout'].includes(k);
+      return <Handle key={k} id={k} type="source" position={Position.Right} style={{top:two?(i?'77%':'23%'):'50%',height:11,width:11,background:fail?'#e56e58':k==='done'?'#d99a1e':'#089e91'}}/>;})}
   </div>;
 }
 const nodeTypes={step:Tile};
@@ -86,12 +96,12 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
           onNodesChange={changes=>set(old=>{const moved=changes.filter(c=>c.type==='position'&&c.position);if(!moved.length)return old;return {...old,nodes:old.nodes.map(n=>{const m=moved.find(c=>'id'in c&&c.id===n.id);return m&&m.type==='position'?{...n,...m.position}:n;})};})}
           onConnect={c=>{const port=c.sourceHandle||'next';update({...g,edges:[...g.edges.filter(e=>e.from!==c.source||e.port!==port),{from:c.source,to:c.target,port}]});}}
           onEdgeDoubleClick={(_,edge)=>update({...g,edges:g.edges.filter((_,i)=>String(i)!==edge.id)})}
-          edges={g.edges.map((e,i)=>({id:String(i),source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,animated:trace.some(s=>s.id===e.from&&s.port===e.port),style:{stroke:e.port==='no'?'#e56e58':'#089e91',strokeWidth:2},markerEnd:{type:MarkerType.ArrowClosed}}))}>
+          edges={g.edges.map((e,i)=>({id:String(i),source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,animated:trace.some(s=>s.id===e.from&&s.port===e.port),style:{stroke:['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:2},markerEnd:{type:MarkerType.ArrowClosed}}))}>
           <Background gap={21}/><Controls/><MiniMap pannable zoomable/>
         </ReactFlow>
       </div>
       <aside className="w-[300px] space-y-4 overflow-auto p-4">
-        {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. Use changes with a wait node ID to change fields after that delay.</p>
+        {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. Use changes with a wait node ID to change fields after that delay. Sandbox AI uses ai.{'<nodeId>'}; child workflows use outputs.{'<nodeId>'}.</p>
           <textarea rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>fixture(e.target.value)}/>
           <Button size="sm" disabled={busy} onClick={()=>void run(async()=>{show([]);show((await command('test',{graph:g,sample:JSON.parse(json)})).trace);})}>Simulate JSON</Button>
           {trace.map(s=><button className="block w-full rounded-xl bg-teal-500/10 p-3 text-left" key={s.id} onClick={()=>select(s.id)}><b>{s.kind} · {s.id.slice(0,8)}</b><div>{s.result}</div><small>{new Date(s.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</small></button>)}
@@ -100,6 +110,6 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
         </>}
       </aside>
     </div>
-    <footer className="border-t border-[var(--border-card)] p-2 text-center opacity-70">Drag between dots to connect · Double-click a line to remove · Green = yes · Coral = no · Times in IST</footer>
+    <footer className="border-t border-[var(--border-card)] p-2 text-center opacity-70">Drag between dots to connect · Double-click a line to remove · Green = yes · Coral = no/error/timeout · Amber = done · Times in IST</footer>
   </Modal>;
 }

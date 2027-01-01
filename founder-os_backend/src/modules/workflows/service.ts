@@ -2,14 +2,29 @@ import { pagedQuery,searchClause,type PageRequest } from '../../shared/paging';
 import { record } from '../ap-flow/messaging/audit';
 import { destination,requireInput as check } from '../ap-flow/messaging/pure';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
-import { fieldList,ops,sources,simulate,validate,nextSlot,trigger,type Data,type Graph } from './engine';
+import { UPDATE_FIELDS,fieldList,ops,sources,simulate,validate,nextSlot,trigger,type Data,type Graph } from './engine';
 import { enrollment } from './runner';
 import { preparePublication } from './actions';
 import { current } from './records';
 
 export async function library(env:any) {
-  const employees=await env.DB.prepare('SELECT id,name FROM HumanResourcesMember WHERE deleted=0 AND active=1 ORDER BY name').all();
-  return {sandbox:isolated(env),employees:employees.results,ops,fields:Object.fromEntries((Object.keys(sources) as (keyof typeof sources)[]).map(k=>[k,fieldList(k)]))};
+  const [employees,workflows]=await Promise.all([
+    env.DB.prepare('SELECT id,name FROM HumanResourcesMember WHERE deleted=0 AND active=1 ORDER BY name').all(),
+    env.DB.prepare('SELECT w.id,w.name,w.live AS revision FROM hlp_workflow w WHERE w.live IS NOT NULL AND w.enabled=1 ORDER BY w.name LIMIT 100').all(),
+  ]);
+  return {sandbox:isolated(env),employees:employees.results,workflows:workflows.results,updates:UPDATE_FIELDS,ops,
+    fields:Object.fromEntries((Object.keys(sources) as (keyof typeof sources)[]).map(k=>[k,fieldList(k)]))};
+}
+async function checkSubflows(db:any,graph:Graph,selfId:string,seen:Set<string>,depth=0){
+  check(depth<4,'Sub-workflow nesting depth exceeded');
+  for(const n of graph.nodes.filter(n=>n.kind==='run_workflow')){
+    check(n.workflowId!==selfId,'A workflow cannot call itself');
+    check(!seen.has(n.workflowId),'Sub-workflow cycle detected');
+    const row=await db.prepare(`SELECT w.enabled,v.graph FROM hlp_workflow w JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=?
+      WHERE w.id=?`).bind(n.revision,n.workflowId).first();
+    check(row&&row.enabled,'Sub-workflow must be published and active');
+    await checkSubflows(db,JSON.parse(row.graph),selfId,new Set([...seen,n.workflowId]),depth+1);
+  }
 }
 export function page(db:any,req:PageRequest,kind:string) {
   const flows=kind==='flows';
@@ -80,8 +95,12 @@ export async function command(env:any,actor:string,input:Data,now=new Date()) {
   const graph:Graph=JSON.parse(resume?(await db.prepare('SELECT graph FROM hlp_workflow_version WHERE workflow=? AND revision=?').bind(id,w.live).first()).graph:w.draft);
   validate(graph);
   const t=trigger(graph);
-  check(Number.isInteger(t.cap)&&t.cap>=1&&t.cap<=10,'Daily cap must be 1–10');
-  if(!resume) await preparePublication(db,graph);
+  const cap=t.cap===undefined?2:t.cap;
+  check(Number.isInteger(cap)&&cap>=1&&cap<=10,'Daily cap must be 1–10');
+  if(!resume) {
+    await preparePublication(db,graph);
+    await checkSubflows(db,graph,id,new Set([id]));
+  }
   const slot=t.mode==='schedule'?nextSlot(t,now):'';
   const writes=[db.prepare(`UPDATE hlp_workflow SET live=?,enabled=1,error='',slot=?,cursor=CASE WHEN ?='' THEN (SELECT IFNULL(MAX(rowid),0) FROM core_log) ELSE 0 END
     WHERE id=? AND revision=? AND ${resume?'enabled=0':'live IS NOT revision'}`).bind(resume?w.live:revision,slot,slot,id,revision)];

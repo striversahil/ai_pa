@@ -13,7 +13,7 @@ export type Graph = { name:string; account:string; nodes:Step[]; edges:{from:str
 export type Trace = {id:string;kind:string;at:string;result:string;port:string};
 export const fields = {
   quotation:'id number status total currency createdAt issuedAt sentAt declinedAt acceptedAt client contact phone email salesperson region customerId soNumber enquiryId',
-  customer:'id client contact phone email status customerType pipelineStage district state region gstin estimateCount salesOrderCount lastSalesOrderDate createdAt updatedAt',
+  customer:'id client contact phone email notes status customerType pipelineStage district state region gstin estimateCount salesOrderCount lastSalesOrderDate createdAt updatedAt',
   lead:'id number client contact phone email region status stage sourceName productText createdAt updatedAt',
   enquiry:'id number client contact phone email regionName status rateStatus priority createdAt updatedAt',
   order:'id number client customerId phone email total status paidStatus shippedStatus invoicedStatus region salesperson createdAt updatedAt',
@@ -22,89 +22,157 @@ export const fields = {
   inbox:'id phone client message type createdAt',
 };
 export const actions = ['whatsapp','campaign','email','task','notify'];
+export const kinds = ['trigger','condition','wait','wait_event','approval','foreach','run_workflow','stop','set_output','search','ai','update','note',...actions];
+export const AI_OPS = ['classify','extract','summarize','decide','draft'];
+export const UPDATE_FIELDS: Record<string,string[]> = {
+  customer: ['phone','email','contactPerson','notes'],
+  lead: ['contactPhone','contactEmail','contactName','clientCompany'],
+};
 export const ops = ['equals','not equal','contains','starts with','empty','present','>','>=','<','<=','older days','before','after'];
 export function trigger(g:Graph) { return g.nodes.find(n=>n.kind==='trigger')!; }
 export function outputs(g:Graph,n:Step) { return g.edges.filter(e=>e.from===n.id); }
+export function portList(kind:string) {
+  if (kind === 'condition') return ['yes','no'];
+  if (kind === 'wait_event') return ['received','timeout'];
+  if (kind === 'foreach') return ['next','done'];
+  if (kind === 'run_workflow' || kind === 'ai') return ['next','error'];
+  if (kind === 'stop' || kind === 'note') return [];
+  return ['next'];
+}
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
 const validId = (s:string)=>typeof s==='string' && /^[a-z0-9_-]{1,80}$/i.test(s);
+const variableField = /^(item|index|records|output|child|ai|input)(\.|$)/;
+export function getPath(data:Data,path:string):any {
+  if (data && Object.hasOwn(data,path)) return data[path];
+  let cur:any = data;
+  for (const part of String(path||'').split('.')) {
+    if (!cur || typeof cur !== 'object' || !Object.hasOwn(cur,part)) return undefined;
+    cur = cur[part];
+  }
+  return cur;
+}
+export function fieldList(source:Source) {
+  const keys = fields[source].split(' ');
+  if (keys.includes('customerId')) keys.push(...fields.customer.split(' ').map(k=>'customer.'+k));
+  return [...keys,'slot','weekday','replied'];
+}
+function labelsOf(n:Step) {
+  return String(n.labels||'').split(',').map(s=>s.trim()).filter(Boolean);
+}
+function outputNames(n:Step) {
+  return String(n.outputFields||'').split(',').map(s=>s.trim()).filter(Boolean);
+}
 export function validate(g:Graph,strict=true) {
-  check(g && typeof g.name==='string' && g.name.trim() && g.name.length<=120 && JSON.stringify(g).length<75000,'Name your workflow (max 120 characters; graph under 75 KB)');
-  check(Array.isArray(g.nodes) && g.nodes.length<=60 && Array.isArray(g.edges) && g.edges.length<=100,'Invalid graph size');
-  const start=trigger(g);
+  check(g && typeof g.name==='string' && g.name.trim() && g.name.length<=120 && JSON.stringify(g).length<90000,'Name your workflow (max 120 characters; graph under 90 KB)');
+  check(Array.isArray(g.nodes) && g.nodes.length<=80 && Array.isArray(g.edges) && g.edges.length<=140,'Invalid graph size');
+  const start = trigger(g);
   check(start && g.nodes.filter(n=>n.kind==='trigger').length===1 && Object.hasOwn(sources,start.source),'Choose one CRM trigger');
-  const ids=new Set(g.nodes.map(n=>n.id));
+  const ids = new Set(g.nodes.map(n=>n.id));
   check(ids.size===g.nodes.length && g.nodes.every(n=>validId(n.id) && Number.isFinite(n.x) && Number.isFinite(n.y)),'Invalid or duplicate node');
-  const allowed=fieldList(start.source);
-  for(const e of g.edges) check(ids.has(e.from)&&ids.has(e.to)&&e.to!==start.id,'Broken connection');
-  check(g.nodes.every(n=>['trigger','condition','wait','approval','stop','note',...actions].includes(n.kind) && (!n.rules||Array.isArray(n.rules))),'Unsupported node or conditions');
-  if(!strict) return;
+  for (const e of g.edges) check(ids.has(e.from)&&ids.has(e.to)&&e.to!==start.id,'Broken connection');
+  const base = fieldList(start.source);
+  const allowed = (f:string,node?:Step) => {
+    if (node?.kind==='search') return fieldList(node.source).includes(f);
+    return base.includes(f) || variableField.test(String(f||''));
+  };
+  const allowedPath = (f:string) => base.includes(f) || variableField.test(String(f||'')) || f==='records';
+  check(g.nodes.every(n=>kinds.includes(n.kind) && (!n.rules||Array.isArray(n.rules))),'Unsupported node or conditions');
+  if (!strict) return;
   check(['created','updated','changed','schedule','manual'].includes(start.mode),'Select a trigger');
-  if(start.mode==='changed') check(allowed.includes(start.field) && !start.field.includes('.') && start.source!=='payments','Choose a stored field');
-  if(start.source==='payments') check(['schedule','manual'].includes(start.mode),'Use a schedule for computed balances');
-  if(start.mode==='schedule') {
+  if (start.mode==='changed') check(base.includes(start.field) && !start.field.includes('.') && start.source!=='payments','Choose a stored field');
+  if (start.source==='payments') check(['schedule','manual'].includes(start.mode),'Use a schedule for computed balances');
+  if (start.mode==='schedule') {
     check(typeof start.times==='string' && start.times.split(',').every((s:string)=>time.test(s.trim())),'Use comma-separated HH:mm slots');
     check(/^[0-6]+$/.test(start.days),'Choose weekdays');
   }
-  function validateRules(rules:Data[],depth=0) {
+  function validateRules(rules:Data[],fieldsFor:(f:string)=>boolean,depth=0) {
     check(depth<5 && Array.isArray(rules)&&rules.length && rules.length<=12,'Add a condition');
-    for(const r of rules) {
-      if(r.rules) validateRules(r.rules,depth+1);
+    for (const r of rules) {
+      if (r.rules) validateRules(r.rules,fieldsFor,depth+1);
       else {
-        check(allowed.includes(r.field)&&ops.includes(r.op),'Choose a field and operator');
-        if(!['empty','present'].includes(r.op)) check(String(r.value??'').trim(),'Enter a comparison value');
+        check(fieldsFor(r.field)&&ops.includes(r.op),'Choose a field and operator');
+        if (!['empty','present'].includes(r.op)) check(String(r.value??'').trim(),'Enter a comparison value');
       }
     }
   }
-  const visited=new Set<string>(),stack=new Set<string>();
+  const visited = new Set<string>(), stack = new Set<string>();
   function visit(id:string) {
     check(!stack.has(id),'Use recurring time slots instead of circular connections');
-    if(visited.has(id)) return;
+    if (visited.has(id)) return;
     visited.add(id); stack.add(id);
-    const n=g.nodes.find(v=>v.id===id)!;
-    check(['trigger','condition','wait','approval','stop',...actions].includes(n.kind),'Unknown node');
-    if(n.rules?.length || n.kind==='condition') validateRules(n.rules);
-    if(n.kind==='wait') check(Number.isInteger(n.amount)&&n.amount>=0 && n.amount<=3650 && ['minutes','hours','days','business days'].includes(n.unit) && (!n.time||time.test(n.time)) && (!n.anchor||allowed.includes(n.anchor)),'Invalid delay');
-    if(['email','task','notify'].includes(n.kind)) check(typeof n.body==='string'&&n.body.trim(),'Enter action text');
-    if(n.kind==='email') check(n.subject?.trim(),'Enter a subject');
-    if(['whatsapp','campaign'].includes(n.kind)) check(['quotation','followup','dispatch','payment','marketing'].includes(n.purpose),'Choose consent purpose');
-    const edges=outputs(g,n),ports=n.kind==='condition'?['yes','no']:n.kind==='stop'?[]:['next'];
+    const n = g.nodes.find(v=>v.id===id)!;
+    if (n.rules?.length || n.kind==='condition') validateRules(n.rules||[],f=>allowed(f,n));
+    if (n.kind==='wait_event') {
+      validateRules(n.rules||[],f=>allowed(f,n));
+      check(Number.isInteger(n.timeout)&&n.timeout>=1&&n.timeout<=3650&&['minutes','hours','days'].includes(n.timeoutUnit),'Invalid wait timeout');
+    }
+    if (n.kind==='wait') check(Number.isInteger(n.amount)&&n.amount>=0 && n.amount<=3650 && ['minutes','hours','days','business days'].includes(n.unit) && (!n.time||time.test(n.time)) && (!n.anchor||allowed(n.anchor)),'Invalid delay');
+    if (n.kind==='foreach') {
+      check(typeof n.items==='string'&&allowedPath(n.items),'Choose an array source for each item');
+      check(!n.batchSize || (Number.isInteger(n.batchSize)&&n.batchSize>=1&&n.batchSize<=50),'Batch size must be 1–50');
+    }
+    if (n.kind==='update') {
+      check(Object.hasOwn(UPDATE_FIELDS,n.target),'Choose an allowed CRM target');
+      const entries = Object.entries(n.fields||{});
+      check(entries.length>0 && entries.every(([k,v])=>UPDATE_FIELDS[n.target].includes(k)&&typeof v==='string'&&v.trim()),'Only allow-listed fields can be filled');
+    }
+    if (n.kind==='search') {
+      check(Object.hasOwn(sources,n.source),'Choose a search source');
+      check(Number.isInteger(n.limit)&&n.limit>=1&&n.limit<=50,'Search limit must be 1–50');
+    }
+    if (n.kind==='ai') {
+      check(AI_OPS.includes(n.operation),'Choose an AI operation');
+      check(typeof n.prompt==='string'&&n.prompt.trim()&&n.prompt.length<=8000,'Add AI instructions');
+      if (n.operation==='classify'||n.operation==='decide') check(labelsOf(n).length>=2&&labelsOf(n).length<=20,'Provide 2–20 labels');
+      if (n.operation==='extract') check(outputNames(n).length>=1&&outputNames(n).every(x=>/^[a-zA-Z][\w]{0,40}$/.test(x)),'Provide output field names');
+    }
+    if (n.kind==='run_workflow') {
+      check(typeof n.workflowId==='string'&&validId(n.workflowId),'Choose a published workflow');
+      check(Number.isInteger(n.revision)&&n.revision>=1,'Pin a published version');
+      check(n.inputs===undefined || (Array.isArray(n.inputs)&&n.inputs.length<=20&&n.inputs.every((i:Data)=>i&&/^[a-zA-Z][\w]{0,40}$/.test(String(i.name||''))&&typeof i.value==='string')),'Invalid sub-workflow inputs');
+    }
+    if (n.kind==='set_output') check(Array.isArray(n.outputs)&&n.outputs.length>=1&&n.outputs.length<=20&&n.outputs.every((o:Data)=>o&&/^[a-zA-Z][\w]{0,40}$/.test(o.name)&&typeof o.value==='string'),'Add named output values');
+    if (n.kind==='approval') check(typeof n.body==='string'&&n.body.trim(),'Describe the approval request');
+    if (['email','task','notify'].includes(n.kind)) check(typeof n.body==='string'&&n.body.trim(),'Enter action text');
+    if (n.kind==='email') check(n.subject?.trim(),'Enter a subject');
+    if (n.toField!==undefined) check(typeof n.toField==='string','Recipient field must be text');
+    if (n.phoneField!==undefined) check(typeof n.phoneField==='string','Phone field must be text');
+    if (n.kind==='email' || ['whatsapp','campaign'].includes(n.kind)) {
+      if (['whatsapp','campaign'].includes(n.kind)) check(['quotation','followup','dispatch','payment','marketing'].includes(n.purpose),'Choose consent purpose');
+    }
+    const ports = portList(n.kind), edges = outputs(g,n);
     check(edges.length===ports.length && ports.every(p=>edges.some(e=>e.port===p)),`Connect every output of ${n.label||n.kind}`);
-    for(const e of edges) visit(e.to);
+    for (const e of edges) visit(e.to);
     stack.delete(id);
   }
   visit(start.id);
   check(g.nodes.every(n=>visited.has(n.id)||n.kind==='note'),'Connect or remove unused nodes');
 }
-export function fieldList(source:Source) {
-  const keys=fields[source].split(' ');
-  if(keys.includes('customerId')) keys.push(...fields.customer.split(' ').map(k=>'customer.'+k));
-  return [...keys,'slot','weekday','replied'];
-}
 export function nextSlot(n:Step,after:Date) {
-  for(let offset=0;offset<=7;offset++) {
-    const day=kolkataDayString(new Date(after.getTime()+offset*86400000));
-    if(!n.days.includes(String(new Date(day).getUTCDay()))) continue;
-    for(const t of n.times.split(',').map((s:string)=>s.trim()).sort()) {
-      const at=new Date(`${day}T${t}:00+05:30`);
-      if(at>after) return at.toISOString();
+  for (let offset=0;offset<=7;offset++) {
+    const day = kolkataDayString(new Date(after.getTime()+offset*86400000));
+    if (!n.days.includes(String(new Date(day).getUTCDay()))) continue;
+    for (const t of n.times.split(',').map((s:string)=>s.trim()).sort()) {
+      const at = new Date(`${day}T${t}:00+05:30`);
+      if (at>after) return at.toISOString();
     }
   }
   throw new Error('No scheduled slot');
 }
 export function context(source:Source,input:Data,started:string) {
-  const local=new Date(Date.parse(started)+330*60000);
-  const data:Data={...input,slot:local.toISOString().slice(11,16),weekday:local.getUTCDay()};
-  for(const key of fieldList(source)) if(key.startsWith('customer.')) data[key]=input.customer?.[key.slice(9)];
+  const local = new Date(Date.parse(started)+330*60000);
+  const data:Data = {...input,slot:local.toISOString().slice(11,16),weekday:local.getUTCDay()};
+  for (const key of fieldList(source)) if (key.startsWith('customer.')) data[key]=input.customer?.[key.slice(9)];
   return data;
 }
 export function matches(n:Data,data:Data,now:Date):boolean {
-  if(!n.rules?.length) return true;
-  const test=(r:Data):boolean=>{
-    if(r.rules) return matches(r,data,now);
-    const a=String(data[r.field]??'').trim().toLowerCase(),b=String(r.value??'').trim().toLowerCase();
-    if(r.op==='empty') return !a;
-    if(!a) return false;
-    switch(r.op){
+  if (!n.rules?.length) return true;
+  const test = (r:Data):boolean => {
+    if (r.rules) return matches(r,data,now);
+    const a = String(getPath(data,r.field)??'').trim().toLowerCase(), b = String(r.value??'').trim().toLowerCase();
+    if (r.op==='empty') return !a;
+    if (!a) return false;
+    switch (r.op) {
       case 'present':return true;
       case 'equals':return a===b;
       case 'not equal':return a!==b;
@@ -123,63 +191,184 @@ export function matches(n:Data,data:Data,now:Date):boolean {
   return n.join==='any'?n.rules.some(test):n.rules.every(test);
 }
 export function interpolate(text:string,data:Data) {
-  return String(text||'').replace(/{{\s*([\w.]+)\s*}}/g,(_,k)=>{
-    check(Object.hasOwn(data,k)&&String(data[k]??'').trim(),`Missing ${k}`);
-    return String(data[k]);
+  return String(text||'').replace(/{{\s*([\w.-]+)\s*}}/g,(_,k)=>{
+    const value = getPath(data,k);
+    check(value!==undefined&&String(value??'').trim(),`Missing ${k}`);
+    return String(value);
   });
 }
 export function decide(g:Graph,n:Step,data:Data,now:Date) {
-  const yes=matches(n,data,now);
-  const port=n.kind==='condition'?(yes?'yes':'no'):'next';
-  const next=outputs(g,n).find(e=>e.port===port)?.to;
-  let due=now;
-  if(n.kind==='wait') {
-    const base=n.anchor?new Date(data[n.anchor]||''):now;
+  const yes = matches(n,data,now);
+  const port = n.kind==='condition'?(yes?'yes':'no'):'next';
+  const next = outputs(g,n).find(e=>e.port===port)?.to;
+  let due = now;
+  if (n.kind==='wait') {
+    const base = n.anchor?new Date(getPath(data,n.anchor)||''):now;
     check(Number.isFinite(base.getTime()),'Missing delay date');
-    due=new Date(base.getTime()+n.amount*(n.unit==='minutes'?60000:n.unit==='hours'?3600000:n.unit==='days'?86400000:0));
-    if(n.unit==='business days') for(let i=0;i<n.amount;) {
-      due=new Date(due.getTime()+86400000);
-      if(![0,6].includes(new Date(kolkataDayString(due)).getUTCDay())) i++;
+    due = new Date(base.getTime()+n.amount*(n.unit==='minutes'?60000:n.unit==='hours'?3600000:n.unit==='days'?86400000:0));
+    if (n.unit==='business days') for (let i=0;i<n.amount;) {
+      due = new Date(due.getTime()+86400000);
+      if (![0,6].includes(new Date(kolkataDayString(due)).getUTCDay())) i++;
     }
-    if(n.time) due=new Date(`${kolkataDayString(due)}T${n.time}:00+05:30`);
-    if(due<now) due=now;
+    if (n.time) due = new Date(`${kolkataDayString(due)}T${n.time}:00+05:30`);
+    if (due<now) due = now;
   }
-  const result=n.kind==='wait'?`Resume ${due.toISOString()}`:n.kind==='condition'?port:n.kind;
+  const result = n.kind==='wait'?`Resume ${due.toISOString()}`:n.kind==='condition'?port:n.kind;
   return {next,due,step:{id:n.id,kind:n.kind,at:now.toISOString(),result,port}};
 }
 export function eligible(t:Step,data:Data,now:Date) {
   return matches(t,data,now) && !(t.stopReply && data.replied) && !(t.onlyDue && t.source==='payments' && !(Number(data.overdueAmount)>0));
 }
+export function chunk(items:Data[],size:number) {
+  if (!(size>1)) return items;
+  const out:Data[] = [];
+  for (let i=0;i<items.length;i+=size) out.push(items.slice(i,i+size));
+  return out;
+}
+export function aiOptions(n:Step) {
+  return { operation:n.operation, labels:labelsOf(n), outputFields:outputNames(n) };
+}
+export function flattenAi(id:string,value:Data):Data {
+  const out:Data = {};
+  for (const [k,v] of Object.entries(value||{})) out[`ai.${id}.${k}`]=v;
+  return out;
+}
+export function validateAiResult(n:Step,value:Data):Data {
+  const op = n.operation;
+  if (!value || typeof value!=='object') throw new Error('AI returned no structured output');
+  if (op==='classify' || op==='decide') {
+    const label = String(value.label??value.answer??'').trim();
+    check(labelsOf(n).includes(label),`AI label not allowed: ${label.slice(0,40)}`);
+    const confidence = Number(value.confidence);
+    return {label,confidence:Number.isFinite(confidence)?Math.max(0,Math.min(1,confidence)):0};
+  }
+  if (op==='extract') {
+    const out:Data = {};
+    const values = value.values && typeof value.values==='object' ? value.values : value;
+    for (const name of outputNames(n)) {
+      const v = values[name];
+      out[name] = v==null?'':String(typeof v==='object'?JSON.stringify(v):v).slice(0,500);
+    }
+    return out;
+  }
+  const text = String(value.text??value.summary??'').trim().slice(0,4000);
+  check(text,'AI returned empty text');
+  return {text};
+}
 export function simulate(g:Graph,sample:Data) {
   validate(g);
-  const t=trigger(g),trace:Trace[]=[];
-  let now=new Date(sample.now||Date.now()),n:Step|undefined=t;
-  const start=now.toISOString();
-  const raw={...(sample[t.source]||sample)};
-  if(sample.customer) raw.customer=sample.customer;
-  let data=context(t.source,raw,start);
-  while(n) {
-    if(!eligible(t,data,now)) {
-      trace.push({id:n.id,kind:n.kind,at:now.toISOString(),result:'Exit condition met',port:''});break;
-    }
-    const decision:ReturnType<typeof decide>=decide(g,n,data,now);
-    const {next,due,step}=decision;
-    if(actions.includes(n.kind)) {
-      try {
-        const values={...data};
-        for(const key of n.template?.variables||[]) {
-          const field=String(n.mapping?.[key]||'');
-          values[key]=field.startsWith('fixed:')?field.slice(6):data[field];
-        }
-        const content=interpolate(n.template?.body_text||n.body||n.templateId||'Choose template',values);
-        const missing=n.kind==='email'&&!data.email?'email':['campaign','whatsapp'].includes(n.kind)&&!data.phone?'phone':'';
-        step.result=`${missing?'Would hold · missing '+missing:'Preview'} · ${n.kind}: ${interpolate(n.subject||'',data)} ${content}`;
+  const t = trigger(g), trace:Trace[]=[];
+  let now = new Date(sample.now||Date.now());
+  const start = now.toISOString();
+  const raw = {...(sample[t.source]||sample)};
+  if (sample.customer) raw.customer = sample.customer;
+  let data = context(t.source,raw,start);
+  const loops:{node:string;items:Data[];index:number;body:string;done:string}[] = [];
+  let n:Step|undefined = t, guard = 0;
+  let state:Data = data;
+  const put = (extra:Data) => { state = {...state,...extra}; };
+  const step = (node:Step,result:string,port:string):Trace => ({id:node.id,kind:node.kind,at:now.toISOString(),result,port});
+  const target = (node:Step,port:string) => outputs(g,node).find(e=>e.port===port)?.to;
+  while (guard++ < 500) {
+    if (!n) {
+      if (!loops.length) break;
+      const top = loops[loops.length-1]!;
+      if (top.index + 1 < top.items.length) {
+        top.index += 1;
+        put({item:top.items[top.index], index:top.index});
+        n = g.nodes.find(x=>x.id===top.body);
+        continue;
       }
-      catch(e:any){ step.result=e.message;trace.push(step);break; }
+      loops.pop();
+      n = top.done ? g.nodes.find(x=>x.id===top.done) : undefined;
+      continue;
     }
-    trace.push(step); now=due;
-    if(n.kind==='wait') data=context(t.source,{...data,...sample.changes?.[n.id]},start);
-    n=g.nodes.find(x=>x.id===next);
+    if (!eligible(t,state,now)) { trace.push(step(n,'Exit condition met','')); break; }
+    const mergeChanges = (nodeId:string,key:string) => {
+      const changes = sample[key]?.[nodeId];
+      if (changes) state = context(t.source,{...state,...changes},start);
+    };
+    if (n.kind==='trigger') { trace.push(step(n,`${t.source} ${t.mode}`,'next')); n = g.nodes.find(x=>x.id===target(n!, 'next')); continue; }
+    if (n.kind==='condition') {
+      const yes = matches(n,state,now), port = yes?'yes':'no';
+      trace.push(step(n,port,port)); const id = target(n,port); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if (n.kind==='wait') {
+      const {next,due,step:entry} = decide(g,n,state,now);
+      trace.push(entry); now = due; mergeChanges(n.id,'changes'); n = g.nodes.find(x=>x.id===next); continue;
+    }
+    if (n.kind==='wait_event') {
+      if (matches(n,state,now)) { trace.push(step(n,'Condition matched','received')); const id = target(n,'received'); n = g.nodes.find(x=>x.id===id); continue; }
+      now = new Date(now.getTime()+n.timeout*(n.timeoutUnit==='minutes'?60000:n.timeoutUnit==='hours'?3600000:86400000));
+      trace.push(step(n,`Would wait until ${now.toISOString()}`,'timeout')); mergeChanges(n.id,'timeoutChanges');
+      const port = matches(n,state,now)?'received':'timeout';
+      const id = target(n,port); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if (n.kind==='foreach') {
+      let list = getPath(state,n.items);
+      if (typeof list==='string') { try { list = JSON.parse(list); } catch { list = []; } }
+      const items:Data[] = Array.isArray(list)?chunk(list,n.batchSize||1):[];
+      if (!items.length) { trace.push(step(n,'No items','done')); const id = target(n,'done'); n = g.nodes.find(x=>x.id===id); continue; }
+      put({item:items[0],index:0});
+      loops.push({node:n.id,items,index:0,body:target(n,'next')!,done:target(n,'done')!});
+      trace.push(step(n,`Item 1/${items.length}`,'next'));
+      const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if (n.kind==='ai') {
+      const mock = sample.ai?.[n.id];
+      if (!mock) { trace.push(step(n,`Preview · AI ${n.operation} (set ai.${n.id} in test JSON)`,'next')); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue; }
+      try {
+        const result = validateAiResult(n,mock); put(flattenAi(n.id,result));
+        trace.push(step(n!,`AI ${n.operation}: ${JSON.stringify(result).slice(0,120)}`,'next'));
+        const id = target(n,'next'); n = g.nodes.find(x=>x.id===id);
+      } catch (e:any) {
+        trace.push(step(n!,e.message,'error')); const id = target(n!,'error'); n = g.nodes.find(x=>x.id===id);
+      }
+      continue;
+    }
+    if (n.kind==='update') {
+      const fills:string[] = [];
+      for (const [field,tpl] of Object.entries(n.fields||{})) {
+        try { fills.push(`${field}="${interpolate(String(tpl),state)}"`); } catch { fills.push(`${field}=…`); }
+      }
+      trace.push(step(n,`Would fill if empty · ${n.target}: ${fills.join(', ')}`,'next'));
+      const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if (n.kind==='search') {
+      const rows = Array.isArray(sample.records?.[n.id]) ? sample.records[n.id] : Array.isArray(sample.records) ? sample.records : [];
+      put({records:rows}); trace.push(step(n,`Found ${rows.length} record(s) (simulated)`,'next'));
+      const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if (n.kind==='set_output') {
+      for (const o of n.outputs||[]) { try { put({[`output.${o.name}`]:interpolate(o.value,state)}); } catch { /* shown missing later */ } }
+      trace.push(step(n,'Output values saved','next')); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if (n.kind==='run_workflow') {
+      const out = sample.outputs?.[n.id] || {};
+      for (const [k,v] of Object.entries(out)) put({[`output.${k}`]:v});
+      trace.push(step(n,`Would run workflow ${n.workflowId} v${n.revision}`,'next'));
+      const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if (n.kind==='approval') {
+      trace.push(step(n,`Preview · approval: ${interpolate(n.body,state)}`,'next'));
+      const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if (actions.includes(n.kind)) {
+      try {
+        const values:Data = {...state};
+        for (const key of n.template?.variables||[]) {
+          const field = String(n.mapping?.[key]||'');
+          values[key] = field.startsWith('fixed:')?field.slice(6):getPath(state,field);
+        }
+        const content = interpolate(n.template?.body_text||n.body||n.templateId||'Choose template',values);
+        const missing = n.kind==='email'&&!state.email?'email':['campaign','whatsapp'].includes(n.kind)&&!state.phone?'phone':'';
+        trace.push(step(n,`${missing?'Would hold · missing '+missing:'Preview'} · ${n.kind}: ${interpolate(n.subject||'',state)} ${content}`,'next'));
+      } catch (e:any) { trace.push(step(n,e.message,'next')); break; }
+      const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if (n.kind==='stop') { trace.push(step(n,'End','')); n = undefined; continue; }
+    if (n.kind==='note') { n = undefined; continue; }
+    trace.push(step(n,`Preview · ${n.kind}`,'next')); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id);
   }
   return {trace,sends:0};
 }

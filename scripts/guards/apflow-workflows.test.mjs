@@ -13,6 +13,7 @@ const {starters}=await import(bundleToFile(join(FRONTEND_SRC,'integrations/workf
 function database(){
   const {db,sql}=sqliteD1(['core_log','core_quote','core_customer','hlp_ingested_data','hlp_integration_instance','PaymentCustomer','DebtorInvoice','PaymentCollection']);
   sql.exec(readFileSync(join(BACKEND_DIR,'migrations/0305_apflow_workflows.sql'),'utf8'));
+  sql.exec(readFileSync(join(BACKEND_DIR,'migrations/0306_workflow_advanced.sql'),'utf8'));
   return {db,sql,env:{DB:db,VAULT_KEY:'workflow-test'}};
 }
 test('all editable starter graphs run in the same interpreter; payment routing honours thresholds and IST slots',()=>{

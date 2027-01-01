@@ -10,6 +10,7 @@ import { adminAction, catalog } from '../../modules/ap-flow/messaging/service';
 import { changeSchedule, jobsPage, quoteSchedules } from '../../modules/ap-flow/messaging/store';
 import { snapshot, snapshotReady, wantsPdf } from '../../modules/ap-flow/messaging/documents';
 import { command, details, library, page } from '../../modules/workflows/service';
+import { analytics } from '../../modules/workflows/analytics';
 
 const path = '/api/integrations/ap-flow/messaging';
 const schedule = '/api/core-quotes/:id/messaging';
@@ -36,6 +37,7 @@ export function registerMessagingRoutes(app: Hono<{ Bindings: Bindings }>) {
     try {
       const db=c.env.DB,kind=c.req.query('kind')||'flows';
       if(kind==='library') return c.json(await library(c.env));
+      if(kind==='analytics') return c.json(await analytics(db,c.req.query('workflow')||'',Number(c.req.query('days')||30)));
       if(kind==='detail') return c.json(await details(db,c.req.query('id')||'',c.req.query('revision')||''));
       return c.json(await page(db,parsePageQuery(k=>c.req.query(k)),kind));
     } catch(e) {return writeError(c,e,'Could not load workflows');}

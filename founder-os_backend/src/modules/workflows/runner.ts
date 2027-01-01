@@ -2,9 +2,18 @@ import { bindGatewayContext } from '../integrations/gateway';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
 import { kolkataDayString } from '../../shared/ist-time';
 import { record } from '../ap-flow/messaging/audit';
-import { actions,decide,eligible,nextSlot,trigger,type Data,type Graph,type Trace } from './engine';
-import { candidates,changedField,current } from './records';
+import { actions,chunk,context,eligible,flattenAi,getPath,interpolate,matches,nextSlot,outputs,trigger,type Data,type Graph,type Step,type Trace } from './engine';
+import { candidates,changedField,current,search } from './records';
 import { prepareAction } from './actions';
+import { applyUpdate } from './mutations';
+import { AI_DAILY_LIMIT,AI_RUN_LIMIT,runAi } from './ai';
+
+type Pending = {index:number;node:string;kind:string;enteredAt:string;iteration:string;outcome:string;error:string};
+type Loop = {node:string;items:Data[];index:number;body:string;done:string};
+const parse = <T,>(raw:unknown,fallback:T):T => { try { const v=JSON.parse(String(raw??'')); return (v??fallback) as T; } catch { return fallback; } };
+const target = (g:Graph,n:Step,port:string) => outputs(g,n).find(e=>e.port===port)?.to;
+const dataVars = (vars:Data) => Object.fromEntries(Object.entries(vars).filter(([k])=>!k.startsWith('__')));
+function canonical(v:any):string { return Array.isArray(v) ? '['+v.map(canonical).join(',')+']' : v&&typeof v==='object' ? '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}' : JSON.stringify(v); }
 
 export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:string) {
   const t=trigger(JSON.parse(w.graph));
@@ -44,42 +53,202 @@ async function advance(env:any,run:Data,now:Date) {
   const claim=await db.prepare(`UPDATE hlp_workflow_run SET state='running',stamp=? WHERE id=? AND state='waiting' AND stamp=?
     AND EXISTS(SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1)`).bind(stamp,run.id,run.stamp,run.workflow).run();
   if(!claim.meta.changes) return;
-  const trace:Trace[]=JSON.parse(run.trace);
+  const trace:Trace[]=parse(run.trace,[]);
+  const vars:Data=parse(run.vars,{});
+  const loops:Loop[]=parse(run.loops,[]);
+  const pending:Pending[]=[];
   let sent=false;
+  const iteration=()=>loops.map(l=>l.index).join('.');
+  const push=(n:Step,result:string,port:string,outcome:string,error='') => {
+    const at=new Date().toISOString();
+    trace.push({id:n.id,kind:n.kind,at,result,port});
+    pending.push({index:trace.length-1,node:n.id,kind:n.kind,enteredAt:at,iteration:iteration(),outcome,error});
+  };
   const finish=async(state:string,reason='',node=run.node,due=now.toISOString(),extra:any[]=[])=>{
-    const write=db.prepare(`UPDATE hlp_workflow_run SET state=?,reason=?,trace=?,node=?,due=?,stamp=? WHERE id=? AND stamp=? AND state='running'`)
-      .bind(state,reason,JSON.stringify(trace),node,due,new Date().toISOString(),run.id,stamp);
-    await record(db,'',run.id,'workflow '+state,[write,...extra],{node,workflow:run.workflow});
+    const writes:any[]=[db.prepare(`UPDATE hlp_workflow_run SET state=?,reason=?,trace=?,node=?,due=?,stamp=?,vars=?,loops=? WHERE id=? AND stamp=? AND state='running'`)
+      .bind(state,reason,JSON.stringify(trace),node,due,new Date().toISOString(),JSON.stringify(vars),JSON.stringify(loops),run.id,stamp)];
+    for(const s of pending) {
+      writes.push(db.prepare(`INSERT OR IGNORE INTO hlp_workflow_step(id,runId,workflow,revision,node,iteration,kind,enteredAt,exitedAt,outcome,error)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).bind(`${run.id}:${s.index}`,run.id,run.workflow,run.revision,s.node,s.iteration,s.kind,
+        s.enteredAt,new Date().toISOString(),s.outcome,s.error.slice(0,300)));
+    }
+    const doneChild=['complete','stopped'].includes(state) && run.parentRunId;
+    if(doneChild) writes.push(db.prepare(`UPDATE hlp_workflow_run SET due=?,stamp=? WHERE id=? AND state='waiting' AND node=?`)
+      .bind(new Date().toISOString(),`wake:${run.id}:${crypto.randomUUID()}`,run.parentRunId,run.parentNode));
+    await record(db,'',run.id,'workflow '+state,[...writes,...extra],{node,workflow:run.workflow});
   };
   try {
-    const data=await current(db,t,run.ref,run.started,now);
-    if(!data||!eligible(t,data,now)) return await finish('stopped','Record no longer eligible');
-    let n=g.nodes.find(s=>s.id===run.node);
+    const dv=dataVars(vars);
+    let data=await current(db,t,run.ref,run.started,now,dv);
+    if(!data) return await finish('stopped','Record no longer exists');
+    const sync=()=>{ data=context(t.source,{...data,...dataVars(vars)},run.started); };
+    let n:Step|undefined=g.nodes.find(s=>s.id===run.node);
     while(n) {
-      const {next,due,step}=decide(g,n,data,now);
-      if(actions.includes(n.kind)) {
-        const action=await prepareAction(env,g,n,data,run);
-        const latest=await current(db,t,run.ref,run.started,now);
-        if(JSON.stringify(latest)!==JSON.stringify(data)) return await finish('held','Record changed during preparation',n.id);
+      if(!eligible(t,data,now)) { push(n,'Exit condition met','','stopped'); return await finish('stopped','Record no longer eligible'); }
+      const kind=n.kind;
+      if(kind==='trigger') {
+        push(n,`${t.source} ${t.mode}`,'next','ok');
+        n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
+      }
+      if(kind==='condition') {
+        const yes=matches(n,data,now), port=yes?'yes':'no';
+        push(n,port,port,port); const id=target(g,n,port); n=g.nodes.find(s=>s.id===id); continue;
+      }
+      if(kind==='wait') {
+        const base=n.anchor?new Date(getPath(data,n.anchor)||''):now;
+        if(!Number.isFinite(base.getTime())) throw new Error('Missing delay date');
+        let due=new Date(base.getTime()+n.amount*(n.unit==='minutes'?60000:n.unit==='hours'?3600000:n.unit==='days'?86400000:0));
+        if(n.unit==='business days') for(let i=0;i<n.amount;) { due=new Date(due.getTime()+86400000); if(![0,6].includes(new Date(kolkataDayString(due)).getUTCDay())) i++; }
+        if(n.time) due=new Date(`${kolkataDayString(due)}T${n.time}:00+05:30`);
+        if(due<now) due=now;
+        push(n,`Resume ${due.toISOString()}`,'next','waiting');
+        return await finish('waiting','',target(g,n,'next'),due.toISOString());
+      }
+      if(kind==='wait_event') {
+        const markerKey=`__wait.${n.id}.${iteration()}`;
+        if(matches(n,data,now)) {
+          delete vars[markerKey]; push(n,'Condition matched','received','received');
+          n=g.nodes.find(s=>s.id===target(g,n!, 'received')); continue;
+        }
+        const marker=vars[markerKey];
+        if(!marker) {
+          const until=new Date(now.getTime()+n.timeout*(n.timeoutUnit==='minutes'?60000:n.timeoutUnit==='hours'?3600000:86400000));
+          vars[markerKey]={at:now.toISOString(),until:until.toISOString()};
+          push(n,`Waiting for condition until ${until.toISOString()}`,'','waiting');
+          return await finish('waiting','Waiting for condition',n.id,new Date(Math.min(now.getTime()+60000,until.getTime())).toISOString());
+        }
+        if(now.getTime()>=Date.parse(marker.until)) {
+          delete vars[markerKey]; push(n,'Wait timed out','timeout','timeout');
+          n=g.nodes.find(s=>s.id===target(g,n!, 'timeout')); continue;
+        }
+        return await finish('waiting','Waiting for condition',n.id,new Date(Math.min(now.getTime()+60000,Date.parse(marker.until))).toISOString());
+      }
+      if(kind==='approval') {
+        push(n,`Approval requested: ${interpolate(n.body,data).slice(0,180)}`,'next','waiting');
+        return await finish('approval','Awaiting owner',target(g,n,'next'));
+      }
+      if(kind==='foreach') {
+        let list=getPath(data,n.items);
+        if(typeof list==='string'){try{list=JSON.parse(list);}catch{list=[];}}
+        const items:Data[]=Array.isArray(list)?chunk(list,n.batchSize||1):[];
+        if(!items.length) { push(n,'No items','done','done'); n=g.nodes.find(s=>s.id===target(g,n!, 'done')); continue; }
+        loops.push({node:n.id,items,index:0,body:target(g,n,'next')!,done:target(g,n,'done')!});
+        vars.item=items[0]; vars.index=0; sync();
+        push(n,`Item 1/${items.length}`,'next','next');
+        n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
+      }
+      if(kind==='search') {
+        const rows=await search(db,n,now,data); vars.records=rows; sync();
+        push(n,`Found ${rows.length} record(s)`,'next','ok');
+        n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
+      }
+      if(kind==='update') {
+        const result=await applyUpdate(env,g,n,data,run);
+        push(n,result,'next','ok');
+        const updated=await current(db,t,run.ref,run.started,now,dataVars(vars)); if(updated) data=updated;
+        n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
+      }
+      if(kind==='set_output') {
+        for(const o of n.outputs||[]) vars[`output.${o.name}`]=interpolate(String(o.value),data);
+        sync();
+        push(n,'Output values saved','next','ok');
+        n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
+      }
+      if(kind==='ai') {
+        const dayStart=`${kolkataDayString(now)}T00:00:00+05:30`;
+        const [daily,perRun]=await Promise.all([
+          db.prepare(`SELECT COUNT(*) n FROM hlp_workflow_step WHERE workflow=? AND kind='ai' AND enteredAt>=?`).bind(run.workflow,dayStart).first(),
+          db.prepare(`SELECT COUNT(*) n FROM hlp_workflow_step WHERE runId=? AND kind='ai'`).bind(run.id).first(),
+        ]);
+        if(Number(daily?.n||0)>=AI_DAILY_LIMIT) return await finish('held','AI daily budget reached',n!.id);
+        if(Number(perRun?.n||0)>=AI_RUN_LIMIT) return await finish('held','AI per-run budget reached',n!.id);
+        try {
+          const node=n!;
+          const out=await runAi(env,node,data,run);
+          Object.assign(vars,flattenAi(node.id,out.result)); sync();
+          push(node,`AI ${node.operation}: ${out.model}`,'next','ok');
+          n=g.nodes.find(s=>s.id===target(g,node,'next'));
+        } catch(e:any) {
+          if(e?.code==='no-provider') return await finish('held','No AI provider configured',n!.id);
+          push(n!,String(e?.message||'AI failed'),'error','error',String(e?.message||'AI failed'));
+          n=g.nodes.find(s=>s.id===target(g,n!, 'error'));
+        }
+        continue;
+      }
+      if(kind==='run_workflow') {
+        const markerKey=loops.length?`__child.${n.id}.${iteration()}`:`__child.${n.id}`;
+        const lookupId=vars[markerKey];
+        if(lookupId) {
+          const child=await db.prepare('SELECT * FROM hlp_workflow_run WHERE id=?').bind(lookupId).first();
+          if(!child) return await finish('held','Child execution missing',n.id);
+          if(child.state==='complete') {
+            const childVars=parse(child.vars,{}) as Data;
+            for(const [k,v] of Object.entries(childVars)) if(k.startsWith('output.')) vars[k]=v;
+            delete vars[markerKey]; sync();
+            push(n,`Child workflow complete (${child.id})`,'next','ok');
+            n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
+          }
+          if(['stopped','failed','held','uncertain'].includes(child.state)) {
+            delete vars[markerKey];
+            push(n,`Child workflow ${child.state}: ${child.reason||''}`.trim(),'error','error',child.reason||child.state);
+            n=g.nodes.find(s=>s.id===target(g,n!, 'error')); continue;
+          }
+          return await finish('waiting','Awaiting child workflow',n.id,new Date(now.getTime()+60000).toISOString());
+        }
+        const childGraphRow=await db.prepare('SELECT v.graph,w.enabled FROM hlp_workflow_version v JOIN hlp_workflow w ON w.id=v.workflow WHERE v.workflow=? AND v.revision=?')
+          .bind(n.workflowId,n.revision).first();
+        if(!childGraphRow || !childGraphRow.enabled) return await finish('held','Child workflow is not published and active',n.id);
+        const childGraph:Graph=JSON.parse(childGraphRow.graph), ct=trigger(childGraph);
+        const childId=crypto.randomUUID();
+        const childVars:Data={};
+        for(const input of n.inputs||[]) {
+          if(input && /^[a-zA-Z][\w]{0,40}$/.test(String(input.name||''))) childVars[`input.${input.name}`]=interpolate(String(input.value||''),data);
+        }
+        vars[markerKey]=childId;
+        push(n,`Started child workflow ${childId}`,'next','waiting');
+        const insert=db.prepare(`INSERT OR IGNORE INTO hlp_workflow_run(id,workflow,revision,ref,occurrence,node,state,due,stamp,started,vars,parentRunId,parentNode)
+          VALUES (?,?,?,?,?,?, 'waiting',?,?,?,?,?,?)`)
+          .bind(childId,n.workflowId,n.revision,run.ref,`sub:${run.id}:${n.id}:${iteration()}`,ct.id,now.toISOString(),now.toISOString(),
+            now.toISOString(),JSON.stringify(childVars),run.id,n.id);
+        return await finish('waiting','Awaiting child workflow',n.id,new Date(now.getTime()+60000).toISOString(),[insert]);
+      }
+      if(kind==='stop' || kind==='note') {
+        if(kind==='stop') push(n,'End','','ok');
+        n=undefined;
+      } else if(actions.includes(kind)) {
+        const loopKey=iteration();
+        const action=await prepareAction(env,g,n,data,run,loopKey);
+        const latest=await current(db,t,run.ref,run.started,now,dataVars(vars));
+        if(canonical(latest)!==canonical(data)) return await finish('held','Record changed during preparation',n.id);
         const day=kolkataDayString(now);
-        const reserved=await db.prepare(`INSERT OR IGNORE INTO hlp_workflow_action(id,runId,recipient,day)
-          SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1)
+        const reserved=await db.prepare(`INSERT OR IGNORE INTO hlp_workflow_action(id,runId,recipient,day,channel,template)
+          SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1)
           AND EXISTS(SELECT 1 FROM hlp_workflow_run WHERE id=? AND state='running' AND stamp=?)
           AND (?='' OR (SELECT COUNT(*) FROM hlp_workflow_action WHERE recipient=? AND day=?)<?)`)
-          .bind(action.key,run.id,action.recipient,day,run.workflow,run.id,stamp,action.recipient,action.recipient,day,t.cap||2).run();
+          .bind(action.key,run.id,action.recipient,day,action.channel,action.template,run.workflow,run.id,stamp,action.recipient,action.recipient,day,t.cap||2).run();
         if(!reserved.meta.changes) return await finish('held','Paused, duplicate or daily limit',n.id);
         sent=true;
-        step.result=await action.submit();
-        trace.push(step);
-        return await finish('waiting','',next,now.toISOString(),[db.prepare('UPDATE hlp_workflow_action SET receipt=? WHERE id=?').bind(step.result,action.key)]);
+        const receipt=await action.submit();
+        push(n,receipt,'next','ok');
+        const next=target(g,n,'next');
+        return await finish('waiting','',next,now.toISOString(),[db.prepare('UPDATE hlp_workflow_action SET receipt=? WHERE id=?').bind(receipt,action.key)]);
+      } else {
+        push(n,`Unhandled node ${kind}`,'','error',`Unhandled ${kind}`);
+        return await finish('held',`Unhandled node ${kind}`,n.id);
       }
-      trace.push(step);
-      if(!next) return await finish('complete');
-      if(n.kind==='approval') return await finish('approval','Awaiting owner',next);
-      if(due>now) return await finish('waiting','',next,due.toISOString());
-      run.node=next;
-      n=g.nodes.find(s=>s.id===next);
+      if(n) continue;
+      // Terminal node: advance an enclosing foreach, else complete.
+      if(loops.length) {
+        const top=loops[loops.length-1]!;
+        if(top.index+1<top.items.length) {
+          top.index+=1; vars.item=top.items[top.index]; vars.index=top.index; sync();
+          n=g.nodes.find(s=>s.id===top.body); continue;
+        }
+        loops.pop(); n=g.nodes.find(s=>s.id===top.done); continue;
+      }
+      return await finish('complete');
     }
+    return await finish('complete');
   } catch(error:any) {
     await finish(sent?'uncertain':'held',sent?'Check action receipt before any further send':String(error.message||'Preparation failed').slice(0,180));
   }

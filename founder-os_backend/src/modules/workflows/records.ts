@@ -3,12 +3,12 @@ import { kolkataDayString } from '../../shared/ist-time';
 import { parseApflowInboundMessage } from '../ap-flow/pure';
 import { facts } from '../ap-flow/messaging/store';
 import { destination } from '../ap-flow/messaging/pure';
-import { sources,context,type Source,type Step,type Data } from './engine';
+import { sources,context,getPath,matches,type Source,type Step,type Data } from './engine';
 
 // Static projections only. Neither a graph nor a fixture supplies SQL identifiers.
 const select = {
   quotation:'id,quoteNo number,status,total,currency,createdAt,issuedAt,sentAt,declinedAt,acceptedAt,clientName client,contactName contact,contactPhone phone,contactEmail email,issuedBy salesperson,region,customerId,soNumber,enquiryId',
-  customer:`id,displayName client,contactPerson contact,json_extract(phonesJson,'$[0]') phone,json_extract(emailsJson,'$[0]') email,status,customerType,pipelineStage,district,state,region,gstin,estimateCount,salesOrderCount,lastSalesOrderDate,createdAt,updatedAt`,
+  customer:`id,displayName client,contactPerson contact,notes,json_extract(phonesJson,'$[0]') phone,json_extract(emailsJson,'$[0]') email,status,customerType,pipelineStage,district,state,region,gstin,estimateCount,salesOrderCount,lastSalesOrderDate,createdAt,updatedAt`,
   order:'id,soNumber number,customerName client,customerId,value total,status,paidStatus,shippedStatus,invoicedStatus,region,salesperson,createdAt,updatedAt',
   enquiry:'id,enquiryNumber number,clientCompany client,contactName contact,contactPhone phone,contactEmail email,location regionName,status,rateStatus,priority,createdAt,updatedAt',
   lead:'id,leadNo number,clientCompany client,contactName contact,contactPhone phone,contactEmail email,region,status,stage,sourceName,productText,createdAt,updatedAt',
@@ -48,7 +48,7 @@ export async function load(db:any,source:Source,ref:string,now:Date):Promise<Dat
   }
   return row;
 }
-export async function current(db:any,t:Step,ref:string,started:string,now:Date) {
+export async function current(db:any,t:Step,ref:string,started:string,now:Date,vars:Data={}) {
   const raw=await load(db,t.source,ref,now);
   if(!raw) return null;
   if(raw.customerId) raw.customer=await load(db,'customer',raw.customerId,now);
@@ -56,7 +56,35 @@ export async function current(db:any,t:Step,ref:string,started:string,now:Date) 
   const phone=destination(raw.phone);
   const last=phone && await db.prepare(`SELECT 1 FROM hlp_ingested_data WHERE ${where.inbox} AND julianday(receivedAt)>julianday(?)
     AND replace(COALESCE(json_extract(rawPayload,'$.data.conversation.phone'),''),'+','')=? LIMIT 1`).bind(started,phone).first();
-  return context(t.source,{...raw,replied:!!last},started);
+  return context(t.source,{...raw,...vars,replied:!!last},started);
+}
+function resolveRules(rules:Data[],data:Data):Data[] {
+  return (rules||[]).map(r=>{
+    if(r.rules) return {...r,rules:resolveRules(r.rules,data)};
+    if(typeof r.value!=='string'||!r.value.includes('{{')) return r;
+    const value=r.value.replace(/{{\s*([\w.-]+)\s*}}/g,(_,k)=>{
+      const v=getPath(data,k);
+      if(v===undefined) throw new Error(`Missing ${k}`);
+      return String(v);
+    });
+    return {...r,value};
+  });
+}
+export async function search(db:any,node:Step,now:Date,parent:Data={}):Promise<Data[]> {
+  const source=node.source as Source;
+  const ruleNode={...node,rules:resolveRules(node.rules||[],parent)};
+  if(!Object.hasOwn(sources,source)) return [];
+  const rows=await db.prepare(`SELECT id FROM ${sources[source]} WHERE ${where[source]||'1'} ORDER BY rowid DESC LIMIT 100`).all();
+  const out:Data[]=[];
+  for(const r of rows.results){
+    const data=await load(db,source,String(r.id),now);
+    if(!data) continue;
+    if(data.customerId) data.customer=await load(db,'customer',data.customerId,now);
+    if(!matches(ruleNode,data,now)) continue;
+    out.push(data);
+    if(out.length>=Number(node.limit||20)) break;
+  }
+  return out;
 }
 export async function candidates(db:any,t:Step,cursor:number,limit:number) {
   const source:Source=t.source;

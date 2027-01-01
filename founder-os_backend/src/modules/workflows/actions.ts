@@ -6,7 +6,7 @@ import { facts } from '../ap-flow/messaging/store';
 import { mediaUrl } from '../ap-flow/messaging/documents';
 import { createTasksForRule } from '../ops/tasks';
 import { notifyAndBroadcast } from '../ops/notify';
-import { fieldList,interpolate,sources,trigger,type Data,type Graph,type Step } from './engine';
+import { fieldList,getPath,interpolate,sources,trigger,type Data,type Graph,type Step } from './engine';
 
 const internal=(n:Step)=>['task','notify'].includes(n.kind);
 const clientFor=(g:Graph)=>call<ApflowClient>('ap_flow',{instanceKey:g.account});
@@ -23,7 +23,7 @@ export async function preparePublication(db:any,g:Graph) {
   for(const n of outgoing) {
     const scope=n.kind==='email'?'email:write':n.kind==='campaign'?'campaigns:write':'whatsapp:send';
     check(scopes.includes(scope)||scopes.includes('admin'),`Missing permission: ${scope}`);
-    if(n.kind==='email') {check(keys.includes('email'),'This source has no email field');continue;}
+    if(n.kind==='email') {check(keys.includes('email')||n.toField,'This source has no email field');continue;}
     if(['quotation','followup','dispatch'].includes(n.purpose)) {
       check(n.purpose==='dispatch'?t.source==='dispatch':t.source==='quotation','Consent purpose does not match the selected CRM record');
       check(!await db.prepare('SELECT 1 FROM hlp_apflow_rule WHERE kind=? AND enabled=1').bind(n.purpose).first(),'Pause the overlapping existing messaging rule first');
@@ -41,14 +41,14 @@ export async function preparePublication(db:any,g:Graph) {
 }
 
 // All reads/checks happen before reserving the irreversible send. Never retry an ambiguous submission.
-export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data) {
+export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data,loopKey='') {
   const source=trigger(g).source as keyof typeof sources;
   const entity={entityType:sources[source],entityId:run.ref};
-  const key=`wf-${run.id}-${n.id}`;
+  const key=`wf-${run.id}-${n.id}${loopKey?'-'+loopKey:''}`;
   if(internal(n)) {
     await employee(env.DB,n.employee);
     const body=interpolate(n.body,data);
-    return {key,recipient:'',submit:async()=>{
+    return {key,recipient:'',channel:n.kind,template:n.kind,submit:async()=>{
       if(n.kind==='notify') {
         check(await notifyAndBroadcast(env,[{...entity,employeeId:n.employee,title:g.name,body}]),'Notification failed');
         return 'Notified';
@@ -61,15 +61,15 @@ export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data) {
   }
   const client=await clientFor(g);
   if(n.kind==='email') {
-    const to=String(data.email||'').trim().toLowerCase();
+    const to=String((n.toField?getPath(data,n.toField):data.email)||'').trim().toLowerCase();
     check(/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(to),'Missing or invalid email');
     const body={name:n.label||g.name,to,subject:interpolate(n.subject,data),textBody:interpolate(n.body,data)};
-    return {key,recipient:to,submit:async()=>{
+    return {key,recipient:to,channel:'email',template:n.subject||'',submit:async()=>{
       const result=await client.request('POST','email/targeted',{body,idempotencyKey:key});
-      check(result.campaign?.id,'Missing campaign receipt');return `Email queued ${result.campaign.id}`;
+      check(result.campaign?.id,'Missing campaign receipt');return `email:${result.campaign.id}`;
     }};
   }
-  const phone=destination(data.phone);
+  const phone=destination(n.phoneField?getPath(data,n.phoneField):data.phone);
   check(phone,'Missing or invalid WhatsApp phone');
   if(n.purpose==='payment') check(data.overdueAmount>0,'Balance has cleared');
   if(['quotation','followup'].includes(n.purpose)) check(data.status==='sent','Quotation is no longer sent');
@@ -86,10 +86,10 @@ export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data) {
   check(window.opted_out===false&&destination(window.phone)===phone,'Recipient opted out or unavailable');
   const kind=source==='dispatch'?'dispatch':'quotation';
   const url=tpl.header_type==='DOCUMENT'?await mediaUrl(env,{kind} as any,await facts(env.DB,kind,run.ref)):undefined;
-  return {key,recipient:phone,submit:async()=>{
+  return {key,recipient:phone,channel:n.kind,template:tpl.name,submit:async()=>{
     if(n.kind==='campaign') {
       const result=await client.request('POST','whatsapp/campaigns',{idempotencyKey:key,body:{name:n.label||g.name,templateId:tpl.id,recipients:[{phone:`+${phone}`,params}],start:true}});
-      check(result.campaign?.id,'Missing campaign receipt');return `Campaign ${result.campaign.id}`;
+      check(result.campaign?.id,'Missing campaign receipt');return `campaign:${result.campaign.id}`;
     }
     const result=await client.whatsapp.sendTemplate({to:`+${phone}`,templateId:tpl.id,params,mediaUrl:url},key);
     check(result.wamid,'Missing receipt');return String(result.wamid);

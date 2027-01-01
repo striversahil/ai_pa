@@ -10,6 +10,7 @@ import { getAppSettings, parseAiProvidersJson } from '../../shared/app-settings'
 import { createCaptureLead } from '../core/leads';
 import { markFailed, markProcessed } from '../ingestion/store';
 import type { IngestRow } from '../ingestion/types';
+import { recordWorkflowReceipt } from '../workflows/receipts';
 import {
   finalizeApflowLead,
   findDmLeadByApflowId,
@@ -280,6 +281,13 @@ export async function processApflowIngestRow(
   }
   const parsed = parseApflowEvent(payload);
   const eventType = parsed.eventType || String(row.eventType ?? '');
+  if (eventType === 'message.status_updated' || eventType === 'email.event') {
+    try { await recordWorkflowReceipt(db, eventType, payload); } catch (e: any) {
+      console.error('[workflows] receipt failed', e?.message);
+    }
+    await markProcessed(db, row.id, JSON.stringify({ skipped: 'workflow delivery receipt', eventType }), '');
+    return { ok: true };
+  }
   if (eventType === 'message.inbound') return processApflowInboundMessage(ctx, row, payload);
   if (!parsed.lead || (eventType && eventType !== 'lead.created')) {
     await markProcessed(
