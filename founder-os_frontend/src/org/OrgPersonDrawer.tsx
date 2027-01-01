@@ -11,20 +11,22 @@ import { useEffect, useMemo, useState } from "react";
 import Modal from "@/components/Modal";
 import OrgPositionPicker from "@/components/human-resources/OrgPositionPicker";
 import DeactivateEmployeeDialog from "@/components/human-resources/DeactivateEmployeeDialog";
-import { saveOrgPerson, type OrgChartPosition, type OrgPerson, type OrgRegion } from "@/org/api";
+import { orgEmployeeName, saveOrgPerson, type OrgChartPosition, type OrgNameMode, type OrgPerson, type OrgRegion } from "@/org/api";
 import { rosterTypeFor, regionRulesFor } from "@/org/access";
 import { REGIONS } from "@/telecalling/regions";
 
 const field = "w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-indigo-500";
 const label = "block text-[11px] font-bold uppercase tracking-wide text-zinc-500 mb-1";
 
-export default function OrgPersonDrawer({ person, positions, people = [], regions = [], onClose, onSaved }: {
+export default function OrgPersonDrawer({ person, positions, people = [], regions = [], nameMode = "display", onClose, onSaved }: {
   person: OrgPerson;
   positions: OrgChartPosition[];
   /** Everyone the viewer can see — the team-lead picker lists the active ones. */
   people?: OrgPerson[];
   /** HR region catalog; the bundled taxonomy is the fallback. */
   regions?: OrgRegion[];
+  /** HR dashboard passes "legal"; every other mount keeps the chosen display name. */
+  nameMode?: OrgNameMode;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -104,7 +106,7 @@ export default function OrgPersonDrawer({ person, positions, people = [], region
   };
 
   return (
-    <Modal title={`Edit · ${person.employee.displayName || person.employee.name}`} subtitle={person.employee.designation ?? ""} onClose={onClose} wide>
+    <Modal title={`Edit · ${orgEmployeeName(person.employee, nameMode)}`} subtitle={person.employee.designation ?? ""} onClose={onClose} wide>
       <div className="space-y-3">
         <section className="space-y-2 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
           <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-500">Organization position</h3>
@@ -160,7 +162,7 @@ export default function OrgPersonDrawer({ person, positions, people = [], region
                     )}
                     {leads.map((p) => (
                       <option key={p.employee.id} value={p.employee.id}>
-                        {p.employee.displayName || p.employee.name}{p.roster?.regions?.length ? ` · ${p.roster.regions.join(", ")}` : ""}
+                        {orgEmployeeName(p.employee, nameMode)}{p.roster?.regions?.length ? ` · ${p.roster.regions.join(", ")}` : ""}
                       </option>
                     ))}
                   </select>
@@ -198,7 +200,7 @@ export default function OrgPersonDrawer({ person, positions, people = [], region
         </div>
       </div>
       <DeactivateEmployeeDialog
-        employeeName={confirmDeactivate ? (person.employee.displayName || person.employee.name) : null}
+        employeeName={confirmDeactivate ? orgEmployeeName(person.employee, nameMode) : null}
         busy={busy}
         onCancel={() => setConfirmDeactivate(false)}
         onConfirm={() => { setConfirmDeactivate(false); void doSave(); }}

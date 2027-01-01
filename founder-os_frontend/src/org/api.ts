@@ -50,6 +50,15 @@ export interface OrgPeopleResponse {
   unlinkedLogins: Array<{ id: string; email: string; name: string }>;
 }
 
+export type OrgNameMode = "legal" | "display";
+
+/** Org people labels: HR dashboard passes "legal"; every other mount uses the chosen display name. */
+export function orgEmployeeName(employee: { name: string; displayName?: string }, mode: OrgNameMode = "display"): string {
+  return mode === "legal"
+    ? (employee.name || employee.displayName || "")
+    : (employee.displayName || employee.name);
+}
+
 async function readError(res: Response): Promise<string> {
   try {
     const j: { error?: unknown } = await res.json();

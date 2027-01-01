@@ -86,7 +86,7 @@ export default function PolicySyncSection() {
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.id} className="border-t border-zinc-100 dark:border-zinc-800/80">
-                      <td className="px-2 py-1.5 font-semibold">{row.memberName || "Employee"}</td>
+                      <td className="px-2 py-1.5 font-semibold">{row.memberLegalName || row.memberName || "Employee"}</td>
                       <td className="px-2 py-1.5">{row.leaveTypeName}</td>
                       <td className="px-2 py-1.5 text-zinc-500">{row.startDate === row.endDate ? shortDate(row.startDate) : `${shortDate(row.startDate)} → ${shortDate(row.endDate)}`}</td>
                       <td className="px-2 py-1.5 tabular-nums">{row.days}</td>

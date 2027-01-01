@@ -56,7 +56,7 @@ export default function LeaveDecisionModal({ leave, leaveTypes = [], mode, onClo
   return (
     <Modal
       title={reject ? "Reject leave request" : "Approve leave request"}
-      subtitle={leave.memberName ?? "Employee"}
+      subtitle={leave.memberLegalName || leave.memberName || "Employee"}
       onClose={onClose}
     >
       <form onSubmit={submit} className="space-y-3 px-5 pb-5">
@@ -75,7 +75,7 @@ export default function LeaveDecisionModal({ leave, leaveTypes = [], mode, onClo
           </div>
           {leave.days > 0 && <div className="mt-0.5 text-[11px] text-zinc-500">{leave.days} day{leave.days === 1 ? "" : "s"} against attendance + payroll</div>}
           {leave.reason && <div className="mt-1 whitespace-pre-wrap text-[11px] text-zinc-600 dark:text-zinc-300">Purpose: {leave.reason}</div>}
-          {leave.requestedBy && <div className="mt-0.5 text-[10px] text-zinc-400">Applied by {leave.requestedBy}</div>}
+          {(leave.requestedByLegalName || leave.requestedBy) && <div className="mt-0.5 text-[10px] text-zinc-400">Applied by {leave.requestedByLegalName || leave.requestedBy}</div>}
           {preview && (
             <div className="mt-2 rounded-lg border border-indigo-500/20 bg-indigo-500/5 px-2.5 py-2 text-[11px] text-zinc-600 dark:text-zinc-300">
               {preview.hasAllowance && preview.allowance ? (

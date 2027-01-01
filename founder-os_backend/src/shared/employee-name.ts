@@ -20,6 +20,8 @@ export function cleanDisplayNameMode(value: unknown): DisplayNameMode {
 
 export interface EmployeeNameFields {
   name?: string | null;
+  /** Computed payload label (never the source of truth for employeeDisplayName). */
+  displayName?: string | null;
   characterName?: string | null;
   useCharacterName?: boolean | null;
   displayNameMode?: string | null;
@@ -59,6 +61,17 @@ export function employeeDisplayName(member: EmployeeNameFields | null | undefine
   return legal;
 }
 
+/**
+ * The original/legal name (the HR register's `name`). Used ONLY by the HR
+ * dashboard, which always shows the Full name; every other surface uses the
+ * employee's chosen `employeeDisplayName()`. Falls back to a computed display
+ * label only when the legal name is blank.
+ */
+export function employeeLegalName(member: EmployeeNameFields | null | undefined): string {
+  if (!member) return "";
+  return cleanDisplayName(member.name) || cleanDisplayName(member.displayName) || employeeDisplayName(member);
+}
+
 /** Split a multi-address HR cell into normalized email tokens. */
 export function employeeEmailTokens(value: unknown): string[] {
   return String(value ?? "")
@@ -88,6 +101,17 @@ export function buildEmployeeNameIndex(rows: EmployeeEmailFields[]): Map<string,
   return index;
 }
 
+/** Email -> legal name (same precedence as buildEmployeeNameIndex). */
+export function legalNameForEmail(
+  index: Map<string, EmployeeNameFields>,
+  email: unknown,
+  fallback: string | null | undefined,
+): string {
+  const token = String(email ?? "").trim().toLowerCase();
+  const hit = token ? index.get(token) : undefined;
+  return hit ? employeeLegalName(hit) : cleanDisplayName(fallback);
+}
+
 export function displayNameForEmail(
   index: Map<string, EmployeeNameFields>,
   email: unknown,
@@ -114,6 +138,10 @@ export interface DisplayNameIndex {
   byEmail: Map<string, string>;
   byLabel: Map<string, string>;
   byAuthId: Map<string, string>;
+  /** Parallel maps resolving the same keys to the original/legal name. */
+  legalByEmail: Map<string, string>;
+  legalByLabel: Map<string, string>;
+  legalByAuthId: Map<string, string>;
 }
 
 /** Lowercase/collapse for free-text audit labels. */
@@ -135,6 +163,9 @@ export function buildDisplayNameIndex(
   const byEmail = new Map<string, string>();
   const byLabel = new Map<string, string>();
   const byAuthId = new Map<string, string>();
+  const legalByEmail = new Map<string, string>();
+  const legalByLabel = new Map<string, string>();
+  const legalByAuthId = new Map<string, string>();
   const addEmail = (email: unknown, display: string) => {
     for (const token of employeeEmailTokens(email)) {
       if (display && !byEmail.has(token)) byEmail.set(token, display);
@@ -144,33 +175,55 @@ export function buildDisplayNameIndex(
     const key = labelKey(label);
     if (key && display && !byLabel.has(key)) byLabel.set(key, display);
   };
+  const addLegalEmail = (email: unknown, legal: string) => {
+    for (const token of employeeEmailTokens(email)) {
+      if (legal && !legalByEmail.has(token)) legalByEmail.set(token, legal);
+    }
+  };
+  const addLegalLabel = (label: unknown, legal: string) => {
+    const key = labelKey(label);
+    if (key && legal && !legalByLabel.has(key)) legalByLabel.set(key, legal);
+  };
 
   // Login emails first, then contact emails.
   for (const row of employees) {
     const display = employeeDisplayName(row);
+    const legal = employeeLegalName(row);
     if (!display) continue;
     addEmail(row.loginEmail, display);
     addLabel(row.name, display);
     addLabel(row.characterName, display);
     addLabel(row.loginEmail, display);
+    addLegalEmail(row.loginEmail, legal);
+    addLegalLabel(row.name, legal);
+    addLegalLabel(row.characterName, legal);
+    addLegalLabel(row.loginEmail, legal);
   }
   for (const row of employees) {
     const display = employeeDisplayName(row);
+    const legal = employeeLegalName(row);
     if (!display) continue;
     addEmail(row.email, display);
     addLabel(row.email, display);
+    addLegalEmail(row.email, legal);
+    addLegalLabel(row.email, legal);
   }
 
   for (const user of authUsers) {
     const email = String(user.email ?? "").trim().toLowerCase();
     const fallback = cleanDisplayName(user.displayName) || cleanDisplayName(user.name);
     const display = (email && byEmail.get(email)) || fallback;
+    const legal = (email && legalByEmail.get(email)) || cleanDisplayName(user.name) || fallback;
     if (user.id && display) byAuthId.set(String(user.id), display);
+    if (user.id && legal) legalByAuthId.set(String(user.id), legal);
     addLabel(user.name, display);
     addLabel(user.displayName, display);
     addEmail(email, display);
+    addLegalLabel(user.name, legal);
+    addLegalLabel(user.displayName, legal);
+    addLegalEmail(email, legal);
   }
-  return { byEmail, byLabel, byAuthId };
+  return { byEmail, byLabel, byAuthId, legalByEmail, legalByLabel, legalByAuthId };
 }
 
 export function displayNameForEmailInIndex(
@@ -189,6 +242,24 @@ export function displayNameForLabel(
 ): string {
   const key = labelKey(label);
   return (key && index.byLabel.get(key)) || cleanDisplayName(fallback ?? label);
+}
+
+export function legalNameForEmailInIndex(
+  index: DisplayNameIndex,
+  email: unknown,
+  fallback: string | null | undefined,
+): string {
+  const token = String(email ?? "").trim().toLowerCase();
+  return (token && index.legalByEmail.get(token)) || cleanDisplayName(fallback);
+}
+
+export function legalNameForLabel(
+  index: DisplayNameIndex,
+  label: unknown,
+  fallback?: string | null,
+): string {
+  const key = labelKey(label);
+  return (key && index.legalByLabel.get(key)) || cleanDisplayName(fallback ?? label);
 }
 
 export function displayNameForAuthUser(

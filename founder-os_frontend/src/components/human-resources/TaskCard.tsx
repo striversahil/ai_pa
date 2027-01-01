@@ -78,10 +78,12 @@ export function Section({ title, count, tone, empty, children }: {
 }
 
 /** Journal rows grouped by IST day — the "what happened each day" trail. */
-export function LogList({ logs, today, limit = 4 }: {
+export function LogList({ logs, today, limit = 4, nameMode = "display" }: {
   logs: HrDelegationTask["recentLogs"];
   today: string;
   limit?: number;
+  /** HR dashboard passes "legal"; every other surface keeps the chosen display name. */
+  nameMode?: "legal" | "display";
 }) {
   const rows = (logs ?? []).slice(0, limit);
   if (!rows.length) return null;
@@ -101,7 +103,11 @@ export function LogList({ logs, today, limit = 4 }: {
             <LogKindTag kind={log.kind} />
             {log.remark ?? ""}
           </span>
-          {log.authorName && <span className="shrink-0 text-[10px] text-zinc-400">{log.authorName}</span>}
+          {(nameMode === "legal" ? (log.authorLegalName || log.authorName) : log.authorName) && (
+            <span className="shrink-0 text-[10px] text-zinc-400">
+              {nameMode === "legal" ? (log.authorLegalName || log.authorName) : log.authorName}
+            </span>
+          )}
         </div>
       ))}
     </div>
@@ -124,14 +130,19 @@ export interface TaskCardProps {
   showAssignee?: boolean;
   showHistory?: boolean;
   compact?: boolean;
+  /** HR dashboard passes "legal"; every other surface keeps the chosen display name. */
+  nameMode?: "legal" | "display";
 }
 
 export default function TaskCard({
   task, mode, today = "", selfMemberId = null, onSave,
   onEdit, onDelete, onOpenHistory,
-  showAssignee = true, showHistory = true, compact = false,
+  showAssignee = true, showHistory = true, compact = false, nameMode = "display",
 }: TaskCardProps) {
   const status = task.status;
+  const assigneeName = nameMode === "legal"
+    ? (task.assignedToLegalName || task.assignedToName)
+    : task.assignedToName;
   const [remark, setRemark] = useState("");
   const [busyCount, setBusyCount] = useState(0);
   const busy = busyCount > 0;
@@ -225,8 +236,8 @@ export default function TaskCard({
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
             {showAssignee && (
               <span className="inline-flex items-center gap-1 font-semibold text-zinc-700 dark:text-zinc-300">
-                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-500/10 text-[9px] font-extrabold text-indigo-500">{initials(task.assignedToName)}</span>
-                {task.assignedToName ?? "Unassigned"}
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-500/10 text-[9px] font-extrabold text-indigo-500">{initials(assigneeName)}</span>
+                {assigneeName ?? "Unassigned"}
               </span>
             )}
             <span>{dateLabel(task.dueDate)}{task.dueTime ? ` · ${timeLabel(task.dueTime)}` : ""}</span>
@@ -255,7 +266,7 @@ export default function TaskCard({
         )}
       </div>
 
-      {showHistory && logs.length > 0 && <LogList logs={logs} today={today} />}
+      {showHistory && logs.length > 0 && <LogList logs={logs} today={today} nameMode={nameMode} />}
 
       <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
         <select

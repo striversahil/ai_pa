@@ -11,6 +11,8 @@ export interface HrAsset {
   id: string;
   memberId: string;
   memberName: string;
+  /** Original/legal name — HR dashboard only; other surfaces use memberName. */
+  memberLegalName?: string;
   memberDesignation: string | null;
   assetTypeId: string;
   assetTypeName: string;

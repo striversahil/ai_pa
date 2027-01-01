@@ -7,7 +7,7 @@ import { invalidateHumanResourcesCache } from './cache';
 import { dateRangesOverlap, leaveDaysFor } from './leave-requests-parse';
 import { allocatePaidDays } from './policy';
 import { leaveTypeRules } from './leave-types';
-import { displayNameForLabel, employeeDisplayName, type DisplayNameIndex } from '../../shared/employee-name';
+import { displayNameForLabel, employeeDisplayName, employeeLegalName, legalNameForLabel, type DisplayNameIndex } from '../../shared/employee-name';
 import { loadDisplayNameIndex } from '../../shared/employee-name-store';
 
 export function leaveJson(row: any, holidays?: Set<string>, names?: DisplayNameIndex) {
@@ -19,6 +19,8 @@ export function leaveJson(row: any, holidays?: Set<string>, names?: DisplayNameI
     id: String(row.id),
     memberId: String(row.memberId),
     memberName: row.member ? employeeDisplayName(row.member) : null,
+    // HR dashboard always shows the legal name; every other surface uses memberName.
+    memberLegalName: row.member ? employeeLegalName(row.member) : null,
     leaveType: row.leaveType ?? 'other',
     paid: row.paid !== false,
     paidDays: row.paidDays === null || row.paidDays === undefined ? null : Number(row.paidDays),
@@ -31,9 +33,11 @@ export function leaveJson(row: any, holidays?: Set<string>, names?: DisplayNameI
     status: row.status ?? 'approved',
     durationType,
     requestedBy: names && row.requestedBy ? displayNameForLabel(names, row.requestedBy) : (row.requestedBy ?? null),
+    requestedByLegalName: names && row.requestedBy ? legalNameForLabel(names, row.requestedBy) : (row.requestedBy ?? null),
     fromTime: row.fromTime ?? null,
     toTime: row.toTime ?? null,
     decidedBy: names && row.decidedBy ? displayNameForLabel(names, row.decidedBy) : (row.decidedBy ?? null),
+    decidedByLegalName: names && row.decidedBy ? legalNameForLabel(names, row.decidedBy) : (row.decidedBy ?? null),
     decidedAt: row.decidedAt ?? null,
     decisionNote: row.decisionNote ?? null,
     updatedAt: row.updatedAt ?? null,

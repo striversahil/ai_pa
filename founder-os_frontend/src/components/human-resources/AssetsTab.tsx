@@ -49,7 +49,7 @@ export default function AssetsTab({ canManage }: { canManage: boolean }) {
       if (status && a.status !== status) return false;
       if (typeId && a.assetTypeId !== typeId) return false;
       if (!q) return true;
-      return [a.memberName, a.memberDesignation, a.assetTypeName, a.label, a.identifier, a.specs]
+      return [a.memberLegalName, a.memberName, a.memberDesignation, a.assetTypeName, a.label, a.identifier, a.specs]
         .some((v) => String(v ?? "").toLowerCase().includes(q));
     });
   }, [assets, query, status, typeId]);
@@ -106,7 +106,7 @@ export default function AssetsTab({ canManage }: { canManage: boolean }) {
   };
 
   const remove = async (asset: HrAsset) => {
-    if (!confirm("Remove " + asset.assetTypeName + " from " + (asset.memberName || "this employee") + "?")) return;
+    if (!confirm("Remove " + asset.assetTypeName + " from " + (asset.memberLegalName || asset.memberName || "this employee") + "?")) return;
     setBusy(true); setErr(null);
     try { await removeAsset(asset.id); dash.refresh(); }
     catch (e) { setErr(e instanceof Error ? e.message : "Remove failed"); }
@@ -186,7 +186,7 @@ export default function AssetsTab({ canManage }: { canManage: boolean }) {
               ) : filtered.map((asset) => (
                 <tr key={asset.id} className="border-t border-zinc-100 align-top dark:border-zinc-800">
                   <td className="px-3 py-2">
-                    <div className="font-bold">{asset.memberName}</div>
+                    <div className="font-bold">{asset.memberLegalName || asset.memberName}</div>
                     <div className="text-[10px] text-zinc-500">{asset.memberDesignation || "—"}</div>
                   </td>
                   <td className="px-3 py-2">

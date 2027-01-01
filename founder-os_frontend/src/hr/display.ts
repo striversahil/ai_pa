@@ -13,6 +13,8 @@ export function cleanDisplayNameMode(value: unknown): DisplayNameMode {
 
 export interface EmployeeNameFields {
   name?: string | null;
+  /** Computed payload label (never the source of truth for employeeDisplayName). */
+  displayName?: string | null;
   characterName?: string | null;
   useCharacterName?: boolean | null;
   displayNameMode?: string | null;
@@ -42,4 +44,15 @@ export function employeeDisplayName(member: EmployeeNameFields | null | undefine
   }
   if (mode === 'character' || mode === 'designation') return legal;
   return legal;
+}
+
+/**
+ * The original/legal name (the HR register's `name`). Used ONLY by the HR
+ * dashboard, which always shows the Full name; every other surface uses the
+ * employee's chosen `employeeDisplayName()`. Falls back to a computed display
+ * label only when the legal name is blank.
+ */
+export function employeeLegalName(member: EmployeeNameFields | null | undefined): string {
+  if (!member) return "";
+  return cleanDisplayName(member.name) || cleanDisplayName(member.displayName) || employeeDisplayName(member);
 }

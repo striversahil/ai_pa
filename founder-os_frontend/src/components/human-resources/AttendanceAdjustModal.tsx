@@ -6,6 +6,7 @@
 import React, { useState } from "react";
 import Modal from "../Modal";
 import { adjustAttendance } from "@/hr/api";
+import { employeeLegalName } from "@/hr/display";
 import {
   ATTENDANCE_STATUSES, ATTENDANCE_STATUS_LABEL,
   type AttendanceStatus, type HrAttendanceRow,
@@ -27,7 +28,7 @@ export default function AttendanceAdjustModal({ row, date, onClose, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const name = row.member.displayName || row.member.name;
+  const name = employeeLegalName(row.member);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

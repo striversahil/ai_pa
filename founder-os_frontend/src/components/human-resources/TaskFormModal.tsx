@@ -9,13 +9,15 @@ import {
 import { jsonRequest, readError } from "@/hr/api";
 import { todayIST } from "@/hr/format";
 
-export default function TaskFormModal({ task, roster, mode = "manager", selfMemberId, onClose, onSaved }: {
+export default function TaskFormModal({ task, roster, mode = "manager", selfMemberId, nameMode = "display", onClose, onSaved }: {
   task?: HrTask | null;
   roster: HrMember[];
   /** manager = HR assigning work; self = employee adding to their own list; peer = employee delegating to anyone. */
   mode?: "manager" | "self" | "peer";
   /** Roster member of the employee (self mode only — the server forces it anyway). */
   selfMemberId?: string | null;
+  /** HR dashboard passes "legal"; every other surface keeps the chosen display name. */
+  nameMode?: "legal" | "display";
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -84,7 +86,9 @@ export default function TaskFormModal({ task, roster, mode = "manager", selfMemb
         ? (editing ? "Update the details of your task" : "Add a task to your own list — HR can see it")
         : mode === "peer"
           ? (editing ? (task?.assignedToName ?? undefined) : "Assign work to anyone on the team")
-          : (editing ? task?.assignedToName ?? undefined : "Assign an HR task with a due date and time")}
+          : (editing
+            ? (nameMode === "legal" ? (task?.assignedToLegalName || task?.assignedToName) : task?.assignedToName) ?? undefined
+            : "Assign an HR task with a due date and time")}
       onClose={onClose}
     >
       <form onSubmit={submit} className="space-y-3">
@@ -103,7 +107,7 @@ export default function TaskFormModal({ task, roster, mode = "manager", selfMemb
               <select value={assignedToId} onChange={(e) => setAssignedToId(e.target.value)} className={field}>
                 {roster.length === 0 && <option value="">Add a team member first</option>}
                 {roster.map((m) => (
-                  <option key={m.id} value={m.id}>{m.displayName || m.name}{m.designation ? ` · ${m.designation}` : ""}</option>
+                  <option key={m.id} value={m.id}>{(nameMode === "legal" ? (m.name || m.displayName) : (m.displayName || m.name))}{m.designation ? ` · ${m.designation}` : ""}</option>
                 ))}
               </select>
             </div>

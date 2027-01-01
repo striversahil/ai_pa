@@ -5,6 +5,7 @@ import Modal from "../Modal";
 import { LEAVE_DURATIONS, LEAVE_DURATION_LABEL, type HrEmployee, type HrLeave, type HrLeaveType, type LeaveDuration } from "@/hr/types";
 import { leaveTypeOptions, paidDefaultFor } from "@/hr/leave-types";
 import { jsonRequest, readError } from "@/hr/api";
+import { employeeLegalName } from "@/hr/display";
 import { todayIST } from "@/hr/format";
 
 const field = "w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-indigo-500";
@@ -67,7 +68,7 @@ export default function LeaveFormModal({ leave, employees, leaveTypes = [], onCl
           <label className={label}>Employee</label>
           <select value={form.memberId} onChange={(e) => set("memberId", e.target.value)} className={field}>
             <option value="">Select employee</option>
-            {employees.map((emp) => <option key={emp.id} value={emp.id}>{emp.displayName || emp.name}{emp.employeeCode ? ` · ${emp.employeeCode}` : ""}{emp.active ? "" : " (inactive)"}</option>)}
+            {employees.map((emp) => <option key={emp.id} value={emp.id}>{employeeLegalName(emp)}{emp.employeeCode ? ` · ${emp.employeeCode}` : ""}{emp.active ? "" : " (inactive)"}</option>)}
           </select>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">

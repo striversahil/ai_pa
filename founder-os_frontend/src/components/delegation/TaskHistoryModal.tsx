@@ -11,11 +11,13 @@ import { dateLabel, timeLabel } from "@/hr/format";
 import { STATUS_LABEL, type HrTaskLog, type TaskStatus } from "@/hr/types";
 
 export default function TaskHistoryModal({
-  taskId, title, today, onClose,
+  taskId, title, today, nameMode = "display", onClose,
 }: {
   taskId: string;
   title: string;
   today: string;
+  /** HR dashboard passes "legal"; every other surface keeps the chosen display name. */
+  nameMode?: "legal" | "display";
   onClose: () => void;
 }) {
   const q = useLiveQuery(
@@ -31,7 +33,7 @@ export default function TaskHistoryModal({
         {task && (
           <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 px-3 py-2 text-[11px] text-zinc-600 dark:text-zinc-300">
             <div className="flex flex-wrap items-center gap-1.5">
-              <b>{task.assignedToName ?? "Unassigned"}</b>
+              <b>{(nameMode === "legal" ? (task.assignedToLegalName || task.assignedToName) : task.assignedToName) ?? "Unassigned"}</b>
               <span>·</span>
               <span>
                 {dateLabel(task.dueDate)}
@@ -68,7 +70,11 @@ export default function TaskHistoryModal({
                   <LogKindTag kind={log.kind} />
                   <span className="whitespace-pre-wrap">{log.remark ?? ""}</span>
                 </div>
-                {log.authorName && <span className="shrink-0 text-[10px] text-zinc-400">{log.authorName}</span>}
+                {(nameMode === "legal" ? (log.authorLegalName || log.authorName) : log.authorName) && (
+                  <span className="shrink-0 text-[10px] text-zinc-400">
+                    {nameMode === "legal" ? (log.authorLegalName || log.authorName) : log.authorName}
+                  </span>
+                )}
               </div>
             ))}
           </div>

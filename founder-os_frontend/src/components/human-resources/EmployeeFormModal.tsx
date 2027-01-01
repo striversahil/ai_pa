@@ -8,7 +8,7 @@ import { EMPLOYMENT_TYPES, EMPLOYMENT_TYPE_LABEL, type DisplayNameMode, type Emp
 import { jsonRequest, listShifts, readError } from "@/hr/api";
 import { fileToDataUrl, uploadMediaFile } from "@/lib/imageFiles";
 import { initials, todayIST } from "@/hr/format";
-import { employeeDisplayName } from "@/hr/display";
+import { employeeDisplayName, employeeLegalName } from "@/hr/display";
 
 const field = "w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-indigo-500";
 const label = "block text-[11px] font-bold uppercase tracking-wide text-zinc-500 mb-1";
@@ -162,7 +162,7 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
           {form.photoUrl ? (
             <img src={form.photoUrl} alt="" className="h-16 w-16 rounded-2xl border border-zinc-200 object-cover dark:border-zinc-700" loading="lazy" decoding="async" />
           ) : (
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-500/10 text-lg font-extrabold text-indigo-500">{initials(previewName)}</div>
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-500/10 text-lg font-extrabold text-indigo-500">{initials(employeeLegalName(form) || previewName)}</div>
           )}
           <div className="flex flex-wrap items-center gap-2">
             <label className="cursor-pointer rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-bold text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700">
@@ -178,7 +178,7 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
           <div className="grid gap-2 sm:grid-cols-2">
             <div><label className={label}>Full name</label><input value={form.name} onChange={(e) => set("name", e.target.value)} className={field} autoFocus /></div>
             <div className="sm:col-span-2 rounded-lg border border-zinc-200 dark:border-zinc-800 p-3 space-y-2">
-              <span className={label}>Display name across the dashboard</span>
+              <span className={label}>Display name outside HR dashboard</span>
               <div className="flex flex-wrap gap-2">
                 {([
                   { value: "legal", label: "Official name", hint: "Full name" },
@@ -210,12 +210,12 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
                 </div>
               )}
               {form.displayNameMode === "designation" && !form.designation.trim() && (
-                <p className="text-xs font-semibold text-amber-600">Enter the designation below — it is shown as this person&apos;s name everywhere.</p>
+                <p className="text-xs font-semibold text-amber-600">Enter the designation below — it is shown as this person&apos;s name outside the HR dashboard.</p>
               )}
               <p className="text-xs text-zinc-500">
-                Shown everywhere as <span className="font-semibold text-zinc-700 dark:text-zinc-300">{previewName || "Employee name"}</span>
+                Outside the HR dashboard this shows as <span className="font-semibold text-zinc-700 dark:text-zinc-300">{previewName || "Employee name"}</span>
                 {form.displayNameMode === "legal" ? " (official-name display)" : form.displayNameMode === "character" ? " (character name alone — the legal name is never shown with it)" : " (designation as the name — seating them on the org chart changes it)"}
-                <br />Salary slips and statutory records always use the legal name.
+                <br />The HR dashboard always shows the legal Full name. Salary slips and statutory records always use the legal name.
               </p>
             </div>
             <div>
@@ -310,7 +310,7 @@ export default function EmployeeFormModal({ employee, onClose, onSaved }: {
         </div>
       </form>
       <DeactivateEmployeeDialog
-        employeeName={confirmDeactivate ? (employee?.displayName || employee?.name || "this employee") : null}
+        employeeName={confirmDeactivate ? (employee ? employeeLegalName(employee) : "this employee") : null}
         busy={busy}
         onCancel={() => setConfirmDeactivate(false)}
         onConfirm={() => { setConfirmDeactivate(false); void doSave(); }}

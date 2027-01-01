@@ -6,7 +6,7 @@
 // HR explicitly previews/applies this re-sync.
 import { prisma } from '../../shared/prisma';
 import { getD1Database } from '../../shared/prisma-d1';
-import { employeeDisplayName } from '../../shared/employee-name';
+import { employeeDisplayName, employeeLegalName } from '../../shared/employee-name';
 import { HrError } from './errors';
 import { normalizeMonth, istMonthStr } from './parse';
 import { monthRange } from './calendar';
@@ -127,6 +127,8 @@ export async function previewAllowanceResync(monthInput?: unknown) {
       id: String(leave.id),
       memberId: String(leave.memberId),
       memberName: member ? employeeDisplayName(member) : '',
+      // HR dashboard always shows the legal name; every other surface uses memberName.
+      memberLegalName: member ? employeeLegalName(member) : '',
       leaveType: String(leave.leaveType ?? 'other'),
       leaveTypeName: typeName.get(String(leave.leaveType ?? 'other')) ?? String(leave.leaveType ?? 'other'),
       startDate: String(leave.startDate),
@@ -141,7 +143,7 @@ export async function previewAllowanceResync(monthInput?: unknown) {
     };
   });
 
-  rows.sort((a, b) => a.memberName.localeCompare(b.memberName) || a.startDate.localeCompare(b.startDate));
+  rows.sort((a, b) => (a.memberLegalName || a.memberName).localeCompare(b.memberLegalName || b.memberName) || a.startDate.localeCompare(b.startDate));
   return {
     month,
     from: start,

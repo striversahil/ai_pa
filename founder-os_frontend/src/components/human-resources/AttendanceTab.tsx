@@ -8,6 +8,7 @@ import {
 } from "@/hr/types";
 import { leaveTypeName } from "@/hr/leave-types";
 import { dateLabel, hoursLabel, initials, isSunday, shiftDate, todayIST } from "@/hr/format";
+import { employeeLegalName } from "@/hr/display";
 import { OfficeQr } from "@/components/attendance/OfficeQr";
 import { Devices as AttendanceDevices } from "@/components/attendance/Devices";
 import AttendanceAdjustModal from "./AttendanceAdjustModal";
@@ -44,7 +45,7 @@ export default function AttendanceTab() {
   const employees = useMemo(
     () => (roster.data?.day.rows ?? []).map((row) => ({
       id: row.member.id,
-      name: row.member.displayName || row.member.name,
+      name: employeeLegalName(row.member),
       employeeCode: row.member.employeeCode ?? null,
       designation: row.member.designation ?? null,
     })),
@@ -165,9 +166,9 @@ function AttendanceRecords({ tab, onTab }: { tab: TabKey; onTab: (t: TabKey) => 
                   <tr key={row.member.id} className="border-t border-zinc-100 dark:border-zinc-800/80">
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-2">
-                        {row.member.photoUrl ? <img src={row.member.photoUrl} alt="" className="h-7 w-7 rounded-lg object-cover" loading="lazy" decoding="async" /> : <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/10 text-[10px] font-extrabold text-indigo-500">{initials(row.member.displayName || row.member.name)}</div>}
+                        {row.member.photoUrl ? <img src={row.member.photoUrl} alt="" className="h-7 w-7 rounded-lg object-cover" loading="lazy" decoding="async" /> : <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/10 text-[10px] font-extrabold text-indigo-500">{initials(employeeLegalName(row.member))}</div>}
                         <div>
-                          <div className="font-bold">{row.member.displayName || row.member.name}</div>
+                          <div className="font-bold">{employeeLegalName(row.member)}</div>
                           <div className="text-[10px] text-zinc-500">{row.member.designation || row.member.employeeCode || "—"}</div>
                         </div>
                       </div>

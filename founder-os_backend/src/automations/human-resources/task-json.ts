@@ -3,7 +3,7 @@
 // board (delegation.ts) so both always expose the same shape.
 // Mirrors founder-os_frontend/src/hr/types.ts (HrTask / HrTaskLog).
 import { isTaskOverdue } from './parse';
-import { employeeDisplayName } from '../../shared/employee-name';
+import { employeeDisplayName, employeeLegalName } from '../../shared/employee-name';
 
 export function taskJson(row: any, today: string, nowTime: string, completedAt: string | null = null) {
   return {
@@ -12,6 +12,8 @@ export function taskJson(row: any, today: string, nowTime: string, completedAt: 
     description: row.description ?? null,
     assignedToId: row.assignedToId ?? null,
     assignedToName: row.assignedTo ? employeeDisplayName(row.assignedTo) : null,
+    // HR dashboard always shows the legal name; every other surface uses assignedToName.
+    assignedToLegalName: row.assignedTo ? employeeLegalName(row.assignedTo) : null,
     assignedToDesignation: row.assignedTo?.designation ?? null,
     dueDate: row.dueDate ?? null,
     dueTime: row.dueTime ?? null,

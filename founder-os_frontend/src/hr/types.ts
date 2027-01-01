@@ -120,6 +120,8 @@ export interface HrPolicyResyncRow {
   id: string;
   memberId: string;
   memberName: string;
+  /** Original/legal name — HR dashboard only; other surfaces use memberName. */
+  memberLegalName?: string;
   leaveType: string;
   leaveTypeName: string;
   startDate: string;
@@ -204,6 +206,8 @@ export const PAYMENT_MODE_LABEL: Record<PaymentMode, string> = {
 export interface HrSelf {
   selfId: string;
   selfName: string;
+  /** Original/legal name for the HR dashboard header (other surfaces use selfName). */
+  legalName?: string;
   designation: string | null;
 }
 
@@ -410,6 +414,8 @@ export interface HrLeave {
   id: string;
   memberId: string;
   memberName: string | null;
+  /** Original/legal name — HR dashboard only; other surfaces use memberName. */
+  memberLegalName?: string | null;
   leaveType: LeaveType;
   paid: boolean;
   /** Paid portion of `days` from the policy allowance (null = legacy `paid`). */
@@ -423,9 +429,11 @@ export interface HrLeave {
   status?: LeaveStatus;
   durationType?: LeaveDuration;
   requestedBy?: string | null;
+  requestedByLegalName?: string | null;
   fromTime?: string | null;
   toTime?: string | null;
   decidedBy?: string | null;
+  decidedByLegalName?: string | null;
   decidedAt?: string | null;
   decisionNote?: string | null;
   updatedAt?: string | null;
@@ -537,6 +545,8 @@ export interface HrTask {
   description: string | null;
   assignedToId: string | null;
   assignedToName: string | null;
+  /** Original/legal name — HR dashboard only; other surfaces use assignedToName. */
+  assignedToLegalName?: string | null;
   assignedToDesignation: string | null;
   dueDate: string | null;
   dueTime: string | null;
@@ -829,8 +839,10 @@ export interface HrPerformanceDelegation {
   origin: TaskOrigin;
   fromMemberId: string | null;
   fromName: string;
+  fromLegalName?: string;
   toMemberId: string | null;
   toName: string;
+  toLegalName?: string;
   dueDate: string | null;
   dueTime: string | null;
   priority: TaskPriority;
@@ -839,6 +851,7 @@ export interface HrPerformanceDelegation {
   latestRemark: string | null;
   latestAt: string | null;
   latestAuthor: string | null;
+  latestAuthorLegal?: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -918,6 +931,8 @@ export interface HrTaskLog {
   status: TaskStatus | null;
   remark: string | null;
   authorName: string | null;
+  /** Original/legal name — HR dashboard only; other surfaces use authorName. */
+  authorLegalName?: string | null;
   createdAt: string | null;
 }
 

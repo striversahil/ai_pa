@@ -8,7 +8,7 @@ import { istDateStr, istMonthStr, istTimeStr, isValidDate, isTaskOverdue as isOv
 import { monthRange } from './calendar';
 import { attendanceSummary } from './attendance';
 import { listLeaveTypes } from './leave-types';
-import { displayNameForLabel, employeeDisplayName } from '../../shared/employee-name';
+import { displayNameForLabel, employeeDisplayName, employeeLegalName, legalNameForLabel } from '../../shared/employee-name';
 import { loadDisplayNameIndex } from '../../shared/employee-name-store';
 import { listLogsForTasks, latestDoneDates } from './task-logs';
 
@@ -101,9 +101,15 @@ export async function memberPerformance(memberId: string, monthInput?: unknown) 
     const row = memberById.get(String(mid ?? ''));
     return row ? employeeDisplayName(row) : '';
   };
+  const legalNameOfMember = (mid: unknown) => {
+    const row = memberById.get(String(mid ?? ''));
+    return row ? employeeLegalName(row) : '';
+  };
   const nameFor = (value: any) => displayNameForLabel(names, value);
+  const legalFor = (value: any) => legalNameForLabel(names, value);
 
   const selfName = employeeDisplayName(member);
+  const selfLegalName = employeeLegalName(member);
   const delegations = [...taskRows]
     .sort((a, b) => {
       const ua = String(a.updatedAt ?? '');
@@ -115,11 +121,22 @@ export async function memberPerformance(memberId: string, monthInput?: unknown) 
       const origin = t.origin === 'self' ? 'self' : t.origin === 'peer' ? 'peer' : 'hr';
       const creatorMemberId = t.createdByMemberId ? String(t.createdByMemberId) : null;
       let fromName = '';
-      if (creatorMemberId) fromName = nameOfMember(creatorMemberId);
-      else if (origin === 'self' && String(t.assignedToId ?? '') === id) fromName = selfName;
-      else fromName = nameFor(t.createdBy) || (origin === 'hr' ? 'HR' : selfName);
+      let fromLegalName = '';
+      if (creatorMemberId) {
+        fromName = nameOfMember(creatorMemberId);
+        fromLegalName = legalNameOfMember(creatorMemberId);
+      } else if (origin === 'self' && String(t.assignedToId ?? '') === id) {
+        fromName = selfName;
+        fromLegalName = selfLegalName;
+      } else {
+        const fallback = origin === 'hr' ? 'HR' : selfName;
+        const legalFallback = origin === 'hr' ? 'HR' : selfLegalName;
+        fromName = nameFor(t.createdBy) || fallback;
+        fromLegalName = legalFor(t.createdBy) || legalFallback;
+      }
       const toMember = t.assignedTo ?? memberById.get(String(t.assignedToId ?? ''));
       const toName = toMember ? employeeDisplayName(toMember) : (String(t.assignedToId ?? '') === id ? selfName : 'Unassigned');
+      const toLegalName = toMember ? employeeLegalName(toMember) : (String(t.assignedToId ?? '') === id ? selfLegalName : 'Unassigned');
       const latest = latestByTask.get(String(t.id));
       return {
         id: String(t.id),
@@ -128,8 +145,10 @@ export async function memberPerformance(memberId: string, monthInput?: unknown) 
         origin,
         fromMemberId: creatorMemberId,
         fromName,
+        fromLegalName,
         toMemberId: t.assignedToId ? String(t.assignedToId) : null,
         toName,
+        toLegalName,
         dueDate: t.dueDate ?? null,
         dueTime: t.dueTime ?? null,
         priority: t.priority ?? 'normal',
@@ -138,6 +157,7 @@ export async function memberPerformance(memberId: string, monthInput?: unknown) 
         latestRemark: latest?.remark ?? t.remark ?? null,
         latestAt: latest?.createdAt ?? t.updatedAt ?? null,
         latestAuthor: latest?.authorName ? nameFor(latest.authorName) : null,
+        latestAuthorLegal: latest?.authorName ? legalFor(latest.authorName) : null,
         createdAt: t.createdAt ?? null,
         updatedAt: t.updatedAt ?? null,
       };

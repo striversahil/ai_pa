@@ -24,7 +24,7 @@ import {
   dayCounts, delegationDate, groupLogsByTask, needsUpdateToday, reopenRequiresReason,
 } from './delegation-parse';
 import type { HrSelf } from './types';
-import { displayNameForLabel, employeeDisplayName } from '../../shared/employee-name';
+import { displayNameForLabel, employeeDisplayName, employeeLegalName, legalNameForLabel } from '../../shared/employee-name';
 import { loadDisplayNameIndex } from '../../shared/employee-name-store';
 
 const TASK_TAKE = 500;
@@ -87,6 +87,7 @@ export async function getDelegationBoard(opts: {
   const self = await resolveSelfHumanResourcesMember(null, opts.me);
   const names = await loadDisplayNameIndex();
   const nameFor = (value: any) => displayNameForLabel(names, value);
+  const legalFor = (value: any) => legalNameForLabel(names, value);
 
   const rosterRows = (await prisma.humanResourcesMember.findMany({
     where: { deleted: false }, orderBy: { order: 'asc' },
@@ -168,6 +169,7 @@ export async function getDelegationBoard(opts: {
       status: row.status ?? null,
       remark: row.remark ?? null,
       authorName: nameFor(row.authorName),
+      authorLegalName: legalFor(row.authorName),
       createdAt: row.createdAt ?? null,
     })),
     needsUpdate: !isManager && String((task as any).assignedToId ?? '') === String(self?.selfId ?? '')
@@ -254,10 +256,12 @@ export async function getDelegationBoard(opts: {
       taskTitle: task?.title ?? 'Task',
       memberId: log.memberId ?? null,
       memberName: log.memberId ? employeeDisplayName(rosterById.get(String(log.memberId))) : '',
+      memberLegalName: log.memberId ? employeeLegalName(rosterById.get(String(log.memberId))) : '',
       kind: log.kind === 'status' ? 'status' : 'remark',
       status: log.status ?? null,
       remark: log.remark ?? null,
       authorName: nameFor(log.authorName),
+      authorLegalName: legalFor(log.authorName),
       logDate: String(log.logDate ?? ''),
       createdAt: log.createdAt ?? null,
     };
@@ -476,6 +480,7 @@ export async function getTaskHistory(id: string, me: any, limit = 100) {
       status: row.status ?? null,
       remark: row.remark ?? null,
       authorName: displayNameForLabel(names, row.authorName),
+      authorLegalName: legalNameForLabel(names, row.authorName),
       createdAt: row.createdAt ?? null,
     })),
   };

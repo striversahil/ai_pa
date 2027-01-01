@@ -94,4 +94,23 @@ describe('employee display name', () => {
     assert.doesNotMatch(payroll, /displayName: employeeDisplayName\(member\)/);
     assert.match(payroll, /String\(member\.name \?\? ''\)/);
   });
+
+  it('employeeLegalName always returns the legal Full name (HR dashboard rule) and mirrors', () => {
+    for (const row of CASES) assert.equal(fe.employeeLegalName(row), be.employeeLegalName(row), `mirror case ${JSON.stringify(row)}`);
+    assert.equal(be.employeeLegalName({ name: 'Rahul Singh', characterName: 'Iron Man', displayNameMode: 'character' }), 'Rahul Singh');
+    assert.equal(be.employeeLegalName({ name: 'Rahul Singh', designation: 'Sr. Sales Executive', displayNameMode: 'designation' }), 'Rahul Singh');
+    assert.equal(be.employeeLegalName({ name: '', characterName: 'Iron Man', displayNameMode: 'character' }), 'Iron Man');
+    assert.equal(be.employeeLegalName(null), '');
+  });
+
+  it('legal lookup maps mirror display lookup keys (audit labels resolve to original names)', () => {
+    const index = be.buildDisplayNameIndex([
+      { name: 'Legal A', characterName: 'Hero A', displayNameMode: 'character', loginEmail: 'a@x.com', email: 'shared@x.com' },
+      { name: 'Legal B', characterName: 'Hero B', displayNameMode: 'designation', designation: 'Sales Head', loginEmail: 'b@x.com', email: 'shared@x.com' },
+    ], [{ id: 'u1', name: 'Auth A', email: 'a@x.com', displayName: 'Auth Display' }]);
+    assert.equal(be.displayNameForLabel(index, 'Hero A'), 'Hero A');
+    assert.equal(be.legalNameForLabel(index, 'Hero A'), 'Legal A');
+    assert.equal(be.displayNameForLabel(index, 'a@x.com'), 'Hero A');
+    assert.equal(be.legalNameForLabel(index, 'a@x.com'), 'Legal A');
+  });
 });

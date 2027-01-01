@@ -7,6 +7,7 @@ import React, { useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveData";
 import { fetchAttendanceSummaryRange } from "@/hr/api";
 import { dateLabel, hoursLabel, shortDate, todayIST } from "@/hr/format";
+import { employeeLegalName } from "@/hr/display";
 import { leaveTypeName } from "@/hr/leave-types";
 import { ATTENDANCE_PERIODS, attendancePresetRange, type AttendancePeriod } from "@/hr/attendance-range";
 import type {
@@ -50,7 +51,7 @@ function NotMarkedDrawer({ row, onClose, onAdjust }: {
   onClose: () => void;
   onAdjust: (date: string) => void;
 }) {
-  const name = row.member.displayName || row.member.name;
+  const name = employeeLegalName(row.member);
   return (
     <Modal title={`Not marked · ${name}`} subtitle={`${row.notMarkedDates.length} working day(s) without attendance or approved leave`} onClose={onClose}>
       <div className="space-y-2">
@@ -184,7 +185,7 @@ export default function AttendanceSummaryTab() {
               ) : rows.map((row) => (
                 <tr key={row.member.id} className="border-t border-zinc-100 dark:border-zinc-800/80">
                   <td className="px-3 py-2">
-                    <div className="font-bold">{row.member.displayName || row.member.name}</div>
+                    <div className="font-bold">{employeeLegalName(row.member)}</div>
                     <div className="text-[10px] text-zinc-500">{row.member.designation || row.member.employeeCode || "—"}</div>
                   </td>
                   <td className="px-2 py-2 font-bold text-emerald-600 dark:text-emerald-400">{row.present}</td>

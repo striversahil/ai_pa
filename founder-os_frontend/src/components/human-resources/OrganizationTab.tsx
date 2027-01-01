@@ -10,7 +10,7 @@
 import dynamic from "next/dynamic";
 import { useMemo, useState } from "react";
 import { useLiveDashboard } from "@/hooks/useLiveData";
-import { deleteChartPosition, fetchOrgChart, fetchOrgPeople, fetchOrgRegions, type OrgChartPosition, type OrgPerson } from "@/org/api";
+import { deleteChartPosition, fetchOrgChart, fetchOrgPeople, fetchOrgRegions, orgEmployeeName, type OrgChartPosition, type OrgNameMode, type OrgPerson } from "@/org/api";
 import OrgInspector from "@/org/OrgInspector";
 import OrgPersonDrawer from "@/org/OrgPersonDrawer";
 import { rosterTypeFor } from "@/org/access";
@@ -18,10 +18,12 @@ import ChartPositionModal from "./ChartPositionModal";
 
 const OrgGraphCanvas = dynamic(() => import("@/org/OrgGraphCanvas"), { ssr: false });
 
-export default function OrganizationTab({ department, chartEditable = true }: {
+export default function OrganizationTab({ department, chartEditable = true, nameMode = "display" }: {
   department?: string;
   /** False at the Sales Controller mount: the chart structure is HR-owned. */
   chartEditable?: boolean;
+  /** HR dashboard passes "legal"; every other mount keeps the chosen display name. */
+  nameMode?: OrgNameMode;
 } = {}) {
   const dash = useLiveDashboard(async () => {
     const [org, chart, regionCatalog] = await Promise.all([
@@ -135,6 +137,7 @@ export default function OrganizationTab({ department, chartEditable = true }: {
               positions={positions}
               people={selectedPeople}
               canManage={canManageChart}
+              nameMode={nameMode}
               onEdit={setEditing}
               onEditPosition={(p) => setPositionForm({ open: true, position: p })}
               onDeletePosition={removePosition}
@@ -157,7 +160,7 @@ export default function OrganizationTab({ department, chartEditable = true }: {
                 onClick={() => setEditing(p)}
                 className="rounded-full border border-amber-500/30 bg-white px-2 py-0.5 text-[11px] dark:bg-zinc-950"
               >
-                <span className="font-semibold text-zinc-700 dark:text-zinc-200">{p.employee.displayName || p.employee.name}</span>
+                <span className="font-semibold text-zinc-700 dark:text-zinc-200">{orgEmployeeName(p.employee, nameMode)}</span>
                 <span className="text-zinc-400"> · {p.employee.designation || "Sales"}</span>
               </button>
             ))}
@@ -176,7 +179,7 @@ export default function OrganizationTab({ department, chartEditable = true }: {
                 onClick={() => setEditing(p)}
                 className="rounded-full border border-amber-500/30 bg-white px-2 py-0.5 text-[11px] dark:bg-zinc-950"
               >
-                <span className="font-semibold text-zinc-700 dark:text-zinc-200">{p.employee.displayName || p.employee.name}</span>
+                <span className="font-semibold text-zinc-700 dark:text-zinc-200">{orgEmployeeName(p.employee, nameMode)}</span>
                 <span className="text-zinc-400"> · {p.employee.designation}</span>
               </button>
             ))}
@@ -190,6 +193,7 @@ export default function OrganizationTab({ department, chartEditable = true }: {
           positions={positions}
           people={people}
           regions={regionCatalog.regions}
+          nameMode={nameMode}
           onClose={() => setEditing(null)}
           onSaved={() => dash.refresh()}
         />

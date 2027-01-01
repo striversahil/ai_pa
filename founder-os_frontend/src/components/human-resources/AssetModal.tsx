@@ -63,7 +63,7 @@ export default function AssetModal({
             <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-zinc-500">Employee</label>
             <select value={memberId} onChange={(e) => setMemberId(e.target.value)} className={field}>
               <option value="">Select employee…</option>
-              {members.map((m) => <option key={m.id} value={m.id}>{m.displayName || m.name}{m.designation ? " · " + m.designation : ""}</option>)}
+              {members.map((m) => <option key={m.id} value={m.id}>{m.name || m.displayName}{m.designation ? " · " + m.designation : ""}</option>)}
             </select>
           </div>
           <div>

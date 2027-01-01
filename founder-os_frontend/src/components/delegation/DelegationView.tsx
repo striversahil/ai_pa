@@ -63,7 +63,8 @@ export default function DelegationView() {
 
   const filterName = useMemo(() => {
     if (!memberFilter) return null;
-    return data?.team?.find((row) => row.memberId === memberFilter)?.name
+    const row = data?.team?.find((r) => r.memberId === memberFilter);
+    return (row ? (row.displayName || row.name) : null)
       ?? data?.meta.self?.selfName
       ?? "member";
   }, [data, memberFilter]);

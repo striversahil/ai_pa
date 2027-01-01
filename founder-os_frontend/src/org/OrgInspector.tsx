@@ -7,7 +7,7 @@
 // (one chart position per role) — the inspector shows each login's
 // role-derived positions so the chart reads cleanly. Edit opens the person
 // drawer (position, sales fields, active only — never access).
-import type { OrgChartPosition, OrgPerson } from "@/org/api";
+import { orgEmployeeName, type OrgChartPosition, type OrgNameMode, type OrgPerson } from "@/org/api";
 import { positionFromChart, responsibilityLine } from "@/hr/organization";
 import { relActive } from "@/lib/format";
 import { rosterTypeFor } from "@/org/access";
@@ -54,11 +54,12 @@ function SalesLine({ p }: { p: OrgPerson }) {
   );
 }
 
-export default function OrgInspector({ position, positions, people, canManage, onEdit, onEditPosition, onDeletePosition, onClose }: {
+export default function OrgInspector({ position, positions, people, canManage, nameMode = "display", onEdit, onEditPosition, onDeletePosition, onClose }: {
   position: OrgChartPosition;
   positions: OrgChartPosition[];
   people: OrgPerson[];
   canManage: boolean;
+  nameMode?: OrgNameMode;
   onEdit: (p: OrgPerson) => void;
   onEditPosition: (p: OrgChartPosition) => void;
   onDeletePosition: (p: OrgChartPosition) => void;
@@ -118,7 +119,7 @@ export default function OrgInspector({ position, positions, people, canManage, o
           <div key={p.employee.id} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="truncate text-[13px] font-bold text-zinc-900 dark:text-zinc-100">{p.employee.displayName || p.employee.name}</div>
+                <div className="truncate text-[13px] font-bold text-zinc-900 dark:text-zinc-100">{orgEmployeeName(p.employee, nameMode)}</div>
                 <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
                   <span className={`h-1.5 w-1.5 rounded-full ${p.login ? "bg-emerald-500" : "bg-amber-400"}`} />
                   {p.login ? relActive(p.login.lastLoginAt) : "No login linked"}
@@ -158,7 +159,7 @@ export default function OrgInspector({ position, positions, people, canManage, o
           <div className="mt-1 space-y-1">
             {inactive.map((p) => (
               <div key={p.employee.id} className="flex items-center justify-between gap-2 rounded-lg bg-zinc-50 px-2 py-1 dark:bg-zinc-900">
-                <span className="truncate">{p.employee.displayName || p.employee.name}</span>
+                <span className="truncate">{orgEmployeeName(p.employee, nameMode)}</span>
                 {p.canManage && <button onClick={() => onEdit(p)} className="font-bold text-indigo-500 hover:underline">Edit</button>}
               </div>
             ))}

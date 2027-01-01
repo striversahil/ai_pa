@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Modal from "../Modal";
 import type { HrEmployee } from "@/hr/types";
 import { deleteMemberDocument, fetchMemberDocuments, uploadMemberDocument } from "@/hr/api";
+import { employeeLegalName } from "@/hr/display";
 import type { MemberDocument, MemberDocumentsPayload } from "@/hr/member-documents";
 
 function sizeLabel(bytes: number): string {
@@ -62,7 +63,7 @@ export default function EmployeeDocumentsModal({ employee, onClose }: { employee
 
   return (
     <Modal
-      title={"Documents · " + (employee.displayName || employee.name)}
+      title={"Documents · " + employeeLegalName(employee)}
       subtitle="HR-defined checklist. PDF, JPEG, PNG or WebP up to 20 MB each."
       onClose={onClose}
       wide

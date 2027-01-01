@@ -80,6 +80,7 @@ export default function DelegationTab({ data, onRefresh, onSaveTask, onManageEmp
       <TaskBoard
         tasks={allTasks}
         mode="manager"
+        nameMode="legal"
         today={data.meta.today}
         onSave={onSaveTask}
         onEdit={(task) => setTaskForm({ open: true, task: task as HrTask })}
@@ -92,6 +93,7 @@ export default function DelegationTab({ data, onRefresh, onSaveTask, onManageEmp
         <TaskFormModal
           task={taskForm.task}
           roster={data.roster}
+          nameMode="legal"
           onClose={() => setTaskForm({ open: false, task: null })}
           onSaved={onRefresh}
         />

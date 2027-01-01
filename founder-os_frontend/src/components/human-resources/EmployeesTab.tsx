@@ -16,6 +16,7 @@ import { useLiveDashboard } from "@/hooks/useLiveData";
 import type { HrEmployee } from "@/hr/types";
 import { jsonRequest, listMembers, readError } from "@/hr/api";
 import { initials, shortDate } from "@/hr/format";
+import { employeeLegalName } from "@/hr/display";
 
 function Avatar({ employee }: { employee: HrEmployee }) {
   if (employee.photoUrl) {
@@ -23,7 +24,7 @@ function Avatar({ employee }: { employee: HrEmployee }) {
   }
   return (
     <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-extrabold ${employee.active ? "bg-indigo-500/10 text-indigo-500" : "bg-zinc-200 text-zinc-500 dark:bg-zinc-800"}`}>
-      {initials(employee.displayName || employee.name)}
+      {initials(employeeLegalName(employee))}
     </div>
   );
 }
@@ -96,12 +97,12 @@ export default function EmployeesTab() {
 
   const columns: DataColumn<HrEmployee>[] = [
     {
-      key: "name", label: "Employee", sortValue: (r) => r.displayName || r.name,
+      key: "name", label: "Employee", sortValue: (r) => employeeLegalName(r),
       render: (r) => (
         <button type="button" onClick={() => setPerfFor(r)} className="flex items-center gap-2 text-left" title="Open performance and delegation view">
           <Avatar employee={r} />
           <div className="min-w-0">
-            <div className="truncate font-semibold text-[var(--text-primary)] hover:underline">{r.displayName || r.name}</div>
+            <div className="truncate font-semibold text-[var(--text-primary)] hover:underline">{employeeLegalName(r)}</div>
             <div className="text-[10px] text-zinc-500">{r.employeeCode || "No code"}</div>
           </div>
         </button>
@@ -174,10 +175,10 @@ export default function EmployeesTab() {
 
       {form.open && <EmployeeFormModal employee={form.employee} onClose={() => setForm({ open: false, employee: null })} onSaved={() => dash.refresh()} />}
       {docsFor && <EmployeeDocumentsModal employee={docsFor} onClose={() => setDocsFor(null)} />}
-      {perfFor && <EmployeePerformanceModal employeeId={perfFor.id} initialName={perfFor.displayName || perfFor.name} onClose={() => setPerfFor(null)} />}
+      {perfFor && <EmployeePerformanceModal employeeId={perfFor.id} initialName={employeeLegalName(perfFor)} nameMode="legal" onClose={() => setPerfFor(null)} />}
 
       <DeactivateEmployeeDialog
-        employeeName={deactivating ? (deactivating.displayName || deactivating.name) : null}
+        employeeName={deactivating ? employeeLegalName(deactivating) : null}
         busy={deactivateBusy}
         onCancel={() => setDeactivating(null)}
         onConfirm={() => { void confirmDeactivate(); }}
@@ -186,7 +187,7 @@ export default function EmployeesTab() {
       <ConfirmDialog
         open={!!deleting}
         title="Remove employee?"
-        message={<>Remove <b>{deleting?.displayName || deleting?.name}</b> permanently? Tasks and attendance history stay in the database but the employee disappears from the master.</>}
+        message={<>Remove <b>{deleting ? employeeLegalName(deleting) : ""}</b> permanently? Tasks and attendance history stay in the database but the employee disappears from the master.</>}
         confirmLabel="Remove"
         busy={busy}
         onConfirm={remove}

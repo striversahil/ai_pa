@@ -125,11 +125,11 @@ export default function LeavesTab() {
 
   const baseColumns: DataColumn<HrLeave>[] = [
     {
-      key: "member", label: "Employee", sortValue: (r) => r.memberName ?? "",
+      key: "member", label: "Employee", sortValue: (r) => r.memberLegalName || r.memberName || "",
       render: (r) => (
         <div>
-          <div className="font-semibold text-[var(--text-primary)]">{r.memberName || "Employee"}</div>
-          {r.requestedBy && <div className="text-[10px] text-zinc-500">applied by {r.requestedBy}</div>}
+          <div className="font-semibold text-[var(--text-primary)]">{r.memberLegalName || r.memberName || "Employee"}</div>
+          {(r.requestedByLegalName || r.requestedBy) && <div className="text-[10px] text-zinc-500">applied by {r.requestedByLegalName || r.requestedBy}</div>}
         </div>
       ),
     },
@@ -151,7 +151,7 @@ export default function LeavesTab() {
     },
     {
       key: "note", label: "HR note", sortValue: (r) => r.decisionNote ?? "",
-      render: (r) => <span className="block max-w-[220px] truncate text-zinc-500" title={r.decisionNote ?? undefined}>{r.decisionNote ? `${r.decisionNote}${r.decidedBy ? " — " + r.decidedBy : ""}` : "—"}</span>,
+      render: (r) => <span className="block max-w-[220px] truncate text-zinc-500" title={r.decisionNote ?? undefined}>{r.decisionNote ? `${r.decisionNote}${(r.decidedByLegalName || r.decidedBy) ? " — " + (r.decidedByLegalName || r.decidedBy) : ""}` : "—"}</span>,
     },
     {
       key: "status", label: "Status", sortValue: (r) => r.status ?? "approved",
@@ -393,7 +393,7 @@ export default function LeavesTab() {
           onSaved={() => dash.refresh()}
         />
       )}
-      <ConfirmDialog open={!!deleting} title="Delete leave record?" message={<>Delete <b>{deleting?.memberName || "this"}</b> leave? Attendance and payroll will recalculate.</>} confirmLabel="Delete" busy={busy} onConfirm={removeLeave} onCancel={() => setDeleting(null)} />
+      <ConfirmDialog open={!!deleting} title="Delete leave record?" message={<>Delete <b>{deleting?.memberLegalName || deleting?.memberName || "this"}</b> leave? Attendance and payroll will recalculate.</>} confirmLabel="Delete" busy={busy} onConfirm={removeLeave} onCancel={() => setDeleting(null)} />
     </div>
   );
 }

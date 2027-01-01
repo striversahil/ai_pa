@@ -33,9 +33,11 @@ function Stat({ label, value, tone = "" }: { label: string; value: string | numb
 
 type Section = "performance" | "delegation";
 
-export default function EmployeePerformanceModal({ employeeId, initialName, onClose }: {
+export default function EmployeePerformanceModal({ employeeId, initialName, nameMode = "display", onClose }: {
   employeeId: string;
   initialName?: string;
+  /** HR dashboard passes "legal"; every other surface keeps the chosen display name. */
+  nameMode?: "legal" | "display";
   onClose: () => void;
 }) {
   const [month, setMonth] = useState(currentMonthIST());
@@ -48,11 +50,14 @@ export default function EmployeePerformanceModal({ employeeId, initialName, onCl
   const data = dash.data;
   const today = todayIST();
   const member = data?.member;
+  const memberName = nameMode === "legal"
+    ? (member?.name || initialName || "Employee")
+    : (member?.displayName || initialName || "Employee");
 
   return (
     <>
       <Modal
-        title={`${member?.displayName || initialName || "Employee"} · performance`}
+        title={`${memberName} · performance`}
         subtitle={[member?.designation, member?.department, member?.employeeCode].filter(Boolean).join(" · ") || "Employee card"}
         onClose={onClose}
         wide
@@ -67,7 +72,7 @@ export default function EmployeePerformanceModal({ employeeId, initialName, onCl
             </div>
             {member && (
               <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-500/10 text-[10px] font-extrabold text-indigo-500">{initials(member.displayName)}</span>
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-500/10 text-[10px] font-extrabold text-indigo-500">{initials(memberName)}</span>
                 <span>{member.active ? "Active" : "Inactive"}{member.joiningDate ? " · joined " + shortDate(member.joiningDate) : ""}</span>
               </div>
             )}
@@ -159,16 +164,16 @@ export default function EmployeePerformanceModal({ employeeId, initialName, onCl
                         <span className="ml-auto text-[10px] font-bold uppercase tracking-wide text-zinc-400">{PRIORITY_LABEL[task.priority]}</span>
                       </div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-                        <span className="font-semibold text-zinc-700 dark:text-zinc-200">{task.fromName}</span>
+                        <span className="font-semibold text-zinc-700 dark:text-zinc-200">{nameMode === "legal" ? (task.fromLegalName || task.fromName) : task.fromName}</span>
                         <span>→</span>
-                        <span className="font-semibold text-zinc-700 dark:text-zinc-200">{task.toName}</span>
+                        <span className="font-semibold text-zinc-700 dark:text-zinc-200">{nameMode === "legal" ? (task.toLegalName || task.toName) : task.toName}</span>
                         <span>·</span>
                         <span>Due {dateLabel(task.dueDate)}{task.dueTime ? " · " + timeLabel(task.dueTime) : ""}</span>
                       </div>
                       {(task.latestRemark || task.latestAt) && (
                         <div className="mt-1 truncate text-[11px] text-zinc-500">
                           {task.latestRemark ? "“" + task.latestRemark + "”" : "Status updated"}
-                          {task.latestAuthor ? " — " + task.latestAuthor : ""}
+                          {task.latestAuthor ? " — " + (nameMode === "legal" ? (task.latestAuthorLegal || task.latestAuthor) : task.latestAuthor) : ""}
                           {task.latestAt ? " · " + shortDate(task.latestAt.slice(0, 10)) : ""}
                         </div>
                       )}
@@ -186,6 +191,7 @@ export default function EmployeePerformanceModal({ employeeId, initialName, onCl
           taskId={history.id}
           title={history.title}
           today={today}
+          nameMode={nameMode}
           onClose={() => setHistory(null)}
         />
       )}

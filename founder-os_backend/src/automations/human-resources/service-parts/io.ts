@@ -12,7 +12,7 @@ import { appendTaskLog, completedInWindow } from "../task-logs";
 import { reopenRequiresReason } from "../delegation-parse";
 import { listPendingLeaveRequests } from "../leave-requests";
 import { normId, emailTokens, expenseJson, fundTxnJson, splitTaskBuckets } from "./pure";
-import { employeeDisplayName } from "../../../shared/employee-name";
+import { employeeDisplayName, employeeLegalName } from "../../../shared/employee-name";
 import { resolveExpenseCategory } from "../lookups";
 import { logExpensePosted } from "../audit";
 export async function resolveSelfHumanResourcesMember(
@@ -146,11 +146,16 @@ export async function computeDashboard(today: string, month: string, scope: HrSc
       ...(isAdmin ? { email: r.email ?? null, phone: r.phone ?? null } : {}),
     }));
 
+  // HR dashboard header shows the original/legal name; other surfaces keep selfName.
+  const selfRow = self ? rosterRaw.find((r: any) => String(r.id) === String(self.selfId)) : null;
+  const selfWithLegal = self
+    ? { ...self, legalName: selfRow ? (employeeLegalName(selfRow) || self.selfName) : self.selfName }
+    : null;
   return {
     meta: {
       today,
       month,
-      self,
+      self: selfWithLegal,
       isAdmin,
       canManage: isAdmin,
       unmatched: !isAdmin && !self,

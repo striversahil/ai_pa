@@ -20,11 +20,14 @@ export default function TaskBoard({
   emptyToday = "No tasks due today.",
   emptyUpcoming = "No upcoming tasks.",
   emptyDone = "No completed tasks yet.",
+  nameMode = "display",
 }: {
   tasks: HrTask[];
   mode: "manager" | "self";
   today: string;
   selfMemberId?: string | null;
+  /** HR dashboard passes "legal"; every other surface keeps the chosen display name. */
+  nameMode?: "legal" | "display";
   onSave: (task: HrTask, body: Record<string, unknown>) => Promise<unknown>;
   onEdit: (task: HrTask) => void;
   onDelete: (task: HrTask) => void;
@@ -73,6 +76,7 @@ export default function TaskBoard({
       onOpenHistory={onOpenHistory}
       showAssignee={showAssignee}
       compact
+      nameMode={nameMode}
     />
   );
 

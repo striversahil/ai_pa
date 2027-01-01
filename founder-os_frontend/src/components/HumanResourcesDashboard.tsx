@@ -86,7 +86,7 @@ export default function HumanResourcesDashboard({ onNavigate }: { onNavigate?: (
           <h2 className="text-xl font-bold">Human Resources <span className="text-xs font-medium text-zinc-500">· employees + attendance + payroll</span></h2>
           {data && (
             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="font-bold text-zinc-800 dark:text-zinc-100">{data.meta.canManage ? "Full view" : data.meta.self ? `Viewing as ${data.meta.self.selfName}` : "Unlinked user"}</span>
+              <span className="font-bold text-zinc-800 dark:text-zinc-100">{data.meta.canManage ? "Full view" : data.meta.self ? `Viewing as ${data.meta.self.legalName || data.meta.self.selfName}` : "Unlinked user"}</span>
               <span className="text-zinc-400">·</span>
               <span className="text-zinc-500">{monthLabel(data.expenses.month)}</span>
             </div>
@@ -146,7 +146,7 @@ export default function HumanResourcesDashboard({ onNavigate }: { onNavigate?: (
               Failed to load: {String(dash.error)} <button onClick={() => dash.refresh()} className="ml-2 underline">Retry</button>
             </div>
           )}
-          {view === "organization" && <OrganizationTab />}
+          {view === "organization" && <OrganizationTab nameMode="legal" />}
           {view === "employees" && <EmployeesTab />}
           {view === "hiring-kit" && (
             <HiringKitTab
