@@ -13,7 +13,7 @@ import type { DispatchProof, ItemLike, ScheduleEntry, RescheduleEntry, DispatchE
 import { logger } from "../../../shared/logger";
 import { commitWith } from "../../../shared/commit";
 import { logOrderEvent, orderEventEntry } from "../audit";
-import { InvoiceQrError, requireUsableInvoice, verifyInvoiceQr } from "../invoice-qr";
+import { allIrpKeys, InvoiceQrError, requireUsableInvoice, verifyInvoiceQr } from "../invoice-qr";
 import type { OrderEventInput } from "../audit";
 import { getD1Database } from "../../../shared/prisma-d1";
 import { ITEM_BATCH, toItemView, str, toOrderView, num, iso, proofFile, CrmError, isPdfFile, isImageFile, assertWorkable, PROOF_DOC_SLOTS, PROOF_DOC_RULES, REGION_LOOKUP_BATCH, dayAdd, FLOOR_WINDOW_DAYS, SCORE_STAGES, STAGE_COMPLETION, isCompleteInZoho, orderStage, STAGE_DEPT, ORDER_COLS, sqlValue, ITEM_COLS, isChargeLine, lineKeyFor, matchesFloorSearch } from "./pure";
@@ -829,7 +829,7 @@ export async function dispatchOrder(args: {
   let invoiceRow: any;
   try {
     invoiceRow = await requireUsableInvoice(prisma, proofIds.invoiceId, str(orderRow.id), str(orderRow.soNumber));
-    await verifyInvoiceQr(invoiceRow.qrToken, args.invoiceKeys);
+    await verifyInvoiceQr(invoiceRow.qrToken, args.invoiceKeys ?? await allIrpKeys(prisma));
   } catch (e) {
     if (e instanceof InvoiceQrError) throw new CrmError(e.message, e.status, e.code);
     throw e;

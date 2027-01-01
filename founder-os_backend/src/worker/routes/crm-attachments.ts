@@ -23,6 +23,7 @@ import {
 } from '../context';
 import { requireRead as requireFloorRead, requireDispatchInvoiceRead } from './crm';
 import {
+  allIrpKeys,
   assertIrnUnused,
   createInvoiceRecord,
   extractVerifiedInvoice,
@@ -92,7 +93,7 @@ export function registerCrmAttachmentRoutes(app: Hono<{ Bindings: Bindings }>): 
     let invoiceRecord: Awaited<ReturnType<typeof extractVerifiedInvoice>> | null = null;
     if (kind === 'invoice') {
       try {
-        invoiceRecord = await extractVerifiedInvoice(bytes);
+        invoiceRecord = await extractVerifiedInvoice(bytes, await allIrpKeys(prisma));
         await assertIrnUnused(prisma, invoiceRecord.invoice.Irn);
       } catch (e) {
         if (e instanceof InvoiceQrError) return c.json({ error: e.message, code: e.code }, e.status as any);

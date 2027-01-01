@@ -7,7 +7,7 @@ import { sqliteD1, insertRow } from './_sqlite-d1.mjs';
 
 const FIX = join(import.meta.dirname, 'fixtures');
 const mod = await import(await bundleWorkerToFile([
-  ['extractVerifiedInvoice, parseGSTInvoiceQR, verifyInvoiceQr, validateGSTInvoice', 'modules/crm/invoice-qr/index.ts'],
+  ['extractVerifiedInvoice, parseGSTInvoiceQR, verifyInvoiceQr, validateGSTInvoice, allIrpKeys, listManagedIrpKeys, validatePublicKeyPem', 'modules/crm/invoice-qr/index.ts'],
   ['createInvoiceRecord, invoiceByIrn, requireUsableInvoice', 'modules/crm/invoice-qr/store.ts'],
   ['dispatchOrder', 'modules/crm/store-parts/io.ts'],
   ['initD1', 'shared/prisma-d1.ts'],
@@ -117,6 +117,21 @@ test('dispatch is blocked without a verified invoice and succeeds with one', asy
   assert.equal(sql.prepare('SELECT proofId FROM CrmDispatchInvoice WHERE invoiceId=?').get('inv1').proofId, proof.id);
 });
 
+test('owner-managed IRP keys merge over bundled keys and validate the PEM', async () => {
+  await mod.validatePublicKeyPem(pub);
+  await assert.rejects(mod.validatePublicKeyPem('not a key'), /public key/i);
+  const { sql } = sqliteD1(['CrmIrpSigningKey']);
+  insertRow(sql, 'CrmIrpSigningKey', {
+    id: 'k1', kid: 'OWNER-KEY', irp: 'NIC IRP-1', validFrom: '2026-01-01', validTo: '2027-01-01',
+    pem: pub, enabled: 1, source: 'owner', addedBy: 'root', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  });
+  const prisma = { crmIrpSigningKey: { findMany: async () => sql.prepare('SELECT * FROM CrmIrpSigningKey').all() } };
+  const keys = await mod.allIrpKeys(prisma);
+  assert.ok(keys.some((k) => k.kid === 'OWNER-KEY'));
+  assert.ok(keys.some((k) => k.kid === 'CD01AC2B6E720CF0B9E048F1CCBC7509C766AF78'));
+  assert.equal((await mod.listManagedIrpKeys(prisma))[0].enabled, true);
+});
+
 test('invoice details and PDF routes are authorised; the public file route rejects invoices', () => {
   const routes = readFileSync(join(import.meta.dirname, '..', '..', 'founder-os_backend', 'src', 'worker', 'routes', 'crm-attachments.ts'), 'utf8');
   const crm = readFileSync(join(import.meta.dirname, '..', '..', 'founder-os_backend', 'src', 'worker', 'routes', 'crm.ts'), 'utf8');
@@ -133,4 +148,7 @@ test('invoice details and PDF routes are authorised; the public file route rejec
   const keys = readFileSync(join(import.meta.dirname, '..', '..', 'founder-os_backend', 'src', 'modules', 'crm', 'invoice-qr', 'keys.ts'), 'utf8');
   assert.match(keys, /CD01AC2B6E720CF0B9E048F1CCBC7509C766AF78/);
   assert.match(keys, /validTo: '2027-05-01'/);
+  const keyRoutes = readFileSync(join(import.meta.dirname, '..', '..', 'founder-os_backend', 'src', 'worker', 'routes', 'crm-irp-keys.ts'), 'utf8');
+  assert.match(keyRoutes, /\/api\/settings\/crm-irp-keys/);
+  assert.match(keyRoutes, /rootDenial/);
 });

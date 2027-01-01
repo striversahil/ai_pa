@@ -2710,6 +2710,24 @@ model CrmDispatchProof {
 // Verified GST e-invoice QR data for one uploaded invoice PDF. `irn` is unique
 // so one e-invoice cannot be attached to two dispatches; `proofId` links it to
 // the dispatch-log row once consumed. Created by migration 0303.
+// Owner-managed official IRP public keys (migration 0304). `kid` matches the
+// signed QR JWT header; disabled rows stay for audit and can be re-enabled.
+model CrmIrpSigningKey {
+  id        String   @id @default(uuid())
+  kid       String   @unique
+  irp       String   @default("")
+  validFrom String   @default("")
+  validTo   String   @default("")
+  pem       String
+  enabled   Boolean  @default(true)
+  source    String   @default("owner")
+  addedBy   String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now())
+
+  @@index([enabled])
+}
+
 model CrmDispatchInvoice {
   id           String    @id @default(uuid())
   invoiceId    String    @unique

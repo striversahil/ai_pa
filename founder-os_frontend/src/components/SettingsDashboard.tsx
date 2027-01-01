@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "@/auth/AuthContext";
 import { useLiveDashboard } from "@/hooks/useLiveData";
+import IrpKeysSettings from "./IrpKeysSettings";
 
 interface SettingsPayload {
   settings: Record<string, string>;
@@ -221,6 +222,7 @@ export default function SettingsDashboard() {
               Invoice + QR verification is mandatory on every dispatch.
             </p>
           )}
+          <IrpKeysSettings />
         </>
       )}
       </>

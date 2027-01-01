@@ -130,6 +130,7 @@ const BOOL_FIELDS: Record<string, string[]> = {
   CoreAccessConfig: ['logViews'],
   CoreFieldPolicy: ['editable', 'derived'],
   HlpIntegrationInstance: ['enabled'],
+  CrmIrpSigningKey: ['enabled'],
   HlpIngestedData: [],
 };
 
@@ -307,6 +308,7 @@ const DATE_FIELDS: Record<string, string[]> = {
   CrmScheduleEvent: ['createdAt'],
   CrmDispatchProof: ['createdAt'],
   CrmDispatchInvoice: ['createdAt', 'usedAt'],
+  CrmIrpSigningKey: ['createdAt', 'updatedAt'],
   WaTask: ['lastInboundAt', 'lastOutboundAt', 'waitingSince', 'waitTimeoutAt', 'followUpDueAt', 'createdAt', 'updatedAt'],
   MessageLineage: ['createdAt'],
   WaTaskHistory: ['occurredAt'],
@@ -357,6 +359,7 @@ const ID_FIELDS: Record<string, string> = {
   CrmScheduleEvent: 'id',
   CrmDispatchProof: 'id',
   CrmDispatchInvoice: 'id',
+  CrmIrpSigningKey: 'id',
   TelecallerScoreEvent: 'id',
   WaTask: 'id',
   MessageLineage: 'id',
@@ -1354,6 +1357,7 @@ export class D1PrismaClient {
   get crmScheduleEvent() { return this.model('CrmScheduleEvent'); }
   get crmDispatchProof() { return this.model('CrmDispatchProof'); }
   get crmDispatchInvoice() { return this.model('CrmDispatchInvoice'); }
+  get crmIrpSigningKey() { return this.model('CrmIrpSigningKey'); }
   get comment() { return this.model('Comment'); }
   get classification() { return this.model('Classification'); }
   get auditLog() { return this.model('AuditLog'); }
