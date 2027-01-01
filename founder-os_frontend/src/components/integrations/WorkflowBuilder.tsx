@@ -6,7 +6,10 @@ import { Clock3,GitBranch,Zap,Mail,MessageCircle,Megaphone,Bell,SquareCheck,Stic
   Sparkles,Repeat,Hourglass,Database,Pencil,Workflow as WorkflowIcon,Braces } from 'lucide-react';
 import { Button,Modal } from '@/components/ui';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
-import { command,getDraft,labels,makeStep,ports,type Draft,type Graph,type Library,type Step,type Trace } from '@/integrations/workflows';
+import { command,crmGraph,crmNode,getDraft,labels,makeStep,ports,type Draft,type Library,type Step,type Trace } from '@/integrations/workflows';
+import { useWorkflowEditor } from '@/integrations/useWorkflowEditor';
+import { testInput,type RecordChoice } from '@/integrations/useWorkflowPreview';
+import { WorkflowMapping } from './WorkflowMapping';
 import { Inspector } from './WorkflowInspector';
 import { inputClass,selectClass,textareaClass } from './gateway-ui';
 
@@ -43,24 +46,27 @@ function Tile({data}:{data:{step:Step;active:boolean;hit:boolean}}) {
 const nodeTypes={step:Tile};
 const sample={now:'2027-01-04T10:00:00+05:30',client:'Example Industries',number:'TEST-1',status:'sent',total:150000,createdAt:'2027-01-04T10:00:00+05:30',email:'test@example.com',phone:null,overdueAmount:75000,replied:false,changes:{}};
 export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;library:Library;accounts:string[];close:()=>void}) {
-  const [draft,setDraft]=useState(initial),[g,set]=useState(initial.graph);
-  const [past,history]=useState<Graph[]>([]),[future,forward]=useState<Graph[]>([]);
-  const [active,select]=useState(g.nodes.find(n=>n.kind==='trigger')!.id);
+  const [draft,setDraft]=useState(initial),[choice,choose]=useState<RecordChoice>();
   const [testing,test]=useState(false),[json,fixture]=useState(JSON.stringify(sample,null,2));
   const [busy,lock]=useState(false),[notice,say]=useState(''),[trace,show]=useState<Trace[]>([]);
+  const editor=useWorkflowEditor(initial.graph,()=>{show([]);say('');},busy);
+  const {graph:g,selection,update,root,change}=editor;
+  const active=selection.length===1?selection[0]:undefined;
+  const source=g.nodes.find(n=>n.kind==='trigger')!.source!;
+  const record=choice?.source===source?choice:undefined;
   const flow=useRef<{screenToFlowPosition:(p:{x:number;y:number})=>{x:number;y:number}}|null>(null);
   const chosen=g.nodes.find(n=>n.id===active);
+  const crmOnly=crmGraph(initial.graph)&&crmGraph(g);
   const dirty=!draft.id||g!==draft.graph;
   useUnsavedWork('workflow-builder',dirty||busy);
-  function update(graph:Graph) {history([...past.slice(-39),g]);forward([]);set(graph);show([]);say('');}
   function patch(p:Partial<Step>) {update({...g,nodes:g.nodes.map(n=>n.id===active?{...n,...p}:n)});}
-  function add(kind:string,pos?:{x:number;y:number},copy?:Step) {
-    if(!Object.hasOwn(labels,kind)||kind==='trigger') return;
+  function add(kind:string,pos?:{x:number;y:number}) {
+    if(!Object.hasOwn(labels,kind)||kind==='trigger'||(crmOnly&&!crmNode(kind))) return;
     const p=pos||flow.current?.screenToFlowPosition({x:window.innerWidth/2-110,y:window.innerHeight/2})||{x:200,y:100};
     const node=makeStep(kind,crypto.randomUUID(),p.x,p.y);
-    update({...g,nodes:[...g.nodes,copy?{...copy,id:node.id,x:copy.x+30,y:copy.y+110}:node]});select(node.id);test(false);
+    update({...g,nodes:[...g.nodes,node]},[node.id]);test(false);
   }
-  const nodes=useMemo(()=>g.nodes.map(n=>({id:n.id,type:'step',position:{x:n.x,y:n.y},data:{step:n,active:n.id===active,hit:trace.some(s=>s.id===n.id)}})),[g,active,trace]);
+  const nodes=useMemo(()=>g.nodes.map(n=>({id:n.id,type:'step',selected:selection.includes(n.id),position:{x:n.x,y:n.y},data:{step:n,active:selection.includes(n.id),hit:trace.some(s=>s.id===n.id)}})),[g,selection,trace]);
   async function run(fn:()=>Promise<void>) {
     lock(true);say('');try{await fn();}catch(e){say(e instanceof Error?e.message:'Could not complete action');}finally{lock(false);}
   }
@@ -73,8 +79,8 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-card)] p-3">
       <input aria-label="Workflow name" className={`${inputClass} max-w-60 font-bold`} value={g.name} onChange={e=>update({...g,name:e.target.value})}/>
       <span className="mr-auto text-xs font-semibold text-amber-600">{library.sandbox?'Sandbox':'Draft'} {dirty?'· unsaved':`v${draft.revision}`}</span>
-      <button title="Undo" disabled={!past.length} onClick={()=>{forward([g,...future]);set(past[past.length-1]);history(past.slice(0,-1));show([]);}}><Undo2 size={16}/></button>
-      <button title="Redo" disabled={!future.length} onClick={()=>{history([...past,g]);set(future[0]);forward(future.slice(1));show([]);}}><Redo2 size={16}/></button>
+      <button title="Undo" disabled={!editor.canUndo} onClick={()=>editor.history(true)}><Undo2 size={16}/></button>
+      <button title="Redo" disabled={!editor.canRedo} onClick={()=>editor.history(false)}><Redo2 size={16}/></button>
       {!!draft.versions?.length&&<select className={`${selectClass} max-w-32`} value="" onChange={e=>{const v=e.target.value;if(v)void run(async()=>update((await getDraft(draft.id!,v)).graph));}}><option value="">Restore…</option>{draft.versions.map(v=><option key={v.revision} value={v.revision}>Version {v.revision}</option>)}</select>}
       <a className="px-2" download="workflow.json" href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(g,null,2))}`}>Export</a>
       <Button size="sm" variant="secondary" disabled={busy||!dirty} onClick={()=>void run(save)}>Save draft</Button>
@@ -84,32 +90,35 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     {confirm&&<div className="flex items-center gap-4 bg-amber-100 p-3 text-amber-900">Activate saved v{draft.revision}? Scheduled workflows include existing records. Pending runs keep their original version.
       <Button size="sm" disabled={busy||dirty} onClick={()=>void run(async()=>{await command('publish',{id:draft.id,revision:draft.revision});close();})}>Activate live</Button><button onClick={()=>review(false)}>Cancel</button></div>}
     {!!notice&&<div role="status" className="bg-indigo-500/10 px-4 py-2">{notice}</div>}
-    <div className="flex min-h-0 flex-1">
+    <div ref={root} className="flex min-h-0 flex-1">
       <aside className="w-44 space-y-2 overflow-auto p-3"><strong>Node library</strong><p className="text-[10px] opacity-60">Drag or click to add</p>
-        {Object.keys(labels).slice(1).map(k=><button key={k} className="flex w-full items-center gap-2 rounded-xl p-1 text-left hover:bg-indigo-500/10" draggable onDragStart={e=>e.dataTransfer.setData('application/workflow',k)} onClick={()=>add(k)}>{symbol(k)}{labels[k]}</button>)}
-        <label>Connection<select className={selectClass} value={g.account} onChange={e=>update({...g,account:e.target.value})}><option value="">CRM only</option>{accounts.map(a=><option key={a}>{a}</option>)}</select></label>
+        {Object.keys(labels).slice(1).filter(k=>!crmOnly||crmNode(k)).map(k=><button key={k} className="flex w-full items-center gap-2 rounded-xl p-1 text-left hover:bg-indigo-500/10" draggable onDragStart={e=>e.dataTransfer.setData('application/workflow',k)} onClick={()=>add(k)}>{symbol(k)}{labels[k]}</button>)}
+        {!crmOnly&&<label>Connection<select className={selectClass} value={g.account} onChange={e=>update({...g,account:e.target.value})}><option value="">CRM only</option>{accounts.map(a=><option key={a}>{a}</option>)}</select></label>}
       </aside>
       <div className="min-w-0 flex-1 bg-[var(--bg-input)]" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();add(e.dataTransfer.getData('application/workflow'),flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}));}}>
         <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} nodes={nodes} fitView minZoom={0.15} maxZoom={1.5} deleteKeyCode={null}
-          onInit={instance=>{flow.current=instance;}} onNodeClick={(_,n)=>select(n.id)}
-          onNodeDragStart={()=>{history([...past.slice(-39),g]);forward([]);}}
-          onNodesChange={changes=>set(old=>{const moved=changes.filter(c=>c.type==='position'&&c.position);if(!moved.length)return old;return {...old,nodes:old.nodes.map(n=>{const m=moved.find(c=>'id'in c&&c.id===n.id);return m&&m.type==='position'?{...n,...m.position}:n;})};})}
+          onInit={instance=>{flow.current=instance;}} onNodesChange={change}
+          multiSelectionKeyCode={['Shift','Control','Meta']} selectionKeyCode={null}
           onConnect={c=>{const port=c.sourceHandle||'next';update({...g,edges:[...g.edges.filter(e=>e.from!==c.source||e.port!==port),{from:c.source,to:c.target,port}]});}}
           onEdgeDoubleClick={(_,edge)=>update({...g,edges:g.edges.filter((_,i)=>String(i)!==edge.id)})}
           edges={g.edges.map((e,i)=>({id:String(i),source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,animated:trace.some(s=>s.id===e.from&&s.port===e.port),style:{stroke:['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:2},markerEnd:{type:MarkerType.ArrowClosed}}))}>
           <Background gap={21}/><Controls/><MiniMap pannable zoomable/>
         </ReactFlow>
       </div>
-      <aside className="w-[300px] space-y-4 overflow-auto p-4">
-        {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. Use changes with a wait node ID to change fields after that delay. Sandbox AI uses ai.{'<nodeId>'}; child workflows use outputs.{'<nodeId>'}.</p>
-          <textarea rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>fixture(e.target.value)}/>
-          <Button size="sm" disabled={busy} onClick={()=>void run(async()=>{show([]);show((await command('test',{graph:g,sample:JSON.parse(json)})).trace);})}>Simulate JSON</Button>
-          {trace.map(s=><button className="block w-full rounded-xl bg-teal-500/10 p-3 text-left" key={s.id} onClick={()=>select(s.id)}><b>{s.kind} · {s.id.slice(0,8)}</b><div>{s.result}</div><small>{new Date(s.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</small></button>)}
-        </>:chosen&&<><Inspector n={chosen} patch={patch} account={g.account} library={library} source={g.nodes.find(n=>n.kind==='trigger')!.source!}/>
-          {chosen.kind!=='trigger'&&<div className="flex gap-3"><button onClick={()=>add(chosen.kind,undefined,chosen)}><Plus size={13} className="inline"/> Duplicate</button><button className="text-rose-500" onClick={()=>{update({...g,nodes:g.nodes.filter(n=>n!==chosen),edges:g.edges.filter(e=>e.from!==active&&e.to!==active)});select('');}}>Remove node</button></div>}
+      <aside className="w-[340px] space-y-4 overflow-auto border-l border-[var(--border-card)] p-4">
+        {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. {!record&&<>Use changes with a wait node ID to change fields after that delay. Child workflows use outputs.{'<nodeId>'}. {!crmOnly&&<>Sandbox AI uses ai.{'<nodeId>'}.</>}</>}</p>
+          {record?<p>CRM · {record.label||record.id} <button className="text-indigo-500" onClick={()=>{choose(undefined);show([]);}}>Use test JSON</button></p>:
+            <textarea aria-label="Test JSON" rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>{fixture(e.target.value);show([]);}}/>}
+          <Button size="sm" disabled={busy} onClick={()=>void run(async()=>{show([]);show((await command('test',testInput(g,json,record))).trace);})}>{record?'Simulate CRM record':'Simulate JSON'}</Button>
+          {trace.map((s,i)=><button className={`block w-full rounded-xl p-3 text-left ${s.port==='error'?'bg-rose-500/10 text-rose-500':'bg-teal-500/10'}`} key={i} onClick={()=>{editor.select([s.id]);test(false);}}><b>{s.kind} · {s.id.slice(0,8)}</b><div>{s.result}</div><small>{new Date(s.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</small></button>)}
+        </>:<>
+          {chosen?<WorkflowMapping key={chosen.id} graph={g} node={chosen.id} source={source} keys={library.fields[source]||[]} json={json} record={record} choose={r=>{choose(r);show([]);}}>
+            <Inspector n={chosen} patch={patch} account={g.account} library={library} source={source}/>
+          </WorkflowMapping>:<p>{selection.length?`${selection.length} nodes selected · Start is protected`:'Select a node to configure it.'}</p>}
+          {!!selection.length&&chosen?.kind!=='trigger'&&<div className="flex gap-3"><button onClick={()=>editor.edit(true)}><Plus size={13} className="inline"/> Duplicate</button><button className="text-rose-500" onClick={()=>editor.edit(false)}>Remove {chosen?'node':'selection'}</button></div>}
         </>}
       </aside>
     </div>
-    <footer className="border-t border-[var(--border-card)] p-2 text-center opacity-70">Drag between dots to connect · Double-click a line to remove · Green = yes · Coral = no/error/timeout · Amber = done · Times in IST</footer>
+    <footer className="border-t border-[var(--border-card)] p-2 text-center opacity-70">Shift + click to select · Ctrl/⌘ D duplicate · Delete remove · Ctrl/⌘ Z undo · Shift + Ctrl/⌘ Z redo · Double-click a line to remove · Times in IST</footer>
   </Modal>;
 }

@@ -1014,6 +1014,8 @@ type Row = Record<string, any>;
  *  it collapses (orders/floor, dues, ...). */
 const TABLE_MAP: Record<string, string> = {
   TelecallerScoreEvent: 'core_credit',
+  CoreAction: 'core_action',
+  CoreActionEvent: 'core_action_event',
 };
 
 class D1Model {
@@ -1384,6 +1386,7 @@ export class D1PrismaClient {
   get coreDepartment() { return this.model('CoreDepartment'); }
   get coreUserLink() { return this.model('CoreUserLink'); }
   get coreAction() { return this.model('CoreAction'); }
+  get coreActionEvent() { return this.model('CoreActionEvent'); }
   get coreAuditEvent() { return this.model('CoreAuditEvent'); }
   get coreCustomer() { return this.model('CoreCustomer'); }
   get coreSale() { return this.model('CoreSale'); }

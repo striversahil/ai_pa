@@ -3,7 +3,9 @@ import { kolkataDayString } from '../../shared/ist-time';
 import { parseApflowInboundMessage } from '../ap-flow/pure';
 import { facts } from '../ap-flow/messaging/store';
 import { destination } from '../ap-flow/messaging/pure';
-import { sources,context,getPath,matches,type Source,type Step,type Data } from './engine';
+import { sources,context,interpolate,matches,type Source,type Step,type Data } from './engine';
+import { pagedQuery,searchClause,type PageRequest } from '../../shared/paging';
+import { requireInput as check } from '../ap-flow/messaging/pure';
 
 // Static projections only. Neither a graph nor a fixture supplies SQL identifiers.
 const select = {
@@ -58,29 +60,32 @@ export async function current(db:any,t:Step,ref:string,started:string,now:Date,v
     AND replace(COALESCE(json_extract(rawPayload,'$.data.conversation.phone'),''),'+','')=? LIMIT 1`).bind(started,phone).first();
   return context(t.source,{...raw,...vars,replied:!!last},started);
 }
-function resolveRules(rules:Data[],data:Data):Data[] {
-  return (rules||[]).map(r=>{
-    if(r.rules) return {...r,rules:resolveRules(r.rules,data)};
-    if(typeof r.value!=='string'||!r.value.includes('{{')) return r;
-    const value=r.value.replace(/{{\s*([\w.-]+)\s*}}/g,(_,k)=>{
-      const v=getPath(data,k);
-      if(v===undefined) throw new Error(`Missing ${k}`);
-      return String(v);
-    });
-    return {...r,value};
-  });
+export function previewRecords(db:any,source:Source,req:PageRequest) {
+  check(Object.hasOwn(sources,source),'Choose a CRM source');
+  const columns:Record<Source,string[]>={
+    quotation:['quoteNo','clientName'],customer:['displayName'],lead:['leadNo','clientCompany'],
+    enquiry:['enquiryNumber','clientCompany'],order:['soNumber','customerName'],payments:['customerName'],
+    dispatch:['createdAt'],inbox:['receivedAt'],
+  };
+  const cols=columns[source],filter=searchClause(['id',...cols],req.q);
+  return pagedQuery(db,{
+    select:`id,${cols.map(c=>`COALESCE(${c},'')`).join("||' · '||")} AS label`,
+    from:sources[source],where:[where[source]||'',filter.sql],binds:filter.binds,orderBy:'rowid DESC',
+  },req);
 }
 export async function search(db:any,node:Step,now:Date,parent:Data={}):Promise<Data[]> {
   const source=node.source as Source;
-  const ruleNode={...node,rules:resolveRules(node.rules||[],parent)};
-  if(!Object.hasOwn(sources,source)) return [];
-  const rows=await db.prepare(`SELECT id FROM ${sources[source]} WHERE ${where[source]||'1'} ORDER BY rowid DESC LIMIT 100`).all();
+  check(Object.hasOwn(sources,source),'Choose a CRM search source');
+  // A linked record can be older than the general search candidate window.
+  const id=node.join!=='any'&&node.rules?.find((r:Data)=>r.field==='id'&&r.op==='equals'&&!r.rules);
+  const rows=id?{results:[{id:interpolate(id.value,parent)}]}:
+    await db.prepare(`SELECT id FROM ${sources[source]} WHERE ${where[source]||'1'} ORDER BY rowid DESC LIMIT 100`).all();
   const out:Data[]=[];
   for(const r of rows.results){
     const data=await load(db,source,String(r.id),now);
     if(!data) continue;
     if(data.customerId) data.customer=await load(db,'customer',data.customerId,now);
-    if(!matches(ruleNode,data,now)) continue;
+    if(!matches(node,data,now,parent)) continue;
     out.push(data);
     if(out.length>=Number(node.limit||20)) break;
   }

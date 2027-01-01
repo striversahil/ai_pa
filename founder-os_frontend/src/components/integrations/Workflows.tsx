@@ -5,7 +5,7 @@ import {Workflow,Plus} from 'lucide-react';
 import { Button,Pager,Badge } from '@/components/ui';
 import { usePagedQuery } from '@/hooks/usePagedQuery';
 import { useLiveQuery } from '@/hooks/useLiveData';
-import {getLibrary,path,getDraft,starters,command,type Draft,type Trace,type ListRow} from '@/integrations/workflows';
+import {getLibrary,path,getDraft,starters,crmGraph,command,type Draft,type Trace,type ListRow} from '@/integrations/workflows';
 import { inputClass } from './gateway-ui';
 import { Messaging } from './Messaging';
 
@@ -28,11 +28,11 @@ export function Workflows({kind='flows',account='',accounts=[]}:{kind?:string;ac
       {library?.sandbox&&<Badge tone="warning">Sandbox · simulation only</Badge>}
       <input className={`${inputClass} max-w-52`} placeholder={flows?'Search workflows':'Search record, state or flow'} value={q.q} onChange={e=>q.setQ(e.target.value)}/>
       <Button size="sm" variant="secondary" onClick={q.refresh}>Refresh{q.changes?` (${q.changes})`:''}</Button>
-      {flows&&<Button size="sm" icon={<Plus size={14}/>} disabled={!library} onClick={()=>open({graph:starters(account)[0]})}>New workflow</Button>}
+      {flows&&<Button size="sm" icon={<Plus size={14}/>} disabled={!library} onClick={()=>open({graph:starters('')[0]})}>New workflow</Button>}
     </header>
     {flows&&library&&<div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-4">
       <strong>Start from a recipe</strong><p className="mb-3 mt-1 opacity-70">Choose any example, then adjust the trigger, filters, timing and messages on the canvas.</p>
-      <div className="flex flex-wrap gap-2">{starters(account).slice(1).map(graph=><button key={graph.name} className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2 font-semibold hover:border-indigo-500" onClick={()=>open({graph})}>{graph.name}</button>)}
+      <div className="flex flex-wrap gap-2">{starters('').slice(1).filter(crmGraph).map(graph=><button key={graph.name} className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2 font-semibold hover:border-indigo-500" onClick={()=>open({graph})}>{graph.name}</button>)}
         <label className="cursor-pointer p-2 text-indigo-500">Import JSON<input type="file" accept=".json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void act(async()=>{
           if(file.size>75000)throw Error('File too large');
           const graph=JSON.parse(await file.text());

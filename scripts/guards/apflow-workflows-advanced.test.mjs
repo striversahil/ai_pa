@@ -7,7 +7,7 @@ import {sqliteD1,insertRow} from './_sqlite-d1.mjs';
 const mod=await import(await bundleWorkerToFile([
   ['command,library','modules/workflows/service.ts'],
   ['processWorkflows,enrollment','modules/workflows/runner.ts'],
-  ['validate,simulate,nextSlot','modules/workflows/engine.ts'],
+  ['validate,simulate,nextSlot,interpolate','modules/workflows/engine.ts'],
   ['applyUpdate','modules/workflows/mutations.ts'],
   ['recordWorkflowReceipt','modules/workflows/receipts.ts'],
   ['analytics','modules/workflows/analytics.ts'],
@@ -15,11 +15,12 @@ const mod=await import(await bundleWorkerToFile([
   ['initD1','shared/prisma-d1.ts'],['bindGatewayContext','modules/integrations/gateway/index.ts'],
 ]));
 const {starters}=await import(bundleToFile(join(FRONTEND_SRC,'integrations/workflows.ts'),{alias:{'@':FRONTEND_SRC}}));
+const editor=await import(bundleToFile(join(FRONTEND_SRC,'integrations/workflow-editor.ts')));
 const tables=['core_log','core_quote','core_customer','core_lead','core_action','core_action_event','CrmSalesOrder',
   'hlp_integration_instance','hlp_workflow','hlp_workflow_version','hlp_workflow_run','hlp_workflow_step','hlp_workflow_action',
   'hlp_apflow_rule','hlp_apflow_job','hlp_apflow_consent','hlp_ingested_data','DebtorInvoice','PaymentCollection','PaymentCustomer',
   'HumanResourcesMember','hlp_task_metadata','core_notification','SalesRegion','SalesRegionDistrict','CustomerTypeRule','ClientLink','CustomerUnit','Setting','Enquiry',
-  'CrmDispatchProof','SoAttachment'];
+  'CrmDispatchProof','SoAttachment','HumanResourcesShift','HumanResourcesSalaryTemplate','core_domain_event'];
 function setup(){
   const {db,sql}=sqliteD1(tables);
   mod.initD1({DB:db});
@@ -30,6 +31,72 @@ const base=(nodes,edges)=>({name:'Test',account:'',nodes,edges});
 const n=(id,kind,extra={})=>({id,kind,x:0,y:0,...extra});
 const link=(from,to,port='next')=>({from,port,to});
 function graph(nodes,edges,name='Test'){return {...base(nodes,edges),name};}
+
+test('group copy, delete and undo restore the exact graph, including edge ports and mapped IDs',()=>{
+  const g=graph([n('start','trigger'),n('source','set_output',{outputs:[{name:'title',value:'{{client}}'}]}),
+    n('task','task',{body:'{{nodes.source.title}} / {{nodes.start.id}}'}),n('end','stop')],
+    [link('start','source'),link('source','task','yes'),link('task','end')]);
+  const current={graph:g,selection:['start','source','task']};
+  const copied=editor.editSelection(current,true);
+  const [from,to]=copied.selection;
+  assert.equal(copied.graph.nodes.length,6);
+  assert.deepEqual(copied.graph.edges.slice(3),[{from,to,port:'yes'}]);
+  assert.equal(copied.graph.nodes.at(-1).body,`{{nodes.${from}.title}} / {{nodes.start.id}}`);
+  copied.graph.nodes.at(-2).outputs[0].value='Independent';
+  assert.equal(g.nodes[1].outputs[0].value,'{{client}}');
+  const removed=editor.editSelection(current,false);
+  assert.deepEqual(removed.graph.nodes.map(x=>x.id),['start','end']);
+  assert.deepEqual(removed.graph.edges,[]);
+  const applied=editor.commit({past:[],current,future:[]},removed.graph,removed.selection);
+  const undo=editor.travel(applied,true);
+  assert.deepEqual(undo.current,current);
+  assert.deepEqual(editor.travel(undo,false).current,removed);
+});
+
+test('expressions preserve false and zero, reject missing, invalid and unexecuted references',()=>{
+  const data={items:[{sum:0}],ok:false,empty:null,client:'Acme'};
+  assert.equal(mod.interpolate('{{$json.items[0].sum}} {{ok}} {{client | upper}} {{items.0.sum | add:2 | multiply:3}}',data),'0 false ACME 6');
+  assert.throws(()=>mod.interpolate('{{empty}}',data),/Empty field/);
+  assert.throws(()=>mod.interpolate('{{constructor.name}}',data),/Missing field/);
+  assert.throws(()=>mod.interpolate('{{nodes.skipped.client}}',data),/no output/);
+  assert.throws(()=>mod.interpolate('{{client',data),/braces/);
+  assert.throws(()=>mod.interpolate('{{client()}}',data),/Invalid expression/);
+});
+
+test('CRM preview matches a persisted task after another lookup and a waiting tick',async()=>{
+  const {env,sql}=setup();
+  const now=new Date('2027-01-04T04:30:00Z');
+  insertRow(sql,'HumanResourcesMember',{id:'emp',name:'Riya',active:1,deleted:0});
+  insertRow(sql,'core_customer',{id:'c1',zohoCustomerId:'z1',displayName:'Aster Works',phonesJson:'[]',emailsJson:'[]',tombstonedAt:''});
+  insertRow(sql,'core_quote',{id:'q1',quoteNo:'QT-1042',clientName:'Quote name',customerId:'c1',status:'sent',createdAt:now.toISOString()});
+  const body='Follow up {{nodes.find.records[0].client}} · {{nodes.values.ref}}';
+  const nodes=[n('start','trigger',{source:'quotation',mode:'manual'}),
+    n('find','search',{source:'customer',rules:[{field:'id',op:'equals',value:'{{customerId}}'}],limit:1}),
+    n('values','set_output',{outputs:[{name:'ref',value:'{{$json.number}}'}]}),
+    n('other','search',{source:'quotation',rules:[{field:'number',op:'equals',value:'{{nodes.values.ref}}'}],limit:1}),
+    n('delay','wait',{amount:1,unit:'minutes'}),n('assign','task',{employee:'emp',hours:12,body}),n('end','stop')];
+  const g=graph(nodes,nodes.slice(1).map((s,i)=>link(nodes[i].id,s.id)));
+  const test={action:'test',ref:'q1',graph:g};
+  const {preview}=await mod.command(env,'owner',{...test,previewNode:'assign'},now);
+  const expected='Follow up Aster Works · QT-1042';
+  assert.equal(preview.rendered[0].value,expected);
+  assert.equal(preview.fields.find(f=>f.path==='nodes.find.records.0.client').value,'Aster Works');
+  assert.ok((await mod.command(env,'owner',test,now)).trace.find(s=>s.id==='assign').result.includes(expected));
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM core_action').get().n,0);
+  const saved=await mod.command(env,'owner',{action:'save',graph:g},now);
+  await mod.command(env,'owner',{action:'publish',...saved},now);
+  await mod.command(env,'owner',{action:'manual',...saved,ref:'q1'},now);
+  await mod.processWorkflows(env,now);
+  sql.exec("UPDATE core_customer SET displayName='Renamed after wait'");
+  const due=new Date(+now+61000);
+  await mod.processWorkflows(env,due);
+  await mod.processWorkflows(env,due);
+  const run=sql.prepare('SELECT state,reason,trace FROM hlp_workflow_run').get();
+  assert.equal(run.state,'complete',run.reason);
+  assert.deepEqual(sql.prepare('SELECT title FROM core_action').all().map(r=>r.title),[expected]);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM core_action_event WHERE eventType='opened'").get().n,1);
+  assert.ok(JSON.parse(run.trace).find(s=>s.id==='assign').result.includes(expected));
+});
 
 test('advanced node validation: allow-lists and required ports',()=>{
   const update=graph([n('t','trigger',{source:'customer',mode:'created'}),n('u','update',{target:'customer',fields:{phone:'{{phone}}'}}),n('e','stop')],[link('t','u'),link('u','e')]);

@@ -48,7 +48,7 @@ export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data,lo
   if(internal(n)) {
     await employee(env.DB,n.employee);
     const body=interpolate(n.body,data);
-    return {key,recipient:'',channel:n.kind,template:n.kind,submit:async()=>{
+    return {key,recipient:'',channel:n.kind,template:n.kind,output:{body,employee:n.employee},submit:async()=>{
       if(n.kind==='notify') {
         check(await notifyAndBroadcast(env,[{...entity,employeeId:n.employee,title:g.name,body}]),'Notification failed');
         return 'Notified';

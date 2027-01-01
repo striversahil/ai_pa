@@ -4,6 +4,7 @@ import { getCatalog } from '@/integrations/messaging';
 import { labels,type Library,type Step } from '@/integrations/workflows';
 import { Conditions,type Patch } from './WorkflowConditions';
 import { AdvancedConfig } from './WorkflowAdvancedConfig';
+import { ExpressionField } from './WorkflowMapping';
 import { inputClass as input,selectClass as select,textareaClass } from './gateway-ui';
 
 const options=(items:string[])=>items.map(k=><option key={k} value={k}>{k}</option>);
@@ -55,11 +56,10 @@ export function Inspector({n,patch,source,library,account}:{n:Step;patch:Patch;s
       {choose('anchor','From date field (blank = now)',['',...fields])}{text('time','At time · IST (optional)','time')}<p>Business days: Monday to Friday. Test overrides: changes.{n.id}</p></>}
     {['task','notify'].includes(n.kind)&&<label>Employee<select className={select} value={n.employee||''} onChange={e=>edit('employee',e.target.value)}><option value="">Choose recipient</option>{library.employees.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>}
     {n.kind==='task'&&text('hours','Due in hours','number')}
-    {n.kind==='email'&&text('subject','Subject')}
+    {n.kind==='email'&&<ExpressionField label="Subject" value={n.subject||''} change={subject=>patch({subject})}/>}
     {n.kind==='email'&&text('toField','Recipient field (blank = email; e.g. item.email)')}
     {n.kind==='whatsapp'&&text('phoneField','Phone field (blank = phone; e.g. item.phone)')}
-    {['email','task','notify'].includes(n.kind)&&<><label>Text<textarea className={textareaClass} rows={5} value={n.body||''} onChange={e=>edit('body',e.target.value)}/></label>
-      <div className="flex flex-wrap gap-1">{fields.map(f=><button key={f} className="rounded bg-indigo-500/10 px-1.5 py-1 text-[10px]" onClick={()=>edit('body',(n.body||'')+`{{${f}}}`)}>{f}</button>)}</div></>}
+    {['email','task','notify'].includes(n.kind)&&<ExpressionField label={n.kind==='task'?'Task title':'Text'} multiline value={n.body||''} change={body=>patch({body})}/>}
     {['campaign','whatsapp'].includes(n.kind)&&<>
       {choose('purpose','Consent purpose',n.kind==='campaign'?['marketing']:['quotation','followup','payment','dispatch','marketing'])}
       <TemplateFields n={n} patch={patch} fields={fields} account={account} sandbox={library.sandbox}/>

@@ -32,6 +32,8 @@ export const labels:Record<string,string>={trigger:'Start',condition:'If / else'
   search:'Find CRM records',ai:'AI step',update:'Fill CRM field',
   whatsapp:'Send template',campaign:'WhatsApp campaign',email:'Email campaign',task:'Create task',notify:'Notify employee',
   stop:'End',note:'Sticky note'};
+export const crmNode=(kind:string)=>!['whatsapp','campaign','email','ai'].includes(kind);
+export const crmGraph=(graph:Graph)=>graph.nodes.every(n=>crmNode(n.kind));
 export const ports=(kind:string)=>kind==='condition'?['yes','no']:kind==='wait_event'?['received','timeout']:
   kind==='foreach'?['next','done']:kind==='run_workflow'||kind==='ai'?['next','error']:
   ['stop','note'].includes(kind)?[]:['next'];
@@ -81,5 +83,8 @@ export function starters(account:string):Graph[] {
     payment,chain('High-value declines',{...sent,rules:[rule('status','equals','declined'),rule('total','>=','100000')]},['wait',{amount:7}],['campaign',{label:'Recovery'}]),
     chain('Accepted quotation handoff',{...sent,stopReply:false,rules:[rule('status','equals','accepted')]},['task',{body:'Confirm order {{soNumber}} for {{client}}'}]),
     chain('Rates received',{source:'enquiry',mode:'changed',field:'rateStatus',rules:[rule('rateStatus','equals','rates_received')]},['notify',{body:'Prepare quotation for {{client}}'}]),
-    backfill];
+    backfill,
+    chain('Quotation → customer task',{mode:'manual'},
+      ['search',{label:'Customer',source:'customer',rules:[rule('id','equals','{{customerId}}')],limit:1}],
+      ['task',{body:'Follow up {{nodes.n0.records.0.client}} · {{number}}'}])];
 }

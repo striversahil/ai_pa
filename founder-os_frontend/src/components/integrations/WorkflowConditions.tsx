@@ -1,5 +1,6 @@
 import type { Rule } from '@/integrations/workflows';
-import { inputClass as input,selectClass as select } from './gateway-ui';
+import { selectClass as select } from './gateway-ui';
+import { ExpressionField } from './WorkflowMapping';
 
 export type Patch=(p:Record<string,unknown>)=>void;
 const options=(items:string[])=>items.map(k=><option key={k} value={k}>{k}</option>);
@@ -15,7 +16,7 @@ export function Conditions({group,patch,fields,ops,depth=0}:{group:Rule;patch:Pa
         {r.rules?<Conditions group={r} patch={edit} fields={fields} ops={ops} depth={depth+1}/>:<>
           <select aria-label="Field" className={select} value={r.field} onChange={e=>edit({field:e.target.value})}>{options(fields)}</select>
           <select aria-label="Comparison" className={select} value={r.op} onChange={e=>edit({op:e.target.value})}>{options(ops)}</select>
-          {!['empty','present'].includes(r.op||'')&&<input aria-label="Value" placeholder="Value" className={input} value={r.value||''} onChange={e=>edit({value:e.target.value})}/>}
+          {!['empty','present'].includes(r.op||'')&&<ExpressionField label="Value" value={r.value||''} change={value=>edit({value})}/>}
         </>}
         <button className="text-[10px] text-rose-500" onClick={()=>patch({rules:rows.filter((_,index)=>index!==i)})}>Remove</button>
       </div>;

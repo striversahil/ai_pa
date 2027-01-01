@@ -1,6 +1,8 @@
 // Data-only graph. Both the simulator and the scheduled runner walk this interpreter.
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { kolkataDayString } from '../../shared/ist-time';
+import { getPath,interpolate,namedOutputs,outputVars,snapshot,nextItem,type Loop } from './expressions';
+export { getPath,interpolate } from './expressions';
 
 export const sources = {
   quotation: 'core_quote', customer: 'core_customer', lead: 'core_lead', enquiry: 'Enquiry',
@@ -41,16 +43,7 @@ export function portList(kind:string) {
 }
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
 const validId = (s:string)=>typeof s==='string' && /^[a-z0-9_-]{1,80}$/i.test(s);
-const variableField = /^(item|index|records|output|child|ai|input)(\.|$)/;
-export function getPath(data:Data,path:string):any {
-  if (data && Object.hasOwn(data,path)) return data[path];
-  let cur:any = data;
-  for (const part of String(path||'').split('.')) {
-    if (!cur || typeof cur !== 'object' || !Object.hasOwn(cur,part)) return undefined;
-    cur = cur[part];
-  }
-  return cur;
-}
+const variableField = /^(item|index|records|output|child|ai|input|nodes)(\.|$)/;
 export function fieldList(source:Source) {
   const keys = fields[source].split(' ');
   if (keys.includes('customerId')) keys.push(...fields.customer.split(' ').map(k=>'customer.'+k));
@@ -165,15 +158,16 @@ export function context(source:Source,input:Data,started:string) {
   for (const key of fieldList(source)) if (key.startsWith('customer.')) data[key]=input.customer?.[key.slice(9)];
   return data;
 }
-export function matches(n:Data,data:Data,now:Date):boolean {
+export function matches(n:Data,data:Data,now:Date,bindings=data):boolean {
   if (!n.rules?.length) return true;
   const test = (r:Data):boolean => {
-    if (r.rules) return matches(r,data,now);
-    const a = String(getPath(data,r.field)??'').trim().toLowerCase(), b = String(r.value??'').trim().toLowerCase();
+    if (r.rules) return matches(r,data,now,bindings);
+    const a = String(getPath(data,r.field)??'').trim().toLowerCase();
     if (r.op==='empty') return !a;
     if (!a) return false;
+    if (r.op==='present') return true;
+    const b = interpolate(r.value,bindings).trim().toLowerCase();
     switch (r.op) {
-      case 'present':return true;
       case 'equals':return a===b;
       case 'not equal':return a!==b;
       case 'contains':return a.includes(b);
@@ -189,13 +183,6 @@ export function matches(n:Data,data:Data,now:Date):boolean {
     }
   };
   return n.join==='any'?n.rules.some(test):n.rules.every(test);
-}
-export function interpolate(text:string,data:Data) {
-  return String(text||'').replace(/{{\s*([\w.-]+)\s*}}/g,(_,k)=>{
-    const value = getPath(data,k);
-    check(value!==undefined&&String(value??'').trim(),`Missing ${k}`);
-    return String(value);
-  });
 }
 export function decide(g:Graph,n:Step,data:Data,now:Date) {
   const yes = matches(n,data,now);
@@ -256,26 +243,37 @@ export function validateAiResult(n:Step,value:Data):Data {
   return {text};
 }
 export function simulate(g:Graph,sample:Data) {
-  validate(g);
+  const result=simulation(g,sample).next();
+  check(result.done,'Unexpected CRM read in JSON simulation');
+  return {trace:result.value.trace,sends:0};
+}
+// Yield only read-only lookups when the user selected a CRM record. JSON
+// simulations stay synchronous and never touch the database or action services.
+export function* simulation(g:Graph,sample:Data,until='',crm=false):
+  Generator<{node:Step;now:Date;state:Data},{trace:Trace[];input?:Data},Data[]> {
+  validate(g,!until);
   const t = trigger(g), trace:Trace[]=[];
   let now = new Date(sample.now||Date.now());
   const start = now.toISOString();
   const raw = {...(sample[t.source]||sample)};
-  if (sample.customer) raw.customer = sample.customer;
-  let data = context(t.source,raw,start);
-  const loops:{node:string;items:Data[];index:number;body:string;done:string}[] = [];
+  if (sample.customer&&t.source!=='customer') raw.customer = sample.customer;
+  const data = context(t.source,raw,start);
+  const loops:Loop[] = [];
   let n:Step|undefined = t, guard = 0;
-  let state:Data = data;
+  let state:Data = {...data,nodes:{}};
   const put = (extra:Data) => { state = {...state,...extra}; };
-  const step = (node:Step,result:string,port:string):Trace => ({id:node.id,kind:node.kind,at:now.toISOString(),result,port});
+  const step = (node:Step,result:string,port:string,out:Data={port}):Trace => {
+    put({nodes:snapshot(state.nodes,node,out)});
+    for(const loop of loops) (loop.visited??=[]).push(node.id);
+    return {id:node.id,kind:node.kind,at:now.toISOString(),result,port};
+  };
   const target = (node:Step,port:string) => outputs(g,node).find(e=>e.port===port)?.to;
   while (guard++ < 500) {
     if (!n) {
       if (!loops.length) break;
       const top = loops[loops.length-1]!;
       if (top.index + 1 < top.items.length) {
-        top.index += 1;
-        put({item:top.items[top.index], index:top.index});
+        put(nextItem(top,state.nodes));
         n = g.nodes.find(x=>x.id===top.body);
         continue;
       }
@@ -283,25 +281,29 @@ export function simulate(g:Graph,sample:Data) {
       n = top.done ? g.nodes.find(x=>x.id===top.done) : undefined;
       continue;
     }
+    if(n.id===until&&n.kind==='trigger') return {trace,input:state};
     if (!eligible(t,state,now)) { trace.push(step(n,'Exit condition met','')); break; }
+    if(n.id===until) return {trace,input:state};
     const mergeChanges = (nodeId:string,key:string) => {
       const changes = sample[key]?.[nodeId];
       if (changes) state = context(t.source,{...state,...changes},start);
     };
-    if (n.kind==='trigger') { trace.push(step(n,`${t.source} ${t.mode}`,'next')); n = g.nodes.find(x=>x.id===target(n!, 'next')); continue; }
+    if (n.kind==='trigger') { trace.push(step(n,`${t.source} ${t.mode}`,'next',data)); n = g.nodes.find(x=>x.id===target(n!, 'next')); continue; }
     if (n.kind==='condition') {
       const yes = matches(n,state,now), port = yes?'yes':'no';
       trace.push(step(n,port,port)); const id = target(n,port); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='wait') {
+      check(Number.isInteger(n.amount)&&n.amount>=0&&n.amount<=3650,'Invalid delay');
       const {next,due,step:entry} = decide(g,n,state,now);
-      trace.push(entry); now = due; mergeChanges(n.id,'changes'); n = g.nodes.find(x=>x.id===next); continue;
+      trace.push(step(n,entry.result,'next',{due:due.toISOString()})); now = due; mergeChanges(n.id,'changes'); n = g.nodes.find(x=>x.id===next); continue;
     }
     if (n.kind==='wait_event') {
       if (matches(n,state,now)) { trace.push(step(n,'Condition matched','received')); const id = target(n,'received'); n = g.nodes.find(x=>x.id===id); continue; }
       now = new Date(now.getTime()+n.timeout*(n.timeoutUnit==='minutes'?60000:n.timeoutUnit==='hours'?3600000:86400000));
-      trace.push(step(n,`Would wait until ${now.toISOString()}`,'timeout')); mergeChanges(n.id,'timeoutChanges');
+      mergeChanges(n.id,'timeoutChanges');
       const port = matches(n,state,now)?'received':'timeout';
+      trace.push(step(n,`Would wait until ${now.toISOString()}`,port));
       const id = target(n,port); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='foreach') {
@@ -311,7 +313,7 @@ export function simulate(g:Graph,sample:Data) {
       if (!items.length) { trace.push(step(n,'No items','done')); const id = target(n,'done'); n = g.nodes.find(x=>x.id===id); continue; }
       put({item:items[0],index:0});
       loops.push({node:n.id,items,index:0,body:target(n,'next')!,done:target(n,'done')!});
-      trace.push(step(n,`Item 1/${items.length}`,'next'));
+      trace.push(step(n,`Item 1/${items.length}`,'next',{item:items[0],index:0}));
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='ai') {
@@ -319,7 +321,7 @@ export function simulate(g:Graph,sample:Data) {
       if (!mock) { trace.push(step(n,`Preview · AI ${n.operation} (set ai.${n.id} in test JSON)`,'next')); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue; }
       try {
         const result = validateAiResult(n,mock); put(flattenAi(n.id,result));
-        trace.push(step(n!,`AI ${n.operation}: ${JSON.stringify(result).slice(0,120)}`,'next'));
+        trace.push(step(n!,`AI ${n.operation}: ${JSON.stringify(result).slice(0,120)}`,'next',result));
         const id = target(n,'next'); n = g.nodes.find(x=>x.id===id);
       } catch (e:any) {
         trace.push(step(n!,e.message,'error')); const id = target(n!,'error'); n = g.nodes.find(x=>x.id===id);
@@ -329,24 +331,26 @@ export function simulate(g:Graph,sample:Data) {
     if (n.kind==='update') {
       const fills:string[] = [];
       for (const [field,tpl] of Object.entries(n.fields||{})) {
-        try { fills.push(`${field}="${interpolate(String(tpl),state)}"`); } catch { fills.push(`${field}=…`); }
+        fills.push(`${field}="${interpolate(String(tpl),state)}"`);
       }
       trace.push(step(n,`Would fill if empty · ${n.target}: ${fills.join(', ')}`,'next'));
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='search') {
-      const rows = Array.isArray(sample.records?.[n.id]) ? sample.records[n.id] : Array.isArray(sample.records) ? sample.records : [];
-      put({records:rows}); trace.push(step(n,`Found ${rows.length} record(s) (simulated)`,'next'));
+      const rows:Data[] = crm ? yield {node:n,now,state} :
+        Array.isArray(sample.records?.[n.id]) ? sample.records[n.id] : Array.isArray(sample.records) ? sample.records : [];
+      put({records:rows}); trace.push(step(n,`Found ${rows.length} record(s)`,'next',{records:rows,count:rows.length}));
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='set_output') {
-      for (const o of n.outputs||[]) { try { put({[`output.${o.name}`]:interpolate(o.value,state)}); } catch { /* shown missing later */ } }
-      trace.push(step(n,'Output values saved','next')); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+      const values=namedOutputs(n,state);
+      put(outputVars(values));
+      trace.push(step(n,'Output values saved','next',values)); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='run_workflow') {
       const out = sample.outputs?.[n.id] || {};
-      for (const [k,v] of Object.entries(out)) put({[`output.${k}`]:v});
-      trace.push(step(n,`Would run workflow ${n.workflowId} v${n.revision}`,'next'));
+      put(outputVars(out));
+      trace.push(step(n,`Would run workflow ${n.workflowId} v${n.revision}`,'next',out));
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='approval') {
@@ -361,14 +365,16 @@ export function simulate(g:Graph,sample:Data) {
           values[key] = field.startsWith('fixed:')?field.slice(6):getPath(state,field);
         }
         const content = interpolate(n.template?.body_text||n.body||n.templateId||'Choose template',values);
-        const missing = n.kind==='email'&&!state.email?'email':['campaign','whatsapp'].includes(n.kind)&&!state.phone?'phone':'';
-        trace.push(step(n,`${missing?'Would hold · missing '+missing:'Preview'} · ${n.kind}: ${interpolate(n.subject||'',state)} ${content}`,'next'));
-      } catch (e:any) { trace.push(step(n,e.message,'next')); break; }
+        const missing = n.kind==='email'&&!getPath(state,n.toField||'email')?'email':['campaign','whatsapp'].includes(n.kind)&&!getPath(state,n.phoneField||'phone')?'phone':'';
+        const out=['task','notify'].includes(n.kind)?{body:content,employee:n.employee}:{port:'next'};
+        trace.push(step(n,`${missing?'Would hold · missing '+missing:'Preview'} · ${n.kind}: ${interpolate(n.subject||'',state)} ${content}`,'next',out));
+      } catch (e:any) { trace.push(step(n,e.message,'error')); break; }
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='stop') { trace.push(step(n,'End','')); n = undefined; continue; }
     if (n.kind==='note') { n = undefined; continue; }
     trace.push(step(n,`Preview · ${n.kind}`,'next')); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id);
   }
-  return {trace,sends:0};
+  check(guard<=500,'Simulation step limit reached');
+  return {trace};
 }

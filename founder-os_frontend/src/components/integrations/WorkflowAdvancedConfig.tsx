@@ -1,5 +1,6 @@
 import { type Library,type Step } from '@/integrations/workflows';
 import { Conditions,type Patch } from './WorkflowConditions';
+import { ExpressionField } from './WorkflowMapping';
 import { inputClass as input,selectClass as select,textareaClass } from './gateway-ui';
 
 const options=(items:string[])=>items.map(k=><option key={k} value={k}>{k}</option>);
@@ -9,7 +10,7 @@ function RowsEditor({rows,onChange,fields,addLabel}:{rows:{name:string;value:str
   return <div className="space-y-2">
     {(rows||[]).map((row,i)=><div key={i} className="space-y-1 border-l-2 border-indigo-400 pl-2">
       <input aria-label="Name" className={input} placeholder="name" value={row.name} onChange={e=>onChange(rows.map((r,idx)=>idx===i?{...r,name:e.target.value}:r))}/>
-      <input aria-label="Value" className={input} placeholder="Value or {{field}}" value={row.value} onChange={e=>onChange(rows.map((r,idx)=>idx===i?{...r,value:e.target.value}:r))}/>
+      <ExpressionField label="Value" value={row.value} change={value=>onChange(rows.map((r,idx)=>idx===i?{...r,value}:r))}/>
       <button className="text-[10px] text-rose-500" onClick={()=>onChange(rows.filter((_,idx)=>idx!==i))}>Remove</button>
     </div>)}
     <button className="font-semibold text-indigo-500" onClick={()=>onChange([...rows,{name:'',value:''}])}>+ {addLabel}</button>
@@ -44,10 +45,9 @@ export function AdvancedConfig({n,patch,library,fields}:{n:Step;patch:Patch;libr
     return <>
       <label>Target<select className={select} value={target} onChange={e=>patch({target:e.target.value,fields:{}})}>{options(Object.keys(library.updates))}</select></label>
       <p>Only blank fields are filled; existing values are never overwritten. Status, money and other fields are not allowed.</p>
-      {allowed.map(field=><label key={field} className="block space-y-1">{field}
-        <input className={input} placeholder="Value or {{field}}" value={n.fields?.[field]||''} onChange={e=>{const next={...(n.fields||{})};if(e.target.value)next[field]=e.target.value;else delete next[field];edit('fields',next);}}/>
-      </label>)}
-      <div className="flex flex-wrap gap-1">{fields.map(f=><button key={f} className="rounded bg-indigo-500/10 px-1.5 py-1 text-[10px]" onClick={()=>edit('fields',{...(n.fields||{}),[allowed[0]]:`{{${f}}}`})}>+ {f}</button>)}</div>
+      {allowed.map(field=><ExpressionField key={field} label={field} value={n.fields?.[field]||''} change={value=>{
+        const next={...(n.fields||{})};if(value)next[field]=value;else delete next[field];edit('fields',next);
+      }}/>)}
     </>;
   }
   if (n.kind==='run_workflow') return <>
@@ -65,13 +65,12 @@ export function AdvancedConfig({n,patch,library,fields}:{n:Step;patch:Patch;libr
   </>;
   if (n.kind==='ai') return <>
     <label>Operation<select className={select} value={n.operation||'classify'} onChange={e=>edit('operation',e.target.value)}>{options(AI_OPS)}</select></label>
-    <label>Prompt<textarea className={textareaClass} rows={5} placeholder="Classify this customer reply..." value={n.prompt||''} onChange={e=>edit('prompt',e.target.value)}/></label>
-    <div className="flex flex-wrap gap-1">{fields.map(f=><button key={f} className="rounded bg-indigo-500/10 px-1.5 py-1 text-[10px]" onClick={()=>edit('prompt',(n.prompt||'')+`{{${f}}}`)}>{f}</button>)}</div>
+    <ExpressionField label="Prompt" multiline value={n.prompt||''} change={prompt=>patch({prompt})}/>
     {['classify','decide'].includes(n.operation||'')&&<label>Allowed labels (comma separated)<input className={input} placeholder="interested, not interested" value={n.labels||''} onChange={e=>edit('labels',e.target.value)}/></label>}
     {n.operation==='extract'&&<label>Output fields (comma separated)<input className={input} placeholder="company, product, quantity" value={n.outputFields||''} onChange={e=>edit('outputFields',e.target.value)}/></label>}
     <p>Results are available as <code>{`{{ai.${n.id}.label}}`}</code>, <code>{`{{ai.${n.id}.text}}`}</code> or <code>{`{{ai.${n.id}.field}}`}</code>. Invalid output goes to <b>error</b>. Sandbox mock: <code>ai.{n.id}</code>.</p>
   </>;
-  if (n.kind==='approval') return <label>Approval message<textarea className={textareaClass} rows={4} value={n.body||''} onChange={e=>edit('body',e.target.value)}/></label>;
+  if (n.kind==='approval') return <ExpressionField label="Approval message" multiline value={n.body||''} change={body=>patch({body})}/>;
   if (n.kind==='note') return <label>Note<textarea className={textareaClass} rows={4} value={n.body||''} onChange={e=>edit('body',e.target.value)}/></label>;
   return null;
 }

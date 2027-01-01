@@ -2,7 +2,8 @@ import { pagedQuery,searchClause,type PageRequest } from '../../shared/paging';
 import { record } from '../ap-flow/messaging/audit';
 import { destination,requireInput as check } from '../ap-flow/messaging/pure';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
-import { UPDATE_FIELDS,fieldList,ops,sources,simulate,validate,nextSlot,trigger,type Data,type Graph } from './engine';
+import { UPDATE_FIELDS,fieldList,ops,sources,validate,nextSlot,trigger,type Data,type Graph } from './engine';
+import { testDraft } from './preview';
 import { enrollment } from './runner';
 import { preparePublication } from './actions';
 import { current } from './records';
@@ -77,7 +78,7 @@ async function controlRun(db:any,actor:string,input:Data,now:Date) {
 }
 export async function command(env:any,actor:string,input:Data,now=new Date()) {
   const {action,id,revision}=input,db=env.DB;
-  if(action==='test') return simulate(input.graph,input.sample);
+  if(action==='test') return testDraft(db,input,now);
   if(action==='save') return save(db,actor,input,now.toISOString());
   if(action==='pauseAll') return record(db,actor,'all','pause workflows',[db.prepare('UPDATE hlp_workflow SET enabled=0 WHERE enabled=1')]);
   if(['consent','retry','approve','suspend','cancel'].includes(action)) return controlRun(db,actor,input,now);

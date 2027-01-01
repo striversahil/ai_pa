@@ -7,9 +7,9 @@ import { candidates,changedField,current,search } from './records';
 import { prepareAction } from './actions';
 import { applyUpdate } from './mutations';
 import { AI_DAILY_LIMIT,AI_RUN_LIMIT,runAi } from './ai';
+import { namedOutputs,outputVars,snapshot,nextItem,type Loop } from './expressions';
 
 type Pending = {index:number;node:string;kind:string;enteredAt:string;iteration:string;outcome:string;error:string};
-type Loop = {node:string;items:Data[];index:number;body:string;done:string};
 const parse = <T,>(raw:unknown,fallback:T):T => { try { const v=JSON.parse(String(raw??'')); return (v??fallback) as T; } catch { return fallback; } };
 const target = (g:Graph,n:Step,port:string) => outputs(g,n).find(e=>e.port===port)?.to;
 const dataVars = (vars:Data) => Object.fromEntries(Object.entries(vars).filter(([k])=>!k.startsWith('__')));
@@ -59,7 +59,14 @@ async function advance(env:any,run:Data,now:Date) {
   const pending:Pending[]=[];
   let sent=false;
   const iteration=()=>loops.map(l=>l.index).join('.');
-  const push=(n:Step,result:string,port:string,outcome:string,error='') => {
+  const referenced=new Set(Array.from(String(run.graph).matchAll(/\bnodes\.([\w-]+)/g),m=>m[1]));
+  let data:Data;
+  const push=(n:Step,result:string,port:string,outcome:string,error='',output:Data={port}) => {
+    if(referenced.has(n.id)) {
+      vars.nodes=snapshot(vars.nodes,n,output);
+      data={...data,nodes:vars.nodes};
+      for(const loop of loops) (loop.visited??=[]).push(n.id);
+    }
     const at=new Date().toISOString();
     trace.push({id:n.id,kind:n.kind,at,result,port});
     pending.push({index:trace.length-1,node:n.id,kind:n.kind,enteredAt:at,iteration:iteration(),outcome,error});
@@ -79,15 +86,16 @@ async function advance(env:any,run:Data,now:Date) {
   };
   try {
     const dv=dataVars(vars);
-    let data=await current(db,t,run.ref,run.started,now,dv);
-    if(!data) return await finish('stopped','Record no longer exists');
+    const row=await current(db,t,run.ref,run.started,now,dv);
+    if(!row) return await finish('stopped','Record no longer exists');
+    data=row;
     const sync=()=>{ data=context(t.source,{...data,...dataVars(vars)},run.started); };
     let n:Step|undefined=g.nodes.find(s=>s.id===run.node);
     while(n) {
       if(!eligible(t,data,now)) { push(n,'Exit condition met','','stopped'); return await finish('stopped','Record no longer eligible'); }
       const kind=n.kind;
       if(kind==='trigger') {
-        push(n,`${t.source} ${t.mode}`,'next','ok');
+        push(n,`${t.source} ${t.mode}`,'next','ok','',data);
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
       }
       if(kind==='condition') {
@@ -101,7 +109,7 @@ async function advance(env:any,run:Data,now:Date) {
         if(n.unit==='business days') for(let i=0;i<n.amount;) { due=new Date(due.getTime()+86400000); if(![0,6].includes(new Date(kolkataDayString(due)).getUTCDay())) i++; }
         if(n.time) due=new Date(`${kolkataDayString(due)}T${n.time}:00+05:30`);
         if(due<now) due=now;
-        push(n,`Resume ${due.toISOString()}`,'next','waiting');
+        push(n,`Resume ${due.toISOString()}`,'next','waiting','',{due:due.toISOString()});
         return await finish('waiting','',target(g,n,'next'),due.toISOString());
       }
       if(kind==='wait_event') {
@@ -134,12 +142,12 @@ async function advance(env:any,run:Data,now:Date) {
         if(!items.length) { push(n,'No items','done','done'); n=g.nodes.find(s=>s.id===target(g,n!, 'done')); continue; }
         loops.push({node:n.id,items,index:0,body:target(g,n,'next')!,done:target(g,n,'done')!});
         vars.item=items[0]; vars.index=0; sync();
-        push(n,`Item 1/${items.length}`,'next','next');
+        push(n,`Item 1/${items.length}`,'next','next','',{item:items[0],index:0});
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
       }
       if(kind==='search') {
         const rows=await search(db,n,now,data); vars.records=rows; sync();
-        push(n,`Found ${rows.length} record(s)`,'next','ok');
+        push(n,`Found ${rows.length} record(s)`,'next','ok','',{records:rows,count:rows.length});
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
       }
       if(kind==='update') {
@@ -149,9 +157,10 @@ async function advance(env:any,run:Data,now:Date) {
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
       }
       if(kind==='set_output') {
-        for(const o of n.outputs||[]) vars[`output.${o.name}`]=interpolate(String(o.value),data);
+        const values=namedOutputs(n,data);
+        Object.assign(vars,outputVars(values));
         sync();
-        push(n,'Output values saved','next','ok');
+        push(n,'Output values saved','next','ok','',values);
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
       }
       if(kind==='ai') {
@@ -166,7 +175,7 @@ async function advance(env:any,run:Data,now:Date) {
           const node=n!;
           const out=await runAi(env,node,data,run);
           Object.assign(vars,flattenAi(node.id,out.result)); sync();
-          push(node,`AI ${node.operation}: ${out.model}`,'next','ok');
+          push(node,`AI ${node.operation}: ${out.model}`,'next','ok','',out.result);
           n=g.nodes.find(s=>s.id===target(g,node,'next'));
         } catch(e:any) {
           if(e?.code==='no-provider') return await finish('held','No AI provider configured',n!.id);
@@ -183,9 +192,10 @@ async function advance(env:any,run:Data,now:Date) {
           if(!child) return await finish('held','Child execution missing',n.id);
           if(child.state==='complete') {
             const childVars=parse(child.vars,{}) as Data;
-            for(const [k,v] of Object.entries(childVars)) if(k.startsWith('output.')) vars[k]=v;
+            const result:Data={};
+            for(const [k,v] of Object.entries(childVars)) if(k.startsWith('output.')) {vars[k]=v;result[k.slice(7)]=v;}
             delete vars[markerKey]; sync();
-            push(n,`Child workflow complete (${child.id})`,'next','ok');
+            push(n,`Child workflow complete (${child.id})`,'next','ok','',result);
             n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
           }
           if(['stopped','failed','held','uncertain'].includes(child.state)) {
@@ -229,7 +239,8 @@ async function advance(env:any,run:Data,now:Date) {
         if(!reserved.meta.changes) return await finish('held','Paused, duplicate or daily limit',n.id);
         sent=true;
         const receipt=await action.submit();
-        push(n,receipt,'next','ok');
+        const result=action.output?`${receipt} · ${action.output.body.slice(0,kind==='task'?200:1000)}`:receipt;
+        push(n,result,'next','ok','',action.output);
         const next=target(g,n,'next');
         return await finish('waiting','',next,now.toISOString(),[db.prepare('UPDATE hlp_workflow_action SET receipt=? WHERE id=?').bind(receipt,action.key)]);
       } else {
@@ -241,7 +252,7 @@ async function advance(env:any,run:Data,now:Date) {
       if(loops.length) {
         const top=loops[loops.length-1]!;
         if(top.index+1<top.items.length) {
-          top.index+=1; vars.item=top.items[top.index]; vars.index=top.index; sync();
+          Object.assign(vars,nextItem(top,vars.nodes)); sync();
           n=g.nodes.find(s=>s.id===top.body); continue;
         }
         loops.pop(); n=g.nodes.find(s=>s.id===top.done); continue;
