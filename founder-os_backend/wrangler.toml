@@ -3,9 +3,14 @@
 
 
 name = "founder-os-worker"
-main = "dist-worker/worker.js"
+main = "dist-worker/worker-cloudflare.js"
 compatibility_date = "2024-09-01"
 compatibility_flags = ["nodejs_compat"]
+# Static .wasm imports (PDFium / zxing) must be compiled by Wrangler, not
+# compiled dynamically with WebAssembly.Module(bytes) — Workers rejects that.
+rules = [
+  { type = "CompiledWasm", globs = ["**/*.wasm"], fallthrough = true }
+]
 
 # ap_flow is a separate Worker in this account. A public workers.dev fetch from
 # a Worker to the same account is blocked by Cloudflare (HTTP 404 / error 1042),

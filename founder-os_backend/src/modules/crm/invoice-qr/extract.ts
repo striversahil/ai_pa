@@ -13,20 +13,17 @@ const RENDER_SCALE = 2;
 let pdfiumModule: any = null;
 let zxingReady = false;
 
-function wasmBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function arrayBufferOf(bytes: Uint8Array): ArrayBuffer {
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+function instantiate(module: WebAssembly.Module) {
+  return (imports: WebAssembly.Imports, success: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
+    const instance = new WebAssembly.Instance(module, imports);
+    success(instance, module);
+    return instance.exports as Record<string, unknown>;
+  };
 }
 
 async function pdfium(): Promise<any> {
   if (pdfiumModule) return pdfiumModule;
-  const p: any = await init({ wasmBinary: arrayBufferOf(wasmBytes(pdfiumWasm)) });
+  const p: any = await init({ instantiateWasm: instantiate(pdfiumWasm) } as any);
   p.PDFiumExt_Init();
   pdfiumModule = p;
   return p;
@@ -34,7 +31,7 @@ async function pdfium(): Promise<any> {
 
 function ensureZxing(): void {
   if (zxingReady) return;
-  prepareZXingModule({ overrides: { wasmBinary: arrayBufferOf(wasmBytes(zxingWasm)) } });
+  prepareZXingModule({ overrides: { instantiateWasm: instantiate(zxingWasm) } as any });
   zxingReady = true;
 }
 

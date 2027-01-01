@@ -5,7 +5,7 @@
 // esbuild resolution order: backend node_modules/.bin (local dev) →
 // `npx -y esbuild@0.28.2` (pinned; CI runners with no install).
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,7 @@ export function bundleToFile(entry, { alias = {}, extraArgs = [], external = [],
   const dir = outDir || mkdtempSync(join(tmpdir(), 'guard-'));
   const out = join(dir, 'bundle.mjs');
   const bin = esbuildBin();
-  const args = [entry, '--bundle', '--platform=node', '--format=esm', '--loader:.wasm=base64', `--outfile=${out}`, '--log-level=error'];
+  const args = [entry, '--bundle', '--platform=node', '--format=esm', `--outfile=${out}`, '--log-level=error'];
   for (const [find, replacement] of Object.entries(alias)) args.push(`--alias:${find}=${replacement}`);
   for (const ext of external) args.push(`--external:${ext}`);
   for (const [k, v] of Object.entries(define)) args.push(`--define:${k}=${v}`);
@@ -54,10 +54,18 @@ export async function bundleWorkerToFile(exports) {
   const outfile = join(mkdtempSync(join(tmpdir(), 'guard-worker-')), 'bundle.mjs');
   await build({
     stdin: { contents: exports.map(([names, file]) => `export { ${names} } from ${JSON.stringify('./' + file)};`).join('\n'), resolveDir: src, loader: 'ts' },
-    bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error', loader: { '.wasm': 'base64' },
+    bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error',
     plugins: [{
       name: 'worker-twins',
       setup(b) {
+        b.onResolve({ filter: /\.wasm$/ }, (args) => ({ path: args.path, namespace: 'wasm-module' }));
+        b.onLoad({ filter: /.*/, namespace: 'wasm-module' }, (args) => {
+          const file = args.path.includes('zxing')
+            ? join(BACKEND_DIR, 'node_modules', 'zxing-wasm', 'dist', 'reader', 'zxing_reader.wasm')
+            : join(BACKEND_DIR, 'node_modules', '@embedpdf', 'pdfium', 'dist', 'pdfium.wasm');
+          const b64 = readFileSync(file).toString('base64');
+          return { contents: `const b=Buffer.from(${JSON.stringify(b64)},'base64'); export default new WebAssembly.Module(b);`, loader: 'js' };
+        });
         b.onResolve({ filter: /^\./ }, (args) => {
           const rel = join(args.resolveDir, args.path).slice(src.length + 1).replace(/\\/g, '/').replace(/\.ts$/, '');
           return WORKER_TWINS[rel] ? { path: join(src, WORKER_TWINS[rel]) } : undefined;

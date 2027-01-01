@@ -8,7 +8,7 @@
  *   node scripts/build-worker.mjs          → dist-worker/worker.js
  */
 import { build } from 'esbuild';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -34,6 +34,13 @@ const REDIRECTS = {
 const resolvePlugin = {
   name: 'founder-worker-redirects',
   setup(build) {
+    // Static WASM imports become Cloudflare CompiledWasm modules (wrangler
+    // rules); keep them external and copy the binaries beside worker.js.
+    build.onResolve({ filter: /\.wasm$/ }, (args) => {
+      if (args.path.includes('zxing')) return { path: './zxing_reader.wasm', external: true };
+      if (args.path.includes('pdfium')) return { path: './pdfium.wasm', external: true };
+      return undefined;
+    });
     build.onResolve({ filter: /.*/ }, (args) => {
       if (args.importer && !args.importer.includes('node_modules')) {
         // Absolute node built-ins used anywhere in our source → crypto shim / stub
@@ -69,32 +76,57 @@ const resolvePlugin = {
   },
 };
 
+// Node-side scripts (smoke/e2e) import worker.js and need WebAssembly.Module
+// values, not static .wasm imports Node cannot load. Inline those bytes only
+// for the Node bundle; the Cloudflare bundle keeps real CompiledWasm imports.
+const inlineWasmPlugin = {
+  name: 'founder-node-wasm',
+  setup(build) {
+    build.onResolve({ filter: /\.wasm$/ }, (args) => ({ path: args.path, namespace: 'wasm-inline' }));
+    build.onLoad({ filter: /.*/, namespace: 'wasm-inline' }, (args) => {
+      const file = args.path.includes('zxing')
+        ? join(root, 'node_modules', 'zxing-wasm', 'dist', 'reader', 'zxing_reader.wasm')
+        : join(root, 'node_modules', '@embedpdf', 'pdfium', 'dist', 'pdfium.wasm');
+      const b64 = readFileSync(file).toString('base64');
+      return { contents: `const b=Buffer.from(${JSON.stringify(b64)},'base64'); export default new WebAssembly.Module(b);`, loader: 'js' };
+    });
+  },
+};
+
 // Stub for node built-ins that may be referenced by our source at import time.
 writeFileSync(join(root, 'src/shared/empty-module.ts'), 'export default {};\nexport const existsSync = () => false;\n');
 
 mkdirSync(join(root, 'dist-worker'), { recursive: true });
 
-const result = await build({
+const common = {
   entryPoints: [join(root, 'src/worker.ts')],
   bundle: true,
-  outfile: join(root, 'dist-worker/worker.js'),
   format: 'esm',
   platform: 'browser',
   target: 'es2022',
   minify: true,
   sourcemap: false,
   legalComments: 'none',
-  loader: { '.wasm': 'base64' },
   external: ['__STATIC_CONTENT_MANIFEST', 'node:async_hooks'],
   define: {
     'process.env.NODE_ENV': '"production"',
   },
-  plugins: [resolvePlugin],
   logLevel: 'info',
+};
+
+const worker = await build({
+  ...common,
+  outfile: join(root, 'dist-worker/worker-cloudflare.js'),
+  plugins: [resolvePlugin],
 });
+if (worker.errors.length) process.exit(1);
+copyFileSync(join(root, 'node_modules', '@embedpdf', 'pdfium', 'dist', 'pdfium.wasm'), join(root, 'dist-worker', 'pdfium.wasm'));
+copyFileSync(join(root, 'node_modules', 'zxing-wasm', 'dist', 'reader', 'zxing_reader.wasm'), join(root, 'dist-worker', 'zxing_reader.wasm'));
 
-if (result.errors.length) {
-  process.exit(1);
-}
-
-console.log('Worker bundle written to dist-worker/worker.js');
+const node = await build({
+  ...common,
+  outfile: join(root, 'dist-worker/worker.js'),
+  plugins: [inlineWasmPlugin, resolvePlugin],
+});
+if (node.errors.length) process.exit(1);
+console.log('Worker bundles written to dist-worker/worker-cloudflare.js (Cloudflare) and dist-worker/worker.js (Node smoke)');
