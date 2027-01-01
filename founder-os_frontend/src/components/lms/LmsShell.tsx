@@ -1,11 +1,12 @@
 "use client";
 
-// LmsShell.tsx — compact Sales Academy surface with a sticky header bar.
-// Tabs: Overview · Learn · Progress · Leaderboard · Products.
-import React, { useEffect, useRef, useState } from 'react';
+// LmsShell.tsx — Sales Academy full-screen workspace dialog.
+// Opens over Sales like the AP Flow builder (<Modal full>); tabs:
+// Overview · Learn · Progress · Leaderboard · Products.
+import React, { useState } from 'react';
 import { FileJson, GraduationCap, ListTree, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
-import { TabBar, type TabBarItem } from '@/components/ui';
+import { Modal, TabBar, type TabBarItem } from '@/components/ui';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useLmsOutline } from '@/lms/hooks';
 import LmsImportStudio from './LmsImportStudio';
@@ -28,7 +29,7 @@ const TABS: TabBarItem<LmsTab>[] = [
   { key: 'products', label: 'Products', icon: '📦' },
 ];
 
-export default function LmsShell() {
+export default function LmsShell({ onClose }: { onClose: () => void }) {
   const { me } = useAuth();
   const isRoot = !!me?.isRoot;
   const outline = useLmsOutline();
@@ -36,50 +37,11 @@ export default function LmsShell() {
   const [focusCardId, setFocusCardId] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [modulesOpen, setModulesOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const barRef = useRef<HTMLDivElement | null>(null);
   const data = outline.data ?? null;
   const activeTab: LmsTab = TABS.some((t) => t.key === rawTab) ? rawTab as LmsTab : 'overview';
-
-  useEffect(() => {
-    const root = rootRef.current;
-    const bar = barRef.current;
-    if (!root || !bar) return;
-    const findChrome = (): HTMLElement | null => {
-      let node: HTMLElement | null = root;
-      while (node && node !== document.body) {
-        let sib = node.previousElementSibling as HTMLElement | null;
-        while (sib) {
-          if (getComputedStyle(sib).position === 'sticky') return sib;
-          sib = sib.previousElementSibling as HTMLElement | null;
-        }
-        node = node.parentElement;
-      }
-      return null;
-    };
-    let chrome = findChrome();
-    const measure = () => {
-      let top = 0;
-      if (chrome) {
-        const cs = getComputedStyle(chrome);
-        const stickyTop = Number.parseFloat(cs.top) || 0;
-        top = stickyTop + chrome.getBoundingClientRect().height;
-      }
-      root.style.setProperty('--lms-sticky-top', `${Math.max(0, Math.round(top))}px`);
-      root.style.setProperty('--lms-header-h', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(bar);
-    if (chrome) ro.observe(chrome);
-    window.addEventListener('resize', measure);
-    const timer = window.setTimeout(() => { if (!chrome) chrome = findChrome(); measure(); }, 250);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener('resize', measure);
-      window.clearTimeout(timer);
-    };
-  }, []);
+  const subtitle = data?.version
+    ? `${data.version.title} · ${data.version.counts.cards} cards · ${data.version.counts.modules} modules`
+    : 'Learning modules, questionnaires and product knowledge';
 
   function openCard(cardId: string) {
     if (!cardId) return;
@@ -87,86 +49,92 @@ export default function LmsShell() {
     setTab('learn');
   }
 
+  const stateWrap = (body: React.ReactNode) => (
+    <div className="lms-scroll min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-[1500px] px-4 py-5 sm:px-6">{body}</div>
+    </div>
+  );
+
   return (
-    <div ref={rootRef} className="relative space-y-3">
+    <Modal
+      full
+      title={<span className="inline-flex items-center gap-2"><GraduationCap size={16} className="text-indigo-500" /> Sales Academy</span>}
+      subtitle={subtitle}
+      onClose={onClose}
+      bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--bg-app)]"
+    >
       <LmsStyle />
 
-      <div
-        ref={barRef}
-        className="sticky z-30 -mx-1 mb-3 border-b border-[var(--border-card)]/70 bg-[var(--bg-app)] px-1 py-2"
-        style={{ top: 'var(--lms-sticky-top, 0px)' }}
-      >
-        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-500">
-              <GraduationCap size={15} />
-            </span>
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-extrabold tracking-tight text-[var(--text-primary)]">Sales Academy</h2>
-              <p className="truncate text-[10px] text-[var(--text-tertiary)]">
-                {data?.version ? `${data.version.title} · ${data.version.counts.cards} cards · ${data.version.counts.modules} modules` : 'Learning modules, questionnaires and product knowledge'}
-              </p>
-            </div>
-          </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border-card)] bg-[var(--bg-card)] px-4 py-2.5 sm:px-5 lg:flex-nowrap">
+        <div className="order-2 w-full overflow-x-auto lg:order-none lg:w-auto">
+          <TabBar
+            ariaLabel="Learning Studio sections"
+            variant="segmented"
+            size="sm"
+            items={TABS}
+            active={activeTab}
+            onChange={(k) => setTab(k)}
+            className="w-fit max-w-full"
+          />
+        </div>
 
-          <div className="order-3 w-full overflow-x-auto lg:order-none lg:w-auto">
-            <TabBar
-              ariaLabel="Learning Studio sections"
-              variant="segmented"
-              size="sm"
-              items={TABS}
-              active={activeTab}
-              onChange={(k) => setTab(k)}
-              className="w-fit max-w-full"
-            />
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            {isRoot && data?.version ? (
-              <LmsGhostButton onClick={() => setModulesOpen(true)}>
-                <ListTree size={11} /> Modules
-              </LmsGhostButton>
-            ) : null}
-            {isRoot ? (
-              <LmsPrimaryButton onClick={() => setImportOpen(true)}><FileJson size={12} /> Import JSON</LmsPrimaryButton>
-            ) : null}
-            <LmsGhostButton onClick={() => outline.refresh()} disabled={outline.loading && !data}>
-              <RefreshCw size={11} className={outline.loading ? 'animate-spin' : ''} /> Refresh
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {isRoot && data?.version ? (
+            <LmsGhostButton onClick={() => setModulesOpen(true)}>
+              <ListTree size={11} /> Modules
             </LmsGhostButton>
-          </div>
+          ) : null}
+          {isRoot ? (
+            <LmsPrimaryButton onClick={() => setImportOpen(true)}><FileJson size={12} /> Import JSON</LmsPrimaryButton>
+          ) : null}
+          <LmsGhostButton onClick={() => outline.refresh()} disabled={outline.loading && !data}>
+            <RefreshCw size={11} className={outline.loading ? 'animate-spin' : ''} /> Refresh
+          </LmsGhostButton>
         </div>
       </div>
 
-      {outline.error && !data ? (
-        <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] p-6 text-center">
-          <p className="text-sm font-bold text-[var(--text-primary)]">Could not load the academy.</p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">{String((outline.error as any)?.message ?? outline.error)}</p>
-          <div className="mt-3 flex justify-center"><LmsGhostButton onClick={() => outline.refresh()}><RefreshCw size={11} /> Retry</LmsGhostButton></div>
-        </div>
-      ) : outline.loading && !data ? (
-        <div className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] p-4"><LmsSkeleton lines={6} /></div>
-      ) : activeTab === 'products' ? (
-        <LmsProductsTab />
-      ) : !data?.version ? (
-        <LmsEmpty
-          title="No curriculum published yet"
-          body={isRoot ? 'Import a JSON course to publish modules, chapters, cards and questionnaires.' : 'Your admin has not published a learning curriculum yet.'}
-          action={isRoot ? <LmsPrimaryButton onClick={() => setImportOpen(true)}><FileJson size={12} /> Import JSON</LmsPrimaryButton> : undefined}
-        />
-      ) : activeTab === 'overview' ? (
-        <LmsOverviewTab
-          outline={data}
-          onOpenCard={openCard}
-          onOpenLearn={() => setTab('learn')}
-          onOpenProgress={() => setTab('progress')}
-        />
-      ) : activeTab === 'learn' ? (
-        <LmsLearnTab outline={data} focusCardId={focusCardId} onRefreshOutline={() => outline.refresh()} />
-      ) : activeTab === 'progress' ? (
-        <LmsProgressTab outline={data} />
-      ) : activeTab === 'leaderboard' ? (
-        <LmsLeaderboardTab />
-      ) : null}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {outline.error && !data ? (
+          stateWrap(
+            <div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-7 text-center">
+              <p className="text-sm font-bold text-[var(--text-primary)]">Could not load the academy.</p>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">{String((outline.error as any)?.message ?? outline.error)}</p>
+              <div className="mt-3 flex justify-center"><LmsGhostButton onClick={() => outline.refresh()}><RefreshCw size={11} /> Retry</LmsGhostButton></div>
+            </div>,
+          )
+        ) : outline.loading && !data ? (
+          stateWrap(<div className="rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-5"><LmsSkeleton lines={7} /></div>)
+        ) : activeTab === 'products' ? (
+          <div className="lms-scroll min-h-0 flex-1 overflow-y-auto">
+            <div className="px-4 py-4 sm:px-6 sm:py-5"><LmsProductsTab /></div>
+          </div>
+        ) : !data?.version ? (
+          stateWrap(
+            <LmsEmpty
+              title="No curriculum published yet"
+              body={isRoot ? 'Import a JSON course to publish modules, chapters, cards and questionnaires.' : 'Your admin has not published a learning curriculum yet.'}
+              action={isRoot ? <LmsPrimaryButton onClick={() => setImportOpen(true)}><FileJson size={12} /> Import JSON</LmsPrimaryButton> : undefined}
+            />,
+          )
+        ) : activeTab === 'overview' ? (
+          stateWrap(
+            <LmsOverviewTab
+              outline={data}
+              onOpenCard={openCard}
+              onOpenLearn={() => setTab('learn')}
+              onOpenProgress={() => setTab('progress')}
+            />,
+          )
+        ) : activeTab === 'learn' ? (
+          <div className="flex min-h-0 flex-1 flex-col px-4 py-3 sm:px-5">
+            <LmsLearnTab outline={data} focusCardId={focusCardId} onRefreshOutline={() => outline.refresh()} />
+          </div>
+        ) : activeTab === 'progress' ? (
+          stateWrap(<LmsProgressTab outline={data} />)
+        ) : activeTab === 'leaderboard' ? (
+          stateWrap(<LmsLeaderboardTab />)
+        ) : null}
+      </div>
 
       <LmsImportStudio
         open={importOpen && isRoot}
@@ -179,6 +147,6 @@ export default function LmsShell() {
         onClose={() => setModulesOpen(false)}
         onPublished={() => outline.refresh()}
       />
-    </div>
+    </Modal>
   );
 }

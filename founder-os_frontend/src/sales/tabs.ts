@@ -6,7 +6,7 @@
 // both surfaces gain it. No panels; the one fetch is the team-lead check for
 // Campaigns (team leads are roster rows, not a scope) (hosts map keys to
 // their own dynamic imports, so chunks stay split per surface).
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/auth/AuthContext";
 import { canView } from "@/auth/permissions";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
@@ -32,14 +32,23 @@ export const SALES_TAB_STORAGE_KEY = "sales_tab";
 /** One-time rename (2026-12-09): a pick stored under the old keys lands on the renamed tab. */
 export const LEGACY_SALES_TABS: Record<string, SalesTab> = { followup: "quotation", enquiries: "quick-capture", analyzer: "quotation", products: "lms" };
 
-/** Tabs this viewer may open (controller sits last so agent tabs never shift). */
-export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActive: (t: SalesTab) => void } {
+/** Tabs this viewer may open (controller sits last so agent tabs never shift).
+ *  LMS is a full-screen workspace dialog: selecting it opens the overlay
+ *  instead of switching the underlying Sales panel, and closing it returns
+ *  to the tab the user was already on. */
+export function useSalesTabs(): {
+  tabs: SalesTabDef[];
+  active: SalesTab;
+  setActive: (t: SalesTab) => void;
+  lmsOpen: boolean;
+  closeLms: () => void;
+} {
   const { me } = useAuth();
   const caps = masterCapabilities(me);
   const canManage = hasSalesManagerAccess(me);
   const [rawTab, setStoredTab] = useLocalStorage<SalesTab>(SALES_TAB_STORAGE_KEY, "leaderboard");
+  const [lmsOpen, setLmsOpen] = useState(false);
   const storedTab = (LEGACY_SALES_TABS[rawTab as string] ?? rawTab) as SalesTab;
-  useEffect(() => { if (storedTab !== rawTab) setStoredTab(storedTab); }, [storedTab, rawTab, setStoredTab]);
   const campaignAccess = useCampaignAccess(!canManage && canView(me, "telecalling"));
   const canCampaigns = canManage || !!campaignAccess?.canView;
   const delegatedToMe = useDelegatedToMeCount(canView(me, "telecalling"));
@@ -79,8 +88,28 @@ export function useSalesTabs(): { tabs: SalesTabDef[]; active: SalesTab; setActi
     return out;
   }, [me, caps.canView, canManage, canCampaigns, delegatedToMe]);
 
-  // Never land on a tab this user cannot open. The pick persists across
-  // reloads so the highlight always matches the view.
-  const active = tabs.find((t) => t.key === storedTab)?.key ?? tabs[0]?.key ?? "leaderboard";
-  return { tabs, active, setActive: setStoredTab };
+  // Migrate one-time renames and legacy stored "lms" picks. A stored LMS pick
+  // opens the full-screen dialog once (when the viewer may open it) and moves
+  // the persisted pick to the first regular tab so closing has somewhere to go.
+  useEffect(() => {
+    // Wait for the viewer's tabs to resolve before migrating the stored pick.
+    if (!tabs.length) return;
+    if (storedTab === "lms") {
+      if (tabs.some((t) => t.key === "lms")) setLmsOpen(true);
+      setStoredTab(tabs.find((t) => t.key !== "lms")?.key ?? "leaderboard");
+      return;
+    }
+    if (storedTab !== rawTab) setStoredTab(storedTab);
+  }, [storedTab, rawTab, tabs, setStoredTab]);
+
+  // Never land on a tab this user cannot open (or on the LMS overlay tab).
+  // The pick persists across reloads so the highlight matches the view.
+  const active = tabs.find((t) => t.key === storedTab && t.key !== "lms")?.key
+    ?? tabs.find((t) => t.key !== "lms")?.key
+    ?? "leaderboard";
+  function setActive(t: SalesTab) {
+    if (t === "lms") { setLmsOpen(true); return; }
+    setStoredTab(t);
+  }
+  return { tabs, active, setActive, lmsOpen, closeLms: () => setLmsOpen(false) };
 }

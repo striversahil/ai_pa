@@ -54,7 +54,7 @@ export default function Modal({ title, subtitle, onClose, children, wide = false
   return createPortal(
     <div
       className={`fixed inset-0 ${OVERLAY_Z} flex justify-center ${full ? "items-stretch p-0" : "items-end sm:items-center p-0 sm:p-6"} bg-black/60 backdrop-blur-sm animate-fade-in`}
-      onClick={onClose}
+      onClick={(e) => { e.stopPropagation(); onClose(); }}
     >
       <div
         role="dialog"

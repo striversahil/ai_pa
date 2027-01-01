@@ -30,9 +30,8 @@ const FieldStaffPanel = dynamic(() => import("@/components/FieldStaffPanel"), { 
 const SalesObjectionsPanel = dynamic(() => import("@/components/SalesObjectionsPanel"), { ssr: false });
 const SalesControllerPanel = dynamic(() => import("@/components/SalesControllerPanel"), { ssr: false });
 
-const PANELS: Record<SalesTab, React.ComponentType> = {
+const PANELS: Record<Exclude<SalesTab, "lms">, React.ComponentType> = {
   quotation: QuotationBoard,
-  lms: LmsShell,
   "quick-capture": LeadEnginePanel,
   leaderboard: TelecallingDashboard,
   campaigns: CampaignsPanel,
@@ -46,7 +45,7 @@ const PANELS: Record<SalesTab, React.ComponentType> = {
 export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: string | null }) {
   const { me } = useAuth();
   const isRootPreview = !!me?.isRoot;
-  const { tabs, active, setActive } = useSalesTabs();
+  const { tabs, active, setActive, lmsOpen, closeLms } = useSalesTabs();
 
   // Admin-granted sheets beyond Sales (accounts, stock, reporting-sheet, …).
   // The server list is already scope-filtered; 'sales' itself is the custom
@@ -74,7 +73,7 @@ export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: stri
   }, [initialSlug, extras.map((w) => w.slug).join(",")]);
   const extra = extraSlug ? extras.find((w) => w.slug === extraSlug) ?? null : null;
 
-  const Panel = PANELS[active];
+  const Panel = active === "lms" ? null : PANELS[active];
 
   return (
     <div className="space-y-3">
@@ -107,6 +106,7 @@ export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: stri
               active={extra ? `ws:${extra.slug}` : active}
               onChange={(k) => {
                 if (k.startsWith("ws:")) setExtraSlug(k.slice(3));
+                else if (k === "lms") setActive("lms");
                 else { setExtraSlug(null); setActive(k as SalesTab); }
               }}
               className="w-fit max-w-full"
@@ -125,6 +125,7 @@ export default function SalesHeadDashboard({ initialSlug }: { initialSlug?: stri
           </TabPanel>
         )
       )}
+      {lmsOpen && <LmsShell onClose={closeLms} />}
     </div>
   );
 }

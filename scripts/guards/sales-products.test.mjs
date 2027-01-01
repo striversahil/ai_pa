@@ -122,11 +122,11 @@ describe('sales-products frontend surface', () => {
     assert.match(tabs, /canView\(me, "telecalling"\)\) out\.push\(\{ key: "lms"/);
     assert.match(tabs, /products: "lms"/);
     const sales = fe('components', 'SalesWorkspace.tsx');
-    assert.match(sales, /LmsShell/);
-    assert.match(sales, /active === "lms"/);
+    assert.match(sales, /<LmsShell onClose={closeLms} \/>/);
+    assert.match(sales, /lmsOpen/);
     const head = fe('views', 'workspace', 'SalesHeadDashboard.tsx');
-    assert.match(head, /LmsShell/);
-    assert.match(head, /lms: LmsShell/);
+    assert.match(head, /<LmsShell onClose={closeLms} \/>/);
+    assert.match(head, /lmsOpen/);
     const products = fe('components', 'lms', 'LmsProductsTab.tsx');
     assert.match(products, /SalesProductsTab/);
   });

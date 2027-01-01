@@ -29,7 +29,7 @@ const SalesObjectionsPanel = dynamic(() => import("./SalesObjectionsPanel"), { s
 const SalesControllerPanel = dynamic(() => import("./SalesControllerPanel"), { ssr: false });
 
 export default function SalesWorkspace() {
-  const { tabs, active, setActive } = useSalesTabs();
+  const { tabs, active, setActive, lmsOpen, closeLms } = useSalesTabs();
   const [leadCaptureSignal, setLeadCaptureSignal] = React.useState(0);
 
   if (tabs.length === 0) {
@@ -52,7 +52,6 @@ export default function SalesWorkspace() {
       onChange={(k) => setActive(k)}
     >
       {active === "quotation" && <QuotationBoard />}
-      {active === "lms" && <LmsShell />}
       {active === "quick-capture" && (
         <LeadEnginePanel
           openCaptureSignal={leadCaptureSignal}
@@ -67,6 +66,7 @@ export default function SalesWorkspace() {
       {active === "objections" && <SalesObjectionsPanel />}
       {active === "controller" && <SalesControllerPanel />}
       <DigitalLeadAlert onOpen={() => { setLeadCaptureSignal((n) => n + 1); setActive("quick-capture"); }} />
+      {lmsOpen && <LmsShell onClose={closeLms} />}
     </SectionTabs>
   );
 }

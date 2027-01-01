@@ -1,8 +1,8 @@
 "use client";
 
-// LmsLearnTab.tsx — compact curriculum sidebar + card/quiz reader.
-// Desktop is a viewport-height two-pane workspace: sidebar and reader have
-// aligned independent scrollbars below the sticky LMS header.
+// LmsLearnTab.tsx — curriculum sidebar + card/quiz reader.
+// Fills the full-screen LMS dialog: desktop is a two-pane workspace where the
+// curriculum rail and reader scroll independently inside the modal body.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Menu } from 'lucide-react';
 import { Drawer } from '@/components/ui';
@@ -84,8 +84,8 @@ export default function LmsLearnTab({ outline, focusCardId, onRefreshOutline }: 
   ) : null;
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2 lg:hidden">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 items-center justify-between gap-2 lg:hidden">
         <button
           type="button" onClick={() => setRailOpen(true)}
           className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-primary)]"
@@ -95,15 +95,15 @@ export default function LmsLearnTab({ outline, focusCardId, onRefreshOutline }: 
         <span className="truncate text-[10px] font-semibold text-[var(--text-tertiary)]">{outline.version.title}</span>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start">
-        <aside className="lms-sidebar-pane hidden lg:block">
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
+        <aside className="lms-sidebar-pane hidden min-h-0 lg:block">
           <div className="flex h-full min-h-0 flex-col rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-2.5">
             <p className="shrink-0 px-1.5 pb-2 text-[11px] font-extrabold uppercase tracking-[.12em] text-[var(--text-tertiary)]">Curriculum</p>
             <div className="lms-scroll min-h-0 flex-1 overflow-y-scroll overscroll-contain pr-1.5">{rail}</div>
           </div>
         </aside>
 
-        <div ref={readerRef} className="lms-reader-pane lms-scroll min-w-0 space-y-2">
+        <div ref={readerRef} className="lms-reader-pane lms-scroll min-h-0 min-w-0 space-y-2 overflow-y-scroll overscroll-contain pr-1">
           {resumeStrip}
           {quizModuleId ? (
             <LmsQuizStage

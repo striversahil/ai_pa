@@ -393,7 +393,7 @@ describe('lms frontend + backend surface guards', () => {
     assert.equal(existsSync(join(BACKEND_DIR, 'src', 'routes', 'lms.ts')), false, 'Worker-only; Express stays frozen');
   });
 
-  it('frontend has a compact LMS shell, shared tabs, reduced motion and no inline fetch', () => {
+  it('frontend has a full-screen LMS modal workspace, shared tabs, reduced motion and no inline fetch', () => {
     const shell = fe('components', 'lms', 'LmsShell.tsx');
     assert.match(shell, /Sales Academy/);
     assert.match(shell, /Import JSON/);
@@ -442,14 +442,22 @@ describe('lms frontend + backend surface guards', () => {
     assert.match(manager, /fetchLmsModuleSource/);
     assert.match(manager, /Type="checkbox"|type="checkbox"/);
     assert.match(shell, /LmsModuleManager/);
-    assert.match(shell, /sticky z-30/);
-    assert.match(shell, /--lms-header-h/);
+    assert.match(shell, /<Modal\s+full/, 'LMS opens as a full-screen shared Modal like the workflow builder');
+    assert.match(shell, /onClose={onClose}/);
+    assert.doesNotMatch(shell, /--lms-sticky-top|--lms-header-h|findChrome/, 'full-screen modal owns its scroll layout');
+    const workspace = fe('components', 'SalesWorkspace.tsx');
+    assert.match(workspace, /lmsOpen && <LmsShell onClose={closeLms} \/>/);
+    assert.doesNotMatch(workspace, /active === "lms" && <LmsShell/);
+    const salesHead = fe('views', 'workspace', 'SalesHeadDashboard.tsx');
+    assert.match(salesHead, /lmsOpen && <LmsShell onClose={closeLms} \/>/);
     const learn = fe('components', 'lms', 'LmsLearnTab.tsx');
     assert.match(learn, /lms-sidebar-pane/);
     assert.match(learn, /lms-reader-pane/);
     assert.match(learn, /overflow-y-scroll/);
+    assert.match(learn, /grid-rows-\[minmax\(0,1fr\)\]/);
     assert.match(style, /\.lms-sidebar-pane/);
-    assert.match(style, /100dvh/);
+    assert.match(style, /min-height: 0/);
+    assert.doesNotMatch(style, /100dvh|--lms-sticky-top/, 'no viewport-sticky math inside the full-screen modal');
     const products = fe('components', 'lms', 'LmsProductsTab.tsx');
     assert.match(products, /import SalesProductsTab/);
     assert.match(products, /return <SalesProductsTab \/>/);
@@ -460,5 +468,7 @@ describe('lms frontend + backend surface guards', () => {
     const tabs = fe('sales', 'tabs.ts');
     assert.match(tabs, /label: "LMS"/);
     assert.match(tabs, /products: "lms"/);
+    assert.match(tabs, /lmsOpen/);
+    assert.match(tabs, /if \(t === "lms"\)/);
   });
 });

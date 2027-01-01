@@ -30,7 +30,11 @@ export function Drawer({ title, subtitle, onClose, width = "max-w-2xl", headerRi
   }, [scrollTopKey]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      // The drawer lives inside the page/modal tree; keep Escape from also
+      // closing the parent Modal (which listens on window).
+      e.stopPropagation();
+      onClose();
     };
     document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
@@ -47,7 +51,7 @@ export function Drawer({ title, subtitle, onClose, width = "max-w-2xl", headerRi
       className={`fixed inset-0 ${OVERLAY_Z} flex justify-end bg-black/50 backdrop-blur-[2px]`}
       role="dialog"
       aria-modal="true"
-      onClick={onClose}
+      onClick={(e) => { e.stopPropagation(); onClose(); }}
     >
       <aside
         ref={scrollRef}

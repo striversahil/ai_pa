@@ -37,7 +37,7 @@ export default function ConfirmDialog({
     <OverlayPortal>
     <div
       className={`fixed inset-0 ${OVERLAY_Z} flex items-center justify-center bg-black/50 backdrop-blur-sm p-4`}
-      onClick={onCancel}
+      onClick={(e) => { e.stopPropagation(); onCancel(); }}
     >
       <div
         className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 shadow-2xl p-5 space-y-4"

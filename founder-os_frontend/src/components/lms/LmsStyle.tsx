@@ -1,7 +1,7 @@
 "use client";
 
-// LmsStyle.tsx — minimal scoped typography + motion for the compact LMS.
-// Reuses the normal CRM surfaces; no outer shell, no ambient animation.
+// LmsStyle.tsx — minimal scoped typography + motion for the full-screen LMS.
+// Reuses the normal CRM surfaces; no decorative wrapper, no ambient animation.
 import React from 'react';
 
 export default function LmsStyle() {
@@ -34,15 +34,7 @@ export default function LmsStyle() {
       .lms-scroll::-webkit-scrollbar-track { background: transparent; }
       .lms-scroll::-webkit-scrollbar-thumb { background: var(--border-card); border-radius: 99px; border: 2px solid transparent; background-clip: content-box; }
       .lms-scroll::-webkit-scrollbar-thumb:hover { background: var(--text-tertiary); background-clip: content-box; }
-      @media (min-width: 1024px) {
-        .lms-sidebar-pane, .lms-reader-pane {
-          position: sticky;
-          top: calc(var(--lms-sticky-top, 0px) + var(--lms-header-h, 96px) + 4px);
-          height: calc(100dvh - var(--lms-sticky-top, 0px) - var(--lms-header-h, 96px) - 12px);
-          overflow-y: scroll;
-          overscroll-behavior: contain;
-        }
-      }
+      .lms-sidebar-pane, .lms-reader-pane { min-height: 0; }
       @media (prefers-reduced-motion: reduce) {
         .lms-fade, .lms-stage, .lms-correct, .lms-shimmer, .lms-bar, .lms-ring { animation: none !important; transition: none !important; }
       }
