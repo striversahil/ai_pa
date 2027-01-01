@@ -5,6 +5,7 @@ import { addEmailAudienceContact, addEmailSuppression, listEmailAudience, listEm
 import {
   applyEmailCampaignAction,
   createEmailCampaign,
+  queueTargetedEmail,
   deleteEmailCampaign,
   getEmailCampaign,
   getEmailSendStats,
@@ -51,6 +52,13 @@ async function listCampaigns(): Promise<NextResponse> {
 
 async function createCampaign(ctx: Parameters<ApiRouteDef["handler"]>[0]): Promise<NextResponse> {
   const campaign = await createEmailCampaign(ctx.body as unknown as CreateEmailCampaignInput);
+  return apiOk({ campaign }, 201);
+}
+
+async function targeted(ctx: Parameters<ApiRouteDef['handler']>[0]): Promise<NextResponse> {
+  if (typeof ctx.body.to !== 'string') throw new ApiError('One recipient required.',400,'INVALID_TARGET');
+  const campaign = await queueTargetedEmail(ctx.body as unknown as CreateEmailCampaignInput, ctx.body.to);
+  triggerEmailProcessing();
   return apiOk({ campaign }, 201);
 }
 
@@ -152,6 +160,7 @@ export const emailRoutes: ApiRouteDef[] = [
   { method: "GET", path: "email", tag: "Email", summary: "Email marketing overview (settings, stats, audience, campaigns, events)", scope: "read", handler: emailOverview },
   { method: "GET", path: "email/campaigns", tag: "Email", summary: "List email campaigns", scope: "read", handler: listCampaigns },
   { method: "POST", path: "email/campaigns", tag: "Email", summary: "Create an email campaign draft", scope: "email:write", handler: createCampaign },
+  { method: 'POST', path: 'email/targeted', tag: 'Email', summary: 'Queue one CRM recipient only', scope: 'email:write', handler: targeted },
   { method: "GET", path: "email/campaigns/:id", tag: "Email", summary: "Get an email campaign with recipients", scope: "read", handler: getCampaign },
   { method: "DELETE", path: "email/campaigns/:id", tag: "Email", summary: "Delete a draft email campaign", scope: "email:write", handler: removeCampaign },
   { method: "POST", path: "email/campaigns/:id/action", tag: "Email", summary: "Start, pause, resume or cancel an email campaign", scope: "email:write", handler: campaignAction },

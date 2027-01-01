@@ -1,0 +1,51 @@
+import { api } from '@/api/client';
+import { messagingPath,type Template } from './messaging';
+
+// Mirror: modules/workflows/engine.ts. Sources, fields and operators are served from that registry.
+export type Rule={field?:string;op?:string;value?:string;rules?:Rule[];join?:string};
+export type Step=Rule & {id:string;kind:string;x:number;y:number;label?:string;source?:string;mode?:string;
+  times?:string;days?:string;amount?:number;unit?:string;time?:string;template?:Template;templateId?:string;
+  mapping?:Record<string,string>;subject?:string;body?:string;purpose?:string;employee?:string;[key:string]:unknown};
+export type ListRow={id:string;revision:number;name:string;live:number;enabled:number;slot:string;completed:number;runs:number;
+  manual:number;state:string;ref:string;due:string;stamp:string;reason:string;error:string;node:string;trace:string};
+export type Graph={name:string;account:string;nodes:Step[];edges:{from:string;to:string;port:string}[]};
+export type Draft={id?:string;revision?:number;graph:Graph;versions?:{revision:number;publishedAt:string}[]};
+export type Library={sandbox:boolean;fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[]};
+export type Trace={id:string;kind:string;at:string;port:string;result:string};
+export const path=messagingPath+'/workflows';
+export const getLibrary=()=>api.get<Library>(path+'?kind=library');
+export const getDraft=(id:string,revision='')=>api.get<Draft>(`${path}?kind=detail&id=${encodeURIComponent(id)}&revision=${encodeURIComponent(revision)}`);
+export const command=(action:string,params:object={})=>api.post<{id:string;revision:number;trace:Trace[]}>(path,{action,...params});
+export const labels:Record<string,string>={trigger:'Start',condition:'If / else',wait:'Wait',approval:'Owner approval',whatsapp:'Send template',campaign:'WhatsApp campaign',email:'Email campaign',task:'Create task',notify:'Notify employee',stop:'End',note:'Sticky note'};
+export const ports=(kind:string)=>kind==='condition'?['yes','no']:['stop','note'].includes(kind)?[]:['next'];
+export function makeStep(kind:string,id:string,x:number,y:number):Step {
+  const config:Record<string,object>={
+    trigger:{source:'quotation',mode:'created',days:'123456',times:'10:00',cap:2,field:'status'},
+    condition:{rules:[rule('status','equals','sent')]},wait:{amount:3,unit:'days'},
+    whatsapp:{purpose:'followup'},campaign:{purpose:'marketing'},task:{hours:24},
+  };
+  return {kind,id,x,y,...config[kind]};
+}
+const rule=(field:string,op:string,value='')=>({field,op,value});
+export function starters(account:string):Graph[] {
+  function chain(name:string,trigger:object,...steps:[string,Record<string,unknown>?][]):Graph {
+    const nodes=[{...makeStep('trigger','start',0,0),...trigger},...steps.map(([k,c],i)=>({...makeStep(k,'n'+i,(i+1)*250,0),...c})),makeStep('stop','end',(steps.length+1)*250,0)];
+    return {name,account,nodes,edges:nodes.slice(1).map((n,i)=>({from:nodes[i].id,to:n.id,port:'next'}))};
+  }
+  const sent={mode:'changed',field:'status',includeCreated:true,rules:[rule('status','equals','sent')],once:true,stopReply:true};
+  const payment=chain('Overdue · three balance bands',{source:'payments',mode:'schedule',times:'10:00,16:00',days:'0123456',onlyDue:true},
+    ['condition',{rules:[rule('overdueAmount','<','80000')]}],['whatsapp',{label:'Under ₹80k · both slots',purpose:'payment'}]);
+  payment.edges[1].port='yes';
+  payment.nodes.push({...makeStep('condition','morning',500,170),rules:[rule('slot','equals','10:00')]},
+    {...makeStep('condition','high',750,170),rules:[rule('overdueAmount','>=','100000')]},
+    {...makeStep('whatsapp','premium',1000,120),label:'₹1 lakh and above',purpose:'payment'},
+    {...makeStep('whatsapp','standard',1000,290),label:'₹80k to ₹1 lakh',purpose:'payment'},makeStep('stop','done',1250,200));
+  for(const [from,port,to] of [['n0','no','morning'],['morning','no','end'],['morning','yes','high'],['high','yes','premium'],['high','no','standard'],['standard','next','done'],['premium','next','done']]) payment.edges.push({from,port,to});
+  return [chain('New workflow',{}),chain('Quotation delivery',sent,['wait',{amount:3,unit:'minutes'}],['whatsapp',{purpose:'quotation'}]),
+    chain('Quote follow-up',sent,['wait',{anchor:'createdAt'}],['campaign',{label:'Day 3 follow-up'}]),
+    chain('Dispatch invoice',{source:'dispatch'},['whatsapp',{purpose:'dispatch'}]),
+    chain('Collect missing phone numbers',{source:'customer',mode:'schedule',days:'1',once:true,rules:[rule('phone','empty'),rule('email','present')]},['email',{subject:'Update your contact details',body:'Hello {{client}}, please reply with your preferred phone number.'}]),
+    payment,chain('High-value declines',{...sent,rules:[rule('status','equals','declined'),rule('total','>=','100000')]},['wait',{amount:7}],['campaign',{label:'Recovery'}]),
+    chain('Accepted quotation handoff',{...sent,stopReply:false,rules:[rule('status','equals','accepted')]},['task',{body:'Confirm order {{soNumber}} for {{client}}'}]),
+    chain('Rates received',{source:'enquiry',mode:'changed',field:'rateStatus',rules:[rule('rateStatus','equals','rates_received')]},['notify',{body:'Prepare quotation for {{client}}'}])];
+}

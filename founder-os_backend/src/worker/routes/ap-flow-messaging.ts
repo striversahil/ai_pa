@@ -8,7 +8,8 @@ import { canUseQuotes } from '../../modules/core-quote/scopes';
 import { resolveSelfTelecallerId } from '../../modules/telecalling/self-roster';
 import { adminAction, catalog } from '../../modules/ap-flow/messaging/service';
 import { changeSchedule, jobsPage, quoteSchedules } from '../../modules/ap-flow/messaging/store';
-import { snapshot, snapshotReady } from '../../modules/ap-flow/messaging/documents';
+import { snapshot, snapshotReady, wantsPdf } from '../../modules/ap-flow/messaging/documents';
+import { command, details, library, page } from '../../modules/workflows/service';
 
 const path = '/api/integrations/ap-flow/messaging';
 const schedule = '/api/core-quotes/:id/messaging';
@@ -31,6 +32,22 @@ export function registerMessagingRoutes(app: Hono<{ Bindings: Bindings }>) {
     bindGatewayContext({ db:c.env.DB,env:c.env as any });
     await next();
   });
+  app.get(`${path}/workflows`,async c => {
+    try {
+      const db=c.env.DB,kind=c.req.query('kind')||'flows';
+      if(kind==='library') return c.json(await library(c.env));
+      if(kind==='detail') return c.json(await details(db,c.req.query('id')||'',c.req.query('revision')||''));
+      return c.json(await page(db,parsePageQuery(k=>c.req.query(k)),kind));
+    } catch(e) {return writeError(c,e,'Could not load workflows');}
+  });
+  app.post(`${path}/workflows`,async c => {
+    try {
+      const input=await readBody(c);
+      const result=await command(c.env,(await getViewer(c)).me!.user.id,input);
+      if(input.action!=='test' && result!==0) notifyLive(c,{type:LiveEvent.Integrations});
+      return c.json({ok:true,...(typeof result==='object'?result:{})});
+    } catch(e) {return writeError(c,e,'Workflow action failed');}
+  });
   app.get(`${path}/rules`,async c => {
     try { return c.json(await catalog(c.env.DB,c.req.query('account') || '')); }
     catch(e) { return writeError(c,e,'Could not load messaging rules'); }
@@ -52,7 +69,7 @@ export function registerMessagingRoutes(app: Hono<{ Bindings: Bindings }>) {
       await scheduleUser(c);
       const id = c.req.param('id');
       const schedules = await quoteSchedules(c.env.DB,id);
-      const needsPdf = schedules.some(s => s.document && !['complete','stopped'].includes(s.state)) && !await snapshotReady(c.env,id);
+      const needsPdf = await wantsPdf(c.env.DB,schedules) && !await snapshotReady(c.env,id);
       return c.json({ schedules,needsPdf });
     } catch(e) { return writeError(c,e,'Could not load schedule'); }
   });

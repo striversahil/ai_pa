@@ -237,6 +237,12 @@ async function runScheduled(event: { cron?: string; scheduledTime?: number }, en
   // drift/skip (e.g. the 07:45 slot delivered at 07:46 would miss a 15-min job).
   const now = new Date(event.scheduledTime ?? Date.now());
   const min = now.getUTCMinutes();
+  ctx.waitUntil(import('../modules/workflows/runner').then(async m => {
+    if (await m.processWorkflows(env,now)) {
+      const { broadcastLive,LiveEvent } = await import('../live');
+      broadcastLive({env,executionCtx:ctx},LiveEvent.Integrations);
+    }
+  }).catch(() => console.error('[cron] workflow tick failed')));
   ctx.waitUntil(import('../modules/ap-flow/messaging/runner')
     .then(async m => {
       const changed = await m.processMessaging(env, now);

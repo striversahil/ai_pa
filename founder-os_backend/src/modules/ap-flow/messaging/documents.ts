@@ -10,10 +10,17 @@ function checkPdf(bytes: ArrayBuffer | null) {
   requireInput(bytes && bytes.byteLength <= 15000000 && new TextDecoder().decode(bytes.slice(0,5)) === '%PDF-', 'Missing or invalid PDF');
   return bytes;
 }
+export async function wantsPdf(db:any, schedules:{document:boolean;state:string}[]) {
+  if(schedules.some(j=>j.document && !['complete','stopped'].includes(j.state))) return true;
+  return !!await db.prepare(`SELECT 1 FROM hlp_workflow w JOIN hlp_workflow_version v ON v.workflow=w.id
+    WHERE w.enabled=1 AND (v.revision=w.live OR EXISTS(SELECT 1 FROM hlp_workflow_run r WHERE r.workflow=w.id AND r.revision=v.revision AND r.state IN ('waiting','approval','held','paused')))
+    AND EXISTS (SELECT 1 FROM json_each(v.graph,'$.nodes') WHERE json_extract(value,'$.kind')='trigger' AND json_extract(value,'$.source')='quotation')
+    AND EXISTS (SELECT 1 FROM json_each(v.graph,'$.nodes') WHERE json_extract(value,'$.template.header_type')='DOCUMENT') LIMIT 1`).first();
+}
 export async function snapshot(env: any, id: string, form: FormData) {
   const row = await facts(env.DB,'quotation',id);
   requireInput(row.updatedAt === form.get('version'), 'Quote changed. Refresh before preparing its PDF.');
-  requireInput((await quoteSchedules(env.DB,id)).some(j => j.document), 'No quotation document rule');
+  requireInput(await wantsPdf(env.DB,await quoteSchedules(env.DB,id)), 'No quotation document rule');
   const file = form.get('file');
   requireInput(file instanceof Blob && file.type === 'application/pdf' && file.size <= 15000000, 'PDF required (15 MB maximum)');
   const bytes = checkPdf(await file.arrayBuffer());

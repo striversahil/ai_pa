@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { execute, getD1, initDb, one, q } from "./db";
 import { getEmailConfig, isEmailSenderConfigured } from "./email-settings";
-import { listEmailAudience } from "./email-audience";
+import { getEmailSuppression, listEmailAudience } from "./email-audience";
 import { isValidEmail, lintEmail, normalizeEmail } from "./email-utils";
 import { emitWebhookEvent } from "./webhook-events";
 import type {
@@ -128,6 +128,28 @@ export async function createEmailCampaign(input: CreateEmailCampaignInput): Prom
   const campaign = await getEmailCampaign(id);
   if (!campaign) throw new Error("Could not create email campaign.");
   return campaign;
+}
+
+// Explicit workflow targets must never enter the ordinary all-audience DRAFT path.
+export async function queueTargetedEmail(input: CreateEmailCampaignInput, target: string) {
+  const email = normalizeEmail(target);
+  const subject = String(input.subject || '').trim();
+  const text = String(input.textBody || '').trim();
+  if (!isValidEmail(email) || !subject || /[\r\n]/.test(subject) || subject.length > 300 || !text || text.length > 20000) {
+    throw new Error('A single valid recipient, subject and message are required.');
+  }
+  if (!isEmailSenderConfigured(await getEmailConfig())) throw new Error('Configure email sending first.');
+  if (await getEmailSuppression(email)) throw new Error('Recipient suppressed.');
+  const id = randomUUID();
+  const db = getD1();
+  await db.batch([
+    db.prepare(`INSERT INTO email_campaigns (id,name,subject,text_body,html_body,status,total_count,started_at,linter)
+      VALUES (?,?,?,?,'','QUEUED',1,?,?)`).bind(id,String(input.name || 'CRM workflow').slice(0,120),subject,text,nowIso(),
+      JSON.stringify(lintEmail({subject,preheader:null,textBody:text,htmlBody:''}))),
+    db.prepare(`INSERT INTO email_recipients (id,campaign_id,email,unsubscribe_token,status) VALUES (?,?,?,?,'PENDING')`)
+      .bind(randomUUID(),id,email,newToken()),
+  ]);
+  return { id, status: 'QUEUED' };
 }
 
 export async function startEmailCampaign(id: string): Promise<EmailCampaignRecord> {
