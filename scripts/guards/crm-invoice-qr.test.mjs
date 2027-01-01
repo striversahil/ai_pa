@@ -130,4 +130,7 @@ test('invoice details and PDF routes are authorised; the public file route rejec
   const mig = readFileSync(join(import.meta.dirname, '..', '..', 'founder-os_backend', 'migrations', '0303_crm_dispatch_invoice_qr.sql'), 'utf8');
   assert.match(mig, /"irn"\s+TEXT NOT NULL UNIQUE/);
   assert.match(mig, /fos_capture_CrmDispatchInvoice_created/);
+  const keys = readFileSync(join(import.meta.dirname, '..', '..', 'founder-os_backend', 'src', 'modules', 'crm', 'invoice-qr', 'keys.ts'), 'utf8');
+  assert.match(keys, /CD01AC2B6E720CF0B9E048F1CCBC7509C766AF78/);
+  assert.match(keys, /validTo: '2027-05-01'/);
 });
