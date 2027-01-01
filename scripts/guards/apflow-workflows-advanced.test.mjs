@@ -51,6 +51,11 @@ test('group copy, delete and undo restore the exact graph, including edge ports 
   const undo=editor.travel(applied,true);
   assert.deepEqual(undo.current,current);
   assert.deepEqual(editor.travel(undo,false).current,removed);
+  const lines={graph:g,selection:['start',editor.edgeId(g.edges[1])]};
+  const disconnected=editor.editSelection(lines,false);
+  assert.deepEqual(disconnected.graph.nodes,g.nodes);
+  assert.deepEqual(disconnected.graph.edges,[g.edges[0],g.edges[2]]);
+  assert.deepEqual(editor.travel(editor.commit({current:lines,past:[],future:[]},disconnected.graph,[]),true).current,lines);
 });
 
 test('expressions preserve false and zero, reject missing, invalid and unexecuted references',()=>{

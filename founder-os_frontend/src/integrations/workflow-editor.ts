@@ -2,9 +2,12 @@ import type { Graph,Step } from './workflows';
 
 export type Frame={graph:Graph;selection:string[]};
 export type Editor={current:Frame;past:Frame[];future:Frame[]};
+// Node IDs cannot contain colons. Keep connection selection stable across edits.
+export const edgeId=(e:Graph['edges'][number])=>`${e.from}:${e.port}:${e.to}`;
 
 export function commit(editor:Editor,graph:Graph,selection=editor.current.selection):Editor {
-  return {current:{graph,selection:selection.filter(id=>graph.nodes.some(n=>n.id===id))},
+  const available=new Set([...graph.nodes.map(n=>n.id),...graph.edges.map(edgeId)]);
+  return {current:{graph,selection:selection.filter(id=>available.has(id))},
     past:[...editor.past.slice(-39),editor.current],future:[]};
 }
 
@@ -16,11 +19,14 @@ export function travel(editor:Editor,undo:boolean):Editor {
 
 export function editSelection({graph,selection}:Frame,duplicate:boolean):Frame|null {
   const picked=graph.nodes.filter(n=>n.kind!=='trigger'&&selection.includes(n.id));
+  if(!duplicate) {
+    const removed=new Set(picked.map(n=>n.id));
+    const edges=graph.edges.filter(e=>!removed.has(e.from)&&!removed.has(e.to)&&!selection.includes(edgeId(e)));
+    if(!removed.size&&edges.length===graph.edges.length) return null;
+    return {selection:[],graph:{...graph,nodes:graph.nodes.filter(n=>!removed.has(n.id)),edges}};
+  }
   if(!picked.length) return null;
   const ids=new Map(picked.map(n=>[n.id,crypto.randomUUID()]));
-  if(!duplicate) return {selection:[],graph:{...graph,
-    nodes:graph.nodes.filter(n=>!ids.has(n.id)),
-    edges:graph.edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to))}};
 
   // Only rewrite references within the copy. External inputs stay linked to
   // their original node and no external edges are stolen from the original.

@@ -8,6 +8,7 @@ import { Button,Modal } from '@/components/ui';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { command,crmGraph,crmNode,getDraft,labels,makeStep,ports,type Draft,type Library,type Step,type Trace } from '@/integrations/workflows';
 import { useWorkflowEditor } from '@/integrations/useWorkflowEditor';
+import { edgeId } from '@/integrations/workflow-editor';
 import { testInput,type RecordChoice } from '@/integrations/useWorkflowPreview';
 import { WorkflowMapping } from './WorkflowMapping';
 import { Inspector } from './WorkflowInspector';
@@ -56,6 +57,8 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const record=choice?.source===source?choice:undefined;
   const flow=useRef<{screenToFlowPosition:(p:{x:number;y:number})=>{x:number;y:number}}|null>(null);
   const chosen=g.nodes.find(n=>n.id===active);
+  const connections=g.edges.filter(e=>selection.includes(edgeId(e))).length;
+  const canCopy=g.nodes.some(n=>n.kind!=='trigger'&&selection.includes(n.id));
   const crmOnly=crmGraph(initial.graph)&&crmGraph(g);
   const dirty=!draft.id||g!==draft.graph;
   useUnsavedWork('workflow-builder',dirty||busy);
@@ -97,11 +100,17 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       </aside>
       <div className="min-w-0 flex-1 bg-[var(--bg-input)]" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();add(e.dataTransfer.getData('application/workflow'),flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}));}}>
         <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} nodes={nodes} fitView minZoom={0.15} maxZoom={1.5} deleteKeyCode={null}
-          onInit={instance=>{flow.current=instance;}} onNodesChange={change}
+          onInit={instance=>{flow.current=instance;}} onNodesChange={change} onEdgesChange={change}
           multiSelectionKeyCode={['Shift','Control','Meta']} selectionKeyCode={null}
           onConnect={c=>{const port=c.sourceHandle||'next';update({...g,edges:[...g.edges.filter(e=>e.from!==c.source||e.port!==port),{from:c.source,to:c.target,port}]});}}
-          onEdgeDoubleClick={(_,edge)=>update({...g,edges:g.edges.filter((_,i)=>String(i)!==edge.id)})}
-          edges={g.edges.map((e,i)=>({id:String(i),source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,animated:trace.some(s=>s.id===e.from&&s.port===e.port),style:{stroke:['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:2},markerEnd:{type:MarkerType.ArrowClosed}}))}>
+          onEdgeDoubleClick={(_,edge)=>update({...g,edges:g.edges.filter(e=>edgeId(e)!==edge.id)})}
+          edges={g.edges.map(e=>{
+            const id=edgeId(e),selected=selection.includes(id);
+            return {id,selected,source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,
+              animated:trace.some(s=>s.id===e.from&&s.port===e.port),
+              style:{stroke:selected?'var(--color-accent)':['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:selected?4:2},
+              markerEnd:{type:MarkerType.ArrowClosed}};
+          })}>
           <Background gap={21}/><Controls/><MiniMap pannable zoomable/>
         </ReactFlow>
       </div>
@@ -114,8 +123,8 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
         </>:<>
           {chosen?<WorkflowMapping key={chosen.id} graph={g} node={chosen.id} source={source} keys={library.fields[source]||[]} json={json} record={record} choose={r=>{choose(r);show([]);}}>
             <Inspector n={chosen} patch={patch} account={g.account} library={library} source={source}/>
-          </WorkflowMapping>:<p>{selection.length?`${selection.length} nodes selected · Start is protected`:'Select a node to configure it.'}</p>}
-          {!!selection.length&&chosen?.kind!=='trigger'&&<div className="flex gap-3"><button onClick={()=>editor.edit(true)}><Plus size={13} className="inline"/> Duplicate</button><button className="text-rose-500" onClick={()=>editor.edit(false)}>Remove {chosen?'node':'selection'}</button></div>}
+          </WorkflowMapping>:<p>{connections?(selection.length===1?'Connection selected':`${selection.length} selected · Start is protected`):selection.length?`${selection.length} nodes selected · Start is protected`:'Select a node to configure it.'}</p>}
+          {(canCopy||connections>0)&&<div className="flex gap-3">{canCopy&&<button onClick={()=>editor.edit(true)}><Plus size={13} className="inline"/> Duplicate</button>}<button className="text-rose-500" onClick={()=>editor.edit(false)}>Remove {chosen?'node':'selection'}</button></div>}
         </>}
       </aside>
     </div>

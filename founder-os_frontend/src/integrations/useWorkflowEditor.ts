@@ -1,5 +1,5 @@
 import { useEffect,useRef,useState } from 'react';
-import type { NodeChange } from '@xyflow/react';
+import type { EdgeChange,NodeChange } from '@xyflow/react';
 import { commit,editSelection,shortcut,travel,type Editor } from './workflow-editor';
 import type { Graph } from './workflows';
 
@@ -22,7 +22,7 @@ export function useWorkflowEditor(initial:Graph,clear:()=>void,busy:boolean) {
     const result=editSelection(editor.current,duplicate);
     if(result) update(result.graph,result.selection);
   }
-  function change(changes:NodeChange[]) {
+  function change(changes:(NodeChange|EdgeChange)[]) {
     const moves=changes.filter(c=>c.type==='position'&&c.position);
     const picks=changes.filter(c=>c.type==='select');
     if(!moves.length&&!picks.length) return;
