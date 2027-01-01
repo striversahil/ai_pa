@@ -29,13 +29,15 @@ export function actorOf(me: any): LmsActor {
 
 export function publicQuestion(q: any, answer: LmsAnswerRow | null) {
   const options = parseJson<any[]>(q.optionsJson, []);
+  const key = parseJson<any>(q.answerKeyJson, {});
+  const isNumeric = q.type === 'numeric';
   const base = {
     id: q.id, type: q.type, prompt: q.prompt, options,
     requiredForCompletion: Number(q.requiredForCompletion) === 1,
     points: Number(q.points) || 1,
+    ...(isNumeric ? { unit: String(key.unit ?? '') } : {}),
   };
   if (!answer || String(answer.questionHash) !== String(q.contentHash)) return base;
-  const key = parseJson<any>(q.answerKeyJson, {});
   return {
     ...base,
     answer: parseJson<any>(answer.answerJson, null),
@@ -47,6 +49,10 @@ export function publicQuestion(q: any, answer: LmsAnswerRow | null) {
       explanation: q.explanation || '',
       correctOptionIds: Array.isArray(key.correctOptionIds) ? key.correctOptionIds : [],
       acceptedAnswers: Array.isArray(key.acceptedAnswers) ? key.acceptedAnswers : [],
+      ...(isNumeric ? {
+        correctValue: key.correctValue !== undefined && key.correctValue !== null ? Number(key.correctValue) : null,
+        tolerance: Number(key.tolerance) || 0,
+      } : {}),
       attempts: Number(answer.attempts) || 1,
     },
   };
@@ -107,6 +113,8 @@ export async function getCardForUser(db: Db, cardId: string, userId: string) {
       description: card.description || '',
       conversation: parseJson<any[]>(card.conversationJson, []),
       output: card.output || '',
+      expectedCapture: card.expectedCapture || '',
+      rule: card.ruleNote || '',
       resources: parseJson<any[]>(card.resourcesJson, []),
       estimatedMinutes: Number(card.estimatedMinutes) || 0,
       contentHash: card.contentHash || '', status,
@@ -198,6 +206,9 @@ export async function submitAnswer(db: Db, questionId: string, userId: string, r
       graded: result.graded, correct: result.isCorrect, score: result.score,
       maxScore: result.maxScore, explanation: q.explanation || '',
       correctOptionIds: result.correctOptionIds, acceptedAnswers: result.acceptedAnswers,
+      ...(q.type === 'numeric' ? {
+        correctValue: result.correctValue, tolerance: result.tolerance, unit: result.unit,
+      } : {}),
       attempts: Number(row?.attempts) || 1,
     },
   };

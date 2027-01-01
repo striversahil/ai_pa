@@ -1,5 +1,7 @@
 // modules/lms/types.ts — shared LMS content and API shapes.
-export type LmsQuestionType = 'single_choice' | 'multi_choice' | 'true_false' | 'short_text' | 'long_text';
+export type LmsQuestionType =
+  | 'single_choice' | 'multi_choice' | 'true_false'
+  | 'short_text' | 'long_text' | 'numeric';
 
 export interface LmsOption { id: string; label: string }
 export interface LmsConversationTurn { role: string; name: string; text: string; label: string }
@@ -12,6 +14,9 @@ export interface LmsQuestionInput {
   options: LmsOption[];
   correctOptionIds: string[];
   acceptedAnswers: string[];
+  correctValue: number | null;
+  tolerance: number;
+  unit: string;
   explanation: string;
   requiredForCompletion: boolean;
   points: number;
@@ -24,6 +29,8 @@ export interface LmsCardInput {
   description: string;
   conversation: LmsConversationTurn[];
   output: string;
+  expectedCapture: string;
+  rule: string;
   resources: LmsResource[];
   estimatedMinutes: number;
   questions: LmsQuestionInput[];

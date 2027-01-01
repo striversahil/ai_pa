@@ -20,7 +20,9 @@ export const submitLmsAnswer = (questionId: string, answer: unknown) =>
 
 export interface LmsQuestionFeedbackResponse {
   graded: boolean; correct: boolean; score: number; maxScore: number;
-  explanation: string; correctOptionIds: string[]; acceptedAnswers: string[]; attempts: number;
+  explanation: string; correctOptionIds: string[]; acceptedAnswers: string[];
+  correctValue?: number | null; tolerance?: number; unit?: string;
+  attempts: number;
 }
 
 export const fetchLmsLeaderboard = (section = '') =>
@@ -48,3 +50,14 @@ export const bulkAddLmsModules = (sectionId: string, modules: unknown) =>
 
 export const bulkDeleteLmsModules = (moduleIds: string[]) =>
   api.post<{ ok: boolean; id: string; deletedModuleIds: string[] }>('/lms/modules/bulk-delete', { moduleIds });
+
+export const fetchLmsCourseSource = () =>
+  api.get<{ course: Record<string, unknown> | null; versionId: string }>('/lms/export');
+
+export const fetchLmsModuleSource = (moduleId: string) =>
+  api.get<import('./types').LmsModuleSource>(`/lms/modules/${encodeURIComponent(moduleId)}/source`);
+
+export const updateLmsModule = (moduleId: string, module: unknown, sectionId?: string) =>
+  api.post<{ ok: boolean; id: string; moduleId: string; sectionId: string }>(
+    `/lms/modules/${encodeURIComponent(moduleId)}/update`, { module, sectionId },
+  );

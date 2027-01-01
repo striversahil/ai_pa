@@ -8,6 +8,19 @@ import {
 
 type Db = any;
 
+function answerKeyJson(q: import('./types').LmsQuestionInput) {
+  const key: Record<string, unknown> = {
+    correctOptionIds: q.correctOptionIds,
+    acceptedAnswers: q.acceptedAnswers,
+  };
+  if (q.type === 'numeric') {
+    key.correctValue = q.correctValue;
+    key.tolerance = q.tolerance;
+    key.unit = q.unit;
+  }
+  return JSON.stringify(key);
+}
+
 function versionCounts(course: LmsCourseInput) {
   let chapters = 0, cards = 0, questions = 0, modules = 0;
   for (const s of course.sections) for (const m of s.modules) {
@@ -54,8 +67,7 @@ export async function stageCourse(db: Db, course: LmsCourseInput, actor: { userI
             answerKeyJson, explanation, requiredForCompletion, points, sortOrder, contentHash)
            VALUES (?, ?, 'module', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(id, q.id, mod.id, q.type, q.prompt, JSON.stringify(q.options),
-          JSON.stringify({ correctOptionIds: q.correctOptionIds, acceptedAnswers: q.acceptedAnswers }),
-          q.explanation, q.requiredForCompletion ? 1 : 0, q.points, qi, questionHash(q)));
+          answerKeyJson(q), q.explanation, q.requiredForCompletion ? 1 : 0, q.points, qi, questionHash(q)));
       });
       mod.chapters.forEach((ch, ci) => {
         statements.push(db.prepare(
@@ -65,19 +77,18 @@ export async function stageCourse(db: Db, course: LmsCourseInput, actor: { userI
         ch.cards.forEach((card, ki) => {
           statements.push(db.prepare(
             `INSERT INTO "LmsCard" (versionId, id, chapterId, title, eyebrow, description,
-              conversationJson, output, resourcesJson, estimatedMinutes, sortOrder, contentHash)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              conversationJson, output, resourcesJson, expectedCapture, ruleNote, estimatedMinutes, sortOrder, contentHash)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).bind(id, card.id, ch.id, card.title, card.eyebrow, card.description,
             JSON.stringify(card.conversation), card.output, JSON.stringify(card.resources),
-            card.estimatedMinutes, ki, cardHash(card)));
+            card.expectedCapture || '', card.rule || '', card.estimatedMinutes, ki, cardHash(card)));
           card.questions.forEach((q, qi) => {
             statements.push(db.prepare(
               `INSERT INTO "LmsQuestion" (versionId, id, scope, scopeId, type, prompt, optionsJson,
                 answerKeyJson, explanation, requiredForCompletion, points, sortOrder, contentHash)
                VALUES (?, ?, 'card', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             ).bind(id, q.id, card.id, q.type, q.prompt, JSON.stringify(q.options),
-              JSON.stringify({ correctOptionIds: q.correctOptionIds, acceptedAnswers: q.acceptedAnswers }),
-              q.explanation, q.requiredForCompletion ? 1 : 0, q.points, qi, questionHash(q)));
+              answerKeyJson(q), q.explanation, q.requiredForCompletion ? 1 : 0, q.points, qi, questionHash(q)));
           });
         });
       });

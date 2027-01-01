@@ -141,7 +141,8 @@ export function buildOutline(content: LmsContentRows, progressRows: LmsProgressR
   const gradable = activeQuestions.filter((q: any) => {
     const key = parseJson<any>(q.answerKeyJson, {});
     return (Array.isArray(key.correctOptionIds) && key.correctOptionIds.length > 0)
-      || (Array.isArray(key.acceptedAnswers) && key.acceptedAnswers.length > 0);
+      || (Array.isArray(key.acceptedAnswers) && key.acceptedAnswers.length > 0)
+      || (key.correctValue !== undefined && key.correctValue !== null && Number.isFinite(Number(key.correctValue)));
   });
   const gradableAnswered = gradable.filter((q: any) => effectiveAnswer(q, answers)).length;
   const nextCard = allCards.find((k: any) => k.status !== 'completed') || null;

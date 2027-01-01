@@ -1,7 +1,7 @@
 "use client";
 
 // LmsShell.tsx — compact Sales Academy surface with a sticky header bar.
-// Tabs: Learn · Progress · Leaderboard · Products.
+// Tabs: Overview · Learn · Progress · Leaderboard · Products.
 import React, { useEffect, useRef, useState } from 'react';
 import { FileJson, GraduationCap, ListTree, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/auth/AuthContext';
@@ -11,15 +11,17 @@ import { useLmsOutline } from '@/lms/hooks';
 import LmsImportStudio from './LmsImportStudio';
 import LmsLeaderboardTab from './LmsLeaderboardTab';
 import LmsLearnTab from './LmsLearnTab';
+import LmsOverviewTab from './LmsOverviewTab';
 import LmsModuleManager from './LmsModuleManager';
 import LmsProductsTab from './LmsProductsTab';
 import LmsProgressTab from './LmsProgressTab';
 import { LmsEmpty, LmsGhostButton, LmsPrimaryButton, LmsSkeleton } from './LmsBits';
 import LmsStyle from './LmsStyle';
 
-type LmsTab = 'learn' | 'progress' | 'leaderboard' | 'products';
+type LmsTab = 'overview' | 'learn' | 'progress' | 'leaderboard' | 'products';
 
 const TABS: TabBarItem<LmsTab>[] = [
+  { key: 'overview', label: 'Overview', icon: '✦' },
   { key: 'learn', label: 'Learn', icon: '📖' },
   { key: 'progress', label: 'Progress', icon: '📈' },
   { key: 'leaderboard', label: 'Leaderboard', icon: '🏆' },
@@ -30,14 +32,14 @@ export default function LmsShell() {
   const { me } = useAuth();
   const isRoot = !!me?.isRoot;
   const outline = useLmsOutline();
-  const [rawTab, setTab] = useLocalStorage<string>('lms_tab', 'learn');
+  const [rawTab, setTab] = useLocalStorage<string>('lms_tab', 'overview');
   const [focusCardId, setFocusCardId] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [modulesOpen, setModulesOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const data = outline.data ?? null;
-  const activeTab: LmsTab = TABS.some((t) => t.key === rawTab) ? rawTab as LmsTab : 'learn';
+  const activeTab: LmsTab = TABS.some((t) => t.key === rawTab) ? rawTab as LmsTab : 'overview';
 
   useEffect(() => {
     const root = rootRef.current;
@@ -150,6 +152,13 @@ export default function LmsShell() {
           title="No curriculum published yet"
           body={isRoot ? 'Import a JSON course to publish modules, chapters, cards and questionnaires.' : 'Your admin has not published a learning curriculum yet.'}
           action={isRoot ? <LmsPrimaryButton onClick={() => setImportOpen(true)}><FileJson size={12} /> Import JSON</LmsPrimaryButton> : undefined}
+        />
+      ) : activeTab === 'overview' ? (
+        <LmsOverviewTab
+          outline={data}
+          onOpenCard={openCard}
+          onOpenLearn={() => setTab('learn')}
+          onOpenProgress={() => setTab('progress')}
         />
       ) : activeTab === 'learn' ? (
         <LmsLearnTab outline={data} focusCardId={focusCardId} onRefreshOutline={() => outline.refresh()} />

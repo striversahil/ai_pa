@@ -95,11 +95,11 @@ export default function LmsLearnTab({ outline, focusCardId, onRefreshOutline }: 
         <span className="truncate text-[10px] font-semibold text-[var(--text-tertiary)]">{outline.version.title}</span>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start">
+      <div className="grid gap-3 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start">
         <aside className="lms-sidebar-pane hidden lg:block">
-          <div className="flex h-full min-h-0 flex-col rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] p-2">
-            <p className="shrink-0 px-1 pb-1.5 text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Curriculum</p>
-            <div className="lms-scroll min-h-0 flex-1 overflow-y-scroll overscroll-contain pr-1">{rail}</div>
+          <div className="flex h-full min-h-0 flex-col rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-2.5">
+            <p className="shrink-0 px-1.5 pb-2 text-[11px] font-extrabold uppercase tracking-[.12em] text-[var(--text-tertiary)]">Curriculum</p>
+            <div className="lms-scroll min-h-0 flex-1 overflow-y-scroll overscroll-contain pr-1.5">{rail}</div>
           </div>
         </aside>
 

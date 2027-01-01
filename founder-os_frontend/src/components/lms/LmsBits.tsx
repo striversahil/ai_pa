@@ -74,3 +74,40 @@ export function LmsGhostButton({ children, onClick, disabled, className = '' }: 
     >{children}</button>
   );
 }
+
+export function LmsProgressRing({ value, size = 118, stroke = 9, label, accent = 'indigo' }: {
+  value: number; size?: number; stroke?: number; label?: string; accent?: string;
+}) {
+  const pctValue = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (pctValue / 100) * circumference;
+  const palette = accent === 'violet' ? ['#8b5cf6', '#d946ef']
+    : accent === 'emerald' ? ['#10b981', '#14b8a6']
+      : accent === 'amber' ? ['#f59e0b', '#f97316']
+        : accent === 'rose' ? ['#f43f5e', '#ec4899']
+          : accent === 'sky' ? ['#0ea5e9', '#6366f1'] : ['#6366f1', '#8b5cf6'];
+  const gid = `lms-ring-${accent}`;
+  return (
+    <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <defs>
+          <linearGradient id={gid} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={palette[0]} />
+            <stop offset="100%" stopColor={palette[1]} />
+          </linearGradient>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="currentColor" strokeWidth={stroke} className="opacity-10" />
+        <circle
+          cx={size / 2} cy={size / 2} r={radius} fill="none" stroke={`url(#${gid})`}
+          strokeWidth={stroke} strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`} className="lms-ring"
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-2xl font-black tabular-nums text-[var(--text-primary)]">{pctValue}%</span>
+        {label ? <span className="text-[9px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">{label}</span> : null}
+      </div>
+    </div>
+  );
+}

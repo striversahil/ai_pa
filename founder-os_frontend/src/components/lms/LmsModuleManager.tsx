@@ -2,12 +2,13 @@
 
 // LmsModuleManager.tsx — root-only bulk add/delete modules on the live curriculum.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Download, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { ConfirmDialog, Modal } from '@/components/ui';
-import { bulkAddLmsModules, bulkDeleteLmsModules } from '@/lms/api';
+import { bulkAddLmsModules, bulkDeleteLmsModules, fetchLmsModuleSource } from '@/lms/api';
 import { LMS_MODULE_TEMPLATE } from '@/lms/sample';
-import type { LmsOutline } from '@/lms/types';
+import type { LmsModuleSource, LmsOutline } from '@/lms/types';
 import { LmsGhostButton, LmsPill, LmsPrimaryButton } from './LmsBits';
+import LmsModuleEditor from './LmsModuleEditor';
 
 function collectErrors(e: any): string[] {
   const list = e?.errors;
@@ -27,6 +28,8 @@ export default function LmsModuleManager({ open, outline, onClose, onPublished }
   const [errors, setErrors] = useState<string[]>([]);
   const [message, setMessage] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editing, setEditing] = useState<LmsModuleSource | null>(null);
+  const [loadingEdit, setLoadingEdit] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -94,9 +97,25 @@ export default function LmsModuleManager({ open, outline, onClose, onPublished }
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
   }
-  function close() { setErrors([]); setMessage(''); setConfirmDelete(false); onClose(); }
+  async function openEditor(moduleId: string) {
+    setLoadingEdit(moduleId); setErrors([]); setMessage('');
+    try { setEditing(await fetchLmsModuleSource(moduleId)); }
+    catch (e: any) { setErrors(collectErrors(e)); }
+    finally { setLoadingEdit(''); }
+  }
+  function close() { setErrors([]); setMessage(''); setConfirmDelete(false); setEditing(null); onClose(); }
 
   if (!open) return null;
+  if (editing) {
+    return (
+      <LmsModuleEditor
+        source={editing}
+        outline={outline}
+        onClose={() => setEditing(null)}
+        onSaved={(msg) => { setEditing(null); setMessage(msg); onPublished(); }}
+      />
+    );
+  }
   return (
     <>
       <Modal wide title="Manage LMS modules" subtitle="Root only · add several modules at once or delete selected modules · changes create a restorable version" onClose={close}>
@@ -132,16 +151,21 @@ export default function LmsModuleManager({ open, outline, onClose, onPublished }
                     {sec.modules.map((mod) => {
                       const cardCount = mod.chapters.reduce((n, c) => n + c.cards.length, 0);
                       return (
-                        <label key={mod.id} className="flex cursor-pointer items-start gap-2 px-2.5 py-1.5 hover:bg-[var(--bg-input)]/40">
-                          <input type="checkbox" checked={selected.has(mod.id)} onChange={() => toggle(mod.id)} className="mt-0.5 accent-indigo-500" />
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[11.5px] font-semibold text-[var(--text-primary)]">{mod.title}</span>
-                            <span className="block text-[10px] text-[var(--text-tertiary)]">
-                              {mod.id} · {cardCount} cards{mod.quiz.questionCount ? ` · ${mod.quiz.questionCount} quiz Q` : ''}
+                        <div key={mod.id} className="flex items-start gap-2 px-2.5 py-1.5 hover:bg-[var(--bg-input)]/40">
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2">
+                            <input type="checkbox" checked={selected.has(mod.id)} onChange={() => toggle(mod.id)} className="mt-0.5 accent-indigo-500" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[12px] font-semibold text-[var(--text-primary)]">{mod.title}</span>
+                              <span className="block text-[10.5px] text-[var(--text-tertiary)]">
+                                {mod.id} · {cardCount} cards{mod.quiz.questionCount ? ` · ${mod.quiz.questionCount} quiz Q` : ''}
+                              </span>
                             </span>
-                          </span>
-                          <span className="shrink-0 text-[10px] tabular-nums text-[var(--text-tertiary)]">{mod.totals.percent}%</span>
-                        </label>
+                          </label>
+                          <span className="shrink-0 pt-0.5 text-[10.5px] tabular-nums text-[var(--text-tertiary)]">{mod.totals.percent}%</span>
+                          <LmsGhostButton onClick={() => { void openEditor(mod.id); }} disabled={busy !== '' || loadingEdit !== ''} className="shrink-0 px-2 py-1">
+                            {loadingEdit === mod.id ? <RefreshCw size={10} className="animate-spin" /> : <Pencil size={10} />} Edit
+                          </LmsGhostButton>
+                        </div>
                       );
                     })}
                   </div>
@@ -165,13 +189,13 @@ export default function LmsModuleManager({ open, outline, onClose, onPublished }
                 >
                   {sections.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
                 </select>
-                <p className="mt-1 text-[10px] text-[var(--text-tertiary)]">New modules append to this section in the order supplied.</p>
+                <p className="mt-1 text-[10px] text-[var(--text-tertiary)]">Add any number of modules at once; they append in supplied order.</p>
               </label>
               <label className="block">
                 <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-[var(--text-tertiary)]">Module JSON</span>
                 <textarea
                   value={text} onChange={(e) => setText(e.target.value)} spellCheck={false}
-                  placeholder='Paste one module, [module1, module2], or { "modules": [...] }'
+                  placeholder='Paste one module, an array [module1, module2], or { "modules": [...] } — no single-module limit'
                   className="lms-scroll h-28 w-full resize-y rounded-lg border border-[var(--border-card)] bg-[var(--bg-input)] p-2 font-mono text-[10.5px] text-[var(--text-primary)] outline-none focus:border-[var(--color-brand-indigo)]"
                 />
               </label>

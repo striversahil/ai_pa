@@ -5,7 +5,7 @@ import { adminScopeError, notifyLive, type Bindings } from '../context';
 import { readBody, writeError } from '../http';
 import { validateCourse } from '../../modules/lms/validate';
 import { inspectCourse, diffAgainstActive, publishCourse, rollbackVersion } from '../../modules/lms/import';
-import { bulkAddModules, bulkDeleteModules } from '../../modules/lms/modules';
+import { bulkAddModules, bulkDeleteModules, exportActiveCourse, getModuleSource, updateModule } from '../../modules/lms/modules';
 import { listVersions, getActiveVersion } from '../../modules/lms/store';
 import {
   actorOf, getCardForUser, getLeaderboard, getModuleQuizForUser, getOutline,
@@ -67,6 +67,31 @@ export function registerLmsRoutes(app: Hono<{ Bindings: Bindings }>): void {
       const out = await submitAnswer(c.env.DB, c.req.param('questionId'), me.user.id, body?.answer, actorOf(me));
       notifyLive(c, { type: 'lms', action: 'answer', questionId: out.questionId });
       return c.json(out);
+    } catch (e) { return lmsError(c, e); }
+  });
+
+  app.get('/api/lms/export', async (c) => {
+    try {
+      await requireLmsRoot(c);
+      return c.json(await exportActiveCourse(c.env.DB));
+    } catch (e) { return lmsError(c, e); }
+  });
+
+  app.get('/api/lms/modules/:moduleId/source', async (c) => {
+    try {
+      await requireLmsRoot(c);
+      return c.json(await getModuleSource(c.env.DB, c.req.param('moduleId')));
+    } catch (e) { return lmsError(c, e); }
+  });
+
+  app.post('/api/lms/modules/:moduleId/update', async (c) => {
+    try {
+      const me = await requireLmsRoot(c);
+      const body = await readBody<any>(c);
+      const raw = body?.module !== undefined ? body.module : body;
+      const out = await updateModule(c.env.DB, c.req.param('moduleId'), raw, actorOf(me), String(body?.sectionId ?? ''));
+      notifyLive(c, { type: 'lms', action: 'module-edited', versionId: out.id });
+      return c.json({ ok: true, ...out });
     } catch (e) { return lmsError(c, e); }
   });
 

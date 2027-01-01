@@ -1,10 +1,10 @@
 "use client";
 
 // LmsImportStudio.tsx — compact root-only JSON validate, preview, publish, restore.
-import React, { useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Download, RefreshCw, Rocket, RotateCcw, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Download, FileCode, RefreshCw, Rocket, RotateCcw, Upload } from 'lucide-react';
 import { ConfirmDialog, Modal } from '@/components/ui';
-import { activateLmsVersion, publishLmsImport, validateLmsImport } from '@/lms/api';
+import { activateLmsVersion, fetchLmsCourseSource, publishLmsImport, validateLmsImport } from '@/lms/api';
 import { useLmsVersions } from '@/lms/hooks';
 import { LMS_SAMPLE_COURSE } from '@/lms/sample';
 import type { LmsImportDiffPart, LmsImportError, LmsImportPreview, LmsVersionRow } from '@/lms/types';
@@ -40,12 +40,47 @@ export default function LmsImportStudio({ open, onClose, onPublished }: {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState('');
   const [confirmVersion, setConfirmVersion] = useState<LmsVersionRow | null>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const autoSeq = useRef(0);
 
   const parsed = useMemo(() => {
     if (!text.trim()) return { value: null as any, error: '' };
     try { return { value: JSON.parse(text), error: '' }; }
     catch (e: any) { return { value: null, error: String(e?.message ?? 'Invalid JSON') }; }
   }, [text]);
+
+  useEffect(() => {
+    if (!open || !text.trim() || parsed.error) { setAutoBusy(false); return; }
+    const seq = ++autoSeq.current;
+    setAutoBusy(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await validateLmsImport(parsed.value);
+        if (seq !== autoSeq.current) return;
+        setPreview(res); setErrors([]); setMessage('Valid JSON — review and publish.');
+      } catch (e: any) {
+        if (seq !== autoSeq.current) return;
+        const list = e?.errors;
+        setPreview(null);
+        setErrors(Array.isArray(list) && list.length ? list : [{ path: '$', message: String(e?.message ?? 'Validation failed') }]);
+        setMessage('');
+      } finally {
+        if (seq === autoSeq.current) setAutoBusy(false);
+      }
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [open, text, parsed]);
+
+  async function loadLive() {
+    setBusy('live'); resetFeedback();
+    try {
+      const res = await fetchLmsCourseSource();
+      if (!res.course) { setErrors([{ path: '$', message: 'No curriculum is published yet.' }]); return; }
+      setText(JSON.stringify(res.course, null, 2));
+      setMessage('Loaded the live curriculum as v2 JSON — edit and publish to create a new version.');
+    } catch (e: any) { failure(e, 'Could not load the live curriculum'); }
+    finally { setBusy(''); }
+  }
 
   function resetFeedback() { setPreview(null); setErrors([]); setMessage(''); }
   function onChangeText(value: string) { setText(value); resetFeedback(); }
@@ -105,7 +140,7 @@ export default function LmsImportStudio({ open, onClose, onPublished }: {
     <>
       <Modal
         wide title="Import LMS JSON"
-        subtitle="Root only · validate, preview changes, publish or restore a version"
+        subtitle="Root only · v2 course schema · validates automatically, previews changes, publishes or restores a version"
         onClose={onClose}
       >
         <div className="space-y-3">
@@ -114,14 +149,17 @@ export default function LmsImportStudio({ open, onClose, onPublished }: {
               <input ref={inputRef} type="file" accept=".json,application/json" className="hidden"
                 onChange={(e) => { void onPickFile(e.target.files?.[0] ?? null); e.target.value = ''; }} />
               <LmsGhostButton onClick={() => inputRef.current?.click()}><Upload size={11} /> Choose file</LmsGhostButton>
-              <LmsGhostButton onClick={downloadSample}><Download size={11} /> Starter JSON</LmsGhostButton>
+              <LmsGhostButton onClick={() => { void loadLive(); }} disabled={busy !== ''}>
+                {busy === 'live' ? <RefreshCw size={11} className="animate-spin" /> : <FileCode size={11} />} Load live JSON
+              </LmsGhostButton>
+              <LmsGhostButton onClick={downloadSample}><Download size={11} /> Starter JSON v2</LmsGhostButton>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <LmsPrimaryButton onClick={validate} disabled={busy !== ''}>
                 {busy === 'validate' ? <RefreshCw size={11} className="animate-spin" /> : <CheckCircle2 size={11} />}
                 {busy === 'validate' ? 'Validating…' : 'Validate & preview'}
               </LmsPrimaryButton>
-              <LmsPrimaryButton onClick={publish} disabled={busy !== '' || !!parsed.error || !text.trim()}>
+              <LmsPrimaryButton onClick={publish} disabled={busy !== '' || autoBusy || !!parsed.error || !text.trim()}>
                 {busy === 'publish' ? <RefreshCw size={11} className="animate-spin" /> : <Rocket size={11} />}
                 {busy === 'publish' ? 'Publishing…' : 'Publish'}
               </LmsPrimaryButton>
@@ -136,6 +174,7 @@ export default function LmsImportStudio({ open, onClose, onPublished }: {
           />
 
           {parsed.error ? <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-300">JSON syntax: {parsed.error}</p> : null}
+          {autoBusy ? <p className="text-[11px] font-semibold text-indigo-500">Validating automatically…</p> : null}
           {message ? <p className="rounded-md border border-emerald-500/30 bg-emerald-500/5 px-2.5 py-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">{message}</p> : null}
 
           {errors.length ? (

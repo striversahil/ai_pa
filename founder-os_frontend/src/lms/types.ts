@@ -11,15 +11,19 @@ export interface LmsQuestionFeedback {
   explanation: string;
   correctOptionIds: string[];
   acceptedAnswers: string[];
+  correctValue?: number | null;
+  tolerance?: number;
+  unit?: string;
   attempts: number;
 }
 export interface LmsQuestion {
   id: string;
-  type: 'single_choice' | 'multi_choice' | 'true_false' | 'short_text' | 'long_text';
+  type: 'single_choice' | 'multi_choice' | 'true_false' | 'short_text' | 'long_text' | 'numeric';
   prompt: string;
   options: LmsQuestionOption[];
   requiredForCompletion: boolean;
   points: number;
+  unit?: string;
   answer?: unknown;
   feedback?: LmsQuestionFeedback;
 }
@@ -73,7 +77,9 @@ export interface LmsCardPayload {
   chapter: null | { id: string; title: string; description: string };
   card: {
     id: string; title: string; eyebrow: string; description: string;
-    conversation: LmsConversationTurn[]; output: string; resources: LmsResource[];
+    conversation: LmsConversationTurn[]; output: string;
+    expectedCapture: string; rule: string;
+    resources: LmsResource[];
     estimatedMinutes: number; contentHash: string; status: LmsCardStatus;
   };
   questions: LmsQuestion[];
@@ -102,6 +108,10 @@ export interface LmsLeaderboard {
   rows: LmsLeaderboardRow[];
   you: LmsLeaderboardRow | null;
   total: number;
+}
+
+export interface LmsModuleSource {
+  sectionId: string; sectionTitle: string; module: Record<string, unknown>;
 }
 
 export interface LmsVersionRow {

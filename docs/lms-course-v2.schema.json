@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://founder-os.local/schemas/lms-course-v2.schema.json",
+  "title": "Founder OS Sales Academy course (schemaVersion 2)",
+  "description": "Canonical LMS course JSON. Supports any number of modules, chapters, cards and assessments. CRM handoff specs and private media descriptors are intentionally not part of the learner content schema.",
+  "type": "object",
+  "required": ["schemaVersion", "title", "sections"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 2 },
+    "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+    "description": { "type": "string", "maxLength": 8000 },
+    "sections": {
+      "type": "array", "minItems": 1, "maxItems": 100,
+      "items": { "$ref": "#/$defs/section" }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$" },
+    "accent": { "enum": ["indigo", "violet", "emerald", "amber", "rose", "sky"] },
+    "section": {
+      "type": "object",
+      "required": ["id", "title", "modules"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 8000 },
+        "accent": { "$ref": "#/$defs/accent" },
+        "estimatedMinutes": { "type": "number", "minimum": 0 },
+        "modules": {
+          "type": "array", "minItems": 1, "maxItems": 500,
+          "items": { "$ref": "#/$defs/module" }
+        }
+      }
+    },
+    "module": {
+      "type": "object",
+      "required": ["id", "title", "chapters"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 8000 },
+        "accent": { "anyOf": [{ "$ref": "#/$defs/accent" }, { "const": "" }] },
+        "estimatedMinutes": { "type": "number", "minimum": 0 },
+        "quiz": { "$ref": "#/$defs/quiz" },
+        "chapters": {
+          "type": "array", "minItems": 1, "maxItems": 500,
+          "items": { "$ref": "#/$defs/chapter" }
+        }
+      }
+    },
+    "quiz": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requiredForCompletion": { "type": "boolean", "default": false },
+        "questions": {
+          "type": "array", "maxItems": 200,
+          "items": { "$ref": "#/$defs/question" }
+        }
+      }
+    },
+    "chapter": {
+      "type": "object",
+      "required": ["id", "title", "cards"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "cards": {
+          "type": "array", "minItems": 1, "maxItems": 1000,
+          "items": { "$ref": "#/$defs/card" }
+        }
+      }
+    },
+    "card": {
+      "type": "object",
+      "required": ["id", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "eyebrow": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 200000 },
+        "conversation": {
+          "type": "array", "maxItems": 60,
+          "items": { "$ref": "#/$defs/turn" }
+        },
+        "output": { "type": "string", "maxLength": 200000 },
+        "expectedCapture": { "type": "string", "maxLength": 4000 },
+        "rule": { "type": "string", "maxLength": 4000 },
+        "estimatedMinutes": { "type": "number", "minimum": 0, "maximum": 600 },
+        "resources": {
+          "type": "array", "maxItems": 40,
+          "items": { "$ref": "#/$defs/resource" }
+        },
+        "questions": {
+          "type": "array", "maxItems": 200,
+          "items": { "$ref": "#/$defs/question" }
+        }
+      }
+    },
+    "turn": {
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "role": { "enum": ["customer", "agent", "coach", "trainer", "expert", "system"] },
+        "name": { "type": "string", "maxLength": 80 },
+        "label": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 8000 }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "required": ["label", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["link", "video", "pdf", "image", "audio", "transcript", "html", "file"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "pattern": "^https?://" },
+        "description": { "type": "string", "maxLength": 600 }
+      }
+    },
+    "option": {
+      "type": "object",
+      "required": ["id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    },
+    "question": {
+      "type": "object",
+      "required": ["id", "type", "prompt"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "enum": ["single_choice", "multi_choice", "true_false", "short_text", "long_text", "numeric"] },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "options": {
+          "type": "array", "minItems": 2, "maxItems": 24,
+          "items": { "$ref": "#/$defs/option" }
+        },
+        "correctOptionIds": {
+          "type": "array", "items": { "type": "string", "minLength": 1 }
+        },
+        "acceptedAnswers": {
+          "type": "array", "maxItems": 20,
+          "items": { "type": "string", "minLength": 1, "maxLength": 400 }
+        },
+        "correctValue": { "type": "number" },
+        "tolerance": { "type": "number", "minimum": 0 },
+        "unit": { "type": "string", "maxLength": 40 },
+        "explanation": { "type": "string", "maxLength": 4000 },
+        "requiredForCompletion": { "type": "boolean", "default": false },
+        "points": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "default": 1 }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "enum": ["single_choice", "multi_choice"] } } },
+          "then": {
+            "required": ["options", "correctOptionIds"],
+            "properties": { "correctOptionIds": { "minItems": 1 } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "single_choice" } } },
+          "then": {
+            "properties": { "correctOptionIds": { "maxItems": 1 } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "true_false" } } },
+          "then": {
+            "required": ["correctOptionIds"],
+            "properties": { "correctOptionIds": { "minItems": 1, "maxItems": 1 } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "numeric" } } },
+          "then": { "required": ["correctValue"] }
+        }
+      ]
+    }
+  }
+}

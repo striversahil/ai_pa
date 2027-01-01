@@ -1,16 +1,37 @@
 // modules/lms/validate.ts — strict, dependency-free LMS JSON validation.
-// Pure: no I/O, no DB. The whole file is rejected on any error.
+// Pure: no I/O, no DB. Canonical schemaVersion 2 accepts N modules; v1 stays
+// readable and V2 handoff packages are ingested via their nested `lms` object.
 import type {
   LmsCardInput, LmsChapterInput, LmsConversationTurn, LmsCourseInput, LmsModuleInput,
-  LmsOption, LmsQuestionInput, LmsQuestionType, LmsResource, LmsSectionInput, LmsValidationError,
+  LmsQuestionInput, LmsResource, LmsSectionInput, LmsValidationError,
 } from './types';
+import {
+  checkKeys, int, obj, readQuestions, text, type ValidateCtx,
+} from './validate-parts';
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
-const QUESTION_TYPES = new Set<LmsQuestionType>(['single_choice', 'multi_choice', 'true_false', 'short_text', 'long_text']);
 const ACCENTS = new Set(['indigo', 'violet', 'emerald', 'amber', 'rose', 'sky']);
-const RESOURCE_KINDS = new Set(['video', 'link', 'pdf', 'image']);
-const MAX_CARDS = 2000;
-const MAX_QUESTIONS = 5000;
+const RESOURCE_KINDS = new Set(['video', 'link', 'pdf', 'image', 'audio', 'transcript', 'html', 'file']);
+const MAX_SECTIONS = 100;
+const MAX_MODULES = 500;
+const MAX_MODULES_PER_SECTION = 500;
+const MAX_CHAPTERS = 5000;
+const MAX_CARDS = 5000;
+const MAX_QUESTIONS = 10000;
+
+const SECTION_KEYS = ['id', 'title', 'description', 'accent', 'estimatedMinutes', 'modules'];
+const MODULE_KEYS = [
+  'id', 'title', 'description', 'accent', 'estimatedMinutes', 'quiz', 'questions',
+  'questionnaire', 'chapters', 'practice', 'assetIds', 'originalUnitId',
+];
+const CHAPTER_KEYS = ['id', 'title', 'description', 'cards', 'parts'];
+const CARD_KEYS = [
+  'id', 'title', 'eyebrow', 'description', 'conversation', 'output', 'textOutput',
+  'text_output', 'expectedCapture', 'rule', 'resources', 'estimatedMinutes',
+  'questions', 'questionnaire', 'sourceMarkdown', 'source', 'scriptVersion',
+];
+const TURN_KEYS = ['role', 'name', 'text', 'label'];
+const RESOURCE_KEYS = ['kind', 'label', 'url', 'description', 'assetId'];
 
 export function hashText(input: string): string {
   let h1 = 0x811c9dc5;
@@ -31,46 +52,54 @@ export function stableStringify(v: unknown): string {
 }
 
 export function questionHash(q: LmsQuestionInput): string {
-  return hashText(stableStringify({
+  const base: Record<string, unknown> = {
     type: q.type, prompt: q.prompt, options: q.options, correctOptionIds: q.correctOptionIds,
     acceptedAnswers: q.acceptedAnswers, explanation: q.explanation,
     requiredForCompletion: q.requiredForCompletion, points: q.points,
-  }));
+  };
+  // Only include numeric keys for numeric questions so v1 hashes (and stored
+  // learner answers) stay identical after the v2 upgrade.
+  if (q.type === 'numeric' || q.correctValue !== null && q.correctValue !== undefined) {
+    base.correctValue = q.correctValue;
+    base.tolerance = q.tolerance;
+    base.unit = q.unit;
+  }
+  return hashText(stableStringify(base));
 }
 
 export function cardHash(c: LmsCardInput): string {
-  return hashText(stableStringify({
+  const base: Record<string, unknown> = {
     title: c.title, eyebrow: c.eyebrow, description: c.description, conversation: c.conversation,
     output: c.output, resources: c.resources, estimatedMinutes: c.estimatedMinutes,
     questions: c.questions.map((q) => [q.id, questionHash(q)]),
-  }));
-}
-
-function obj(v: unknown): Record<string, any> | null {
-  return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : null;
-}
-function text(v: unknown, max: number): string {
-  return typeof v === 'string' ? v.trim().slice(0, max) : '';
-}
-function int(v: unknown, max: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? Math.min(max, Math.round(n)) : 0;
+  };
+  if (c.expectedCapture) base.expectedCapture = c.expectedCapture;
+  if (c.rule) base.rule = c.rule;
+  return hashText(stableStringify(base));
 }
 
 export function validateCourse(raw: unknown): { ok: true; course: LmsCourseInput } | { ok: false; errors: LmsValidationError[] } {
   const errors: LmsValidationError[] = [];
   const err = (path: string, message: string) => {
-    if (errors.length < 80) errors.push({ path, message });
+    if (errors.length < 100) errors.push({ path, message });
   };
-  const root = obj(raw);
-  if (!root) return { ok: false, errors: [{ path: '$', message: 'JSON root must be an object' }] };
-  if (Number(root.schemaVersion) !== 1) err('$.schemaVersion', 'schemaVersion must be 1');
+  const rawRoot = obj(raw);
+  if (!rawRoot) return { ok: false, errors: [{ path: '$', message: 'JSON root must be an object' }] };
+
+  const handoff = Number(rawRoot.schemaVersion) === 2
+    && !Array.isArray(rawRoot.sections) && obj(rawRoot.lms) !== null;
+  const root = handoff ? obj(rawRoot.lms)! : rawRoot;
+  const version = handoff ? 2 : Number(root.schemaVersion);
+  const rootPath = handoff ? '$.lms' : '$';
+  if (!handoff) checkKeys(rawRoot, ['$schema', 'schemaVersion', 'title', 'description', 'sections'], '$', err);
+  if (version !== 1 && version !== 2) err(`${rootPath}.schemaVersion`, 'schemaVersion must be 1 or 2');
+
   const title = text(root.title, 240);
-  if (!title) err('$.title', 'title is required');
+  if (!title) err(`${rootPath}.title`, 'title is required');
   const description = text(root.description, 8000);
   const rawSections = Array.isArray(root.sections) ? root.sections : [];
-  if (!rawSections.length) err('$.sections', 'at least one section is required');
-  if (rawSections.length > 100) err('$.sections', 'at most 100 sections are allowed');
+  if (!rawSections.length) err(`${rootPath}.sections`, 'at least one section is required');
+  if (rawSections.length > MAX_SECTIONS) err(`${rootPath}.sections`, `at most ${MAX_SECTIONS} sections are allowed`);
 
   const ids = new Set<string>();
   const takeId = (v: unknown, path: string): string => {
@@ -80,190 +109,132 @@ export function validateCourse(raw: unknown): { ok: true; course: LmsCourseInput
     ids.add(id);
     return id;
   };
-  const readOptions = (v: unknown, path: string): LmsOption[] => {
-    if (!Array.isArray(v)) return [];
-    if (v.length > 24) err(path, 'at most 24 options are allowed');
-    const out: LmsOption[] = [];
-    const seen = new Set<string>();
-    v.slice(0, 24).forEach((r, i) => {
-      if (typeof r === 'string') {
-        const value = text(r, 300);
-        if (!value) { err(`${path}[${i}]`, 'option needs a label'); return; }
-        if (seen.has(value)) { err(`${path}[${i}]`, `duplicate option "${value}"`); return; }
-        seen.add(value);
-        out.push({ id: value, label: value });
-        return;
-      }
-      const o = obj(r);
-      const id = text(o?.id, 80);
-      const label = text(o?.label, 300);
-      if (!id || !label) { err(`${path}[${i}]`, 'option needs id and label'); return; }
-      if (seen.has(id)) { err(`${path}[${i}].id`, `duplicate option id "${id}"`); return; }
-      seen.add(id);
-      out.push({ id, label });
-    });
-    return out;
-  };
-  const readQuestions = (v: unknown, path: string, scope: 'card' | 'module'): LmsQuestionInput[] => {
-    if (v === undefined) return [];
-    if (!Array.isArray(v)) { err(path, 'questions must be an array'); return []; }
-    if (v.length > 50) err(path, 'at most 50 questions per assessment are allowed');
-    const out: LmsQuestionInput[] = [];
-    v.slice(0, 50).forEach((r, i) => {
-      const q = obj(r);
-      const p = `${path}[${i}]`;
-      if (!q) { err(p, 'question must be an object'); return; }
-      const id = takeId(q.id, `${p}.id`);
-      const rawType = String(q.type ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-      const TYPE_ALIAS: Record<string, LmsQuestionType> = {
-        single: 'single_choice', single_choice: 'single_choice', choice: 'single_choice',
-        multiple_choice: 'multi_choice', multi: 'multi_choice', multi_choice: 'multi_choice', multiple: 'multi_choice',
-        boolean: 'true_false', true_false: 'true_false', truefalse: 'true_false',
-        short: 'short_text', short_text: 'short_text', input: 'short_text',
-        long: 'long_text', long_text: 'long_text', text: 'long_text', paragraph: 'long_text',
-      };
-      const type = (TYPE_ALIAS[rawType] ?? rawType) as LmsQuestionType;
-      if (!QUESTION_TYPES.has(type)) err(`${p}.type`, `type must be one of ${[...QUESTION_TYPES].join(', ')}`);
-      const prompt = text(q.prompt ?? q.question ?? q.text, 4000);
-      if (!prompt) err(`${p}.prompt`, 'prompt is required');
-      let options = readOptions(q.options, `${p}.options`);
-      if (type === 'true_false' && !options.length) options = [{ id: 'true', label: 'True' }, { id: 'false', label: 'False' }];
-      const isChoice = type === 'single_choice' || type === 'multi_choice' || type === 'true_false';
-      if (isChoice && options.length < 2) err(`${p}.options`, 'choice questions need at least two options');
-      const optionIds = new Set(options.map((o) => o.id));
-      let correctRaw: unknown[] = [];
-      if (Array.isArray(q.correctOptionIds)) correctRaw = q.correctOptionIds;
-      else if (typeof q.correctAnswer === 'string' || typeof q.correctAnswer === 'boolean') correctRaw = [String(q.correctAnswer)];
-      let correctOptionIds = correctRaw.map((x) => String(x)).filter(Boolean);
-      if (type === 'single_choice' || type === 'true_false') {
-        if (correctOptionIds.length > 1) err(`${p}.correctOptionIds`, 'single choice accepts one correct option');
-        correctOptionIds = correctOptionIds.slice(0, 1);
-      }
-      for (const cid of correctOptionIds) {
-        if (isChoice && !optionIds.has(cid)) err(`${p}.correctOptionIds`, `unknown option id "${cid}"`);
-      }
-      const acceptedRaw = Array.isArray(q.acceptedAnswers) ? q.acceptedAnswers
-        : Array.isArray(q.correctAnswers) ? q.correctAnswers
-          : (typeof q.correctAnswer === 'string' && isChoice === false) ? [q.correctAnswer] : [];
-      const acceptedAnswers = acceptedRaw.map((x) => String(x).trim()).filter(Boolean).slice(0, 20);
-      const points = Number.isFinite(Number(q.points)) && Number(q.points) > 0 ? Math.min(100, Number(q.points)) : 1;
-      const requiredDefault = scope === 'module' ? false : false;
-      out.push({
-        id, type, prompt, options,
-        correctOptionIds: isChoice ? correctOptionIds : [],
-        acceptedAnswers: isChoice ? [] : acceptedAnswers,
-        explanation: text(q.explanation, 4000),
-        requiredForCompletion: typeof q.requiredForCompletion === 'boolean' ? q.requiredForCompletion : typeof q.required === 'boolean' ? q.required : requiredDefault,
-        points,
-      });
-    });
-    return out;
-  };
+  const ctx: ValidateCtx = { err, takeId, handoff };
 
   const sections: LmsSectionInput[] = [];
-  rawSections.slice(0, 100).forEach((sRaw, si) => {
+  let moduleCount = 0;
+  let chapterCount = 0;
+  let cardCount = 0;
+  let questionCount = 0;
+
+  rawSections.slice(0, MAX_SECTIONS).forEach((sRaw, si) => {
     const s = obj(sRaw);
-    const sp = `$.sections[${si}]`;
+    const sp = `${rootPath}.sections[${si}]`;
     if (!s) { err(sp, 'section must be an object'); return; }
+    checkKeys(s, SECTION_KEYS, sp, err);
     const id = takeId(s.id, `${sp}.id`);
     const stitle = text(s.title, 200);
     if (!stitle) err(`${sp}.title`, 'title is required');
     const accent = ACCENTS.has(String(s.accent)) ? String(s.accent) : 'indigo';
     const rawModules = Array.isArray(s.modules) ? s.modules : [];
     if (!rawModules.length) err(`${sp}.modules`, 'at least one module is required');
+    if (rawModules.length > MAX_MODULES_PER_SECTION) {
+      err(`${sp}.modules`, `at most ${MAX_MODULES_PER_SECTION} modules per section are allowed`);
+    }
     const modules: LmsModuleInput[] = [];
-    rawModules.slice(0, 100).forEach((mRaw, mi) => {
+    rawModules.slice(0, MAX_MODULES_PER_SECTION).forEach((mRaw, mi) => {
       const m = obj(mRaw);
       const mp = `${sp}.modules[${mi}]`;
       if (!m) { err(mp, 'module must be an object'); return; }
+      checkKeys(m, MODULE_KEYS, mp, err);
+      moduleCount += 1;
+      if (moduleCount > MAX_MODULES) { err(mp, `at most ${MAX_MODULES} modules are allowed per course`); return; }
       const mid = takeId(m.id, `${mp}.id`);
       const mtitle = text(m.title, 200);
       if (!mtitle) err(`${mp}.title`, 'title is required');
       const quizObj = obj(m.quiz ?? m.questionnaire);
       const quizSource = quizObj ? (quizObj.questions ?? quizObj.questionnaire) : (m.quiz ?? m.questions ?? m.questionnaire);
-      const quiz = readQuestions(quizSource, `${mp}.quiz.questions`, 'module');
+      const quiz = readQuestions(quizSource, `${mp}.quiz.questions`, 'module', ctx);
+      questionCount += quiz.length;
       const quizRequired = (quizObj?.requiredForCompletion === true || quizObj?.required === true) && quiz.length > 0;
       const rawChapters = Array.isArray(m.chapters) ? m.chapters : [];
       if (!rawChapters.length) err(`${mp}.chapters`, 'at least one chapter is required');
       const chapters: LmsChapterInput[] = [];
-      rawChapters.slice(0, 100).forEach((cRaw, ci) => {
+      rawChapters.slice(0, 500).forEach((cRaw, ci) => {
         const c = obj(cRaw);
         const cp = `${mp}.chapters[${ci}]`;
         if (!c) { err(cp, 'chapter must be an object'); return; }
+        checkKeys(c, CHAPTER_KEYS, cp, err);
+        chapterCount += 1;
+        if (chapterCount > MAX_CHAPTERS) { err(cp, `at most ${MAX_CHAPTERS} chapters are allowed`); return; }
         const cid = takeId(c.id, `${cp}.id`);
         const ctitle = text(c.title, 200);
         if (!ctitle) err(`${cp}.title`, 'title is required');
         const rawCards = Array.isArray(c.cards) ? c.cards : Array.isArray(c.parts) ? c.parts : [];
         if (!rawCards.length) err(`${cp}.cards`, 'at least one card is required');
         const cards: LmsCardInput[] = [];
-        rawCards.slice(0, 100).forEach((kRaw, ki) => {
+        rawCards.slice(0, 1000).forEach((kRaw, ki) => {
           const k = obj(kRaw);
           const kp = `${cp}.cards[${ki}]`;
           if (!k) { err(kp, 'card must be an object'); return; }
+          checkKeys(k, CARD_KEYS, kp, err);
+          cardCount += 1;
+          if (cardCount > MAX_CARDS) { err(kp, `at most ${MAX_CARDS} cards are allowed`); return; }
           const kid = takeId(k.id, `${kp}.id`);
           const ktitle = text(k.title, 240);
           if (!ktitle) err(`${kp}.title`, 'title is required');
+
           const conversation: LmsConversationTurn[] = [];
           if (Array.isArray(k.conversation)) {
             k.conversation.slice(0, 60).forEach((turnRaw: any, ti: number) => {
               const turn = obj(turnRaw);
+              if (turn) checkKeys(turn, TURN_KEYS, `${kp}.conversation[${ti}]`, err);
               const t = text(turn?.text, 8000);
               if (!t) { err(`${kp}.conversation[${ti}].text`, 'turn text is required'); return; }
               conversation.push({
                 role: text(turn?.role, 40).toLowerCase() || 'customer',
-                name: text(turn?.name, 80),
-                text: t,
-                label: text(turn?.label, 80),
+                name: text(turn?.name, 80), text: t, label: text(turn?.label, 80),
               });
             });
           }
+
           const resources: LmsResource[] = [];
           if (Array.isArray(k.resources)) {
-            k.resources.slice(0, 20).forEach((rRaw: any, ri: number) => {
+            k.resources.slice(0, 40).forEach((rRaw: any, ri: number) => {
               const r = obj(rRaw);
+              if (r) checkKeys(r, RESOURCE_KEYS, `${kp}.resources[${ri}]`, err);
               const url = text(r?.url, 1000);
               let valid = false;
               try {
                 const u = new URL(url);
                 valid = u.protocol === 'http:' || u.protocol === 'https:';
               } catch { valid = false; }
+              // V2 handoff resources may reference private assets instead of URLs.
+              if (!valid && handoff && typeof r?.assetId === 'string' && r.assetId.trim()) return;
               if (!valid) { err(`${kp}.resources[${ri}].url`, 'resource URL must be http(s)'); return; }
               const kind = RESOURCE_KINDS.has(String(r?.kind)) ? String(r?.kind) : 'link';
               resources.push({
-                kind, url,
-                label: text(r?.label, 200) || url,
+                kind, url, label: text(r?.label, 200) || url,
                 description: text(r?.description, 600),
               });
             });
           }
-          const questions = readQuestions(k.questions ?? k.questionnaire, `${kp}.questions`, 'card');
+
+          const questions = readQuestions(k.questions ?? k.questionnaire, `${kp}.questions`, 'card', ctx);
+          questionCount += questions.length;
           const cardOutput = k.output ?? k.textOutput ?? k.text_output;
           if (!text(k.description, 200000) && !conversation.length && !text(cardOutput, 200000) && !questions.length) {
             err(kp, 'card needs description, conversation, output or questions');
           }
           cards.push({
-            id: kid, title: ktitle,
-            eyebrow: text(k.eyebrow, 120),
+            id: kid, title: ktitle, eyebrow: text(k.eyebrow, 120),
             description: text(k.description, 200000),
             conversation,
             output: text(cardOutput, 200000),
+            expectedCapture: text(k.expectedCapture, 4000),
+            rule: text(k.rule, 4000),
             resources,
             estimatedMinutes: int(k.estimatedMinutes, 600),
             questions,
           });
         });
-        chapters.push({
-          id: cid, title: ctitle, description: text(c.description, 4000), cards,
-        });
+        chapters.push({ id: cid, title: ctitle, description: text(c.description, 4000), cards });
       });
       modules.push({
-        id: mid, title: mtitle,
-        description: text(m.description, 8000),
+        id: mid, title: mtitle, description: text(m.description, 8000),
         accent: ACCENTS.has(String(m.accent)) ? String(m.accent) : '',
         estimatedMinutes: int(m.estimatedMinutes, 6000),
-        quizRequiredForCompletion: quizRequired,
-        quiz,
-        chapters,
+        quizRequiredForCompletion: quizRequired, quiz, chapters,
       });
     });
     sections.push({
@@ -272,25 +243,14 @@ export function validateCourse(raw: unknown): { ok: true; course: LmsCourseInput
     });
   });
 
-  let cardCount = 0;
-  let questionCount = 0;
-  for (const s of sections) for (const m of s.modules) {
-    questionCount += m.quiz.length;
-    for (const c of m.chapters) for (const k of c.cards) {
-      cardCount += 1;
-      questionCount += k.questions.length;
-    }
-  }
-  if (cardCount > MAX_CARDS) err('$.sections', `at most ${MAX_CARDS} cards are allowed`);
-  if (questionCount > MAX_QUESTIONS) err('$.sections', `at most ${MAX_QUESTIONS} questions are allowed`);
+  if (questionCount > MAX_QUESTIONS) err(`${rootPath}.sections`, `at most ${MAX_QUESTIONS} questions are allowed`);
   if (errors.length) return { ok: false, errors };
-  return { ok: true, course: { schemaVersion: 1, title, description, sections } };
+  return { ok: true, course: { schemaVersion: version, title, description, sections } };
 }
 
 /** Validate one module, an array of modules, or { modules: [...] } without
  *  requiring a full course wrapper. Reuses the exact course validator so the
- *  bulk-add path can never drift from full JSON import. Error paths are
- *  rewritten to $.modules[...] for the module manager. */
+ *  bulk-add/edit paths can never drift from full JSON import. */
 export function validateModulesInput(raw: unknown): { ok: true; modules: LmsModuleInput[] } | { ok: false; errors: LmsValidationError[] } {
   let listRaw: unknown;
   if (Array.isArray(raw)) listRaw = raw;
@@ -300,9 +260,14 @@ export function validateModulesInput(raw: unknown): { ok: true; modules: LmsModu
     else if (o && ('id' in o || 'title' in o || 'chapters' in o || 'parts' in o)) listRaw = [o];
     else return { ok: false, errors: [{ path: '$.modules', message: 'Expected a module, an array of modules, or { "modules": [...] }' }] };
   }
-  if (!Array.isArray(listRaw) || !listRaw.length) return { ok: false, errors: [{ path: '$.modules', message: 'At least one module is required' }] };
+  if (!Array.isArray(listRaw) || !listRaw.length) {
+    return { ok: false, errors: [{ path: '$.modules', message: 'At least one module is required' }] };
+  }
+  if (listRaw.length > MAX_MODULES) {
+    return { ok: false, errors: [{ path: '$.modules', message: `At most ${MAX_MODULES} modules per batch are allowed` }] };
+  }
   const synthetic = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     title: 'Module batch',
     sections: [{ id: 'lms-batch-section-temp', title: 'Batch', modules: listRaw }],
   };
@@ -317,4 +282,14 @@ export function validateModulesInput(raw: unknown): { ok: true; modules: LmsModu
     };
   }
   return { ok: true, modules: res.course.sections[0].modules };
+}
+
+/** Validate a single module, for module edit/export paths. */
+export function validateModuleInput(raw: unknown): { ok: true; module: LmsModuleInput } | { ok: false; errors: LmsValidationError[] } {
+  const checked = validateModulesInput(raw);
+  if (!checked.ok) return checked;
+  if (checked.modules.length !== 1) {
+    return { ok: false, errors: [{ path: '$.modules', message: 'Exactly one module is required' }] };
+  }
+  return { ok: true, module: checked.modules[0] };
 }
