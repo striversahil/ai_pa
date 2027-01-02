@@ -12,7 +12,8 @@ export type DataGroup = {
 };
 
 export function workflowTestKey(graph: Graph, json: string, recordId = ''): string {
-  return graph.nodes.map((node) => `${node.id}:${JSON.stringify(node)}`).join('|') + `|${json}|${recordId}`;
+  // Where a step sits on the canvas does not change what it does.
+  return graph.nodes.map((node) => `${node.id}:${JSON.stringify({ ...node, x: 0, y: 0 })}`).join('|') + `|${json}|${recordId}`;
 }
 
 export function upstreamNodeIds(graph: Graph, nodeId: string): Set<string> {

@@ -8,12 +8,17 @@ import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { command,crmGraph,crmNode,getCases,getDraft,labels,makeStep,type Draft,type Graph,type Library,type Step } from '@/integrations/workflows';
 import { useWorkflowRun } from '@/integrations/useWorkflowRun';
 import { useWorkflowEditor } from '@/integrations/useWorkflowEditor';
+import { useCanvasNodes } from '@/integrations/useCanvasNodes';
+import { edgeMenu,editable,nodeMenu,paneMenu,stepState,turnsOff,type CanvasAction,type MenuTarget } from '@/integrations/workflow-menu';
+import { stepRuns,type StepTest } from '@/integrations/workflow-run';
+import { workflowTestKey } from '@/integrations/workflow-data';
 import { edgeId,insertOnEdge } from '@/integrations/workflow-editor';
-import { testInput,type NodeTest,type RecordChoice } from '@/integrations/useWorkflowPreview';
+import { testInput,testStep,type RecordChoice } from '@/integrations/useWorkflowPreview';
 import { WorkflowMapping } from './WorkflowMapping';
 import { WorkflowNodeEditor } from './WorkflowNodeEditor';
 import { symbol,Tile } from './WorkflowTile';
 import { WorkflowCanvasEdge } from './WorkflowCanvasEdge';
+import { WorkflowCanvasMenu } from './WorkflowCanvasMenu';
 import { WorkflowRunConsole } from './WorkflowRunConsole';
 import { Inspector } from './WorkflowInspector';
 import { inputClass,selectClass,textareaClass } from './gateway-ui';
@@ -35,7 +40,8 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const [editing,setEditing]=useState<string|undefined>();
   const [libraryOpen,setLibraryOpen]=useState(false);
   const [insertTarget,setInsertTarget]=useState<string|undefined>();
-  const [nodeTests,setNodeTests]=useState<Record<string,{graphKey:string;result?:NodeTest;error?:string}>>({});
+  const [nodeTests,setNodeTests]=useState<Record<string,StepTest>>({}),[testingStep,setTestingStep]=useState<string>();
+  const [menu,openMenu]=useState<MenuTarget>(),[renaming,setRenaming]=useState<string>(),[addAt,setAddAt]=useState<{x:number;y:number}>();
   const [cases,casesSet]=useState<{name:string;sample:string}[]>([]),[caseName,caseTitle]=useState('');
   useEffect(()=>{if(!draft.id||!testing)return;let live=true;getCases(draft.id).then(rows=>{if(live)casesSet(rows);}).catch(()=>undefined);return()=>{live=false;};},[draft.id,testing]);
   const recoveryKey=`workflow-draft:${initial.id||`new:${initial.graph.name}`}`;
@@ -47,7 +53,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     } catch { return null; }
   });
   const editor=useWorkflowEditor(initial.graph,()=>{clear();say('');},busy,!canEdit,
-    ()=>{if(canEdit&&dirty)void run(save);},()=>setFindOpen(true));
+    ()=>{if(canEdit&&dirty)void run(save);},()=>setFindOpen(true),visual&&!editing?act:undefined);
   const {graph:g,selection,update,root,change}=editor;
   const active=selection.length===1?selection[0]:undefined;
   const source=g.nodes.find(n=>n.kind==='trigger')!.source!;
@@ -87,7 +93,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   }
   function addFromLibrary(kind:string) {
     if(insertTarget) {insertBetween(kind,insertTarget);return;}
-    add(kind);
+    add(kind,addAt);setAddAt(undefined);
     if(visual)setLibraryOpen(false);
   }
   function pinOutput(node:string,output:unknown) {
@@ -113,9 +119,61 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     catch(e){setValidation({valid:false,errors:[e instanceof Error?e.message:'Validation failed']});review(true);}
   }
   const openEditor=(id:string)=>{if(!visual)return;editor.select([id]);setEditing(id);setLibraryOpen(false);};
-  const nodes=useMemo(()=>g.nodes.map(n=>{
-    return {id:n.id,type:'step',selected:selection.includes(n.id),position:{x:n.x,y:n.y},data:{step:n,active:selection.includes(n.id),hit:!!live.nodes[n.id],visual,run:live.nodes[n.id],onEdit:visual?()=>openEditor(n.id):undefined}};
-  }),[g,selection,live.nodes,visual]);
+  const graphKey=useMemo(()=>workflowTestKey(g,json,record?.id||''),[g,json,record]);
+  // A full run owns the canvas; otherwise each step shows its own last test.
+  const runs=useMemo(()=>live.running||live.seq?live.nodes:stepRuns(nodeTests,graphKey,testingStep),[live,nodeTests,graphKey,testingStep]);
+  const pinned=useMemo(()=>{try{return Object.keys(JSON.parse(json)?.pinned||{});}catch{return [];}},[json]);
+  const {nodes,onNodesChange}=useCanvasNodes(g,{selection,visual,runs,pinned,renaming},{
+    onEdit:openEditor,onMenu:(id,at)=>{editor.select([id]);openMenu({kind:'node',...at});},
+    onRename:(id,label)=>{setRenaming(undefined);if(label?.trim())editor.patch([id],{label:label.trim()});},
+  },change);
+  const edges=useMemo(()=>g.edges.map(e=>{
+    const id=edgeId(e),selected=selection.includes(id),crossed=live.crossed.includes(id);
+    return {id,selected,type:visual?'step':undefined,data:visual?{canEdit,onInsert:(target:string)=>{editor.select([target]);setInsertTarget(target);setLibraryOpen(true);}}:undefined,
+      source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,
+      animated:live.current===id,
+      style:{opacity:live.crossed.length&&!crossed?.35:1,stroke:selected?'var(--color-accent)':crossed?'#16a34a':['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:selected||crossed?4:2},
+      markerEnd:{type:MarkerType.ArrowClosed}};
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- select only sets state
+  }),[g.edges,selection,live.crossed,live.current,visual,canEdit]);
+  async function testNode(id:string) {
+    clear();setTestingStep(id);
+    let next:StepTest;
+    try {next={graphKey,result:await testStep(g,id,json,record,draft.id)};}
+    catch(e) {next={graphKey,error:e instanceof Error?e.message:String(e)};}
+    finally {setTestingStep(undefined);}
+    setNodeTests(old=>({...old,[id]:next}));
+    return next;
+  }
+  async function togglePin(id:string) {
+    if(pinned.includes(id)) {unpinOutput(id);return;}
+    if(record) {say('Pinned output works with test data. Switch from the CRM record to test JSON first.');return;}
+    const saved=nodeTests[id],test=saved?.graphKey===graphKey&&saved.result?saved:await testNode(id);
+    if(test.result) pinOutput(id,test.result.output);else say(`Could not pin: ${test.error}`);
+  }
+  /** Canvas actions that need more than the graph itself. Shared by keys and menus. */
+  function act(action:CanvasAction,at?:{x:number;y:number}) {
+    const steps=g.nodes.filter(n=>selection.includes(n.id)),one=steps.length===1?steps[0]:undefined;
+    if(action==='open'&&one) openEditor(one.id);
+    if(action==='rename'&&one) setRenaming(one.id);
+    if(action==='test'&&one) void run(async()=>{await testNode(one.id);});
+    if(action==='pin'&&one&&one.kind!=='note') void run(()=>togglePin(one.id));
+    if(action==='toggle') editor.patch(editable(steps).filter(n=>n.kind!=='note').map(n=>n.id),{disabled:turnsOff(steps)});
+    if(action==='note') add('note',at);
+    if(action==='fit') flow.current?.fitView?.();
+    if(action==='add') {setInsertTarget(undefined);setAddAt(at);setLibraryOpen(true);}
+    if(action==='insert') startInsert();
+  }
+  function rightClick(event:{clientX:number;clientY:number;preventDefault:()=>void;target:EventTarget|null},kind:MenuTarget['kind'],id?:string) {
+    // Keep the browser's own menu where there is text to copy.
+    if(event.target instanceof Element&&event.target.closest('[role=alert],input')) return;
+    event.preventDefault();
+    if(id&&!selection.includes(id)) editor.select([id]);
+    openMenu({kind,x:event.clientX,y:event.clientY});
+  }
+  const picked=g.nodes.filter(n=>selection.includes(n.id)),only=picked.length===1?picked[0]:undefined;
+  const entries=menu?.kind==='node'?nodeMenu(picked,{canEdit,busy,pinned,onRecord:!!record}):menu?.kind==='edge'?edgeMenu({canEdit,busy})
+    :paneMenu({canEdit,busy,canPaste:editor.canPaste,canNote:!crmOnly||crmNode('note'),selected:selection.length>0});
   async function run(fn:()=>Promise<void>) {
     lock(true);say('');try{await fn();}catch(e){say(e instanceof Error?e.message:'Could not complete action');}finally{lock(false);}
   }
@@ -150,7 +208,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       else {choose(undefined);fixture(JSON.stringify(sample,null,2));clear();}
     } catch { say('That saved test case is not valid JSON'); }
   }
-  const [confirm,review]=useState(false);
+  const [confirm,review]=useState(false),[closeMenu]=useState(()=>()=>openMenu(undefined));
   return <Modal full title="Workflow builder" bodyClassName="flex min-h-0 flex-1 flex-col text-xs text-[var(--text-primary)]" onClose={()=>{if(!busy&&(!dirty||window.confirm('Discard unsaved changes?'))){if(typeof window!=='undefined')localStorage.removeItem(recoveryKey);close();}}}>
     <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-card)] p-3">
       <input aria-label="Workflow name" readOnly={!canEdit} className={`${inputClass} max-w-60 font-bold`} value={g.name} onChange={e=>update({...g,name:e.target.value})}/>
@@ -200,17 +258,12 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       </aside>}
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--bg-input)]">
         <div className="relative min-h-0 flex-1" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const kind=e.dataTransfer.getData('application/workflow');if(!kind)return;add(kind,flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}));if(visual){setLibraryOpen(false);setInsertTarget(undefined);}}}>
-          {visual&&canEdit&&!libraryOpen&&<button type="button" className="absolute left-3 top-3 z-[5] inline-flex items-center gap-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 font-semibold text-indigo-500 shadow-sm hover:border-indigo-500" onClick={()=>{setLibraryOpen(true);setInsertTarget(undefined);}}><Plus size={14}/> Add step</button>}
-          {visual&&!libraryOpen&&!live.seq&&<div className="pointer-events-none absolute bottom-3 left-1/2 z-[5] -translate-x-1/2 rounded-lg bg-[var(--bg-card)]/90 px-3 py-1 text-[10px] opacity-70 shadow-sm">Double-click a node to configure · drag a field into a Variable input · + inserts a step</div>}
-          <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} edgeTypes={visual?edgeTypes:undefined} nodes={nodes} edges={g.edges.map(e=>{
-              const id=edgeId(e),selected=selection.includes(id),crossed=live.crossed.includes(id),moving=live.current===id;
-              return {id,selected,type:visual?'step':undefined,data:visual?{canEdit,onInsert:(target:string)=>startInsert(target)}:undefined,
-                source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,
-                animated:moving,
-                style:{opacity:live.crossed.length&&!crossed?.35:1,stroke:selected?'var(--color-accent)':crossed?'#16a34a':['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:selected||crossed?4:2},
-                markerEnd:{type:MarkerType.ArrowClosed}};
-            })} fitView minZoom={0.15} maxZoom={1.5} deleteKeyCode={null}
-            nodesDraggable={canEdit} nodesConnectable={canEdit} onInit={instance=>{flow.current=instance;}} onNodesChange={change} onEdgesChange={change}
+          {visual&&canEdit&&!libraryOpen&&<button type="button" className="absolute left-3 top-3 z-[5] inline-flex items-center gap-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 font-semibold text-indigo-500 shadow-sm hover:border-indigo-500" onClick={()=>{setLibraryOpen(true);setInsertTarget(undefined);setAddAt(undefined);}}><Plus size={14}/> Add step</button>}
+          {visual&&!libraryOpen&&!live.seq&&<div className="pointer-events-none absolute bottom-3 left-1/2 z-[5] -translate-x-1/2 rounded-lg bg-[var(--bg-card)]/90 px-3 py-1 text-[10px] opacity-70 shadow-sm">Double-click a step to configure · right-click for more actions · + inserts a step</div>}
+          <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} edgeTypes={visual?edgeTypes:undefined} nodes={nodes} edges={edges} fitView minZoom={0.15} maxZoom={1.5} deleteKeyCode={null}
+            nodesDraggable={canEdit} nodesConnectable={canEdit} onInit={instance=>{flow.current=instance;}} nodeDragThreshold={3} onNodesChange={onNodesChange} onEdgesChange={change}
+            onNodeContextMenu={visual?(e,node)=>rightClick(e,'node',node.id):undefined} onSelectionContextMenu={visual?e=>rightClick(e,'node'):undefined}
+            onEdgeContextMenu={visual?(e,edge)=>rightClick(e,'edge',edge.id):undefined} onPaneContextMenu={visual?e=>rightClick(e,'pane'):undefined}
             onNodeDoubleClick={(_,node)=>openEditor(node.id)} multiSelectionKeyCode={['Shift','Control','Meta']} selectionKeyCode={null}
             onConnect={c=>{const port=c.sourceHandle||'next';if(g.edges.some(e=>e.from===c.source&&e.port===port&&e.to!==c.target)&&!window.confirm('Replace the existing connection from this output?'))return;update({...g,edges:[...g.edges.filter(e=>e.from!==c.source||e.port!==port),{from:c.source,to:c.target,port}]});}}
             onEdgeDoubleClick={(_,edge)=>update({...g,edges:g.edges.filter(e=>edgeId(e)!==edge.id)})}>
@@ -247,6 +300,10 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
         storedTest={nodeTests[editing]} onTest={next=>setNodeTests(old=>{const copy={...old};if(next)copy[editing]=next;else delete copy[editing];return copy;})}
         onPatch={p=>update({...g,nodes:g.nodes.map(n=>n.id===editing?{...n,...p}:n)})} onClose={()=>setEditing(undefined)} onPin={pinOutput} onUnpin={unpinOutput} />}
     </div>
+    {visual&&menu&&<WorkflowCanvasMenu target={menu} entries={entries} close={closeMenu}
+      title={menu.kind!=='node'?undefined:only?only.label||labels[only.kind]:`${picked.length} steps selected`} icon={menu.kind==='node'&&only?symbol(only.kind):undefined}
+      state={menu.kind==='node'&&only?stepState(only,runs[only.id],pinned.includes(only.id)):undefined}
+      act={id=>editor.perform(id,flow.current?.screenToFlowPosition({x:menu.x,y:menu.y}))}/>}
     <footer className="border-t border-[var(--border-card)] p-2 text-center opacity-70">Shift + click to select · Ctrl/⌘ C/V/X copy, paste, cut · Ctrl/⌘ D duplicate · Ctrl/⌘ S save draft · Ctrl/⌘ F find · Delete remove · Ctrl/⌘ Z undo · Double-click a line to remove · Times in IST</footer>
   </Modal>;
 }

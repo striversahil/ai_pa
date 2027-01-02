@@ -1,4 +1,5 @@
 import type { Graph,Step } from './workflows';
+import type { CanvasAction } from './workflow-menu';
 
 export type Frame={graph:Graph;selection:string[]};
 export type Editor={current:Frame;past:Frame[];future:Frame[]};
@@ -53,13 +54,14 @@ export function copySelection({graph,selection}:Frame):Clipboard|null {
   const ids=new Set(picked.map(n=>n.id));
   return {nodes:JSON.parse(JSON.stringify(picked)),edges:graph.edges.filter(e=>ids.has(e.from)&&ids.has(e.to)).map(e=>({...e}))};
 }
-export function pasteClipboard(editor:Editor,clip:Clipboard):Editor|null {
+export function pasteClipboard(editor:Editor,clip:Clipboard,at?:{x:number;y:number}):Editor|null {
   if(!clip?.nodes?.length) return null;
+  const dx=at?at.x-Math.min(...clip.nodes.map(n=>n.x)):40,dy=at?at.y-Math.min(...clip.nodes.map(n=>n.y)):110;
   const ids=new Map(clip.nodes.map(n=>[n.id,crypto.randomUUID()]));
   const copies=clip.nodes.map(n=>{
     const copy:Step=JSON.parse(JSON.stringify(n),(_,value)=>typeof value==='string'
       ?remapNodes(value,ids):value);
-    return {...copy,id:ids.get(n.id)!,x:n.x+40,y:n.y+110};
+    return {...copy,id:ids.get(n.id)!,x:n.x+dx,y:n.y+dy};
   });
   const edges=clip.edges.map(e=>({...e,from:ids.get(e.from)??e.from,to:ids.get(e.to)??e.to}));
   const graph={...editor.current.graph,nodes:[...editor.current.graph.nodes,...copies],edges:[...editor.current.graph.edges,...edges]};
@@ -99,10 +101,12 @@ export function renameNodeId(graph:Graph,from:string,to:string):Graph {
     edges:rewritten.edges.map(e=>({from:e.from===from?to:e.from,to:e.to===from?to:e.to,port:e.port})),
   };
 }
-export function shortcut(e:KeyboardEvent) {
-  if(e.defaultPrevented||e.isComposing||e.altKey) return;
+/** `canvas` adds the single-key shortcuts of the visual canvas. */
+export function shortcut(e:KeyboardEvent,canvas=false):CanvasAction|undefined {
+  if(e.defaultPrevented||e.isComposing) return;
   if(e.target instanceof Element&&e.target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox],[role=combobox]')) return;
   const key=e.key.toLowerCase();
+  if(e.altKey) return canvas&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&e.code==='KeyT'?'layout':undefined;
   if(e.ctrlKey||e.metaKey) {
     if(key==='z') return e.shiftKey?'redo':'undo';
     if(e.shiftKey) return;
@@ -117,4 +121,10 @@ export function shortcut(e:KeyboardEvent) {
   } else if(key==='backspace'||key==='delete') return 'delete';
   else if(key==='escape') return 'clear';
   else if(key==='/') return 'find';
+  else if(!canvas) return;
+  else if(e.shiftKey) return key==='s'?'note':undefined;
+  else if(key==='f2') return 'rename';
+  else if(key==='d') return 'toggle';
+  else if(key==='p') return 'pin';
+  else if(key==='enter'&&!(e.target instanceof Element&&e.target.closest('button,a,summary'))) return 'open';
 }

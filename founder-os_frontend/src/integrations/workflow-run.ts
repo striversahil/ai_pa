@@ -1,4 +1,5 @@
 import { edgeId } from './workflow-editor';
+import type { NodeTest } from './useWorkflowPreview';
 import type { Trace } from './workflows';
 
 // What the canvas knows about a test run. Every state comes from an engine
@@ -42,6 +43,20 @@ export function applyEvent(state:RunState,event:RunEvent):RunState {
   const {step}=event;
   return {...state,seq:event.seq,active:undefined,trace:[...state.trace,step],
     nodes:{...state.nodes,[step.id]:settle(state.nodes[step.id],step)}};
+}
+
+/** One step tested on its own, with the workflow it was tested against. */
+export type StepTest={graphKey:string;result?:NodeTest;error?:string};
+/** Results of single-step tests that still match the workflow on screen. */
+export function stepRuns(tests:Record<string,StepTest>,graphKey:string,running?:string):Record<string,NodeRun> {
+  const runs:Record<string,NodeRun>={};
+  for(const [id,test] of Object.entries(tests)) {
+    if(test.graphKey!==graphKey) continue;
+    const status=test.result?stepTone(test.result.step):'failed';
+    runs[id]={status,...(status==='failed'?{message:test.error||test.result?.step.result}:{})};
+  }
+  if(running) runs[running]={status:'running'};
+  return runs;
 }
 
 /** Drop any step that started but never reported back. */
