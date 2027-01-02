@@ -5,9 +5,10 @@ import {Workflow,Plus} from 'lucide-react';
 import { Button,Pager,Badge } from '@/components/ui';
 import { usePagedQuery } from '@/hooks/usePagedQuery';
 import { useLiveQuery } from '@/hooks/useLiveData';
-import {getFacets,getLibrary,path,getDraft,starters,templateLibrary,crmGraph,command,type Draft,type Trace,type ListRow} from '@/integrations/workflows';
+import {getFacets,getLibrary,path,getDraft,starters,templateLibrary,crmGraph,command,type Draft,type Graph,type Trace,type ListRow} from '@/integrations/workflows';
 import { inputClass,selectClass } from './gateway-ui';
 import { WorkflowAccess } from './WorkflowAccess';
+import { WorkflowStarterRecipient } from './WorkflowStarterRecipient';
 import { WorkflowDiffView } from './WorkflowDiff';
 import { WorkflowDependenciesView } from './WorkflowDependencies';
 import { WorkflowExecutionView } from './WorkflowExecution';
@@ -23,7 +24,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
   const facets=useLiveQuery(getFacets,{events:['integrations'],deps:[]});
   const [draft,open]=useState<Draft|null>(null),[error,warn]=useState(''),[busy,lock]=useState(false);
   const [proof,setProof]=useState(''),[ref,setRef]=useState('');
-  const [legacy,setLegacy]=useState(false);
+  const [legacy,setLegacy]=useState(false),[asking,ask]=useState<Graph>();
   const [selected,select]=useState<string[]>([]),[bulkFolder,setBulkFolder]=useState(''),[bulkLabel,setBulkLabel]=useState('');
   const [renameFrom,setRenameFrom]=useState(''),[renameTo,setRenameTo]=useState('');
   const [diff,compare]=useState<ListRow>(),[deps,depend]=useState<ListRow>(),[inspect,viewRun]=useState<ListRow>();
@@ -109,7 +110,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
     </div>}
     {flows&&root&&<div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-4">
       <strong>Start from a recipe</strong><p className="mb-3 mt-1 opacity-70">Choose any example, then adjust the trigger, filters, timing and messages on the canvas.</p>
-      <div className="flex flex-wrap gap-2">{[...templateLibrary('').map(t=>({graph:t.graph,description:t.description,category:t.category})),...starters('').slice(1).filter(crmGraph).map(graph=>({graph,description:'',category:''}))].filter(v=>!group||(group==='sla'?v.category==='sla'||v.graph.nodes.some(n=>n.kind==='sla'):!v.graph.nodes.some(n=>n.kind==='sla'))).map(item=><button key={item.graph.name} title={item.description} className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2 text-left font-semibold hover:border-indigo-500" onClick={()=>open({graph:item.graph})}>{item.graph.name}{item.description&&<span className="mt-0.5 block max-w-56 text-[10px] font-normal opacity-60">{item.description}</span>}</button>)}
+      <div className="flex flex-wrap gap-2">{[...templateLibrary('').map(t=>({graph:t.graph,description:t.description,category:t.category,ask:t.ask})),...starters('').slice(1).filter(crmGraph).map(graph=>({graph,description:'',category:'',ask:false}))].filter(v=>!group||(group==='sla'?v.category==='sla'||v.graph.nodes.some(n=>n.kind==='sla'):!v.graph.nodes.some(n=>n.kind==='sla'))).map(item=><button key={item.graph.name} title={item.description} className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2 text-left font-semibold hover:border-indigo-500" onClick={()=>item.ask?ask(item.graph):open({graph:item.graph})}>{item.graph.name}{item.description&&<span className="mt-0.5 block max-w-56 text-[10px] font-normal opacity-60">{item.description}</span>}</button>)}
         <label className="cursor-pointer p-2 text-indigo-500">Import JSON<input type="file" accept=".json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void act(async()=>{
           if(file.size>75000)throw Error('File too large');
           const graph=JSON.parse(await file.text());
@@ -159,6 +160,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
       </div>;
     })}
     {!!q.total&&<Pager page={q.page} limit={q.limit} total={q.total} totalPages={q.totalPages} onPage={q.setPage} noun={flows?'workflows':'runs'}/>}
+    {asking&&library&&<WorkflowStarterRecipient graph={asking} library={library} close={()=>ask(undefined)} use={graph=>{ask(undefined);open({graph});}}/>}
     {access&&library&&<WorkflowAccess row={access} library={library} close={()=>{organize(undefined);q.refresh();}}/>}
     {diff&&<WorkflowDiffView id={diff.id} name={diff.name} onClose={()=>compare(undefined)}/>}
     {deps&&<WorkflowDependenciesView id={deps.id} name={deps.name} onClose={()=>depend(undefined)}/>}

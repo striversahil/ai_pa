@@ -66,7 +66,8 @@ function actionNodes(rule: Rule): Step[] {
           id: `a${++index}`, kind: 'notify', x: 520 + index * 230, y: 0,
           label: `Notify ${dynamic ? dynamic[1] : employee}`, ...(dynamic ? { recipient: 'field', employeePath: dynamic[1] } : { employee }),
           title: String(params.title || rule.name || rule.eventType || 'Operations event').slice(0, 200),
-          body: String(params.body || rule.name || rule.eventType || 'Operations event').slice(0, 1000),
+          // Mirrors the dispatcher's default text (ops/plan.ts).
+          body: String(params.body || '{{entityType?}} {{entityId?}}').slice(0, 1000),
         });
       }
       continue;
@@ -81,7 +82,7 @@ function actionNodes(rule: Rule): Step[] {
       id: `a${++index}`, kind: 'task', x: 520 + index * 230, y: 0,
       label: String(params.title || rule.name || 'Create task').slice(0, 120),
       ...(dynamic ? { recipient: 'field', employeePath: dynamic[1] } : { employee }),
-      body: String(params.title || rule.name || rule.eventType || 'Operations task').slice(0, 200),
+      body: String(params.title || `${rule.name || rule.eventType} · {{entityType?}} {{entityId?}}`).slice(0, 200),
       hours: Number.isFinite(hours) && hours > 0 ? Math.min(hours, 8760) : 0,
       category: String(params.category || `ops:${rule.eventType}`).slice(0, 60),
       ...(priority ? { priority } : {}),

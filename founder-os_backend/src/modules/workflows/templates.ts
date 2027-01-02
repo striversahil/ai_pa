@@ -6,6 +6,8 @@ import type { Data, Graph, Step } from './engine';
 export interface WorkflowTemplate {
   key: string; name: string; description: string; category: 'sla'|'sales'|'procurement'|'notification'|'task';
   graph: Graph;
+  /** The source record names nobody to notify, so the library asks first. */
+  ask?: boolean;
 }
 
 const t=(source:string,mode:string,extra:Data={}):Step=>({id:'start',kind:'trigger',x:0,y:0,source,mode,...extra} as Step);
@@ -14,7 +16,7 @@ function chain(name:string,category:WorkflowTemplate['category'],description:str
   const end:Step={id:'end',kind:'stop',x:(steps.length+1)*240,y:0} as Step;
   if(!all.at(-1)!.kind?.includes('stop')) all.push(end);
   const edges=all.slice(1).map((n,i)=>({from:all[i].id,port:'next',to:n.id}));
-  return {key:name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),name,category,description,graph:{name,account:'',nodes:all,edges}};
+  return {key:name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),name,category,description,graph:{name,account:'',nodes:all,edges},...(all.some(n=>n.recipient==='explicit')?{ask:true}:{})};
 }
 function sla(name:string,description:string,patch:Data={},trigger:Data={}):WorkflowTemplate {
   const step:Data={id:'sla',kind:'sla',x:250,y:0,label:'Task SLA',minutes:0,before:30,after:15,
@@ -34,21 +36,21 @@ export function slaTemplates():WorkflowTemplate[] {
       {id:'notify',kind:'notify',x:480,y:0,label:'Notify salesperson',recipient:'salesperson',body:'Follow up quotation {{number}} for {{client}}'},
     ]),
     chain('Procurement sourcing','procurement','Ensure sourcing requests receive rates before the response window closes.',t('enquiry','business',{eventType:'enquiry.sent_for_rates'}),[
-      {id:'notify',kind:'notify',x:240,y:0,label:'Request rates',recipient:'manager',body:'Collect rates for enquiry {{number}} — {{client}}'},
+      {id:'notify',kind:'notify',x:240,y:0,label:'Request rates',recipient:'explicit',employee:'',body:'Collect rates for enquiry {{number}} — {{client}}'},
     ]),
     chain('Customer response','sales','Acknowledge and respond to new customer activity promptly.',t('customer','created'),[
-      {id:'notify',kind:'notify',x:240,y:0,label:'Respond to customer',recipient:'owner',body:'Respond to customer {{client}}'},
+      {id:'notify',kind:'notify',x:240,y:0,label:'Respond to customer',recipient:'explicit',employee:'',body:'Respond to customer {{client}}'},
     ]),
     chain('Dispatch commitment','sla','Monitor committed dispatch dates and escalate delays.',t('order','business',{eventType:'order.scheduled',once:true,rules:[{field:'id',op:'present'}]}),[
       {id:'sla',kind:'wait',x:240,y:0,label:'Dispatch window',amount:1,unit:'days'},
-      {id:'notify',kind:'notify',x:480,y:0,label:'Notify dispatch owner',recipient:'manager',body:'Dispatch commitment due: {{number}} · {{client}}'},
+      {id:'notify',kind:'notify',x:480,y:0,label:'Notify dispatch owner',recipient:'explicit',employee:'',body:'Dispatch commitment due: {{number}} · {{client}}'},
     ]),
     chain('Approval pending','notification','Escalate approvals that remain unanswered.',t('work','business',{eventType:'task.opened'}),[
       {id:'wait',kind:'wait',x:240,y:0,label:'Approval window',amount:1,unit:'days'},
       {id:'notify',kind:'notify',x:480,y:0,label:'Escalate approval',recipient:'manager',body:'Approval pending for {{title}}'},
     ]),
     chain('Overdue payment follow-up','sales','Create a collection responsibility when a balance becomes overdue.',t('payments','schedule',{times:'10:00',days:'1',onlyDue:true}),[
-      {id:'notify',kind:'notify',x:240,y:0,label:'Collection follow-up',recipient:'salesperson',body:'Payment overdue for {{client}} · {{overdueAmount}}'},
+      {id:'notify',kind:'notify',x:240,y:0,label:'Collection follow-up',recipient:'explicit',employee:'',body:'Payment overdue for {{client}} · {{overdueAmount}}'},
     ]),
     chain('Inactive task','notification','Detect tasks with no movement and prompt the responsible owner.',t('work','schedule',{times:'10:00',days:'1'}),[
       {id:'notify',kind:'notify',x:240,y:0,label:'Prompt owner',recipient:'assignee',body:'Task needs progress: {{title}}'},

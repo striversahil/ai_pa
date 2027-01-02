@@ -9,7 +9,8 @@ import type { EvalRow } from '../ops/conditions';
 import type { Data } from './engine';
 import { interpolate } from './expressions';
 import { notifyOnce } from './delivery';
-import { visualRule } from './ops-visual';
+import { checkOpsGraph,visualRule } from './ops-visual';
+import { deliveries } from '../ops/plan';
 import type { Graph } from './engine';
 
 const digest:Rule={id:'builtin:task-overdue',name:'Daily overdue task digest',eventType:'task.overdue',priority:0,
@@ -29,14 +30,10 @@ export function project(rule:Rule) {
     priority:rule.priority,actions:rule.actions};
 }
 function evaluate(rule:Rule,route:Data,row:EvalRow,now=new Date()):Rule {
-  // Visual edits are the source of truth when the rule is linked to a workflow.
-  if(route.workflowGraph) {
-    try {
-      const graph=JSON.parse(route.workflowGraph) as Graph;
-      return visualRule(graph,rule,row as Data,now);
-    } catch { /* fall back to the pinned projection */ }
-  }
-  const graph=JSON.parse(route.graph);
+  // A converted rule runs the visual version pinned at publication, never the
+  // workflow's draft. Evaluation errors reach the caller, which records them.
+  const {visual,visualRevision:_,...graph}=JSON.parse(route.graph);
+  if(visual) return visualRule(visual as Graph,rule,row as Data,now);
   const actions=graph.actions.map((a:Data)=>{
     const params={...a.params};
     for(const field of ['title','body']) if(typeof params[field]==='string') params[field]=interpolate(params[field],row);
@@ -107,7 +104,7 @@ export async function routeOps(db:any,rules:Rule[],entry:EvalRow,legacy:Rule[],n
   if(!rules.length) return legacy;
   let results:Data[];
   try {
-    ({results}=await db.prepare(`SELECT w.*,(SELECT wf.draft FROM hlp_workflow wf WHERE wf.id=w.workflowId) workflowGraph FROM hlp_workflow_ops w JOIN hlp_event_rule r ON r.id=w.ruleId
+    ({results}=await db.prepare(`SELECT w.* FROM hlp_workflow_ops w JOIN hlp_event_rule r ON r.id=w.ruleId
       WHERE r.eventType=? AND r.enabled=1 AND w.mode!='legacy'`).bind(entry.eventType).all());
   } catch {return legacy;}
   if(!results.length) return legacy;
@@ -126,7 +123,7 @@ export async function routeOps(db:any,rules:Rule[],entry:EvalRow,legacy:Rule[],n
   if(shadows.length) {
     for(const route of shadows) {
       const a=legacy.find(r=>r.id===route.ruleId),b=matched.find(r=>r.id===route.ruleId);
-      const same=!errors.has(route.ruleId)&&JSON.stringify(a?.actions)===JSON.stringify(b?.actions);
+      const same=!errors.has(route.ruleId)&&deliveries(a,entry)===deliveries(b,entry);
       await compare(db,route,entry.id!,now,!!a,same?'':errors.has(route.ruleId)?'Template error':'Match, recipients or action parameters differ')
         .catch(()=>{}); // evidence failures must never interrupt legacy delivery
     }
@@ -142,10 +139,15 @@ export async function inventory(db:any,req:PageRequest,now:Date) {
   const page=await listRulesPage(db,req);
   const ids=page.rows.map(r=>r.id);
   ids.push(...builtins.map(r=>r.id));
-  const {results}=await db.prepare(`SELECT w.*,s.observations,s.hits,s.differences,s.cleanDays,s.problem FROM hlp_workflow_ops w LEFT JOIN
+  const {results}=await db.prepare(`SELECT w.*,wf.revision workflowRevision,s.observations,s.hits,s.differences,s.cleanDays,s.problem FROM hlp_workflow_ops w
+    LEFT JOIN hlp_workflow wf ON wf.id=w.workflowId LEFT JOIN
     (${evidence} GROUP BY ruleId,revision) s ON s.ruleId=w.ruleId AND s.revision=w.published
     WHERE w.ruleId IN (SELECT value FROM json_each(?))`).bind(kolkataDayString(windowStart(now)),kolkataDayString(now),JSON.stringify(ids)).all();
-  for(const r of results) r.ready=r.cleanDays===7&&!r.differences&&Date.parse(r.since)<=+windowStart(now);
+  for(const r of results) {
+    r.ready=r.cleanDays===7&&!r.differences&&Date.parse(r.since)<=+windowStart(now);
+    r.linked=!!r.workflowRevision&&!builtins.some(b=>b.id===r.ruleId);
+    r.visualRevision=JSON.parse(r.graph).visualRevision||0;
+  }
   const routeFor=(id:string)=>results.find((w:Data)=>w.ruleId===id);
   return {...page,builtins:builtins.map(r=>({...r,route:routeFor(r.id),conditionJson:r===digest?
     'Open · next escalation due · once per task per IST day':'Pending messages · warning at 10 min · critical at 15 min · resolve after 30 min'})),
@@ -178,12 +180,28 @@ async function editActions(db:any,rule:Rule,input:Data[]) {
     }
     return {...a,params};
   });
-  if(recipients.size) {
-    const row=await db.prepare(`SELECT COUNT(*) n FROM HumanResourcesMember WHERE active=1 AND deleted=0 AND
-      id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...recipients])).first();
-    check(row.n===recipients.size,'Choose active employees');
-  }
+  await activeEmployees(db,recipients);
   return actions;
+}
+async function activeEmployees(db:any,ids:Set<string>) {
+  if(!ids.size) return;
+  const row=await db.prepare(`SELECT COUNT(*) n FROM HumanResourcesMember WHERE active=1 AND deleted=0 AND
+    id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...ids])).first();
+  check(row.n===ids.size,'Choose active employees');
+}
+
+// Publication copies the linked workflow into the route, so later draft saves
+// stay drafts. Built-in timers only take message templates and have no link.
+async function pinVisual(db:any,rule:Rule,workflowId:string) {
+  if(!workflowId||builtins.includes(rule)) return;
+  const wf=await db.prepare('SELECT draft,revision FROM hlp_workflow WHERE id=?').bind(workflowId).first();
+  if(!wf) return;
+  const visual=JSON.parse(wf.draft) as Graph;
+  checkOpsGraph(visual,rule);
+  const known=rule.actions.flatMap(a=>a.kind==='task'?[a.params?.assigneeId]:a.params?.employeeIds as unknown[]||[]).map(String);
+  await activeEmployees(db,new Set(visual.nodes.filter(n=>['notify','task'].includes(n.kind)&&!n.disabled&&n.recipient!=='field')
+    .map(n=>String(n.employee)).filter(id=>!known.includes(id))));
+  return {visual,visualRevision:wf.revision};
 }
 
 export async function migrateRule(env:any,actor:string,input:Data,now:Date) {
@@ -196,7 +214,7 @@ export async function migrateRule(env:any,actor:string,input:Data,now:Date) {
   let write;
   if(action==='shadow') {
     check(!old||old.mode!=='live','Roll back before replacing a live route');
-    const graph=JSON.stringify(project(rule));
+    const graph=JSON.stringify({...project(rule),...await pinVisual(db,rule,old?.workflowId)});
     write=db.prepare(`INSERT INTO hlp_workflow_ops(ruleId,sourceVersion,graph,draft,mode,revision,published,since,updatedAt)
       VALUES(?,?,?,?,'shadow',?,?,?,?) ON CONFLICT(ruleId) DO UPDATE SET sourceVersion=excluded.sourceVersion,
       graph=excluded.graph,draft=excluded.draft,mode='shadow',revision=excluded.revision,published=excluded.published,
@@ -210,13 +228,16 @@ export async function migrateRule(env:any,actor:string,input:Data,now:Date) {
     else {
       check(old.sourceVersion===rule.version&&old.mode!=='legacy','Source changed. Re-import into shadow.');
       if(action==='editRoute') {
+        check(builtins.includes(rule)||!await db.prepare('SELECT 1 FROM hlp_workflow WHERE id=?').bind(old.workflowId).first(),
+          'Edit this rule in its visual workflow, then publish it here');
         const graph={...project(rule),actions:await editActions(db,rule,input.actions)};
         const error=validateRuleInput({...rule,...graph});
         check(!error&&JSON.stringify(graph).length<60000,error||'Event workflow too large');
         write=update('draft=?',JSON.stringify(graph));
       } else if(action==='publishRoute') {
         check(old.mode!=='live'||!isolated(env),'Live execution disabled on staging');
-        write=update('graph=draft,published=?,since=?',revision,at);
+        const graph=JSON.stringify({...JSON.parse(old.draft),...await pinVisual(db,rule,old.workflowId)});
+        write=update('graph=?,draft=?,published=?,since=?',graph,graph,revision,at);
       } else {
         check(action==='cutover'&&old.mode==='shadow'&&old.draft===old.graph&&!isolated(env),'Publish the shadow version first. Staging cannot deliver.');
         const stats=await db.prepare(`${evidence} WHERE ruleId=? AND revision=?`).bind(kolkataDayString(windowStart(now)),kolkataDayString(now),id,old.published).first();

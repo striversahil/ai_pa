@@ -22,7 +22,7 @@ export type Library={sandbox:boolean;fields:Record<string,string[]>;ops:string[]
   features?:{visualEditor?:boolean};nodeFields?:Record<string,WorkflowFieldSpec[]>;nodeOutputs?:Record<string,string[]>};
 export type WorkflowFieldSpec={key:string;label:string;kind:string;capability:string;modes:('fixed'|'variable')[];
   control:string;options?:string[];required?:boolean;secret?:boolean};
-export type WorkflowTemplate={key:string;name:string;description:string;category:string;graph:Graph};
+export type WorkflowTemplate={key:string;name:string;description:string;category:string;graph:Graph;ask?:boolean};
 export type Trace={id:string;kind:string;at:string;port:string;result:string;iteration?:string;outcome?:string;input?:string;output?:string;duration?:number};
 export type AnalyticsWorkflow={id:string;name:string;source:string;runs:number;complete:number;stopped:number;needsReview:number;
   active:number;sent:number;delivered:number;read:number;failed:number;converted:number;value:number;
@@ -89,10 +89,14 @@ export function makeStep(kind:string,id:string,x:number,y:number):Step {
   return {kind,id,x,y,...config[kind]};
 }
 const rule=(field:string,op:string,value='')=>({field,op,value});
+/** Fill every unaddressed notification in a starter without touching the original. */
+export const withRecipient=(graph:Graph,to:Partial<Step>):Graph=>({...graph,
+  nodes:graph.nodes.map(n=>n.kind==='notify'&&n.recipient==='explicit'&&!n.employee?{...n,...to}:n)});
 export function templateLibrary(account=''):WorkflowTemplate[] {
   const chain=(name:string,category:string,description:string,trigger:object,steps:[string,Record<string,unknown>?][]):WorkflowTemplate=>{
     const nodes:Step[]=[{...makeStep('trigger','start',0,0),...trigger},...steps.map(([k,c],i)=>({...makeStep(k,'n'+i,(i+1)*250,0),...c})),makeStep('stop','end',(steps.length+1)*250,0)];
     return {key:name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),name,category,description,
+      ...(nodes.some(n=>n.recipient==='explicit')?{ask:true}:{}),
       graph:{name,account,nodes,edges:nodes.slice(1).map((n,i)=>({from:nodes[i].id,to:n.id,port:'next'}))}};
   };
   const slaPolicy={id:'sla',kind:'sla',minutes:0,before:30,after:15,reminder:'Due soon: {{title}} at {{dueAt}}',
@@ -109,15 +113,15 @@ export function templateLibrary(account=''):WorkflowTemplate[] {
     chain('Quotation follow-up','sales','Follow up sent quotations and flag missed ownership.',{source:'quotation',mode:'business',eventType:'quote.sent'},[
       ['wait',{label:'Follow-up window',amount:3,unit:'days'}],['notify',{label:'Notify salesperson',recipient:'salesperson',body:'Follow up quotation {{number}} for {{client}}'}]]),
     chain('Procurement sourcing','procurement','Ensure sourcing requests receive rates before the response window closes.',{source:'enquiry',mode:'business',eventType:'enquiry.sent_for_rates'},[
-      ['notify',{label:'Request rates',recipient:'manager',body:'Collect rates for enquiry {{number}} — {{client}}'}]]),
+      ['notify',{label:'Request rates',recipient:'explicit',employee:'',body:'Collect rates for enquiry {{number}} — {{client}}'}]]),
     chain('Customer response','sales','Acknowledge and respond to new customer activity promptly.',{source:'customer',mode:'created'},[
-      ['notify',{label:'Respond to customer',recipient:'owner',body:'Respond to customer {{client}}'}]]),
+      ['notify',{label:'Respond to customer',recipient:'explicit',employee:'',body:'Respond to customer {{client}}'}]]),
     chain('Dispatch commitment','sla','Monitor committed dispatch dates and escalate delays.',{source:'order',mode:'business',eventType:'order.scheduled',once:true,rules:[rule('id','present')]},[
-      ['wait',{label:'Dispatch window',amount:1,unit:'days'}],['notify',{label:'Notify dispatch owner',recipient:'manager',body:'Dispatch commitment due: {{number}} · {{client}}'}]]),
+      ['wait',{label:'Dispatch window',amount:1,unit:'days'}],['notify',{label:'Notify dispatch owner',recipient:'explicit',employee:'',body:'Dispatch commitment due: {{number}} · {{client}}'}]]),
     chain('Approval pending','notification','Escalate approvals that remain unanswered.',{source:'work',mode:'business',eventType:'task.opened'},[
       ['wait',{label:'Approval window',amount:1,unit:'days'}],['notify',{label:'Escalate approval',recipient:'manager',body:'Approval pending for {{title}}'}]]),
     chain('Overdue payment follow-up','sales','Create a collection responsibility when a balance becomes overdue.',{source:'payments',mode:'schedule',times:'10:00',days:'1',onlyDue:true},[
-      ['notify',{label:'Collection follow-up',recipient:'salesperson',body:'Payment overdue for {{client}} · {{overdueAmount}}'}]]),
+      ['notify',{label:'Collection follow-up',recipient:'explicit',employee:'',body:'Payment overdue for {{client}} · {{overdueAmount}}'}]]),
     chain('Inactive task','notification','Detect tasks with no movement and prompt the responsible owner.',{source:'work',mode:'schedule',times:'10:00',days:'1'},[
       ['notify',{label:'Prompt owner',recipient:'assignee',body:'Task needs progress: {{title}}'}]]),
     chain('Department queue','notification','Escalate unclaimed work in a department queue.',{source:'work',mode:'business',eventType:'task.overdue'},[
