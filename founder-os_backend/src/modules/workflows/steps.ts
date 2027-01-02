@@ -83,6 +83,15 @@ export function validateExtra(n:Step,source:string) {
 export function taskOutput(row:Data,created:boolean) {
   return {...row,employee:row.assigneeId,body:row.title,created};
 }
+/** The text a message, task or notification carries, with its template filled in. */
+export function actionContent(n:Step,state:Data) {
+  const values:Data={...state};
+  for(const key of n.template?.variables||[]) {
+    const field=String(n.mapping?.[key]||'');
+    values[key]=field.startsWith('fixed:')?field.slice(6):getPath(state,field);
+  }
+  return interpolate(n.template?.body_text||n.body||n.templateId||'Choose template',values);
+}
 export function simulatedAction(n:Step,body:string,now:Date,state:Data):Data {
   if(n.kind==='task') return taskOutput({id:`preview-${n.id}-${state.index??0}`,status:'OPEN',title:body.trim().slice(0,200),
     assigneeId:n.employee,entityId:state.id,entityType:state.entityType,

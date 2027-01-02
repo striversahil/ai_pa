@@ -66,6 +66,7 @@ export const FIELD_CATALOG: Record<string, WorkflowFieldSpec[]> = {
     f('eventType', 'Business event', 'select', 'fixed'),
     f('field', 'Changed field', 'reference', 'fixed'),
     f('includeCreated', 'Include newly created records', 'boolean', 'fixed'),
+    f('accepts', 'Fields to ask for', 'rows', 'fixed'),
     typed('times', 'Time slots (IST)', 'text'),
     typed('days', 'Weekdays', 'text'),
     f('once', 'Only once per record', 'boolean', 'fixed'),

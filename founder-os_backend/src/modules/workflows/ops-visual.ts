@@ -1,5 +1,5 @@
 import { requireInput as check } from '../ap-flow/messaging/pure';
-import { eligible,interpolate,matches,outputs,route,trigger,validate,type Data,type Graph,type Step } from './engine';
+import { closePaths,eligible,interpolate,matches,outputs,route,trigger,validate,type Data,type Graph,type Step } from './engine';
 import { resolveTypedNode } from './typed-values';
 import type { Rule, RuleAction } from '../ops/rules';
 
@@ -38,6 +38,7 @@ function action(n:Step,data:Data,rule:Rule):RuleAction {
  * disabled steps use the engine's own helpers, so a rule sends what its test
  * showed without a second side-effect path. Anything unsupported throws. */
 export function visualRule(graph:Graph,rule:Rule,entry:Data,now:Date):Rule {
+  graph=closePaths(graph);
   // Ops rows carry changes/payload; expose both flat and nested values.
   const data:Data={...entry,...(entry.changes||{}),...(entry.payload||{}),changes:entry.changes||{},payload:entry.payload||{}};
   const at=(id?:string)=>graph.nodes.find(n=>n.id===id);

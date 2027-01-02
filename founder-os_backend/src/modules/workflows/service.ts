@@ -9,6 +9,7 @@ import { enrollment } from './runner';
 import { preparePublication } from './actions';
 import { current } from './records';
 import { visibility,permissions } from './access';
+import { recordFree,startInput } from './inputs';
 import type { MeResponse } from '../auth/types';
 import { slaTemplates } from './templates';
 import { fieldCatalog } from './input-fields';
@@ -46,6 +47,7 @@ async function checkSubflows(db:any,graph:Graph,selfId:string,seen:Set<string>,d
     const row=await db.prepare(`SELECT w.enabled,v.graph FROM hlp_workflow w JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=?
       WHERE w.id=? AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)`).bind(n.revision,n.workflowId).first();
     check(row&&row.enabled,'Sub-workflow must be published and active');
+    check(!recordFree(trigger(graph))||recordFree(trigger(JSON.parse(row.graph))),'That sub-workflow needs a CRM record, which this trigger does not have');
     await checkSubflows(db,JSON.parse(row.graph),selfId,new Set([...seen,n.workflowId]),depth+1);
   }
 }
@@ -58,6 +60,7 @@ export async function page(db:any,req:PageRequest,kind:string,me?:MeResponse,fil
   for(const [key,column] of Object.entries({folder:'w.folder',owner:'w.ownerId',workflow:'w.id',classification:'w.classification'})) {
     if(filters[key]) {where.push(column+'=?');binds.push(filters[key]);}
   }
+  if(filters.run&&!flows) {where.push('r.id=?');binds.push(filters.run);}
   if(filters.label) {where.push('EXISTS (SELECT 1 FROM json_each(w.labels) WHERE value=?)');binds.push(filters.label);}
   if(filters.trigger) {where.push(`EXISTS (SELECT 1 FROM json_each(w.draft,'$.nodes') j WHERE json_extract(j.value,'$.kind')='trigger' AND json_extract(j.value,'$.source')=?)`);binds.push(filters.trigger);}
   if(filters.failed==='1') where.push(`EXISTS (SELECT 1 FROM hlp_workflow_run fr WHERE fr.workflow=w.id AND fr.state IN ('held','uncertain'))`);
@@ -143,14 +146,17 @@ export async function command(env:any,actor:string,input:Data,now=new Date(),emi
   if(action==='pauseAll') return record(db,actor,'all','pause workflows',[db.prepare('UPDATE hlp_workflow SET enabled=0 WHERE enabled=1')]);
   if(['consent','retry','approve','suspend','cancel'].includes(action)) return controlRun(db,actor,input,now);
   if(action==='pause') return record(db,actor,id,'pause workflow',[db.prepare('UPDATE hlp_workflow SET enabled=0 WHERE id=?').bind(id)]);
-  check(!isolated(env),'Live execution is disabled on staging');
   const w=await db.prepare('SELECT * FROM hlp_workflow WHERE id=?').bind(id).first();
   check(w && w.revision===revision,'Reopen the latest revision');
   check(!await db.prepare('SELECT 1 FROM hlp_workflow_archive WHERE workflow=?').bind(id).first(),'Restore this archived workflow before activating it');
   if(action==='manual') {
     const v=await db.prepare('SELECT graph FROM hlp_workflow_version WHERE workflow=? AND revision=?').bind(id,w.live).first();
-    check(w.enabled && v && trigger(JSON.parse(v.graph)).mode==='manual' && String(input.ref||'').trim(),'Select a live manual workflow and record');
-    check(await record(db,actor,id,'manual run',[enrollment(db,{...w,...v},input.ref,crypto.randomUUID(),now.toISOString())]),'Already enrolled');return;
+    const t=v&&trigger(JSON.parse(v.graph)),runId=crypto.randomUUID();
+    const ref=t&&recordFree(t)?`input:${runId}`:String(input.ref||'').trim();
+    check(w.enabled && t?.mode==='manual' && ref,'Select a live manual workflow and record');
+    const vars={...startInput(t,input.input),...(recordFree(t)?{actorId:actor}:{})};
+    check(await record(db,actor,id,'manual run',[enrollment(db,{...w,...v},ref,crypto.randomUUID(),now.toISOString(),vars,runId)]),'Already enrolled');
+    return {runId};
   }
   check(action==='publish'||action==='resume'&&w.live,'Unknown command');
   let opsManaged=false;
@@ -164,7 +170,7 @@ export async function command(env:any,actor:string,input:Data,now=new Date(),emi
   const cap=t.cap===undefined?2:t.cap;
   check(isExpressionValue(t.cap)||(Number.isInteger(cap)&&cap>=1&&cap<=10),'Daily cap must be 1–10');
   if(!resume) {
-    await preparePublication(db,graph);
+    await preparePublication(db,graph,isolated(env));
     await checkSubflows(db,graph,id,new Set([id]));
   }
   const slot=t.mode==='schedule'?nextSlot(t,now):'';

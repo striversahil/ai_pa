@@ -5,6 +5,7 @@ import { facts } from '../ap-flow/messaging/store';
 import { destination } from '../ap-flow/messaging/pure';
 import { sources,context,interpolate,matches,type Source,type Step,type Data } from './engine';
 import { taskLifecycle } from './events';
+import { recordFree } from './inputs';
 import { pagedQuery,searchClause,type PageRequest } from '../../shared/paging';
 import { resolveTypedNode } from './typed-values';
 import { requireInput as check } from '../ap-flow/messaging/pure';
@@ -59,6 +60,7 @@ async function project(db:any,source:Source,row:Data,now:Date):Promise<Data|null
   return row;
 }
 export async function current(db:any,t:Step,ref:string,started:string,now:Date,vars:Data={}) {
+  if(recordFree(t)) return context('input',{...vars,replied:false},started);
   const raw=await load(db,t.source,ref,now);
   if(!raw) return null;
   if(raw.customerId) raw.customer=await load(db,'customer',raw.customerId,now);

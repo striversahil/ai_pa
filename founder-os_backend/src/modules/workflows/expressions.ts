@@ -2,6 +2,7 @@ import { requireInput as check } from '../ap-flow/messaging/pure';
 import { format, getPath, interpolate } from './expression-eval';
 import { parseExpression, variablePaths } from './expression-codec';
 import { typedFieldKeys } from './typed-values';
+import { inputNames,recordFree } from './inputs';
 import type { Data, Graph, Step } from './engine';
 
 export { format, getPath, interpolate, resolveExpression, resolveFieldSelection } from './expression-eval';
@@ -53,7 +54,10 @@ export function validateReferences(g: Graph, n: Step) {
   }
   visit(n.id);
   const label = n.label || n.kind;
+  const start = g.nodes.find((s) => s.kind === 'trigger')!;
   const checkPath = (path: string) => {
+    const typed = /^(?:\$json\.)?input\.(\w+)/.exec(path)?.[1];
+    check(!typed || !recordFree(start) || inputNames(start).includes(typed), `${label}: the trigger does not ask for “${typed}”`);
     const [, id, field] = /^(?:\$json\.)?nodes\.([\w-]+)(?:\.([\w-]+))?/.exec(path) || [];
     if (!id) return;
     const source = g.nodes.find((s) => s.id === id);

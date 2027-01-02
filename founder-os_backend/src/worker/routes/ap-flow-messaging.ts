@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import { adminGuard, notifyLive, LiveEvent, type Bindings } from '../context';
+import { adminGuard, background, notifyLive, LiveEvent, type Bindings } from '../context';
 import { getViewer,requireViewer } from '../viewer';
 import { readPlatform,operate } from '../../modules/workflows/platform';
 import { eventStream, readBody, writeError } from '../http';
@@ -44,7 +44,10 @@ export function registerMessagingRoutes(app: Hono<{ Bindings: Bindings }>) {
       bindGatewayContext({db:c.env.DB,env:c.env as any});
       const viewer=await requireViewer(c);
       if(input.action==='test'&&input.stream) return eventStream(send=>operate(c.env,viewer,input,send));
-      const result=await operate(c.env,viewer,input);
+      // Kept alive if the tab closes, so a started run is never cut off mid-step.
+      const work=operate(c.env,viewer,input);
+      background(c,work.catch(()=>undefined));
+      const result=await work;
       if(input.action!=='test' && result!==0) notifyLive(c,{type:LiveEvent.Integrations});
       return c.json({ok:true,...(typeof result==='object'?result:{})});
     } catch(e) {return writeError(c,e,'Workflow action failed');}

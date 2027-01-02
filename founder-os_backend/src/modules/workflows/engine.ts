@@ -7,11 +7,12 @@ export { simulate,simulation } from './simulate';
 export type { RunEvent } from './simulate';
 import { validateExtra } from './steps';
 import { checkEvent,transitions } from './events';
+import { recordFree,validateInputs } from './inputs';
 import { getPath,interpolate,validateReferences,type Loop } from './expressions';
 import { isExpressionValue,resolveTypedNode } from './typed-values';
 export { getPath,interpolate,resolveExpression } from './expressions';
-import { sources,fields,kinds,AI_OPS,UPDATE_FIELDS,ops,trigger,outputs,portList,fieldList,chunk,type Data,type Step,type Graph } from './registry';
-export { sources,fields,actions,kinds,AI_OPS,UPDATE_FIELDS,ops,trigger,outputs,portList,fieldList,nextSlot,context,chunk } from './registry';
+import { sources,fields,kinds,AI_OPS,UPDATE_FIELDS,ops,trigger,outputs,portList,fieldList,chunk,PATH_END,type Data,type Step,type Graph } from './registry';
+export { sources,fields,actions,kinds,AI_OPS,UPDATE_FIELDS,ops,trigger,outputs,portList,fieldList,nextSlot,context,chunk,entityType,closePaths,PATH_END } from './registry';
 export type { Source,Data,Step,Graph,Trace } from './registry';
 
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -21,9 +22,9 @@ export function validate(g:Graph,strict=true) {
   check(g && typeof g.name==='string' && g.name.trim() && g.name.length<=120 && JSON.stringify(g).length<90000,'Name your workflow (max 120 characters; graph under 90 KB)');
   check(Array.isArray(g.nodes) && g.nodes.length<=80 && Array.isArray(g.edges) && g.edges.length<=140,'Invalid graph size');
   const start = trigger(g);
-  check(start && g.nodes.filter(n=>n.kind==='trigger').length===1 && Object.hasOwn(sources,start.source),'Choose one CRM trigger');
+  check(start && g.nodes.filter(n=>n.kind==='trigger').length===1 && (recordFree(start)||Object.hasOwn(sources,start.source)),'Choose one CRM trigger');
   const ids = new Set(g.nodes.map(n=>n.id));
-  check(ids.size===g.nodes.length && g.nodes.every(n=>validId(n.id) && Number.isFinite(n.x) && Number.isFinite(n.y)),'Invalid or duplicate node');
+  check(ids.size===g.nodes.length && g.nodes.every(n=>validId(n.id) && n.id!==PATH_END && Number.isFinite(n.x) && Number.isFinite(n.y)),'Invalid or duplicate node');
   for (const e of g.edges) check(ids.has(e.from)&&ids.has(e.to)&&e.to!==start.id,'Broken connection');
   const base = fieldList(start.source);
   const allKnown = new Set(Object.values(fields).flatMap(s=>s.split(' ')));
@@ -35,6 +36,7 @@ export function validate(g:Graph,strict=true) {
   check(g.nodes.every(n=>kinds.includes(n.kind) && (!n.rules||Array.isArray(n.rules))),'Unsupported node or conditions');
   if (!strict) return;
   checkEvent(start);
+  validateInputs(start);
   check(['created','updated','changed','schedule','manual','business','handover'].includes(start.mode),'Select a trigger');
   if (start.mode==='changed') check(base.includes(start.field) && !start.field.includes('.') && start.source!=='payments','Choose a stored field');
   if (start.source==='payments') check(['schedule','manual'].includes(start.mode),'Use a schedule for computed balances');
@@ -124,7 +126,8 @@ export function validate(g:Graph,strict=true) {
       if (['whatsapp','campaign'].includes(n.kind)) check(['quotation','followup','dispatch','payment','marketing'].includes(n.purpose),'Choose consent purpose');
     }
     const ports = portList(n.kind), edges = outputs(g,n);
-    check(edges.length===ports.length && ports.every(p=>edges.some(e=>e.port===p)),`Connect every output of ${n.label||n.kind}`);
+    check(edges.every((e,i)=>ports.includes(e.port)&&edges.findIndex(o=>o.port===e.port)===i),`Connect each output of ${n.label||n.kind} only once`);
+    check(n.kind!=='foreach'||edges.some(e=>e.port==='next'),`Add a step inside ${n.label||'For each item'}`);
     for (const e of edges) visit(e.to);
     stack.delete(id);
   }

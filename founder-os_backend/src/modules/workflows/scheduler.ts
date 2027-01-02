@@ -3,6 +3,29 @@ import { isolated } from '../integrations/gateway/adapters/ap-flow';
 import type { Data } from './engine';
 import { advance, enrollPage } from './runner';
 
+/** Carry a run that was just started, approved or retried as far as it can go now,
+ * with any sub-workflows. What is left (a real wait, or work past the time budget)
+ * stays due for the minute cron. */
+export async function drive(env:any,id:string,now:Date,budgetMs=15000) {
+  const db=env.DB,end=Date.now()+budgetMs;
+  bindGatewayContext({db,env});
+  let top=id;
+  for(let i=0;i<4;i++) {
+    const row=await db.prepare('SELECT parentRunId FROM hlp_workflow_run WHERE id=?').bind(top).first();
+    if(!row?.parentRunId) break;
+    top=row.parentRunId;
+  }
+  for(let i=0;i<200&&Date.now()<end;i++) {
+    const due=new Date(Math.max(+now,Date.now())).toISOString();
+    const run=await db.prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT r.id FROM hlp_workflow_run r JOIN tree ON r.parentRunId=tree.id)
+      SELECT r.*,v.graph FROM hlp_workflow_run r JOIN tree ON tree.id=r.id JOIN hlp_workflow w ON w.id=r.workflow
+      JOIN hlp_workflow_version v ON v.workflow=r.workflow AND v.revision=r.revision
+      WHERE w.enabled=1 AND r.state='waiting' AND r.due<=? ORDER BY r.due LIMIT 1`).bind(top,due).first();
+    if(!run) return;
+    await advance(env,run,now);
+  }
+}
+
 /** Minute-cron scheduler: enroll candidates, then proceed due executions with
  * bounded per-record parallelism and round-robin fairness across workflows. */
 export async function processWorkflows(env:any,now:Date) {

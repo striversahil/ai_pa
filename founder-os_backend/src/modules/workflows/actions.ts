@@ -8,16 +8,18 @@ import { createTasksForRule } from '../ops/tasks';
 import { notifyAndBroadcast } from '../ops/notify';
 import { taskOutput } from './steps';
 import { RECIPIENT_MODES, resolveRecipient } from './people';
-import { fieldList,getPath,interpolate,sources,trigger,type Data,type Graph,type Step } from './engine';
+import { entityType,fieldList,getPath,interpolate,trigger,type Data,type Graph,type Step } from './engine';
 import { resolveTypedNode } from './typed-values';
 import { resolveFieldSelection } from './expressions';
+import { recordFree } from './inputs';
 
 const internal=(n:Step)=>['task','notify'].includes(n.kind);
 const clientFor=(g:Graph)=>call<ApflowClient>('ap_flow',{instanceKey:g.account});
-async function employee(db:any,id:string) {
+export async function employee(db:any,id:string) {
   check(id && await db.prepare('SELECT 1 FROM HumanResourcesMember WHERE id=? AND active=1 AND deleted=0').bind(id).first(),'Select an active employee');
 }
-export async function preparePublication(db:any,g:Graph) {
+/** In the sandbox no connector is reached, so its account, scopes and templates are not checked. */
+export async function preparePublication(db:any,g:Graph,sandbox=false) {
   const t=trigger(g),keys=fieldList(t.source);
   const outgoing=g.nodes.filter(n=>['email','whatsapp','campaign'].includes(n.kind));
   for(const n of g.nodes.filter(n=>internal(n)||n.kind==='sla')) {
@@ -27,10 +29,11 @@ export async function preparePublication(db:any,g:Graph) {
       if(n.recipient==='field') check(n.employeePath,'Map the employee ID');
       if(['assignee','manager','head','departmentHead','taskAssignee'].includes(n.recipient)) check(t.source==='work','This recipient requires a task trigger');
       if(['department','team'].includes(n.recipient)) check(n.department,'Choose a department');
+      if(recordFree(t)) check(!['salesperson','owner','recordOwner','region'].includes(n.recipient),'Without a CRM record, choose a named person, role or department to notify');
       if(n.recipient==='role') check(n.role,'Choose a role');
     }
   }
-  if(!outgoing.length) return;
+  if(!outgoing.length||sandbox) return;
   check(g.account,'Choose an AP Flow connection');
   const client=await clientFor(g),{scopes}=await client.ping();
   for(const n of outgoing) {
@@ -56,8 +59,8 @@ export async function preparePublication(db:any,g:Graph) {
 // All reads/checks happen before reserving the irreversible send. Never retry an ambiguous submission.
 export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data,loopKey='') {
   n=resolveTypedNode(n,data);
-  const source=trigger(g).source as keyof typeof sources;
-  const entity={entityType:sources[source],entityId:run.ref};
+  const source=trigger(g).source;
+  const entity={entityType:entityType(source),entityId:run.ref};
   const key=`wf-${run.id}-${n.id}${loopKey?'-'+loopKey:''}`;
   if(internal(n)) {
     n={...n,employee:await resolveRecipient(env,n,data,run)};

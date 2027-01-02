@@ -69,7 +69,7 @@ export async function testDraft(db: any, input: Data, now: Date, emit?: (event: 
   check(!until || selected, 'Select a node to preview');
   const row = ref ? await current(db, start, ref, now.toISOString(), now) : null;
   check(!ref || row, 'CRM record no longer available');
-  const sample = row ? { [start.source]: row, now: now.toISOString() } : input.sample;
+  const sample = row ? { [start.source]: row, now: now.toISOString(), input: input.sample?.input } : input.sample;
   check(sample && typeof sample === 'object' && !Array.isArray(sample), 'Provide a JSON object or choose a CRM record');
   const started = Date.now(), sampleSecrets = collectSecretStrings(sample);
   // Run simulations on redacted inputs so even transformed secrets can never

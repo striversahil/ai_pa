@@ -9,6 +9,8 @@ export const sources = {
   order: 'CrmSalesOrder', dispatch: 'CrmDispatchProof', payments: 'PaymentCustomer', inbox: 'hlp_ingested_data',
 };
 export type Source = keyof typeof sources;
+/** What a task or notification points at; a run without a record points at itself. */
+export const entityType=(source:string)=>source==='input'?'hlp_workflow_run':sources[source as Source];
 export type Data = Record<string, any>;
 export type Step = Data & {id:string;kind:string};
 export type Graph = { name:string; account:string; category?:string; note?:string; nodes:Step[]; edges:{from:string;port:string;to:string}[] };
@@ -45,7 +47,19 @@ export function portList(kind:string) {
   if (kind === 'stop' || kind === 'note') return [];
   return ['next'];
 }
-export function fieldList(source:Source) {
+/** A path may simply stop: an output with nothing after it ends there. Readers that
+ * walk a graph close those outputs with a hidden End, so waits, loops and routers
+ * always have a next step. An open error output stays open: that failure stops the run. */
+export const PATH_END='path_end';
+export function closePaths(g:Graph):Graph {
+  const open=g.nodes.flatMap(n=>{
+    const used=outputs(g,n).map(e=>e.port);
+    return portList(n.kind).filter(p=>p!=='error'&&!used.includes(p)).map(port=>({from:n.id,port,to:PATH_END}));
+  });
+  return open.length?{...g,nodes:[...g.nodes,{id:PATH_END,kind:'stop',x:0,y:0}],edges:[...g.edges,...open]}:g;
+}
+export function fieldList(source:Source|'input') {
+  if(source==='input') return ['slot','weekday'];
   const keys = fields[source].split(' ');
   if (keys.includes('customerId')) keys.push(...fields.customer.split(' ').map(k=>'customer.'+k));
   return [...keys,'slot','weekday','replied'];
@@ -61,7 +75,7 @@ export function nextSlot(n:Step,after:Date) {
   }
   throw new Error('No scheduled slot');
 }
-export function context(source:Source,input:Data,started:string) {
+export function context(source:Source|'input',input:Data,started:string) {
   const local = new Date(Date.parse(started)+330*60000);
   const data:Data = {...input,slot:local.toISOString().slice(11,16),weekday:local.getUTCDay()};
   for (const key of fieldList(source)) if (key.startsWith('customer.')) data[key]=input.customer?.[key.slice(9)];

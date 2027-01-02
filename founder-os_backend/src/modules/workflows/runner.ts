@@ -1,8 +1,7 @@
-import { bindGatewayContext } from '../integrations/gateway';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
 import { kolkataDayString } from '../../shared/ist-time';
 import { record } from '../ap-flow/messaging/audit';
-import { actions,context,decide,eligible,flattenAi,getPath,interpolate,loopItems,matches,nextSlot,outputs,trigger,type Data,type Graph,type Step,type Trace } from './engine';
+import { actions,closePaths,PATH_END,context,decide,eligible,flattenAi,getPath,interpolate,loopItems,matches,nextSlot,outputs,trigger,type Data,type Graph,type Step,type Trace } from './engine';
 import { aggregate,describeMerge,mergeOutput } from './steps';
 import { advanceSla } from './delivery';
 import { candidates,changedField,current,search } from './records';
@@ -14,6 +13,8 @@ import { route } from './engine';
 import { traceJson } from './operations';
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { resolveTypedNode,resolveTypedValue } from './typed-values';
+import { recordFree } from './inputs';
+import { sandboxStep } from './sandbox';
 
 type Pending = {index:number;node:string;kind:string;enteredAt:string;iteration:string;outcome:string;error:string};
 const parse = <T,>(raw:unknown,fallback:T):T => { try { const v=JSON.parse(String(raw??'')); return (v??fallback) as T; } catch { return fallback; } };
@@ -21,11 +22,11 @@ const target = (g:Graph,n:Step,port:string) => outputs(g,n).find(e=>e.port===por
 const dataVars = (vars:Data) => Object.fromEntries(Object.entries(vars).filter(([k])=>!k.startsWith('__')));
 function canonical(v:any):string { return Array.isArray(v) ? '['+v.map(canonical).join(',')+']' : v&&typeof v==='object' ? '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}' : JSON.stringify(v); }
 
-export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:string,vars:Data={}) {
+export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:string,vars:Data={},id:string=crypto.randomUUID()) {
   const t=trigger(JSON.parse(w.graph));
   return db.prepare(`INSERT OR IGNORE INTO hlp_workflow_run(id,workflow,revision,ref,occurrence,node,state,due,stamp,started,vars)
     SELECT ?,?,?,?,?,?,'waiting',?,?,?,? WHERE EXISTS (SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1 AND live=?)`)
-    .bind(crypto.randomUUID(),w.id,w.live,ref,t.once?'once':occurrence,t.id,started,started,started,JSON.stringify(vars),w.id,w.live);
+    .bind(id,w.id,w.live,ref,t.once?'once':occurrence,t.id,started,started,started,JSON.stringify(vars),w.id,w.live);
 }
 
 export async function enrollPage(db:any,w:Data,now:Date) {
@@ -54,7 +55,7 @@ export async function enrollPage(db:any,w:Data,now:Date) {
 }
 
 export async function advance(env:any,run:Data,now:Date) {
-  const db=env.DB,g:Graph=JSON.parse(run.graph),t=trigger(g);
+  const db=env.DB,g=closePaths(JSON.parse(run.graph)),t=trigger(g);
   const stamp=new Date().toISOString();
   const claim=await db.prepare(`UPDATE hlp_workflow_run SET state='running',stamp=? WHERE id=? AND state='waiting' AND stamp=?
     AND EXISTS(SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1)`).bind(stamp,run.id,run.stamp,run.workflow).run();
@@ -105,7 +106,7 @@ export async function advance(env:any,run:Data,now:Date) {
       const {nodes:prior,...fields}=data;
       input=traceJson({...fields,upstream:Object.keys(prior||{})});
       if(pending.length>=50) return await finish('waiting','Continuing batch',n.id);
-      if(!eligible(t,data,now)) { push(n,'Exit condition met','','stopped'); return await finish('stopped','Record no longer eligible'); }
+      if(n.id!==PATH_END&&!eligible(t,data,now)) { push(n,'Exit condition met','','stopped'); return await finish('stopped','Record no longer eligible'); }
       const kind=n.kind;
       if(n.disabled&&kind!=='trigger') {
         push(n,'Disabled · skipped','next','skipped');
@@ -113,10 +114,16 @@ export async function advance(env:any,run:Data,now:Date) {
         n=g.nodes.find(s=>s.id===next);continue;
       }
       if(kind==='trigger') {
-        push(n,`${t.source} ${t.mode}`,'next','ok','',data);
+        push(n,recordFree(t)?'Started manually':`${t.source} ${t.mode}`,'next','ok','',data);
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
       }
       n=resolveTypedNode(n,data);
+      const recorded=isolated(env)?await sandboxStep(env,g,n,data,now):null;
+      if(recorded) {
+        Object.assign(vars,recorded.vars);sync();
+        push(n,recorded.result,recorded.port,'ok','',recorded.output);
+        n=g.nodes.find(s=>s.id===target(g,n!,recorded.port));continue;
+      }
       if(kind==='condition') {
         const yes=matches(n,data,now), port=yes?'yes':'no';
         push(n,port,port,port); const id=target(g,n,port); n=g.nodes.find(s=>s.id===id); continue;
@@ -236,6 +243,7 @@ export async function advance(env:any,run:Data,now:Date) {
           n=g.nodes.find(s=>s.id===target(g,node,'next'));
         } catch(e:any) {
           if(e?.code==='no-provider') return await finish('held','No AI provider configured',n!.id);
+          if(!target(g,n!,'error')) throw e;
           push(n!,String(e?.message||'AI failed'),'error','error',String(e?.message||'AI failed'));
           n=g.nodes.find(s=>s.id===target(g,n!, 'error'));
         }
@@ -257,6 +265,7 @@ export async function advance(env:any,run:Data,now:Date) {
           }
           if(['stopped','failed','held','uncertain'].includes(child.state)) {
             delete vars[markerKey];
+            if(!target(g,n,'error')) throw new Error(`Child workflow ${child.state}: ${child.reason||''}`.trim());
             push(n,`Child workflow ${child.state}: ${child.reason||''}`.trim(),'error','error',child.reason||child.state);
             n=g.nodes.find(s=>s.id===target(g,n!, 'error')); continue;
           }
@@ -281,7 +290,7 @@ export async function advance(env:any,run:Data,now:Date) {
         return await finish('waiting','Awaiting child workflow',n.id,new Date(now.getTime()+60000).toISOString(),[insert]);
       }
       if(kind==='stop' || kind==='note') {
-        if(kind==='stop') push(n,'End','','ok');
+        if(kind==='stop'&&n.id!==PATH_END) push(n,'End','','ok');
         n=undefined;
       } else if(actions.includes(kind)) {
         const loopKey=iteration();

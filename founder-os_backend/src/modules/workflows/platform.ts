@@ -10,6 +10,7 @@ import type { Data,RunEvent } from './engine';
 import { health,reviewPage,resolveIssue,saveCase } from './operations';
 import { archiveWorkflow,bulkWorkflow,facets,renameFolder,workflowDependencies,workflowDiff } from './organization';
 import { convertRule } from './ops-convert';
+import { drive } from './scheduler';
 
 export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest) {
   const db=env.DB,kind=q.kind||'flows';
@@ -39,12 +40,13 @@ export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest)
     }
     const lib=await library(env);
     if(!me.isRoot) return {...lib,root:false,workflows:[]};
-    const [roles,owners]=await Promise.all([
+    const [roles,owners,accounts]=await Promise.all([
       db.prepare('SELECT key,label FROM auth_role ORDER BY label').all(),
       db.prepare(`SELECT id,name,email FROM auth_user u WHERE isRoot=1 OR EXISTS
         (SELECT 1 FROM auth_user_role WHERE userId=u.id) ORDER BY name`).all(),
+      db.prepare("SELECT instanceKey FROM hlp_integration_instance WHERE provider='ap_flow' AND enabled=1 ORDER BY instanceKey").all(),
     ]);
-    return {...lib,root:true,roles:roles.results,owners:owners.results};
+    return {...lib,root:true,roles:roles.results,owners:owners.results,accounts:accounts.results.map((a:Data)=>a.instanceKey)};
   }
   permit(me.isRoot);
   if(kind==='health') return health(db);
@@ -99,5 +101,9 @@ export async function operate(env:any,me:MeResponse,input:Data,emit?:(event:RunE
   if(['archive','restore'].includes(action)) return archiveWorkflow(db,actor,input);
   if(['shadow','editRoute','publishRoute','cutover','rollback'].includes(action)) return migrateRule(env,actor,input,new Date());
   if(action==='convert') return convertRule(env,actor,input,new Date());
-  return command(env,actor,input,new Date(),emit);
+  const result=await command(env,actor,input,new Date(),emit);
+  // The start is saved; if carrying it on fails here, the minute cron picks it up.
+  if(['manual','approve','retry'].includes(action)) await drive(env,(result as Data|undefined)?.runId||id,new Date())
+    .catch(e=>console.error('[workflow] run not carried on:',String(e?.message||e).slice(0,160)));
+  return result;
 }

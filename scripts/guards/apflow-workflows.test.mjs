@@ -34,10 +34,10 @@ test('simulation fast-forwards without a database or network; accepted quotation
   assert.equal(trace.at(-1).at,'2027-01-07T00:00:00.000Z');assert.equal(trace.at(-1).result,'Exit condition met');
   graph.edges[2].to='n0';assert.throws(()=>engine.validate(graph),/circular/);
 });
-test('staging has no executor, activation or external side effects',async()=>{
+test('staging publishes to a sandbox: no executor and no external side effects',async()=>{
   const {env}=database();env.STAGING_PROXY_SECRET='staging';
   const saved=await engine.command(env,'root',{action:'save',graph:starters('')[0]});
-  await assert.rejects(engine.command(env,'root',{action:'publish',...saved}),/disabled/);
+  await engine.command(env,'root',{action:'publish',...saved});
   assert.equal(await engine.processWorkflows(env,new Date()),0);
 });
 test('a real CRM event waits across ticks, dedupes and exits on acceptance even after draft edits',async()=>{

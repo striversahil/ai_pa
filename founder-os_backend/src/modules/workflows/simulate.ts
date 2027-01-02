@@ -2,12 +2,13 @@
 // with the scheduled runner and never touches the action services.
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { flattenAi,validateAiResult } from './model-output';
-import { aggregate,describeMerge,mergeOutput,slaPlan,simulatedAction,validateExtra } from './steps';
+import { aggregate,describeMerge,mergeOutput,actionContent,slaPlan,simulatedAction,validateExtra } from './steps';
 import { recipient } from './people';
 import { getPath,interpolate,namedOutputs,outputVars,snapshot,enterLoop,finishItem,resolveFieldSelection,type Loop } from './expressions';
 import { resolveTypedNode } from './typed-values';
 import { decide,eligible,loopItems,matches,route,validate } from './engine';
-import { sources,actions,trigger,outputs,context,type Source,type Data,type Step,type Graph,type Trace } from './registry';
+import { recordFree,testInputs } from './inputs';
+import { closePaths,PATH_END,entityType,actions,trigger,outputs,context,type Data,type Step,type Graph,type Trace } from './registry';
 
 /** Reported as the walker reaches each step, so a canvas can follow a real run.
  * mirror: founder-os_frontend/src/integrations/workflow-run.ts RunEvent */
@@ -26,10 +27,12 @@ export function simulate(g:Graph,sample:Data) {
 export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=false,emit?:(event:RunEvent)=>void):
   Generator<{node:Step;now:Date;state:Data},{trace:Trace[];input?:Data;output?:Data},Data> {
   validate(g,!until);
+  g=closePaths(g);
   const t = trigger(g), trace:Trace[]=[];
   let now = new Date(sample.now||Date.now());
   const start = now.toISOString();
-  const raw = {...(sample[t.source]||sample)};
+  const raw:Data = recordFree(t)?{}:{...(sample[t.source]||sample)};
+  if(recordFree(t)||t.accepts?.length) Object.assign(raw,testInputs(t,sample.input));
   if (sample.customer&&t.source!=='customer') raw.customer = sample.customer;
   const data = context(t.source,raw,start);
   const loops:Loop[] = [];
@@ -76,7 +79,7 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
   try {
   while (guard++ < 500) {
     if(input) return {trace,input,output:state.nodes[until]};
-    if (!n) {
+    if (!n||n.id===PATH_END) {
       if (!loops.length) break;
       const next=leave(loops.at(-1)!);
       if(next.done) loops.pop();
@@ -103,7 +106,7 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
       const changes = sample[key]?.[nodeId];
       if (changes) state = context(t.source,{...state,...changes},start);
     };
-    if (n.kind==='trigger') { trace.push(step(n,`${t.source} ${t.mode}`,'next',data)); n = g.nodes.find(x=>x.id===target(n!, 'next')); continue; }
+    if (n.kind==='trigger') { trace.push(step(n,recordFree(t)?'Started manually':`${t.source} ${t.mode}`,'next',data)); n = g.nodes.find(x=>x.id===target(n!, 'next')); continue; }
     if(n.kind==='merge'||n.kind==='sla'||n.kind==='aggregate') {
       validateExtra(n,t.source);
       const extra=n.kind==='sla'&&crm?yield {node:n,now,state}:{};
@@ -164,6 +167,7 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
         trace.push(step(n!,`AI ${n.operation}: ${JSON.stringify(result).slice(0,120)}`,'next',result));
         const id = target(n,'next'); n = g.nodes.find(x=>x.id===id);
       } catch (e:any) {
+        if(!target(n!,'error')) throw e;
         trace.push(step(n!,e.message,'error')); const id = target(n!,'error'); n = g.nodes.find(x=>x.id===id);
       }
       continue;
@@ -211,15 +215,10 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
     }
     if (actions.includes(n.kind)) {
       try {
-        const values:Data = {...state};
-        for (const key of n.template?.variables||[]) {
-          const field = String(n.mapping?.[key]||'');
-          values[key] = field.startsWith('fixed:')?field.slice(6):getPath(state,field);
-        }
-        const content = interpolate(n.template?.body_text||n.body||n.templateId||'Choose template',values);
+        const content = actionContent(n,state);
         const missing = n.kind==='email'&&!resolveFieldSelection(n.toField||'email',state)?'email':['campaign','whatsapp'].includes(n.kind)&&!resolveFieldSelection(n.phoneField||'phone',state)?'phone':'';
         const selected=crm&&['task','notify'].includes(n.kind)&&n.recipient?yield {node:n,now,state}:{};
-        const out=simulatedAction({...n,employee:selected.employee||recipient(n,state)},content,now,{...state,entityType:sources[t.source as Source]});
+        const out=simulatedAction({...n,employee:selected.employee||recipient(n,state)},content,now,{...state,entityType:entityType(t.source)});
         trace.push(step(n,`${missing?'Would hold · missing '+missing:'Preview'} · ${n.kind}: ${interpolate(n.subject||'',state)} ${content}`,'next',out,missing?'held':'ok'));
       } catch (e:any) { if(!fail(n,e.message)) break; continue; }
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
