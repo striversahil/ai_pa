@@ -26,22 +26,23 @@ const TABS: { key: Tab; label: string }[] = [
   { key: "rules", label: "Rules" },
 ];
 
-export function OpsConsole() {
+export function OpsConsole({embedded=false}:{embedded?:boolean}={}) {
   const [tab, setTab] = useState<Tab>("unclassified");
   const [target, setTarget] = useState<ClassifyTarget | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   return (
     <div className="space-y-4">
-      <header className="space-y-1">
+      {!embedded&&<header className="space-y-1">
         <h1 className="font-heading text-xl font-bold tracking-tight text-[var(--text-primary)]">
-          Notification &amp; Task Admin Management
+          Ops Console
         </h1>
         <p className="max-w-3xl text-[11px] leading-relaxed text-[var(--text-secondary)]">
           Review recorded activity in order. Use Needs a decision to classify eligible business events.
           Database observations stay in the history and never send reminders or create tasks.
+          {' '}<a className="text-indigo-500" href="/workflows">Manage task SLAs and migrate rules in Workflow Automation →</a>
         </p>
-      </header>
+      </header>}
 
       <TabBar items={TABS} active={tab} onChange={setTab} ariaLabel="Admin management tabs" />
 

@@ -4,7 +4,7 @@ import { interpolate,simulation,simulate,trigger,validate,type Data,type Graph,t
 
 function templates(n:Step):string[] {
   const rules=(rows:Data[]):string[]=>rows.flatMap(r=>r.rules?rules(r.rules):[r.value]);
-  const texts=[n.body,n.subject,n.prompt,...Object.values(n.fields||{}),
+  const texts=[n.body,n.subject,n.prompt,n.reminder,n.breach,n.escalation,...Object.values(n.fields||{}),
     ...(n.outputs||[]).map((o:Data)=>o.value),...(n.inputs||[]).map((o:Data)=>o.value),...rules(n.rules||[])];
   return [...new Set(texts.filter(s=>typeof s==='string'&&(/{{|}}/.test(s))))];
 }
@@ -51,7 +51,7 @@ export async function testDraft(db:any,input:Data,now:Date) {
   check(!ref||row,'CRM record no longer available');
   const sample=row?{[start.source]:row,now:now.toISOString()}:input.sample;
   check(sample&&typeof sample==='object'&&!Array.isArray(sample),'Provide a JSON object or choose a CRM record');
-  const walk=simulation(graph,sample,until,!!ref);
+  const walk=simulation(graph,sample,until,!!ref,input.testNode===true);
   let result=walk.next(), reads=0;
   while(!result.done) {
     const {node,now:at,state}=result.value;
@@ -63,6 +63,7 @@ export async function testDraft(db:any,input:Data,now:Date) {
   if(selected) {
     const last=trace.at(-1);
     check(bindings,`Preview cannot reach this node. Check its connections and conditions.${last?' Last step: '+last.result:''}`);
+    if(input.testNode) return {input:bindings,output:result.value.output,step:last,sends:0};
     return {preview:mapping(selected,bindings)};
   }
   return {trace,sends:0};

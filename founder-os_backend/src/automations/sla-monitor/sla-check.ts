@@ -3,6 +3,8 @@ import { logger } from '../../shared/logger';
 import { Alerter } from '../../modules/monitoring/alerter';
 import { StorageRepository } from '../../modules/storage/repository';
 import { AuditService } from '../../modules/audit/service';
+import { getD1Database } from '../../shared/prisma-d1';
+import { inboundAlert } from '../../modules/workflows/ops';
 
 export class SLAChecker {
   private static consecutiveBreaches = 0;
@@ -31,14 +33,18 @@ export class SLAChecker {
 
       if (warning.length > 0) {
         logger.warn({ count: warning.length }, 'SLA WARNING: messages approaching 15-min deadline');
-        await Alerter.alert(`${warning.length} messages approaching 15-min SLA deadline`, 'warning');
+        const text=await inboundAlert(getD1Database(),now,'warning',warning.length,0,
+          `${warning.length} messages approaching 15-min SLA deadline`);
+        if(text) await Alerter.alert(text, 'warning');
       }
     }
 
     if (breached.length > 0) {
       this.consecutiveBreaches++;
       logger.error({ count: breached.length, oldest: breached[0].timestamp, consecutiveBreaches: this.consecutiveBreaches }, 'SLA BREACHED');
-      await Alerter.alert(`${breached.length} messages breached 15-min SLA (${this.consecutiveBreaches}x consecutive)`, 'critical');
+      const text=await inboundAlert(getD1Database(),now,'critical',breached.length,this.consecutiveBreaches,
+        `${breached.length} messages breached 15-min SLA (${this.consecutiveBreaches}x consecutive)`);
+      if(text) await Alerter.alert(text, 'critical');
       AuditService.record('SLA_BREACHED', 'MESSAGE', null, { count: breached.length, oldestTimestamp: breached[0].timestamp, consecutiveBreaches: this.consecutiveBreaches, breachedIds: breached.map((m: any) => m.id) }).catch(() => {});
 
       if (!useInMemoryDb) {

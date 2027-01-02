@@ -131,6 +131,7 @@ export function canView(me: AuthUserMe | null, viewOrSlug: string): boolean {
   // and read every portal's data, so it is never a delegable scope. The
   // backend /api/integrations/* endpoints enforce isRoot independently.
   if (viewOrSlug === "integrations") return me.isRoot;
+  if (viewOrSlug === "workflows") return me.isRoot || me.roles.length > 0;
   // Notification engine dashboard (rules, deliveries, palette, AI authoring):
   // root/admin only — the backend endpoints enforce the same gate. Everyone else
   // gets their own notifications through the bell, not this console.

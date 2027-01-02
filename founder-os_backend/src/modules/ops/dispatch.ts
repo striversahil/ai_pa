@@ -23,6 +23,7 @@ import { logger } from '../../shared/logger';
 import { previewOf, redactChanges, safeParse, type OpsEntry } from './entry';
 import { isTriageEligible, loadRulesForEventType, matchRules, type Rule } from './rules';
 import { applyRuleActions } from './outcomes';
+import { routeOps } from '../workflows/ops';
 import { enqueueUnmatched } from './queue';
 import { broadcastToEnv } from './live';
 
@@ -141,7 +142,7 @@ export async function dispatchOps(env: any, entries: OpsEntry[]): Promise<Dispat
         changes: e.changes ?? {},
         payload: e.changes ?? {},
       };
-      const matched = matchRules(rules, record);
+      const matched = await routeOps(db,rules,record,matchRules(rules, record));
       if (matched.length) {
         const outcome = await applyRuleActions(env, record, matched);
         await finish(env, key, outcome.ruleId, outcome.resolution);

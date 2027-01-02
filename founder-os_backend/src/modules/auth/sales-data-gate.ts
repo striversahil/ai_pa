@@ -3,6 +3,7 @@
 // session alone proves nothing; the auth gate in worker/context.ts also requires
 // isApproved() (some scope or role) on these paths.
 export const SALES_DATA_PREFIXES: readonly string[] = [
+  '/api/workflows',
   '/api/enquiries',
   '/api/enquiry-threads',
   '/api/leads',

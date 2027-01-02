@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Sparkles, MessageCircle, Workflow, ShieldCheck, MessagesSquare, Mail, Settings, ListChecks, LayoutGrid, CalendarDays, Bell, Plug } from "lucide-react";
+import { Sparkles, MessageCircle, Workflow, GitBranch, ShieldCheck, MessagesSquare, Mail, Settings, ListChecks, LayoutGrid, CalendarDays, Bell, Plug } from "lucide-react";
 
 export type ViewType =
   | "session"
@@ -14,6 +14,7 @@ export type ViewType =
   | "email"
   | "notifications"
   | "integrations"
+  | "workflows"
   | "settings";
 
 export interface NavItem {
@@ -33,6 +34,7 @@ export const NAV_ITEMS: NavItem[] = [
   { view: "workspace", label: "Positions", icon: LayoutGrid, mobile: false },
   // Automation REGISTRY console (admin only — canView gates it).
   { view: "automations", label: "Automations", icon: Workflow, mobile: true },
+  { view: "workflows", label: "Workflow Automation", icon: GitBranch, mobile: false },
   // Operations platform: the coverage console that authors what every domain's
   // business events resolve to (grouped queue → classify once → auto-resolve).
   // Root/admin only (canView gates it; the API refuses others).
@@ -83,6 +85,7 @@ export function navTargetPath(t: NavTarget): string {
     email: "/email",
     notifications: "/notifications",
     integrations: "/integrations",
+    workflows: "/workflows",
     settings: "/settings",
   };
   return paths[t.view];

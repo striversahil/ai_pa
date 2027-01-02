@@ -36,6 +36,7 @@ const EmailDashboard = dynamic(() => import("../components/EmailDashboard"), { s
 const SettingsDashboard = dynamic(() => import("../components/SettingsDashboard"), { ssr: false });
 const NotificationsDashboard = dynamic(() => import("../views/notifications/NotificationsDashboard"), { ssr: false });
 const IntegrationsDashboard = dynamic(() => import("../views/integrations/IntegrationsDashboard"), { ssr: false });
+const WorkflowDashboard = dynamic(() => import("../views/integrations/WorkflowDashboard"), { ssr: false });
 const UserAdmin = dynamic(() => import("../components/UserAdmin"), { ssr: false });
 const LiveCallAccount = dynamic(() => import("../components/telecalling/auto-dialer/LiveCallAccount"), { ssr: false });
 
@@ -201,7 +202,7 @@ function AppInner() {
             <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-center">
               <div className="text-5xl">🔒</div>
               <h2 className="font-heading text-section text-[var(--text-primary)]">Access pending</h2>
-              <p className="max-w-md text-label text-[var(--text-secondary)]">Your account doesn't have permission for this section yet. Ask the administrator to grant access.</p>
+              <p className="max-w-md text-label text-[var(--text-secondary)]">Your account doesn&apos;t have permission for this section yet. Ask the administrator to grant access.</p>
             </div>
           ) : activeView === "admin" ? (
             <UserAdmin />
@@ -216,6 +217,7 @@ function AppInner() {
           {activeView === "settings" && <SettingsDashboard />}
           {activeView === "notifications" && <NotificationsDashboard />}
           {activeView === "integrations" && <IntegrationsDashboard />}
+          {activeView === "workflows" && <WorkflowDashboard />}
           {activeView === "session" && (
             <WorkspaceHostProvider basePath="/session" navigate={navigate}>
               <SessionView slug={sub} />

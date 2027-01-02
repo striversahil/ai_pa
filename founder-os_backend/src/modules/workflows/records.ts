@@ -9,6 +9,7 @@ import { requireInput as check } from '../ap-flow/messaging/pure';
 
 // Static projections only. Neither a graph nor a fixture supplies SQL identifiers.
 const select = {
+  work:'id,title,status,priority,category,assigneeId,dueAt,createdAt,updatedAt,completedAt,entityType,entityId',
   quotation:'id,quoteNo number,status,total,currency,createdAt,issuedAt,sentAt,declinedAt,acceptedAt,clientName client,contactName contact,contactPhone phone,contactEmail email,issuedBy salesperson,region,customerId,soNumber,enquiryId',
   customer:`id,displayName client,contactPerson contact,notes,json_extract(phonesJson,'$[0]') phone,json_extract(emailsJson,'$[0]') email,status,customerType,pipelineStage,district,state,region,gstin,estimateCount,salesOrderCount,lastSalesOrderDate,createdAt,updatedAt`,
   order:'id,soNumber number,customerName client,customerId,value total,status,paidStatus,shippedStatus,invoicedStatus,region,salesperson,createdAt,updatedAt',
@@ -63,6 +64,7 @@ export async function current(db:any,t:Step,ref:string,started:string,now:Date,v
 export function previewRecords(db:any,source:Source,req:PageRequest) {
   check(Object.hasOwn(sources,source),'Choose a CRM source');
   const columns:Record<Source,string[]>={
+    work:['title','status'],
     quotation:['quoteNo','clientName'],customer:['displayName'],lead:['leadNo','clientCompany'],
     enquiry:['enquiryNumber','clientCompany'],order:['soNumber','customerName'],payments:['customerName'],
     dispatch:['createdAt'],inbox:['receivedAt'],
@@ -95,7 +97,7 @@ export async function candidates(db:any,t:Step,cursor:number,limit:number) {
   const source:Source=t.source;
   if(t.mode==='schedule') return (await db.prepare(`SELECT rowid pos,id ref FROM ${sources[source]}
     WHERE rowid>? AND ${where[source]||'1'} ORDER BY rowid LIMIT ?`).bind(cursor,limit).all()).results;
-  const privateId=['lead','inbox'].includes(source);
+  const privateId=['lead','inbox','work'].includes(source);
   return (await db.prepare(`SELECT l.rowid pos,l.createdAt,l.id eventId,l.action,l.changesJson,${privateId?'s.id':'l.entityId'} ref
     FROM core_log l ${privateId?`LEFT JOIN ${sources[source]} s ON s.rowid=CAST(substr(l.entityId,5) AS INTEGER)`:''}
     WHERE l.entityType=? AND l.domain='database' AND l.rowid>? AND ${t.mode==='changed'?"l.action IN ('created','updated')":t.mode==='created'?"l.action='created'":"l.action='updated'"} ORDER BY l.rowid LIMIT ?`)

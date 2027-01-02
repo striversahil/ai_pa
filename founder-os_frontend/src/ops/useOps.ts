@@ -5,7 +5,7 @@
 // One fetch per surface, live-refreshed on the `ops.queue` hint the dispatcher
 // broadcasts when a new unmatched row lands, plus a slow poll as the Pages
 // safety net (the same reason the notification store polls).
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLiveQuery } from "@/hooks/useLiveData";
 import { PAGE_SIZE } from "@/lib/paging";
 import { fetchRecordedStats, fetchRecorded, fetchCoverage, fetchOpsWork, fetchRecipients, fetchRules, fetchUnclassified } from "./api";
@@ -82,6 +82,15 @@ export function useRules() {
 /** HR employees as notify recipients (the HR employee key is the inbox id). */
 export function useRecipients() {
   return useLiveQuery(fetchRecipients, { events: [], deps: [] });
+}
+
+export function useRecipientOptions() {
+  const {data}=useRecipients();
+  return useMemo(()=>(data?.people??[]).map(({employee})=>({
+    value: employee.id,
+    label: employee.displayName || employee.name || employee.id,
+    hint: employee.department ?? undefined,
+  })),[data]);
 }
 
 /** Live work + needs-assignment for management (§12.3, P3-6). */

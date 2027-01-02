@@ -3,7 +3,7 @@ import { useState,useRef,useMemo } from 'react';
 import { ReactFlow,Background,Controls,MiniMap,Handle,Position,MarkerType } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Clock3,GitBranch,Zap,Mail,MessageCircle,Megaphone,Bell,SquareCheck,StickyNote,Octagon,Hand,Undo2,Redo2,Play,Plus,
-  Sparkles,Repeat,Hourglass,Database,Pencil,Workflow as WorkflowIcon,Braces } from 'lucide-react';
+  Sparkles,Repeat,Hourglass,Database,Pencil,Workflow as WorkflowIcon,Braces,Merge,AlarmClock } from 'lucide-react';
 import { Button,Modal } from '@/components/ui';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { command,crmGraph,crmNode,getDraft,labels,makeStep,ports,type Draft,type Library,type Step,type Trace } from '@/integrations/workflows';
@@ -16,7 +16,7 @@ import { inputClass,selectClass,textareaClass } from './gateway-ui';
 
 const icons:Record<string,typeof Zap>={trigger:Zap,wait:Clock3,wait_event:Hourglass,condition:GitBranch,foreach:Repeat,search:Database,update:Pencil,set_output:Braces,run_workflow:WorkflowIcon,ai:Sparkles,email:Mail,campaign:Megaphone,whatsapp:MessageCircle,task:SquareCheck,notify:Bell,note:StickyNote,approval:Hand,stop:Octagon};
 function symbol(kind:string) {
-  const Icon=icons[kind]||Zap;
+  const Icon=kind==='merge'?Merge:kind==='sla'?AlarmClock:icons[kind]||Zap;
   const bg=kind==='trigger'?'bg-indigo-600':kind==='condition'?'bg-violet-600':['wait','wait_event','approval','note','foreach'].includes(kind)?'bg-amber-500':kind==='ai'?'bg-violet-600':kind==='stop'?'bg-slate-500':'bg-teal-600';
   return <span className={`inline-flex shrink-0 rounded-lg p-2 text-white ${bg}`}><Icon size={15}/></span>;
 }
@@ -48,9 +48,12 @@ const nodeTypes={step:Tile};
 const sample={now:'2027-01-04T10:00:00+05:30',client:'Example Industries',number:'TEST-1',status:'sent',total:150000,createdAt:'2027-01-04T10:00:00+05:30',email:'test@example.com',phone:null,overdueAmount:75000,replied:false,changes:{}};
 export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;library:Library;accounts:string[];close:()=>void}) {
   const [draft,setDraft]=useState(initial),[choice,choose]=useState<RecordChoice>();
-  const [testing,test]=useState(false),[json,fixture]=useState(JSON.stringify(sample,null,2));
+  const [query,search]=useState('');
+  const canEdit=!initial.rights||initial.rights.includes('edit');
+  const canPublish=!initial.rights||initial.rights.includes('publish');
+  const [testing,test]=useState(false),[json,fixture]=useState(JSON.stringify({...sample,work:{id:'T-1',title:'Call customer',assigneeId:'employee',status:'OPEN',createdAt:sample.now,dueAt:'2027-01-04T14:00:00+05:30'}},null,2));
   const [busy,lock]=useState(false),[notice,say]=useState(''),[trace,show]=useState<Trace[]>([]);
-  const editor=useWorkflowEditor(initial.graph,()=>{show([]);say('');},busy);
+  const editor=useWorkflowEditor(initial.graph,()=>{show([]);say('');},busy,!canEdit);
   const {graph:g,selection,update,root,change}=editor;
   const active=selection.length===1?selection[0]:undefined;
   const source=g.nodes.find(n=>n.kind==='trigger')!.source!;
@@ -64,7 +67,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   useUnsavedWork('workflow-builder',dirty||busy);
   function patch(p:Partial<Step>) {update({...g,nodes:g.nodes.map(n=>n.id===active?{...n,...p}:n)});}
   function add(kind:string,pos?:{x:number;y:number}) {
-    if(!Object.hasOwn(labels,kind)||kind==='trigger'||(crmOnly&&!crmNode(kind))) return;
+    if(!canEdit||!Object.hasOwn(labels,kind)||kind==='trigger'||(crmOnly&&!crmNode(kind))) return;
     const p=pos||flow.current?.screenToFlowPosition({x:window.innerWidth/2-110,y:window.innerHeight/2})||{x:200,y:100};
     const node=makeStep(kind,crypto.randomUUID(),p.x,p.y);
     update({...g,nodes:[...g.nodes,node]},[node.id]);test(false);
@@ -80,27 +83,29 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const [confirm,review]=useState(false);
   return <Modal full title="Workflow builder" bodyClassName="flex min-h-0 flex-1 flex-col text-xs text-[var(--text-primary)]" onClose={()=>{if(!busy&&(!dirty||window.confirm('Discard unsaved changes?')))close();}}>
     <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-card)] p-3">
-      <input aria-label="Workflow name" className={`${inputClass} max-w-60 font-bold`} value={g.name} onChange={e=>update({...g,name:e.target.value})}/>
+      <input aria-label="Workflow name" readOnly={!canEdit} className={`${inputClass} max-w-60 font-bold`} value={g.name} onChange={e=>update({...g,name:e.target.value})}/>
       <span className="mr-auto text-xs font-semibold text-amber-600">{library.sandbox?'Sandbox':'Draft'} {dirty?'· unsaved':`v${draft.revision}`}</span>
       <button title="Undo" disabled={!editor.canUndo} onClick={()=>editor.history(true)}><Undo2 size={16}/></button>
       <button title="Redo" disabled={!editor.canRedo} onClick={()=>editor.history(false)}><Redo2 size={16}/></button>
       {!!draft.versions?.length&&<select className={`${selectClass} max-w-32`} value="" onChange={e=>{const v=e.target.value;if(v)void run(async()=>update((await getDraft(draft.id!,v)).graph));}}><option value="">Restore…</option>{draft.versions.map(v=><option key={v.revision} value={v.revision}>Version {v.revision}</option>)}</select>}
       <a className="px-2" download="workflow.json" href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(g,null,2))}`}>Export</a>
-      <Button size="sm" variant="secondary" disabled={busy||!dirty} onClick={()=>void run(save)}>Save draft</Button>
+      {canEdit&&<Button size="sm" variant="secondary" disabled={busy||!dirty} onClick={()=>void run(save)}>Save draft</Button>}
       <Button size="sm" variant="secondary" icon={<Play size={13}/>} onClick={()=>test(!testing)}>{testing?'Configure':'Test workflow'}</Button>
-      <Button size="sm" disabled={busy||dirty||library.sandbox} onClick={()=>review(true)}>Publish & activate</Button>
+      {canPublish&&<Button size="sm" disabled={busy||dirty||library.sandbox||!!draft.versions?.some(v=>v.revision===draft.revision)} onClick={()=>review(true)}>Publish & activate</Button>}
     </header>
     {confirm&&<div className="flex items-center gap-4 bg-amber-100 p-3 text-amber-900">Activate saved v{draft.revision}? Scheduled workflows include existing records. Pending runs keep their original version.
       <Button size="sm" disabled={busy||dirty} onClick={()=>void run(async()=>{await command('publish',{id:draft.id,revision:draft.revision});close();})}>Activate live</Button><button onClick={()=>review(false)}>Cancel</button></div>}
     {!!notice&&<div role="status" className="bg-indigo-500/10 px-4 py-2">{notice}</div>}
     <div ref={root} className="flex min-h-0 flex-1">
-      <aside className="w-44 space-y-2 overflow-auto p-3"><strong>Node library</strong><p className="text-[10px] opacity-60">Drag or click to add</p>
-        {Object.keys(labels).slice(1).filter(k=>!crmOnly||crmNode(k)).map(k=><button key={k} className="flex w-full items-center gap-2 rounded-xl p-1 text-left hover:bg-indigo-500/10" draggable onDragStart={e=>e.dataTransfer.setData('application/workflow',k)} onClick={()=>add(k)}>{symbol(k)}{labels[k]}</button>)}
+      {canEdit&&<aside className="w-48 space-y-2 overflow-auto p-3"><strong>Node library</strong><p className="text-[10px] opacity-60">Drag or click to add</p>
+        <input className={inputClass} type="search" placeholder="Search nodes" aria-label="Search nodes" value={query} onChange={e=>search(e.target.value)}/>
+        {Object.keys(labels).slice(1).filter(k=>(!crmOnly||crmNode(k))&&!(source==='work'&&k==='task')&&!(library.root===false&&k==='run_workflow')
+          &&`${k} ${labels[k]} ${{wait:'delay',foreach:'loop',condition:'branch',sla:'reminder breach escalation',notify:'notification'}[k]||''}`.toLowerCase().includes(query.trim().toLowerCase())).map(k=><button key={k} className="flex w-full items-center gap-2 rounded-xl p-1 text-left hover:bg-indigo-500/10" draggable onDragStart={e=>e.dataTransfer.setData('application/workflow',k)} onClick={()=>add(k)}>{symbol(k)}{labels[k]}</button>)}
         {!crmOnly&&<label>Connection<select className={selectClass} value={g.account} onChange={e=>update({...g,account:e.target.value})}><option value="">CRM only</option>{accounts.map(a=><option key={a}>{a}</option>)}</select></label>}
-      </aside>
+      </aside>}
       <div className="min-w-0 flex-1 bg-[var(--bg-input)]" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();add(e.dataTransfer.getData('application/workflow'),flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}));}}>
         <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} nodes={nodes} fitView minZoom={0.15} maxZoom={1.5} deleteKeyCode={null}
-          onInit={instance=>{flow.current=instance;}} onNodesChange={change} onEdgesChange={change}
+          nodesDraggable={canEdit} nodesConnectable={canEdit} onInit={instance=>{flow.current=instance;}} onNodesChange={change} onEdgesChange={change}
           multiSelectionKeyCode={['Shift','Control','Meta']} selectionKeyCode={null}
           onConnect={c=>{const port=c.sourceHandle||'next';update({...g,edges:[...g.edges.filter(e=>e.from!==c.source||e.port!==port),{from:c.source,to:c.target,port}]});}}
           onEdgeDoubleClick={(_,edge)=>update({...g,edges:g.edges.filter(e=>edgeId(e)!==edge.id)})}
@@ -118,13 +123,13 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
         {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. {!record&&<>Use changes with a wait node ID to change fields after that delay. Child workflows use outputs.{'<nodeId>'}. {!crmOnly&&<>Sandbox AI uses ai.{'<nodeId>'}.</>}</>}</p>
           {record?<p>CRM · {record.label||record.id} <button className="text-indigo-500" onClick={()=>{choose(undefined);show([]);}}>Use test JSON</button></p>:
             <textarea aria-label="Test JSON" rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>{fixture(e.target.value);show([]);}}/>}
-          <Button size="sm" disabled={busy} onClick={()=>void run(async()=>{show([]);show((await command('test',testInput(g,json,record))).trace);})}>{record?'Simulate CRM record':'Simulate JSON'}</Button>
+          <Button size="sm" disabled={busy} onClick={()=>void run(async()=>{show([]);show((await command('test',{id:draft.id,...testInput(g,json,record)})).trace);})}>{record?'Simulate CRM record':'Simulate JSON'}</Button>
           {trace.map((s,i)=><button className={`block w-full rounded-xl p-3 text-left ${s.port==='error'?'bg-rose-500/10 text-rose-500':'bg-teal-500/10'}`} key={i} onClick={()=>{editor.select([s.id]);test(false);}}><b>{s.kind} · {s.id.slice(0,8)}</b><div>{s.result}</div><small>{new Date(s.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</small></button>)}
         </>:<>
-          {chosen?<WorkflowMapping key={chosen.id} graph={g} node={chosen.id} source={source} keys={library.fields[source]||[]} json={json} record={record} choose={r=>{choose(r);show([]);}}>
-            <Inspector n={chosen} patch={patch} account={g.account} library={library} source={source}/>
+          {chosen?<WorkflowMapping key={chosen.id} id={draft.id} allowRecords={library.root!==false} graph={g} node={chosen.id} source={source} keys={library.fields[source]||[]} json={json} record={record} choose={r=>{choose(r);show([]);}}>
+            <fieldset disabled={!canEdit} className="min-w-0"><Inspector n={chosen} patch={patch} account={g.account} library={library} source={source} nodes={g.nodes}/></fieldset>
           </WorkflowMapping>:<p>{connections?(selection.length===1?'Connection selected':`${selection.length} selected · Start is protected`):selection.length?`${selection.length} nodes selected · Start is protected`:'Select a node to configure it.'}</p>}
-          {(canCopy||connections>0)&&<div className="flex gap-3">{canCopy&&<button onClick={()=>editor.edit(true)}><Plus size={13} className="inline"/> Duplicate</button>}<button className="text-rose-500" onClick={()=>editor.edit(false)}>Remove {chosen?'node':'selection'}</button></div>}
+          {canEdit&&(canCopy||connections>0)&&<div className="flex gap-3">{canCopy&&<button onClick={()=>editor.edit(true)}><Plus size={13} className="inline"/> Duplicate</button>}<button className="text-rose-500" onClick={()=>editor.edit(false)}>Remove {chosen?'node':'selection'}</button></div>}
         </>}
       </aside>
     </div>

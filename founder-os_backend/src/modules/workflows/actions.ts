@@ -16,7 +16,7 @@ async function employee(db:any,id:string) {
 export async function preparePublication(db:any,g:Graph) {
   const t=trigger(g),keys=fieldList(t.source);
   const outgoing=g.nodes.filter(n=>['email','whatsapp','campaign'].includes(n.kind));
-  for(const n of g.nodes.filter(internal)) await employee(db,n.employee);
+  for(const n of g.nodes.filter(n=>internal(n)||n.kind==='sla')) await employee(db,n.employee);
   if(!outgoing.length) return;
   check(g.account,'Choose an AP Flow connection');
   const client=await clientFor(g),{scopes}=await client.ping();

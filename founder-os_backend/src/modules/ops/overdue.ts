@@ -12,7 +12,7 @@
 import { logger } from '../../shared/logger';
 import { getD1Database } from '../../shared/prisma-d1';
 import { logStatement, type LogEntry } from '../../shared/core-log';
-import { notifyUsers } from '../core/notify';
+import { overdueDigest } from '../workflows/ops';
 
 export interface OverdueSummary {
   checked: number;
@@ -73,17 +73,10 @@ export async function sweepOverdue(
       out.emitted++;
       try {
         if (a.assigneeId) {
-          await notifyUsers([{
-            employeeId: String(a.assigneeId),
-            title: 'Follow-up overdue',
-            body: String(a.title ?? 'A follow-up is past its due date.'),
-            entityType: 'core_action',
-            entityId: a.id,
-            actionId: a.id,
-          }]);
+          await overdueDigest(db,a,eventId);
         }
       } catch {
-        /* the default digest is best-effort; a rule outcome replaces it later */
+        out.error='Review overdue notification delivery';
       }
     }
   } catch (e: any) {

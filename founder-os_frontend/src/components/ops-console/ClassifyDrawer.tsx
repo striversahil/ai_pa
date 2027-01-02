@@ -12,9 +12,9 @@
 // escalation and channel actions stay refused by the backend until their engines
 // exist, so this form cannot promise work the system cannot do.
 import React, { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, SearchMultiSelect, SearchSelect, type SearchOption } from "@/components/ui";
+import { Button, Drawer, SearchMultiSelect, SearchSelect } from "@/components/ui";
 import { previewCondition, saveRule } from "@/ops/api";
-import { useRecipients } from "@/ops/useOps";
+import { useRecipientOptions } from "@/ops/useOps";
 import type { ClassifyTarget, CondOp, Condition, PreviewResult } from "@/ops/types";
 
 const OPS: { value: CondOp; label: string; needsValue: boolean }[] = [
@@ -44,7 +44,7 @@ function fieldPaths(target: ClassifyTarget): string[] {
 }
 
 export function ClassifyDrawer({ target, onClose, onSaved }: { target: ClassifyTarget; onClose: () => void; onSaved: () => void }) {
-  const recipients = useRecipients();
+  const options = useRecipientOptions();
   const paths = useMemo(() => fieldPaths(target), [target]);
   const [scope, setScope] = useState<"group" | "field">(paths.length ? "field" : "group");
   const [path, setPath] = useState(paths[0] ?? "");
@@ -83,16 +83,6 @@ export function ClassifyDrawer({ target, onClose, onSaved }: { target: ClassifyT
     };
   }, [target.eventType, condition]);
 
-  const options: SearchOption[] = useMemo(
-    () =>
-      (recipients.data?.people ?? []).map((p) => ({
-        value: p.employee.id,
-        label: p.employee.displayName || p.employee.name || p.employee.id,
-        hint: p.employee.department ?? undefined,
-      })),
-    [recipients.data],
-  );
-
   const canSave =
     !busy &&
     (outcome === "ignore" ||
@@ -122,8 +112,8 @@ export function ClassifyDrawer({ target, onClose, onSaved }: { target: ClassifyT
       await saveRule({ eventType: target.eventType, name: label.slice(0, 120), condition, actions, applyBackfill });
       onSaved();
       onClose();
-    } catch (e: any) {
-      setError(String(e?.message ?? "could not save the rule"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "could not save the rule");
     } finally {
       setBusy(false);
     }
@@ -245,7 +235,7 @@ export function ClassifyDrawer({ target, onClose, onSaved }: { target: ClassifyT
                 </select>
               </div>
               <p className="text-[11px] text-[var(--text-tertiary)]">
-                Opens a real task in the assignee's My Work queue and tells them. One open task per
+                Opens a real task in the assignee&apos;s My Work queue and tells them. One open task per
                 event type + record, so repeats converge instead of piling up.
               </p>
             </div>

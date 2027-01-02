@@ -7,6 +7,8 @@ import { testDraft } from './preview';
 import { enrollment } from './runner';
 import { preparePublication } from './actions';
 import { current } from './records';
+import { visibility,permissions } from './access';
+import type { MeResponse } from '../auth/types';
 
 export async function library(env:any) {
   const [employees,workflows]=await Promise.all([
@@ -27,18 +29,37 @@ async function checkSubflows(db:any,graph:Graph,selfId:string,seen:Set<string>,d
     await checkSubflows(db,JSON.parse(row.graph),selfId,new Set([...seen,n.workflowId]),depth+1);
   }
 }
-export function page(db:any,req:PageRequest,kind:string) {
+export async function page(db:any,req:PageRequest,kind:string,me?:MeResponse,filters:Data={}) {
   const flows=kind==='flows';
-  const search=searchClause(flows?['w.name']:['w.name','r.state','r.ref','r.reason'],req.q);
-  return pagedQuery(db,{
-    from:flows?'hlp_workflow w':'hlp_workflow_run r JOIN hlp_workflow w ON w.id=r.workflow',
-    select:flows?`w.id,w.name,w.live,w.enabled,w.slot,w.revision,w.error,w.updatedAt,
+  const search=searchClause(flows?['w.name','w.folder','w.labels','u.name']:['w.name','r.state','r.ref','r.reason'],req.q);
+  const scope=visibility(me);
+  const where=[scope.sql,search.sql,kind==='scheduled'?`r.state IN ('waiting','held','approval','paused')`:''];
+  const binds=[...scope.binds,...search.binds];
+  for(const [key,column] of Object.entries({folder:'w.folder',owner:'w.ownerId',workflow:'w.id'})) {
+    if(filters[key]) {where.push(column+'=?');binds.push(filters[key]);}
+  }
+  if(filters.label) {where.push('EXISTS (SELECT 1 FROM json_each(w.labels) WHERE value=?)');binds.push(filters.label);}
+  if(filters.state) {
+    where.push(flows?`(CASE WHEN w.live IS NULL THEN 'draft' WHEN w.enabled=1 THEN 'live' ELSE 'paused' END)=?`:'r.state=?');
+    binds.push(filters.state);
+  }
+  if(filters.group) where.push(`${filters.group==='sla'?'':'NOT '}EXISTS (SELECT 1 FROM json_each(w.draft,'$.nodes') j WHERE json_extract(j.value,'$.kind')='sla')`);
+  const result=await pagedQuery<Data>(db,{
+    from:(flows?'hlp_workflow w':'hlp_workflow_run r JOIN hlp_workflow w ON w.id=r.workflow')+' LEFT JOIN auth_user u ON u.id=w.ownerId',
+    select:`w.grants,w.ownerId,u.name ownerName,w.folder,w.labels,w.accessVersion,`+(flows?`w.id,w.name,w.live,w.enabled,w.slot,w.revision,w.error,w.updatedAt,
       (SELECT json_extract(v.graph,'$.nodes['||j.key||'].mode')='manual' FROM hlp_workflow_version v,json_each(v.graph,'$.nodes') j WHERE v.workflow=w.id AND v.revision=w.live AND json_extract(j.value,'$.kind')='trigger') manual,
       (SELECT COUNT(*) FROM hlp_workflow_run r WHERE r.workflow=w.id) runs,
-      (SELECT COUNT(*) FROM hlp_workflow_run r WHERE r.workflow=w.id AND state='complete') completed`:'r.*,w.name',
-    where:[search.sql,kind==='scheduled'?`r.state IN ('waiting','held','approval','paused')`:''],binds:search.binds,
+      (SELECT COUNT(*) FROM hlp_workflow_run r WHERE r.workflow=w.id AND state='complete') completed`:
+      `r.id,r.workflow,r.node,r.state,r.ref,r.revision,r.reason,r.due,r.started,r.stamp,r.trace,w.name`),
+    where,binds,
     orderBy:flows?'w.updatedAt DESC,w.id':kind==='scheduled'?'r.due,r.id':'r.stamp DESC,r.id',
   },req);
+  for(const row of result.rows) {
+    row.rights=me?permissions(me,row):[];
+    row.labels=JSON.parse(row.labels);
+    if(me&&!me.isRoot) delete row.grants;else row.grants=JSON.parse(row.grants);
+  }
+  return result;
 }
 export async function details(db:any,id:string,revision:string) {
   const item=await db.prepare('SELECT * FROM hlp_workflow WHERE id=?').bind(id).first();
@@ -53,7 +74,7 @@ async function save(db:any,actor:string,input:Data,now:string) {
   const id=input.id||crypto.randomUUID();
   const values=[input.graph.name,JSON.stringify(input.graph),now,id];
   const write=input.id?db.prepare('UPDATE hlp_workflow SET name=?,draft=?,updatedAt=?,revision=revision+1 WHERE id=? AND revision=?').bind(...values,input.revision)
-    :db.prepare('INSERT INTO hlp_workflow(name,draft,updatedAt,id,revision) VALUES(?,?,?,?,1)').bind(...values);
+    :db.prepare('INSERT INTO hlp_workflow(name,draft,updatedAt,id,revision,ownerId) VALUES(?,?,?,?,1,?)').bind(...values,actor);
   check(await record(db,actor,id,'save workflow',[write]),'Draft changed elsewhere. Reopen it.');
   return {id,revision:input.id?input.revision+1:1};
 }

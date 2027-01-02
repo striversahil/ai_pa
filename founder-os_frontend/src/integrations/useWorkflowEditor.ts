@@ -3,7 +3,7 @@ import type { EdgeChange,NodeChange } from '@xyflow/react';
 import { commit,editSelection,shortcut,travel,type Editor } from './workflow-editor';
 import type { Graph } from './workflows';
 
-export function useWorkflowEditor(initial:Graph,clear:()=>void,busy:boolean) {
+export function useWorkflowEditor(initial:Graph,clear:()=>void,busy:boolean,readOnly=false) {
   const [editor,set]=useState<Editor>(()=>({past:[],future:[],current:{
     graph:initial,selection:[initial.nodes.find(n=>n.kind==='trigger')!.id],
   }}));
@@ -13,6 +13,7 @@ export function useWorkflowEditor(initial:Graph,clear:()=>void,busy:boolean) {
     set(old=>({...old,current:{...old.current,selection:ids}}));
   }
   function update(next:Graph,ids?:string[]) {
+    if(readOnly) return;
     set(old=>commit(old,next,ids));clear();
   }
   function history(undo:boolean) {
@@ -23,7 +24,7 @@ export function useWorkflowEditor(initial:Graph,clear:()=>void,busy:boolean) {
     if(result) update(result.graph,result.selection);
   }
   function change(changes:(NodeChange|EdgeChange)[]) {
-    const moves=changes.filter(c=>c.type==='position'&&c.position);
+    const moves=changes.filter(c=>!readOnly&&c.type==='position'&&c.position);
     const picks=changes.filter(c=>c.type==='select');
     if(!moves.length&&!picks.length) return;
     const continued=moving.current;

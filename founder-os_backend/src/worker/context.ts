@@ -670,6 +670,7 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
   // Opt OUT of noisy/non-dashboard writes (auth sessions, tokens, chat typing)
   // via LIVE_NO_AUTO; opt IN to a specific event type via notifyLive().
   const LIVE_NO_AUTO = [
+    '/api/workflows', '/api/integrations/ap-flow/messaging/workflows', // typed writes; simulations are read-only
     '/api/auth/',      // session management — not dashboard data
     '/api/token/',     // token store — not dashboard data
     '/api/chat/typing',// high-frequency ephemeral signal

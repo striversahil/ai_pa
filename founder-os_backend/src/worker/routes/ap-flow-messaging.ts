@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import { adminGuard, notifyLive, LiveEvent, type Bindings } from '../context';
-import { getViewer } from '../viewer';
+import { getViewer,requireViewer } from '../viewer';
+import { readPlatform,operate } from '../../modules/workflows/platform';
 import { readBody, writeError } from '../http';
 import { parsePageQuery } from '../../shared/paging';
 import { bindGatewayContext } from '../../modules/integrations/gateway';
@@ -9,10 +10,6 @@ import { resolveSelfTelecallerId } from '../../modules/telecalling/self-roster';
 import { adminAction, catalog } from '../../modules/ap-flow/messaging/service';
 import { changeSchedule, jobsPage, quoteSchedules } from '../../modules/ap-flow/messaging/store';
 import { snapshot, snapshotReady, wantsPdf } from '../../modules/ap-flow/messaging/documents';
-import { command, details, library, page } from '../../modules/workflows/service';
-import { analytics } from '../../modules/workflows/analytics';
-import { previewRecords } from '../../modules/workflows/records';
-import type { Source } from '../../modules/workflows/engine';
 
 const path = '/api/integrations/ap-flow/messaging';
 const schedule = '/api/core-quotes/:id/messaging';
@@ -35,24 +32,22 @@ export function registerMessagingRoutes(app: Hono<{ Bindings: Bindings }>) {
     bindGatewayContext({ db:c.env.DB,env:c.env as any });
     await next();
   });
-  app.get(`${path}/workflows`,async c => {
+  for(const endpoint of ['/api/workflows',`${path}/workflows`]) {
+  app.get(endpoint,async c => {
     try {
-      const db=c.env.DB,kind=c.req.query('kind')||'flows';
-      if(kind==='library') return c.json(await library(c.env));
-      if(kind==='records') return c.json(await previewRecords(db,c.req.query('source') as Source,parsePageQuery(k=>c.req.query(k))));
-      if(kind==='analytics') return c.json(await analytics(db,c.req.query('workflow')||'',Number(c.req.query('days')||30)));
-      if(kind==='detail') return c.json(await details(db,c.req.query('id')||'',c.req.query('revision')||''));
-      return c.json(await page(db,parsePageQuery(k=>c.req.query(k)),kind));
+      return c.json(await readPlatform(c.env,await requireViewer(c),c.req.query(),parsePageQuery(k=>c.req.query(k))));
     } catch(e) {return writeError(c,e,'Could not load workflows');}
   });
-  app.post(`${path}/workflows`,async c => {
+  app.post(endpoint,async c => {
     try {
       const input=await readBody(c);
-      const result=await command(c.env,(await getViewer(c)).me!.user.id,input);
+      bindGatewayContext({db:c.env.DB,env:c.env as any});
+      const result=await operate(c.env,await requireViewer(c),input);
       if(input.action!=='test' && result!==0) notifyLive(c,{type:LiveEvent.Integrations});
       return c.json({ok:true,...(typeof result==='object'?result:{})});
     } catch(e) {return writeError(c,e,'Workflow action failed');}
   });
+  }
   app.get(`${path}/rules`,async c => {
     try { return c.json(await catalog(c.env.DB,c.req.query('account') || '')); }
     catch(e) { return writeError(c,e,'Could not load messaging rules'); }

@@ -116,8 +116,8 @@ export function ApflowPanel({ manifest, instances, stats, onChanged, onNotice }:
     try {
       setNotice(await action());
       onChanged();
-    } catch (error: any) {
-      setActionError(String(error?.message || "Action failed"));
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Action failed");
     } finally {
       setBusyId("");
     }
@@ -141,7 +141,7 @@ export function ApflowPanel({ manifest, instances, stats, onChanged, onNotice }:
       await removeInstance(deleteRow.id);
       setDeleteRow(null); setNotice(`${deleteRow.label} deleted. Its ingest log is preserved.`);
       onChanged();
-    } catch (error: any) { setActionError(String(error?.message || "Could not delete this integration")); }
+    } catch (error) { setActionError(error instanceof Error ? error.message : "Could not delete this integration"); }
     finally { setDeleting(false); }
   };
 
@@ -195,7 +195,7 @@ export function ApflowPanel({ manifest, instances, stats, onChanged, onNotice }:
               </div>
             )}
 
-            {tab === "messaging" && <Workflows account={selected?.instanceKey} accounts={instances.map(i=>i.instanceKey)} />}
+            {tab === "messaging" && <Workflows embedded account={selected?.instanceKey} accounts={instances.map(i=>i.instanceKey)} />}
             {tab === "runs" && <Workflows kind="runs" />}
             {tab === "analytics" && <WorkflowAnalytics />}
 

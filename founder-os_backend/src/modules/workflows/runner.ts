@@ -2,7 +2,9 @@ import { bindGatewayContext } from '../integrations/gateway';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
 import { kolkataDayString } from '../../shared/ist-time';
 import { record } from '../ap-flow/messaging/audit';
-import { actions,chunk,context,eligible,flattenAi,getPath,interpolate,matches,nextSlot,outputs,trigger,type Data,type Graph,type Step,type Trace } from './engine';
+import { actions,chunk,context,decide,eligible,flattenAi,getPath,interpolate,matches,nextSlot,outputs,trigger,type Data,type Graph,type Step,type Trace } from './engine';
+import { describeMerge,mergeOutput } from './steps';
+import { advanceSla } from './delivery';
 import { candidates,changedField,current,search } from './records';
 import { prepareAction } from './actions';
 import { applyUpdate } from './mutations';
@@ -60,7 +62,8 @@ async function advance(env:any,run:Data,now:Date) {
   let sent=false;
   const iteration=()=>loops.map(l=>l.index).join('.');
   const referenced=new Set(Array.from(String(run.graph).matchAll(/\bnodes\.([\w-]+)/g),m=>m[1]));
-  let data:Data;
+  let data:Data={},active=g.nodes.find(s=>s.id===run.node);
+  let input='',enteredAt=stamp;
   const push=(n:Step,result:string,port:string,outcome:string,error='',output:Data={port}) => {
     if(referenced.has(n.id)) {
       vars.nodes=snapshot(vars.nodes,n,output);
@@ -68,10 +71,11 @@ async function advance(env:any,run:Data,now:Date) {
       for(const loop of loops) (loop.visited??=[]).push(n.id);
     }
     const at=new Date().toISOString();
-    trace.push({id:n.id,kind:n.kind,at,result,port});
-    pending.push({index:trace.length-1,node:n.id,kind:n.kind,enteredAt:at,iteration:iteration(),outcome,error});
+    trace.push({id:n.id,kind:n.kind,at,result:result.slice(0,1200),port,outcome,iteration:iteration(),input,output:JSON.stringify(output).slice(0,800)});
+    pending.push({index:trace.length-1,node:n.id,kind:n.kind,enteredAt,iteration:iteration(),outcome,error});
   };
-  const finish=async(state:string,reason='',node=run.node,due=now.toISOString(),extra:any[]=[])=>{
+  const finish=async(state:string,reason='',node=active?.id||run.node,due=now.toISOString(),extra:any[]=[])=>{
+    if(active&&['held','uncertain'].includes(state)) push(active,reason,'error',state,reason);
     const writes:any[]=[db.prepare(`UPDATE hlp_workflow_run SET state=?,reason=?,trace=?,node=?,due=?,stamp=?,vars=?,loops=? WHERE id=? AND stamp=? AND state='running'`)
       .bind(state,reason,JSON.stringify(trace),node,due,new Date().toISOString(),JSON.stringify(vars),JSON.stringify(loops),run.id,stamp)];
     for(const s of pending) {
@@ -92,6 +96,10 @@ async function advance(env:any,run:Data,now:Date) {
     const sync=()=>{ data=context(t.source,{...data,...dataVars(vars)},run.started); };
     let n:Step|undefined=g.nodes.find(s=>s.id===run.node);
     while(n) {
+      active=n;enteredAt=new Date().toISOString();
+      const {nodes:prior,...fields}=data;
+      input=JSON.stringify({...fields,upstream:Object.keys(prior||{})}).slice(0,800);
+      if(pending.length>=50) return await finish('waiting','Continuing batch',n.id);
       if(!eligible(t,data,now)) { push(n,'Exit condition met','','stopped'); return await finish('stopped','Record no longer eligible'); }
       const kind=n.kind;
       if(kind==='trigger') {
@@ -103,14 +111,23 @@ async function advance(env:any,run:Data,now:Date) {
         push(n,port,port,port); const id=target(g,n,port); n=g.nodes.find(s=>s.id===id); continue;
       }
       if(kind==='wait') {
-        const base=n.anchor?new Date(getPath(data,n.anchor)||''):now;
-        if(!Number.isFinite(base.getTime())) throw new Error('Missing delay date');
-        let due=new Date(base.getTime()+n.amount*(n.unit==='minutes'?60000:n.unit==='hours'?3600000:n.unit==='days'?86400000:0));
-        if(n.unit==='business days') for(let i=0;i<n.amount;) { due=new Date(due.getTime()+86400000); if(![0,6].includes(new Date(kolkataDayString(due)).getUTCDay())) i++; }
-        if(n.time) due=new Date(`${kolkataDayString(due)}T${n.time}:00+05:30`);
-        if(due<now) due=now;
+        const {due}=decide(g,n,data,now);
         push(n,`Resume ${due.toISOString()}`,'next','waiting','',{due:due.toISOString()});
         return await finish('waiting','',target(g,n,'next'),due.toISOString());
+      }
+      if(kind==='merge') {
+        const out=mergeOutput(n,data);
+        if(out.records) {vars.records=out.records;sync();}
+        push(n,describeMerge(out),'next','ok','',out);
+        n=g.nodes.find(s=>s.id===target(g,n!,'next'));continue;
+      }
+      if(kind==='sla') {
+        const result=await advanceSla(env,n,data,now,vars);
+        if(result.wake) vars.__watch={dueAt:data.dueAt??'',relative:!!n.minutes};
+        else delete vars.__watch;
+        push(n,result.message,result.wake?'':'next',result.wake?'waiting':'ok','',result.output);
+        if(result.wake) return await finish('waiting',result.message,n.id,result.wake);
+        n=g.nodes.find(s=>s.id===target(g,n!,'next'));continue;
       }
       if(kind==='wait_event') {
         const markerKey=`__wait.${n.id}.${iteration()}`;
@@ -279,9 +296,15 @@ export async function processWorkflows(env:any,now:Date) {
   }
   await db.prepare(`UPDATE hlp_workflow_run SET state='uncertain',reason='Interrupted execution; review before resending'
     WHERE state='running' AND stamp<?`).bind(new Date(now.getTime()-900000).toISOString()).run();
+  // A moved-up deadline or closed task must wake the pinned SLA even when
+  // the original reminder is days away. Relative clocks ignore dueAt edits.
   const jobs=await db.prepare(`SELECT r.*,v.graph FROM hlp_workflow_run r JOIN hlp_workflow w ON w.id=r.workflow
     JOIN hlp_workflow_version v ON v.workflow=r.workflow AND v.revision=r.revision
-    WHERE w.enabled=1 AND r.state='waiting' AND r.due<=? ORDER BY r.due,r.rowid LIMIT 5`).bind(now.toISOString()).all();
+    WHERE w.enabled=1 AND r.state='waiting' AND (r.due<=? OR (
+      json_extract(r.vars,'$.__watch') IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM core_action a WHERE a.id=r.ref AND a.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS','BLOCKED')
+        AND (json_extract(r.vars,'$.__watch.relative') OR coalesce(a.dueAt,'')=json_extract(r.vars,'$.__watch.dueAt'))
+      ))) ORDER BY r.due,r.rowid LIMIT 5`).bind(now.toISOString()).all();
   for(const run of jobs.results) await advance(env,run,now);
   return count+jobs.results.length;
 }

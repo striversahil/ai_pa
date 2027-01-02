@@ -1,10 +1,12 @@
 // Data-only graph. Both the simulator and the scheduled runner walk this interpreter.
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { kolkataDayString } from '../../shared/ist-time';
+import { describeMerge,mergeOutput,slaPlan,validateExtra } from './steps';
 import { getPath,interpolate,namedOutputs,outputVars,snapshot,nextItem,type Loop } from './expressions';
 export { getPath,interpolate } from './expressions';
 
 export const sources = {
+  work:'core_action',
   quotation: 'core_quote', customer: 'core_customer', lead: 'core_lead', enquiry: 'Enquiry',
   order: 'CrmSalesOrder', dispatch: 'CrmDispatchProof', payments: 'PaymentCustomer', inbox: 'hlp_ingested_data',
 };
@@ -12,8 +14,9 @@ export type Source = keyof typeof sources;
 export type Data = Record<string, any>;
 export type Step = Data & {id:string;kind:string};
 export type Graph = { name:string; account:string; nodes:Step[]; edges:{from:string;port:string;to:string}[] };
-export type Trace = {id:string;kind:string;at:string;result:string;port:string};
+export type Trace = {id:string;kind:string;at:string;result:string;port:string;iteration?:string;outcome?:string;input?:string;output?:string};
 export const fields = {
+  work:'id title status priority category assigneeId dueAt createdAt updatedAt completedAt entityType entityId',
   quotation:'id number status total currency createdAt issuedAt sentAt declinedAt acceptedAt client contact phone email salesperson region customerId soNumber enquiryId',
   customer:'id client contact phone email notes status customerType pipelineStage district state region gstin estimateCount salesOrderCount lastSalesOrderDate createdAt updatedAt',
   lead:'id number client contact phone email region status stage sourceName productText createdAt updatedAt',
@@ -24,7 +27,7 @@ export const fields = {
   inbox:'id phone client message type createdAt',
 };
 export const actions = ['whatsapp','campaign','email','task','notify'];
-export const kinds = ['trigger','condition','wait','wait_event','approval','foreach','run_workflow','stop','set_output','search','ai','update','note',...actions];
+export const kinds = ['trigger','condition','merge','sla','wait','wait_event','approval','foreach','run_workflow','stop','set_output','search','ai','update','note',...actions];
 export const AI_OPS = ['classify','extract','summarize','decide','draft'];
 export const UPDATE_FIELDS: Record<string,string[]> = {
   customer: ['phone','email','contactPerson','notes'],
@@ -94,6 +97,8 @@ export function validate(g:Graph,strict=true) {
     if (visited.has(id)) return;
     visited.add(id); stack.add(id);
     const n = g.nodes.find(v=>v.id===id)!;
+    validateExtra(n,start.source);
+    if(start.source==='work') check(n.kind!=='task','Task triggers cannot create more tasks');
     if (n.rules?.length || n.kind==='condition') validateRules(n.rules||[],f=>allowed(f,n));
     if (n.kind==='wait_event') {
       validateRules(n.rules||[],f=>allowed(f,n));
@@ -249,8 +254,8 @@ export function simulate(g:Graph,sample:Data) {
 }
 // Yield only read-only lookups when the user selected a CRM record. JSON
 // simulations stay synchronous and never touch the database or action services.
-export function* simulation(g:Graph,sample:Data,until='',crm=false):
-  Generator<{node:Step;now:Date;state:Data},{trace:Trace[];input?:Data},Data[]> {
+export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=false):
+  Generator<{node:Step;now:Date;state:Data},{trace:Trace[];input?:Data;output?:Data},Data[]> {
   validate(g,!until);
   const t = trigger(g), trace:Trace[]=[];
   let now = new Date(sample.now||Date.now());
@@ -261,6 +266,7 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false):
   const loops:Loop[] = [];
   let n:Step|undefined = t, guard = 0;
   let state:Data = {...data,nodes:{}};
+  let input:Data|undefined;
   const put = (extra:Data) => { state = {...state,...extra}; };
   const step = (node:Step,result:string,port:string,out:Data={port}):Trace => {
     put({nodes:snapshot(state.nodes,node,out)});
@@ -269,6 +275,7 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false):
   };
   const target = (node:Step,port:string) => outputs(g,node).find(e=>e.port===port)?.to;
   while (guard++ < 500) {
+    if(input) return {trace,input,output:state.nodes[until]};
     if (!n) {
       if (!loops.length) break;
       const top = loops[loops.length-1]!;
@@ -281,14 +288,24 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false):
       n = top.done ? g.nodes.find(x=>x.id===top.done) : undefined;
       continue;
     }
-    if(n.id===until&&n.kind==='trigger') return {trace,input:state};
+    if(n.id===until&&n.kind==='trigger'&&!testNode) return {trace,input:state};
     if (!eligible(t,state,now)) { trace.push(step(n,'Exit condition met','')); break; }
-    if(n.id===until) return {trace,input:state};
+    if(n.id===until) {
+      if(!testNode) return {trace,input:state};
+      input=state;
+    }
     const mergeChanges = (nodeId:string,key:string) => {
       const changes = sample[key]?.[nodeId];
       if (changes) state = context(t.source,{...state,...changes},start);
     };
     if (n.kind==='trigger') { trace.push(step(n,`${t.source} ${t.mode}`,'next',data)); n = g.nodes.find(x=>x.id===target(n!, 'next')); continue; }
+    if(n.kind==='merge'||n.kind==='sla') {
+      validateExtra(n,t.source);
+      const out:Data=n.kind==='merge'?mergeOutput(n,state):slaPlan(n,state);
+      if(out.records) put({records:out.records});
+      trace.push(step(n,n.kind==='merge'?describeMerge(out):out.due?`SLA due ${out.due} · ${out.alerts.map((a:Data)=>`${a.stage} ${a.at}: ${a.body}`).join(' · ')}`:'Task closed','next',out));
+      const id=target(n,'next');n=g.nodes.find(x=>x.id===id);continue;
+    }
     if (n.kind==='condition') {
       const yes = matches(n,state,now), port = yes?'yes':'no';
       trace.push(step(n,port,port)); const id = target(n,port); n = g.nodes.find(x=>x.id===id); continue;
@@ -376,5 +393,5 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false):
     trace.push(step(n,`Preview · ${n.kind}`,'next')); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id);
   }
   check(guard<=500,'Simulation step limit reached');
-  return {trace};
+  return {trace,input,output:input?state.nodes[until]:undefined};
 }

@@ -1,5 +1,5 @@
 import { api } from '@/api/client';
-import { messagingPath,type Template } from './messaging';
+import type { Template } from './messaging';
 
 // Mirror: modules/workflows/engine.ts. Sources, fields, operators and update allowlists come from the server registry.
 export type Rule={field?:string;op?:string;value?:string;rules?:Rule[];join?:string};
@@ -11,23 +11,26 @@ export type Step=Rule & {id:string;kind:string;x:number;y:number;label?:string;s
   workflowId?:string;revision?:number;workflowRevision?:number;
   inputs?:{name:string;value:string}[];outputs?:{name:string;value:string}[];[key:string]:unknown};
 export type ListRow={id:string;revision:number;name:string;live:number;enabled:number;slot:string;completed:number;runs:number;
+  ownerId:string;ownerName:string;folder:string;labels:string[];grants:Record<string,string[]>;accessVersion:number;rights:string[];
   manual:number;state:string;ref:string;due:string;stamp:string;reason:string;error:string;node:string;trace:string};
 export type Graph={name:string;account:string;nodes:Step[];edges:{from:string;to:string;port:string}[]};
-export type Draft={id?:string;revision?:number;graph:Graph;versions?:{revision:number;publishedAt:string}[]};
+export type Draft={id?:string;revision?:number;graph:Graph;rights?:string[];versions?:{revision:number;publishedAt:string}[]};
 export type Library={sandbox:boolean;fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[];
+  root?:boolean;empty?:boolean;roles?:{key:string;label:string}[];owners?:{id:string;name:string;email:string}[];
   workflows:{id:string;name:string;revision:number}[];updates:Record<string,string[]>};
-export type Trace={id:string;kind:string;at:string;port:string;result:string};
+export type Trace={id:string;kind:string;at:string;port:string;result:string;iteration?:string;outcome?:string;input?:string;output?:string};
 export type AnalyticsWorkflow={id:string;name:string;source:string;runs:number;complete:number;stopped:number;needsReview:number;
   active:number;sent:number;delivered:number;read:number;failed:number;converted:number;value:number;
   nodes:{node:string;kind:string;outcome:string;n:number}[]};
 export type Analytics={days:number;attributionWindowDays:number;workflows:AnalyticsWorkflow[];
   daily:{day:string;runs:number;complete:number}[]};
-export const path=messagingPath+'/workflows';
+export const path='/workflows';
 export const getLibrary=()=>api.get<Library>(path+'?kind=library');
 export const getDraft=(id:string,revision='')=>api.get<Draft>(`${path}?kind=detail&id=${encodeURIComponent(id)}&revision=${encodeURIComponent(revision)}`);
 export const getAnalytics=(workflow='',days=30)=>api.get<Analytics>(`${path}?kind=analytics&workflow=${encodeURIComponent(workflow)}&days=${days}`);
 export const command=(action:string,params:object={})=>api.post<{id:string;revision:number;trace:Trace[]}>(path,{action,...params});
 export const labels:Record<string,string>={trigger:'Start',condition:'If / else',wait:'Wait',wait_event:'Wait until condition',
+  merge:'Merge',sla:'Task SLA',
   approval:'Owner approval',foreach:'For each item',run_workflow:'Run workflow',set_output:'Set output',
   search:'Find CRM records',ai:'AI step',update:'Fill CRM field',
   whatsapp:'Send template',campaign:'WhatsApp campaign',email:'Email campaign',task:'Create task',notify:'Notify employee',
@@ -39,6 +42,8 @@ export const ports=(kind:string)=>kind==='condition'?['yes','no']:kind==='wait_e
   ['stop','note'].includes(kind)?[]:['next'];
 export function makeStep(kind:string,id:string,x:number,y:number):Step {
   const config:Record<string,object>={
+    merge:{mode:'branch',field:'id'},
+    sla:{minutes:0,before:30,after:15,reminder:'Due soon: {{title}} at {{dueAt}}',breach:'Overdue: {{title}}',escalation:'Escalation: {{title}} · {{assigneeId}}'},
     trigger:{source:'quotation',mode:'created',days:'123456',times:'10:00',cap:2,field:'status'},
     condition:{rules:[rule('status','equals','sent')]},wait:{amount:3,unit:'days'},
     wait_event:{rules:[rule('status','equals','accepted')],timeout:2,timeoutUnit:'days',join:'all'},
@@ -86,5 +91,6 @@ export function starters(account:string):Graph[] {
     backfill,
     chain('Quotation → customer task',{mode:'manual'},
       ['search',{label:'Customer',source:'customer',rules:[rule('id','equals','{{customerId}}')],limit:1}],
-      ['task',{body:'Follow up {{nodes.n0.records.0.client}} · {{number}}'}])];
+      ['task',{body:'Follow up {{nodes.n0.records.0.client}} · {{number}}'}]),
+    chain('Task SLA · remind and escalate',{source:'work',mode:'created',once:true,rules:[rule('dueAt','present')]},['sla'])];
 }

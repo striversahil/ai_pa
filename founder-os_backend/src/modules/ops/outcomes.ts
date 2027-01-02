@@ -9,7 +9,8 @@
 // Phase 3 shipped `ignore | notify`, Phase 4 adds `task` (through the core
 // producer + the sidecar). SLA/escalation/channel land later and are refused at
 // save time, so an outcome never promises work the system cannot do.
-import { notifyAndBroadcast, type NotifyItem } from './notify';
+import type { NotifyItem } from './notify';
+import { notifyOnce } from '../workflows/delivery';
 import { createTasksForRule } from './tasks';
 import { recordAssignmentException } from './exceptions';
 import { matchTrace } from './matching';
@@ -26,7 +27,7 @@ export interface OutcomeSummary {
   trace: string;
 }
 
-/** Run the matched rules' action set. Never throws — the caller owns the claim. */
+/** Unconfirmed sends propagate to the dispatcher that owns the claim. */
 export async function applyRuleActions(env: any, entry: EvalRow, matched: Rule[]): Promise<OutcomeSummary> {
   const ruleId = matched[0]?.id ?? null;
   if (!matched.length) {
@@ -65,7 +66,9 @@ export async function applyRuleActions(env: any, entry: EvalRow, matched: Rule[]
         items.push({ employeeId: emp, title, body, entityType: entry.entityType, entityId: entry.entityId });
       }
     }
-    notified = await notifyAndBroadcast(env, items);
+    for(const [index,item] of items.entries()) {
+      notified+=await notifyOnce(env,JSON.stringify(['ops',entry.id,index,item.employeeId]),item);
+    }
     if (missing.length) {
       exceptions += missing.length;
       await recordAssignmentException(env, {
