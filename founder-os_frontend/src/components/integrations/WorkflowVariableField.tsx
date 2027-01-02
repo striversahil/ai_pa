@@ -1,15 +1,16 @@
 "use client";
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Braces } from 'lucide-react';
 import { inputClass, textareaClass } from './gateway-ui';
 import { VisualFieldContext } from './WorkflowVisualContext';
+import { useFieldDrag, useFieldDrop } from './WorkflowFieldDrag';
 import { WorkflowVariablePicker } from './WorkflowVariablePicker';
 import { WorkflowVariableTransform } from './WorkflowVariableTransform';
 import {
   formatVariable, insertVariableAt, parseExpression, plainFromTemplate, removeVariableAt,
   type ExpressionVariable,
 } from '@/integrations/workflow-expression';
-import { chipClasses, placeCaret, serializeEditor, sourceOffset } from '@/integrations/workflow-expression-dom';
+import { caretBox, chipClasses, dropOffset, placeCaret, serializeEditor, sourceOffset } from '@/integrations/workflow-expression-dom';
 
 type EditorKind = 'text' | 'number' | 'integer';
 function VisualValueEditor({ label, value: rawValue, change, multiline = false, kind = 'text' }: {
@@ -39,6 +40,14 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
   const focusAfter = useRef(false);
   const [pickerOpen, picker] = useState(false);
   const [editIndex, setEditIndex] = useState<number | null>(null);
+  const dragging = !!useFieldDrag().field && !readOnly;
+  const [hover, setHover] = useState<{ x: number; y: number; height: number } | null>(null);
+  const caretRef = useRef<HTMLDivElement>(null);
+  // A fixed number has no sensible middle: a dropped field replaces it.
+  const replaces = mode === 'fixed' && kind !== 'text';
+  // Under a dragged field, fixed text shows as the chip editor so both modes
+  // share one insertion point.
+  const showEditor = mode === 'variable' || (!!hover && !replaces);
 
   useEffect(() => {
     if (mode === 'fixed' && fixedText !== value && !/{{|}}/.test(value) && value !== lastEmit.current) {
@@ -73,7 +82,7 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
   }
 
   useEffect(() => {
-    if (mode !== 'variable') return;
+    if (!showEditor) return;
     const el = editorRef.current;
     if (!el) return;
     const refresh = () => {
@@ -120,7 +129,15 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
       el.focus();
       placeCaret(el, lastCaret.current ?? value.length);
     }
-  }, [value, mode, parsed, resolution, visual.fields]);
+  }, [value, mode, showEditor, parsed, resolution, visual.fields]);
+
+  // After the chips are drawn, show where a drop would land.
+  useEffect(() => {
+    const el = editorRef.current, bar = caretRef.current;
+    if (!hover || !el || !bar) return;
+    const box = caretBox(el, dropOffset(el, hover.x, hover.y)), frame = bar.offsetParent!.getBoundingClientRect();
+    Object.assign(bar.style, { left: `${box.left - frame.left}px`, top: `${box.top - frame.top}px`, height: `${box.height}px` });
+  }, [hover, value]);
 
   useEffect(() => {
     function click(event: Event) {
@@ -178,33 +195,49 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
     else emit(fixedText);
   }
 
-  return <div className="space-y-1.5" onDragOver={(event) => { if (!readOnly && event.dataTransfer.types.includes('application/workflow-field')) event.preventDefault(); }}
-    onDrop={(event) => {
-      if (readOnly) return;
-      const path = event.dataTransfer.getData('application/workflow-field');
-      if (!path) return;
-      event.preventDefault();
-      if (mode === 'fixed') {
-        const next = insertVariableAt(valueRef.current, path, valueRef.current.length);
-        savedVariable.current = next;
-        lastCaret.current = next.length;
-        focusAfter.current = true;
-        setEditIndex(null);
-        setMode('variable');
-        changeRef.current(next);
-        return;
-      }
-      let offset = lastCaret.current ?? valueRef.current.length;
-      try {
-        const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range; caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } };
-        const range = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
-        const point = !range ? doc.caretPositionFromPoint?.(event.clientX, event.clientY) : undefined;
-        if (range && editorRef.current?.contains(range.startContainer)) offset = sourceOffset(editorRef.current, range.startContainer, range.startOffset);
-        else if (point && editorRef.current?.contains(point.offsetNode)) offset = sourceOffset(editorRef.current, point.offsetNode, point.offset);
-      } catch { /* fall back to last caret */ }
-      lastCaret.current = offset;
-      insertAtCaret(path);
-    }}>
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const { ref: dropRef, ...dropProps } = useFieldDrop(readOnly ? null : {
+    over: (x, y) => setHover((old) => old && old.x === x && old.y === y ? old
+      : { x, y, height: old?.height ?? rootRef.current?.querySelector<HTMLElement>('input,textarea')?.offsetHeight ?? 0 }),
+    leave: () => setHover(null),
+    drop: ({ path }, x, y) => {
+      const current = replaces ? '' : valueRef.current;
+      const offset = !replaces && editorRef.current ? dropOffset(editorRef.current, x, y) : current.length;
+      const next = insertVariableAt(current, path, offset);
+      lastCaret.current = offset + formatVariable(path).length;
+      focusAfter.current = true;
+      setEditIndex(null);
+      if (mode === 'fixed') { savedVariable.current = next; setMode('variable'); }
+      changeRef.current(next);
+    },
+  });
+  const attachRoot = useCallback((element: HTMLDivElement | null) => {
+    rootRef.current = element;
+    return dropRef(element);
+  }, [dropRef]);
+  // Inset, so a scrolling pane never clips it.
+  const glow = hover ? 'ring-2 ring-inset ring-teal-500' : dragging ? 'ring-1 ring-inset ring-teal-500/70' : '';
+  // Keyed apart: React must never reuse the hand-drawn chip editor as another row.
+  const editor = <div key="chips" className="relative">
+    <div ref={editorRef} role="textbox" aria-label={label} aria-multiline={multiline} aria-readonly={readOnly} tabIndex={readOnly ? -1 : 0}
+      contentEditable={!readOnly} suppressContentEditableWarning style={mode === 'fixed' ? { minHeight: hover?.height } : undefined}
+      className={`${multiline ? textareaClass : inputClass} ${glow} min-h-9 cursor-text overflow-auto whitespace-pre-wrap break-words`}
+      onInput={(event) => {
+        const next = serializeEditor(event.currentTarget);
+        rememberCaret();
+        if (next !== valueRef.current) changeRef.current(next);
+      }}
+      onFocus={() => { if (lastCaret.current === null) lastCaret.current = valueRef.current.length; }}
+      onKeyUp={rememberCaret}
+      onMouseUp={rememberCaret}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && !multiline) event.preventDefault();
+        if (event.key === 'Backspace' || event.key === 'Delete') requestAnimationFrame(rememberCaret);
+      }} />
+    {hover && <div ref={caretRef} aria-hidden="true" data-testid="workflow-drop-caret" className="pointer-events-none absolute w-0.5 rounded-full bg-teal-500 shadow-[0_0_0_2px_rgba(20,184,166,.25)]" />}
+  </div>;
+
+  return <div ref={attachRoot} {...dropProps} className="space-y-1.5">
     <div className="flex items-center justify-between gap-2">
       <span className="font-medium">{label}</span>
       <div className="inline-flex rounded-md border border-[var(--border-card)] p-0.5 text-[10px]" role="group" aria-label={`${label} mode`}>
@@ -214,9 +247,9 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
           onClick={() => { if (mode !== 'variable') toVariable(); }}>Variable</button>
       </div>
     </div>
-    {mode === 'fixed' ? (
+    {mode === 'fixed' ? showEditor ? editor : (
       kind !== 'text'
-        ? <input aria-label={label} disabled={readOnly} type="number" step="any" className={inputClass} value={fixedText} onChange={(event) => {
+        ? <input aria-label={label} disabled={readOnly} type="number" step="any" className={`${inputClass} ${glow}`} value={fixedText} onChange={(event) => {
           fixedDirty.current = true;
           const raw = event.target.value;
           const next = raw === '' ? 0 : Number(raw);
@@ -224,34 +257,21 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
           emit(Number.isFinite(next) ? String(next) : raw);
         }} />
         : multiline
-          ? <textarea aria-label={label} disabled={readOnly} rows={4} className={textareaClass} value={fixedText} onChange={(event) => { fixedDirty.current = true; setFixedText(event.target.value); emit(event.target.value); }} />
-          : <input aria-label={label} disabled={readOnly} className={inputClass} value={fixedText} onChange={(event) => { fixedDirty.current = true; setFixedText(event.target.value); emit(event.target.value); }} />
+          ? <textarea aria-label={label} disabled={readOnly} rows={4} className={`${textareaClass} ${glow}`} value={fixedText} onChange={(event) => { fixedDirty.current = true; setFixedText(event.target.value); emit(event.target.value); }} />
+          : <input aria-label={label} disabled={readOnly} className={`${inputClass} ${glow}`} value={fixedText} onChange={(event) => { fixedDirty.current = true; setFixedText(event.target.value); emit(event.target.value); }} />
     ) : (
-      <div className="space-y-1.5">
+      <div key="variable" className="space-y-1.5">
         <div className="flex items-center justify-between gap-1">
           <span className="text-[10px] opacity-60">Mix text and variables; drag a field from Input or use the picker.</span>
           <button type="button" disabled={readOnly} aria-expanded={pickerOpen} className="inline-flex shrink-0 items-center gap-1 text-indigo-500 disabled:opacity-50" onClick={() => { picker(!pickerOpen); setEditIndex(null); }}>
             <Braces size={13} /> Insert variable
           </button>
         </div>
-        <div ref={editorRef} role="textbox" aria-label={label} aria-multiline={multiline} aria-readonly={readOnly} tabIndex={readOnly ? -1 : 0}
-          contentEditable={!readOnly} suppressContentEditableWarning
-          className={`${multiline ? textareaClass : inputClass} min-h-9 cursor-text overflow-auto whitespace-pre-wrap break-words`}
-          onInput={(event) => {
-            const next = serializeEditor(event.currentTarget);
-            rememberCaret();
-            if (next !== valueRef.current) changeRef.current(next);
-          }}
-          onFocus={() => { if (lastCaret.current === null) lastCaret.current = valueRef.current.length; }}
-          onKeyUp={rememberCaret}
-          onMouseUp={rememberCaret}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !multiline) event.preventDefault();
-            if (event.key === 'Backspace' || event.key === 'Delete') requestAnimationFrame(rememberCaret);
-          }} />
+        {editor}
         {pickerOpen && !readOnly && <WorkflowVariablePicker fields={fields} onPick={insertAtCaret} onClose={() => picker(false)} />}
       </div>
     )}
+    {hover && replaces && <p className="text-[10px] text-teal-700 dark:text-teal-300">Drop to replace this value</p>}
     {mode === 'variable' && editIndex !== null && variables[editIndex] && !readOnly && <WorkflowVariableTransform source={value} index={editIndex} change={emit} onClose={() => setEditIndex(null)} />}
     {mode === 'variable' && hasVariables && <div aria-live="polite" className={`rounded-lg p-2 whitespace-pre-wrap break-words ${
       resolution?.status === 'invalid' ? 'bg-rose-500/10 text-rose-600 dark:text-rose-300'

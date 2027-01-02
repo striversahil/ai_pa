@@ -230,7 +230,7 @@ test('visual editor UI is feature-flagged and keeps the legacy builder available
   assert.match(builder, /WorkflowCanvasEdge/);
   assert.match(builder, /\{!visual&&<aside/);
   const field = readFileSync(join(FRONTEND_SRC, 'components/integrations/WorkflowVariableField.tsx'), 'utf8');
-  assert.match(field, /application\/workflow-field/);
+  assert.match(field, /useFieldDrop/);
   assert.match(field, /data-variable-index/);
   assert.match(field, /'fixed'/);
   assert.match(field, /'variable'/);

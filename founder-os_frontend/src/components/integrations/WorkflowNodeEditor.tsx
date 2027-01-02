@@ -1,11 +1,12 @@
 "use client";
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check, Clipboard, Pin, Play, X } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { labels, type Graph, type Library, type Step } from '@/integrations/workflows';
 import { buildDataGroups, flattenTree, workflowTestKey, type PreviewField } from '@/integrations/workflow-data';
 import { testStep, useWorkflowPreview, type NodeTest, type RecordChoice } from '@/integrations/useWorkflowPreview';
 import { WorkflowDataExplorer } from './WorkflowDataExplorer';
+import { FieldDragChip, fieldDrag, useFieldDrag } from './WorkflowFieldDrag';
 import { WorkflowRecordPicker } from './WorkflowRecordPicker';
 import { Inspector } from './WorkflowInspector';
 import { VisualFieldContext, type PickerField } from './WorkflowVisualContext';
@@ -87,8 +88,15 @@ export function WorkflowNodeEditor({
   onTest?: (next: { graphKey: string; result?: NodeTest; error?: string } | undefined) => void;
 }) {
   const { preview, error: previewError } = useWorkflowPreview(graph, node.id, json, record, id);
-  const [tab, setTab] = useState<'parameters' | 'settings'>('parameters');
-  const [pane, setPane] = useState<'input' | 'parameters' | 'output'>('parameters');
+  const [chosenTab, setTab] = useState<'parameters' | 'settings'>('parameters');
+  const [chosenPane, setPane] = useState<'input' | 'parameters' | 'output'>('parameters');
+  // Lifting a field brings its possible targets into view; they stay after a
+  // drop and the previous view returns after a cancel.
+  const dragging = !!useFieldDrag().field;
+  const tab = dragging ? 'parameters' : chosenTab, pane = dragging ? 'parameters' : chosenPane;
+  useEffect(() => fieldDrag.subscribe(() => {
+    if (fieldDrag.snapshot().dropped) { setTab('parameters'); setPane('parameters'); }
+  }), []);
   const [recordOpen, setRecordOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [localTest, setTest] = useState<{ graphKey: string; result?: NodeTest; error?: string }>();
@@ -137,6 +145,7 @@ export function WorkflowNodeEditor({
     onClick={() => setPane(key)}>{label}</button>;
   const paneClass = (key: typeof pane, extra: string) => `${pane === key ? 'flex' : 'hidden'} min-h-0 flex-col xl:flex ${extra}`;
   return <div className="absolute inset-0 z-20 flex min-h-0 flex-col bg-[var(--bg-card)]" data-testid="workflow-node-editor">
+    <FieldDragChip />
     <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-card)] p-3">
       <button type="button" className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-indigo-500 hover:bg-indigo-500/10" onClick={onClose}><ArrowLeft size={15} /> Back to canvas</button>
       <div className="min-w-0">

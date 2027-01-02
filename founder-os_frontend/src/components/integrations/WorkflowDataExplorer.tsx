@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Braces, Calendar, ChevronDown, ChevronRight, Database, Hash, List, ToggleLeft, Type } from 'lucide-react';
 import { filterDataGroups, fieldsObject, flattenTree, type DataGroup, type FieldTreeNode, type PreviewField } from '@/integrations/workflow-data';
 import { inputClass } from './gateway-ui';
+import { dragSource, useFieldDrag } from './WorkflowFieldDrag';
 
 function TypeIcon({ type }: { type?: string }) {
   if (type === 'number' || type === 'integer' || type === 'decimal') return <Hash size={11} className="shrink-0 opacity-65" />;
@@ -17,14 +18,12 @@ function countLeaves(nodes: FieldTreeNode[]): number {
   return nodes.reduce((total, node) => total + (node.value !== undefined ? 1 : 0) + countLeaves(node.children), 0);
 }
 
-function DraggableLeaf({ node, depth, status }: { node: FieldTreeNode; depth: number; status: 'ran' | 'not_run' }) {
-  return <div draggable title={node.path} data-field-path={node.path}
-    onDragStart={(event) => {
-      event.dataTransfer.setData('application/workflow-field', node.path);
-      event.dataTransfer.setData('text/plain', node.path);
-      event.dataTransfer.effectAllowed = 'copy';
-    }}
-    className={`group flex cursor-grab items-start justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-indigo-500/10 active:cursor-grabbing ${status === 'not_run' ? 'opacity-60' : ''}`}
+const dragField = (node: FieldTreeNode) => ({ path: node.path, label: node.label, value: node.masked ? undefined : node.value });
+
+function DraggableLeaf({ node, depth, status, readOnly }: { node: FieldTreeNode; depth: number; status: 'ran' | 'not_run'; readOnly: boolean }) {
+  const lifted = useFieldDrag().field?.path === node.path;
+  return <div title={node.path} {...(readOnly ? {} : dragSource(dragField(node)))}
+    className={`group flex items-start justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-indigo-500/10 ${readOnly ? '' : 'cursor-grab select-none'} ${lifted ? 'opacity-40' : status === 'not_run' ? 'opacity-60' : ''}`}
     style={{ marginLeft: `${depth * 12}px` }}>
     <span className="flex min-w-0 items-start gap-1.5">
       <span className="mt-0.5"><TypeIcon type={node.type} /></span>
@@ -36,8 +35,8 @@ function DraggableLeaf({ node, depth, status }: { node: FieldTreeNode; depth: nu
   </div>;
 }
 
-function TreeBranch({ nodes, depth = 0, collapsed, toggle, status }: {
-  nodes: FieldTreeNode[]; depth?: number; collapsed: Set<string>; toggle: (path: string) => void; status: 'ran' | 'not_run';
+function TreeBranch({ nodes, depth = 0, collapsed, toggle, status, readOnly }: {
+  nodes: FieldTreeNode[]; depth?: number; collapsed: Set<string>; toggle: (path: string) => void; status: 'ran' | 'not_run'; readOnly: boolean;
 }) {
   return <div className="space-y-0.5">{nodes.map((node) => <div key={node.path}>
     {node.children.length ? <>
@@ -47,8 +46,8 @@ function TreeBranch({ nodes, depth = 0, collapsed, toggle, status }: {
         <span className="font-medium break-all">{node.label}</span>
         <span className="ml-auto text-[10px] opacity-50">{countLeaves(node.children)}</span>
       </button>
-      {!collapsed.has(node.path) && <TreeBranch nodes={node.children} depth={depth + 1} collapsed={collapsed} toggle={toggle} status={status} />}
-    </> : <DraggableLeaf node={node} depth={depth} status={status} />}
+      {!collapsed.has(node.path) && <TreeBranch nodes={node.children} depth={depth + 1} collapsed={collapsed} toggle={toggle} status={status} readOnly={readOnly} />}
+    </> : <DraggableLeaf node={node} depth={depth} status={status} readOnly={readOnly} />}
   </div>)}</div>;
 }
 
@@ -77,13 +76,12 @@ export function WorkflowDataExplorer({ groups, rawFields, readOnly = false }: {
       </div>
     </div>
     <input aria-label="Search input fields" className={inputClass} placeholder="Search earlier nodes, fields or values" value={query} onChange={(event) => search(event.target.value)} />
-    <p className="text-[10px] opacity-55">Drag a field into a Variable input, or insert it from the field picker.</p>
+    <p className="text-[10px] opacity-55">Drag a field onto any highlighted setting, or insert it from the field picker.</p>
     {view === 'json' ? <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--bg-input)] p-2 text-[11px]">{JSON.stringify(fieldsObject(rawFields), null, 2)}</pre>
       : view === 'table' ? <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-[var(--border-card)]">
         <table className="w-full text-left text-[11px]"><thead className="sticky top-0 bg-[var(--bg-card)]"><tr><th className="p-1.5">Node</th><th className="p-1.5">Field</th><th className="p-1.5">Value</th></tr></thead>
-          <tbody>{rows.map(({ group, node }) => <tr key={`${group.id}:${node.path}`} draggable={!readOnly} title={node.path}
-            onDragStart={(event) => { event.dataTransfer.setData('application/workflow-field', node.path); event.dataTransfer.setData('text/plain', node.path); event.dataTransfer.effectAllowed = 'copy'; }}
-            className="cursor-grab border-t border-[var(--border-card)] hover:bg-indigo-500/10">
+          <tbody>{rows.map(({ group, node }) => <tr key={`${group.id}:${node.path}`} title={node.path} {...(readOnly ? {} : dragSource(dragField(node)))}
+            className={`border-t border-[var(--border-card)] hover:bg-indigo-500/10 ${readOnly ? '' : 'cursor-grab select-none'}`}>
             <td className="p-1.5 align-top opacity-70">{group.label}</td><td className="p-1.5 align-top break-all">{node.label}</td>
             <td className="p-1.5 align-top break-all text-teal-600 dark:text-teal-300">{node.value ?? <span className="opacity-45">Not run yet</span>}</td>
           </tr>)}
@@ -96,7 +94,7 @@ export function WorkflowDataExplorer({ groups, rawFields, readOnly = false }: {
               <strong className="truncate text-[11px]">{group.label}</strong>
               <span className="ml-auto text-[10px] opacity-50">{group.status === 'ran' ? `${countLeaves(group.fields)} field${countLeaves(group.fields) === 1 ? '' : 's'}` : 'Not run yet'}</span>
             </div>
-            <div className="p-1"><TreeBranch nodes={group.fields} collapsed={collapsed} toggle={toggle} status={group.status} /></div>
+            <div className="p-1"><TreeBranch nodes={group.fields} collapsed={collapsed} toggle={toggle} status={group.status} readOnly={readOnly} /></div>
           </div>)}
           {!filtered.length && <p className="rounded-xl border border-dashed border-[var(--border-card)] p-3 text-center opacity-60">No matching input fields</p>}
         </div>}
