@@ -14,6 +14,7 @@ import { notifyOnce } from '../workflows/delivery';
 import { createTasksForRule } from './tasks';
 import { recordAssignmentException } from './exceptions';
 import { matchTrace } from './matching';
+import { notifyItems } from './plan';
 import type { EvalRow } from './conditions';
 import type { Rule } from './rules';
 
@@ -53,18 +54,9 @@ export async function applyRuleActions(env: any, entry: EvalRow, matched: Rule[]
     const items: NotifyItem[] = [];
     const missing: string[] = [];
     for (const a of notifyActions) {
-      const ids = (Array.isArray(a.params?.employeeIds) ? (a.params!.employeeIds as unknown[]) : [])
-        .map((x) => String(x ?? '').trim())
-        .filter(Boolean);
-      if (!ids.length) {
-        missing.push('(no recipients)');
-        continue;
-      }
-      const title = String(a.params?.title ?? matched[0]?.name ?? entry.eventType ?? 'Operations event').slice(0, 200);
-      const body = String(a.params?.body ?? `${entry.entityType ?? ''} ${entry.entityId ?? ''}`.trim()).slice(0, 1000);
-      for (const emp of ids) {
-        items.push({ employeeId: emp, title, body, entityType: entry.entityType, entityId: entry.entityId });
-      }
+      const planned = notifyItems(matched[0], a, entry);
+      if (!planned.length) missing.push('(no recipients)');
+      items.push(...planned);
     }
     for(const [index,item] of items.entries()) {
       notified+=await notifyOnce(env,JSON.stringify(['ops',entry.id,index,item.employeeId]),item);

@@ -15,6 +15,7 @@ import { prisma } from '../../shared/prisma-d1';
 import { projectRuleTask } from '../core/projectors';
 import { recordAssignmentException } from './exceptions';
 import { notifyAndBroadcast } from './notify';
+import { taskCategory, taskHours, taskTitle } from './plan';
 import type { EvalRow } from './conditions';
 import type { Rule } from './rules';
 
@@ -34,25 +35,9 @@ export interface TaskOutcome {
   exceptions: number;
 }
 
-function taskCategory(rule: Rule, params: TaskActionParams): string {
-  const explicit = String(params.category ?? '').trim();
-  if (explicit) return explicit.slice(0, 60);
-  // Stable per eventType so a second event of the same kind converges onto the
-  // same open task instead of opening a twin.
-  return `ops:${String(rule.eventType || 'event').slice(0, 56)}`;
-}
-
-function taskTitle(rule: Rule, params: TaskActionParams, entry: EvalRow): string {
-  const explicit = String(params.title ?? '').trim();
-  if (explicit) return explicit.slice(0, 200);
-  const who = [entry.entityType, entry.entityId].filter(Boolean).join(' ');
-  return `${rule.name || rule.eventType}${who ? ` · ${who}` : ''}`.slice(0, 200);
-}
-
 function dueFrom(params: TaskActionParams): string | null {
-  const hours = Number(params.dueInHours);
-  if (!Number.isFinite(hours) || hours <= 0) return null;
-  return new Date(Date.now() + Math.min(hours, 24 * 365) * 3_600_000).toISOString();
+  const hours = taskHours(params);
+  return hours ? new Date(Date.now() + hours * 3_600_000).toISOString() : null;
 }
 
 /** Provenance + lifecycle skeleton, straight into the helper sidecar. */
