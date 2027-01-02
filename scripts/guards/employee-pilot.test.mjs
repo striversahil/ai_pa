@@ -73,3 +73,11 @@ test('IST overnight schedule excludes Sundays and a Monday holiday',()=>{
  const days=windows(at,'22:00','06:00',new Set(['2026-12-28']));
  assert.equal(deadline(at,180,'shift',{shift:days}),Date.parse('2026-12-29T01:00:00+05:30'));
 });
+
+test('company hours belong to the preview envelope, including stale-only selections',async()=>{
+ const request={policy:{...policy,employees:[],assignment:{...policy.assignment,clock:'company'}},
+   open:'10:00',close:'18:00',selection:[{source:'old',version:'prior'}]};
+ const report=await simulate({},request,[],0);
+ assert.equal(report.results[0].status,'stale');
+ await assert.rejects(simulate({}, {...request,open:'bad'},[],0));
+});

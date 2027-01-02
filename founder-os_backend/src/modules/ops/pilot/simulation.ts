@@ -45,13 +45,16 @@ export function readPolicy(input:any):Policy {
         (schedule===input.assignment && level.recipient==='owner')) bad();
     }
   }
-  if (input.assignment.clock==='shift' || ([input.assignment.clock,input.completionTime.clock].includes('company') && (typeof input.open!=='string' || typeof input.close!=='string'))) bad();
+  if (input.assignment.clock==='shift') bad();
   return {rule:'procurement.sourcing',version:1,team:'procurement',ownership:input.ownership,
     employees:input.employees,completion:input.completion,assignment:input.assignment,completionTime:input.completionTime};
 }
 
 export async function simulate(db:D1Database,input:any,rows:any[],now=Date.now()) {
   const p=readPolicy(input.policy);
+  if ([p.assignment.clock,p.completionTime.clock].includes('company')) {
+    if (parseTime(input.open)===parseTime(input.close)) throw new Error('Invalid preview');
+  }
   const selected=input.selection;
   if (!Array.isArray(selected) || selected.length>25 || selected.some(x=>!x || typeof x.source!=='string' ||
     typeof x.version!=='string' || !x.version)) throw new Error('Invalid preview');
@@ -66,6 +69,7 @@ export async function simulate(db:D1Database,input:any,rows:any[],now=Date.now()
   const assignment=p.ownership==='shared';
   const clock=(assignment?p.assignment:p.completionTime).clock;
   const start=date(now),end=date(now+89*day);
+  if (!eligible.size) return {at:now,results:result};
   const off=clock==='continuous'?new Set<string>():await holidaySet(start,end);
   const company=clock==='company'?windows(now,input.open,input.close,off):[];
   const ids=p.employees;
