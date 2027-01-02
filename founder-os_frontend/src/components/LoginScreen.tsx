@@ -5,7 +5,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { setDeviceMode } from "@/attendance/storage";
 
 export default function LoginScreen() {
-  const { login, loading } = useAuth();
+  const { login, loading, authNotice } = useAuth();
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] p-4">
       <div className="w-full max-w-md rounded-[var(--radius-card)] border border-[var(--border-card)] bg-[var(--bg-card)] p-8 text-center shadow-[var(--shadow-soft)]">
@@ -27,6 +27,11 @@ export default function LoginScreen() {
           </svg>
           {loading ? "Checking session…" : "Sign in with Google"}
         </button>
+        {authNotice ? (
+          <p role="alert" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-caption font-semibold text-amber-700 dark:text-amber-300">
+            {authNotice}
+          </p>
+        ) : null}
         <p className="mt-5 text-caption text-[var(--text-tertiary)]">
           Access is restricted to authorized Google accounts.
         </p>

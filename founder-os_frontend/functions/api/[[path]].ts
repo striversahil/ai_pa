@@ -23,6 +23,10 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   const dest = new URL('/api' + url.pathname.replace(/^\/api/, '') + url.search, target);
   const upstream = new Request(dest.toString(), request);
   upstream.headers.set('origin', target);
+  // Preserve the real client IP for the Worker's per-IP auth limiter even if
+  // Cloudflare rewrites cf-connecting-ip on the Pages -> Worker subrequest.
+  const clientIp = request.headers.get('cf-connecting-ip');
+  if (clientIp) upstream.headers.set('x-fos-client-ip', clientIp);
   if (env.STAGING_PROXY_SECRET) upstream.headers.set('x-fos-proxy-secret', env.STAGING_PROXY_SECRET as string);
   const res = await fetch(upstream);
   // LIVE HUB (GET /api/events): a WebSocket upgrade answers 101 with the socket

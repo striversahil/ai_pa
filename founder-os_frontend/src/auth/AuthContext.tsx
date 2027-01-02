@@ -19,6 +19,8 @@ interface AuthContextValue {
   exitViewAs: () => Promise<void>;
   /** Non-null when HR has deactivated this employee (server-enforced). */
   inactiveMessage: string | null;
+  /** Friendly auth notice (e.g. rate limited) shown on the login screen. */
+  authNotice: string | null;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -28,32 +30,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [viewAsBusy, setViewAsBusy] = useState(false);
   const [inactiveMessage, setInactiveMessage] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const pre = typeof window !== "undefined"
-        ? ((window as any).__fosPreload?.auth as Promise<AuthUserMe | null> | undefined)
+        ? ((window as any).__fosPreload?.auth as Promise<{
+            ok: boolean; status: number; body: any;
+          } | undefined>)
         : undefined;
       if (pre) {
         delete (window as any).__fosPreload.auth;
         const preloaded = await pre;
         if (preloaded) {
-          setInactiveMessage(null);
-          setMe(preloaded);
-          return;
+          const body = preloaded.body;
+          if (preloaded.ok && body?.user) {
+            setInactiveMessage(null);
+            setAuthNotice(null);
+            setMe(body as AuthUserMe);
+            return;
+          }
+          if (preloaded.status === 403 && body?.code === "EMPLOYEE_INACTIVE") {
+            setInactiveMessage(String(body?.error || "Your employee account is inactive in HR."));
+            setAuthNotice(null);
+            setMe(null);
+            return;
+          }
+          if (preloaded.status === 401) {
+            setInactiveMessage(null);
+            setAuthNotice(null);
+            setMe(null);
+            return;
+          }
+          if (preloaded.status === 429) {
+            setInactiveMessage(null);
+            setAuthNotice(String(body?.error || "Too many requests — please wait a moment and try again."));
+            setMe(null);
+            return;
+          }
+          // Network/5xx: fall through to one normal fetch.
         }
-        // Null means 401 OR a 403 EMPLOYEE_INACTIVE — fetch once to tell them apart.
       }
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (res.ok) {
         setInactiveMessage(null);
+        setAuthNotice(null);
         setMe(await res.json());
       } else {
         const body = await res.json().catch(() => null);
         if (res.status === 403 && body?.code === "EMPLOYEE_INACTIVE") {
           setInactiveMessage(String(body?.error || "Your employee account is inactive in HR."));
+          setAuthNotice(null);
         } else {
           setInactiveMessage(null);
+          setAuthNotice(res.status === 429
+            ? String(body?.error || "Too many requests — please wait a moment and try again.")
+            : null);
         }
         setMe(null);
       }
@@ -84,6 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await fetch("/api/auth/view-as", { method: "DELETE" }).catch(() => {});
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     setInactiveMessage(null);
+    setAuthNotice(null);
     setMe(null);
   }, []);
 
@@ -125,6 +158,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         enterViewAs,
         exitViewAs,
         inactiveMessage,
+        authNotice,
       }}
     >
       {children}

@@ -44,12 +44,12 @@ var a=localStorage.getItem('app_accent_v1');
 if(a&&/^#[0-9a-fA-F]{6}$/.test(a))d.style.setProperty('--color-brand-indigo',a);
 }catch(e){}})();`;
 
-// Start the shell's first GETs while the JS/CSS is still downloading. Auth,
-// workspaces, notifications and chat channels are independent requests; without
-// this each one waited for hydration -> auth response -> component mount.
-// Consumers in AuthContext / workspaces / notifications / chat consume each
-// promise once, then fall back to normal fetches for every later refresh.
-const PRELOAD_BOOTSTRAP = `(function(){try{var w=window;if(!w.__fosPreload)w.__fosPreload={};var get=function(k,u){w.__fosPreload[k]=fetch(u,{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).catch(function(){return null})};get('auth','/api/auth/me');get('workspaces','/api/session/workspaces');get('notifications','/api/notifications?status=all&limit=200');get('channels','/api/chat/channels');}catch(e){}})();`;
+// Start the shell's first GETs while the JS/CSS is still downloading. Auth is
+// probed first with its HTTP status so a 401 login page never fires a second
+// /api/auth/me (AuthContext used to refetch to tell 401 from 403). The other
+// three data preloads start only after a real session is confirmed, so a
+// logged-out visit does not send three guaranteed 401 API requests.
+const PRELOAD_BOOTSTRAP = `(function(){try{var w=window;if(!w.__fosPreload)w.__fosPreload={};w.__fosPreload.auth=fetch('/api/auth/me',{cache:'no-store'}).then(function(r){return r.text().then(function(t){var b=null;try{b=t?JSON.parse(t):null}catch(e){}return {ok:r.ok,status:r.status,body:b};});}).catch(function(){return {ok:false,status:0,body:null};});w.__fosPreload.auth.then(function(a){if(!a||!a.ok)return;var get=function(k,u){w.__fosPreload[k]=fetch(u,{cache:'no-store'}).then(function(r){return r.ok?r.json():null}).catch(function(){return null})};get('workspaces','/api/session/workspaces');get('notifications','/api/notifications?status=all&limit=200');get('channels','/api/chat/channels');});}catch(e){}})();`;
 
 export default function RootLayout({
   children,

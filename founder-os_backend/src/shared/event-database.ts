@@ -73,6 +73,20 @@ function countedStatement(db: D1Database, statement: D1PreparedStatement, table?
   return adapter;
 }
 
+/** Synthetic read auditing writes one core_log row per SQL read and per GET.
+ *  Production disables it by default via wrangler.toml (EVENT_READ_CAPTURE=off)
+ *  after the login/D1 write-amplification incident; business events and physical
+ *  row-change triggers stay on in every environment. Set on explicitly to test. */
+export function readCaptureEnabled(env: any): boolean {
+  return String(env?.EVENT_READ_CAPTURE ?? 'on').trim().toLowerCase() !== 'off';
+}
+
+/** Wrap DB with read observation only when the environment allows it. */
+export function withEventDatabase<T extends Record<string, any>>(env: T): T {
+  if (!env || !readCaptureEnabled(env) || !env.DB) return env;
+  return { ...env, DB: eventDatabase(env.DB) };
+}
+
 export function eventDatabase(db: D1Database): D1Database {
   if (!db?.prepare || !db.batch) return db;
   const found = wrapped.get(db);

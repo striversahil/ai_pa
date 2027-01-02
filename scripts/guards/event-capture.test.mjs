@@ -6,12 +6,13 @@ import { join } from 'node:path';
 import { BACKEND_DIR, bundleWorkerToFile } from './_bundle.mjs';
 import { syncCapture, planCapture, schemaQuery, triggerQuery } from '../../founder-os_backend/scripts/event-capture.mjs';
 
-const { enquiryTransitions, useReadTrace, logStatementIfRow, pilotPreview, listRecorded, eventDatabase, recordRead, readTarget, dispatchOps, enqueueUnmatched } = await import(await bundleWorkerToFile([
+const { enquiryTransitions, useReadTrace, logStatementIfRow, pilotPreview, listRecorded, eventDatabase, recordRead, readTarget, dispatchOps, enqueueUnmatched, readCaptureEnabled, withEventDatabase } = await import(await bundleWorkerToFile([
   ['enquiryTransitions','modules/enquiries/transitions.ts'], ['useReadTrace','shared/event-database.ts'],
   ['logStatementIfRow','shared/core-log.ts'], ['pilotPreview','modules/ops/pilot/preview.ts'],
   ['listRecorded', 'modules/ops/recorded.ts'], ['eventDatabase', 'shared/event-database.ts'],
   ['recordRead', 'worker/read-event.ts'], ['readTarget', 'shared/event-reads.ts'],
   ['dispatchOps', 'modules/ops/dispatch.ts'], ['enqueueUnmatched', 'modules/ops/queue.ts'],
+  ['readCaptureEnabled', 'shared/event-database.ts'], ['withEventDatabase', 'shared/event-database.ts'],
 ]));
 
 function fixture() {
@@ -49,6 +50,17 @@ function fixture() {
   } });
   return { sql, db, rows, apply, log: () => rows('SELECT rowid,* FROM core_log ORDER BY rowid') };
 }
+
+test('synthetic read capture can be switched off per environment', () => {
+  const raw = { prepare() {}, async batch() { return []; } };
+  assert.equal(readCaptureEnabled({}), true);
+  assert.equal(readCaptureEnabled({ EVENT_READ_CAPTURE: 'on' }), true);
+  assert.equal(readCaptureEnabled({ EVENT_READ_CAPTURE: 'off' }), false);
+  assert.equal(withEventDatabase({ DB: raw, EVENT_READ_CAPTURE: 'off' }).DB, raw);
+  const wrapped = withEventDatabase({ DB: raw, EVENT_READ_CAPTURE: 'on' });
+  assert.notEqual(wrapped.DB, raw);
+  assert.equal(typeof wrapped.DB.prepare, 'function');
+});
 
 test('raw writes, cascades and multiple rows are recorded in order without exposing data', () => {
   const { sql, log } = fixture();

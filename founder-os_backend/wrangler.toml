@@ -19,6 +19,13 @@ rules = [
 binding = "AP_FLOW"
 service = "ap-flow"
 
+[vars]
+# Login/D1 write-amplification guard (2027-01-01): synthetic database.read +
+# api.read observations add one core_log write per SQL read/GET. Disabled in
+# production until D1 capacity + core_log retention are reviewed (architecture
+# §12.1-12.2). Business events and physical row-change triggers remain active.
+EVENT_READ_CAPTURE = "off"
+
 [triggers]
 # Router pattern: ONE `* * * * *` Cron Trigger (free plan, ≤3 allowed per worker).
 # The scheduled handler runs every minute and routes by UTC minute alignment:
@@ -113,6 +120,7 @@ workers_dev = true
 
 [env.staging.vars]
 AUTH_PUBLIC_ORIGIN = "https://founder-os-frontend-staging.pages.dev"
+EVENT_READ_CAPTURE = "on"
 
 [env.staging.triggers]
 crons = []

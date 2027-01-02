@@ -30,8 +30,9 @@ import { setGatewayMetricSink } from '../shared/ai-gateway-parts/metrics';
 import { recordKeyCall } from './ai-gateway-health';
 import { readViewAsCookie, isReadOnlyViewAsRequest, clearViewAsCookieHeader } from '../modules/auth/view-as-pure';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { eventDatabase, useReadTrace, type ReadTrace } from '../shared/event-database';
+import { readCaptureEnabled, useReadTrace, withEventDatabase, type ReadTrace } from '../shared/event-database';
 import { recordRead } from './read-event';
+import { authRateLimit } from './auth-rate-limit';
 import { isSalesDataPath } from '../modules/auth/sales-data-gate';
 
 const readScope = new AsyncLocalStorage<ReadTrace>();
@@ -60,6 +61,8 @@ export type Bindings = {
    *  from the Pages proxy (`x-fos-proxy-secret`); browsers hit Pages. */
   STAGING_PROXY_SECRET?: string;
   ALLOWED_ORIGINS?: string;
+  /** Synthetic read audit toggle: 'off' disables database.read/api.read writes. */
+  EVENT_READ_CAPTURE?: string;
   TOKEN_WEBHOOK_KEY?: string;
   LINKEDIN_CLIENT_ID?: string;
   LINKEDIN_CLIENT_SECRET?: string;
@@ -524,20 +527,10 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     maxAge: 86400,
   }));
 
-  // Lightweight auth rate limit: 30 req/min per IP on login/callback/me/logout.
-  // In-memory per-isolate; good enough to blunt credential-stuffing/ID scans.
-  const authHits = new Map<string, { count: number; resetAt: number }>();
-  app.use('/api/auth/*', async (c, next) => {
-    const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-    const now = Date.now();
-    const entry = authHits.get(ip);
-    if (!entry || now > entry.resetAt) authHits.set(ip, { count: 1, resetAt: now + 60_000 });
-    else {
-      entry.count += 1;
-      if (entry.count > 30) return c.json({ error: 'Too many requests — retry in a minute' }, 429);
-    }
-    await next();
-  });
+  // Scoped auth rate limit: separate per-route, per-IP buckets (login start /
+  // callback, /me, logout, view-as, admin fallback). /me runs on every page
+  // load and must never consume the login budget.
+  app.use('/api/auth/*', authRateLimit());
 
   // Edge/browser response caching. Business/customer payloads are never
   // browser-cached (no-store) — proxies must not retain copies. Only the
@@ -572,7 +565,7 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
 
   // Boot middleware: warm/ensure the automation engine for automation routes.
   app.use('*', async (c, next) => {
-    c.env = { ...c.env, DB: eventDatabase(c.env.DB) };
+    c.env = withEventDatabase({ ...c.env });
     bootstrapEnv(c.env);
     const path = new URL(c.req.url).pathname;
     if (BOOT_PATH_RE.test(path)) {
@@ -618,7 +611,7 @@ export function createApp(): Hono<{ Bindings: Bindings }> {
     if (trace && me.isRoot && c.req.header('x-fos-trace') === '1') {
       c.header('X-FOS-Reads', [trace.id, trace.issued, trace.recorded, trace.excluded, trace.helpers].join(','));
     }
-    if (c.req.method === 'GET' && c.res.status >= 200 && c.res.status < 300) {
+    if (readCaptureEnabled(c.env) && c.req.method === 'GET' && c.res.status >= 200 && c.res.status < 300) {
       background(c, recordRead(c.env.DB, c.req.routePath, me));
     }
   });
