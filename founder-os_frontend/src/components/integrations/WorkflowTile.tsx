@@ -3,14 +3,14 @@ import { memo,useEffect,useRef,useState,type ReactNode } from 'react';
 import { Handle,Position } from '@xyflow/react';
 import { Clock3,GitBranch,Zap,Mail,MessageCircle,Megaphone,Bell,SquareCheck,StickyNote,Octagon,Hand,
   Sparkles,Repeat,Hourglass,Database,Pencil,Workflow as WorkflowIcon,Braces,Merge,AlarmClock,ListFilter,
-  CheckCircle2,XCircle,MinusCircle,Power,Loader2,MoreHorizontal,Pin,Play,Plus,Trash2,X } from 'lucide-react';
+  CheckCircle2,XCircle,MinusCircle,Power,Loader2,MoreHorizontal,Pin,Play,Plus,Send,Trash2,X } from 'lucide-react';
 import { labels,ports,type Step } from '@/integrations/workflows';
 import { triggerText,triggerTitle } from '@/integrations/workflow-triggers';
 import { glyph,stepIcon } from './WorkflowGlyph';
 import type { NodeRun,NodeTone } from '@/integrations/workflow-run';
 import type { TileData } from '@/integrations/useCanvasNodes';
 
-const icons:Record<string,typeof Zap>={trigger:Zap,wait:Clock3,wait_event:Hourglass,condition:GitBranch,filter:ListFilter,foreach:Repeat,search:Database,update:Pencil,set_output:Braces,run_workflow:WorkflowIcon,ai:Sparkles,email:Mail,campaign:Megaphone,whatsapp:MessageCircle,task:SquareCheck,notify:Bell,note:StickyNote,approval:Hand,stop:Octagon};
+const icons:Record<string,typeof Zap>={trigger:Zap,wait:Clock3,wait_event:Hourglass,condition:GitBranch,filter:ListFilter,foreach:Repeat,search:Database,update:Pencil,set_output:Braces,run_workflow:WorkflowIcon,send_event:Send,ai:Sparkles,email:Mail,campaign:Megaphone,whatsapp:MessageCircle,task:SquareCheck,notify:Bell,note:StickyNote,approval:Hand,stop:Octagon};
 export function symbol(kind:string) {
   const Icon=kind==='merge'?Merge:kind==='sla'?AlarmClock:icons[kind]||Zap;
   const bg=kind==='trigger'?'bg-indigo-600':kind==='condition'?'bg-violet-600':['wait','wait_event','approval','note','foreach'].includes(kind)?'bg-amber-500':kind==='ai'?'bg-violet-600':kind==='stop'?'bg-slate-500':'bg-teal-600';
@@ -28,6 +28,7 @@ function tileText(n:Step) {
   if(n.kind==='update') return `${n.target||''} ${Object.keys(n.fields||{}).join(', ')}`;
   if(n.kind==='ai') return n.operation||'ai';
   if(n.kind==='run_workflow') return n.workflowId||'choose workflow';
+  if(n.kind==='send_event') return String(n.eventName||'name the event');
   if(n.kind==='set_output') return `${(n.outputs||[]).length} value(s)`;
   if(n.kind==='approval') return n.body||'approval';
   return n.template?.name||n.subject||n.body||n.purpose||labels[n.kind];

@@ -4,6 +4,7 @@ import { record } from '../ap-flow/messaging/audit';
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { trigger,type Data } from './engine';
 import { advance, enrollPage } from './runner';
+import { STARTED_ELSEWHERE } from './inputs';
 
 /** Carry a run that was just started, approved or retried as far as it can go now,
  * with any sub-workflows. What is left (a real wait, or work past the time budget)
@@ -38,7 +39,7 @@ export async function checkTrigger(env:any,actor:string,id:string,now:Date) {
     AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)`).bind(id).first();
   let w=await read();
   const t=w&&trigger(JSON.parse(w.graph));
-  check(t&&!['manual','handover','webhook','form'].includes(t.mode),'Select a live workflow that starts by itself');
+  check(t&&!['manual','handover',...STARTED_ELSEWHERE].includes(t.mode),'Select a live workflow that starts by itself');
   await record(db,actor,id,'check trigger',[db.prepare("UPDATE hlp_workflow SET error='' WHERE id=?").bind(id)]);
   for(let i=0;i<20;i++) {
     const cursor=w.cursor;

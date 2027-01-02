@@ -7,7 +7,7 @@ export { simulate,simulation } from './simulate';
 export type { RunEvent } from './simulate';
 import { validateExtra } from './steps';
 import { checkEvent,transitions } from './events';
-import { recordFree,validateInputs } from './inputs';
+import { EVENT_NAME,recordFree,STARTED_ELSEWHERE,validateInputs } from './inputs';
 import { validateSchedule } from './schedule';
 import { validateStageMove } from './stage-moves';
 import { getPath,interpolate,validateReferences,type Loop } from './expressions';
@@ -39,7 +39,7 @@ export function validate(g:Graph,strict=true) {
   if (!strict) return;
   checkEvent(start);
   validateInputs(start);
-  check(['created','updated','changed','schedule','manual','business','handover','webhook','form'].includes(start.mode),'Select a trigger');
+  check(['created','updated','changed','schedule','manual','business','handover',...STARTED_ELSEWHERE].includes(start.mode),'Select a trigger');
   if (start.mode==='changed') check(base.includes(start.field) && !start.field.includes('.') && start.source!=='payments','Choose a stored field');
   if (start.source==='payments') check(['schedule','manual'].includes(start.mode),'Use a schedule for computed balances');
   if (start.mode==='schedule') validateSchedule(start);
@@ -108,7 +108,13 @@ export function validate(g:Graph,strict=true) {
     if (n.kind==='run_workflow') {
       check(typeof n.workflowId==='string'&&validId(n.workflowId),'Choose a published workflow');
       check(Number.isInteger(n.revision)&&n.revision>=1,'Pin a published version');
-      check(n.inputs===undefined || (Array.isArray(n.inputs)&&n.inputs.length<=20&&n.inputs.every((i:Data)=>i&&/^[a-zA-Z][\w]{0,40}$/.test(String(i.name||''))&&typeof i.value==='string')),'Invalid sub-workflow inputs');
+    }
+    if (n.kind==='send_event') {
+      check(EVENT_NAME.test(String(n.eventName||'')),'Name the event to send, such as order.paid');
+      check(start.mode!=='custom'||start.eventName!==n.eventName,'A workflow cannot send the event that starts it');
+    }
+    if (['run_workflow','send_event'].includes(n.kind)) {
+      check(n.inputs===undefined || (Array.isArray(n.inputs)&&n.inputs.length<=20&&n.inputs.every((i:Data)=>i&&/^[a-zA-Z][\w]{0,40}$/.test(String(i.name||''))&&typeof i.value==='string')),'Give every value a name, using letters, numbers and _');
     }
     if (n.kind==='set_output') check(Array.isArray(n.outputs)&&n.outputs.length>=1&&n.outputs.length<=20&&n.outputs.every((o:Data)=>o&&/^[a-zA-Z][\w]{0,40}$/.test(o.name)&&typeof o.value==='string'),'Add named output values');
     if (n.kind==='approval') check(typeof n.body==='string'&&n.body.trim(),'Describe the approval request');

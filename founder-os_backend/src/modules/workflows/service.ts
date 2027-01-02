@@ -11,7 +11,7 @@ import { enrollment } from './runner';
 import { preparePublication } from './actions';
 import { current } from './records';
 import { visibility,permissions } from './access';
-import { recordFree,startInput } from './inputs';
+import { checkCall,recordFree,startInput } from './inputs';
 import { ensureHook } from './hooks';
 import type { MeResponse } from '../auth/types';
 import { slaTemplates } from './templates';
@@ -23,6 +23,7 @@ export const CLASSIFICATIONS=['general-automation','task-automation','sla-policy
 export function classifyGraph(graph:Graph):string {
   if(graph.nodes.some(n=>n.kind==='sla')) return 'sla-policy';
   if(trigger(graph)?.mode==='handover') return 'event-resolution';
+  if(trigger(graph)?.mode==='called') return 'sub-workflow';
   if(graph.nodes.some(n=>['run_workflow'].includes(n.kind))&&graph.nodes.every(n=>['trigger','run_workflow','set_output','stop','note'].includes(n.kind))) return 'sub-workflow';
   if(graph.nodes.some(n=>['transition','task','foreach','update','merge','aggregate','filter','router','switch','wait','wait_event','search'].includes(n.kind))) return 'task-automation';
   if(graph.nodes.some(n=>['notify','email','whatsapp','campaign'].includes(n.kind))) return 'notification-policy';
@@ -32,11 +33,13 @@ export function classifyGraph(graph:Graph):string {
 export async function library(env:any) {
   const [employees,workflows]=await Promise.all([
     env.DB.prepare('SELECT id,name FROM HumanResourcesMember WHERE deleted=0 AND active=1 ORDER BY name').all(),
-    env.DB.prepare(`SELECT w.id,w.name,w.live AS revision FROM hlp_workflow w
+    env.DB.prepare(`SELECT w.id,w.name,w.live AS revision,(SELECT j.value FROM json_each(v.graph,'$.nodes') j WHERE json_extract(j.value,'$.kind')='trigger') start
+      FROM hlp_workflow w JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=w.live
       WHERE w.live IS NOT NULL AND w.enabled=1 AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)
       ORDER BY w.name LIMIT 100`).all(),
   ]);
-  return {sandbox:isolated(env),employees:employees.results,workflows:workflows.results,updates:UPDATE_FIELDS,ops,stages:STAGE_FIELDS,
+  return {sandbox:isolated(env),employees:employees.results,
+    workflows:workflows.results.map(({start,...w}:Data)=>{const t=JSON.parse(start||'{}');return {...w,mode:t.mode||'',eventName:t.eventName||'',accepts:t.accepts||[]};}),updates:UPDATE_FIELDS,ops,stages:STAGE_FIELDS,
     businessEvents,transitions,templates:slaTemplates(),
     features:{visualEditor:visualEditorEnabled(env)},
     nodeFields:fieldCatalog(),nodeOutputs,
@@ -47,10 +50,12 @@ async function checkSubflows(db:any,graph:Graph,selfId:string,seen:Set<string>,d
   for(const n of graph.nodes.filter(n=>n.kind==='run_workflow')){
     check(n.workflowId!==selfId,'A workflow cannot call itself');
     check(!seen.has(n.workflowId),'Sub-workflow cycle detected');
-    const row=await db.prepare(`SELECT w.enabled,v.graph FROM hlp_workflow w JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=?
+    const row=await db.prepare(`SELECT w.enabled,w.name,v.graph FROM hlp_workflow w JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=?
       WHERE w.id=? AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)`).bind(n.revision,n.workflowId).first();
     check(row&&row.enabled,'Sub-workflow must be published and active');
     check(!recordFree(trigger(graph))||recordFree(trigger(JSON.parse(row.graph))),'That sub-workflow needs a CRM record, which this trigger does not have');
+    const child=trigger(JSON.parse(row.graph));
+    if(child.mode==='called') checkCall(child,n.inputs||[],row.name);
     await checkSubflows(db,JSON.parse(row.graph),selfId,new Set([...seen,n.workflowId]),depth+1);
   }
 }
@@ -171,7 +176,7 @@ export async function command(env:any,actor:string,input:Data,now=new Date(),emi
   validate(graph);
   const t=trigger(graph);
   // It accepts data from outside the CRM, so going live is the owner account's decision.
-  if(t.mode==='webhook') check((await db.prepare('SELECT isRoot FROM auth_user WHERE id=?').bind(actor).first())?.isRoot,'Only the owner account can activate a webhook workflow');
+  if(['webhook','custom'].includes(t.mode)) check((await db.prepare('SELECT isRoot FROM auth_user WHERE id=?').bind(actor).first())?.isRoot,'Only the owner account can activate a webhook or custom event workflow');
   const cap=t.cap===undefined?2:t.cap;
   check(isExpressionValue(t.cap)||(Number.isInteger(cap)&&cap>=1&&cap<=10),'Daily cap must be 1–10');
   if(!resume) {

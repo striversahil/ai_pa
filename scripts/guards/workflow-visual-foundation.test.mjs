@@ -245,7 +245,7 @@ test('visual editor flag defaults off, is on only in staging, and library expose
   const toml = readFileSync(join(BACKEND_DIR, 'wrangler.toml'), 'utf8');
   assert.match(toml, /\[vars\][\s\S]*?WORKFLOW_VISUAL_EDITOR = "off"[\s\S]*?\[triggers\]/);
   assert.match(toml, /\[env\.staging\.vars\][\s\S]*?WORKFLOW_VISUAL_EDITOR = "on"[\s\S]*?\[env\.staging\.triggers\]/);
-  const { db } = sqliteD1(['HumanResourcesMember', 'hlp_workflow', 'hlp_workflow_archive']);
+  const { db } = sqliteD1(['HumanResourcesMember', 'hlp_workflow', 'hlp_workflow_version', 'hlp_workflow_archive']);
   const env = { DB: db };
   assert.equal((await be.library(env)).features.visualEditor, false);
   assert.equal((await be.library({ ...env, WORKFLOW_VISUAL_EDITOR: 'on' })).features.visualEditor, true);

@@ -1,7 +1,7 @@
 // The "What happens next?" panel: shelves of steps and triggers, its search, and
 // how a picked step joins the workflow.
 import { labels, makeStep, ports, type Graph, type Library, type Step } from './workflows';
-import { arrivalTriggers, eventTriggers, manualTriggers, recordTriggers, scheduleTriggers, timedTriggers, whatsappTrigger, type TriggerChoice } from './workflow-triggers';
+import { arrivalTriggers, eventTriggers, linkedTriggers, manualTriggers, recordTriggers, scheduleTriggers, timedTriggers, whatsappTrigger, type TriggerChoice } from './workflow-triggers';
 
 /** Picking an entry adds a step (`kind`), changes the trigger, or opens another shelf. */
 export type Entry = { key: string; title: string; text: string; icon: string; words?: string;
@@ -34,7 +34,7 @@ function stepShelves(): Shelf[] {
       { title: 'Popular', entries: [step('condition', 'If / else', 'Send the run down one of two branches', 'branch true false'), step('foreach', 'For each item', 'Repeat steps for every record', 'loop over items batch'),
         step('wait', 'Wait', 'Pause for some time or until a date', 'delay sleep')] },
       { title: 'Other', entries: [step('switch', 'Switch', 'First matching route wins', 'branch route'), step('router', 'Router', 'Run every matching route', 'branch route'), step('wait_event', 'Wait until condition', 'Pause until a field changes, with a time limit', 'delay event'),
-        step('run_workflow', 'Run workflow', 'Call another published workflow', 'execute sub-workflow child'), step('stop', 'End', 'Finish this path', 'stop')] }] },
+        step('run_workflow', 'Run workflow', 'Call another published workflow', 'execute sub-workflow child'), step('send_event', 'Send custom event', 'Start every workflow that listens for your event', 'emit trigger signal'), step('stop', 'End', 'Finish this path', 'stop')] }] },
     { key: 'review', title: 'Human review', text: 'Ask for approval before continuing', icon: 'approval', sections: [{ title: 'Approval', entries: [step('approval', 'Wait for approval', 'Pause until the owner account approves', 'human review confirm')] }] },
   ];
 }
@@ -49,13 +49,14 @@ export function triggerShelf(library: Library): Shelf {
     group('on-record', 'On a CRM event', 'Runs when a record is created, updated or changes stage', 'record', recordTriggers(library)),
     group('on-schedule', 'On a schedule', 'Runs once at each set time, or for each matching record', 'schedule', [{ title: 'Once each time', entries: timedTriggers().map(pick) }, { title: 'For each matching record', entries: scheduleTriggers(library).map(pick) }]),
     ...arrivalTriggers().map(pick),
+    ...linkedTriggers().map(pick),
     ...(library.fields.inbox ? [pick(whatsappTrigger)] : []),
     ...(events.length ? [group('on-event', 'On another business event', 'Runs on recorded events such as a task becoming overdue', 'event', events)] : []),
   ] }] };
 }
 /** The first page. People without full access cannot change how a workflow starts. */
 export function mainShelf(library: Library, source: string): Shelf {
-  const hidden = (k?: string) => (source === 'work' && k === 'task') || (library.root === false && k === 'run_workflow');
+  const hidden = (k?: string) => (source === 'work' && k === 'task') || (library.root === false && ['run_workflow', 'send_event'].includes(k || ''));
   const shelves = stepShelves().map(s => ({ ...s, sections: s.sections.map(x => ({ ...x, entries: x.entries.filter(e => !hidden(e.kind)) })) }));
   return { key: 'main', title: 'What happens next?', text: '', icon: 'add', sections: [{ title: '', entries: [...shelves.map(asEntry), step('note', 'Sticky note', 'Write a note on the canvas', 'comment')] },
     ...(library.root === false ? [] : [{ title: '', entries: [{ ...asEntry(triggerShelf(library)), title: 'Change trigger', text: 'Choose what starts this workflow. Each workflow has one trigger' }] }])] };
@@ -69,6 +70,7 @@ export function searchShelf(shelf: Shelf, query: string): Entry[] {
   const score = (e: Entry) => {
     const title = e.title.toLowerCase(), all = `${title} ${e.text} ${e.words || ''} ${labels[e.kind || ''] || ''}`.toLowerCase();
     if (!words.every(w => all.includes(w))) return 0;
+    if (words.length > 1 && title.includes(words.join(' '))) return 4;
     return title.startsWith(words[0]) ? 3 : words.every(w => title.includes(w)) ? 2 : 1;
   };
   return leaves(shelf).map((e, i) => ({ e, i, s: score(e) })).filter(x => x.s).sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.e);

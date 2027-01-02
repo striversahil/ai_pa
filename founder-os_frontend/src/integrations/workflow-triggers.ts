@@ -6,6 +6,9 @@ import { makeStep, type Graph, type Library, type Step } from './workflows';
 export type StartField = { name: string; label?: string; type?: string; required?: boolean; example?: string;
   /** Webhook only: where the value sits in the body. */ path?: string; /** Choices, separated by commas. */ options?: string };
 export const START_TYPES = ['text', 'long', 'number', 'date', 'boolean', 'choice'];
+/** Started by a call, a person or another workflow, so there is nothing to "check now".
+ * mirror: founder-os_backend/src/modules/workflows/inputs.ts STARTED_ELSEWHERE */
+export const STARTED_ELSEWHERE = ['webhook', 'form', 'called', 'custom'];
 export const TYPE_NAMES: Record<string, string> = { long: 'long text', boolean: 'yes / no', choice: 'list of choices' };
 export type TriggerChoice = { key: string; title: string; text: string; icon: string; words?: string; trigger: Partial<Step> };
 
@@ -46,6 +49,8 @@ export function triggerTitle(t: Step): string {
   if (t.mode === 'schedule') return 'On a schedule';
   if (t.mode === 'webhook') return 'On webhook call';
   if (t.mode === 'form') return 'On form submission';
+  if (t.mode === 'called') return 'When called by another workflow';
+  if (t.mode === 'custom') return 'On a custom event';
   if (recordFree(t.source)) return 'When run manually';
   if (t.mode === 'manual') return `When run on ${article(one)}`;
   if (t.mode === 'business' || t.mode === 'handover') return t.eventType ? eventName(String(t.eventType)) : 'On a business event';
@@ -59,7 +64,8 @@ export function triggerTitle(t: Step): string {
 export function triggerText(t: Step): string {
   if (t.mode === 'schedule') return recordFree(t.source) ? scheduleText(t) : `${scheduleText(t)} · ${named(t.source).many}`;
   if (t.mode === 'form' && t.formTitle) return String(t.formTitle);
-  if (recordFree(t.source)) { const n = startFields(t).length; if (t.mode === 'webhook') return n ? `Reads ${n} value${n > 1 ? 's' : ''}` : 'Waits for a call'; return n ? `Asks for ${n} field${n > 1 ? 's' : ''}` : 'No CRM record needed'; }
+  if (t.mode === 'custom') return String(t.eventName || 'Name the event');
+  if (recordFree(t.source)) { const n = startFields(t).length; if (t.mode === 'webhook') return n ? `Reads ${n} value${n > 1 ? 's' : ''}` : 'Waits for a call'; if (t.mode === 'called') return n ? `Receives ${n} value${n > 1 ? 's' : ''}` : 'Receives no values'; return n ? `Asks for ${n} field${n > 1 ? 's' : ''}` : 'No CRM record needed'; }
   return capital(named(t.source).many);
 }
 
@@ -71,6 +77,12 @@ export const arrivalTriggers = (): TriggerChoice[] => [
   { key: 'webhook', title: 'On webhook call', text: 'Runs when another system calls your private address', icon: 'webhook', words: 'http api url post request external integration', trigger: { source: 'input', mode: 'webhook', accepts: [] } },
   { key: 'form', title: 'On form submission', text: 'Design a form for your team. Runs each time someone sends it', icon: 'form', words: 'survey input questions submit page', trigger: { source: 'input', mode: 'form', accepts: [{ name: 'name', label: 'Name', type: 'text', required: true, example: 'Example Industries' }] } },
 ];
+export const linkedTriggers = (): TriggerChoice[] => [
+  { key: 'called', title: 'When called by another workflow', text: 'Runs when a Run workflow step in another workflow calls it, and can hand results back', icon: 'called', words: 'sub-workflow subworkflow child execute', trigger: { source: 'input', mode: 'called', accepts: [] } },
+  { key: 'custom', title: 'On a custom event', text: 'Runs when a workflow or another system sends an event you name yourself', icon: 'custom', words: 'custom trigger signal emit own event', trigger: { source: 'input', mode: 'custom', eventName: 'my.event', accepts: [] } },
+];
+/** Event names live workflows already listen for. */
+export const eventNames = (library: Library) => [...new Set(library.workflows.filter(w => w.mode === 'custom' && w.eventName).map(w => w.eventName!))].sort();
 export const whatsappTrigger: TriggerChoice = { key: 'inbox', title: 'On WhatsApp message', text: 'Runs when a customer writes to you on WhatsApp through AP Flow', icon: 'whatsapp', words: 'ap flow inbox reply received chat', trigger: { source: 'inbox', mode: 'created' } };
 
 /** Created, updated and stage changes for every CRM record type the server knows. */

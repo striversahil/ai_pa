@@ -17,7 +17,7 @@ export type Graph={name:string;account:string;nodes:Step[];edges:{from:string;to
 export type Draft={id?:string;revision?:number;graph:Graph;rights?:string[];versions?:{revision:number;publishedAt:string}[];classification?:string};
 export type Library={sandbox:boolean;stages?:Record<string,string[]>;accounts?:string[];fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[];
   root?:boolean;empty?:boolean;roles?:{key:string;label:string}[];owners?:{id:string;name:string;email:string}[];
-  workflows:{id:string;name:string;revision:number}[];updates:Record<string,string[]>;
+  workflows:{id:string;name:string;revision:number;mode?:string;eventName?:string;accepts?:{name:string;label?:string;type?:string;required?:boolean}[]}[];updates:Record<string,string[]>;
   businessEvents?:Record<string,string[]>;transitions?:string[];templates?:WorkflowTemplate[];
   features?:{visualEditor?:boolean};nodeFields?:Record<string,WorkflowFieldSpec[]>;nodeOutputs?:Record<string,string[]>};
 export type WorkflowFieldSpec={key:string;label:string;kind:string;capability:string;modes:('fixed'|'variable')[];
@@ -63,7 +63,7 @@ export const getRun=(id:string)=>api.get<{rows:ListRow[]}>(`${path}?kind=runs&ru
 export const CLASSIFICATIONS=['general-automation','task-automation','sla-policy','escalation-policy','notification-policy','event-resolution','sub-workflow'];
 export const labels:Record<string,string>={trigger:'Start',condition:'If / else',filter:'Filter records',wait:'Wait',wait_event:'Wait until condition',
   merge:'Merge',sla:'Task SLA',router:'Router',switch:'Switch',aggregate:'Group & total',
-  approval:'Approval',foreach:'For each item',run_workflow:'Run workflow',set_output:'Set output',transition:'Change task status',
+  approval:'Approval',foreach:'For each item',run_workflow:'Run workflow',send_event:'Send custom event',set_output:'Set output',transition:'Change task status',
   search:'Find CRM records',ai:'AI step',update:'Fill CRM field',
   whatsapp:'WhatsApp template',campaign:'WhatsApp campaign',email:'Send email',task:'Create task',notify:'Notify employee',
   stop:'End',note:'Sticky note'};
@@ -82,7 +82,7 @@ export function makeStep(kind:string,id:string,x:number,y:number):Step {
     wait_event:{rules:[rule('status','equals','accepted')],timeout:2,timeoutUnit:'days',join:'all'},
     foreach:{items:'records',batchSize:1},search:{source:'customer',rules:[rule('phone','empty')],limit:20,join:'all'},
     update:{target:'customer',fields:{phone:'{{phone}}'}},transition:{to:'DONE',body:''},ai:{operation:'classify',prompt:'',labels:'',outputFields:''},
-    run_workflow:{workflowId:'',revision:0,inputs:[]},set_output:{outputs:[{name:'result',value:''}]},approval:{body:''},
+    run_workflow:{workflowId:'',revision:0,inputs:[]},send_event:{eventName:'',inputs:[]},set_output:{outputs:[{name:'result',value:''}]},approval:{body:''},
     whatsapp:{purpose:'followup'},campaign:{purpose:'marketing'},task:{hours:24},email:{subject:'',body:''},notify:{body:''},
     stop:{},note:{body:''},
   };

@@ -5,7 +5,7 @@ import { Button, Modal } from '@/components/ui';
 import { useLiveQuery } from '@/hooks/useLiveData';
 import type { Step } from '@/integrations/workflows';
 import { startFields, triggerTitle } from '@/integrations/workflow-triggers';
-import { changeHook, formPath, fullUrl, getHook, mergeSample } from '@/integrations/workflow-starts';
+import { changeHook, EVENTS_HOOK, formPath, fullUrl, getHook, mergeSample } from '@/integrations/workflow-starts';
 import { fmtIstDateTime as ist } from '@/lib/format';
 import type { Patch } from './WorkflowConditions';
 import { StartFieldsEditor } from './WorkflowStartFields';
@@ -20,6 +20,8 @@ type Props = { n: Step; patch: Patch; starting?: Starting };
 export function StartSettings(props: Props) {
   if (props.n.mode === 'webhook') return <WebhookSettings {...props} />;
   if (props.n.mode === 'form') return <FormSettings {...props} />;
+  if (props.n.mode === 'called') return <CalledSettings {...props} />;
+  if (props.n.mode === 'custom') return <CustomSettings {...props} />;
   return <><p><strong>{triggerTitle(props.n)}</strong> · starts from the Run button and needs no CRM record.</p><StartFieldsEditor n={props.n} patch={props.patch} /></>;
 }
 const Address = ({ label, url }: { label: string; url: string }) => <div className="space-y-1"><span className="font-semibold">{label}</span>
@@ -72,8 +74,53 @@ function WebhookSettings({ n, patch, starting }: Props) {
   </div>;
 }
 
+/** Fill in the trigger's fields and run the draft on the canvas with them. */
+function TestValues({ n, starting, button, title, text = '', submit = 'Run test', examples }: { n: Step; starting?: Starting; button: string; title: string; text?: string; submit?: string; examples?: boolean }) {
+  const [testing, open] = useState(false), fields = startFields(n).filter(f => f.name);
+  const [initial, fill] = useState<Record<string, string>>({});
+  if (!starting) return null;
+  return <><Button size="sm" variant="secondary" icon={<FlaskConical size={13} />} onClick={() => { if (fields.length) { fill(examples ? Object.fromEntries(fields.map(f => [f.name, String(f.example ?? '')])) : {}); open(true); } else starting.test({}); }}>{button}</Button>
+    {testing && <Modal title="Test" onClose={() => open(false)}><div className="p-5"><FormView initial={initial} note="Test: these values run the workflow on the canvas. Nothing is sent or saved."
+      form={{ title, text, button: submit, fields }} send={async input => { open(false); starting.test(input); }} /></div></Modal>}</>;
+}
+function CalledSettings({ n, patch, starting }: Props) {
+  return <div className="space-y-4">
+    <p><strong>When called by another workflow</strong> · publish this workflow, then add a <strong>Run workflow</strong> step in another one and choose it.</p>
+    <StartFieldsEditor n={n} patch={patch} />
+    <TestValues n={n} starting={starting} examples button="Test with sample values" title="Sample values" />
+    <p className="opacity-70">To hand results back, add a <strong>Set output</strong> step. The other workflow reads them as <code>{'{{output.name}}'}</code>.</p>
+  </div>;
+}
+function CustomSettings({ n, patch, starting }: Props) {
+  const name = String(n.eventName || ''), sample = Object.fromEntries(startFields(n).filter(f => f.name).map(f => [f.name, f.example || '…']));
+  return <div className="space-y-4">
+    <p><strong>On a custom event</strong> · runs each time an event with this name is sent. Several workflows can listen for the same event.</p>
+    <label>Event name<input className={inputClass} placeholder="order.paid" value={name} onChange={e => patch({ eventName: e.target.value.trim().toLowerCase() })} /></label>
+    <StartFieldsEditor n={n} patch={patch} />
+    <TestValues n={n} starting={starting} examples button="Test with a sample event" title={name || 'Sample event'} />
+    <div className="space-y-2.5 rounded-lg border border-[var(--border-card)] p-3"><strong className="block">Ways to send it</strong>
+      <p>From a workflow: add a <strong>Send custom event</strong> step.</p>
+      {starting?.owner ? <EventAddress body={JSON.stringify({ event: name || 'order.paid', id: 'unique-id', data: sample }, null, 2)} /> : <p className="opacity-70">Only the owner account can activate this workflow or send the event from another system.</p>}</div>
+  </div>;
+}
+/** One private address receives every custom event. */
+function EventAddress({ body }: { body: string }) {
+  const live = useLiveQuery(() => getHook(EVENTS_HOOK), { events: ['integrations'], deps: [] }), [busy, lock] = useState(false), [error, warn] = useState('');
+  async function act(op: 'create' | 'rotate') {
+    lock(true); warn('');
+    try { live.setData(await changeHook(EVENTS_HOOK, op)); } catch (e) { warn(e instanceof Error ? e.message : 'Could not change the address'); } finally { lock(false); }
+  }
+  return <>
+    {live.data ? <><Address label="From another system: event address" url={fullUrl(live.data.path)} />
+      <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--bg-input)] p-2 text-[11px]">{body}</pre>
+      <p className="opacity-70">Send this as a <code>POST</code> request. Every custom event uses the same address, so share it only with systems you trust. A repeated <code>id</code> runs once.</p>
+      <button type="button" disabled={busy} className="inline-flex items-center gap-1 text-rose-500" onClick={() => { if (window.confirm('Replace the event address? Every system using the current one stops working at once.')) void act('rotate'); }}><RefreshCw size={12} /> Replace address</button></>
+      : <Button size="sm" variant="secondary" disabled={busy || live.loading} onClick={() => void act('create')}>{live.loading ? 'Loading…' : 'Create address for other systems'}</Button>}
+    {!!(error || live.error) && <p role="alert" className="rounded-lg bg-rose-500/10 p-2.5 text-rose-600 dark:text-rose-300">{error || String(live.error)}</p>}
+  </>;
+}
 function FormSettings({ n, patch, starting }: Props) {
-  const [testing, open] = useState(false), fields = startFields(n).filter(f => f.name), id = starting?.id;
+  const id = starting?.id;
   const text = (key: string, label: string, placeholder: string, long = false) => {
     const shared = { placeholder, value: String(n[key] || ''), onChange: (e: { target: { value: string } }) => patch({ [key]: e.target.value }) };
     return <label>{label}{long ? <textarea className={`${textareaClass} font-sans!`} rows={2} {...shared} /> : <input className={inputClass} {...shared} />}</label>;
@@ -84,12 +131,9 @@ function FormSettings({ n, patch, starting }: Props) {
     <StartFieldsEditor n={n} patch={patch} />
     <p className="opacity-70">Steps can also use <code>{'{{input.submittedBy}}'}</code>, the name of the person who sent it.</p>
     <div className="grid grid-cols-2 gap-2">{text('formButton', 'Button text', 'Submit')}{text('formDone', 'Message after sending', 'Your answers were sent.')}</div>
-    {starting && <Button size="sm" variant="secondary" icon={<FlaskConical size={13} />} disabled={!fields.length} onClick={() => open(true)}>Open test form</Button>}
+    <TestValues n={n} starting={starting} button="Open test form" title={String(n.formTitle || 'Untitled form')} text={String(n.formText || '')} submit={String(n.formButton || '')} />
     {id ? <><Address label="Form address" url={fullUrl(formPath(id))} />
       <p className="opacity-70">Works once this workflow is published. <a className="inline-flex items-center gap-1 text-indigo-500" href={formPath(id)} target="_blank" rel="noreferrer">Open the live form <ExternalLink size={11} /></a></p></>
       : <p className="rounded-lg bg-amber-500/10 p-2.5">Save the draft first. The form’s address then appears here.</p>}
-    {testing && starting && <Modal title="Test form" onClose={() => open(false)}><div className="p-5"><FormView note="Test: your answers run the workflow on the canvas. Nothing is sent or saved."
-      form={{ title: String(n.formTitle || 'Untitled form'), text: String(n.formText || ''), button: String(n.formButton || ''), fields }}
-      send={async input => { open(false); starting.test(input); }} /></div></Modal>}
   </div>;
 }

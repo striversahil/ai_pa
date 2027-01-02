@@ -13,7 +13,8 @@ import { route } from './engine';
 import { traceJson } from './operations';
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { resolveTypedNode,resolveTypedValue } from './typed-values';
-import { recordFree,startedText } from './inputs';
+import { recordFree,startedText,startInput,STARTED_ELSEWHERE } from './inputs';
+import { planEvent,sentText } from './custom-events';
 import { moved,stageMove } from './stage-moves';
 import { sandboxStep } from './sandbox';
 
@@ -23,18 +24,19 @@ const target = (g:Graph,n:Step,port:string) => outputs(g,n).find(e=>e.port===por
 const dataVars = (vars:Data) => Object.fromEntries(Object.entries(vars).filter(([k])=>!k.startsWith('__')));
 function canonical(v:any):string { return Array.isArray(v) ? '['+v.map(canonical).join(',')+']' : v&&typeof v==='object' ? '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}' : JSON.stringify(v); }
 
-export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:string,vars:Data={},id:string=crypto.randomUUID()) {
+/** `parent` is the run whose event started this one: carried on with it, never waited for. */
+export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:string,vars:Data={},id:string=crypto.randomUUID(),parent='') {
   const t=trigger(JSON.parse(w.graph));
-  return db.prepare(`INSERT OR IGNORE INTO hlp_workflow_run(id,workflow,revision,ref,occurrence,node,state,due,stamp,started,vars)
-    SELECT ?,?,?,?,?,?,'waiting',?,?,?,? WHERE EXISTS (SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1 AND live=?)`)
-    .bind(id,w.id,w.live,ref,t.once&&!recordFree(t)?'once':occurrence,t.id,started,started,started,JSON.stringify(vars),w.id,w.live);
+  return db.prepare(`INSERT OR IGNORE INTO hlp_workflow_run(id,workflow,revision,ref,occurrence,node,state,due,stamp,started,vars,parentRunId)
+    SELECT ?,?,?,?,?,?,'waiting',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1 AND live=?)`)
+    .bind(id,w.id,w.live,ref,t.once&&!recordFree(t)?'once':occurrence,t.id,started,started,started,JSON.stringify(vars),parent,w.id,w.live);
 }
 
 /** `asIfDue` treats a schedule as due now and leaves its next time alone (sandbox check). */
 export async function enrollPage(db:any,w:Data,now:Date,asIfDue=false) {
   const t=trigger(JSON.parse(w.graph));
   const scheduled=t.mode==='schedule',moves=stageMove(t),slotNow=asIfDue?now.toISOString():w.slot;
-  if(['manual','handover','webhook','form'].includes(t.mode)||scheduled&&slotNow>now.toISOString()) return 0;
+  if(['manual','handover',...STARTED_ELSEWHERE].includes(t.mode)||scheduled&&slotNow>now.toISOString()) return 0;
   // Without a CRM record there is one run per set time; its ref never changes, so a repeated slot is ignored.
   const page=scheduled&&recordFree(t)?[{pos:0,ref:`input:${w.id}`}]:await candidates(db,t,w.cursor,40);
   if(!scheduled&&!page.length) return 0;
@@ -281,9 +283,18 @@ export async function advance(env:any,run:Data,now:Date) {
         if(!childGraphRow || !childGraphRow.enabled) return await finish('held','Child workflow is not published and active',n.id);
         const childGraph:Graph=JSON.parse(childGraphRow.graph), ct=trigger(childGraph);
         const childId=crypto.randomUUID();
-        const childVars:Data={};
+        let childVars:Data={};
         for(const input of n.inputs||[]) {
           if(input && /^[a-zA-Z][\w]{0,40}$/.test(String(input.name||''))) childVars[`input.${input.name}`]=interpolate(String(input.value||''),data);
+        }
+        // A "called" trigger declares its values; older children keep taking loose text.
+        if(ct.mode==='called') {
+          try { childVars=startInput(ct,Object.fromEntries(Object.entries(childVars).map(([k,v])=>[k.slice(6),v]))); }
+          catch(e:any) {
+            if(!target(g,n,'error')) throw e;
+            push(n,e.message,'error','error',e.message);
+            n=g.nodes.find(s=>s.id===target(g,n!,'error')); continue;
+          }
         }
         vars[markerKey]=childId;
         push(n,`Started child workflow ${childId}`,'next','waiting');
@@ -292,6 +303,12 @@ export async function advance(env:any,run:Data,now:Date) {
           .bind(childId,n.workflowId,n.revision,run.ref,`sub:${run.id}:${n.id}:${iteration()}`,ct.id,now.toISOString(),now.toISOString(),
             now.toISOString(),JSON.stringify(childVars),run.id,n.id);
         return await finish('waiting','Awaiting child workflow',n.id,new Date(now.getTime()+60000).toISOString(),[insert]);
+      }
+      if(kind==='send_event') {
+        const values=Object.fromEntries((n.inputs||[]).map((i:Data)=>[i.name,interpolate(String(i.value||''),data)]));
+        const plan=await planEvent(db,n.eventName,values,`${run.id}:${n.id}:${iteration()}`,now,run.id);
+        push(n,sentText(n.eventName,plan),'next','ok','',{event:n.eventName,started:plan.ids.length});
+        return await finish('waiting','',target(g,n,'next'),now.toISOString(),plan.writes);
       }
       if(kind==='stop' || kind==='note') {
         if(kind==='stop'&&n.id!==PATH_END) push(n,'End','','ok');

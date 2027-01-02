@@ -295,7 +295,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
         <strong>Node library</strong>
         <p className="text-[10px] opacity-60">Drag or click to add</p>
         <input className={inputClass} type="search" placeholder="Search nodes" aria-label="Search nodes" value={query} onChange={e=>search(e.target.value)}/>
-        {Object.keys(labels).slice(1).filter(k=>!(source==='work'&&k==='task')&&!(library.root===false&&k==='run_workflow')
+        {Object.keys(labels).slice(1).filter(k=>!(source==='work'&&k==='task')&&!(library.root===false&&['run_workflow','send_event'].includes(k))
           &&`${k} ${labels[k]} ${{wait:'delay',foreach:'loop',condition:'branch',sla:'reminder breach escalation',notify:'notification'}[k]||''}`.toLowerCase().includes(query.trim().toLowerCase())).map(k=><button key={k} className="flex w-full items-center gap-2 rounded-xl p-1 text-left hover:bg-indigo-500/10" draggable onDragStart={e=>e.dataTransfer.setData('application/workflow',k)} onClick={()=>add(k)}>{symbol(k)}{labels[k]}</button>)}
         <label>Connection<select className={selectClass} value={g.account} onChange={e=>update({...g,account:e.target.value})}><option value="">CRM only</option>{accounts.map(a=><option key={a}>{a}</option>)}</select></label>
       </aside>}

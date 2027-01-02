@@ -209,6 +209,13 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
       trace.push(step(n,`Would run workflow ${n.workflowId} v${n.revision}`,'next',out));
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
+    if (n.kind==='send_event') {
+      try {
+        const values=(n.inputs||[]).map((i:Data)=>`${i.name}="${interpolate(String(i.value||''),state)}"`);
+        trace.push(step(n,`Would send ${n.eventName}${values.length?': '+values.join(', '):''}`,'next',{event:n.eventName,started:0}));
+      } catch(e:any) { if(!fail(n,e.message)) throw e; continue; }
+      const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+    }
     if (n.kind==='approval') {
       trace.push(step(n,`Preview · approval: ${interpolate(n.body,state)}`,'next'));
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;

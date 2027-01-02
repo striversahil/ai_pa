@@ -7,10 +7,11 @@ import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { getForm, sendForm, type FormSpec } from '@/integrations/workflow-starts';
 import { StartInput } from './WorkflowStartFields';
 
+const NONE: Record<string, string> = {};
 /** The form as people see it. The live page and the editor's test form both use it. */
-export function FormView({ form, send, note }: { form: FormSpec; send: (input: Record<string, string>) => Promise<void>; note?: string }) {
-  const [values, set] = useState<Record<string, string>>({}), [busy, lock] = useState(false), [error, warn] = useState('');
-  useUnsavedWork('workflow-form', busy || Object.values(values).some(Boolean));
+export function FormView({ form, send, note, initial = NONE }: { form: FormSpec; send: (input: Record<string, string>) => Promise<void>; note?: string; initial?: Record<string, string> }) {
+  const [values, set] = useState(initial), [busy, lock] = useState(false), [error, warn] = useState('');
+  useUnsavedWork('workflow-form', busy || (values !== initial && Object.values(values).some(Boolean)));
   async function submit() {
     const missing = form.fields.find(f => f.required && !values[f.name]?.trim());
     if (missing) { warn(`Enter ${missing.label || missing.name}`); return; }

@@ -4,19 +4,20 @@ import type { Step } from '@/integrations/workflows';
 import type { Patch } from './WorkflowConditions';
 import { inputClass, selectClass, textareaClass } from './gateway-ui';
 
+const HEADINGS: Record<string, string> = { webhook: 'Values to read from the call', form: 'Form fields', called: 'Values it receives', custom: 'Values the event carries' };
 /** Trigger settings: what Run or a form asks for, or what a webhook reads from the body. */
 export function StartFieldsEditor({ n, patch }: { n: Step; patch: Patch }) {
   const rows = startFields(n), hook = n.mode === 'webhook';
   const set = (next: StartField[]) => patch({ accepts: next });
   const change = (i: number, p: Partial<StartField>) => set(rows.map((r, k) => k === i ? { ...r, ...p } : r));
   return <div className="space-y-2">
-    <strong className="block">{hook ? 'Values to read from the call' : n.mode === 'form' ? 'Form fields' : 'Ask for these values when it runs'}</strong>
+    <strong className="block">{HEADINGS[String(n.mode)] || 'Ask for these values when it runs'}</strong>
     <p className="opacity-70">Later steps use them as <code>{'{{input.name}}'}</code>. Examples are used in tests only.</p>
     {rows.map((row, i) => <div key={i} className="space-y-2 rounded-lg border border-[var(--border-card)] p-2.5">
       <div className="grid grid-cols-2 gap-2">
         <label>Name<input className={inputClass} placeholder="customer_name" value={row.name} onChange={e => change(i, { name: e.target.value.replace(/\W/g, '_') })} /></label>
         {hook ? <label>Path in the body<input className={inputClass} placeholder={row.name || 'customer.name'} value={row.path || ''} onChange={e => change(i, { path: e.target.value || undefined })} /></label>
-          : <label>Question<input className={inputClass} placeholder="Customer name" value={row.label || ''} onChange={e => change(i, { label: e.target.value })} /></label>}
+          : <label>{['called', 'custom'].includes(String(n.mode)) ? 'Label' : 'Question'}<input className={inputClass} placeholder="Customer name" value={row.label || ''} onChange={e => change(i, { label: e.target.value })} /></label>}
         <label>Type<select className={selectClass} value={row.type || 'text'} onChange={e => change(i, { type: e.target.value, example: '' })}>{START_TYPES.map(t => <option key={t} value={t}>{TYPE_NAMES[t] || t}</option>)}</select></label>
         <div><span className="mb-1 block">Example for tests</span><StartInput field={row} value={String(row.example ?? '')} change={example => change(i, { example })} /></div>
       </div>

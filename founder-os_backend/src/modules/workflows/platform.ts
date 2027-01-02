@@ -13,6 +13,7 @@ import { convertRule } from './ops-convert';
 import { checkTrigger,drive } from './scheduler';
 import { stageValues } from './stage-moves';
 import { changeHook,hookView } from './hooks';
+import { sendByHand } from './custom-events';
 
 export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest) {
   const db=env.DB,kind=q.kind||'flows';
@@ -71,6 +72,13 @@ export async function operate(env:any,me:MeResponse,input:Data,emit?:(event:RunE
     permit(me.isRoot);return resolveIssue(db,actor,input);
   }
   if(action==='hook') { permit(me.isRoot);return changeHook(env,actor,input,new Date()); }
+  if(action==='sendEvent') {
+    permit(me.isRoot);
+    const {runIds,...sent}=await sendByHand(env,actor,input,new Date()),end=Date.now()+15000;
+    for(const run of runIds) if(Date.now()<end) await drive(env,run,new Date(),end-Date.now())
+      .catch(e=>console.error('[workflow] run not carried on:',String(e?.message||e).slice(0,160)));
+    return sent;
+  }
   if(action==='bulk') return bulkWorkflow(env,me,input);
   if(me.isRoot&&action==='save'&&id) {
     const shared=await db.prepare(`SELECT draft FROM hlp_workflow WHERE id=? AND

@@ -62,11 +62,12 @@ export const FIELD_CATALOG: Record<string, WorkflowFieldSpec[]> = {
   trigger: [
     label, ...generic,
     f('source', 'CRM source', 'select', 'restricted'),
-    f('mode', 'Start when', 'select', 'fixed', { options: ['created', 'updated', 'changed', 'schedule', 'manual', 'business', 'handover', 'webhook', 'form'] }),
+    f('mode', 'Start when', 'select', 'fixed', { options: ['created', 'updated', 'changed', 'schedule', 'manual', 'business', 'handover', 'webhook', 'form', 'called', 'custom'] }),
     f('eventType', 'Business event', 'select', 'fixed'),
     f('field', 'Changed field', 'reference', 'fixed'),
     f('includeCreated', 'Include newly created records', 'boolean', 'fixed'),
     f('accepts', 'Fields to ask for', 'rows', 'fixed'),
+    f('eventName', 'Custom event name'),
     f('signed', 'Require a signature', 'boolean'),
     f('eventPath', 'Path to the event ID'),
     f('formTitle', 'Form title'),
@@ -159,6 +160,7 @@ export const FIELD_CATALOG: Record<string, WorkflowFieldSpec[]> = {
     typed('revision', 'Published version', 'integer', { required: true }),
     mixed('inputs', 'Sub-workflow inputs', 'rows'),
   ],
+  send_event: [label, ...generic, disabled, f('eventName', 'Event name', 'text', 'fixed', { required: true }), mixed('inputs', 'Event values', 'rows')],
   stop: [label, ...generic, disabled],
   set_output: [label, ...generic, disabled, mixed('outputs', 'Output values', 'rows')],
   search: [

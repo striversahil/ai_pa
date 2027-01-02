@@ -7,8 +7,13 @@ import type { Data,Step } from './registry';
 export const INPUT_TYPES=['text','long','number','date','boolean','choice'];
 /** A workflow that starts without any CRM record. */
 export const recordFree=(t:Step)=>t.source==='input';
+/** Started by a call, a person or another workflow, never by the minute check.
+ * mirror: founder-os_frontend/src/integrations/workflow-triggers.ts STARTED_ELSEWHERE */
+export const STARTED_ELSEWHERE=['webhook','form','called','custom'];
+export const EVENT_NAME=/^[a-z][a-z0-9_.-]{1,59}$/;
 /** The trigger's line in a run or test. */
 export const startedText=(t:Step,data:Data)=>!recordFree(t)?`${t.source} ${t.mode}`:t.mode==='schedule'?`Started on schedule · ${data.slot} IST`:
+  t.mode==='called'?'Called by another workflow':t.mode==='custom'?`Event received · ${t.eventName}`:
   t.mode==='webhook'?'Started by a webhook call':t.mode==='form'?`Form sent by ${data['input.submittedBy']||'a colleague'}`:'Started manually';
 const accepts=(t:Step):Data[]=>Array.isArray(t.accepts)?t.accepts:[];
 const named=(f:Data)=>String(f.label||f.name);
@@ -17,8 +22,9 @@ const choices=(f:Data)=>String(f.options||'').split(/[,\n]/).map(s=>s.trim()).fi
 const SUBMITTER='submittedBy';
 
 export function validateInputs(t:Step) {
-  if(recordFree(t)) check(['manual','schedule','webhook','form'].includes(t.mode),'A workflow without a CRM record starts manually, on a schedule, by webhook or by form');
-  else check(!['webhook','form'].includes(t.mode),'A webhook or form does not start from a CRM record');
+  if(recordFree(t)) check(['manual','schedule',...STARTED_ELSEWHERE].includes(t.mode),'A workflow without a CRM record starts manually, on a schedule, by webhook, by form, from another workflow or on a custom event');
+  else check(!STARTED_ELSEWHERE.includes(t.mode),'This kind of trigger does not start from a CRM record');
+  check(t.mode!=='custom'||EVENT_NAME.test(String(t.eventName||'')),'Name the event with small letters, numbers, dots, - or _, such as order.paid');
   check(!recordFree(t)||t.mode!=='schedule'||!accepts(t).length,'A schedule cannot ask for values');
   check(t.accepts===undefined||Array.isArray(t.accepts)&&t.accepts.length<=20,'Ask for up to 20 fields');
   const names=accepts(t).map(f=>f?.name);
@@ -64,6 +70,13 @@ export function startInput(t:Step,values:unknown):Data {
     if(!blank) out[f.name]=read(f,given[f.name]);
   }
   return inputVars(out);
+}
+/** What a calling step must pass, checked when the caller is published. */
+export function checkCall(t:Step,inputs:Data[],title:string) {
+  const given=inputs.filter(i=>String(i?.value??'').trim()).map(i=>String(i.name));
+  const unknown=given.find(k=>!askedNames(t).includes(k)),missing=accepts(t).find(f=>f.required&&!given.includes(f.name));
+  check(!unknown,`“${title}” does not take ${String(unknown).slice(0,40)}`);
+  check(!missing,`“${title}” needs a value for ${missing&&named(missing)}`);
 }
 /** Examples fill a test run; test data typed in the console wins. */
 export function testInputs(t:Step,given:unknown):Data {

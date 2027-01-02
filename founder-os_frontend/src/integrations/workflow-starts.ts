@@ -7,6 +7,9 @@ export type Hook = { path: string; testPath: string; secret: string; listening: 
   sample: { body: unknown; signature: 'valid' | 'invalid' | 'missing' } | null };
 export type FormSpec = { title: string; text: string; button: string; fields: StartField[]; sandbox?: boolean };
 
+/** Key of the one address that receives custom events.
+ * mirror: founder-os_backend/src/modules/workflows/hooks.ts EVENTS_HOOK */
+export const EVENTS_HOOK = 'custom-events';
 export const getHook = (id: string) => api.get<Hook | null>(`${path}?kind=hook&id=${encodeURIComponent(id)}`);
 export const changeHook = (id: string, op: 'create' | 'rotate' | 'listen' | 'stop') => api.post<Hook>(path, { action: 'hook', id, op });
 /** The page's own origin forwards /api, on staging and production alike. */
@@ -21,6 +24,7 @@ export function rememberedForm(): string {
   try { const to = sessionStorage.getItem(RETURN) || ''; sessionStorage.removeItem(RETURN); return to.startsWith('/form/') ? to : ''; } catch { return ''; }
 }
 export const getForm = (id: string) => api.get<FormSpec>(`${path}/form/${encodeURIComponent(id)}`);
+export const sendEvent = (event: string, data: Record<string, string>) => api.post<{ started: number; runId?: string }>(path, { action: 'sendEvent', event, data });
 export const sendForm = (id: string, input: Record<string, string>, key: string) => api.post<{ done: string }>(`${path}/form/${encodeURIComponent(id)}`, { input, key });
 
 function typeOf(value: unknown): string {

@@ -51,6 +51,7 @@ test('search finds steps by other names and puts the closest first',()=>{
   assert.equal(first('whatsapp'),'whatsapp');
   assert.ok(cat.searchShelf(main,'whatsapp').some(e=>e.key==='campaign')&&cat.searchShelf(main,'whatsapp').some(e=>e.key==='inbox'));
   assert.ok(cat.searchShelf(main,'loop').some(e=>e.key==='foreach'));assert.equal(first('wait'),'wait');
+  assert.ok(['custom','send_event'].includes(first('custom event')),'an exact phrase beats words found in the description');
   assert.equal(cat.searchShelf(main,'zzz').length,0);
 });
 test('people without full access cannot change the trigger or call other workflows',()=>{

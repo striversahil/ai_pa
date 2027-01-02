@@ -1,25 +1,12 @@
 import { type Library,type Rule,type Step } from '@/integrations/workflows';
 import { Conditions,type Patch } from './WorkflowConditions';
 import { ExpressionField } from './WorkflowMapping';
+import { RowsEditor,RunWorkflowConfig,SendEventConfig } from './WorkflowCallConfig';
 import { VisualNumberField } from './WorkflowVariableField';
 import { inputClass as input,selectClass as select,textareaClass } from './gateway-ui';
 
 const options=(items:string[])=>items.map(k=><option key={k} value={k}>{k}</option>);
 const AI_OPS=['classify','extract','summarize','decide','draft'];
-
-type Named={name:string;value:string;type?:string};
-function RowsEditor({rows,onChange,fields,addLabel}:{rows:Named[];onChange:(rows:Named[])=>void;fields?:string[];addLabel:string}) {
-  return <div className="space-y-2">
-    {(rows||[]).map((row,i)=><div key={i} className="space-y-1 border-l-2 border-indigo-400 pl-2">
-      <input aria-label="Name" className={input} placeholder="name" value={row.name} onChange={e=>onChange(rows.map((r,idx)=>idx===i?{...r,name:e.target.value}:r))}/>
-      <ExpressionField label="Value" value={row.value} change={value=>onChange(rows.map((r,idx)=>idx===i?{...r,value}:r))}/>
-      {addLabel==='output'&&<select aria-label="Output type" className={select} value={row.type||'text'} onChange={e=>onChange(rows.map((r,idx)=>idx===i?{...r,type:e.target.value}:r))}>{options(['text','numeric','boolean','json'])}</select>}
-      <button className="text-[10px] text-rose-500" onClick={()=>onChange(rows.filter((_,idx)=>idx!==i))}>Remove</button>
-    </div>)}
-    <button className="font-semibold text-indigo-500" onClick={()=>onChange([...rows,{name:'',value:''}])}>+ {addLabel}</button>
-    {!!fields?.length&&<div className="flex flex-wrap gap-1">{fields.map(f=><button key={f} className="rounded bg-indigo-500/10 px-1.5 py-1 text-[10px]" onClick={()=>onChange([...rows,{name:f.replace(/\W/g,'_').slice(0,30),value:`{{${f}}}`}])}>+ {f}</button>)}</div>}
-  </div>;
-}
 
 export function AdvancedConfig({n,patch,library,fields}:{n:Step;patch:Patch;library:Library;fields:string[]}) {
   const edit=(key:string,value:unknown)=>patch({[key]:value});
@@ -64,15 +51,8 @@ export function AdvancedConfig({n,patch,library,fields}:{n:Step;patch:Patch;libr
       }}/>)}
     </>;
   }
-  if (n.kind==='run_workflow') return <>
-    <label>Sub-workflow<select className={select} value={n.workflowId||''} onChange={e=>{const hit=library.workflows.find(w=>w.id===e.target.value);patch({workflowId:e.target.value,revision:hit?.revision||0});}}>
-      <option value="">Choose published workflow</option>
-      {library.workflows.map(w=><option key={w.id} value={w.id}>{w.name} · v{w.revision}</option>)}
-    </select></label>
-    <p>Uses the pinned published version v{n.revision||'?'}. Child outputs are available as <code>{'{{output.name}}'}</code>. The error branch runs if the child stops or fails.</p>
-    <strong>Inputs (exposed as {'{{input.name}}'})</strong>
-    <RowsEditor rows={n.inputs||[]} onChange={rows=>edit('inputs',rows)} fields={fields} addLabel="input"/>
-  </>;
+  if (n.kind==='run_workflow') return <RunWorkflowConfig n={n} patch={patch} library={library} fields={fields}/>;
+  if (n.kind==='send_event') return <SendEventConfig n={n} patch={patch} library={library} fields={fields}/>;
   if (n.kind==='set_output') return <>
     <p>Values become available to the parent workflow as <code>{'{{output.name}}'}</code>.</p>
     <RowsEditor rows={n.outputs||[]} onChange={rows=>edit('outputs',rows)} fields={fields} addLabel="output"/>

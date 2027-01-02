@@ -34,7 +34,7 @@ export const nodeOutputs: Record<string, string[]> = {
   notify: ['id', 'body', 'title', 'employee', 'port', 'receipt', 'meta'], sla: ['due', 'alerts', 'done', 'ackDue', 'status'],
   search: ['records', 'count', 'truncated'], filter: ['records', 'count', 'skipped'], merge: ['records', 'count', 'port'], aggregate: ['records', 'count'],
   wait: ['due'], foreach: ['item', 'index', 'records', 'count', 'succeeded', 'failed', 'skipped', 'total', 'truncated'],
-  condition: ['port'], transition: ['id', 'status', 'previous'], router: ['ports', 'branches'], switch: ['ports'],
+  send_event: ['event', 'started'], condition: ['port'], transition: ['id', 'status', 'previous'], router: ['ports', 'branches'], switch: ['ports'],
 };
 
 export function validateReferences(g: Graph, n: Step) {

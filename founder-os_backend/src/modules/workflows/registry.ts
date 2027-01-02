@@ -33,7 +33,7 @@ export const STAGE_FIELDS:Record<string,string[]> = {
   enquiry:['status','rateStatus','priority'], order:['status'], work:['status','priority'],
 };
 export const actions = ['whatsapp','campaign','email','task','notify'];
-export const kinds = ['trigger','condition','filter','router','switch','aggregate','transition','merge','sla','wait','wait_event','approval','foreach','run_workflow','stop','set_output','search','ai','update','note',...actions];
+export const kinds = ['trigger','condition','filter','router','switch','aggregate','transition','merge','sla','wait','wait_event','approval','foreach','run_workflow','send_event','stop','set_output','search','ai','update','note',...actions];
 export const AI_OPS = ['classify','extract','summarize','decide','draft'];
 export const UPDATE_FIELDS: Record<string,string[]> = {
   customer: ['phone','email','contactPerson','notes'],

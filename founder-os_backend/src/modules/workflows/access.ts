@@ -32,7 +32,7 @@ export function delegatedGraph(graph:Graph,original:Graph) {
   // CRM sources or permission to change the source chosen by the owner.
   const source=trigger(original).source;
   permit(!graph.account&&trigger(graph)?.source===source&&graph.nodes.every(n=>
-    !['ai','email','campaign','whatsapp','run_workflow'].includes(n.kind)
+    !['ai','email','campaign','whatsapp','run_workflow','send_event'].includes(n.kind)
     &&(n.kind!=='search'||n.source===source)
     &&(n.kind!=='update'||n.target===source)));
 }

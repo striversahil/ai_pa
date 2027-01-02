@@ -10,10 +10,14 @@ import { trigger,type Data,type Step } from './registry';
 import { enrollment } from './runner';
 
 export const CALLS_PER_MINUTE=60,BODY_LIMIT=64*1024;
+/** The one address for custom events shares the webhook table under this reserved key (workflow ids are UUIDs).
+ * mirror: founder-os_frontend/src/integrations/workflow-starts.ts EVENTS_HOOK */
+export const EVENTS_HOOK='custom-events';
 const LISTEN_MS=2*60000,SAMPLE_MS=60*60000;
 export type Call={token:string;raw:string;type:string;signature:string;eventId:string;test:boolean};
 export const refuse=(status:number,message:string):never=>{ throw Object.assign(new Error(message),{status}); };
 const secretText=(bytes:number)=>Array.from(crypto.getRandomValues(new Uint8Array(bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+export const hookByToken=async(db:any,token:string)=>db.prepare('SELECT * FROM hlp_workflow_hook WHERE tokenHash=?').bind(await sha256Hex(token)).first();
 const row=(db:any,id:string)=>db.prepare('SELECT * FROM hlp_workflow_hook WHERE workflow=?').bind(id).first();
 
 /** What the owner sees in the trigger settings; null until an address exists. */
@@ -22,7 +26,8 @@ export async function hookView(env:any,id:string,now:Date) {
   if(!h) return null;
   const {token='',secret=''}=await decryptSecrets(h.sealed,vaultKey(env));
   const fresh=h.sample&&h.sampleAt>new Date(+now-SAMPLE_MS).toISOString();
-  return {path:token?`/api/webhooks/workflow/${token}`:'',testPath:token?`/api/webhooks/workflow-test/${token}`:'',secret,
+  const events=id===EVENTS_HOOK;
+  return {path:token?`/api/webhooks/${events?'workflow-event':'workflow'}/${token}`:'',testPath:token&&!events?`/api/webhooks/workflow-test/${token}`:'',secret,
     listening:h.listenUntil>now.toISOString(),sample:fresh?JSON.parse(h.sample):null,lastCall:h.lastCall};
 }
 async function seal(env:any,actor:string,id:string,now:Date,operation:string) {
@@ -37,7 +42,7 @@ export async function ensureHook(env:any,actor:string,id:string,now:Date) {
 }
 export async function changeHook(env:any,actor:string,input:Data,now:Date) {
   const {id,op}=input,db=env.DB;
-  check(await db.prepare('SELECT 1 FROM hlp_workflow WHERE id=?').bind(id).first(),'Save the workflow first');
+  check(id===EVENTS_HOOK?['create','rotate'].includes(op):await db.prepare('SELECT 1 FROM hlp_workflow WHERE id=?').bind(id).first(),'Save the workflow first');
   if(op==='create') await ensureHook(env,actor,id,now);
   else if(op==='rotate') await seal(env,actor,id,now,'replace webhook address');
   else {
@@ -56,7 +61,7 @@ async function signatureState(raw:string,header:string,secret:string) {
   const text=/^[0-9a-f]{64}$/i.test(given)?btoa(String.fromCharCode(...given.match(/../g)!.map(h=>parseInt(h,16)))):given;
   return secret&&await verifyHmac(raw,text,secret).catch(()=>false)?'valid':'invalid';
 }
-function readBody(raw:string,type:string):Data {
+export function readBody(raw:string,type:string):Data {
   if(!raw.trim()) return {};
   if(/x-www-form-urlencoded/i.test(type)) return Object.fromEntries(new URLSearchParams(raw));
   let body:unknown;
@@ -65,15 +70,23 @@ function readBody(raw:string,type:string):Data {
   return body as Data;
 }
 const plain=(value:unknown)=>value&&typeof value==='object'?JSON.stringify(value):value??'';
-function values(t:Step,body:Data):Data {
+/** The trigger's fields, each read from its path in the body. */
+export function pickValues(t:Step,body:Data):Data {
   const paths:Data=Object.fromEntries((t.accepts||[]).map((f:Data)=>[f.name,f.path||f.name]));
   return Object.fromEntries(inputNames(t).map(name=>[name,plain(getPath(body,paths[name]))]));
 }
 
+/** Counts a call and refuses it when the address is over its limit for this minute. */
+export async function countCall(db:any,key:string,now:Date) {
+  const at=now.toISOString(),minute=at.slice(0,16);
+  const counted=await db.prepare(`UPDATE hlp_workflow_hook SET calls=CASE WHEN minute=? THEN calls+1 ELSE 1 END,minute=?,lastCall=?
+    WHERE workflow=? AND (minute<>? OR calls<?)`).bind(minute,minute,at,key,minute,CALLS_PER_MINUTE).run();
+  if(!counted.meta.changes) refuse(429,`Too many calls. The limit is ${CALLS_PER_MINUTE} a minute`);
+}
 /** One call to a live or test address. Refusals carry the HTTP status to answer with. */
 export async function receiveCall(env:any,call:Call,now:Date):Promise<{runId?:string;duplicate?:boolean;received?:boolean}> {
   const db=env.DB,at=now.toISOString();
-  const h=await db.prepare('SELECT * FROM hlp_workflow_hook WHERE tokenHash=?').bind(await sha256Hex(call.token)).first();
+  const h=await hookByToken(db,call.token);
   if(!h) return refuse(404,'Unknown webhook address');
   const signature=async()=>signatureState(call.raw,call.signature,(await decryptSecrets(h.sealed,vaultKey(env))).secret||'');
   if(call.test) {
@@ -87,11 +100,8 @@ export async function receiveCall(env:any,call:Call,now:Date):Promise<{runId?:st
   const t=w&&trigger(JSON.parse(w.graph));
   if(t?.mode!=='webhook') return refuse(404,'This webhook is not active');
   if(t.signed&&await signature()!=='valid') return refuse(401,'Missing or wrong signature');
-  const minute=at.slice(0,16);
-  const counted=await db.prepare(`UPDATE hlp_workflow_hook SET calls=CASE WHEN minute=? THEN calls+1 ELSE 1 END,minute=?,lastCall=?
-    WHERE workflow=? AND (minute<>? OR calls<?)`).bind(minute,minute,at,h.workflow,minute,CALLS_PER_MINUTE).run();
-  if(!counted.meta.changes) return refuse(429,`Too many calls. The limit is ${CALLS_PER_MINUTE} a minute`);
-  const body=readBody(call.raw,call.type),vars=startInput(t,values(t,body));
+  await countCall(db,h.workflow,now);
+  const body=readBody(call.raw,call.type),vars=startInput(t,pickValues(t,body));
   const event=call.eventId.trim()||String(plain(t.eventPath?getPath(body,t.eventPath):''));
   const runId=crypto.randomUUID(),occurrence=event?`hook:${await sha256Hex(event)}`:`hook:${runId}`;
   const started=await record(db,'',w.id,'webhook call',[enrollment(db,w,`input:${w.id}`,occurrence,at,vars,runId)]);
