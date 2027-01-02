@@ -12,6 +12,7 @@ import { archiveWorkflow,bulkWorkflow,facets,renameFolder,workflowDependencies,w
 import { convertRule } from './ops-convert';
 import { checkTrigger,drive } from './scheduler';
 import { stageValues } from './stage-moves';
+import { changeHook,hookView } from './hooks';
 
 export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest) {
   const db=env.DB,kind=q.kind||'flows';
@@ -52,6 +53,7 @@ export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest)
   permit(me.isRoot);
   if(kind==='health') return health(db);
   if(['interventions','deliveries'].includes(kind)) return reviewPage(db,q,req);
+  if(kind==='hook') return hookView(env,String(q.id),new Date());
   if(kind==='stageValues') return stageValues(db,String(q.source),String(q.field));
   if(kind==='records') return previewRecords(db,q.source,req);
   if(kind==='inventory') return {...await inventory(db,req,new Date()),sandbox:isolated(env)};
@@ -68,6 +70,7 @@ export async function operate(env:any,me:MeResponse,input:Data,emit?:(event:RunE
   if(['intervene','reconcile','closeUncertain'].includes(action)) {
     permit(me.isRoot);return resolveIssue(db,actor,input);
   }
+  if(action==='hook') { permit(me.isRoot);return changeHook(env,actor,input,new Date()); }
   if(action==='bulk') return bulkWorkflow(env,me,input);
   if(me.isRoot&&action==='save'&&id) {
     const shared=await db.prepare(`SELECT draft FROM hlp_workflow WHERE id=? AND

@@ -39,7 +39,7 @@ export function validate(g:Graph,strict=true) {
   if (!strict) return;
   checkEvent(start);
   validateInputs(start);
-  check(['created','updated','changed','schedule','manual','business','handover'].includes(start.mode),'Select a trigger');
+  check(['created','updated','changed','schedule','manual','business','handover','webhook','form'].includes(start.mode),'Select a trigger');
   if (start.mode==='changed') check(base.includes(start.field) && !start.field.includes('.') && start.source!=='payments','Choose a stored field');
   if (start.source==='payments') check(['schedule','manual'].includes(start.mode),'Use a schedule for computed balances');
   if (start.mode==='schedule') validateSchedule(start);

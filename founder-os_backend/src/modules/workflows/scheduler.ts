@@ -38,7 +38,7 @@ export async function checkTrigger(env:any,actor:string,id:string,now:Date) {
     AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)`).bind(id).first();
   let w=await read();
   const t=w&&trigger(JSON.parse(w.graph));
-  check(t&&!['manual','handover'].includes(t.mode),'Select a live workflow that starts by itself');
+  check(t&&!['manual','handover','webhook','form'].includes(t.mode),'Select a live workflow that starts by itself');
   await record(db,actor,id,'check trigger',[db.prepare("UPDATE hlp_workflow SET error='' WHERE id=?").bind(id)]);
   for(let i=0;i<20;i++) {
     const cursor=w.cursor;

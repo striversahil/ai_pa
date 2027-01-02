@@ -3,8 +3,10 @@
 // mirror: founder-os_backend/src/modules/workflows/inputs.ts (start fields)
 import { makeStep, type Graph, type Library, type Step } from './workflows';
 
-export type StartField = { name: string; label?: string; type?: string; required?: boolean; example?: string };
-export const START_TYPES = ['text', 'number', 'date', 'boolean'];
+export type StartField = { name: string; label?: string; type?: string; required?: boolean; example?: string;
+  /** Webhook only: where the value sits in the body. */ path?: string; /** Choices, separated by commas. */ options?: string };
+export const START_TYPES = ['text', 'long', 'number', 'date', 'boolean', 'choice'];
+export const TYPE_NAMES: Record<string, string> = { long: 'long text', boolean: 'yes / no', choice: 'list of choices' };
 export type TriggerChoice = { key: string; title: string; text: string; icon: string; words?: string; trigger: Partial<Step> };
 
 const RECORDS: Record<string, { one: string; many: string; icon: string }> = {
@@ -35,13 +37,15 @@ export const startFields = (trigger?: Step): StartField[] => Array.isArray(trigg
 /** Fields a step can use from the start of the workflow. */
 export function sourceFields(library: Library, trigger?: Step): string[] {
   const source = trigger?.source || '';
-  return [...(recordFree(source) ? ['slot', 'weekday'] : library.fields[source] || []), ...startFields(trigger).filter(f => f.name).map(f => `input.${f.name}`)];
+  return [...(recordFree(source) ? ['slot', 'weekday'] : library.fields[source] || []), ...startFields(trigger).filter(f => f.name).map(f => `input.${f.name}`), ...(trigger?.mode === 'form' ? ['input.submittedBy'] : [])];
 }
 export const recordName = (ref?: string) => !ref ? '—' : ref.startsWith('input:') ? 'No CRM record' : ref;
 
 export function triggerTitle(t: Step): string {
   const { one, many } = named(t.source);
   if (t.mode === 'schedule') return 'On a schedule';
+  if (t.mode === 'webhook') return 'On webhook call';
+  if (t.mode === 'form') return 'On form submission';
   if (recordFree(t.source)) return 'When run manually';
   if (t.mode === 'manual') return `When run on ${article(one)}`;
   if (t.mode === 'business' || t.mode === 'handover') return t.eventType ? eventName(String(t.eventType)) : 'On a business event';
@@ -54,13 +58,18 @@ export function triggerTitle(t: Step): string {
 }
 export function triggerText(t: Step): string {
   if (t.mode === 'schedule') return recordFree(t.source) ? scheduleText(t) : `${scheduleText(t)} · ${named(t.source).many}`;
-  if (recordFree(t.source)) { const n = startFields(t).length; return n ? `Asks for ${n} field${n > 1 ? 's' : ''}` : 'No CRM record needed'; }
+  if (t.mode === 'form' && t.formTitle) return String(t.formTitle);
+  if (recordFree(t.source)) { const n = startFields(t).length; if (t.mode === 'webhook') return n ? `Reads ${n} value${n > 1 ? 's' : ''}` : 'Waits for a call'; return n ? `Asks for ${n} field${n > 1 ? 's' : ''}` : 'No CRM record needed'; }
   return capital(named(t.source).many);
 }
 
 export const manualTriggers = (): TriggerChoice[] => [
   { key: 'manual', title: 'Trigger manually', text: 'Runs when you click Run. Can ask for values first and needs no CRM record', icon: 'manual', words: 'button click run start', trigger: { source: 'input', mode: 'manual', accepts: [] } },
   { key: 'manual-record', title: 'Run on a CRM record', text: 'Runs when you click Run and choose a quotation, customer, enquiry or other record', icon: 'record', words: 'manual button', trigger: { source: 'quotation', mode: 'manual' } },
+];
+export const arrivalTriggers = (): TriggerChoice[] => [
+  { key: 'webhook', title: 'On webhook call', text: 'Runs when another system calls your private address', icon: 'webhook', words: 'http api url post request external integration', trigger: { source: 'input', mode: 'webhook', accepts: [] } },
+  { key: 'form', title: 'On form submission', text: 'Design a form for your team. Runs each time someone sends it', icon: 'form', words: 'survey input questions submit page', trigger: { source: 'input', mode: 'form', accepts: [{ name: 'name', label: 'Name', type: 'text', required: true, example: 'Example Industries' }] } },
 ];
 export const whatsappTrigger: TriggerChoice = { key: 'inbox', title: 'On WhatsApp message', text: 'Runs when a customer writes to you on WhatsApp through AP Flow', icon: 'whatsapp', words: 'ap flow inbox reply received chat', trigger: { source: 'inbox', mode: 'created' } };
 

@@ -7,8 +7,9 @@ import { AdvancedConfig } from './WorkflowAdvancedConfig';
 import { ExpressionField } from './WorkflowMapping';
 import { VisualNumberField } from './WorkflowVariableField';
 import { MESSAGING } from '@/integrations/workflow-catalog';
-import { recordFree,sourceFields,triggerTitle } from '@/integrations/workflow-triggers';
+import { recordFree,sourceFields } from '@/integrations/workflow-triggers';
 import { StartFieldsEditor } from './WorkflowStartFields';
+import { StartSettings,type Starting } from './WorkflowStartSettings';
 import { ScheduleFields,StageMoveFields } from './WorkflowTriggerTiming';
 import { inputClass as input,selectClass as select,textareaClass } from './gateway-ui';
 
@@ -41,7 +42,7 @@ function ConnectionField({account,connection}:{account:string;connection?:Connec
     {!accounts.length&&<span className="block opacity-70">Add one in Integrations → AP Flow.</span>}</label>;
 }
 
-export function Inspector({n,patch,source,library,account,nodes,connection,hideHeader=false,hideName=false}:{connection?:Connection;n:Step;patch:Patch;source:string;library:Library;account:string;nodes:Step[];hideHeader?:boolean;hideName?:boolean}) {
+export function Inspector({n,patch,source,library,account,nodes,connection,starting,hideHeader=false,hideName=false}:{connection?:Connection;starting?:Starting;n:Step;patch:Patch;source:string;library:Library;account:string;nodes:Step[];hideHeader?:boolean;hideName?:boolean}) {
   const fields=sourceFields(library,nodes.find(s=>s.kind==='trigger')),free=n.kind==='trigger'&&recordFree(source);
   const lists=nodes.filter(s=>s.id!==n.id&&['search','merge','aggregate','foreach','filter'].includes(s.kind));
   const edit=(key:string,value:unknown)=>patch({[key]:value});
@@ -70,7 +71,7 @@ export function Inspector({n,patch,source,library,account,nodes,connection,hideH
     {!hideHeader&&<div className="flex items-center justify-between gap-2"><strong className="text-base">{labels[n.kind]}</strong>{n.kind!=='trigger'&&<label className="flex items-center gap-1 text-[10px]"><input type="checkbox" checked={!!n.disabled} onChange={e=>edit('disabled',e.target.checked)}/> Disabled</label>}</div>}
     {!hideName&&text('label','Node name')}
     {free&&n.mode==='schedule'&&<><p>Runs once at each time below. It needs no CRM record; add <strong>Find CRM records</strong> next to work through a list.</p><ScheduleFields n={n} patch={patch}/></>}
-    {free&&n.mode!=='schedule'&&<><p><strong>{triggerTitle(n)}</strong> · starts from the Run button and needs no CRM record.</p><StartFieldsEditor n={n} patch={patch}/></>}
+    {free&&n.mode!=='schedule'&&<StartSettings n={n} patch={patch} starting={starting}/>}
     {MESSAGING.includes(n.kind)&&<ConnectionField account={account} connection={connection}/>}
     {n.kind==='trigger'&&!free&&<>
       <label>CRM source<select disabled={library.root===false} className={select} value={source} onChange={e=>patch({source:e.target.value,rules:[],mode:e.target.value==='payments'?'schedule':'created',field:library.stages?.[e.target.value]?.[0]||'id',eventType:'',fromValue:'',toValue:''})}>{options(Object.keys(library.fields))}</select></label>

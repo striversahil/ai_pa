@@ -14,6 +14,7 @@ import { WorkflowDependenciesView } from './WorkflowDependencies';
 import { WorkflowExecutionView } from './WorkflowExecution';
 import { WorkflowStartDialog } from './WorkflowStartDialog';
 import { blankGraph,recordName } from '@/integrations/workflow-triggers';
+import { formPath } from '@/integrations/workflow-starts';
 import { withConnection } from '@/integrations/workflow-catalog';
 import { fmtIstDateTime as ist } from '@/lib/format';
 import { Messaging } from './Messaging';
@@ -145,7 +146,8 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
             {archived?<Badge tone="neutral">Archived</Badge>:<Badge tone={row.enabled?'success':'neutral'}>{row.enabled?`Live v${row.live}`:row.live?'Paused':'Draft'}</Badge>}
             {!archived&&!!row.live&&publish&&(row.enabled?button('pause','Pause'):button('resume','Resume'))}
             {run&&!archived&&!!row.enabled&&row.manual===1&&<Button size="sm" icon={<Play size={13}/>} disabled={busy||!library} onClick={()=>begin(row)}>Run</Button>}
-            {run&&!archived&&!!row.enabled&&row.manual===0&&library?.sandbox&&<Button size="sm" icon={<Play size={13}/>} disabled={busy} title={row.slot?'Run as if its set time were now':'Look for matching CRM changes since the last check'} onClick={()=>void act(()=>checkNow(row))}>{row.slot?'Run as if due now':'Check now'}</Button>}
+            {!archived&&!!row.enabled&&row.startsBy==='form'&&<Button size="sm" variant="secondary" onClick={()=>window.open(formPath(row.id),'_blank','noopener')}>Open form</Button>}
+            {run&&!archived&&!!row.enabled&&row.manual===0&&!['form','webhook'].includes(row.startsBy||'')&&library?.sandbox&&<Button size="sm" icon={<Play size={13}/>} disabled={busy} title={row.slot?'Run as if its set time were now':'Look for matching CRM changes since the last check'} onClick={()=>void act(()=>checkNow(row))}>{row.slot?'Run as if due now':'Check now'}</Button>}
             {publish&&!archived&&button('archive','Archive')}
             {publish&&archived&&button('restore','Restore')}
             {root&&<Button size="sm" variant="secondary" onClick={()=>organize(row)}>Organize</Button>}

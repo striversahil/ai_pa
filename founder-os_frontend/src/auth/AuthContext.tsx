@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import { rememberForm } from '@/integrations/workflow-starts';
 import { AuthUserMe, canView } from "./permissions";
 import { startViewAs, stopViewAs } from "@/api/auth-view-as";
 import { useLiveEvent } from "@/hooks/useLiveData";
@@ -202,6 +203,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
 
   const login = useCallback(() => {
+    rememberForm();
     window.location.href = "/api/auth/google";
   }, []);
 

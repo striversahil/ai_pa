@@ -12,6 +12,7 @@ import { preparePublication } from './actions';
 import { current } from './records';
 import { visibility,permissions } from './access';
 import { recordFree,startInput } from './inputs';
+import { ensureHook } from './hooks';
 import type { MeResponse } from '../auth/types';
 import { slaTemplates } from './templates';
 import { fieldCatalog } from './input-fields';
@@ -83,7 +84,7 @@ export async function page(db:any,req:PageRequest,kind:string,me?:MeResponse,fil
     from:(flows?'hlp_workflow w':'hlp_workflow_run r JOIN hlp_workflow w ON w.id=r.workflow')+' LEFT JOIN auth_user u ON u.id=w.ownerId',
     select:`w.grants,w.ownerId,u.name ownerName,w.folder,w.labels,w.accessVersion,w.classification,`+(flows?`w.id,w.name,w.live,w.enabled,w.slot,w.revision,w.error,w.updatedAt,
       EXISTS (SELECT 1 FROM hlp_workflow_archive ar WHERE ar.workflow=w.id) archived,
-      (SELECT json_extract(v.graph,'$.nodes['||j.key||'].mode')='manual' FROM hlp_workflow_version v,json_each(v.graph,'$.nodes') j WHERE v.workflow=w.id AND v.revision=w.live AND json_extract(j.value,'$.kind')='trigger') manual,
+      (SELECT json_extract(v.graph,'$.nodes['||j.key||'].mode') FROM hlp_workflow_version v,json_each(v.graph,'$.nodes') j WHERE v.workflow=w.id AND v.revision=w.live AND json_extract(j.value,'$.kind')='trigger') startsBy,
       (SELECT COUNT(*) FROM hlp_workflow_run r WHERE r.workflow=w.id) runs,
       (SELECT COUNT(*) FROM hlp_workflow_run r WHERE r.workflow=w.id AND state='complete') completed`:
       `r.id,r.workflow,r.node,r.state,r.ref,r.revision,r.reason,r.due,r.started,r.stamp,r.trace,w.name`),
@@ -93,7 +94,7 @@ export async function page(db:any,req:PageRequest,kind:string,me?:MeResponse,fil
   for(const row of result.rows) {
     row.rights=me?permissions(me,row):[];
     row.labels=JSON.parse(row.labels);
-    if(flows) row.archived=!!row.archived;
+    if(flows) {row.archived=!!row.archived;row.manual=row.startsBy?Number(row.startsBy==='manual'):null;}
     if(me&&!me.isRoot) delete row.grants;else row.grants=JSON.parse(row.grants);
   }
   return result;
@@ -169,12 +170,15 @@ export async function command(env:any,actor:string,input:Data,now=new Date(),emi
   const graph:Graph=JSON.parse(resume?(await db.prepare('SELECT graph FROM hlp_workflow_version WHERE workflow=? AND revision=?').bind(id,w.live).first()).graph:w.draft);
   validate(graph);
   const t=trigger(graph);
+  // It accepts data from outside the CRM, so going live is the owner account's decision.
+  if(t.mode==='webhook') check((await db.prepare('SELECT isRoot FROM auth_user WHERE id=?').bind(actor).first())?.isRoot,'Only the owner account can activate a webhook workflow');
   const cap=t.cap===undefined?2:t.cap;
   check(isExpressionValue(t.cap)||(Number.isInteger(cap)&&cap>=1&&cap<=10),'Daily cap must be 1–10');
   if(!resume) {
     await preparePublication(db,graph,isolated(env));
     await checkSubflows(db,graph,id,new Set([id]));
   }
+  if(t.mode==='webhook') await ensureHook(env,actor,id,now);
   const slot=t.mode==='schedule'?nextSlot(t,now):'';
   const writes=[db.prepare(`UPDATE hlp_workflow SET live=?,enabled=1,error='',slot=?,cursor=CASE WHEN ?='' THEN (SELECT IFNULL(MAX(rowid),0) FROM ${stageMove(t)?'hlp_workflow_stage_move':'core_log'}) ELSE 0 END
     WHERE id=? AND revision=? AND ${resume?'enabled=0':'live IS NOT revision'}`).bind(resume?w.live:revision,slot,slot,id,revision)];

@@ -1,7 +1,7 @@
 // The "What happens next?" panel: shelves of steps and triggers, its search, and
 // how a picked step joins the workflow.
 import { labels, makeStep, ports, type Graph, type Library, type Step } from './workflows';
-import { eventTriggers, manualTriggers, recordTriggers, scheduleTriggers, timedTriggers, whatsappTrigger, type TriggerChoice } from './workflow-triggers';
+import { arrivalTriggers, eventTriggers, manualTriggers, recordTriggers, scheduleTriggers, timedTriggers, whatsappTrigger, type TriggerChoice } from './workflow-triggers';
 
 /** Picking an entry adds a step (`kind`), changes the trigger, or opens another shelf. */
 export type Entry = { key: string; title: string; text: string; icon: string; words?: string;
@@ -48,6 +48,7 @@ export function triggerShelf(library: Library): Shelf {
     ...manualTriggers().map(pick),
     group('on-record', 'On a CRM event', 'Runs when a record is created, updated or changes stage', 'record', recordTriggers(library)),
     group('on-schedule', 'On a schedule', 'Runs once at each set time, or for each matching record', 'schedule', [{ title: 'Once each time', entries: timedTriggers().map(pick) }, { title: 'For each matching record', entries: scheduleTriggers(library).map(pick) }]),
+    ...arrivalTriggers().map(pick),
     ...(library.fields.inbox ? [pick(whatsappTrigger)] : []),
     ...(events.length ? [group('on-event', 'On another business event', 'Runs on recorded events such as a task becoming overdue', 'event', events)] : []),
   ] }] };

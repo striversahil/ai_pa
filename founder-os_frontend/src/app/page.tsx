@@ -21,6 +21,7 @@ import { useChatUnread } from "../hooks/useChatUnread";
 import { NotificationProvider } from "@/notifications/NotificationProvider";
 import { NotificationOverlay } from "@/components/notifications/NotificationOverlay";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { rememberedForm } from "@/integrations/workflow-starts";
 import ViewAsBanner from "@/components/layout/ViewAsBanner";
 
 // Heavy views are lazy-loaded so only the active view's JS is fetched & parsed.
@@ -37,6 +38,7 @@ const SettingsDashboard = dynamic(() => import("../components/SettingsDashboard"
 const NotificationsDashboard = dynamic(() => import("../views/notifications/NotificationsDashboard"), { ssr: false });
 const IntegrationsDashboard = dynamic(() => import("../views/integrations/IntegrationsDashboard"), { ssr: false });
 const WorkflowDashboard = dynamic(() => import("../views/integrations/WorkflowDashboard"), { ssr: false });
+const WorkflowFormPage = dynamic(() => import("../components/integrations/WorkflowForm"), { ssr: false });
 const UserAdmin = dynamic(() => import("../components/UserAdmin"), { ssr: false });
 const LiveCallAccount = dynamic(() => import("../components/telecalling/auto-dialer/LiveCallAccount"), { ssr: false });
 
@@ -81,6 +83,10 @@ function AppInner() {
   // Views this user can actually reach: accessible main nav views + role-granted dashboards.
   const accessibleMain = useMemo(() => NAV_ITEMS.filter((i) => canView(i.view)), [canView]);
   const dashboards = useDashboardNav();
+  useEffect(() => {
+    const form = me ? rememberedForm() : "";
+    if (form) navigate(form, { replace: true });
+  }, [me, navigate]);
   const { workspaces, loading: workspacesLoading } = useWorkspaces();
   const { total: chatUnread } = useChatUnread(!!me && canView("chat"));
 
@@ -99,6 +105,8 @@ function AppInner() {
   useEffect(() => {
     if (loading || !me) return;
     if (!viewDenied) return;
+    // A workflow form is open to everyone with CRM access; never bounce it to a dashboard.
+    if (route.view === "form") return;
     // A legacy /automations/<slug> link is being redirected to /session/<slug>
     // by the effect above — don't race it to the first accessible view.
     if (route.view === "automations" && route.sub) return;
@@ -127,6 +135,7 @@ function AppInner() {
   }
   if (inactiveMessage) return <AccountDeactivatedScreen message={inactiveMessage} onLogout={logout} />;
   if (!me) return <LoginScreen />;
+  if (route.view === "form" && route.sub) return <WorkflowFormPage id={route.sub} />;
 
   return (
     <NotificationProvider key={me.user.id}>

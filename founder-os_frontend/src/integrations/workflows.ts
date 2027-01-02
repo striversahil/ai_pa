@@ -12,7 +12,7 @@ export type Step=Rule & {id:string;kind:string;x:number;y:number;label?:string;s
   inputs?:{name:string;value:string}[];outputs?:{name:string;value:string;type?:string}[];[key:string]:unknown};
 export type ListRow={id:string;revision:number;name:string;live:number;enabled:number;slot:string;completed:number;runs:number;
   ownerId:string;ownerName:string;folder:string;labels:string[];grants:Record<string,string[]>;accessVersion:number;rights:string[];classification?:string;
-  archived?:boolean;manual:number;workflow?:string;started?:string;state:string;ref:string;due:string;stamp:string;reason:string;error:string;node:string;trace:string};
+  archived?:boolean;manual:number;startsBy?:string|null;workflow?:string;started?:string;state:string;ref:string;due:string;stamp:string;reason:string;error:string;node:string;trace:string};
 export type Graph={name:string;account:string;nodes:Step[];edges:{from:string;to:string;port:string}[]};
 export type Draft={id?:string;revision?:number;graph:Graph;rights?:string[];versions?:{revision:number;publishedAt:string}[];classification?:string};
 export type Library={sandbox:boolean;stages?:Record<string,string[]>;accounts?:string[];fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[];

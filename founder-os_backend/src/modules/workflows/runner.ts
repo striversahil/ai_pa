@@ -34,7 +34,7 @@ export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:st
 export async function enrollPage(db:any,w:Data,now:Date,asIfDue=false) {
   const t=trigger(JSON.parse(w.graph));
   const scheduled=t.mode==='schedule',moves=stageMove(t),slotNow=asIfDue?now.toISOString():w.slot;
-  if(['manual','handover'].includes(t.mode)||scheduled&&slotNow>now.toISOString()) return 0;
+  if(['manual','handover','webhook','form'].includes(t.mode)||scheduled&&slotNow>now.toISOString()) return 0;
   // Without a CRM record there is one run per set time; its ref never changes, so a repeated slot is ignored.
   const page=scheduled&&recordFree(t)?[{pos:0,ref:`input:${w.id}`}]:await candidates(db,t,w.cursor,40);
   if(!scheduled&&!page.length) return 0;

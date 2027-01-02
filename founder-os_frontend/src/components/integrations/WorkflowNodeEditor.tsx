@@ -9,6 +9,7 @@ import { WorkflowDataExplorer } from './WorkflowDataExplorer';
 import { FieldDragChip, fieldDrag, useFieldDrag } from './WorkflowFieldDrag';
 import { WorkflowRecordPicker } from './WorkflowRecordPicker';
 import { Inspector, type Connection } from './WorkflowInspector';
+import type { Starting } from './WorkflowStartSettings';
 import { stepName } from './WorkflowTile';
 import { glyph, stepIcon } from './WorkflowGlyph';
 import { recordFree, sourceFields } from '@/integrations/workflow-triggers';
@@ -82,9 +83,9 @@ function OutputPanel({ test, stale, busy, onRun, onPin, onUnpin, pinned, nodeId 
 }
 
 export function WorkflowNodeEditor({
-  id, graph, node, source, library, json, record, choose, allowRecords = true, canEdit, onPatch, onClose, onPin, onUnpin, storedTest, onTest, connection,
+  id, graph, node, source, library, json, record, choose, allowRecords = true, canEdit, onPatch, onClose, onPin, onUnpin, storedTest, onTest, connection, starting,
 }: {
-  connection?: Connection;
+  connection?: Connection; starting?: Starting;
   id?: string; graph: Graph; node: Step; source: string; library: Library; json: string; record?: RecordChoice;
   choose: (record?: RecordChoice) => void; allowRecords?: boolean; canEdit: boolean; onPatch: (patch: Partial<Step>) => void;
   onClose: () => void; onPin?: (nodeId: string, output: unknown) => void; onUnpin?: (nodeId: string) => void;
@@ -193,7 +194,7 @@ export function WorkflowNodeEditor({
           <div className="min-h-0 flex-1 overflow-auto pr-1">
             {tab === 'parameters'
               ? <fieldset disabled={!canEdit} className="min-w-0 space-y-3">
-                <Inspector n={node} patch={onPatch} source={source} library={library} account={graph.account} nodes={graph.nodes} connection={connection} hideHeader hideName />
+                <Inspector n={node} patch={onPatch} source={source} library={library} account={graph.account} nodes={graph.nodes} connection={connection} starting={starting} hideHeader hideName />
               </fieldset>
               : <SettingsPanel n={node} patch={onPatch} canEdit={canEdit} />}
           </div>

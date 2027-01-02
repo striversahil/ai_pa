@@ -94,6 +94,7 @@ import { registerIntegrationsGatewayRoutes } from './worker/routes/integrations-
 import { registerIntegrationsRunnerRoutes } from './worker/routes/integrations-runner';
 import { registerApFlowRoutes } from './worker/routes/ap-flow';
 import { registerMessagingRoutes } from './worker/routes/ap-flow-messaging';
+import { registerWorkflowStartRoutes } from './worker/routes/workflow-starts';
 import { registerSalesObjectionsRoutes } from './worker/routes/sales-objections';
 import { registerSalesProductRoutes } from './worker/routes/sales-products';
 import { registerLmsRoutes } from './worker/routes/lms';
@@ -133,6 +134,7 @@ registerCoreQuoteAdminRoutes(app);
 registerCoreQuoteTemplateAssetRoutes(app);
 registerCoreQuoteAttachmentRoutes(app);
 registerMessagingRoutes(app);
+registerWorkflowStartRoutes(app);
 registerCoreQuoteRoutes(app);
 registerTelecallingRoutes(app);
 registerCrmAttachmentRoutes(app);

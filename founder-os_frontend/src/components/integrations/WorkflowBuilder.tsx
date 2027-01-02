@@ -217,10 +217,16 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   async function run(fn:()=>Promise<void>) {
     lock(true);say('');try{await fn();}catch(e){say(e instanceof Error?e.message:'Could not complete action');}finally{lock(false);}
   }
-  async function simulateRun() {
-    const result=await start({id:draft.id,...testInput(g,json,record)});
+  async function simulateRun(text=json) {
+    const result=await start({id:draft.id,...testInput(g,text,record)});
     const failed=g.nodes.find(n=>n.id===result?.failure?.node);
     if(failed) {editor.select([failed.id]);say(`Test stopped at “${failed.label||labels[failed.kind]}”: ${result!.failure!.message}`);}
+  }
+  /** Answers from the test form become test data, then the draft runs on the canvas. */
+  function testAnswers(input:Record<string,string>) {
+    let data={};try{data=JSON.parse(json);}catch{ /* replaced by the answers */ }
+    const text=JSON.stringify({...data,input},null,2);
+    fixture(text);setEditing(undefined);void run(()=>simulateRun(text));
   }
   async function save() {
     const result=await command('save',{id:draft.id,revision:draft.revision,graph:g});
@@ -295,7 +301,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       </aside>}
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--bg-input)]">
         <div ref={setCanvas} className="relative min-h-0 flex-1" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const kind=e.dataTransfer.getData('application/workflow'),at=flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}),entry=visual&&findEntry(shelf,kind);if(entry&&at)pick(entry,at);else if(kind)add(kind,at);}}>
-          {visual&&<WorkflowCanvasTools flow={flow} canEdit={canEdit} busy={busy} testing={live.running} panelOpen={panel.state.open} act={action=>editor.perform(action)} onTest={()=>void run(simulateRun)}/>}
+          {visual&&<WorkflowCanvasTools flow={flow} canEdit={canEdit} busy={busy} testing={live.running} panelOpen={panel.state.open} act={action=>editor.perform(action)} onTest={()=>void run(()=>simulateRun())}/>}
           <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} edgeTypes={visual?edgeTypes:undefined} nodes={nodes} edges={edges} fitView fitViewOptions={visual?FIT:undefined} minZoom={ZOOM.min} maxZoom={ZOOM.max} deleteKeyCode={null}
             nodesDraggable={canEdit} nodesConnectable={canEdit} onInit={instance=>{flow.current=instance;}} nodeDragThreshold={3} onNodesChange={onNodesChange} onEdgesChange={change}
             onNodeContextMenu={visual?(e,node)=>rightClick(e,'node',node.id):undefined} onSelectionContextMenu={visual?e=>rightClick(e,'node'):undefined}
@@ -308,7 +314,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
           </ReactFlow>
         </div>
         {visual&&<WorkflowRunConsole panel={panel} json={json} setJson={value=>{fixture(value);clear();}} record={record} choose={next=>{choose(next);clear();}} source={source} busy={busy} run={live} sandbox={library.sandbox}
-          onSimulate={()=>void run(simulateRun)}
+          onSimulate={()=>void run(()=>simulateRun())}
           cases={cases} caseName={caseName} setCaseName={caseTitle} onSaveCase={()=>void run(saveCase)} onRemoveCase={name=>void run(()=>removeCase(name))}
           onLoadCase={loadCase} onSelectTrace={target=>editor.select([target])} onOpenNode={openEditor} />}
       </div>
@@ -316,7 +322,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
         {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. {!record&&<>Use changes with a wait node ID to change fields after that delay. Child workflows use outputs.{'<nodeId>'}. Sandbox AI uses ai.{'<nodeId>'}.</>}</p>
           {record?<p>CRM · {record.label||record.id} <button className="text-indigo-500" onClick={()=>{choose(undefined);clear();}}>Use test JSON</button></p>:
             <textarea aria-label="Test JSON" rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>{fixture(e.target.value);clear();}}/>}
-          <Button size="sm" disabled={busy} onClick={()=>void run(simulateRun)}>{record?'Simulate CRM record':'Simulate JSON'}</Button>
+          <Button size="sm" disabled={busy} onClick={()=>void run(()=>simulateRun())}>{record?'Simulate CRM record':'Simulate JSON'}</Button>
           {draft.id?<div className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
             <strong>Saved test cases</strong>
             <div className="flex gap-2"><input aria-label="Test case name" className={inputClass} placeholder="Case name" value={caseName} onChange={e=>caseTitle(e.target.value)}/>
@@ -337,6 +343,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
         hint={insertTarget?'The step goes on the connection you chose':spot?`The step goes after “${stepName(g.nodes.find(n=>n.id===spot.from)||g.nodes[0])}”`:undefined}/>}
       {visual&&tab==='runs'&&<WorkflowRuns id={draft.id}/>}
       {visual&&editing&&g.nodes.some(n=>n.id===editing)&&<WorkflowNodeEditor key={editing} id={draft.id} graph={g} node={g.nodes.find(n=>n.id===editing)!} source={source} library={library} json={json} record={record} choose={r=>{choose(r);clear();}} allowRecords={library.root!==false} canEdit={canEdit}
+        starting={{id:draft.id,owner:library.root!==false,sandbox:library.sandbox,test:testAnswers}}
         storedTest={nodeTests[editing]} connection={canEdit?{accounts,change:account=>update({...g,account})}:undefined} onTest={next=>setNodeTests(old=>{const copy={...old};if(next)copy[editing]=next;else delete copy[editing];return copy;})}
         onPatch={p=>update({...g,nodes:g.nodes.map(n=>n.id===editing?{...n,...p}:n)})} onClose={()=>setEditing(undefined)} onPin={pinOutput} onUnpin={unpinOutput} />}
     </div>
