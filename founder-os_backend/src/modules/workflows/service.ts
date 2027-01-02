@@ -3,6 +3,7 @@ import { record } from '../ap-flow/messaging/audit';
 import { destination,requireInput as check } from '../ap-flow/messaging/pure';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
 import { UPDATE_FIELDS,fieldList,ops,sources,validate,nextSlot,trigger,type Data,type Graph } from './engine';
+import { businessEvents,transitions } from './events';
 import { testDraft } from './preview';
 import { enrollment } from './runner';
 import { preparePublication } from './actions';
@@ -13,9 +14,12 @@ import type { MeResponse } from '../auth/types';
 export async function library(env:any) {
   const [employees,workflows]=await Promise.all([
     env.DB.prepare('SELECT id,name FROM HumanResourcesMember WHERE deleted=0 AND active=1 ORDER BY name').all(),
-    env.DB.prepare('SELECT w.id,w.name,w.live AS revision FROM hlp_workflow w WHERE w.live IS NOT NULL AND w.enabled=1 ORDER BY w.name LIMIT 100').all(),
+    env.DB.prepare(`SELECT w.id,w.name,w.live AS revision FROM hlp_workflow w
+      WHERE w.live IS NOT NULL AND w.enabled=1 AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)
+      ORDER BY w.name LIMIT 100`).all(),
   ]);
   return {sandbox:isolated(env),employees:employees.results,workflows:workflows.results,updates:UPDATE_FIELDS,ops,
+    businessEvents,transitions,
     fields:Object.fromEntries((Object.keys(sources) as (keyof typeof sources)[]).map(k=>[k,fieldList(k)]))};
 }
 async function checkSubflows(db:any,graph:Graph,selfId:string,seen:Set<string>,depth=0){
@@ -24,7 +28,7 @@ async function checkSubflows(db:any,graph:Graph,selfId:string,seen:Set<string>,d
     check(n.workflowId!==selfId,'A workflow cannot call itself');
     check(!seen.has(n.workflowId),'Sub-workflow cycle detected');
     const row=await db.prepare(`SELECT w.enabled,v.graph FROM hlp_workflow w JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=?
-      WHERE w.id=?`).bind(n.revision,n.workflowId).first();
+      WHERE w.id=? AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)`).bind(n.revision,n.workflowId).first();
     check(row&&row.enabled,'Sub-workflow must be published and active');
     await checkSubflows(db,JSON.parse(row.graph),selfId,new Set([...seen,n.workflowId]),depth+1);
   }
@@ -44,9 +48,15 @@ export async function page(db:any,req:PageRequest,kind:string,me?:MeResponse,fil
     binds.push(filters.state);
   }
   if(filters.group) where.push(`${filters.group==='sla'?'':'NOT '}EXISTS (SELECT 1 FROM json_each(w.draft,'$.nodes') j WHERE json_extract(j.value,'$.kind')='sla')`);
+  if(flows) {
+    const archived="EXISTS (SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)";
+    if(filters.archived==='1') where.push(archived);
+    else if(filters.archived!=='all') where.push(`NOT ${archived}`);
+  }
   const result=await pagedQuery<Data>(db,{
     from:(flows?'hlp_workflow w':'hlp_workflow_run r JOIN hlp_workflow w ON w.id=r.workflow')+' LEFT JOIN auth_user u ON u.id=w.ownerId',
     select:`w.grants,w.ownerId,u.name ownerName,w.folder,w.labels,w.accessVersion,`+(flows?`w.id,w.name,w.live,w.enabled,w.slot,w.revision,w.error,w.updatedAt,
+      EXISTS (SELECT 1 FROM hlp_workflow_archive ar WHERE ar.workflow=w.id) archived,
       (SELECT json_extract(v.graph,'$.nodes['||j.key||'].mode')='manual' FROM hlp_workflow_version v,json_each(v.graph,'$.nodes') j WHERE v.workflow=w.id AND v.revision=w.live AND json_extract(j.value,'$.kind')='trigger') manual,
       (SELECT COUNT(*) FROM hlp_workflow_run r WHERE r.workflow=w.id) runs,
       (SELECT COUNT(*) FROM hlp_workflow_run r WHERE r.workflow=w.id AND state='complete') completed`:
@@ -57,6 +67,7 @@ export async function page(db:any,req:PageRequest,kind:string,me?:MeResponse,fil
   for(const row of result.rows) {
     row.rights=me?permissions(me,row):[];
     row.labels=JSON.parse(row.labels);
+    if(flows) row.archived=!!row.archived;
     if(me&&!me.isRoot) delete row.grants;else row.grants=JSON.parse(row.grants);
   }
   return result;
@@ -107,12 +118,17 @@ export async function command(env:any,actor:string,input:Data,now=new Date()) {
   check(!isolated(env),'Live execution is disabled on staging');
   const w=await db.prepare('SELECT * FROM hlp_workflow WHERE id=?').bind(id).first();
   check(w && w.revision===revision,'Reopen the latest revision');
+  check(!await db.prepare('SELECT 1 FROM hlp_workflow_archive WHERE workflow=?').bind(id).first(),'Restore this archived workflow before activating it');
   if(action==='manual') {
     const v=await db.prepare('SELECT graph FROM hlp_workflow_version WHERE workflow=? AND revision=?').bind(id,w.live).first();
     check(w.enabled && v && trigger(JSON.parse(v.graph)).mode==='manual' && String(input.ref||'').trim(),'Select a live manual workflow and record');
     check(await record(db,actor,id,'manual run',[enrollment(db,{...w,...v},input.ref,crypto.randomUUID(),now.toISOString())]),'Already enrolled');return;
   }
   check(action==='publish'||action==='resume'&&w.live,'Unknown command');
+  let opsManaged=false;
+  try { opsManaged=!!await db.prepare('SELECT 1 FROM hlp_workflow_ops WHERE workflowId=? LIMIT 1').bind(id).first(); }
+  catch(e:any) { if(!/no such table/i.test(String(e?.message||''))) throw e; }
+  check(!opsManaged,'Ops-managed visual workflow cannot activate separately. Publish or switch its Ops route.');
   const resume=action==='resume';
   const graph:Graph=JSON.parse(resume?(await db.prepare('SELECT graph FROM hlp_workflow_version WHERE workflow=? AND revision=?').bind(id,w.live).first()).graph:w.draft);
   validate(graph);

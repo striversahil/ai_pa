@@ -30,17 +30,30 @@ function TemplateFields({account,n,patch,fields,sandbox}:{account:string;n:Step;
 
 export function Inspector({n,patch,source,library,account,nodes}:{n:Step;patch:Patch;source:string;library:Library;account:string;nodes:Step[]}) {
   const fields=library.fields[source]||[];
-  const lists=nodes.filter(s=>s.id!==n.id&&['search','merge'].includes(s.kind));
+  const lists=nodes.filter(s=>s.id!==n.id&&['search','merge','aggregate','foreach','filter'].includes(s.kind));
   const edit=(key:string,value:unknown)=>patch({[key]:value});
   const text=(key:string,name:string,type='text')=><label>{name}<input className={input} type={type} value={String(n[key]??'')} onChange={e=>edit(key,type==='number'?Number(e.target.value):e.target.value)}/></label>;
   const choose=(key:string,name:string,items:string[])=><label>{name}<select className={select} value={String(n[key]||'')} onChange={e=>edit(key,e.target.value)}>{options(items)}</select></label>;
   const toggle=(key:string,name:string)=><label><input type="checkbox" checked={!!n[key]} onChange={e=>edit(key,e.target.checked)}/> {name}</label>;
+  const events=library.businessEvents?.[source]||[];
+  const modes=source==='payments'?['schedule','manual']:['created','updated','changed','schedule','manual',...(events.length?['business']:[])];
+  const transitions=library.transitions||['ACKNOWLEDGED','IN_PROGRESS','BLOCKED','DONE','CANCELLED','OPEN'];
+  const employeeSelect=<label>Employee<select className={select} value={n.employee||''} onChange={e=>edit('employee',e.target.value)}><option value="">Choose recipient</option>{library.employees.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>;
+  const recipientFields=(name:string)=>{
+    const mode=String(n.recipient||'explicit');
+    return <>
+      <label>{name}<select className={select} value={mode} onChange={e=>edit('recipient',e.target.value)}>{options(['explicit','field','assignee','actor','salesperson','manager','head'])}</select></label>
+      {mode==='field'?<ExpressionField label="Employee ID field" value={String(n.employeePath||'')} change={v=>edit('employeePath',v)}/>:
+        mode==='explicit'?employeeSelect:<p>Resolved from the {mode==='actor'?'event actor':mode==='assignee'?'task assignee':mode==='salesperson'?'record salesperson':mode==='head'?'department head':'reporting manager'}.</p>}
+    </>;
+  };
   return <section className="space-y-3 text-xs [&_label]:block [&_label]:space-y-1">
     <strong className="text-base">{labels[n.kind]}</strong>
     {text('label','Node name')}
     {n.kind==='trigger'&&<>
-      <label>CRM source<select disabled={library.root===false} className={select} value={source} onChange={e=>patch({source:e.target.value,rules:[],mode:e.target.value==='payments'?'schedule':'created',field:'id'})}>{options(Object.keys(library.fields))}</select></label>
-      {choose('mode','Start when',source==='payments'?['schedule','manual']:['created','updated','changed','schedule','manual'])}
+      <label>CRM source<select disabled={library.root===false} className={select} value={source} onChange={e=>patch({source:e.target.value,rules:[],mode:e.target.value==='payments'?'schedule':'created',field:'id',eventType:''})}>{options(Object.keys(library.fields))}</select></label>
+      <label>Start when<select className={select} value={String(n.mode||'created')} onChange={e=>{const mode=e.target.value;patch({mode,...(mode==='business'?{eventType:n.eventType||events[0]||''}:{})});}}>{options(modes)}</select></label>
+      {n.mode==='business'&&<label>Business event<select className={select} value={String(n.eventType||'')} onChange={e=>edit('eventType',e.target.value)}><option value="">Choose event</option>{events.map(k=><option key={k}>{k}</option>)}</select></label>}
       {n.mode==='changed'&&choose('field','Field changes',fields.filter(f=>!f.includes('.')&&!['replied','slot','weekday'].includes(f)))}
       {n.mode==='changed'&&toggle('includeCreated','Include newly created records')}
       {n.mode==='schedule'&&<>{text('times','Time slots · IST (10:00,16:00)')}<div className="flex justify-between">{'SMTWTFS'.split('').map((day,i)=>{
@@ -52,28 +65,53 @@ export function Inspector({n,patch,source,library,account,nodes}:{n:Step;patch:P
       {text('cap','Recipient daily limit (1–10)','number')}
       <p>Entry conditions · rechecked at every step</p>
     </>}
-    {['condition','trigger'].includes(n.kind)&&<Conditions group={{rules:n.rules,join:n.join}} patch={patch} fields={n.kind==='trigger'?fields:[...fields,...lists.map(s=>`nodes.${s.id}.count`),...nodes.flatMap(s=>(s.outputs||[]).map(o=>`nodes.${s.id}.${o.name}`))]} ops={library.ops}/>}
+    {['router','switch'].includes(n.kind)&&<p>Set two conditions in order, one per route. {n.kind==='router'?'All matches run in order. End each route with End; done continues after all routes.':'First match wins.'} Fallback runs if neither matches.</p>}
+    {['condition','trigger','switch','router'].includes(n.kind)&&<Conditions routes={['switch','router'].includes(n.kind)} group={{rules:n.rules,join:n.join}} patch={patch} fields={n.kind==='trigger'?fields:[...fields,...lists.map(s=>`nodes.${s.id}.count`),...nodes.flatMap(s=>(s.outputs||[]).map(o=>`nodes.${s.id}.${o.name}`))]} ops={library.ops}/>}
+    {['aggregate','foreach','filter'].includes(n.kind)&&<>
+      <label>Array field<select className={select} value={n.items||'records'} onChange={e=>edit('items',e.target.value)}>
+        <option value="records">Latest records</option>{lists.map(s=><option key={s.id} value={`nodes.${s.id}.records`}>{s.label||labels[s.kind]} · {s.id.slice(0,6)}</option>)}
+        <option value="item.records">Current group</option>{options(fields)}
+      </select></label>
+      {n.kind==='filter'?<>
+        <p>Keep only rows matching these conditions. The result replaces <code>records</code> for the next node.</p>
+        <Conditions group={{rules:n.rules||[],join:n.join}} patch={patch} fields={[...new Set([...fields,...Object.values(library.fields).flat()])]} ops={library.ops}/>
+      </>:n.kind==='aggregate'?<>{text('field','Group by field · blank for all')}{text('amountField','Sum field · optional')}<p>Each group returns key, count, total and records.</p></>:text('collect','Collect output path · e.g. nodes.task.id')}
+    </>}
     {n.kind==='merge'&&<>
-      {choose('mode','Merge strategy',['branch','append','match'])}
+      {choose('mode','Merge strategy',['branch','append','match','position'])}
       {n.mode==='branch'?<p>Connect alternative paths here. The branch taken continues to the next step.</p>:<>
         <p>Run both lookups on this path before merging. Match returns pairs under left and right.</p>
         {['left','right'].map(k=><label key={k}>{k} records<select className={select} value={String(n[k]||'')} onChange={e=>edit(k,e.target.value)}>
           <option value="">Choose output</option>{lists.map(s=><option key={s.id} value={`nodes.${s.id}.records`}>{s.label||labels[s.kind]} · {s.id.slice(0,8)}</option>)}
         </select></label>)}
-        {n.mode==='match'&&text('field','Match on field')}
+        {n.mode==='match'&&<>{text('field','Left field')}{text('rightField','Right field · blank for same')}</>}
       </>}
     </>}
     {n.kind==='sla'&&<>
       <p>{source==='work'?'Open tasks only. Reminder and breach go to the current assignee.':'Choose work as the CRM source on Start.'}</p>
-      {text('minutes','Minutes from creation · 0 = task due date','number')}
+      {choose('clock','SLA calendar',['continuous','company','shift'])}
+      {n.clock==='company'&&<div className="grid grid-cols-2 gap-2">{text('open','Open · HH:mm')}{text('close','Close · HH:mm')}</div>}
+      {text('minutes','Completion minutes from creation · 0 = task due date','number')}
       {text('before','Reminder minutes before · 0 = off','number')}
       {text('after','Escalation minutes after','number')}
-      <label>Escalate to<select className={select} value={n.employee||''} onChange={e=>edit('employee',e.target.value)}><option value="">Choose manager</option>{library.employees.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
+      {text('ackMinutes','Acknowledgement minutes · 0 = off','number')}
+      {recipientFields('SLA recipient')}
+      {text('headAfter','Head escalation minutes after · 0 = off','number')}
+      {toggle('pauseBlocked','Pause the clock while the task is blocked')}
+      {toggle('resetAssignment','Restart the clock when the assignee changes')}
+      {toggle('reopen','Restart the clock when a closed task is reopened')}
       {['reminder','breach','escalation'].map(k=><ExpressionField key={k} label={`${k} template`} value={String(n[k]||'')} change={v=>edit(k,v)}/>)}
+      {!!n.ackMinutes&&<ExpressionField label="acknowledgement template" value={String(n.ackBody||'')} change={v=>edit('ackBody',v)}/>}
+      {!!n.headAfter&&<ExpressionField label="head escalation template" value={String(n.head||'')} change={v=>edit('head',v)}/>}
+    </>}
+    {n.kind==='transition'&&<>
+      <p>Changes the task status through the CRM task engine. Use a task trigger (manual, created or business).</p>
+      <label>New status<select className={select} value={String(n.to||'DONE')} onChange={e=>edit('to',e.target.value)}>{options(transitions)}</select></label>
+      {text('body','Transition note')}
     </>}
     {n.kind==='wait'&&<>{text('amount','Wait for','number')}{choose('unit','Duration',['minutes','hours','days','business days'])}
       {choose('anchor','From date field (blank = now)',['',...fields])}{text('time','At time · IST (optional)','time')}<p>Business days: Monday to Friday. Test overrides: changes.{n.id}</p></>}
-    {['task','notify'].includes(n.kind)&&<label>Employee<select className={select} value={n.employee||''} onChange={e=>edit('employee',e.target.value)}><option value="">Choose recipient</option>{library.employees.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>}
+    {['task','notify'].includes(n.kind)&&recipientFields('Recipient')}
     {n.kind==='task'&&text('hours','Due in hours','number')}
     {n.kind==='email'&&<ExpressionField label="Subject" value={n.subject||''} change={subject=>patch({subject})}/>}
     {n.kind==='email'&&text('toField','Recipient field (blank = email; e.g. item.email)')}

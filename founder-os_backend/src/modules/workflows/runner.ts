@@ -2,14 +2,17 @@ import { bindGatewayContext } from '../integrations/gateway';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
 import { kolkataDayString } from '../../shared/ist-time';
 import { record } from '../ap-flow/messaging/audit';
-import { actions,chunk,context,decide,eligible,flattenAi,getPath,interpolate,matches,nextSlot,outputs,trigger,type Data,type Graph,type Step,type Trace } from './engine';
-import { describeMerge,mergeOutput } from './steps';
+import { actions,context,decide,eligible,flattenAi,getPath,interpolate,loopItems,matches,nextSlot,outputs,trigger,type Data,type Graph,type Step,type Trace } from './engine';
+import { aggregate,describeMerge,mergeOutput } from './steps';
 import { advanceSla } from './delivery';
 import { candidates,changedField,current,search } from './records';
 import { prepareAction } from './actions';
-import { applyUpdate } from './mutations';
+import { applyUpdate,moveTask } from './mutations';
 import { AI_DAILY_LIMIT,AI_RUN_LIMIT,runAi } from './ai';
-import { namedOutputs,outputVars,snapshot,nextItem,type Loop } from './expressions';
+import { namedOutputs,outputVars,snapshot,enterLoop,finishItem,type Loop } from './expressions';
+import { route } from './engine';
+import { traceJson } from './operations';
+import { requireInput as check } from '../ap-flow/messaging/pure';
 
 type Pending = {index:number;node:string;kind:string;enteredAt:string;iteration:string;outcome:string;error:string};
 const parse = <T,>(raw:unknown,fallback:T):T => { try { const v=JSON.parse(String(raw??'')); return (v??fallback) as T; } catch { return fallback; } };
@@ -17,17 +20,17 @@ const target = (g:Graph,n:Step,port:string) => outputs(g,n).find(e=>e.port===por
 const dataVars = (vars:Data) => Object.fromEntries(Object.entries(vars).filter(([k])=>!k.startsWith('__')));
 function canonical(v:any):string { return Array.isArray(v) ? '['+v.map(canonical).join(',')+']' : v&&typeof v==='object' ? '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}' : JSON.stringify(v); }
 
-export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:string) {
+export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:string,vars:Data={}) {
   const t=trigger(JSON.parse(w.graph));
-  return db.prepare(`INSERT OR IGNORE INTO hlp_workflow_run(id,workflow,revision,ref,occurrence,node,state,due,stamp,started)
-    SELECT ?,?,?,?,?,?,'waiting',?,?,? WHERE EXISTS (SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1 AND live=?)`)
-    .bind(crypto.randomUUID(),w.id,w.live,ref,t.once?'once':occurrence,t.id,started,started,started,w.id,w.live);
+  return db.prepare(`INSERT OR IGNORE INTO hlp_workflow_run(id,workflow,revision,ref,occurrence,node,state,due,stamp,started,vars)
+    SELECT ?,?,?,?,?,?,'waiting',?,?,?,? WHERE EXISTS (SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1 AND live=?)`)
+    .bind(crypto.randomUUID(),w.id,w.live,ref,t.once?'once':occurrence,t.id,started,started,started,JSON.stringify(vars),w.id,w.live);
 }
 
 async function enrollPage(db:any,w:Data,now:Date) {
   const t=trigger(JSON.parse(w.graph));
   const scheduled=t.mode==='schedule';
-  if(t.mode==='manual'||scheduled&&w.slot>now.toISOString()) return 0;
+  if(['manual','handover'].includes(t.mode)||scheduled&&w.slot>now.toISOString()) return 0;
   const page=await candidates(db,t,w.cursor,40);
   if(!scheduled&&!page.length) return 0;
   const writes:any[]=[];
@@ -39,7 +42,7 @@ async function enrollPage(db:any,w:Data,now:Date) {
       const row=await current(db,t,item.ref,started,now);
       if(!row||!eligible(t,row,now)) continue;
     }
-    writes.push(enrollment(db,w,item.ref,scheduled?w.slot:item.eventId,started));
+    writes.push(enrollment(db,w,item.ref,scheduled?w.slot:item.eventId,started,t.mode==='business'?{event:item}:{}));
   }
   const done=scheduled&&page.length<40;
   const slot=done?nextSlot(t,now):w.slot;
@@ -71,7 +74,8 @@ async function advance(env:any,run:Data,now:Date) {
       for(const loop of loops) (loop.visited??=[]).push(n.id);
     }
     const at=new Date().toISOString();
-    trace.push({id:n.id,kind:n.kind,at,result:result.slice(0,1200),port,outcome,iteration:iteration(),input,output:JSON.stringify(output).slice(0,800)});
+    trace.push({id:n.id,kind:n.kind,at,result:result.slice(0,1200),port,outcome,iteration:iteration(),input,output:traceJson(output),
+      duration:Math.max(0,Date.parse(at)-Date.parse(enteredAt))});
     pending.push({index:trace.length-1,node:n.id,kind:n.kind,enteredAt,iteration:iteration(),outcome,error});
   };
   const finish=async(state:string,reason='',node=active?.id||run.node,due=now.toISOString(),extra:any[]=[])=>{
@@ -98,7 +102,7 @@ async function advance(env:any,run:Data,now:Date) {
     while(n) {
       active=n;enteredAt=new Date().toISOString();
       const {nodes:prior,...fields}=data;
-      input=JSON.stringify({...fields,upstream:Object.keys(prior||{})}).slice(0,800);
+      input=traceJson({...fields,upstream:Object.keys(prior||{})});
       if(pending.length>=50) return await finish('waiting','Continuing batch',n.id);
       if(!eligible(t,data,now)) { push(n,'Exit condition met','','stopped'); return await finish('stopped','Record no longer eligible'); }
       const kind=n.kind;
@@ -110,20 +114,37 @@ async function advance(env:any,run:Data,now:Date) {
         const yes=matches(n,data,now), port=yes?'yes':'no';
         push(n,port,port,port); const id=target(g,n,port); n=g.nodes.find(s=>s.id===id); continue;
       }
+      if(kind==='filter') {
+        const node=n;
+        let list=getPath(data,node.items);
+        if(typeof list==='string'){try{list=JSON.parse(list);}catch{list=[];}}
+        check(Array.isArray(list)&&list.length<=1000,'Choose an array of up to 1,000 records');
+        const records=list.filter((row:Data)=>matches({rules:node.rules,join:node.join},row,now,data));
+        const out={records,count:records.length,skipped:list.length-records.length};
+        vars.records=records;sync();
+        push(node,`Kept ${out.count}/${list.length} record(s)`,'next','ok','',out);
+        n=g.nodes.find(s=>s.id===target(g,node,'next'));continue;
+      }
+      if(kind==='router'||kind==='switch') {
+        const {id,ports}=route(g,n,data,now,loops);
+        push(n,ports.join(', '),ports[0],'ok','',{ports});
+        n=g.nodes.find(s=>s.id===id);continue;
+      }
       if(kind==='wait') {
         const {due}=decide(g,n,data,now);
         push(n,`Resume ${due.toISOString()}`,'next','waiting','',{due:due.toISOString()});
         return await finish('waiting','',target(g,n,'next'),due.toISOString());
       }
-      if(kind==='merge') {
-        const out=mergeOutput(n,data);
+      if(kind==='merge'||kind==='aggregate') {
+        const out=kind==='merge'?mergeOutput(n,data):aggregate(n,data);
         if(out.records) {vars.records=out.records;sync();}
-        push(n,describeMerge(out),'next','ok','',out);
+        push(n,kind==='merge'?describeMerge(out):`${out.count} groups`,'next','ok','',out);
         n=g.nodes.find(s=>s.id===target(g,n!,'next'));continue;
       }
       if(kind==='sla') {
-        const result=await advanceSla(env,n,data,now,vars);
-        if(result.wake) vars.__watch={dueAt:data.dueAt??'',relative:!!n.minutes};
+        const result=await advanceSla(env,n,data,now,vars,run);
+        if(result.wake) vars.__watch={dueAt:data.dueAt??'',relative:!!n.minutes,status:data.status,owner:data.assigneeId||'',
+          ...(n.reopen&&result.output?.status==='closed'?{reopen:true}:{})};
         else delete vars.__watch;
         push(n,result.message,result.wake?'':'next',result.wake?'waiting':'ok','',result.output);
         if(result.wake) return await finish('waiting',result.message,n.id,result.wake);
@@ -150,22 +171,34 @@ async function advance(env:any,run:Data,now:Date) {
       }
       if(kind==='approval') {
         push(n,`Approval requested: ${interpolate(n.body,data).slice(0,180)}`,'next','waiting');
+        vars.__approval={node:n.id,expires:n.expires?new Date(+now+n.expires*60000).toISOString():null};
         return await finish('approval','Awaiting owner',target(g,n,'next'));
       }
       if(kind==='foreach') {
         let list=getPath(data,n.items);
         if(typeof list==='string'){try{list=JSON.parse(list);}catch{list=[];}}
-        const items:Data[]=Array.isArray(list)?chunk(list,n.batchSize||1):[];
-        if(!items.length) { push(n,'No items','done','done'); n=g.nodes.find(s=>s.id===target(g,n!, 'done')); continue; }
-        loops.push({node:n.id,items,index:0,body:target(g,n,'next')!,done:target(g,n,'done')!});
+        const prep=loopItems(n,list,data,now);
+        const items:Data[]=prep.items;
+        if(!items.length) {
+          push(n,prep.total?'No eligible items':'No items','done','done','',
+            {records:[],count:0,succeeded:0,failed:0,skipped:prep.skipped,truncated:prep.truncated,total:prep.total});
+          n=g.nodes.find(s=>s.id===target(g,n!, 'done')); continue;
+        }
+        loops.push(enterLoop(n,items,data,target(g,n,'next')!,target(g,n,'done')!,prep.skipped));
         vars.item=items[0]; vars.index=0; sync();
-        push(n,`Item 1/${items.length}`,'next','next','',{item:items[0],index:0});
+        push(n,`Item 1/${items.length}${prep.skipped?` · ${prep.skipped} skipped`:''}${prep.truncated?` · ${prep.truncated} over limit`:''}`,
+          'next','next','',{item:items[0],index:0,total:items.length,skipped:prep.skipped,truncated:prep.truncated});
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
       }
       if(kind==='search') {
-        const rows=await search(db,n,now,data); vars.records=rows; sync();
-        push(n,`Found ${rows.length} record(s)`,'next','ok','',{records:rows,count:rows.length});
+        const out=await search(db,n,now,data); vars.records=out.records; sync();
+        push(n,`Found ${out.count} record(s)${out.truncated?' · more matches available':''}`,'next','ok','',out);
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
+      }
+      if(kind==='transition') {
+        const out=await moveTask(env,n,data,run);
+        push(n,`${out.previous} → ${out.status}`,'next','ok','',out);
+        return await finish('waiting','',target(g,n,'next'));
       }
       if(kind==='update') {
         const result=await applyUpdate(env,g,n,data,run);
@@ -222,7 +255,8 @@ async function advance(env:any,run:Data,now:Date) {
           }
           return await finish('waiting','Awaiting child workflow',n.id,new Date(now.getTime()+60000).toISOString());
         }
-        const childGraphRow=await db.prepare('SELECT v.graph,w.enabled FROM hlp_workflow_version v JOIN hlp_workflow w ON w.id=v.workflow WHERE v.workflow=? AND v.revision=?')
+        const childGraphRow=await db.prepare(`SELECT v.graph,w.enabled FROM hlp_workflow_version v JOIN hlp_workflow w ON w.id=v.workflow
+          WHERE v.workflow=? AND v.revision=? AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)`)
           .bind(n.workflowId,n.revision).first();
         if(!childGraphRow || !childGraphRow.enabled) return await finish('held','Child workflow is not published and active',n.id);
         const childGraph:Graph=JSON.parse(childGraphRow.graph), ct=trigger(childGraph);
@@ -256,8 +290,12 @@ async function advance(env:any,run:Data,now:Date) {
         if(!reserved.meta.changes) return await finish('held','Paused, duplicate or daily limit',n.id);
         sent=true;
         const receipt=await action.submit();
-        const result=action.output?`${receipt} · ${action.output.body.slice(0,kind==='task'?200:1000)}`:receipt;
-        push(n,result,'next','ok','',action.output);
+        const actionOutput:Data=action.output||{port:'next'};
+        const meta={runId:run.id,workflow:run.workflow,revision:run.revision,node:n.id,iteration:loopKey,ref:run.ref,receipt};
+        const output={...actionOutput,receipt,meta};
+        const body=actionOutput.body?String(actionOutput.body):'';
+        const result=body?`${receipt} · ${body.slice(0,kind==='task'?200:1000)}`:receipt;
+        push(n,result,'next','ok','',output);
         const next=target(g,n,'next');
         return await finish('waiting','',next,now.toISOString(),[db.prepare('UPDATE hlp_workflow_action SET receipt=? WHERE id=?').bind(receipt,action.key)]);
       } else {
@@ -267,17 +305,41 @@ async function advance(env:any,run:Data,now:Date) {
       if(n) continue;
       // Terminal node: advance an enclosing foreach, else complete.
       if(loops.length) {
-        const top=loops[loops.length-1]!;
-        if(top.index+1<top.items.length) {
-          Object.assign(vars,nextItem(top,vars.nodes)); sync();
-          n=g.nodes.find(s=>s.id===top.body); continue;
-        }
-        loops.pop(); n=g.nodes.find(s=>s.id===top.done); continue;
+        const current=loops.at(-1)!;
+        if(current.routes) current.outcome='complete';
+        const next=finishItem(current,data);
+        if(next.done) loops.pop();
+        Object.assign(vars,next.patch);sync();
+        n=g.nodes.find(s=>s.id===next.id);continue;
       }
       return await finish('complete');
     }
     return await finish('complete');
   } catch(error:any) {
+    if(!sent&&active?.retries&&/temporar|overloaded|timeout|D1_ERROR.*busy/i.test(error.message||'')) {
+      const key=`__retry.${active.id}.${iteration()}`;
+      const attempt=vars[key]=(vars[key]||0)+1;
+      if(attempt<=active.retries) {
+        const due=new Date(+now+(active.retryMinutes||1)*60000*2**(attempt-1));
+        push(active,error.message,'error','retrying',error.message);
+        return finish('waiting',`Retry ${attempt}/${active.retries}`,active.id,due.toISOString());
+      }
+    }
+    if(!sent&&loops.length) {
+      let at=-1;
+      for(let i=loops.length-1;i>=0;i--) if(!loops[i].routes&&loops[i].errors==='continue'){at=i;break;}
+      if(at>=0) {
+        const message=String(error?.message||'Step failed').slice(0,300);
+        const loop=loops[at];
+        loops.splice(at+1);
+        const state={...data,...dataVars(vars),nodes:vars.nodes};
+        const next=finishItem(loop,state,message);
+        if(next.done) loops.splice(at,1);
+        Object.assign(vars,next.patch);
+        if(active) push(active,message,'error','error',message);
+        return await finish('waiting','Item failed · continuing',next.id,now.toISOString());
+      }
+    }
     await finish(sent?'uncertain':'held',sent?'Check action receipt before any further send':String(error.message||'Preparation failed').slice(0,180));
   }
 }
@@ -287,8 +349,11 @@ export async function processWorkflows(env:any,now:Date) {
   const db=env.DB;
   bindGatewayContext({db,env});
   const flows=await db.prepare(`SELECT w.id,w.cursor,w.slot,w.live,v.graph FROM hlp_workflow w
-    JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=w.live WHERE w.enabled=1`).all();
+    JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=w.live WHERE w.enabled=1
+    AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)`).all();
   if(!flows.results.length) return 0;
+  await db.prepare(`UPDATE hlp_workflow_run SET state='stopped',reason='Approval timed out',stamp=?
+    WHERE state='approval' AND json_extract(vars,'$.__approval.expires')<=?`).bind(now.toISOString(),now.toISOString()).run();
   let count=0;
   for(const w of flows.results) {
     try { count+=await enrollPage(db,w,now); }
@@ -298,13 +363,39 @@ export async function processWorkflows(env:any,now:Date) {
     WHERE state='running' AND stamp<?`).bind(new Date(now.getTime()-900000).toISOString()).run();
   // A moved-up deadline or closed task must wake the pinned SLA even when
   // the original reminder is days away. Relative clocks ignore dueAt edits.
-  const jobs=await db.prepare(`SELECT r.*,v.graph FROM hlp_workflow_run r JOIN hlp_workflow w ON w.id=r.workflow
-    JOIN hlp_workflow_version v ON v.workflow=r.workflow AND v.revision=r.revision
-    WHERE w.enabled=1 AND r.state='waiting' AND (r.due<=? OR (
-      json_extract(r.vars,'$.__watch') IS NOT NULL AND NOT EXISTS (
-        SELECT 1 FROM core_action a WHERE a.id=r.ref AND a.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS','BLOCKED')
-        AND (json_extract(r.vars,'$.__watch.relative') OR coalesce(a.dueAt,'')=json_extract(r.vars,'$.__watch.dueAt'))
-      ))) ORDER BY r.due,r.rowid LIMIT 5`).bind(now.toISOString()).all();
-  for(const run of jobs.results) await advance(env,run,now);
+  // Round-robin across workflows by due rank so one busy workflow cannot
+  // starve every other flow's due work. Single-workflow throughput stays 40.
+  const jobs=await db.prepare(`SELECT * FROM (
+      SELECT r.rowid rowPos,r.*,v.graph,ROW_NUMBER() OVER (
+        PARTITION BY r.workflow
+        ORDER BY (json_extract(r.vars,'$.__watch') IS NOT NULL) DESC,r.due,r.rowid
+      ) laneRank
+      FROM hlp_workflow_run r JOIN hlp_workflow w ON w.id=r.workflow
+      JOIN hlp_workflow_version v ON v.workflow=r.workflow AND v.revision=r.revision
+      WHERE w.enabled=1 AND r.state='waiting' AND (r.due<=? OR (
+        json_extract(r.vars,'$.__watch') IS NOT NULL AND (
+          (json_extract(r.vars,'$.__watch.reopen') IS NOT NULL AND EXISTS (
+            SELECT 1 FROM core_action a WHERE a.id=r.ref AND a.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS','BLOCKED')))
+          OR (json_extract(r.vars,'$.__watch.reopen') IS NULL AND NOT EXISTS (
+            SELECT 1 FROM core_action a WHERE a.id=r.ref AND a.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS','BLOCKED')
+            AND a.status=coalesce(json_extract(r.vars,'$.__watch.status'),a.status)
+            AND coalesce(a.assigneeId,'')=coalesce(json_extract(r.vars,'$.__watch.owner'),'')
+            AND (json_extract(r.vars,'$.__watch.relative') OR coalesce(a.dueAt,'')=json_extract(r.vars,'$.__watch.dueAt'))
+          ))
+        )))
+    ) WHERE laneRank<=40
+    ORDER BY (json_extract(vars,'$.__watch') IS NOT NULL) DESC,laneRank,due,rowPos LIMIT 40`).bind(now.toISOString()).all();
+  // Parallelize across records, not competing writes to the same record.
+  const lanes=new Map<string,Data[]>();
+  for(const r of jobs.results) {
+    if(!lanes.has(r.ref)) lanes.set(r.ref,[]);
+    lanes.get(r.ref)!.push(r);
+  }
+  const work=[...lanes.values()];
+  for(let i=0;i<work.length;i+=4) {
+    await Promise.all(work.slice(i,i+4).map(async lane=>{
+      for(const r of lane) await advance(env,r,now);
+    }));
+  }
   return count+jobs.results.length;
 }

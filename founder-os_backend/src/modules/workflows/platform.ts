@@ -7,6 +7,9 @@ import { previewRecords } from './records';
 import { analytics } from './analytics';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
 import type { Data } from './engine';
+import { health,reviewPage,resolveIssue,saveCase } from './operations';
+import { archiveWorkflow,bulkWorkflow,facets,workflowDependencies,workflowDiff } from './organization';
+import { convertRule } from './ops-convert';
 
 export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest) {
   const db=env.DB,kind=q.kind||'flows';
@@ -14,6 +17,19 @@ export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest)
   if(kind==='detail') {
     await requireAccess(db,me,q.id,'view');
     return details(db,q.id,q.revision);
+  }
+  if(kind==='cases') {
+    await requireAccess(db,me,q.id,'view');
+    return (await db.prepare('SELECT name,sample FROM hlp_workflow_case WHERE workflow=? AND actor=? ORDER BY updated DESC').bind(q.id,me.user.id).all()).results;
+  }
+  if(kind==='folders') return facets(db,me);
+  if(kind==='diff') {
+    await requireAccess(db,me,q.id,'view');
+    return workflowDiff(db,q.id,q);
+  }
+  if(kind==='dependencies') {
+    await requireAccess(db,me,q.id,'view');
+    return workflowDependencies(db,q.id);
   }
   if(kind==='library') {
     if(!me.isRoot) {
@@ -31,6 +47,8 @@ export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest)
     return {...lib,root:true,roles:roles.results,owners:owners.results};
   }
   permit(me.isRoot);
+  if(kind==='health') return health(db);
+  if(['interventions','deliveries'].includes(kind)) return reviewPage(db,q,req);
   if(kind==='records') return previewRecords(db,q.source,req);
   if(kind==='inventory') return {...await inventory(db,req,new Date()),sandbox:isolated(env)};
   if(kind==='analytics') return analytics(db,q.workflow||'',Number(q.days||30));
@@ -40,6 +58,13 @@ export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest)
 export async function operate(env:any,me:MeResponse,input:Data) {
   const {id,action}=input,db=env.DB,actor=me.user.id;
   permit(!me.actingAs||action==='test');
+  if(['saveCase','removeCase'].includes(action)) {
+    await requireAccess(db,me,id,'view');return saveCase(db,actor,input);
+  }
+  if(['intervene','reconcile','closeUncertain'].includes(action)) {
+    permit(me.isRoot);return resolveIssue(db,actor,input);
+  }
+  if(action==='bulk') return bulkWorkflow(env,me,input);
   if(me.isRoot&&action==='save'&&id) {
     const shared=await db.prepare(`SELECT draft FROM hlp_workflow WHERE id=? AND
       (grants!='{}' OR (ownerId!='' AND ownerId!=?))`).bind(id,actor).first();
@@ -47,7 +72,7 @@ export async function operate(env:any,me:MeResponse,input:Data) {
   }
   if(!me.isRoot) {
     const run=['retry','suspend','cancel'].includes(action);
-    const right=run||action==='manual'?'run':['pause','resume','publish'].includes(action)?'publish':
+    const right=run||action==='manual'?'run':['pause','resume','publish','archive','restore'].includes(action)?'publish':
       action==='save'?'edit':action==='test'?'view':'';
     permit(right&&typeof id==='string'&&id);
     const row=await requireAccess(db,me,id,right,run);
@@ -63,6 +88,8 @@ export async function operate(env:any,me:MeResponse,input:Data) {
     }
   }
   if(action==='organize') return organize(db,actor,input);
+  if(['archive','restore'].includes(action)) return archiveWorkflow(db,actor,input);
   if(['shadow','editRoute','publishRoute','cutover','rollback'].includes(action)) return migrateRule(env,actor,input,new Date());
+  if(action==='convert') return convertRule(env,actor,input,new Date());
   return command(env,actor,input);
 }

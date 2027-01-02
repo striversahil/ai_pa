@@ -6,6 +6,8 @@ import { facts } from '../ap-flow/messaging/store';
 import { mediaUrl } from '../ap-flow/messaging/documents';
 import { createTasksForRule } from '../ops/tasks';
 import { notifyAndBroadcast } from '../ops/notify';
+import { taskOutput } from './steps';
+import { resolveRecipient } from './people';
 import { fieldList,getPath,interpolate,sources,trigger,type Data,type Graph,type Step } from './engine';
 
 const internal=(n:Step)=>['task','notify'].includes(n.kind);
@@ -16,7 +18,14 @@ async function employee(db:any,id:string) {
 export async function preparePublication(db:any,g:Graph) {
   const t=trigger(g),keys=fieldList(t.source);
   const outgoing=g.nodes.filter(n=>['email','whatsapp','campaign'].includes(n.kind));
-  for(const n of g.nodes.filter(n=>internal(n)||n.kind==='sla')) await employee(db,n.employee);
+  for(const n of g.nodes.filter(n=>internal(n)||n.kind==='sla')) {
+    if(!n.recipient||n.recipient==='explicit') await employee(db,n.employee);
+    else {
+      check(['field','assignee','manager','head','actor','salesperson'].includes(n.recipient),'Invalid recipient strategy');
+      if(n.recipient==='field') check(n.employeePath,'Map the employee ID');
+      if(['assignee','manager','head'].includes(n.recipient)) check(t.source==='work','This recipient requires a task trigger');
+    }
+  }
   if(!outgoing.length) return;
   check(g.account,'Choose an AP Flow connection');
   const client=await clientFor(g),{scopes}=await client.ping();
@@ -46,16 +55,23 @@ export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data,lo
   const entity={entityType:sources[source],entityId:run.ref};
   const key=`wf-${run.id}-${n.id}${loopKey?'-'+loopKey:''}`;
   if(internal(n)) {
+    n={...n,employee:await resolveRecipient(env,n,data,run)};
     await employee(env.DB,n.employee);
     const body=interpolate(n.body,data);
-    return {key,recipient:'',channel:n.kind,template:n.kind,output:{body,employee:n.employee},submit:async()=>{
+    const title=interpolate(n.title||g.name,data);
+    const output:Data={body,employee:n.employee,...(n.kind==='notify'?{title}:{})};
+    return {key,recipient:'',channel:n.kind,template:n.kind,output,submit:async()=>{
       if(n.kind==='notify') {
-        check(await notifyAndBroadcast(env,[{...entity,employeeId:n.employee,title:g.name,body}]),'Notification failed');
+        check(await notifyAndBroadcast(env,[{...entity,employeeId:n.employee,title,body}]),'Notification failed');
         return 'Notified';
       }
       const outcome=await createTasksForRule(env,{...entity,id:key} as any,{id:run.workflow,name:g.name,eventType:'workflow'} as any,
-        [{kind:'task',params:{assigneeId:n.employee,title:body,category:`wf:${run.workflow}:${n.id}`.slice(0,60),dueInHours:n.hours}}]);
+        [{kind:'task',params:{assigneeId:n.employee,title:body,category:n.category||`wf:${run.workflow}:${n.id}`.slice(0,60),
+          ...(n.priority?{priority:String(n.priority).toUpperCase()}:{}),dueInHours:n.hours}}]);
       check(outcome.actionIds.length,'Could not assign task');
+      const row=await env.DB.prepare(`SELECT id,title,status,assigneeId,dueAt,entityType,entityId FROM core_action WHERE id=?`).bind(outcome.actionIds[0]).first();
+      check(row,'Task was assigned but could not be read back');
+      Object.assign(output,taskOutput(row,!!outcome.created));
       return `Task ${outcome.actionIds[0]}`;
     }};
   }

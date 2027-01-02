@@ -23,7 +23,12 @@ export function WorkflowAnalytics() {
     runs: acc.runs + w.runs, complete: acc.complete + w.complete, sent: acc.sent + w.sent,
     delivered: acc.delivered + w.delivered, read: acc.read + w.read, failed: acc.failed + w.failed,
     converted: acc.converted + w.converted, value: acc.value + w.value,
-  }), { runs: 0, complete: 0, sent: 0, delivered: 0, read: 0, failed: 0, converted: 0, value: 0 });
+    tracked: acc.tracked + (w.sla?.tracked || 0), met: acc.met + (w.sla?.met || 0),
+    breached: acc.breached + (w.sla?.breached || 0), missedAck: acc.missedAck + (w.sla?.missedAck || 0),
+    escalations: acc.escalations + (w.sla?.escalations || 0), open: acc.open + (w.sla?.open || 0),
+  }), { runs: 0, complete: 0, sent: 0, delivered: 0, read: 0, failed: 0, converted: 0, value: 0,
+    tracked: 0, met: 0, breached: 0, missedAck: 0, escalations: 0, open: 0 });
+  const compliance = totals.met + totals.breached ? Math.round((totals.met / (totals.met + totals.breached)) * 100) : null;
   return <div className="space-y-3 text-xs text-[var(--text-primary)]">
     <header className="flex flex-wrap items-center gap-2">
       <BarChart3 className="text-indigo-500" />
@@ -42,14 +47,20 @@ export function WorkflowAnalytics() {
         <Card label="Failed sends" value={inr(totals.failed)} hint="WhatsApp + email receipts" />
         <Card label="Converted" value={inr(totals.converted)} hint={`₹${inr(totals.value)} · ${data.attributionWindowDays}d window`} />
       </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Card label="SLA compliance" value={compliance === null ? '—' : `${compliance}%`} hint={`${inr(totals.met)} met · ${inr(totals.open)} running`} />
+        <Card label="SLA breaches" value={inr(totals.breached)} hint="Completion deadline missed" />
+        <Card label="Acknowledgement misses" value={inr(totals.missedAck)} hint="Not acknowledged by deadline" />
+        <Card label="Escalations opened" value={inr(totals.escalations)} hint="Management interventions" />
+      </div>
       {!workflows.length ? <p className="rounded-xl border border-[var(--border-card)] p-4 text-[var(--text-secondary)]">No workflow executions in this period.</p> :
         <div className="overflow-x-auto rounded-xl border border-[var(--border-card)]">
           <table className="w-full min-w-[860px] text-left text-[11px]">
             <thead className="bg-[var(--bg-input)] text-[9px] uppercase tracking-wide text-[var(--text-tertiary)]">
               <tr><th className="px-3 py-2">Workflow</th><th className="px-3 py-2">Runs</th><th className="px-3 py-2">Completed</th>
                 <th className="px-3 py-2">Needs review</th><th className="px-3 py-2">Sent</th><th className="px-3 py-2">Delivered</th>
-                <th className="px-3 py-2">Read</th><th className="px-3 py-2">Failed</th><th className="px-3 py-2">Converted</th>
-                <th className="px-3 py-2">Value</th></tr>
+                <th className="px-3 py-2">Read</th><th className="px-3 py-2">Failed</th><th className="px-3 py-2">SLA</th>
+                <th className="px-3 py-2">Converted</th><th className="px-3 py-2">Value</th></tr>
             </thead>
             <tbody>{workflows.map(w => <tr key={w.id} className="border-t border-[var(--border-card)] align-top">
               <td className="px-3 py-2"><strong>{w.name}</strong><div className="text-[10px] text-[var(--text-tertiary)]">{w.source || '—'}</div></td>
@@ -57,6 +68,10 @@ export function WorkflowAnalytics() {
               <td className="px-3 py-2">{w.needsReview ? <Badge tone="warning">{w.needsReview}</Badge> : 0}</td>
               <td className="px-3 py-2">{inr(w.sent)}</td><td className="px-3 py-2">{inr(w.delivered)}</td>
               <td className="px-3 py-2">{inr(w.read)}</td><td className="px-3 py-2">{inr(w.failed)}</td>
+              <td className="px-3 py-2">{!w.sla?.tracked ? '—' : <>
+                <div>{inr(w.sla.met)} met · {w.sla.breached ? <span className="text-rose-500">{inr(w.sla.breached)} breached</span> : '0 breached'}</div>
+                <div className="text-[10px] text-[var(--text-tertiary)]">{inr(w.sla.missedAck)} ack misses · {inr(w.sla.escalations)} escalations{w.sla.avgHours ? ` · ${w.sla.avgHours.toFixed(1)}h avg` : ''}</div>
+              </>}</td>
               <td className="px-3 py-2">{inr(w.converted)}</td><td className="px-3 py-2">₹{inr(w.value)}</td>
             </tr>)}</tbody>
           </table>

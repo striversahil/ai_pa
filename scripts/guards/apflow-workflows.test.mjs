@@ -15,6 +15,7 @@ function database(){
   sql.exec(readFileSync(join(BACKEND_DIR,'migrations/0305_apflow_workflows.sql'),'utf8'));
   sql.exec(readFileSync(join(BACKEND_DIR,'migrations/0306_workflow_advanced.sql'),'utf8'));
   sql.exec(readFileSync(join(BACKEND_DIR,'migrations/0308_workflow_platform.sql'),'utf8'));
+  sql.exec(readFileSync(join(BACKEND_DIR,'migrations/0309_workflow_operations.sql'),'utf8'));
   return {db,sql,env:{DB:db,VAULT_KEY:'workflow-test'}};
 }
 test('all editable starter graphs run in the same interpreter; payment routing honours thresholds and IST slots',()=>{

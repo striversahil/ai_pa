@@ -18,11 +18,11 @@ const inbound:Rule={...digest,id:'builtin:inbound-sla',name:'Inbound response SL
     {kind:'notify',params:{employeeIds:['Slack'],title:'Warning',body:'{{count}} messages approaching 15-min SLA deadline'}},
     {kind:'notify',params:{employeeIds:['Slack'],title:'Critical',body:'{{count}} messages breached 15-min SLA ({{consecutive}}x consecutive)'}},
   ]};
-const builtins=[digest,inbound];
+export const builtins=[digest,inbound];
 
 // Event routes retain the Ops predicate vocabulary and ordered action list.
 // Never register a second event consumer: only the selected plan is delivered.
-function project(rule:Rule) {
+export function project(rule:Rule) {
   return {eventType:rule.eventType,condition:rule.condition,continueMatch:rule.continueMatch,
     priority:rule.priority,actions:rule.actions};
 }

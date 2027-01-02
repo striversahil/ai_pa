@@ -1,6 +1,9 @@
 // Safe CRM write actions. Only allow-listed, blank-field fills through the
 // owning domain services. No direct core_* SQL, no status or money changes.
 import { updateCustomer } from '../master-data/service';
+import { transitionTask } from '../core/projectors';
+import { recordTransitionMeta } from '../ops/work';
+import { prisma } from '../../shared/prisma-d1';
 import { updateCaptureLead } from '../core/leads';
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { interpolate,trigger,UPDATE_FIELDS,type Data,type Graph,type Step } from './engine';
@@ -15,6 +18,12 @@ export function updateTargetId(g:Graph,n:Step,data:Data): string {
   if (n.target==='customer') return String(data.customerId || (source==='customer'?data.id:'') || '').trim();
   if (n.target==='lead') return source==='lead' ? String(data.id||'').trim() : '';
   return '';
+}
+export async function moveTask(env:any,n:Step,data:Data,run:Data) {
+  const result=await transitionTask(prisma as any,{actionId:data.id,to:n.to,by:`workflow:${run.workflow}`,note:n.body||'Workflow transition'});
+  check(result.ok,result.error||'Task transition rejected');
+  await recordTransitionMeta(env,data.id,result.to);
+  return {id:data.id,status:result.to,previous:result.from};
 }
 export async function applyUpdate(env:any,g:Graph,n:Step,data:Data,run:Data) {
   const db = env.DB;

@@ -4,11 +4,13 @@ import { parseApflowInboundMessage } from '../ap-flow/pure';
 import { facts } from '../ap-flow/messaging/store';
 import { destination } from '../ap-flow/messaging/pure';
 import { sources,context,interpolate,matches,type Source,type Step,type Data } from './engine';
+import { taskLifecycle } from './events';
 import { pagedQuery,searchClause,type PageRequest } from '../../shared/paging';
 import { requireInput as check } from '../ap-flow/messaging/pure';
 
 // Static projections only. Neither a graph nor a fixture supplies SQL identifiers.
 const select = {
+  event:'id,eventType,entityId,entityType,source,domain,actorId,createdAt',
   work:'id,title,status,priority,category,assigneeId,dueAt,createdAt,updatedAt,completedAt,entityType,entityId',
   quotation:'id,quoteNo number,status,total,currency,createdAt,issuedAt,sentAt,declinedAt,acceptedAt,clientName client,contactName contact,contactPhone phone,contactEmail email,issuedBy salesperson,region,customerId,soNumber,enquiryId',
   customer:`id,displayName client,contactPerson contact,notes,json_extract(phonesJson,'$[0]') phone,json_extract(emailsJson,'$[0]') email,status,customerType,pipelineStage,district,state,region,gstin,estimateCount,salesOrderCount,lastSalesOrderDate,createdAt,updatedAt`,
@@ -18,7 +20,7 @@ const select = {
   dispatch:'id,createdAt', payments:'id,customerName client,phone,email,region,whatsappOptIn,promisedDate,masterCustomerId customerId',
   inbox:'id,rawPayload,receivedAt createdAt',
 };
-const where:Partial<Record<Source,string>>={customer:`COALESCE(tombstonedAt,'')=''`,enquiry:`unqualifiedAt = ''`,
+const where:Partial<Record<Source,string>>={event:`domain NOT IN ('database','api-access')`,customer:`COALESCE(tombstonedAt,'')=''`,enquiry:`unqualifiedAt = ''`,
   inbox:`(source='ap_flow' OR source GLOB 'ap_flow:*') AND eventType='message.inbound'`};
 export function changedField(source:Source,field:string) {
   const pairs=select[source].split(',');
@@ -40,6 +42,10 @@ async function balance(db:any,row:Data,now:Date) {
 export async function load(db:any,source:Source,ref:string,now:Date):Promise<Data|null> {
   const row=await db.prepare(`SELECT ${select[source]} FROM ${sources[source]} WHERE id=? AND ${where[source]||'1'}`).bind(ref).first();
   if(!row) return null;
+  return project(db,source,row,now);
+}
+async function project(db:any,source:Source,row:Data,now:Date):Promise<Data|null> {
+  const ref=row.id;
   if(source==='payments') return balance(db,row,now);
   if(source==='dispatch') {
     const d=await facts(db,'dispatch',ref);
@@ -64,6 +70,7 @@ export async function current(db:any,t:Step,ref:string,started:string,now:Date,v
 export function previewRecords(db:any,source:Source,req:PageRequest) {
   check(Object.hasOwn(sources,source),'Choose a CRM source');
   const columns:Record<Source,string[]>={
+    event:['eventType','entityId'],
     work:['title','status'],
     quotation:['quoteNo','clientName'],customer:['displayName'],lead:['leadNo','clientCompany'],
     enquiry:['enquiryNumber','clientCompany'],order:['soNumber','customerName'],payments:['customerName'],
@@ -75,26 +82,48 @@ export function previewRecords(db:any,source:Source,req:PageRequest) {
     from:sources[source],where:[where[source]||'',filter.sql],binds:filter.binds,orderBy:'rowid DESC',
   },req);
 }
-export async function search(db:any,node:Step,now:Date,parent:Data={}):Promise<Data[]> {
+export async function search(db:any,node:Step,now:Date,parent:Data={}) {
   const source=node.source as Source;
-  check(Object.hasOwn(sources,source),'Choose a CRM search source');
-  // A linked record can be older than the general search candidate window.
+  check(source!=='event'&&Object.hasOwn(sources,source),'Choose a CRM search source');
   const id=node.join!=='any'&&node.rules?.find((r:Data)=>r.field==='id'&&r.op==='equals'&&!r.rules);
-  const rows=id?{results:[{id:interpolate(id.value,parent)}]}:
-    await db.prepare(`SELECT id FROM ${sources[source]} WHERE ${where[source]||'1'} ORDER BY rowid DESC LIMIT 100`).all();
-  const out:Data[]=[];
-  for(const r of rows.results){
-    const data=await load(db,source,String(r.id),now);
-    if(!data) continue;
-    if(data.customerId) data.customer=await load(db,'customer',data.customerId,now);
-    if(!matches(node,data,now,parent)) continue;
-    out.push(data);
-    if(out.length>=Number(node.limit||20)) break;
+  const records:Data[]=[],limit=node.limit||20,asc=node.sort==='oldest';
+  let cursor:number|undefined;
+  for(;;){
+    const filters=[where[source]||'1'],binds:any[]=[];
+    if(id) {filters.push('id=?');binds.push(interpolate(id.value,parent));}
+    if(cursor!==undefined) {filters.push(`rowid ${asc?'>':'<'} ?`);binds.push(cursor);}
+    const {results}=await db.prepare(`SELECT rowid pos,${select[source]} FROM ${sources[source]}
+      WHERE ${filters.join(' AND ')} ORDER BY rowid ${asc?'ASC':'DESC'} LIMIT 80`).bind(...binds).all();
+    const ids=[...new Set(results.map((r:Data)=>r.customerId).filter(Boolean))];
+    const customers=ids.length?(await db.prepare(`SELECT ${select.customer} FROM core_customer WHERE ${where.customer}
+      AND id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all()).results:[];
+    const linked=new Map(customers.map((c:Data)=>[c.id,c]));
+    for(const {pos,...row} of results){
+      cursor=pos;
+      const data=await project(db,source,row,now);
+      if(!data) continue;
+      if(data.customerId) data.customer=linked.get(data.customerId)??null;
+      if(source==='order') {data.email=data.customer?.email;data.phone=data.customer?.phone;}
+      if(!matches(node,data,now,parent)) continue;
+      if(records.length===limit) return {records,count:limit,truncated:true};
+      records.push(data);
+    }
+    if(results.length<80) return {records,count:records.length,truncated:false};
   }
-  return out;
 }
 export async function candidates(db:any,t:Step,cursor:number,limit:number) {
   const source:Source=t.source;
+  if(t.mode==='business') {
+    const lifecycle=t.eventType?.startsWith('task.')?t.eventType.slice(5):'';
+    if(source==='work'&&taskLifecycle.includes(lifecycle)) return (await db.prepare(`SELECT l.rowid pos,e.actionId ref,l.id eventId,
+      coalesce(e.actorId,'') actorId,? eventType,l.createdAt FROM core_log l
+      JOIN core_action_event e ON e.rowid=CAST(substr(l.entityId,5) AS INTEGER)
+      WHERE l.rowid>? AND l.domain='database' AND l.action='created' AND l.entityType='core_action_event'
+      AND lower(e.eventType)=? ORDER BY l.rowid LIMIT ?`).bind(t.eventType,cursor,lifecycle,limit).all()).results;
+    return (await db.prepare(`SELECT rowid pos,entityId ref,id eventId,actorId,eventType,createdAt
+      FROM core_log WHERE rowid>? AND eventType=? AND domain NOT IN ('database','api-access') ORDER BY rowid LIMIT ?`)
+      .bind(cursor,t.eventType,limit).all()).results;
+  }
   if(t.mode==='schedule') return (await db.prepare(`SELECT rowid pos,id ref FROM ${sources[source]}
     WHERE rowid>? AND ${where[source]||'1'} ORDER BY rowid LIMIT ?`).bind(cursor,limit).all()).results;
   const privateId=['lead','inbox','work'].includes(source);

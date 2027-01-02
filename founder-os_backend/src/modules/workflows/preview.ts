@@ -1,13 +1,9 @@
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { current,search } from './records';
 import { interpolate,simulation,simulate,trigger,validate,type Data,type Graph,type Step } from './engine';
-
-function templates(n:Step):string[] {
-  const rules=(rows:Data[]):string[]=>rows.flatMap(r=>r.rules?rules(r.rules):[r.value]);
-  const texts=[n.body,n.subject,n.prompt,n.reminder,n.breach,n.escalation,...Object.values(n.fields||{}),
-    ...(n.outputs||[]).map((o:Data)=>o.value),...(n.inputs||[]).map((o:Data)=>o.value),...rules(n.rules||[])];
-  return [...new Set(texts.filter(s=>typeof s==='string'&&(/{{|}}/.test(s))))];
-}
+import { templates } from './expressions';
+import { resolveRecipient } from './people';
+import { calendarData } from './calendar';
 
 function mapping(n:Step,input:Data) {
   const values=new Map<string,string>();
@@ -56,6 +52,12 @@ export async function testDraft(db:any,input:Data,now:Date) {
   while(!result.done) {
     const {node,now:at,state}=result.value;
     check(++reads<=10,'Preview exceeded 10 lookups. Use a smaller sample.');
+    if(node.kind!=='search') {
+      const employee=await resolveRecipient({DB:db},node,state);
+      const headId=node.headAfter?await resolveRecipient({DB:db},{...node,recipient:'head'},state):undefined;
+      result=walk.next({employee,headId,...await calendarData(db,node,state)});
+      continue;
+    }
     check(Number.isInteger(node.limit)&&node.limit>=1&&node.limit<=50,'Choose a search limit from 1 to 50');
     result=walk.next(await search(db,node,at,state));
   }

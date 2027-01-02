@@ -7,7 +7,8 @@ export async function analytics(db:any,workflowId='',days=30) {
   const since = d===0 ? '1970-01-01T00:00:00.000Z' : new Date(Date.now()-d*86400000).toISOString();
   const wfs = (await db.prepare(`SELECT id,name,live FROM hlp_workflow WHERE (?='' OR id=?) ORDER BY name LIMIT 100`)
     .bind(workflowId,workflowId).all()).results as any[];
-  const [runRows,actionRows,stepRows,daily] = await Promise.all([
+  const nowStamp = new Date().toISOString();
+  const [runRows,actionRows,stepRows,daily,slaRows,escalationRows] = await Promise.all([
     db.prepare(`SELECT workflow,
         COUNT(*) runs,
         SUM(CASE WHEN state='complete' THEN 1 ELSE 0 END) complete,
@@ -27,9 +28,35 @@ export async function analytics(db:any,workflowId='',days=30) {
     db.prepare(`SELECT date(datetime(started,'+330 minutes')) day, COUNT(*) runs,
         SUM(CASE WHEN state='complete' THEN 1 ELSE 0 END) complete
       FROM hlp_workflow_run WHERE started>=? GROUP BY day ORDER BY day LIMIT 120`).bind(since).all(),
+    db.prepare(`SELECT r.workflow,
+        COUNT(*) tracked,
+        SUM(CASE WHEN r.state='waiting' THEN 1 ELSE 0 END) open,
+        SUM(CASE WHEN json_extract(r.vars,'$.__policy.due') IS NOT NULL AND json_extract(r.vars,'$.__policy.due')<>'' AND a.completedAt IS NOT NULL
+          AND datetime(a.completedAt)<=datetime(json_extract(r.vars,'$.__policy.due')) THEN 1 ELSE 0 END) met,
+        SUM(CASE WHEN json_extract(r.vars,'$.__policy.due') IS NOT NULL AND json_extract(r.vars,'$.__policy.due')<>'' AND (
+          (a.completedAt IS NOT NULL AND datetime(a.completedAt)>datetime(json_extract(r.vars,'$.__policy.due')))
+          OR (a.completedAt IS NULL AND coalesce(a.status,'') NOT IN ('CANCELLED','DONE')
+            AND datetime(json_extract(r.vars,'$.__policy.due'))<?)
+        ) THEN 1 ELSE 0 END) breached,
+        SUM(CASE WHEN json_extract(r.vars,'$.__policy.ackDue') IS NOT NULL AND json_extract(r.vars,'$.__policy.ackDue')<>'' AND NOT EXISTS (
+          SELECT 1 FROM core_action_event e WHERE e.actionId=r.ref AND e.eventType='acknowledged'
+          AND datetime(e.createdAt)<=datetime(json_extract(r.vars,'$.__policy.ackDue'))) THEN 1 ELSE 0 END) missedAck,
+        SUM(CASE WHEN json_extract(r.vars,'$.__policy.ackDue') IS NOT NULL AND json_extract(r.vars,'$.__policy.ackDue')<>'' AND EXISTS (
+          SELECT 1 FROM core_action_event e WHERE e.actionId=r.ref AND e.eventType='acknowledged'
+          AND datetime(e.createdAt)<=datetime(json_extract(r.vars,'$.__policy.ackDue'))) THEN 1 ELSE 0 END) ackMet,
+        AVG(CASE WHEN a.completedAt IS NOT NULL AND json_extract(r.vars,'$.__policy.due') IS NOT NULL AND json_extract(r.vars,'$.__policy.due')<>''
+          THEN (julianday(a.completedAt)-julianday(r.started))*24 END) avgHours
+      FROM hlp_workflow_run r LEFT JOIN core_action a ON a.id=r.ref
+      WHERE r.started>=? AND json_extract(r.vars,'$.__policy') IS NOT NULL
+      GROUP BY r.workflow`).bind(nowStamp,since).all(),
+    db.prepare(`SELECT workflow, COUNT(*) escalations,
+        SUM(CASE WHEN resolved<>'' THEN 1 ELSE 0 END) resolved
+      FROM hlp_workflow_intervention WHERE opened>=? GROUP BY workflow`).bind(since).all(),
   ]);
   const byRun = new Map(runRows.results.map((r:any)=>[r.workflow,r]));
   const byAction = new Map(actionRows.results.map((r:any)=>[r.workflow,r]));
+  const bySla = new Map(slaRows.results.map((r:any)=>[r.workflow,r]));
+  const byEscalation = new Map(escalationRows.results.map((r:any)=>[r.workflow,r]));
   const nodesBy = new Map<string,any[]>();
   for (const row of stepRows.results) {
     if (!nodesBy.has(row.workflow)) nodesBy.set(row.workflow,[]);
@@ -73,11 +100,15 @@ export async function analytics(db:any,workflowId='',days=30) {
     const source = sources.get(w.id) || '';
     const c = await conversion(w.id,source);
     const r:any = byRun.get(w.id) || {}, a:any = byAction.get(w.id) || {};
+    const s:any = bySla.get(w.id) || {}, e:any = byEscalation.get(w.id) || {};
     workflows.push({
       id:w.id,name:w.name,source,runs:Number(r.runs||0),complete:Number(r.complete||0),stopped:Number(r.stopped||0),
       needsReview:Number(r.needsReview||0),active:Number(r.active||0),sent:Number(a.sent||0),
       delivered:Number(a.delivered||0),read:Number(a.read||0),failed:Number(a.failed||0),
       converted:c.converted,value:c.value,nodes:nodesBy.get(w.id)||[],
+      sla:{tracked:Number(s.tracked||0),open:Number(s.open||0),met:Number(s.met||0),breached:Number(s.breached||0),
+        missedAck:Number(s.missedAck||0),ackMet:Number(s.ackMet||0),escalations:Number(e.escalations||0),
+        resolved:Number(e.resolved||0),avgHours:Number(s.avgHours||0)},
     });
   }
   return {days:d,attributionWindowDays:WINDOW_DAYS,workflows,daily:daily.results};

@@ -16,7 +16,7 @@ const mod=await import(await bundleWorkerToFile([
 ]));
 const {starters}=await import(bundleToFile(join(FRONTEND_SRC,'integrations/workflows.ts'),{alias:{'@':FRONTEND_SRC}}));
 const editor=await import(bundleToFile(join(FRONTEND_SRC,'integrations/workflow-editor.ts')));
-const tables=['core_log','core_quote','core_customer','core_lead','core_action','core_action_event','CrmSalesOrder',
+const tables=['hlp_workflow_archive','hlp_workflow_intervention','hlp_workflow_receipt','hlp_workflow_delivery','core_log','core_quote','core_customer','core_lead','core_action','core_action_event','CrmSalesOrder',
   'hlp_integration_instance','hlp_workflow','hlp_workflow_version','hlp_workflow_run','hlp_workflow_step','hlp_workflow_action',
   'hlp_apflow_rule','hlp_apflow_job','hlp_apflow_consent','hlp_ingested_data','DebtorInvoice','PaymentCollection','PaymentCustomer',
   'HumanResourcesMember','hlp_task_metadata','core_notification','SalesRegion','SalesRegionDistrict','CustomerTypeRule','ClientLink','CustomerUnit','Setting','Enquiry',

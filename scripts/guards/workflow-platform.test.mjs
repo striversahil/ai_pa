@@ -20,7 +20,7 @@ function setup(){
   const {sql,db}=sqliteD1(['core_log','core_quote','core_action','core_action_event','core_customer','core_notification',
     'core_domain_event','HumanResourcesMember','HumanResourcesSalaryTemplate','HumanResourcesShift','auth_user','auth_role',
     'hlp_event_rule','hlp_event_rule_action','hlp_ingested_data','auth_user_role','hlp_task_metadata']);
-  for(const file of ['0305_apflow_workflows','0306_workflow_advanced','0308_workflow_platform'])
+  for(const file of ['0305_apflow_workflows','0306_workflow_advanced','0308_workflow_platform','0309_workflow_operations'])
     sql.exec(readFileSync(join(BACKEND_DIR,'migrations',file+'.sql'),'utf8'));
   const batch=db.batch;
   db.batch=items=>items.every(s=>s.q.startsWith('SELECT'))?Promise.all(items.map(s=>s.all())):batch(items);
@@ -203,4 +203,148 @@ test('built-in timers compare actual alerts, preserve recipients and deduplicate
   const rows=sql.prepare('SELECT * FROM core_notification ORDER BY rowid').all();
   assert.equal(rows.length,8);assert.equal(rows.at(-1).employeeId,'employee');
   assert.equal(rows.at(-1).body,'Due: Review');
+});
+test('workflow organization archives reversibly, tracks facets, diffs versions and lists dependencies',async()=>{
+  const {env,sql}=setup();
+  const base=ui.starters('')[0];
+  const savedA=await mod.command(env,'root',{action:'save',graph:{...base,name:'Workflow A'}},at(0));
+  await mod.command(env,'root',{action:'publish',...savedA},at(0));
+  const wfB={...base,name:'Workflow B',nodes:[
+    {...base.nodes[0],id:'start'},
+    {id:'call',kind:'run_workflow',x:200,y:0,workflowId:savedA.id,revision:1,inputs:[]},
+    {id:'ok',kind:'stop',x:400,y:-80},{id:'fail',kind:'stop',x:400,y:80},
+  ],edges:[{from:'start',to:'call',port:'next'},{from:'call',to:'ok',port:'next'},{from:'call',to:'fail',port:'error'}]};
+  const savedB=await mod.command(env,'root',{action:'save',graph:wfB},at(0));
+
+  const bulk=await mod.operate(env,root,{action:'bulk',op:'move',ids:[savedA.id,savedB.id],folder:'Sales'});
+  assert.equal(bulk.updated,2);
+  await mod.operate(env,root,{action:'bulk',op:'addLabels',ids:[savedA.id,savedB.id],labels:['outreach','team']});
+  const facets=await mod.readPlatform(env,root,{kind:'folders'},req);
+  assert.equal(facets.folders.find(f=>f.name==='Sales').count,2);
+  assert.equal(facets.labels.find(l=>l.name==='outreach').count,2);
+  await assert.rejects(mod.operate(env,user('sales'),{action:'bulk',op:'move',ids:[savedA.id],folder:'Nope'}),/access/i);
+
+  const deps=await mod.readPlatform(env,root,{kind:'dependencies',id:savedA.id},req);
+  assert.equal(deps.parents.length,1);assert.equal(deps.parents[0].id,savedB.id);
+  assert.equal(deps.children.length,0);
+
+  const archived=await mod.operate(env,root,{action:'archive',id:savedA.id});
+  assert.equal(archived.archived,true);
+  const active=await mod.readPlatform(env,root,{kind:'flows'},req);
+  assert.equal(active.rows.some(r=>r.id===savedA.id),false);
+  const hidden=await mod.readPlatform(env,root,{kind:'flows',archived:'1'},req);
+  assert.equal(hidden.rows.find(r=>r.id===savedA.id).archived,true);
+  const row=sql.prepare('SELECT enabled,revision FROM hlp_workflow WHERE id=?').get(savedA.id);
+  assert.equal(row.enabled,0);
+  await assert.rejects(mod.operate(env,root,{action:'resume',id:savedA.id,revision:row.revision}),/Restore this archived/);
+  await mod.operate(env,root,{action:'restore',id:savedA.id});
+  assert.equal(sql.prepare('SELECT enabled FROM hlp_workflow WHERE id=?').get(savedA.id).enabled,0);
+  await mod.operate(env,root,{action:'resume',id:savedA.id,revision:row.revision});
+  assert.equal(sql.prepare('SELECT enabled FROM hlp_workflow WHERE id=?').get(savedA.id).enabled,1);
+
+  const edited={...base,name:'Workflow A renamed',nodes:[...base.nodes,{id:'note',kind:'note',x:500,y:120,body:'Release note'}]};
+  const latest=sql.prepare('SELECT revision FROM hlp_workflow WHERE id=?').get(savedA.id);
+  const saved2=await mod.command(env,'root',{action:'save',id:savedA.id,revision:latest.revision,graph:edited},at(0));
+  assert.ok(saved2.revision>=2);
+  const diff=await mod.readPlatform(env,root,{kind:'diff',id:savedA.id},req);
+  assert.equal(diff.summary.renamed,true);
+  assert.equal(diff.nodes.added.some(n=>n.id==='note'),true);
+  assert.equal(diff.name.to,'Workflow A renamed');
+  // Unrelated workflow callers and this workflow's child references stay separate.
+  assert.equal((await mod.readPlatform(env,root,{kind:'dependencies',id:savedA.id},req)).parents.length,1);
+});
+test('SLA reopening restarts a fresh clock only after the task returns to an open state',async()=>{
+  const {env,sql}=setup(),g=ui.starters('').at(-1);
+  Object.assign(g.nodes[0],{mode:'manual',once:false});
+  Object.assign(g.nodes[1],{employee:'manager',minutes:60,reopen:true});
+  const saved=await publish(env,g);
+  insertRow(sql,'core_action',{id:'reopen-me',category:'follow',title:'Reopened call',assigneeId:'employee',
+    dueAt:at(90).toISOString(),createdAt:at(0).toISOString(),status:'OPEN'});
+  await mod.command(env,'root',{...saved,action:'manual',ref:'reopen-me'},at(0));
+  const tick=m=>mod.processWorkflows(env,at(m));
+  await tick(0);
+  const run=()=>sql.prepare('SELECT * FROM hlp_workflow_run').get();
+  assert.equal(run().due,at(30).toISOString());
+  sql.exec("UPDATE core_action SET status='DONE' WHERE id='reopen-me'");
+  await tick(30);
+  assert.equal(run().state,'waiting');assert.equal(run().due,'9999-12-31T00:00:00.000Z');
+  await tick(40);await tick(45);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM core_notification').get().n,0);
+  sql.exec("UPDATE core_action SET status='OPEN' WHERE id='reopen-me'");
+  await tick(46);
+  // Clock restarts at reopen: reminder is 30 minutes later, not the old deadline.
+  assert.equal(run().due,at(76).toISOString());
+  await tick(75);assert.equal(sql.prepare('SELECT COUNT(*) n FROM core_notification').get().n,0);
+  await tick(76);
+  assert.deepEqual(sql.prepare('SELECT title,employeeId FROM core_notification').all().map(r=>[r.title,r.employeeId]),[['SLA reminder','employee']]);
+});
+test('SLA analytics report compliance, acknowledgement misses and escalations from persisted runs',async()=>{
+  const {env,sql}=setup();
+  const now=Date.now(),iso=ms=>new Date(ms).toISOString();
+  insertRow(sql,'hlp_workflow',{id:'w1',name:'SLA flow',draft:'{}',revision:1,live:1,enabled:1,cursor:0,slot:'',updatedAt:iso(now),error:''});
+  const g={name:'SLA flow',account:'',nodes:[{id:'t',kind:'trigger',x:0,y:0,source:'work',mode:'manual'},{id:'e',kind:'stop',x:100,y:0}],edges:[{from:'t',to:'e',port:'next'}]};
+  insertRow(sql,'hlp_workflow_version',{workflow:'w1',revision:1,publishedAt:iso(now),graph:JSON.stringify(g)});
+  insertRow(sql,'core_action',{id:'a1',category:'follow',title:'Met task',status:'DONE',assigneeId:'employee',completedAt:iso(now+1800000)});
+  insertRow(sql,'core_action',{id:'a2',category:'follow',title:'Late task',status:'OPEN',assigneeId:'employee'});
+  insertRow(sql,'core_action_event',{id:'ev1',actionId:'a1',eventType:'acknowledged',createdAt:iso(now+600000)});
+  insertRow(sql,'hlp_workflow_run',{id:'r1',workflow:'w1',revision:1,ref:'a1',occurrence:'o1',node:'t',state:'complete',
+    due:iso(now),stamp:iso(now),started:iso(now),trace:'[]',reason:'',
+    vars:JSON.stringify({__policy:{due:iso(now+3600000),ackDue:iso(now+1200000),alerts:[],status:'active',done:[]}})});
+  insertRow(sql,'hlp_workflow_run',{id:'r2',workflow:'w1',revision:1,ref:'a2',occurrence:'o2',node:'t',state:'waiting',
+    due:iso(now),stamp:iso(now),started:iso(now),trace:'[]',reason:'',
+    vars:JSON.stringify({__policy:{due:iso(now-60000),ackDue:iso(now-30000),alerts:[],status:'active',done:[]}})});
+  insertRow(sql,'hlp_workflow_intervention',{id:'i1',runId:'r2',taskId:'a2',workflow:'w1',revision:1,clock:'completion',
+    originalOwner:'employee',assignee:'manager',stage:1,due:iso(now),opened:iso(now),updated:iso(now)});
+  const analytics=await mod.readPlatform(env,root,{kind:'analytics',days:365},req);
+  const w=analytics.workflows.find(x=>x.id==='w1');
+  assert.deepEqual({tracked:w.sla.tracked,open:w.sla.open,met:w.sla.met,breached:w.sla.breached,
+    ackMet:w.sla.ackMet,missedAck:w.sla.missedAck,escalations:w.sla.escalations,resolved:w.sla.resolved},
+    {tracked:2,open:1,met:1,breached:1,ackMet:1,missedAck:1,escalations:1,resolved:0});
+});
+test('Ops rules convert into editable visual workflows without creating a second delivery path',async()=>{
+  const {env,sql,db}=setup();
+  insertRow(sql,'hlp_event_rule',{id:'rule',version:1,eventType:'quote.sent',name:'Quote sent alert',priority:10,enabled:1,
+    conditionJson:JSON.stringify({all:[{path:'changes.status',op:'eq',value:'sent'},{path:'payload.total',op:'gte',value:'100000'}]})});
+  insertRow(sql,'hlp_event_rule_action',{id:'a1',ruleId:'rule',kind:'notify',ord:0,
+    paramsJson:JSON.stringify({employeeIds:['employee'],title:'Quote sent: {{number}}',body:'Follow up {{client}}'})});
+  insertRow(sql,'hlp_event_rule_action',{id:'a2',ruleId:'rule',kind:'task',ord:1,
+    paramsJson:JSON.stringify({assigneeId:'employee',title:'Call {{client}} about {{number}}',category:'ops:quote.sent',dueInHours:24,priority:'high'})});
+  const converted=await mod.operate(env,root,{action:'convert',id:'rule',version:1});
+  assert.equal(converted.created,true);
+  const detail=await mod.readPlatform(env,root,{kind:'detail',id:converted.id},req);
+  const graph=detail.graph;
+  const trigger=graph.nodes.find(n=>n.kind==='trigger');
+  assert.equal(trigger.source,'quotation');assert.equal(trigger.mode,'business');assert.equal(trigger.eventType,'quote.sent');
+  const condition=graph.nodes.find(n=>n.kind==='condition');
+  assert.equal(condition.join,'all');
+  assert.deepEqual(condition.rules.map(r=>[r.field,r.op,r.value]),[['status','equals','sent'],['total','>=','100000']]);
+  const notify=graph.nodes.find(n=>n.kind==='notify');
+  assert.equal(notify.employee,'employee');assert.equal(notify.title,'Quote sent: {{number}}');assert.equal(notify.body,'Follow up {{client}}');
+  const task=graph.nodes.find(n=>n.kind==='task');
+  assert.equal(task.employee,'employee');assert.equal(task.category,'ops:quote.sent');assert.equal(task.priority,'HIGH');assert.equal(task.hours,24);
+  assert.ok(graph.nodes.some(n=>n.kind==='note'&&n.body.includes('Quote sent alert')));
+  assert.ok(graph.edges.some(e=>e.from==='when'&&e.port==='yes'&&e.to===notify.id));
+  assert.ok(graph.edges.some(e=>e.from==='when'&&e.port==='no'&&e.to==='no'));
+  const route=sql.prepare('SELECT * FROM hlp_workflow_ops WHERE ruleId=?').get('rule');
+  assert.equal(route.workflowId,converted.id);assert.equal(route.mode,'legacy');
+  const again=await mod.operate(env,root,{action:'convert',id:'rule',version:1});
+  assert.equal(again.created,false);assert.equal(again.id,converted.id);
+  assert.equal(sql.prepare('SELECT COUNT(*) n FROM hlp_workflow').get().n,1);
+  await assert.rejects(mod.operate(env,root,{action:'publish',id:converted.id,revision:converted.revision}),/Ops-managed/);
+  const yes=await mod.operate(env,root,{action:'test',graph,sample:{quotation:{number:'QT-1',client:'Aster',status:'sent',total:150000}}});
+  assert.ok(yes.trace.some(t=>t.id==='when'&&t.port==='yes'));
+  assert.ok(yes.trace.some(t=>t.id===task.id&&/Aster about QT-1/.test(t.result)));
+  const no=await mod.operate(env,root,{action:'test',graph,sample:{quotation:{number:'QT-2',client:'Aster',status:'draft',total:150000}}});
+  assert.ok(no.trace.some(t=>t.id==='when'&&t.port==='no'));
+  assert.ok(!no.trace.some(t=>t.id===notify.id));
+  insertRow(sql,'hlp_event_rule',{id:'bad',version:1,eventType:'quote.sent',name:'Unsupported field',enabled:1,
+    conditionJson:JSON.stringify({all:[{path:'changes.rateStatus',op:'eq',value:'x'}]})});
+  await assert.rejects(mod.operate(env,root,{action:'convert',id:'bad',version:1}),/not a field/);
+  insertRow(sql,'hlp_event_rule',{id:'dynamic',version:1,eventType:'task.overdue',name:'Owner reminder',enabled:1,conditionJson:'{}'});
+  insertRow(sql,'hlp_event_rule_action',{id:'a3',ruleId:'dynamic',kind:'notify',ord:0,
+    paramsJson:JSON.stringify({employeeIds:['{{assigneeId}}'],title:'Due',body:'{{title}}'})});
+  const dynamicConverted=await mod.operate(env,root,{action:'convert',id:'dynamic',version:1});
+  const dynamicGraph=(await mod.readPlatform(env,root,{kind:'detail',id:dynamicConverted.id},req)).graph;
+  const dynamic=dynamicGraph.nodes.find(n=>n.kind==='notify');
+  assert.equal(dynamic.recipient,'field');assert.equal(dynamic.employeePath,'assigneeId');
 });

@@ -1,12 +1,12 @@
 "use client";
-import { useState,useRef,useMemo } from 'react';
+import { useEffect,useState,useRef,useMemo } from 'react';
 import { ReactFlow,Background,Controls,MiniMap,Handle,Position,MarkerType } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Clock3,GitBranch,Zap,Mail,MessageCircle,Megaphone,Bell,SquareCheck,StickyNote,Octagon,Hand,Undo2,Redo2,Play,Plus,
-  Sparkles,Repeat,Hourglass,Database,Pencil,Workflow as WorkflowIcon,Braces,Merge,AlarmClock } from 'lucide-react';
+  Sparkles,Repeat,Hourglass,Database,Pencil,Workflow as WorkflowIcon,Braces,Merge,AlarmClock,ListFilter } from 'lucide-react';
 import { Button,Modal } from '@/components/ui';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
-import { command,crmGraph,crmNode,getDraft,labels,makeStep,ports,type Draft,type Library,type Step,type Trace } from '@/integrations/workflows';
+import { command,crmGraph,crmNode,getCases,getDraft,labels,makeStep,ports,type Draft,type Graph,type Library,type Step,type Trace } from '@/integrations/workflows';
 import { useWorkflowEditor } from '@/integrations/useWorkflowEditor';
 import { edgeId } from '@/integrations/workflow-editor';
 import { testInput,type RecordChoice } from '@/integrations/useWorkflowPreview';
@@ -14,7 +14,7 @@ import { WorkflowMapping } from './WorkflowMapping';
 import { Inspector } from './WorkflowInspector';
 import { inputClass,selectClass,textareaClass } from './gateway-ui';
 
-const icons:Record<string,typeof Zap>={trigger:Zap,wait:Clock3,wait_event:Hourglass,condition:GitBranch,foreach:Repeat,search:Database,update:Pencil,set_output:Braces,run_workflow:WorkflowIcon,ai:Sparkles,email:Mail,campaign:Megaphone,whatsapp:MessageCircle,task:SquareCheck,notify:Bell,note:StickyNote,approval:Hand,stop:Octagon};
+const icons:Record<string,typeof Zap>={trigger:Zap,wait:Clock3,wait_event:Hourglass,condition:GitBranch,filter:ListFilter,foreach:Repeat,search:Database,update:Pencil,set_output:Braces,run_workflow:WorkflowIcon,ai:Sparkles,email:Mail,campaign:Megaphone,whatsapp:MessageCircle,task:SquareCheck,notify:Bell,note:StickyNote,approval:Hand,stop:Octagon};
 function symbol(kind:string) {
   const Icon=kind==='merge'?Merge:kind==='sla'?AlarmClock:icons[kind]||Zap;
   const bg=kind==='trigger'?'bg-indigo-600':kind==='condition'?'bg-violet-600':['wait','wait_event','approval','note','foreach'].includes(kind)?'bg-amber-500':kind==='ai'?'bg-violet-600':kind==='stop'?'bg-slate-500':'bg-teal-600';
@@ -23,6 +23,7 @@ function symbol(kind:string) {
 function tileText(n:Step) {
   if(n.kind==='trigger') return `${n.source} · ${n.mode==='schedule'?n.times:n.mode}`;
   if(n.kind==='condition') return n.rules?.map(r=>r.rules?'Group':[r.field,r.op,r.value].join(' ')).join(n.join==='any'?' OR ':' AND ');
+  if(n.kind==='filter') return `${n.items||'records'} · ${(n.rules||[]).length} condition(s)`;
   if(n.kind==='wait') return `${n.amount} ${n.unit} ${n.time||''}`;
   if(n.kind==='wait_event') return n.rules?.map(r=>[r.field,r.op,r.value].filter(Boolean).join(' ')).join(' AND ')||'condition';
   if(n.kind==='foreach') return `${n.items||'records'} each`;
@@ -40,8 +41,8 @@ function Tile({data}:{data:{step:Step;active:boolean;hit:boolean}}) {
     {!['trigger','note'].includes(n.kind)&&<Handle type="target" position={Position.Left}/>}
     <div className="flex items-center gap-2">{symbol(n.kind)}<div className="min-w-0"><div className="text-[9px] uppercase tracking-wider opacity-60">{labels[n.kind]}</div><strong className="block truncate text-xs">{n.label||tileText(n)}</strong></div></div>
     {n.label&&<p className="mt-1 truncate text-[10px] opacity-70">{tileText(n)}</p>}
-    {ports(n.kind).map((k,i)=>{const two=ports(n.kind).length===2;const fail=['no','error','timeout'].includes(k);
-      return <Handle key={k} id={k} type="source" position={Position.Right} style={{top:two?(i?'77%':'23%'):'50%',height:11,width:11,background:fail?'#e56e58':k==='done'?'#d99a1e':'#089e91'}}/>;})}
+    {ports(n.kind).map((k,i,list)=>{const fail=['no','error','timeout'].includes(k);
+      return <Handle title={k} key={k} id={k} type="source" position={Position.Right} style={{top:`${(i+.5)/list.length*100}%`,height:11,width:11,background:fail?'#e56e58':k==='done'?'#d99a1e':'#089e91'}}/>;})}
   </div>;
 }
 const nodeTypes={step:Tile};
@@ -53,6 +54,16 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const canPublish=!initial.rights||initial.rights.includes('publish');
   const [testing,test]=useState(false),[json,fixture]=useState(JSON.stringify({...sample,work:{id:'T-1',title:'Call customer',assigneeId:'employee',status:'OPEN',createdAt:sample.now,dueAt:'2027-01-04T14:00:00+05:30'}},null,2));
   const [busy,lock]=useState(false),[notice,say]=useState(''),[trace,show]=useState<Trace[]>([]);
+  const [cases,casesSet]=useState<{name:string;sample:string}[]>([]),[caseName,caseTitle]=useState('');
+  useEffect(()=>{if(!draft.id||!testing)return;let live=true;getCases(draft.id).then(rows=>{if(live)casesSet(rows);}).catch(()=>undefined);return()=>{live=false;};},[draft.id,testing]);
+  const recoveryKey=`workflow-draft:${initial.id||`new:${initial.graph.name}`}`;
+  const [recovery,setRecovery]=useState<{graph:Graph;at:string}|null>(()=>{
+    if(typeof window==='undefined') return null;
+    try {
+      const saved=JSON.parse(localStorage.getItem(recoveryKey)||'null');
+      return saved?.graph&&JSON.stringify(saved.graph)!==JSON.stringify(initial.graph)?saved:null;
+    } catch { return null; }
+  });
   const editor=useWorkflowEditor(initial.graph,()=>{show([]);say('');},busy,!canEdit);
   const {graph:g,selection,update,root,change}=editor;
   const active=selection.length===1?selection[0]:undefined;
@@ -65,6 +76,12 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const crmOnly=crmGraph(initial.graph)&&crmGraph(g);
   const dirty=!draft.id||g!==draft.graph;
   useUnsavedWork('workflow-builder',dirty||busy);
+  useEffect(()=>{
+    if(typeof window==='undefined'||!canEdit||busy) return;
+    if(!dirty) {localStorage.removeItem(recoveryKey);return;}
+    const timer=setTimeout(()=>{try {localStorage.setItem(recoveryKey,JSON.stringify({graph:g,at:new Date().toISOString()}));} catch { /* storage unavailable */ }},500);
+    return ()=>clearTimeout(timer);
+  },[g,dirty,busy,canEdit,recoveryKey]);
   function patch(p:Partial<Step>) {update({...g,nodes:g.nodes.map(n=>n.id===active?{...n,...p}:n)});}
   function add(kind:string,pos?:{x:number;y:number}) {
     if(!canEdit||!Object.hasOwn(labels,kind)||kind==='trigger'||(crmOnly&&!crmNode(kind))) return;
@@ -80,8 +97,30 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     const result=await command('save',{id:draft.id,revision:draft.revision,graph:g});
     setDraft({...draft,...result,graph:g});say('Draft saved');
   }
+  function sampleForCase():Record<string,unknown> {
+    if(record) return {record:{source:record.source,id:record.id,label:record.label||''}};
+    try { return JSON.parse(json); } catch { throw new Error('Test JSON is invalid'); }
+  }
+  async function saveCase() {
+    if(!draft.id) throw new Error('Save the draft before storing a test case');
+    const name=caseName.trim();if(!name) throw new Error('Name the test case');
+    await command('saveCase',{id:draft.id,name,sample:sampleForCase()});
+    casesSet(await getCases(draft.id));caseTitle('');say(`Test case “${name}” saved`);
+  }
+  async function removeCase(name:string) {
+    if(!draft.id) return;
+    await command('removeCase',{id:draft.id,name});casesSet(await getCases(draft.id));
+  }
+  function loadCase(sampleText:string) {
+    try {
+      const sample=JSON.parse(sampleText) as Record<string, unknown>;
+      const saved=sample.record as RecordChoice|undefined;
+      if(saved?.id){choose({source:String(saved.source||source),id:String(saved.id),label:String(saved.label||saved.id)});show([]);}
+      else {choose(undefined);fixture(JSON.stringify(sample,null,2));show([]);}
+    } catch { say('That saved test case is not valid JSON'); }
+  }
   const [confirm,review]=useState(false);
-  return <Modal full title="Workflow builder" bodyClassName="flex min-h-0 flex-1 flex-col text-xs text-[var(--text-primary)]" onClose={()=>{if(!busy&&(!dirty||window.confirm('Discard unsaved changes?')))close();}}>
+  return <Modal full title="Workflow builder" bodyClassName="flex min-h-0 flex-1 flex-col text-xs text-[var(--text-primary)]" onClose={()=>{if(!busy&&(!dirty||window.confirm('Discard unsaved changes?'))){if(typeof window!=='undefined')localStorage.removeItem(recoveryKey);close();}}}>
     <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-card)] p-3">
       <input aria-label="Workflow name" readOnly={!canEdit} className={`${inputClass} max-w-60 font-bold`} value={g.name} onChange={e=>update({...g,name:e.target.value})}/>
       <span className="mr-auto text-xs font-semibold text-amber-600">{library.sandbox?'Sandbox':'Draft'} {dirty?'· unsaved':`v${draft.revision}`}</span>
@@ -96,6 +135,9 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     {confirm&&<div className="flex items-center gap-4 bg-amber-100 p-3 text-amber-900">Activate saved v{draft.revision}? Scheduled workflows include existing records. Pending runs keep their original version.
       <Button size="sm" disabled={busy||dirty} onClick={()=>void run(async()=>{await command('publish',{id:draft.id,revision:draft.revision});close();})}>Activate live</Button><button onClick={()=>review(false)}>Cancel</button></div>}
     {!!notice&&<div role="status" className="bg-indigo-500/10 px-4 py-2">{notice}</div>}
+    {recovery&&<div role="status" className="flex flex-wrap items-center gap-3 bg-amber-500/10 px-4 py-2 text-amber-700">Unsaved draft recovered from {new Date(recovery.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST.
+      <Button size="sm" variant="secondary" onClick={()=>{update(recovery.graph);setRecovery(null);}}>Restore draft</Button>
+      <button onClick={()=>{localStorage.removeItem(recoveryKey);setRecovery(null);}}>Discard recovery</button></div>}
     <div ref={root} className="flex min-h-0 flex-1">
       {canEdit&&<aside className="w-48 space-y-2 overflow-auto p-3"><strong>Node library</strong><p className="text-[10px] opacity-60">Drag or click to add</p>
         <input className={inputClass} type="search" placeholder="Search nodes" aria-label="Search nodes" value={query} onChange={e=>search(e.target.value)}/>
@@ -124,6 +166,14 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
           {record?<p>CRM · {record.label||record.id} <button className="text-indigo-500" onClick={()=>{choose(undefined);show([]);}}>Use test JSON</button></p>:
             <textarea aria-label="Test JSON" rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>{fixture(e.target.value);show([]);}}/>}
           <Button size="sm" disabled={busy} onClick={()=>void run(async()=>{show([]);show((await command('test',{id:draft.id,...testInput(g,json,record)})).trace);})}>{record?'Simulate CRM record':'Simulate JSON'}</Button>
+          {draft.id?<div className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
+            <strong>Saved test cases</strong>
+            <div className="flex gap-2"><input aria-label="Test case name" className={inputClass} placeholder="Case name" value={caseName} onChange={e=>caseTitle(e.target.value)}/>
+              <Button size="sm" variant="secondary" disabled={busy||!caseName.trim()} onClick={()=>void run(saveCase)}>Save</Button></div>
+            {!cases.length&&<p className="opacity-60">No saved cases yet.</p>}
+            {cases.map(c=><div key={c.name} className="flex items-center gap-2"><button className="mr-auto truncate text-indigo-500" onClick={()=>loadCase(c.sample)}>{c.name}</button>
+              <button className="text-rose-500" aria-label={`Delete ${c.name}`} onClick={()=>void run(()=>removeCase(c.name))}>Remove</button></div>)}
+          </div>:<p className="opacity-60">Save the draft to store reusable test cases.</p>}
           {trace.map((s,i)=><button className={`block w-full rounded-xl p-3 text-left ${s.port==='error'?'bg-rose-500/10 text-rose-500':'bg-teal-500/10'}`} key={i} onClick={()=>{editor.select([s.id]);test(false);}}><b>{s.kind} · {s.id.slice(0,8)}</b><div>{s.result}</div><small>{new Date(s.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</small></button>)}
         </>:<>
           {chosen?<WorkflowMapping key={chosen.id} id={draft.id} allowRecords={library.root!==false} graph={g} node={chosen.id} source={source} keys={library.fields[source]||[]} json={json} record={record} choose={r=>{choose(r);show([]);}}>

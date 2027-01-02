@@ -1,63 +1,20 @@
 // Data-only graph. Both the simulator and the scheduled runner walk this interpreter.
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { kolkataDayString } from '../../shared/ist-time';
-import { describeMerge,mergeOutput,slaPlan,validateExtra } from './steps';
-import { getPath,interpolate,namedOutputs,outputVars,snapshot,nextItem,type Loop } from './expressions';
+import { labelsOf,outputNames,flattenAi,validateAiResult } from './model-output';
+export { aiOptions,flattenAi,validateAiResult } from './model-output';
+import { aggregate,describeMerge,mergeOutput,slaPlan,simulatedAction,validateExtra } from './steps';
+import { recipient } from './people';
+import { checkEvent,transitions } from './events';
+import { getPath,interpolate,namedOutputs,outputVars,snapshot,enterLoop,finishItem,validateReferences,type Loop } from './expressions';
 export { getPath,interpolate } from './expressions';
+import { sources,fields,actions,kinds,AI_OPS,UPDATE_FIELDS,ops,trigger,outputs,portList,fieldList,nextSlot,context,chunk,type Source,type Data,type Step,type Graph,type Trace } from './registry';
+export { sources,fields,actions,kinds,AI_OPS,UPDATE_FIELDS,ops,trigger,outputs,portList,fieldList,nextSlot,context,chunk } from './registry';
+export type { Source,Data,Step,Graph,Trace } from './registry';
 
-export const sources = {
-  work:'core_action',
-  quotation: 'core_quote', customer: 'core_customer', lead: 'core_lead', enquiry: 'Enquiry',
-  order: 'CrmSalesOrder', dispatch: 'CrmDispatchProof', payments: 'PaymentCustomer', inbox: 'hlp_ingested_data',
-};
-export type Source = keyof typeof sources;
-export type Data = Record<string, any>;
-export type Step = Data & {id:string;kind:string};
-export type Graph = { name:string; account:string; nodes:Step[]; edges:{from:string;port:string;to:string}[] };
-export type Trace = {id:string;kind:string;at:string;result:string;port:string;iteration?:string;outcome?:string;input?:string;output?:string};
-export const fields = {
-  work:'id title status priority category assigneeId dueAt createdAt updatedAt completedAt entityType entityId',
-  quotation:'id number status total currency createdAt issuedAt sentAt declinedAt acceptedAt client contact phone email salesperson region customerId soNumber enquiryId',
-  customer:'id client contact phone email notes status customerType pipelineStage district state region gstin estimateCount salesOrderCount lastSalesOrderDate createdAt updatedAt',
-  lead:'id number client contact phone email region status stage sourceName productText createdAt updatedAt',
-  enquiry:'id number client contact phone email regionName status rateStatus priority createdAt updatedAt',
-  order:'id number client customerId phone email total status paidStatus shippedStatus invoicedStatus region salesperson createdAt updatedAt',
-  dispatch:'id number client contact phone total region status invoiceFile salesperson createdAt',
-  payments:'id client phone email region overdueAmount invoiceCount oldestDueDate advanceReceived totalReceivable status promisedDate customerId',
-  inbox:'id phone client message type createdAt',
-};
-export const actions = ['whatsapp','campaign','email','task','notify'];
-export const kinds = ['trigger','condition','merge','sla','wait','wait_event','approval','foreach','run_workflow','stop','set_output','search','ai','update','note',...actions];
-export const AI_OPS = ['classify','extract','summarize','decide','draft'];
-export const UPDATE_FIELDS: Record<string,string[]> = {
-  customer: ['phone','email','contactPerson','notes'],
-  lead: ['contactPhone','contactEmail','contactName','clientCompany'],
-};
-export const ops = ['equals','not equal','contains','starts with','empty','present','>','>=','<','<=','older days','before','after'];
-export function trigger(g:Graph) { return g.nodes.find(n=>n.kind==='trigger')!; }
-export function outputs(g:Graph,n:Step) { return g.edges.filter(e=>e.from===n.id); }
-export function portList(kind:string) {
-  if (kind === 'condition') return ['yes','no'];
-  if (kind === 'wait_event') return ['received','timeout'];
-  if (kind === 'foreach') return ['next','done'];
-  if (kind === 'run_workflow' || kind === 'ai') return ['next','error'];
-  if (kind === 'stop' || kind === 'note') return [];
-  return ['next'];
-}
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
 const validId = (s:string)=>typeof s==='string' && /^[a-z0-9_-]{1,80}$/i.test(s);
 const variableField = /^(item|index|records|output|child|ai|input|nodes)(\.|$)/;
-export function fieldList(source:Source) {
-  const keys = fields[source].split(' ');
-  if (keys.includes('customerId')) keys.push(...fields.customer.split(' ').map(k=>'customer.'+k));
-  return [...keys,'slot','weekday','replied'];
-}
-function labelsOf(n:Step) {
-  return String(n.labels||'').split(',').map(s=>s.trim()).filter(Boolean);
-}
-function outputNames(n:Step) {
-  return String(n.outputFields||'').split(',').map(s=>s.trim()).filter(Boolean);
-}
 export function validate(g:Graph,strict=true) {
   check(g && typeof g.name==='string' && g.name.trim() && g.name.length<=120 && JSON.stringify(g).length<90000,'Name your workflow (max 120 characters; graph under 90 KB)');
   check(Array.isArray(g.nodes) && g.nodes.length<=80 && Array.isArray(g.edges) && g.edges.length<=140,'Invalid graph size');
@@ -67,6 +24,7 @@ export function validate(g:Graph,strict=true) {
   check(ids.size===g.nodes.length && g.nodes.every(n=>validId(n.id) && Number.isFinite(n.x) && Number.isFinite(n.y)),'Invalid or duplicate node');
   for (const e of g.edges) check(ids.has(e.from)&&ids.has(e.to)&&e.to!==start.id,'Broken connection');
   const base = fieldList(start.source);
+  const allKnown = new Set(Object.values(fields).flatMap(s=>s.split(' ')));
   const allowed = (f:string,node?:Step) => {
     if (node?.kind==='search') return fieldList(node.source).includes(f);
     return base.includes(f) || variableField.test(String(f||''));
@@ -74,7 +32,8 @@ export function validate(g:Graph,strict=true) {
   const allowedPath = (f:string) => base.includes(f) || variableField.test(String(f||'')) || f==='records';
   check(g.nodes.every(n=>kinds.includes(n.kind) && (!n.rules||Array.isArray(n.rules))),'Unsupported node or conditions');
   if (!strict) return;
-  check(['created','updated','changed','schedule','manual'].includes(start.mode),'Select a trigger');
+  checkEvent(start);
+  check(['created','updated','changed','schedule','manual','business','handover'].includes(start.mode),'Select a trigger');
   if (start.mode==='changed') check(base.includes(start.field) && !start.field.includes('.') && start.source!=='payments','Choose a stored field');
   if (start.source==='payments') check(['schedule','manual'].includes(start.mode),'Use a schedule for computed balances');
   if (start.mode==='schedule') {
@@ -98,8 +57,12 @@ export function validate(g:Graph,strict=true) {
     visited.add(id); stack.add(id);
     const n = g.nodes.find(v=>v.id===id)!;
     validateExtra(n,start.source);
+    if(n.kind==='transition') check(start.source==='work'&&transitions.includes(n.to)&&['manual','created','business'].includes(start.mode),'Transition needs a manual, new or overdue task');
     if(start.source==='work') check(n.kind!=='task','Task triggers cannot create more tasks');
-    if (n.rules?.length || n.kind==='condition') validateRules(n.rules||[],f=>allowed(f,n));
+    if (n.rules?.length || ['condition','filter','router','switch'].includes(n.kind)) validateRules(n.rules||[],f=>allowed(f,n)||(n.kind==='filter'&&allKnown.has(f)));
+    if(['router','switch'].includes(n.kind)) check(n.rules.length===2,'Set exactly two route conditions');
+    if(n.kind==='aggregate') check(typeof n.items==='string'&&allowedPath(n.items),'Choose an array to aggregate');
+    if(n.kind==='filter') check(typeof n.items==='string'&&allowedPath(n.items),'Choose an array to filter');
     if (n.kind==='wait_event') {
       validateRules(n.rules||[],f=>allowed(f,n));
       check(Number.isInteger(n.timeout)&&n.timeout>=1&&n.timeout<=3650&&['minutes','hours','days'].includes(n.timeoutUnit),'Invalid wait timeout');
@@ -108,6 +71,15 @@ export function validate(g:Graph,strict=true) {
     if (n.kind==='foreach') {
       check(typeof n.items==='string'&&allowedPath(n.items),'Choose an array source for each item');
       check(!n.batchSize || (Number.isInteger(n.batchSize)&&n.batchSize>=1&&n.batchSize<=50),'Batch size must be 1–50');
+      check(!n.maxItems || (Number.isInteger(n.maxItems)&&n.maxItems>=1&&n.maxItems<=1000),'Item limit must be 1–1000');
+      check(!n.errorPolicy || ['stop','continue'].includes(n.errorPolicy),'Choose how failed items are handled');
+      if(n.skipRules!==undefined) {
+        check(Array.isArray(n.skipRules),'Invalid skip conditions');
+        if(n.skipRules.length) {
+          validateRules(n.skipRules,f=>allowed(f,n));
+          check(['all','any'].includes(n.skipJoin||'all'),'Choose skip condition logic');
+        }
+      }
     }
     if (n.kind==='update') {
       check(Object.hasOwn(UPDATE_FIELDS,n.target),'Choose an allowed CRM target');
@@ -115,7 +87,7 @@ export function validate(g:Graph,strict=true) {
       check(entries.length>0 && entries.every(([k,v])=>UPDATE_FIELDS[n.target].includes(k)&&typeof v==='string'&&v.trim()),'Only allow-listed fields can be filled');
     }
     if (n.kind==='search') {
-      check(Object.hasOwn(sources,n.source),'Choose a search source');
+      check(n.source!=='event'&&Object.hasOwn(sources,n.source),'Choose a search source');
       check(Number.isInteger(n.limit)&&n.limit>=1&&n.limit<=50,'Search limit must be 1–50');
     }
     if (n.kind==='ai') {
@@ -133,6 +105,11 @@ export function validate(g:Graph,strict=true) {
     if (n.kind==='approval') check(typeof n.body==='string'&&n.body.trim(),'Describe the approval request');
     if (['email','task','notify'].includes(n.kind)) check(typeof n.body==='string'&&n.body.trim(),'Enter action text');
     if (n.kind==='email') check(n.subject?.trim(),'Enter a subject');
+    if (n.kind==='notify' && n.title!==undefined) check(typeof n.title==='string'&&n.title.length<=200,'Notification title is too long');
+    if (n.kind==='task') {
+      if (n.category!==undefined) check(typeof n.category==='string'&&n.category.length<=60,'Task category is too long');
+      if (n.priority) check(['LOW','MEDIUM','HIGH','URGENT'].includes(String(n.priority).toUpperCase()),'Choose a valid task priority');
+    }
     if (n.toField!==undefined) check(typeof n.toField==='string','Recipient field must be text');
     if (n.phoneField!==undefined) check(typeof n.phoneField==='string','Phone field must be text');
     if (n.kind==='email' || ['whatsapp','campaign'].includes(n.kind)) {
@@ -145,23 +122,7 @@ export function validate(g:Graph,strict=true) {
   }
   visit(start.id);
   check(g.nodes.every(n=>visited.has(n.id)||n.kind==='note'),'Connect or remove unused nodes');
-}
-export function nextSlot(n:Step,after:Date) {
-  for (let offset=0;offset<=7;offset++) {
-    const day = kolkataDayString(new Date(after.getTime()+offset*86400000));
-    if (!n.days.includes(String(new Date(day).getUTCDay()))) continue;
-    for (const t of n.times.split(',').map((s:string)=>s.trim()).sort()) {
-      const at = new Date(`${day}T${t}:00+05:30`);
-      if (at>after) return at.toISOString();
-    }
-  }
-  throw new Error('No scheduled slot');
-}
-export function context(source:Source,input:Data,started:string) {
-  const local = new Date(Date.parse(started)+330*60000);
-  const data:Data = {...input,slot:local.toISOString().slice(11,16),weekday:local.getUTCDay()};
-  for (const key of fieldList(source)) if (key.startsWith('customer.')) data[key]=input.customer?.[key.slice(9)];
-  return data;
+  for(const n of g.nodes) if(n.kind!=='note') validateReferences(g,n);
 }
 export function matches(n:Data,data:Data,now:Date,bindings=data):boolean {
   if (!n.rules?.length) return true;
@@ -211,41 +172,25 @@ export function decide(g:Graph,n:Step,data:Data,now:Date) {
 export function eligible(t:Step,data:Data,now:Date) {
   return matches(t,data,now) && !(t.stopReply && data.replied) && !(t.onlyDue && t.source==='payments' && !(Number(data.overdueAmount)>0));
 }
-export function chunk(items:Data[],size:number) {
-  if (!(size>1)) return items;
-  const out:Data[] = [];
-  for (let i=0;i<items.length;i+=size) out.push(items.slice(i,i+size));
-  return out;
+export function route(g:Graph,n:Step,data:Data,now:Date,loops:Loop[]) {
+  const ports=['first','second'].filter((_,i)=>matches({rules:[n.rules[i]]},data,now));
+  if(!ports.length) ports.push('fallback');
+  if(n.kind==='switch') ports.splice(1);
+  const dest=(port:string)=>outputs(g,n).find(e=>e.port===port)?.to;
+  const routes=ports.map(dest);
+  check(routes.every(Boolean),'Connect the selected route');
+  if(n.kind==='router') loops.push({node:n.id,items:[],index:0,body:'',done:dest('done')!,routes:routes as string[],ports,results:[]});
+  return {id:routes[0],ports};
 }
-export function aiOptions(n:Step) {
-  return { operation:n.operation, labels:labelsOf(n), outputFields:outputNames(n) };
-}
-export function flattenAi(id:string,value:Data):Data {
-  const out:Data = {};
-  for (const [k,v] of Object.entries(value||{})) out[`ai.${id}.${k}`]=v;
-  return out;
-}
-export function validateAiResult(n:Step,value:Data):Data {
-  const op = n.operation;
-  if (!value || typeof value!=='object') throw new Error('AI returned no structured output');
-  if (op==='classify' || op==='decide') {
-    const label = String(value.label??value.answer??'').trim();
-    check(labelsOf(n).includes(label),`AI label not allowed: ${label.slice(0,40)}`);
-    const confidence = Number(value.confidence);
-    return {label,confidence:Number.isFinite(confidence)?Math.max(0,Math.min(1,confidence)):0};
-  }
-  if (op==='extract') {
-    const out:Data = {};
-    const values = value.values && typeof value.values==='object' ? value.values : value;
-    for (const name of outputNames(n)) {
-      const v = values[name];
-      out[name] = v==null?'':String(typeof v==='object'?JSON.stringify(v):v).slice(0,500);
-    }
-    return out;
-  }
-  const text = String(value.text??value.summary??'').trim().slice(0,4000);
-  check(text,'AI returned empty text');
-  return {text};
+export function loopItems(n:Step,list:any,data:Data,now:Date,batchSize?:number) {
+  const all:Data[]=Array.isArray(list)?list:[];
+  let items=all;
+  if(n.skipRules?.length) items=items.filter(it=>!matches({rules:n.skipRules,join:n.skipJoin}, {...data,item:it}, now));
+  const skipped=all.length-items.length;
+  const max=n.maxItems>0?n.maxItems:1000;
+  const truncated=Math.max(0,items.length-max);
+  if(truncated) items=items.slice(0,max);
+  return {items:chunk(items,batchSize??n.batchSize??1),skipped,truncated,total:all.length};
 }
 export function simulate(g:Graph,sample:Data) {
   const result=simulation(g,sample).next();
@@ -255,7 +200,7 @@ export function simulate(g:Graph,sample:Data) {
 // Yield only read-only lookups when the user selected a CRM record. JSON
 // simulations stay synchronous and never touch the database or action services.
 export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=false):
-  Generator<{node:Step;now:Date;state:Data},{trace:Trace[];input?:Data;output?:Data},Data[]> {
+  Generator<{node:Step;now:Date;state:Data},{trace:Trace[];input?:Data;output?:Data},Data> {
   validate(g,!until);
   const t = trigger(g), trace:Trace[]=[];
   let now = new Date(sample.now||Date.now());
@@ -274,18 +219,28 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
     return {id:node.id,kind:node.kind,at:now.toISOString(),result,port};
   };
   const target = (node:Step,port:string) => outputs(g,node).find(e=>e.port===port)?.to;
+  const fail = (node:Step,message:string) => {
+    trace.push(step(node,message,'error',{error:message}));
+    for(let i=loops.length-1;i>=0;i--) {
+      const loop=loops[i];
+      if(loop.routes||loop.errors!=='continue') continue;
+      loops.splice(i+1);
+      const next=finishItem(loop,state,message);
+      if(next.done) loops.splice(i,1);
+      put(next.patch);
+      n=g.nodes.find(x=>x.id===next.id);
+      return true;
+    }
+    return false;
+  };
   while (guard++ < 500) {
     if(input) return {trace,input,output:state.nodes[until]};
     if (!n) {
       if (!loops.length) break;
-      const top = loops[loops.length-1]!;
-      if (top.index + 1 < top.items.length) {
-        put(nextItem(top,state.nodes));
-        n = g.nodes.find(x=>x.id===top.body);
-        continue;
-      }
-      loops.pop();
-      n = top.done ? g.nodes.find(x=>x.id===top.done) : undefined;
+      const next=finishItem(loops.at(-1)!,state);
+      if(next.done) loops.pop();
+      put(next.patch);
+      n=g.nodes.find(x=>x.id===next.id);
       continue;
     }
     if(n.id===until&&n.kind==='trigger'&&!testNode) return {trace,input:state};
@@ -299,16 +254,32 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
       if (changes) state = context(t.source,{...state,...changes},start);
     };
     if (n.kind==='trigger') { trace.push(step(n,`${t.source} ${t.mode}`,'next',data)); n = g.nodes.find(x=>x.id===target(n!, 'next')); continue; }
-    if(n.kind==='merge'||n.kind==='sla') {
+    if(n.kind==='merge'||n.kind==='sla'||n.kind==='aggregate') {
       validateExtra(n,t.source);
-      const out:Data=n.kind==='merge'?mergeOutput(n,state):slaPlan(n,state);
+      const extra=n.kind==='sla'&&crm?yield {node:n,now,state}:{};
+      const out:Data=n.kind==='merge'?mergeOutput(n,state):n.kind==='aggregate'?aggregate(n,state):slaPlan({...n,employee:extra.employee||recipient(n,state)},{...state,...extra});
       if(out.records) put({records:out.records});
-      trace.push(step(n,n.kind==='merge'?describeMerge(out):out.due?`SLA due ${out.due} · ${out.alerts.map((a:Data)=>`${a.stage} ${a.at}: ${a.body}`).join(' · ')}`:'Task closed','next',out));
+      trace.push(step(n,n.kind==='aggregate'?`${out.count} groups`:n.kind==='merge'?describeMerge(out):out.due?`SLA due ${out.due} · ${out.alerts.map((a:Data)=>`${a.stage} ${a.at}: ${a.body}`).join(' · ')}`:'Task closed','next',out));
       const id=target(n,'next');n=g.nodes.find(x=>x.id===id);continue;
     }
     if (n.kind==='condition') {
       const yes = matches(n,state,now), port = yes?'yes':'no';
       trace.push(step(n,port,port)); const id = target(n,port); n = g.nodes.find(x=>x.id===id); continue;
+    }
+    if(n.kind==='filter') {
+      const node=n;
+      let list=getPath(state,node.items);
+      if(!Array.isArray(list)) list=Array.isArray(sample.records?.[node.id])?sample.records[node.id]:Array.isArray(sample.records)?sample.records:[];
+      check(list.length<=1000,'Choose an array of up to 1,000 records');
+      const records=list.filter((row:Data)=>matches({rules:node.rules,join:node.join},row,now,state));
+      const out={records,count:records.length,skipped:list.length-records.length};
+      put({records});trace.push(step(node,`Kept ${out.count}/${list.length} record(s)`,'next',out));
+      const id=target(node,'next');n=g.nodes.find(x=>x.id===id);continue;
+    }
+    if(n.kind==='router'||n.kind==='switch') {
+      const {id,ports}=route(g,n,state,now,loops);
+      trace.push(step(n,ports.join(', '),ports[0],{ports}));
+      n=g.nodes.find(x=>x.id===id);continue;
     }
     if (n.kind==='wait') {
       check(Number.isInteger(n.amount)&&n.amount>=0&&n.amount<=3650,'Invalid delay');
@@ -326,11 +297,13 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
     if (n.kind==='foreach') {
       let list = getPath(state,n.items);
       if (typeof list==='string') { try { list = JSON.parse(list); } catch { list = []; } }
-      const items:Data[] = Array.isArray(list)?chunk(list,n.batchSize||1):[];
-      if (!items.length) { trace.push(step(n,'No items','done')); const id = target(n,'done'); n = g.nodes.find(x=>x.id===id); continue; }
+      const prep = loopItems(n,list,state,now);
+      const items=prep.items;
+      if (!items.length) { trace.push(step(n,prep.skipped?`No eligible items · ${prep.skipped} skipped`:'No items','done',{records:[],count:0,succeeded:0,failed:0,skipped:prep.skipped,truncated:prep.truncated,total:prep.total})); const id = target(n,'done'); n = g.nodes.find(x=>x.id===id); continue; }
+      loops.push(enterLoop(n,items,state,target(n,'next')!,target(n,'done')!,prep.skipped));
       put({item:items[0],index:0});
-      loops.push({node:n.id,items,index:0,body:target(n,'next')!,done:target(n,'done')!});
-      trace.push(step(n,`Item 1/${items.length}`,'next',{item:items[0],index:0}));
+      trace.push(step(n,`Item 1/${items.length}${prep.skipped?` · ${prep.skipped} skipped`:''}${prep.truncated?` · ${prep.truncated} over limit`:''}`,'next',
+        {item:items[0],index:0,total:items.length,skipped:prep.skipped,truncated:prep.truncated}));
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='ai') {
@@ -345,24 +318,33 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
       }
       continue;
     }
+    if(n.kind==='transition') {
+      trace.push(step(n,`Would change ${state.status} to ${n.to}`,'next',{id:state.id,previous:state.status,status:n.to}));
+      put({status:n.to});const id=target(n,'next');n=g.nodes.find(x=>x.id===id);continue;
+    }
     if (n.kind==='update') {
-      const fills:string[] = [];
-      for (const [field,tpl] of Object.entries(n.fields||{})) {
-        fills.push(`${field}="${interpolate(String(tpl),state)}"`);
-      }
-      trace.push(step(n,`Would fill if empty · ${n.target}: ${fills.join(', ')}`,'next'));
+      try {
+        const fills:string[] = [];
+        for (const [field,tpl] of Object.entries(n.fields||{})) {
+          fills.push(`${field}="${interpolate(String(tpl),state)}"`);
+        }
+        trace.push(step(n,`Would fill if empty · ${n.target}: ${fills.join(', ')}`,'next'));
+      } catch(e:any) { if(!fail(n,e.message)) throw e; continue; }
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='search') {
-      const rows:Data[] = crm ? yield {node:n,now,state} :
-        Array.isArray(sample.records?.[n.id]) ? sample.records[n.id] : Array.isArray(sample.records) ? sample.records : [];
-      put({records:rows}); trace.push(step(n,`Found ${rows.length} record(s)`,'next',{records:rows,count:rows.length}));
+      const rows=Array.isArray(sample.records?.[n.id]) ? sample.records[n.id] : Array.isArray(sample.records) ? sample.records : [];
+      const out=crm?yield {node:n,now,state}:{records:rows,count:rows.length,truncated:false};
+      put({records:out.records}); trace.push(step(n,`Found ${out.count} record(s)${out.truncated?' · more matches available':''}`,'next',out));
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='set_output') {
-      const values=namedOutputs(n,state);
-      put(outputVars(values));
-      trace.push(step(n,'Output values saved','next',values)); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
+      try {
+        const values=namedOutputs(n,state);
+        put(outputVars(values));
+        trace.push(step(n,'Output values saved','next',values));
+      } catch(e:any) { if(!fail(n,e.message)) throw e; continue; }
+      const id=target(n,'next'); n=g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='run_workflow') {
       const out = sample.outputs?.[n.id] || {};
@@ -383,9 +365,10 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
         }
         const content = interpolate(n.template?.body_text||n.body||n.templateId||'Choose template',values);
         const missing = n.kind==='email'&&!getPath(state,n.toField||'email')?'email':['campaign','whatsapp'].includes(n.kind)&&!getPath(state,n.phoneField||'phone')?'phone':'';
-        const out=['task','notify'].includes(n.kind)?{body:content,employee:n.employee}:{port:'next'};
+        const selected=crm&&['task','notify'].includes(n.kind)&&n.recipient?yield {node:n,now,state}:{};
+        const out=simulatedAction({...n,employee:selected.employee||recipient(n,state)},content,now,{...state,entityType:sources[t.source as Source]});
         trace.push(step(n,`${missing?'Would hold · missing '+missing:'Preview'} · ${n.kind}: ${interpolate(n.subject||'',state)} ${content}`,'next',out));
-      } catch (e:any) { trace.push(step(n,e.message,'error')); break; }
+      } catch (e:any) { if(!fail(n,e.message)) break; continue; }
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
     if (n.kind==='stop') { trace.push(step(n,'End','')); n = undefined; continue; }

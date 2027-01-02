@@ -9,46 +9,74 @@ export type Step=Rule & {id:string;kind:string;x:number;y:number;label?:string;s
   target?:string;fields?:Record<string,string>;items?:string;batchSize?:number;limit?:number;
   timeout?:number;timeoutUnit?:string;operation?:string;prompt?:string;labels?:string;outputFields?:string;
   workflowId?:string;revision?:number;workflowRevision?:number;
-  inputs?:{name:string;value:string}[];outputs?:{name:string;value:string}[];[key:string]:unknown};
+  inputs?:{name:string;value:string}[];outputs?:{name:string;value:string;type?:string}[];[key:string]:unknown};
 export type ListRow={id:string;revision:number;name:string;live:number;enabled:number;slot:string;completed:number;runs:number;
   ownerId:string;ownerName:string;folder:string;labels:string[];grants:Record<string,string[]>;accessVersion:number;rights:string[];
-  manual:number;state:string;ref:string;due:string;stamp:string;reason:string;error:string;node:string;trace:string};
+  archived?:boolean;manual:number;workflow?:string;started?:string;state:string;ref:string;due:string;stamp:string;reason:string;error:string;node:string;trace:string};
 export type Graph={name:string;account:string;nodes:Step[];edges:{from:string;to:string;port:string}[]};
 export type Draft={id?:string;revision?:number;graph:Graph;rights?:string[];versions?:{revision:number;publishedAt:string}[]};
 export type Library={sandbox:boolean;fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[];
   root?:boolean;empty?:boolean;roles?:{key:string;label:string}[];owners?:{id:string;name:string;email:string}[];
-  workflows:{id:string;name:string;revision:number}[];updates:Record<string,string[]>};
-export type Trace={id:string;kind:string;at:string;port:string;result:string;iteration?:string;outcome?:string;input?:string;output?:string};
+  workflows:{id:string;name:string;revision:number}[];updates:Record<string,string[]>;
+  businessEvents?:Record<string,string[]>;transitions?:string[]};
+export type Trace={id:string;kind:string;at:string;port:string;result:string;iteration?:string;outcome?:string;input?:string;output?:string;duration?:number};
 export type AnalyticsWorkflow={id:string;name:string;source:string;runs:number;complete:number;stopped:number;needsReview:number;
   active:number;sent:number;delivered:number;read:number;failed:number;converted:number;value:number;
-  nodes:{node:string;kind:string;outcome:string;n:number}[]};
+  nodes:{node:string;kind:string;outcome:string;n:number}[];
+  sla:{tracked:number;open:number;met:number;breached:number;missedAck:number;ackMet:number;
+    escalations:number;resolved:number;avgHours:number}};
 export type Analytics={days:number;attributionWindowDays:number;workflows:AnalyticsWorkflow[];
   daily:{day:string;runs:number;complete:number}[]};
+export type WorkflowHealth={runs:number;complete:number;failed:number;approvals:number;backlog:number;oldest:string|null;
+  waiting:number;paused:number;retrying:number;stalled:number;activeWorkflows:number;
+  clocks:number;breached:number;missedAck:number;dueSoon:number;lastSuccess:string|null;outstanding:number;interventions:number;
+  coverage:number;unclassified:number};
+export type Intervention={id:string;runId:string;taskId:string;workflow:string;revision:number;clock:string;originalOwner:string;
+  assignee:string;stage:number;due:string;opened:string;updated:string;resolved:string;resolution:string;actor:string;name:string};
+export type DeliveryReview={id:string;state:string;stamp:string;item:string;runId:string};
+export type WorkflowFacets={total:number;archived:number;folders:{name:string;count:number;archived:number}[];
+  labels:{name:string;count:number}[]};
+export type WorkflowDiff={from:string;to:string;summary:{nodesAdded:number;nodesRemoved:number;nodesChanged:number;
+  edgesAdded:number;edgesRemoved:number;renamed:boolean;accountChanged:boolean};
+  name:{from:string;to:string}|null;account:{from:string;to:string}|null;
+  nodes:{added:{id:string;kind:string;label:string}[];removed:{id:string;kind:string;label:string}[];
+    changed:{id:string;kind:string;label:string;fields:{key:string;from:string;to:string}[]}[]};
+  edges:{added:{from:string;to:string;port:string}[];removed:{from:string;to:string;port:string}[]}};
+export type WorkflowDependencies={parents:{id:string;name:string;live:number;enabled:number;archived:boolean;scopes:string[]}[];
+  children:{id:string;revision:number;node:string;name:string;missing:boolean;archived:boolean;live:number;enabled:number}[]};
 export const path='/workflows';
 export const getLibrary=()=>api.get<Library>(path+'?kind=library');
 export const getDraft=(id:string,revision='')=>api.get<Draft>(`${path}?kind=detail&id=${encodeURIComponent(id)}&revision=${encodeURIComponent(revision)}`);
 export const getAnalytics=(workflow='',days=30)=>api.get<Analytics>(`${path}?kind=analytics&workflow=${encodeURIComponent(workflow)}&days=${days}`);
+export const getHealth=()=>api.get<WorkflowHealth>(path+'?kind=health');
+export const getCases=(id:string)=>api.get<{name:string;sample:string}[]>(`${path}?kind=cases&id=${encodeURIComponent(id)}`);
+export const getFacets=()=>api.get<WorkflowFacets>(path+'?kind=folders');
+export const getDiff=(id:string,from='',to='')=>api.get<WorkflowDiff>(`${path}?kind=diff&id=${encodeURIComponent(id)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+export const getDependencies=(id:string)=>api.get<WorkflowDependencies>(`${path}?kind=dependencies&id=${encodeURIComponent(id)}`);
 export const command=(action:string,params:object={})=>api.post<{id:string;revision:number;trace:Trace[]}>(path,{action,...params});
-export const labels:Record<string,string>={trigger:'Start',condition:'If / else',wait:'Wait',wait_event:'Wait until condition',
-  merge:'Merge',sla:'Task SLA',
-  approval:'Owner approval',foreach:'For each item',run_workflow:'Run workflow',set_output:'Set output',
+export const labels:Record<string,string>={trigger:'Start',condition:'If / else',filter:'Filter records',wait:'Wait',wait_event:'Wait until condition',
+  merge:'Merge',sla:'Task SLA',router:'Router',switch:'Switch',aggregate:'Group & total',
+  approval:'Owner approval',foreach:'For each item',run_workflow:'Run workflow',set_output:'Set output',transition:'Change task status',
   search:'Find CRM records',ai:'AI step',update:'Fill CRM field',
   whatsapp:'Send template',campaign:'WhatsApp campaign',email:'Email campaign',task:'Create task',notify:'Notify employee',
   stop:'End',note:'Sticky note'};
 export const crmNode=(kind:string)=>!['whatsapp','campaign','email','ai'].includes(kind);
 export const crmGraph=(graph:Graph)=>graph.nodes.every(n=>crmNode(n.kind));
-export const ports=(kind:string)=>kind==='condition'?['yes','no']:kind==='wait_event'?['received','timeout']:
+export const ports=(kind:string)=>kind==='router'?['first','second','fallback','done']:kind==='switch'?['first','second','fallback']:kind==='condition'?['yes','no']:kind==='wait_event'?['received','timeout']:
   kind==='foreach'?['next','done']:kind==='run_workflow'||kind==='ai'?['next','error']:
   ['stop','note'].includes(kind)?[]:['next'];
 export function makeStep(kind:string,id:string,x:number,y:number):Step {
   const config:Record<string,object>={
     merge:{mode:'branch',field:'id'},
-    sla:{minutes:0,before:30,after:15,reminder:'Due soon: {{title}} at {{dueAt}}',breach:'Overdue: {{title}}',escalation:'Escalation: {{title}} · {{assigneeId}}'},
+    aggregate:{items:'records'},
+    router:{rules:[rule('status','equals','sent'),rule('total','>=','100000')]},
+    switch:{rules:[rule('status','equals','sent'),rule('status','equals','accepted')]},
+    sla:{minutes:0,before:30,after:15,reminder:'Due soon: {{title}} at {{dueAt}}',breach:'Overdue: {{title}}',escalation:'Escalation: {{title}} · {{assigneeId}}',clock:'continuous',open:'09:00',close:'18:00',ackMinutes:0,ackBody:'Not acknowledged: {{title}}',headAfter:0,head:'Head escalation: {{title}}',pauseBlocked:false,resetAssignment:false,reopen:false},
     trigger:{source:'quotation',mode:'created',days:'123456',times:'10:00',cap:2,field:'status'},
-    condition:{rules:[rule('status','equals','sent')]},wait:{amount:3,unit:'days'},
+    condition:{rules:[rule('status','equals','sent')]},filter:{items:'records',rules:[rule('status','equals','sent')]},wait:{amount:3,unit:'days'},
     wait_event:{rules:[rule('status','equals','accepted')],timeout:2,timeoutUnit:'days',join:'all'},
     foreach:{items:'records',batchSize:1},search:{source:'customer',rules:[rule('phone','empty')],limit:20,join:'all'},
-    update:{target:'customer',fields:{phone:'{{phone}}'}},ai:{operation:'classify',prompt:'',labels:'',outputFields:''},
+    update:{target:'customer',fields:{phone:'{{phone}}'}},transition:{to:'DONE',body:''},ai:{operation:'classify',prompt:'',labels:'',outputFields:''},
     run_workflow:{workflowId:'',revision:0,inputs:[]},set_output:{outputs:[{name:'result',value:''}]},approval:{body:''},
     whatsapp:{purpose:'followup'},campaign:{purpose:'marketing'},task:{hours:24},email:{subject:'',body:''},notify:{body:''},
     stop:{},note:{body:''},
