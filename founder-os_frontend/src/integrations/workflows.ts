@@ -15,7 +15,7 @@ export type ListRow={id:string;revision:number;name:string;live:number;enabled:n
   archived?:boolean;manual:number;workflow?:string;started?:string;state:string;ref:string;due:string;stamp:string;reason:string;error:string;node:string;trace:string};
 export type Graph={name:string;account:string;nodes:Step[];edges:{from:string;to:string;port:string}[]};
 export type Draft={id?:string;revision?:number;graph:Graph;rights?:string[];versions?:{revision:number;publishedAt:string}[];classification?:string};
-export type Library={sandbox:boolean;fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[];
+export type Library={sandbox:boolean;accounts?:string[];fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[];
   root?:boolean;empty?:boolean;roles?:{key:string;label:string}[];owners?:{id:string;name:string;email:string}[];
   workflows:{id:string;name:string;revision:number}[];updates:Record<string,string[]>;
   businessEvents?:Record<string,string[]>;transitions?:string[];templates?:WorkflowTemplate[];
@@ -57,16 +57,15 @@ export const getCases=(id:string)=>api.get<{name:string;sample:string}[]>(`${pat
 export const getFacets=()=>api.get<WorkflowFacets>(path+'?kind=folders');
 export const getDiff=(id:string,from='',to='')=>api.get<WorkflowDiff>(`${path}?kind=diff&id=${encodeURIComponent(id)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
 export const getDependencies=(id:string)=>api.get<WorkflowDependencies>(`${path}?kind=dependencies&id=${encodeURIComponent(id)}`);
-export const command=(action:string,params:object={})=>api.post<{id:string;revision:number;trace:Trace[];valid?:boolean;errors?:string[]}>(path,{action,...params});
+export const command=(action:string,params:object={})=>api.post<{id:string;revision:number;trace:Trace[];runId?:string;valid?:boolean;errors?:string[]}>(path,{action,...params});
+export const getRun=(id:string)=>api.get<{rows:ListRow[]}>(`${path}?kind=runs&run=${encodeURIComponent(id)}`).then(page=>page.rows[0] as ListRow|undefined);
 export const CLASSIFICATIONS=['general-automation','task-automation','sla-policy','escalation-policy','notification-policy','event-resolution','sub-workflow'];
 export const labels:Record<string,string>={trigger:'Start',condition:'If / else',filter:'Filter records',wait:'Wait',wait_event:'Wait until condition',
   merge:'Merge',sla:'Task SLA',router:'Router',switch:'Switch',aggregate:'Group & total',
   approval:'Approval',foreach:'For each item',run_workflow:'Run workflow',set_output:'Set output',transition:'Change task status',
   search:'Find CRM records',ai:'AI step',update:'Fill CRM field',
-  whatsapp:'Send template',campaign:'WhatsApp campaign',email:'Email campaign',task:'Create task',notify:'Notify employee',
+  whatsapp:'WhatsApp template',campaign:'WhatsApp campaign',email:'Send email',task:'Create task',notify:'Notify employee',
   stop:'End',note:'Sticky note'};
-export const crmNode=(kind:string)=>!['whatsapp','campaign','email','ai'].includes(kind);
-export const crmGraph=(graph:Graph)=>graph.nodes.every(n=>crmNode(n.kind));
 export const ports=(kind:string)=>kind==='router'?['first','second','fallback','done']:kind==='switch'?['first','second','fallback']:kind==='condition'?['yes','no']:kind==='wait_event'?['received','timeout']:
   kind==='foreach'?['next','done']:kind==='run_workflow'||kind==='ai'?['next','error']:
   ['stop','note'].includes(kind)?[]:['next'];

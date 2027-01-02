@@ -1,17 +1,20 @@
 "use client";
 import dynamic from 'next/dynamic';
 import {useEffect,useState} from 'react';
-import {Workflow,Plus} from 'lucide-react';
+import {Workflow,Play,Plus} from 'lucide-react';
 import { Button,Pager,Badge } from '@/components/ui';
 import { usePagedQuery } from '@/hooks/usePagedQuery';
 import { useLiveQuery } from '@/hooks/useLiveData';
-import {getFacets,getLibrary,path,getDraft,starters,templateLibrary,crmGraph,command,type Draft,type Graph,type Trace,type ListRow} from '@/integrations/workflows';
+import {getFacets,getLibrary,path,getDraft,starters,templateLibrary,command,type Draft,type Graph,type Trace,type ListRow} from '@/integrations/workflows';
 import { inputClass,selectClass } from './gateway-ui';
 import { WorkflowAccess } from './WorkflowAccess';
 import { WorkflowStarterRecipient } from './WorkflowStarterRecipient';
 import { WorkflowDiffView } from './WorkflowDiff';
 import { WorkflowDependenciesView } from './WorkflowDependencies';
 import { WorkflowExecutionView } from './WorkflowExecution';
+import { WorkflowStartDialog } from './WorkflowStartDialog';
+import { blankGraph,recordName } from '@/integrations/workflow-triggers';
+import { withConnection } from '@/integrations/workflow-catalog';
 import { fmtIstDateTime as ist } from '@/lib/format';
 import { Messaging } from './Messaging';
 
@@ -23,7 +26,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
   const lib=useLiveQuery(getLibrary,{events:[],deps:[]});
   const facets=useLiveQuery(getFacets,{events:['integrations'],deps:[]});
   const [draft,open]=useState<Draft|null>(null),[error,warn]=useState(''),[busy,lock]=useState(false);
-  const [proof,setProof]=useState(''),[ref,setRef]=useState('');
+  const [proof,setProof]=useState(''),[starting,begin]=useState<ListRow>();
   const [legacy,setLegacy]=useState(false),[asking,ask]=useState<Graph>();
   const [selected,select]=useState<string[]>([]),[bulkFolder,setBulkFolder]=useState(''),[bulkLabel,setBulkLabel]=useState('');
   const [renameFrom,setRenameFrom]=useState(''),[renameTo,setRenameTo]=useState('');
@@ -53,16 +56,18 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
   const toggleSelect=(id:string)=>select(selected.includes(id)?selected.filter(v=>v!==id):[...selected,id]);
   const library=lib.data;
   const root=library?.root;
+  // The Integrations page names a connection; on /workflows the library supplies them.
+  const connections=accounts.length?accounts:library?.accounts||[],connection=account||connections[0]||'';
   if(library?.empty) return <p>No workflows have been shared with your roles yet.</p>;
   const states=flows?['draft','live','paused']:['waiting','held','approval','paused','running','complete','stopped','uncertain'];
   const set=(key:string,value:string)=>filter({...filters,[key]:value});
   return <div className="space-y-3 text-xs text-[var(--text-primary)]">
     <header className="flex flex-wrap items-center gap-2">
       <Workflow className="text-indigo-500"/><h2 className="mr-auto text-base font-bold">{flows?group==='sla'?'SLA workflows':'My workflows':kind==='scheduled'?'Upcoming workflow steps':'Execution history'} · {q.total}</h2>
-      {library?.sandbox&&<Badge tone="warning">Sandbox · simulation only</Badge>}
+      {library?.sandbox&&<Badge tone="warning">Sandbox · nothing is sent</Badge>}
       <input className={`${inputClass} max-w-52`} placeholder={flows?'Search workflows':'Search record, state or flow'} value={q.q} onChange={e=>q.setQ(e.target.value)}/>
       <Button size="sm" variant="secondary" onClick={q.refresh}>Refresh{q.changes?` (${q.changes})`:''}</Button>
-      {flows&&root&&<Button size="sm" icon={<Plus size={14}/>} onClick={()=>open({graph:group==='sla'?starters('').at(-1)!:starters('')[0]})}>New workflow</Button>}
+      {flows&&root&&<Button size="sm" icon={<Plus size={14}/>} onClick={()=>open({graph:group==='sla'?starters('').at(-1)!:library.features?.visualEditor?blankGraph():starters(connection)[0]})}>New workflow</Button>}
     </header>
     <div className="flex flex-wrap gap-2">
       <select aria-label="Status" className={`${selectClass} max-w-40`} value={filters.state||''} onChange={e=>set('state',e.target.value)}><option value="">All statuses</option>{states.map(s=><option key={s}>{s}</option>)}</select>
@@ -79,7 +84,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
           <option value="">All classifications</option>{['general-automation','task-automation','sla-policy','escalation-policy','notification-policy','event-resolution','sub-workflow'].map(c=><option key={c} value={c}>{c.replace(/-/g,' ')}</option>)}
         </select>
         <select aria-label="Trigger source" className={`${selectClass} max-w-40`} value={filters.trigger||''} onChange={e=>set('trigger',e.target.value)}>
-          <option value="">All triggers</option>{['quotation','customer','enquiry','order','dispatch','payments','work','lead','inbox','event'].map(t=><option key={t} value={t}>{t}</option>)}
+          <option value="">All triggers</option>{['quotation','customer','enquiry','order','dispatch','payments','work','lead','inbox','event','input'].map(t=><option key={t} value={t}>{t==='input'?'manual, no record':t}</option>)}
         </select>
         <label className="flex items-center gap-1"><input type="checkbox" checked={filters.failed==='1'} onChange={e=>set('failed',e.target.checked?'1':'')}/> Requires attention</label>
         <button className={`rounded px-2 py-1 ${filters.mine==='1'?'bg-indigo-500/15 text-indigo-500':''}`} onClick={()=>set('mine',filters.mine==='1'?'':'1')}>My workflows</button>
@@ -110,7 +115,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
     </div>}
     {flows&&root&&<div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-4">
       <strong>Start from a recipe</strong><p className="mb-3 mt-1 opacity-70">Choose any example, then adjust the trigger, filters, timing and messages on the canvas.</p>
-      <div className="flex flex-wrap gap-2">{[...templateLibrary('').map(t=>({graph:t.graph,description:t.description,category:t.category,ask:t.ask})),...starters('').slice(1).filter(crmGraph).map(graph=>({graph,description:'',category:'',ask:false}))].filter(v=>!group||(group==='sla'?v.category==='sla'||v.graph.nodes.some(n=>n.kind==='sla'):!v.graph.nodes.some(n=>n.kind==='sla'))).map(item=><button key={item.graph.name} title={item.description} className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2 text-left font-semibold hover:border-indigo-500" onClick={()=>item.ask?ask(item.graph):open({graph:item.graph})}>{item.graph.name}{item.description&&<span className="mt-0.5 block max-w-56 text-[10px] font-normal opacity-60">{item.description}</span>}</button>)}
+      <div className="flex flex-wrap gap-2">{[...templateLibrary('').map(t=>({graph:t.graph,description:t.description,category:t.category,ask:t.ask})),...starters('').slice(1).map(g=>withConnection(g,[connection].filter(Boolean))).map(graph=>({graph,description:'',category:'',ask:false}))].filter(v=>!group||(group==='sla'?v.category==='sla'||v.graph.nodes.some(n=>n.kind==='sla'):!v.graph.nodes.some(n=>n.kind==='sla'))).map(item=><button key={item.graph.name} title={item.description} className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2 text-left font-semibold hover:border-indigo-500" onClick={()=>item.ask?ask(item.graph):open({graph:item.graph})}>{item.graph.name}{item.description&&<span className="mt-0.5 block max-w-56 text-[10px] font-normal opacity-60">{item.description}</span>}</button>)}
         <label className="cursor-pointer p-2 text-indigo-500">Import JSON<input type="file" accept=".json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void act(async()=>{
           if(file.size>75000)throw Error('File too large');
           const graph=JSON.parse(await file.text());
@@ -126,11 +131,12 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
       return <div key={row.id} className="rounded-xl border border-[var(--border-card)] p-3">
         <div className="flex flex-wrap items-center gap-2">
           {flows&&(publish||root)&&<input type="checkbox" aria-label={`Select ${row.name}`} checked={selected.includes(row.id)} onChange={()=>toggleSelect(row.id)}/>}
-          <div className="mr-auto"><strong>{row.name}</strong><p className="mt-1 opacity-70">{flows?`Draft v${row.revision} · ${row.completed}/${row.runs} completed`:`${row.ref} · v${row.revision} · ${ist(row.state==='waiting'?row.due:row.stamp)} IST`}</p></div>
+          <div className="mr-auto"><strong>{row.name}</strong><p className="mt-1 opacity-70">{flows?`Draft v${row.revision} · ${row.completed}/${row.runs} completed`:`${recordName(row.ref)} · v${row.revision} · ${ist(row.state==='waiting'?row.due:row.stamp)} IST`}</p></div>
           {flows?<>
             {row.enabled&&row.slot&&<span>Next scan · {ist(row.slot)} IST</span>}
             {archived?<Badge tone="neutral">Archived</Badge>:<Badge tone={row.enabled?'success':'neutral'}>{row.enabled?`Live v${row.live}`:row.live?'Paused':'Draft'}</Badge>}
-            {!archived&&!!row.live&&publish&&!library?.sandbox&&(row.enabled?button('pause','Pause'):button('resume','Resume'))}
+            {!archived&&!!row.live&&publish&&(row.enabled?button('pause','Pause'):button('resume','Resume'))}
+            {run&&!archived&&!!row.enabled&&row.manual===1&&<Button size="sm" icon={<Play size={13}/>} disabled={busy||!library} onClick={()=>begin(row)}>Run</Button>}
             {publish&&!archived&&button('archive','Archive')}
             {publish&&archived&&button('restore','Restore')}
             {root&&<Button size="sm" variant="secondary" onClick={()=>organize(row)}>Organize</Button>}
@@ -152,8 +158,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
           <button className="text-indigo-500" onClick={()=>depend(row)}>Dependencies</button>
         </div>}
         {root&&row.reason?.startsWith('Consent required')&&<div className="flex gap-2"><input className={inputClass} placeholder="Opt-in date and source" value={proof} onChange={e=>setProof(e.target.value)}/>{proof.trim().length>=8&&button('consent','Record consent',{evidence:proof})}</div>}
-        {flows&&run&&!library?.sandbox&&!!row.enabled&&row.manual===1&&<div className="flex gap-2"><input className={inputClass} placeholder="CRM record ID" value={ref} onChange={e=>setRef(e.target.value)}/>{button('manual',`Run live v${row.live}`,{ref})}</div>}
-        {!flows&&<details className="mt-2"><summary className="cursor-pointer">Step trace · {row.node} · {row.id}</summary>{JSON.parse(row.trace).map((s:Trace,i:number)=><details className="mt-2 rounded-lg bg-[var(--bg-input)] p-2" key={i}>
+                {!flows&&<details className="mt-2"><summary className="cursor-pointer">Step trace · {row.node} · {row.id}</summary>{JSON.parse(row.trace).map((s:Trace,i:number)=><details className="mt-2 rounded-lg bg-[var(--bg-input)] p-2" key={i}>
           <summary className="cursor-pointer break-words">{i+1}. {ist(s.at)} · {s.kind} {s.iteration&&`[${s.iteration}]`} · {s.outcome||s.port} → {s.result}</summary>
           <pre className="whitespace-pre-wrap break-all">{s.id} → {s.port}{'\n'}Input snapshot: {s.input||'—'}{'\n'}Output snapshot: {s.output||'—'}</pre>
         </details>)}</details>}
@@ -164,10 +169,11 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
     {access&&library&&<WorkflowAccess row={access} library={library} close={()=>{organize(undefined);q.refresh();}}/>}
     {diff&&<WorkflowDiffView id={diff.id} name={diff.name} onClose={()=>compare(undefined)}/>}
     {deps&&<WorkflowDependenciesView id={deps.id} name={deps.name} onClose={()=>depend(undefined)}/>}
+    {starting&&library&&<WorkflowStartDialog row={starting} library={library} close={()=>begin(undefined)} started={run=>{begin(undefined);viewRun(run);q.refresh();}}/>}
     {inspect&&<WorkflowExecutionView row={inspect} close={()=>viewRun(undefined)}/>}
     {flows&&<>{root&&embedded&&<div className="flex justify-between"><button onClick={()=>setLegacy(!legacy)}>Existing messaging rules {legacy?'−':'+'}</button>
       <button className="text-rose-500" onClick={()=>{if(window.confirm('Pause all visual workflows?'))void act(()=>command('pauseAll'));}}>Pause all workflows</button></div>}
       {legacy&&<Messaging account={account} templates={false}/>}
-      {draft&&library&&<Builder initial={draft} library={library} accounts={accounts} close={()=>{open(null);q.refresh();}}/>}</>}
+      {draft&&library&&<Builder initial={draft} library={library} accounts={connections} close={()=>{open(null);q.refresh();}}/>}</>}
   </div>;
 }

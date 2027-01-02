@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, Clipboard, Pin, Play, X } from 'lucide-react';
+import { Check, FlaskConical, Clipboard, Pin, Play, X } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { labels, type Graph, type Library, type Step } from '@/integrations/workflows';
 import { buildDataGroups, flattenTree, workflowTestKey, type PreviewField } from '@/integrations/workflow-data';
@@ -8,7 +8,10 @@ import { testStep, useWorkflowPreview, type NodeTest, type RecordChoice } from '
 import { WorkflowDataExplorer } from './WorkflowDataExplorer';
 import { FieldDragChip, fieldDrag, useFieldDrag } from './WorkflowFieldDrag';
 import { WorkflowRecordPicker } from './WorkflowRecordPicker';
-import { Inspector } from './WorkflowInspector';
+import { Inspector, type Connection } from './WorkflowInspector';
+import { stepName } from './WorkflowTile';
+import { glyph, stepIcon } from './WorkflowGlyph';
+import { recordFree, sourceFields } from '@/integrations/workflow-triggers';
 import { VisualFieldContext, type PickerField } from './WorkflowVisualContext';
 import { inputClass } from './gateway-ui';
 
@@ -53,8 +56,7 @@ function OutputPanel({ test, stale, busy, onRun, onPin, onUnpin, pinned, nodeId 
   const pretty = test?.result ? JSON.stringify(test.result.output, null, 2) : '';
   return <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-2.5">
     <div className="flex items-center justify-between gap-2">
-      <strong>Output</strong>
-      <Button size="sm" variant="secondary" icon={<Play size={12} />} disabled={busy} onClick={onRun}>{busy ? 'Testing…' : 'Test this step'}</Button>
+      <strong className="uppercase tracking-[0.2em] opacity-70">Output</strong>
     </div>
     {stale && <p role="status" className="rounded-lg bg-amber-500/10 p-2 text-[11px] text-amber-700 dark:text-amber-200">Inputs changed after the previous test. Test this step again for a fresh result.</p>}
     {test?.error ? <p role="alert" className="break-words rounded-lg bg-rose-500/10 p-2 text-rose-600 dark:text-rose-300">{test.error}</p>
@@ -73,14 +75,16 @@ function OutputPanel({ test, stale, busy, onRun, onPin, onUnpin, pinned, nodeId 
         </details>
       </> : <div className="flex flex-1 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[var(--border-card)] p-4 text-center opacity-65">
         <strong className="text-[11px]">No output data</strong>
-        <p className="text-[10px]">Output appears after this step is tested. Nothing is sent or written.</p>
+        <Button size="sm" variant="secondary" icon={<Play size={12} />} disabled={busy} onClick={onRun}>{busy ? 'Testing…' : 'Test step'}</Button>
+        <p className="text-[10px]">Nothing is sent or written.</p>
       </div>}
   </section>;
 }
 
 export function WorkflowNodeEditor({
-  id, graph, node, source, library, json, record, choose, allowRecords = true, canEdit, onPatch, onClose, onPin, onUnpin, storedTest, onTest,
+  id, graph, node, source, library, json, record, choose, allowRecords = true, canEdit, onPatch, onClose, onPin, onUnpin, storedTest, onTest, connection,
 }: {
+  connection?: Connection;
   id?: string; graph: Graph; node: Step; source: string; library: Library; json: string; record?: RecordChoice;
   choose: (record?: RecordChoice) => void; allowRecords?: boolean; canEdit: boolean; onPatch: (patch: Partial<Step>) => void;
   onClose: () => void; onPin?: (nodeId: string, output: unknown) => void; onUnpin?: (nodeId: string) => void;
@@ -97,6 +101,16 @@ export function WorkflowNodeEditor({
   useEffect(() => fieldDrag.subscribe(() => {
     if (fieldDrag.snapshot().dropped) { setTab('parameters'); setPane('parameters'); }
   }), []);
+  // Esc returns to the canvas, unless a drag, menu or open list is using it. The
+  // builder swallows Esc before React sees it, so listen at the window.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || fieldDrag.snapshot().field || document.querySelector('[role=menu],[role=listbox]')) return;
+      event.preventDefault(); event.stopImmediatePropagation(); onClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
   const [recordOpen, setRecordOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [localTest, setTest] = useState<{ graphKey: string; result?: NodeTest; error?: string }>();
@@ -105,7 +119,8 @@ export function WorkflowNodeEditor({
   const current = test?.graphKey === graphKey ? test : undefined;
   const stale = !current && !!test;
   const fields = (preview?.fields || []) as PreviewField[];
-  const keys = library.fields[source] || [];
+  const keys = useMemo(() => sourceFields(library, graph.nodes.find(n => n.kind === 'trigger')), [library, graph]);
+  const records = allowRecords && !recordFree(source);
   const groups = useMemo(
     () => buildDataGroups(graph, node.id, fields, keys, library.nodeOutputs || {}, labels, source),
     [graph, node.id, fields, keys, library.nodeOutputs, source],
@@ -127,7 +142,7 @@ export function WorkflowNodeEditor({
     }
     return out;
   }, [groups, fields]);
-  const nodeLabel = node.label || labels[node.kind] || node.id;
+  const nodeLabel = stepName(node) || node.id;
   let pinned = false;
   try { pinned = !!JSON.parse(json)?.pinned?.[node.id]; } catch { /* invalid test JSON is shown in console */ }
   async function runStep() {
@@ -144,20 +159,22 @@ export function WorkflowNodeEditor({
     className={`rounded-lg px-3 py-1.5 ${pane === key ? 'bg-indigo-500/15 font-semibold text-indigo-600 dark:text-indigo-300' : 'opacity-65'}`}
     onClick={() => setPane(key)}>{label}</button>;
   const paneClass = (key: typeof pane, extra: string) => `${pane === key ? 'flex' : 'hidden'} min-h-0 flex-col xl:flex ${extra}`;
-  return <div className="absolute inset-0 z-20 flex min-h-0 flex-col bg-[var(--bg-card)]" data-testid="workflow-node-editor">
+  return <div className="absolute inset-0 z-20 bg-black/50 p-2 sm:p-4" data-testid="workflow-node-editor" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+   <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] shadow-2xl">
     <FieldDragChip />
     <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-card)] p-3">
-      <button type="button" className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-indigo-500 hover:bg-indigo-500/10" onClick={onClose}><ArrowLeft size={15} /> Back to canvas</button>
+      {glyph(stepIcon(node), 24)}
       <div className="min-w-0">
         <div className="text-[10px] uppercase tracking-wide opacity-55">{labels[node.kind] || node.kind}</div>
         <strong className="block max-w-[46vw] truncate text-sm">{nodeLabel}</strong>
       </div>
       <span className="ml-auto flex flex-wrap items-center gap-2 text-[11px] opacity-70">
-        {record ? <>{source} · <button type="button" className="text-indigo-500" onClick={() => choose()}>Use test JSON</button></> : 'Using test JSON'}
-        {allowRecords && <button type="button" aria-expanded={recordOpen} className="text-indigo-500" onClick={() => setRecordOpen(!recordOpen)}>{recordOpen ? 'Close record picker' : 'Choose CRM record'}</button>}
+        {recordFree(source) ? 'Using example values' : record ? <>{source} · <button type="button" className="text-indigo-500" onClick={() => choose()}>Use test JSON</button></> : 'Using test JSON'}
+        {records && <button type="button" aria-expanded={recordOpen} className="text-indigo-500" onClick={() => setRecordOpen(!recordOpen)}>{recordOpen ? 'Close record picker' : 'Choose CRM record'}</button>}
       </span>
+      <button type="button" aria-label="Back to canvas" title="Back to canvas" className="rounded p-1.5 hover:bg-indigo-500/10" onClick={onClose}><X size={17} /></button>
     </header>
-    {recordOpen && allowRecords && <div className="border-b border-[var(--border-card)] p-2"><WorkflowRecordPicker source={source} choose={(row) => { choose(row); setRecordOpen(false); }} /></div>}
+    {recordOpen && records && <div className="border-b border-[var(--border-card)] p-2"><WorkflowRecordPicker source={source} choose={(row) => { choose(row); setRecordOpen(false); }} /></div>}
     <div className="flex gap-1 border-b border-[var(--border-card)] px-3 py-1.5 xl:hidden">
       {paneButton('input', 'Input')}{paneButton('parameters', 'Parameters')}{paneButton('output', 'Output')}
     </div>
@@ -171,11 +188,12 @@ export function WorkflowNodeEditor({
             {(['parameters', 'settings'] as const).map((key) => <button type="button" key={key} aria-pressed={tab === key}
               className={`rounded px-2 py-1 capitalize ${tab === key ? 'bg-indigo-500/15 font-semibold text-indigo-600 dark:text-indigo-300' : 'opacity-65'}`}
               onClick={() => setTab(key)}>{key}</button>)}
+            {node.kind !== 'note' && <Button size="sm" className="ml-auto" icon={<FlaskConical size={13} />} disabled={busy} onClick={() => void runStep()}>{busy ? 'Testing…' : 'Test step'}</Button>}
           </div>
           <div className="min-h-0 flex-1 overflow-auto pr-1">
             {tab === 'parameters'
               ? <fieldset disabled={!canEdit} className="min-w-0 space-y-3">
-                <Inspector n={node} patch={onPatch} source={source} library={library} account={graph.account} nodes={graph.nodes} hideHeader hideName />
+                <Inspector n={node} patch={onPatch} source={source} library={library} account={graph.account} nodes={graph.nodes} connection={connection} hideHeader hideName />
               </fieldset>
               : <SettingsPanel n={node} patch={onPatch} canEdit={canEdit} />}
           </div>
@@ -185,5 +203,6 @@ export function WorkflowNodeEditor({
         </div>
       </div>
     </VisualFieldContext.Provider>
+   </div>
   </div>;
 }

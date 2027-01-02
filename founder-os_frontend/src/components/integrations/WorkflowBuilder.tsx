@@ -2,22 +2,28 @@
 import { useEffect,useState,useRef,useMemo } from 'react';
 import { ReactFlow,Background,Controls,MiniMap,MarkerType } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Undo2,Redo2,Play,Plus,LayoutGrid,Search,Maximize2,X } from 'lucide-react';
+import { Undo2,Redo2,Play,Plus,LayoutGrid,Search } from 'lucide-react';
 import { Button,Modal } from '@/components/ui';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
-import { command,crmGraph,crmNode,getCases,getDraft,labels,makeStep,type Draft,type Graph,type Library,type Step } from '@/integrations/workflows';
+import { command,getCases,getDraft,labels,makeStep,type Draft,type Graph,type Library,type Step } from '@/integrations/workflows';
 import { useWorkflowRun } from '@/integrations/useWorkflowRun';
 import { useWorkflowEditor } from '@/integrations/useWorkflowEditor';
 import { useCanvasNodes } from '@/integrations/useCanvasNodes';
-import { useBottomPanel,useSteadyView,ZOOM,type CanvasView } from '@/integrations/useBottomPanel';
+import { useBottomPanel,useSteadyView,FIT,reveal,ZOOM,type CanvasView } from '@/integrations/useBottomPanel';
 import { edgeMenu,editable,nodeMenu,paneMenu,stepState,turnsOff,type CanvasAction,type MenuTarget } from '@/integrations/workflow-menu';
 import { stepRuns,type StepTest } from '@/integrations/workflow-run';
 import { workflowTestKey } from '@/integrations/workflow-data';
-import { edgeId,insertOnEdge } from '@/integrations/workflow-editor';
+import { edgeId,editSelection,insertOnEdge } from '@/integrations/workflow-editor';
+import { addAfter,entryStep,findEntry,mainShelf,openPorts,spotAfter,triggerShelf,withConnection,type Entry,type Spot } from '@/integrations/workflow-catalog';
+import { setTrigger,sourceFields } from '@/integrations/workflow-triggers';
 import { testInput,testStep,type RecordChoice } from '@/integrations/useWorkflowPreview';
 import { WorkflowMapping } from './WorkflowMapping';
 import { WorkflowNodeEditor } from './WorkflowNodeEditor';
-import { symbol,Tile } from './WorkflowTile';
+import { stepName,symbol,Tile } from './WorkflowTile';
+import { glyph,stepIcon } from './WorkflowGlyph';
+import { WorkflowNodePanel } from './WorkflowNodePanel';
+import { WorkflowCanvasTools } from './WorkflowCanvasTools';
+import { WorkflowRuns } from './WorkflowRuns';
 import { WorkflowCanvasEdge } from './WorkflowCanvasEdge';
 import { WorkflowCanvasMenu } from './WorkflowCanvasMenu';
 import { WorkflowRunConsole } from './WorkflowRunConsole';
@@ -26,7 +32,7 @@ import { inputClass,selectClass,textareaClass } from './gateway-ui';
 
 const nodeTypes={step:Tile};
 const edgeTypes={step:WorkflowCanvasEdge};
-const sample={now:'2027-01-04T10:00:00+05:30',client:'Example Industries',number:'TEST-1',status:'sent',total:150000,createdAt:'2027-01-04T10:00:00+05:30',email:'test@example.com',phone:null,overdueAmount:75000,replied:false,changes:{}};
+const sample={now:'2027-01-04T10:00:00+05:30',client:'Example Industries',number:'TEST-1',status:'sent',total:150000,createdAt:'2027-01-04T10:00:00+05:30',email:'test@example.com',phone:'9876543210',overdueAmount:75000,replied:false,changes:{}};
 export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;library:Library;accounts:string[];close:()=>void}) {
   const [draft,setDraft]=useState(initial),[choice,choose]=useState<RecordChoice>();
   const [query,search]=useState('');
@@ -42,7 +48,9 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const panel=useBottomPanel(),testing=visual?panel.state.open:legacyTesting;
   const test=(next:boolean)=>{if(!visual)setLegacyTesting(next);};
   const [editing,setEditing]=useState<string|undefined>();
-  const [libraryOpen,setLibraryOpen]=useState(false);
+  // A new workflow opens on the question that comes first: what starts it?
+  const [fresh,setFresh]=useState(visual&&canEdit&&!initial.id&&initial.graph.nodes.length===1);
+  const [libraryOpen,setLibraryOpen]=useState(fresh),[spot,setSpot]=useState<Spot>(),[tab,setTab]=useState<'editor'|'runs'>('editor');
   const [insertTarget,setInsertTarget]=useState<string|undefined>();
   const [nodeTests,setNodeTests]=useState<Record<string,StepTest>>({}),[testingStep,setTestingStep]=useState<string>();
   const [menu,openMenu]=useState<MenuTarget>(),[renaming,setRenaming]=useState<string>(),[addAt,setAddAt]=useState<{x:number;y:number}>();
@@ -56,7 +64,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       return saved?.graph&&JSON.stringify(saved.graph)!==JSON.stringify(initial.graph)?saved:null;
     } catch { return null; }
   });
-  const editor=useWorkflowEditor(initial.graph,()=>{clear();say('');},busy,!canEdit,
+  const editor=useWorkflowEditor(initial.graph,()=>{clear();say('');},busy||tab==='runs',!canEdit,
     ()=>{if(canEdit&&dirty)void run(save);},()=>setFindOpen(true),visual&&!editing?act:undefined);
   const {graph:g,selection,update,root,change}=editor;
   const active=selection.length===1?selection[0]:undefined;
@@ -68,7 +76,8 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const connections=g.edges.filter(e=>selection.includes(edgeId(e))).length;
   const selectedEdge=selection.length===1?g.edges.find(e=>edgeId(e)===selection[0]):undefined;
   const canCopy=g.nodes.some(n=>n.kind!=='trigger'&&selection.includes(n.id));
-  const crmOnly=crmGraph(initial.graph)&&crmGraph(g);
+  const shelf=useMemo(()=>mainShelf(library,source),[library,source]);
+  const [closeLibrary]=useState(()=>()=>{setLibraryOpen(false);setInsertTarget(undefined);setAddAt(undefined);setSpot(undefined);setFresh(false);});
   const dirty=!draft.id||g!==draft.graph;
   useUnsavedWork('workflow-builder',dirty||busy);
   useEffect(()=>{
@@ -79,27 +88,50 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   },[g,dirty,busy,canEdit,recoveryKey]);
   function patch(p:Partial<Step>) {update({...g,nodes:g.nodes.map(n=>n.id===active?{...n,...p}:n)});}
   function add(kind:string,pos?:{x:number;y:number}) {
-    if(!canEdit||!Object.hasOwn(labels,kind)||kind==='trigger'||(crmOnly&&!crmNode(kind))) return;
+    if(!canEdit||!Object.hasOwn(labels,kind)||kind==='trigger') return;
     const p=pos||flow.current?.screenToFlowPosition({x:window.innerWidth/2-110,y:window.innerHeight/2})||{x:200,y:100};
     const node=makeStep(kind,crypto.randomUUID(),p.x,p.y);
     update({...g,nodes:[...g.nodes,node]},[node.id]);test(false);
   }
   function insertBetween(kind:string,target?:string) {
     const edge=target?g.edges.find(e=>edgeId(e)===target):selectedEdge;
-    if(!edge||!canEdit||!Object.hasOwn(labels,kind)||kind==='trigger'||(crmOnly&&!crmNode(kind))) return;
+    if(!edge||!canEdit||!Object.hasOwn(labels,kind)||kind==='trigger') return;
     const from=g.nodes.find(n=>n.id===edge.from),to=g.nodes.find(n=>n.id===edge.to);
     const node=makeStep(kind,crypto.randomUUID(),((from?.x||0)+(to?.x||240))/2,((from?.y||0)+(to?.y||0))/2);
-    update(insertOnEdge(g,edge,node),[node.id]);test(false);setInsertTarget(undefined);setLibraryOpen(false);
+    update(insertOnEdge(g,edge,node),[node.id]);test(false);closeLibrary();
   }
   function startInsert(target?:string) {
     const id=target??(selectedEdge?edgeId(selectedEdge):undefined);
     if(!id||!canEdit) return;
     editor.select([id]);setInsertTarget(id);setLibraryOpen(true);
   }
-  function addFromLibrary(kind:string) {
-    if(insertTarget) {insertBetween(kind,insertTarget);return;}
-    add(kind,addAt);setAddAt(undefined);
-    if(visual)setLibraryOpen(false);
+  /** Put a step picked in the panel where it was asked for, connect it, then open its settings. */
+  function pick(entry:Entry,dropped?:{x:number;y:number}) {
+    if(!canEdit||busy) return;
+    if(entry.trigger) {
+      const start=g.nodes.find(n=>n.kind==='trigger')!.id;
+      update(setTrigger(g,entry.trigger),[start]);closeLibrary();setEditing(start);return;
+    }
+    if(!entry.kind) return;
+    const edge=insertTarget?g.edges.find(e=>edgeId(e)===insertTarget):undefined,ends=edge&&[edge.from,edge.to].map(id=>g.nodes.find(n=>n.id===id)!);
+    const at=dropped||addAt||(ends?{x:(ends[0].x+ends[1].x)/2,y:(ends[0].y+ends[1].y)/2}
+      :flow.current?.screenToFlowPosition({x:window.innerWidth/2-85,y:window.innerHeight/2-60})||{x:200,y:100});
+    const node=entryStep(entry,at.x,at.y),after=dropped||addAt?undefined:spot||spotAfter(g,selection);
+    const next=edge&&!dropped&&entry.kind!=='note'?insertOnEdge(g,edge,node):after?addAfter(g,after,node):{...g,nodes:[...g.nodes,node]};
+    update(withConnection(next,accounts),[node.id]);closeLibrary();
+    reveal(flow.current,canvas,next.nodes.find(n=>n.id===node.id)!);
+    if(!dropped&&!['note','stop'].includes(entry.kind)) setEditing(node.id);
+  }
+  /** Buttons drawn on a step: its hover toolbar and the + after it. */
+  function tileClick(target:EventTarget,id:string) {
+    const button=target instanceof Element?target.closest<HTMLElement>('[data-act],[data-port]'):null;
+    if(!button||busy) return;
+    const {act:action,port}=button.dataset;
+    if(action==='test') void run(async()=>{await testNode(id);});
+    if(!canEdit) return;
+    if(port) {closeLibrary();setSpot({from:id,port});setLibraryOpen(true);}
+    if(action==='toggle') editor.patch([id],{disabled:!g.nodes.find(n=>n.id===id)?.disabled});
+    if(action==='delete') {const next=editSelection({graph:g,selection:[id]},false);if(next) update(next.graph,[]);}
   }
   function pinOutput(node:string,output:unknown) {
     try {
@@ -128,17 +160,19 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   // A full run owns the canvas; otherwise each step shows its own last test.
   const runs=useMemo(()=>live.running||live.seq?live.nodes:stepRuns(nodeTests,graphKey,testingStep),[live,nodeTests,graphKey,testingStep]);
   const pinned=useMemo(()=>{try{return Object.keys(JSON.parse(json)?.pinned||{});}catch{return [];}},[json]);
-  const {nodes,onNodesChange}=useCanvasNodes(g,{selection,visual,runs,pinned,renaming},{
+  const open=useMemo(()=>canEdit?openPorts(g):{},[g,canEdit]);
+  const {nodes,onNodesChange}=useCanvasNodes(g,{selection,visual,runs,pinned,renaming,open},{
     onEdit:openEditor,onMenu:(id,at)=>{editor.select([id]);openMenu({kind:'node',...at});},
     onRename:(id,label)=>{setRenaming(undefined);if(label?.trim())editor.patch([id],{label:label.trim()});},
   },change);
   const edges=useMemo(()=>g.edges.map(e=>{
     const id=edgeId(e),selected=selection.includes(id),crossed=live.crossed.includes(id);
+    const color=selected?'var(--color-accent)':crossed?'#16a34a':visual&&e.port!=='error'?'#94a3b8':['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91';
     return {id,selected,type:visual?'step':undefined,data:visual?{canEdit,onInsert:(target:string)=>{editor.select([target]);setInsertTarget(target);setLibraryOpen(true);}}:undefined,
       source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,
       animated:live.current===id,
-      style:{opacity:live.crossed.length&&!crossed?.35:1,stroke:selected?'var(--color-accent)':crossed?'#16a34a':['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:selected||crossed?4:2},
-      markerEnd:{type:MarkerType.ArrowClosed}};
+      style:{opacity:live.crossed.length&&!crossed?.35:1,stroke:color,strokeWidth:visual?2:selected||crossed?4:2},
+      markerEnd:{type:MarkerType.ArrowClosed,color}};
     // eslint-disable-next-line react-hooks/exhaustive-deps -- select only sets state
   }),[g.edges,selection,live.crossed,live.current,visual,canEdit]);
   async function testNode(id:string) {
@@ -165,9 +199,9 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     if(action==='pin'&&one&&one.kind!=='note') void run(()=>togglePin(one.id));
     if(action==='toggle') editor.patch(editable(steps).filter(n=>n.kind!=='note').map(n=>n.id),{disabled:turnsOff(steps)});
     if(action==='note') add('note',at);
-    if(action==='fit') void flow.current?.fitView();
+    if(action==='fit') void flow.current?.fitView(FIT);
     if(action==='panel') panel.toggle();
-    if(action==='add') {setInsertTarget(undefined);setAddAt(at);setLibraryOpen(true);}
+    if(action==='add') {closeLibrary();setAddAt(at);setLibraryOpen(true);}
     if(action==='insert') startInsert();
   }
   function rightClick(event:{clientX:number;clientY:number;preventDefault:()=>void;target:EventTarget|null},kind:MenuTarget['kind'],id?:string) {
@@ -179,7 +213,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   }
   const picked=g.nodes.filter(n=>selection.includes(n.id)),only=picked.length===1?picked[0]:undefined;
   const entries=menu?.kind==='node'?nodeMenu(picked,{canEdit,busy,pinned,onRecord:!!record}):menu?.kind==='edge'?edgeMenu({canEdit,busy})
-    :paneMenu({canEdit,busy,canPaste:editor.canPaste,canNote:!crmOnly||crmNode('note'),selected:selection.length>0});
+    :paneMenu({canEdit,busy,canPaste:editor.canPaste,canNote:true,selected:selection.length>0});
   async function run(fn:()=>Promise<void>) {
     lock(true);say('');try{await fn();}catch(e){say(e instanceof Error?e.message:'Could not complete action');}finally{lock(false);}
   }
@@ -219,22 +253,22 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     <header className="flex flex-wrap items-center gap-2 border-b border-[var(--border-card)] p-3">
       <input aria-label="Workflow name" readOnly={!canEdit} className={`${inputClass} max-w-60 font-bold`} value={g.name} onChange={e=>update({...g,name:e.target.value})}/>
       <span className="mr-auto text-xs font-semibold text-amber-600">{library.sandbox?'Sandbox':'Draft'} {dirty?'· unsaved':`v${draft.revision}`}</span>
+      {visual&&<div role="tablist" aria-label="Workflow view" className="mr-auto flex rounded-lg bg-[var(--bg-input)] p-1">{(['editor','runs'] as const).map(k=><button key={k} type="button" role="tab" aria-selected={tab===k} className={`rounded-md px-3 py-1 font-semibold ${tab===k?'bg-[var(--bg-card)] shadow-sm':'opacity-65'}`} onClick={()=>{closeLibrary();setEditing(undefined);setTab(k);}}>{k==='editor'?'Editor':'Executions'}</button>)}</div>}
       <button title="Undo" disabled={!editor.canUndo} onClick={()=>editor.history(true)}><Undo2 size={16}/></button>
       <button title="Redo" disabled={!editor.canRedo} onClick={()=>editor.history(false)}><Redo2 size={16}/></button>
-      <button title="Find node (Ctrl/⌘ F)" onClick={()=>setFindOpen(!findOpen)}><Search size={15}/></button>
-      {canEdit&&<button title="Auto-arrange nodes" disabled={busy} onClick={editor.layout}><LayoutGrid size={15}/></button>}
-      {visual&&<button title="Fit workflow to canvas" onClick={()=>void flow.current?.fitView()}><Maximize2 size={15}/></button>}
+      <button title="Find node (Ctrl/⌘ F)" hidden={visual} onClick={()=>setFindOpen(!findOpen)}><Search size={15}/></button>
+      {canEdit&&!visual&&<button title="Auto-arrange nodes" disabled={busy} onClick={editor.layout}><LayoutGrid size={15}/></button>}
       {canEdit&&selectedEdge&&(!visual?<button title="Insert a step on the selected connection" className="rounded bg-indigo-500/10 px-2 py-1 text-indigo-500" onClick={()=>insertBetween('wait')}>Insert wait</button>
         :<button title="Insert a step on the selected connection" className="rounded bg-indigo-500/10 px-2 py-1 text-indigo-500" onClick={()=>startInsert()}>Insert step…</button>)}
       {!!draft.versions?.length&&<select className={`${selectClass} max-w-32`} value="" onChange={e=>{const v=e.target.value;if(v)void run(async()=>update((await getDraft(draft.id!,v)).graph));}}><option value="">Restore…</option>{draft.versions.map(v=><option key={v.revision} value={v.revision}>Version {v.revision}</option>)}</select>}
       <a className="px-2" download="workflow.json" href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(g,null,2))}`}>Export</a>
       {canEdit&&<Button size="sm" variant="secondary" disabled={busy||!dirty} onClick={()=>void run(save)}>Save draft</Button>}
-      <Button size="sm" variant="secondary" icon={<Play size={13}/>} onClick={()=>visual?panel.toggle():test(!testing)}>{visual?(testing?'Hide test panel':'Test workflow'):(testing?'Configure':'Test workflow')}</Button>
-      {canPublish&&<Button size="sm" disabled={busy||dirty||library.sandbox||!!draft.versions?.some(v=>v.revision===draft.revision)} onClick={()=>void openReview()}>Publish & activate</Button>}
+      {!visual&&<Button size="sm" variant="secondary" icon={<Play size={13}/>} onClick={()=>test(!testing)}>{testing?'Configure':'Test workflow'}</Button>}
+      {canPublish&&<Button size="sm" disabled={busy||dirty||!!draft.versions?.some(v=>v.revision===draft.revision)} onClick={()=>void openReview()}>{library.sandbox?'Publish to sandbox':'Publish & activate'}</Button>}
     </header>
     {findOpen&&<div className="flex items-center gap-2 border-b border-[var(--border-card)] bg-[var(--bg-input)] px-4 py-2"><Search size={13}/><input autoFocus aria-label="Find a node" className={`${inputClass} max-w-64`} placeholder="Find node by name, ID or type" value={findQuery} onChange={e=>setFindQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')findNext();if(e.key==='Escape')setFindOpen(false);}}/><button className="text-indigo-500" onClick={findNext}>Find next</button><button className="ml-auto" onClick={()=>setFindOpen(false)}>Close</button></div>}
     {confirm&&<div className="space-y-2 bg-amber-100 p-3 text-amber-900">
-      <div className="flex flex-wrap items-center gap-3"><strong>Publish v{draft.revision}</strong><span>Existing active executions keep their pinned version.</span>
+      <div className="flex flex-wrap items-center gap-3"><strong>Publish v{draft.revision}</strong><span>{library.sandbox?'Runs here only record messages, tasks and CRM changes. ':''}Existing active executions keep their pinned version.</span>
         <span className="ml-auto">{g.nodes.length} nodes · {g.edges.length} connections</span></div>
       <div className="rounded-lg bg-white/50 p-2">
         <strong>Validation</strong>
@@ -242,7 +276,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
           <ul className="list-disc pl-5 text-rose-700">{(validation?.errors||['Validation has not run']).map((e,i)=><li key={i}>{e}</li>)}</ul>}
       </div>
       <div className="flex items-center gap-3">
-        <Button size="sm" disabled={busy||dirty||!validation?.valid} onClick={()=>void run(async()=>{await command('publish',{id:draft.id,revision:draft.revision});close();})}>Activate live</Button>
+        <Button size="sm" disabled={busy||dirty||!validation?.valid} onClick={()=>void run(async()=>{await command('publish',{id:draft.id,revision:draft.revision});close();})}>{library.sandbox?'Activate in sandbox':'Activate live'}</Button>
         <button onClick={()=>{review(false);}}>Cancel</button>
       </div>
     </div>}
@@ -251,38 +285,35 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       <Button size="sm" variant="secondary" onClick={()=>{update(recovery.graph);setRecovery(null);}}>Restore draft</Button>
       <button onClick={()=>{localStorage.removeItem(recoveryKey);setRecovery(null);}}>Discard recovery</button></div>}
     <div ref={root} className="relative flex min-h-0 flex-1">
-      {canEdit&&(!visual||libraryOpen)&&<aside className={visual
-        ?'absolute bottom-2 left-2 top-2 z-20 w-56 space-y-2 overflow-auto rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-3 shadow-xl'
-        :'w-48 space-y-2 overflow-auto p-3'}>
-        <div className="flex items-center justify-between gap-2"><strong>Node library</strong>{visual&&<button type="button" aria-label="Close node library" onClick={()=>{setLibraryOpen(false);setInsertTarget(undefined);}}><X size={13}/></button>}</div>
-        <p className="text-[10px] opacity-60">{insertTarget?'Choose a step to insert on this connection':'Drag or click to add'}</p>
-        {insertTarget&&<button type="button" className="text-[10px] text-indigo-500" onClick={()=>setInsertTarget(undefined)}>Cancel insert</button>}
+      {canEdit&&!visual&&<aside className="w-48 space-y-2 overflow-auto p-3">
+        <strong>Node library</strong>
+        <p className="text-[10px] opacity-60">Drag or click to add</p>
         <input className={inputClass} type="search" placeholder="Search nodes" aria-label="Search nodes" value={query} onChange={e=>search(e.target.value)}/>
-        {Object.keys(labels).slice(1).filter(k=>(!crmOnly||crmNode(k))&&!(source==='work'&&k==='task')&&!(library.root===false&&k==='run_workflow')
-          &&`${k} ${labels[k]} ${{wait:'delay',foreach:'loop',condition:'branch',sla:'reminder breach escalation',notify:'notification'}[k]||''}`.toLowerCase().includes(query.trim().toLowerCase())).map(k=><button key={k} className="flex w-full items-center gap-2 rounded-xl p-1 text-left hover:bg-indigo-500/10" draggable onDragStart={e=>e.dataTransfer.setData('application/workflow',k)} onClick={()=>addFromLibrary(k)}>{symbol(k)}{labels[k]}</button>)}
-        {!crmOnly&&<label>Connection<select className={selectClass} value={g.account} onChange={e=>update({...g,account:e.target.value})}><option value="">CRM only</option>{accounts.map(a=><option key={a}>{a}</option>)}</select></label>}
+        {Object.keys(labels).slice(1).filter(k=>!(source==='work'&&k==='task')&&!(library.root===false&&k==='run_workflow')
+          &&`${k} ${labels[k]} ${{wait:'delay',foreach:'loop',condition:'branch',sla:'reminder breach escalation',notify:'notification'}[k]||''}`.toLowerCase().includes(query.trim().toLowerCase())).map(k=><button key={k} className="flex w-full items-center gap-2 rounded-xl p-1 text-left hover:bg-indigo-500/10" draggable onDragStart={e=>e.dataTransfer.setData('application/workflow',k)} onClick={()=>add(k)}>{symbol(k)}{labels[k]}</button>)}
+        <label>Connection<select className={selectClass} value={g.account} onChange={e=>update({...g,account:e.target.value})}><option value="">CRM only</option>{accounts.map(a=><option key={a}>{a}</option>)}</select></label>
       </aside>}
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--bg-input)]">
-        <div ref={setCanvas} className="relative min-h-0 flex-1" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const kind=e.dataTransfer.getData('application/workflow');if(!kind)return;add(kind,flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}));if(visual){setLibraryOpen(false);setInsertTarget(undefined);}}}>
-          {visual&&canEdit&&!libraryOpen&&<button type="button" className="absolute left-3 top-3 z-[5] inline-flex items-center gap-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 font-semibold text-indigo-500 shadow-sm hover:border-indigo-500" onClick={()=>{setLibraryOpen(true);setInsertTarget(undefined);setAddAt(undefined);}}><Plus size={14}/> Add step</button>}
-          {visual&&!libraryOpen&&!live.seq&&<div className="pointer-events-none absolute bottom-3 left-1/2 z-[5] -translate-x-1/2 rounded-lg bg-[var(--bg-card)]/90 px-3 py-1 text-[10px] opacity-70 shadow-sm">Double-click a step to configure · right-click for more actions · + inserts a step</div>}
-          <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} edgeTypes={visual?edgeTypes:undefined} nodes={nodes} edges={edges} fitView minZoom={ZOOM.min} maxZoom={ZOOM.max} deleteKeyCode={null}
+        <div ref={setCanvas} className="relative min-h-0 flex-1" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const kind=e.dataTransfer.getData('application/workflow'),at=flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}),entry=visual&&findEntry(shelf,kind);if(entry&&at)pick(entry,at);else if(kind)add(kind,at);}}>
+          {visual&&<WorkflowCanvasTools flow={flow} canEdit={canEdit} busy={busy} testing={live.running} panelOpen={panel.state.open} act={action=>editor.perform(action)} onTest={()=>void run(simulateRun)}/>}
+          <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} edgeTypes={visual?edgeTypes:undefined} nodes={nodes} edges={edges} fitView fitViewOptions={visual?FIT:undefined} minZoom={ZOOM.min} maxZoom={ZOOM.max} deleteKeyCode={null}
             nodesDraggable={canEdit} nodesConnectable={canEdit} onInit={instance=>{flow.current=instance;}} nodeDragThreshold={3} onNodesChange={onNodesChange} onEdgesChange={change}
             onNodeContextMenu={visual?(e,node)=>rightClick(e,'node',node.id):undefined} onSelectionContextMenu={visual?e=>rightClick(e,'node'):undefined}
             onEdgeContextMenu={visual?(e,edge)=>rightClick(e,'edge',edge.id):undefined} onPaneContextMenu={visual?e=>rightClick(e,'pane'):undefined}
-            onNodeDoubleClick={(_,node)=>openEditor(node.id)} multiSelectionKeyCode={['Shift','Control','Meta']} selectionKeyCode={null}
+            onNodeClick={visual?(e,node)=>tileClick(e.target,node.id):undefined} onPaneClick={visual?closeLibrary:undefined}
+            onNodeDoubleClick={(e,node)=>{if(!(e.target instanceof Element&&e.target.closest('button')))openEditor(node.id);}} multiSelectionKeyCode={['Shift','Control','Meta']} selectionKeyCode={null}
             onConnect={c=>{const port=c.sourceHandle||'next';if(g.edges.some(e=>e.from===c.source&&e.port===port&&e.to!==c.target)&&!window.confirm('Replace the existing connection from this output?'))return;update({...g,edges:[...g.edges.filter(e=>e.from!==c.source||e.port!==port),{from:c.source,to:c.target,port}]});}}
             onEdgeDoubleClick={(_,edge)=>update({...g,edges:g.edges.filter(e=>edgeId(e)!==edge.id)})}>
-            <Background gap={21}/><Controls showInteractive={false}/><MiniMap pannable zoomable style={visual?{width:130,height:80}:undefined}/>
+            <Background gap={21}/>{!visual&&<Controls showInteractive={false}/>}<MiniMap pannable zoomable style={visual?{width:130,height:80}:undefined}/>
           </ReactFlow>
         </div>
-        {visual&&<WorkflowRunConsole panel={panel} json={json} setJson={value=>{fixture(value);clear();}} record={record} choose={next=>{choose(next);clear();}} source={source} busy={busy} run={live} sandbox={library.sandbox} crmOnly={crmOnly}
+        {visual&&<WorkflowRunConsole panel={panel} json={json} setJson={value=>{fixture(value);clear();}} record={record} choose={next=>{choose(next);clear();}} source={source} busy={busy} run={live} sandbox={library.sandbox}
           onSimulate={()=>void run(simulateRun)}
           cases={cases} caseName={caseName} setCaseName={caseTitle} onSaveCase={()=>void run(saveCase)} onRemoveCase={name=>void run(()=>removeCase(name))}
           onLoadCase={loadCase} onSelectTrace={target=>editor.select([target])} onOpenNode={openEditor} />}
       </div>
       {!visual&&<aside className={`${chosen?"w-[760px] max-w-[68vw]":"w-[340px]"} space-y-4 overflow-auto border-l border-[var(--border-card)] p-4`}>
-        {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. {!record&&<>Use changes with a wait node ID to change fields after that delay. Child workflows use outputs.{'<nodeId>'}. {!crmOnly&&<>Sandbox AI uses ai.{'<nodeId>'}.</>}</>}</p>
+        {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. {!record&&<>Use changes with a wait node ID to change fields after that delay. Child workflows use outputs.{'<nodeId>'}. Sandbox AI uses ai.{'<nodeId>'}.</>}</p>
           {record?<p>CRM · {record.label||record.id} <button className="text-indigo-500" onClick={()=>{choose(undefined);clear();}}>Use test JSON</button></p>:
             <textarea aria-label="Test JSON" rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>{fixture(e.target.value);clear();}}/>}
           <Button size="sm" disabled={busy} onClick={()=>void run(simulateRun)}>{record?'Simulate CRM record':'Simulate JSON'}</Button>
@@ -296,20 +327,23 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
           </div>:<p className="opacity-60">Save the draft to store reusable test cases.</p>}
           {trace.map((s,i)=><button className={`block w-full rounded-xl p-3 text-left ${s.port==='error'?'bg-rose-500/10 text-rose-500':'bg-teal-500/10'}`} key={i} onClick={()=>{editor.select([s.id]);test(false);}}><b>{s.kind} · {s.id.slice(0,8)}</b><div>{s.result}</div><small>{new Date(s.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</small></button>)}
         </>:<>
-          {chosen?<WorkflowMapping key={chosen.id} id={draft.id} allowRecords={library.root!==false} graph={g} node={chosen.id} source={source} keys={library.fields[source]||[]} json={json} record={record} choose={r=>{choose(r);clear();}} onPin={pinOutput}>
+          {chosen?<WorkflowMapping key={chosen.id} id={draft.id} allowRecords={library.root!==false} graph={g} node={chosen.id} source={source} keys={sourceFields(library,g.nodes.find(n=>n.kind==='trigger'))} json={json} record={record} choose={r=>{choose(r);clear();}} onPin={pinOutput}>
             <fieldset disabled={!canEdit} className="min-w-0"><Inspector n={chosen} patch={patch} account={g.account} library={library} source={source} nodes={g.nodes}/></fieldset>
           </WorkflowMapping>:<p>{connections?(selection.length===1?'Connection selected':`${selection.length} selected · Start is protected`):selection.length?`${selection.length} nodes selected · Start is protected`:'Select a node to configure it.'}</p>}
           {canEdit&&(canCopy||connections>0)&&<div className="flex gap-3">{canCopy&&<button onClick={()=>editor.edit(true)}><Plus size={13} className="inline"/> Duplicate</button>}<button className="text-rose-500" onClick={()=>editor.edit(false)}>Remove {chosen?'node':'selection'}</button></div>}
         </>}
       </aside>}
+      {visual&&libraryOpen&&canEdit&&<WorkflowNodePanel shelf={shelf} trail={fresh?[triggerShelf(library)]:undefined} pick={entry=>pick(entry)} close={closeLibrary}
+        hint={insertTarget?'The step goes on the connection you chose':spot?`The step goes after “${stepName(g.nodes.find(n=>n.id===spot.from)||g.nodes[0])}”`:undefined}/>}
+      {visual&&tab==='runs'&&<WorkflowRuns id={draft.id}/>}
       {visual&&editing&&g.nodes.some(n=>n.id===editing)&&<WorkflowNodeEditor key={editing} id={draft.id} graph={g} node={g.nodes.find(n=>n.id===editing)!} source={source} library={library} json={json} record={record} choose={r=>{choose(r);clear();}} allowRecords={library.root!==false} canEdit={canEdit}
-        storedTest={nodeTests[editing]} onTest={next=>setNodeTests(old=>{const copy={...old};if(next)copy[editing]=next;else delete copy[editing];return copy;})}
+        storedTest={nodeTests[editing]} connection={canEdit?{accounts,change:account=>update({...g,account})}:undefined} onTest={next=>setNodeTests(old=>{const copy={...old};if(next)copy[editing]=next;else delete copy[editing];return copy;})}
         onPatch={p=>update({...g,nodes:g.nodes.map(n=>n.id===editing?{...n,...p}:n)})} onClose={()=>setEditing(undefined)} onPin={pinOutput} onUnpin={unpinOutput} />}
     </div>
     {visual&&menu&&<WorkflowCanvasMenu target={menu} entries={entries} close={closeMenu}
-      title={menu.kind!=='node'?undefined:only?only.label||labels[only.kind]:`${picked.length} steps selected`} icon={menu.kind==='node'&&only?symbol(only.kind):undefined}
+      title={menu.kind!=='node'?undefined:only?stepName(only):`${picked.length} steps selected`} icon={menu.kind==='node'&&only?glyph(stepIcon(only)):undefined}
       state={menu.kind==='node'&&only?stepState(only,runs[only.id],pinned.includes(only.id)):undefined}
       act={id=>editor.perform(id,flow.current?.screenToFlowPosition({x:menu.x,y:menu.y}))}/>}
-    <footer className="border-t border-[var(--border-card)] p-2 text-center opacity-70">Shift + click to select · Ctrl/⌘ C/V/X copy, paste, cut · Ctrl/⌘ D duplicate · Ctrl/⌘ S save draft · Ctrl/⌘ F find · Delete remove · Ctrl/⌘ Z undo · Double-click a line to remove · Times in IST</footer>
+    {!visual&&<footer className="border-t border-[var(--border-card)] p-2 text-center opacity-70">Shift + click to select · Ctrl/⌘ C/V/X copy, paste, cut · Ctrl/⌘ D duplicate · Ctrl/⌘ S save draft · Ctrl/⌘ F find · Delete remove · Ctrl/⌘ Z undo · Double-click a line to remove · Times in IST</footer>}
   </Modal>;
 }

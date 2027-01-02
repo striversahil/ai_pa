@@ -18,13 +18,13 @@ const stepIcons = {
 
 export function WorkflowRunConsole({
   json, setJson, record, choose, source, busy, run, onSimulate, cases, caseName, setCaseName,
-  onSaveCase, onRemoveCase, onLoadCase, onSelectTrace, onOpenNode, panel, sandbox, crmOnly,
+  onSaveCase, onRemoveCase, onLoadCase, onSelectTrace, onOpenNode, panel, sandbox,
 }: {
   json: string; setJson: (value: string) => void; record?: RecordChoice; choose: (record?: RecordChoice) => void; source: string;
   busy: boolean; run: RunState; onSimulate: () => void; cases: { name: string; sample: string }[];
   caseName: string; setCaseName: (value: string) => void; onSaveCase: () => void; onRemoveCase: (name: string) => void;
   onLoadCase: (sample: string) => void; onSelectTrace: (id: string) => void; onOpenNode?: (id: string) => void;
-  panel: BottomPanel; sandbox: boolean; crmOnly: boolean;
+  panel: BottomPanel; sandbox: boolean;
 }) {
   const { trace } = run;
   // Follow the run until a step is picked; it ends on the last step, which is
@@ -49,7 +49,7 @@ export function WorkflowRunConsole({
       <div className="min-h-0 space-y-2 overflow-auto border-b border-[var(--border-card)] p-2 md:border-b-0 md:border-r">
         {record ? <p>CRM record: <strong>{record.label || record.id}</strong> <button type="button" className="text-indigo-500" onClick={() => choose()}>Use test JSON</button></p>
           : <textarea aria-label="Test JSON" rows={5} className={`${textareaClass} h-[55%] min-h-20 font-mono text-[11px]`} value={json} onChange={(event) => setJson(event.target.value)} placeholder='{"client":"Example"}' />}
-        {!record && <p className="text-[10px] opacity-55">Use <code>changes.{'<nodeId>'}</code> with a wait node to change fields later. Child workflows use <code>outputs.{'<nodeId>'}</code>.{!crmOnly && sandbox ? ' Sandbox AI uses ai.<nodeId>.' : ''}</p>}
+        {!record && <p className="text-[10px] opacity-55">Use <code>changes.{'<nodeId>'}</code> with a wait node to change fields later. Child workflows use <code>outputs.{'<nodeId>'}</code>.{sandbox ? ' Sandbox AI uses ai.<nodeId>.' : ''}{source === 'input' ? ' Start fields use their examples; put other values under input in the test JSON.' : ''}</p>}
         <details className="rounded-lg border border-[var(--border-card)] p-2">
           <summary className="cursor-pointer font-semibold">Saved test cases {cases.length ? `(${cases.length})` : ''}</summary>
           <div className="mt-2 space-y-2">

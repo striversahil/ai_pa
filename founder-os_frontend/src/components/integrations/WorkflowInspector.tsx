@@ -6,6 +6,9 @@ import { Conditions,type Patch } from './WorkflowConditions';
 import { AdvancedConfig } from './WorkflowAdvancedConfig';
 import { ExpressionField } from './WorkflowMapping';
 import { VisualNumberField } from './WorkflowVariableField';
+import { MESSAGING } from '@/integrations/workflow-catalog';
+import { recordFree,sourceFields,triggerTitle } from '@/integrations/workflow-triggers';
+import { StartFieldsEditor } from './WorkflowStartFields';
 import { inputClass as input,selectClass as select,textareaClass } from './gateway-ui';
 
 const options=(items:string[])=>items.map(k=><option key={k} value={k}>{k}</option>);
@@ -29,8 +32,16 @@ function TemplateFields({account,n,patch,fields,sandbox}:{account:string;n:Step;
   </>;
 }
 
-export function Inspector({n,patch,source,library,account,nodes,hideHeader=false,hideName=false}:{n:Step;patch:Patch;source:string;library:Library;account:string;nodes:Step[];hideHeader?:boolean;hideName?:boolean}) {
-  const fields=library.fields[source]||[];
+/** The AP Flow connection is shared by every messaging step of a workflow. */
+export type Connection={accounts:string[];change:(account:string)=>void};
+function ConnectionField({account,connection}:{account:string;connection?:Connection}) {
+  const accounts=[...new Set([...(connection?.accounts||[]),account].filter(Boolean))];
+  return <label>AP Flow connection<select className={select} disabled={!connection} value={account} onChange={e=>connection?.change(e.target.value)}><option value="">{accounts.length?'Choose a connection':'No AP Flow connection yet'}</option>{options(accounts)}</select>
+    {!accounts.length&&<span className="block opacity-70">Add one in Integrations → AP Flow.</span>}</label>;
+}
+
+export function Inspector({n,patch,source,library,account,nodes,connection,hideHeader=false,hideName=false}:{connection?:Connection;n:Step;patch:Patch;source:string;library:Library;account:string;nodes:Step[];hideHeader?:boolean;hideName?:boolean}) {
+  const fields=sourceFields(library,nodes.find(s=>s.kind==='trigger')),free=n.kind==='trigger'&&recordFree(source);
   const lists=nodes.filter(s=>s.id!==n.id&&['search','merge','aggregate','foreach','filter'].includes(s.kind));
   const edit=(key:string,value:unknown)=>patch({[key]:value});
   const text=(key:string,name:string,type='text')=>type==='number'
@@ -56,7 +67,9 @@ export function Inspector({n,patch,source,library,account,nodes,hideHeader=false
   return <section className="space-y-3 text-xs [&_label]:block [&_label]:space-y-1">
     {!hideHeader&&<div className="flex items-center justify-between gap-2"><strong className="text-base">{labels[n.kind]}</strong>{n.kind!=='trigger'&&<label className="flex items-center gap-1 text-[10px]"><input type="checkbox" checked={!!n.disabled} onChange={e=>edit('disabled',e.target.checked)}/> Disabled</label>}</div>}
     {!hideName&&text('label','Node name')}
-    {n.kind==='trigger'&&<>
+    {free&&<><p><strong>{triggerTitle(n)}</strong> · starts from the Run button and needs no CRM record.</p><StartFieldsEditor n={n} patch={patch}/></>}
+    {MESSAGING.includes(n.kind)&&<ConnectionField account={account} connection={connection}/>}
+    {n.kind==='trigger'&&!free&&<>
       <label>CRM source<select disabled={library.root===false} className={select} value={source} onChange={e=>patch({source:e.target.value,rules:[],mode:e.target.value==='payments'?'schedule':'created',field:'id',eventType:''})}>{options(Object.keys(library.fields))}</select></label>
       <label>Start when<select className={select} value={String(n.mode||'created')} onChange={e=>{const mode=e.target.value;patch({mode,...(mode==='business'?{eventType:n.eventType||events[0]||''}:{})});}}>{options(modes)}</select></label>
       {n.mode==='business'&&<label>Business event<select className={select} value={String(n.eventType||'')} onChange={e=>edit('eventType',e.target.value)}><option value="">Choose event</option>{events.map(k=><option key={k}>{k}</option>)}</select></label>}
@@ -69,10 +82,11 @@ export function Inspector({n,patch,source,library,account,nodes,hideHeader=false
       {toggle('once','Only once per record')}{toggle('stopReply','Stop on customer reply')}
       {source==='payments'&&toggle('onlyDue','Stop when overdue balance clears')}
       {text('cap','Recipient daily limit (1–10)','number')}
+      {n.mode==='manual'&&<StartFieldsEditor n={n} patch={patch}/>}
       <p>Entry conditions · rechecked at every step</p>
     </>}
     {['router','switch'].includes(n.kind)&&<p>Set two conditions in order, one per route. {n.kind==='router'?'All matches run in order. End each route with End; done continues after all routes.':'First match wins.'} Fallback runs if neither matches.</p>}
-    {['condition','trigger','switch','router'].includes(n.kind)&&<Conditions routes={['switch','router'].includes(n.kind)} group={{rules:n.rules,join:n.join}} patch={patch} fields={n.kind==='trigger'?fields:[...fields,...lists.map(s=>`nodes.${s.id}.count`),...nodes.flatMap(s=>(s.outputs||[]).map(o=>`nodes.${s.id}.${o.name}`))]} ops={library.ops}/>}
+    {!free&&['condition','trigger','switch','router'].includes(n.kind)&&<Conditions routes={['switch','router'].includes(n.kind)} group={{rules:n.rules,join:n.join}} patch={patch} fields={n.kind==='trigger'?fields:[...fields,...lists.map(s=>`nodes.${s.id}.count`),...nodes.flatMap(s=>(s.outputs||[]).map(o=>`nodes.${s.id}.${o.name}`))]} ops={library.ops}/>}
     {['aggregate','foreach','filter'].includes(n.kind)&&<>
       <label>Array field<select className={select} value={n.items||'records'} onChange={e=>edit('items',e.target.value)}>
         <option value="records">Latest records</option>{lists.map(s=><option key={s.id} value={`nodes.${s.id}.records`}>{s.label||labels[s.kind]} · {s.id.slice(0,6)}</option>)}

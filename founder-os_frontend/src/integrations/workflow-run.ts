@@ -45,6 +45,16 @@ export function applyEvent(state:RunState,event:RunEvent):RunState {
     nodes:{...state.nodes,[step.id]:settle(state.nodes[step.id],step)}};
 }
 
+/** Step states of a finished or paused run. A retry that later worked is not a failure. */
+export function traceRuns(trace:Trace[]):Record<string,NodeRun> {
+  const runs:Record<string,NodeRun>={};
+  trace.forEach((step,i)=>{
+    if(step.outcome==='retrying'&&trace.slice(i+1).some(later=>later.id===step.id)) return;
+    runs[step.id]=settle(runs[step.id],step);
+  });
+  return runs;
+}
+
 /** One step tested on its own, with the workflow it was tested against. */
 export type StepTest={graphKey:string;result?:NodeTest;error?:string};
 /** Results of single-step tests that still match the workflow on screen. */
