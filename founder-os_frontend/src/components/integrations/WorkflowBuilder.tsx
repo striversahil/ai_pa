@@ -5,7 +5,8 @@ import '@xyflow/react/dist/style.css';
 import { Undo2,Redo2,Play,Plus,LayoutGrid,Search,Maximize2,X } from 'lucide-react';
 import { Button,Modal } from '@/components/ui';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
-import { command,crmGraph,crmNode,getCases,getDraft,labels,makeStep,type Draft,type Graph,type Library,type Step,type Trace } from '@/integrations/workflows';
+import { command,crmGraph,crmNode,getCases,getDraft,labels,makeStep,type Draft,type Graph,type Library,type Step } from '@/integrations/workflows';
+import { useWorkflowRun } from '@/integrations/useWorkflowRun';
 import { useWorkflowEditor } from '@/integrations/useWorkflowEditor';
 import { edgeId,insertOnEdge } from '@/integrations/workflow-editor';
 import { testInput,type NodeTest,type RecordChoice } from '@/integrations/useWorkflowPreview';
@@ -26,7 +27,8 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const canEdit=!initial.rights||initial.rights.includes('edit');
   const canPublish=!initial.rights||initial.rights.includes('publish');
   const [testing,test]=useState(false),[json,fixture]=useState(JSON.stringify({...sample,work:{id:'T-1',title:'Call customer',assigneeId:'employee',status:'OPEN',createdAt:sample.now,dueAt:'2027-01-04T14:00:00+05:30'}},null,2));
-  const [busy,lock]=useState(false),[notice,say]=useState(''),[trace,show]=useState<Trace[]>([]);
+  const [busy,lock]=useState(false),[notice,say]=useState('');
+  const {state:live,start,clear}=useWorkflowRun(),{trace}=live;
   const [findOpen,setFindOpen]=useState(false),[findQuery,setFindQuery]=useState('');
   const [validation,setValidation]=useState<{valid:boolean;errors:string[]}|null>(null);
   const visual=library.features?.visualEditor===true;
@@ -44,7 +46,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       return saved?.graph&&JSON.stringify(saved.graph)!==JSON.stringify(initial.graph)?saved:null;
     } catch { return null; }
   });
-  const editor=useWorkflowEditor(initial.graph,()=>{show([]);say('');},busy,!canEdit,
+  const editor=useWorkflowEditor(initial.graph,()=>{clear();say('');},busy,!canEdit,
     ()=>{if(canEdit&&dirty)void run(save);},()=>setFindOpen(true));
   const {graph:g,selection,update,root,change}=editor;
   const active=selection.length===1?selection[0]:undefined;
@@ -112,11 +114,15 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   }
   const openEditor=(id:string)=>{if(!visual)return;editor.select([id]);setEditing(id);setLibraryOpen(false);};
   const nodes=useMemo(()=>g.nodes.map(n=>{
-    const traceInfo=[...trace].reverse().find(s=>s.id===n.id);
-    return {id:n.id,type:'step',selected:selection.includes(n.id),position:{x:n.x,y:n.y},data:{step:n,active:selection.includes(n.id),hit:!!traceInfo,visual,traceInfo,onEdit:visual?()=>openEditor(n.id):undefined}};
-  }),[g,selection,trace,visual]);
+    return {id:n.id,type:'step',selected:selection.includes(n.id),position:{x:n.x,y:n.y},data:{step:n,active:selection.includes(n.id),hit:!!live.nodes[n.id],visual,run:live.nodes[n.id],onEdit:visual?()=>openEditor(n.id):undefined}};
+  }),[g,selection,live.nodes,visual]);
   async function run(fn:()=>Promise<void>) {
     lock(true);say('');try{await fn();}catch(e){say(e instanceof Error?e.message:'Could not complete action');}finally{lock(false);}
+  }
+  async function simulateRun() {
+    const result=await start({id:draft.id,...testInput(g,json,record)});
+    const failed=g.nodes.find(n=>n.id===result?.failure?.node);
+    if(failed) {editor.select([failed.id]);say(`Test stopped at “${failed.label||labels[failed.kind]}”: ${result!.failure!.message}`);}
   }
   async function save() {
     const result=await command('save',{id:draft.id,revision:draft.revision,graph:g});
@@ -140,8 +146,8 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     try {
       const sample=JSON.parse(sampleText) as Record<string, unknown>;
       const saved=sample.record as RecordChoice|undefined;
-      if(saved?.id){choose({source:String(saved.source||source),id:String(saved.id),label:String(saved.label||saved.id)});show([]);}
-      else {choose(undefined);fixture(JSON.stringify(sample,null,2));show([]);}
+      if(saved?.id){choose({source:String(saved.source||source),id:String(saved.id),label:String(saved.label||saved.id)});clear();}
+      else {choose(undefined);fixture(JSON.stringify(sample,null,2));clear();}
     } catch { say('That saved test case is not valid JSON'); }
   }
   const [confirm,review]=useState(false);
@@ -195,13 +201,13 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       <div className="flex min-w-0 flex-1 flex-col bg-[var(--bg-input)]">
         <div className="relative min-h-0 flex-1" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const kind=e.dataTransfer.getData('application/workflow');if(!kind)return;add(kind,flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}));if(visual){setLibraryOpen(false);setInsertTarget(undefined);}}}>
           {visual&&canEdit&&!libraryOpen&&<button type="button" className="absolute left-3 top-3 z-[5] inline-flex items-center gap-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 font-semibold text-indigo-500 shadow-sm hover:border-indigo-500" onClick={()=>{setLibraryOpen(true);setInsertTarget(undefined);}}><Plus size={14}/> Add step</button>}
-          {visual&&!libraryOpen&&<div className="pointer-events-none absolute bottom-3 left-1/2 z-[5] -translate-x-1/2 rounded-lg bg-[var(--bg-card)]/90 px-3 py-1 text-[10px] opacity-70 shadow-sm">Double-click a node to configure · drag a field into a Variable input · + inserts a step</div>}
+          {visual&&!libraryOpen&&!live.seq&&<div className="pointer-events-none absolute bottom-3 left-1/2 z-[5] -translate-x-1/2 rounded-lg bg-[var(--bg-card)]/90 px-3 py-1 text-[10px] opacity-70 shadow-sm">Double-click a node to configure · drag a field into a Variable input · + inserts a step</div>}
           <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} edgeTypes={visual?edgeTypes:undefined} nodes={nodes} edges={g.edges.map(e=>{
-              const id=edgeId(e),selected=selection.includes(id);
+              const id=edgeId(e),selected=selection.includes(id),crossed=live.crossed.includes(id),moving=live.current===id;
               return {id,selected,type:visual?'step':undefined,data:visual?{canEdit,onInsert:(target:string)=>startInsert(target)}:undefined,
                 source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,
-                animated:trace.some(s=>s.id===e.from&&s.port===e.port),
-                style:{stroke:selected?'var(--color-accent)':['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:selected?4:2},
+                animated:moving,
+                style:{opacity:live.crossed.length&&!crossed?.35:1,stroke:selected?'var(--color-accent)':crossed?'#16a34a':['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:selected||crossed?4:2},
                 markerEnd:{type:MarkerType.ArrowClosed}};
             })} fitView minZoom={0.15} maxZoom={1.5} deleteKeyCode={null}
             nodesDraggable={canEdit} nodesConnectable={canEdit} onInit={instance=>{flow.current=instance;}} onNodesChange={change} onEdgesChange={change}
@@ -211,16 +217,16 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
             <Background gap={21}/><Controls showInteractive={false}/><MiniMap pannable zoomable style={visual?{width:130,height:80}:undefined}/>
           </ReactFlow>
         </div>
-        {visual&&testing&&<WorkflowRunConsole json={json} setJson={value=>{fixture(value);show([]);}} record={record} choose={next=>{choose(next);show([]);}} source={source} busy={busy} trace={trace} sandbox={library.sandbox} crmOnly={crmOnly}
-          onSimulate={()=>void run(async()=>{show([]);show((await command('test',{id:draft.id,...testInput(g,json,record)})).trace);})}
+        {visual&&testing&&<WorkflowRunConsole json={json} setJson={value=>{fixture(value);clear();}} record={record} choose={next=>{choose(next);clear();}} source={source} busy={busy} run={live} sandbox={library.sandbox} crmOnly={crmOnly}
+          onSimulate={()=>void run(simulateRun)}
           cases={cases} caseName={caseName} setCaseName={caseTitle} onSaveCase={()=>void run(saveCase)} onRemoveCase={name=>void run(()=>removeCase(name))}
           onLoadCase={loadCase} onSelectTrace={target=>editor.select([target])} onOpenNode={openEditor} onClose={()=>test(false)} />}
       </div>
       {!visual&&<aside className={`${chosen?"w-[760px] max-w-[68vw]":"w-[340px]"} space-y-4 overflow-auto border-l border-[var(--border-card)] p-4`}>
         {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. {!record&&<>Use changes with a wait node ID to change fields after that delay. Child workflows use outputs.{'<nodeId>'}. {!crmOnly&&<>Sandbox AI uses ai.{'<nodeId>'}.</>}</>}</p>
-          {record?<p>CRM · {record.label||record.id} <button className="text-indigo-500" onClick={()=>{choose(undefined);show([]);}}>Use test JSON</button></p>:
-            <textarea aria-label="Test JSON" rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>{fixture(e.target.value);show([]);}}/>}
-          <Button size="sm" disabled={busy} onClick={()=>void run(async()=>{show([]);show((await command('test',{id:draft.id,...testInput(g,json,record)})).trace);})}>{record?'Simulate CRM record':'Simulate JSON'}</Button>
+          {record?<p>CRM · {record.label||record.id} <button className="text-indigo-500" onClick={()=>{choose(undefined);clear();}}>Use test JSON</button></p>:
+            <textarea aria-label="Test JSON" rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>{fixture(e.target.value);clear();}}/>}
+          <Button size="sm" disabled={busy} onClick={()=>void run(simulateRun)}>{record?'Simulate CRM record':'Simulate JSON'}</Button>
           {draft.id?<div className="space-y-2 rounded-xl border border-[var(--border-card)] p-3">
             <strong>Saved test cases</strong>
             <div className="flex gap-2"><input aria-label="Test case name" className={inputClass} placeholder="Case name" value={caseName} onChange={e=>caseTitle(e.target.value)}/>
@@ -231,13 +237,13 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
           </div>:<p className="opacity-60">Save the draft to store reusable test cases.</p>}
           {trace.map((s,i)=><button className={`block w-full rounded-xl p-3 text-left ${s.port==='error'?'bg-rose-500/10 text-rose-500':'bg-teal-500/10'}`} key={i} onClick={()=>{editor.select([s.id]);test(false);}}><b>{s.kind} · {s.id.slice(0,8)}</b><div>{s.result}</div><small>{new Date(s.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST</small></button>)}
         </>:<>
-          {chosen?<WorkflowMapping key={chosen.id} id={draft.id} allowRecords={library.root!==false} graph={g} node={chosen.id} source={source} keys={library.fields[source]||[]} json={json} record={record} choose={r=>{choose(r);show([]);}} onPin={pinOutput}>
+          {chosen?<WorkflowMapping key={chosen.id} id={draft.id} allowRecords={library.root!==false} graph={g} node={chosen.id} source={source} keys={library.fields[source]||[]} json={json} record={record} choose={r=>{choose(r);clear();}} onPin={pinOutput}>
             <fieldset disabled={!canEdit} className="min-w-0"><Inspector n={chosen} patch={patch} account={g.account} library={library} source={source} nodes={g.nodes}/></fieldset>
           </WorkflowMapping>:<p>{connections?(selection.length===1?'Connection selected':`${selection.length} selected · Start is protected`):selection.length?`${selection.length} nodes selected · Start is protected`:'Select a node to configure it.'}</p>}
           {canEdit&&(canCopy||connections>0)&&<div className="flex gap-3">{canCopy&&<button onClick={()=>editor.edit(true)}><Plus size={13} className="inline"/> Duplicate</button>}<button className="text-rose-500" onClick={()=>editor.edit(false)}>Remove {chosen?'node':'selection'}</button></div>}
         </>}
       </aside>}
-      {visual&&editing&&g.nodes.some(n=>n.id===editing)&&<WorkflowNodeEditor key={editing} id={draft.id} graph={g} node={g.nodes.find(n=>n.id===editing)!} source={source} library={library} json={json} record={record} choose={r=>{choose(r);show([]);}} allowRecords={library.root!==false} canEdit={canEdit}
+      {visual&&editing&&g.nodes.some(n=>n.id===editing)&&<WorkflowNodeEditor key={editing} id={draft.id} graph={g} node={g.nodes.find(n=>n.id===editing)!} source={source} library={library} json={json} record={record} choose={r=>{choose(r);clear();}} allowRecords={library.root!==false} canEdit={canEdit}
         storedTest={nodeTests[editing]} onTest={next=>setNodeTests(old=>{const copy={...old};if(next)copy[editing]=next;else delete copy[editing];return copy;})}
         onPatch={p=>update({...g,nodes:g.nodes.map(n=>n.id===editing?{...n,...p}:n)})} onClose={()=>setEditing(undefined)} onPin={pinOutput} onUnpin={unpinOutput} />}
     </div>

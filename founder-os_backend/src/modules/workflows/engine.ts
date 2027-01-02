@@ -4,6 +4,7 @@ import { kolkataDayString } from '../../shared/ist-time';
 import { labelsOf,outputNames } from './model-output';
 export { aiOptions,flattenAi,validateAiResult } from './model-output';
 export { simulate,simulation } from './simulate';
+export type { RunEvent } from './simulate';
 import { validateExtra } from './steps';
 import { checkEvent,transitions } from './events';
 import { getPath,interpolate,validateReferences,type Loop } from './expressions';

@@ -1,6 +1,6 @@
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { current, search } from './records';
-import { resolveExpression, simulation, simulate, trigger, validate, type Data, type Graph, type Step } from './engine';
+import { resolveExpression, simulation, trigger, validate, type Data, type Graph, type RunEvent, type Step, type Trace } from './engine';
 import { templates } from './expressions';
 import { resolveRecipient } from './people';
 import { calendarData } from './calendar';
@@ -61,13 +61,8 @@ function mapping(n: Step, input: Data, graph: Graph) {
 
 // The same owner-only test command powers inline previews and whole-draft tests.
 // Stop before the configured node so incomplete downstream branches are editable.
-export async function testDraft(db: any, input: Data, now: Date) {
+export async function testDraft(db: any, input: Data, now: Date, emit?: (event: RunEvent) => void) {
   const graph: Graph = input.graph, until = String(input.previewNode || ''), ref = String(input.ref || '');
-  if (!until && !ref) {
-    const result = simulate(graph, maskPreviewData(input.sample) as Data);
-    const secrets = collectSecretStrings(input.sample);
-    return maskPreviewData(result, secrets);
-  }
   validate(graph, false);
   const start = trigger(graph);
   const selected = graph.nodes.find((n) => n.id === until);
@@ -76,23 +71,37 @@ export async function testDraft(db: any, input: Data, now: Date) {
   check(!ref || row, 'CRM record no longer available');
   const sample = row ? { [start.source]: row, now: now.toISOString() } : input.sample;
   check(sample && typeof sample === 'object' && !Array.isArray(sample), 'Provide a JSON object or choose a CRM record');
-  const started = Date.now();
+  const started = Date.now(), sampleSecrets = collectSecretStrings(sample);
   // Run simulations on redacted inputs so even transformed secrets can never
   // reach trace/output fields. The real runner remains untouched.
   const safeSample = maskPreviewData(sample) as Data;
-  const walk = simulation(graph, safeSample, until, !!ref, input.testNode === true);
-  let result = walk.next(), reads = 0;
-  while (!result.done) {
-    const { node, now: at, state } = result.value;
+  const report = emit && !until ? (event: RunEvent) =>
+    emit(event.type === 'finished' ? { ...event, step: maskPreviewData(event.step, sampleSecrets) as Trace } : event) : undefined;
+  const walk = simulation(graph, safeSample, until, !!ref, input.testNode === true, report);
+  let reads = 0;
+  const lookup = async ({ node, now: at, state }: { node: Step; now: Date; state: Data }) => {
     check(++reads <= 10, 'Preview exceeded 10 lookups. Use a smaller sample.');
     if (node.kind !== 'search') {
       const employee = await resolveRecipient({ DB: db }, node, state);
       const headId = node.headAfter ? await resolveRecipient({ DB: db }, { ...node, recipient: 'head' }, state) : undefined;
-      result = walk.next({ employee, headId, ...await calendarData(db, node, state) });
-      continue;
+      return { employee, headId, ...await calendarData(db, node, state) };
     }
     check(Number.isInteger(node.limit) && node.limit >= 1 && node.limit <= 50, 'Choose a search limit from 1 to 50');
-    result = walk.next(await search(db, node, at, state));
+    return search(db, node, at, state);
+  };
+  let result;
+  try {
+    result = walk.next();
+    while (!result.done) {
+      let reply: Data | undefined, problem: unknown;
+      try { reply = await lookup(result.value); } catch (e) { if (until) throw e; problem = e; }
+      // A failed lookup belongs to the step that asked for it.
+      result = problem ? walk.throw(problem) : walk.next(reply!);
+    }
+  } catch (e: any) {
+    // Plain requests still refuse; a live run keeps the steps it completed.
+    if (!emit || until || !e?.trace?.length) throw e;
+    return maskPreviewData({ trace: e.trace, sends: 0, failure: { node: e.node, message: String(e.message) } }, sampleSecrets);
   }
   const { trace, input: bindings } = result.value;
   if (selected) {
@@ -109,6 +118,7 @@ export async function testDraft(db: any, input: Data, now: Date) {
     }
     return { preview: mapping(selected, bindings, graph) };
   }
-  const secrets = collectSecretStrings(bindings ?? sample);
-  return maskPreviewData({ trace, sends: 0 }, secrets);
+  const last = trace.at(-1);
+  const failure = last?.port === 'error' ? { failure: { node: last.id, message: last.result } } : {};
+  return maskPreviewData({ trace, sends: 0, ...failure }, sampleSecrets);
 }

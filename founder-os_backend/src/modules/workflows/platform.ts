@@ -6,7 +6,7 @@ import { delegatedGraph,organize,permit,requireAccess,visibility } from './acces
 import { previewRecords } from './records';
 import { analytics } from './analytics';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
-import type { Data } from './engine';
+import type { Data,RunEvent } from './engine';
 import { health,reviewPage,resolveIssue,saveCase } from './operations';
 import { archiveWorkflow,bulkWorkflow,facets,renameFolder,workflowDependencies,workflowDiff } from './organization';
 import { convertRule } from './ops-convert';
@@ -55,7 +55,7 @@ export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest)
   throw Object.assign(new Error('Unknown workflow query'),{status:400});
 }
 
-export async function operate(env:any,me:MeResponse,input:Data) {
+export async function operate(env:any,me:MeResponse,input:Data,emit?:(event:RunEvent)=>void) {
   const {id,action}=input,db=env.DB,actor=me.user.id;
   permit(!me.actingAs||action==='test');
   if(['saveCase','removeCase'].includes(action)) {
@@ -99,5 +99,5 @@ export async function operate(env:any,me:MeResponse,input:Data) {
   if(['archive','restore'].includes(action)) return archiveWorkflow(db,actor,input);
   if(['shadow','editRoute','publishRoute','cutover','rollback'].includes(action)) return migrateRule(env,actor,input,new Date());
   if(action==='convert') return convertRule(env,actor,input,new Date());
-  return command(env,actor,input);
+  return command(env,actor,input,new Date(),emit);
 }

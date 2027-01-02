@@ -2,7 +2,7 @@ import type { Hono } from 'hono';
 import { adminGuard, notifyLive, LiveEvent, type Bindings } from '../context';
 import { getViewer,requireViewer } from '../viewer';
 import { readPlatform,operate } from '../../modules/workflows/platform';
-import { readBody, writeError } from '../http';
+import { eventStream, readBody, writeError } from '../http';
 import { parsePageQuery } from '../../shared/paging';
 import { bindGatewayContext } from '../../modules/integrations/gateway';
 import { canUseQuotes } from '../../modules/core-quote/scopes';
@@ -42,7 +42,9 @@ export function registerMessagingRoutes(app: Hono<{ Bindings: Bindings }>) {
     try {
       const input=await readBody(c);
       bindGatewayContext({db:c.env.DB,env:c.env as any});
-      const result=await operate(c.env,await requireViewer(c),input);
+      const viewer=await requireViewer(c);
+      if(input.action==='test'&&input.stream) return eventStream(send=>operate(c.env,viewer,input,send));
+      const result=await operate(c.env,viewer,input);
       if(input.action!=='test' && result!==0) notifyLive(c,{type:LiveEvent.Integrations});
       return c.json({ok:true,...(typeof result==='object'?result:{})});
     } catch(e) {return writeError(c,e,'Workflow action failed');}

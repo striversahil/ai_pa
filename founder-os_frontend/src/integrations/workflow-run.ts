@@ -1,0 +1,57 @@
+import { edgeId } from './workflow-editor';
+import type { Trace } from './workflows';
+
+// What the canvas knows about a test run. Every state comes from an engine
+// event (mirror: RunEvent in modules/workflows/simulate.ts); nothing is guessed.
+export type RunEvent=
+  |{type:'started';seq:number;id:string;kind:string;from?:string;port?:string}
+  |{type:'finished';seq:number;step:Trace};
+export type RunFailure={node:string;message:string};
+export type RunResult={trace:Trace[];failure?:RunFailure};
+export type NodeTone='running'|'success'|'failed'|'waiting'|'skipped';
+export type NodeRun={status:NodeTone;kind?:string;message?:string};
+export type RunState={running:boolean;seq:number;trace:Trace[];nodes:Record<string,NodeRun>;
+  crossed:string[];current?:string;active?:string;failure?:RunFailure;error?:string};
+
+export const linkId=(from:string,port:string,to:string)=>edgeId({from,port,to});
+export const idleRun:RunState={running:false,seq:0,trace:[],nodes:{},crossed:[]};
+export const beginRun=():RunState=>({...idleRun,running:true});
+
+export function stepTone(step:Trace):Exclude<NodeTone,'running'> {
+  const outcome=String(step.outcome||'');
+  if(step.port==='error'||['error','held','uncertain'].includes(outcome)) return 'failed';
+  if(outcome==='skipped') return 'skipped';
+  return ['waiting','approval','paused'].includes(outcome)?'waiting':'success';
+}
+
+function settle(previous:NodeRun|undefined,step:Trace):NodeRun {
+  const status=stepTone(step);
+  if(status==='failed') return {status,message:step.result};
+  // One failed loop item must stay visible after later items succeed.
+  return previous?.message?{status:'failed',message:previous.message}:{status};
+}
+
+export function applyEvent(state:RunState,event:RunEvent):RunState {
+  if(event.seq<=state.seq) return state;
+  if(event.type==='started') {
+    const current=event.from?linkId(event.from,event.port||'next',event.id):undefined;
+    return {...state,seq:event.seq,active:event.id,current,
+      crossed:current&&!state.crossed.includes(current)?[...state.crossed,current]:state.crossed,
+      nodes:{...state.nodes,[event.id]:{status:'running',kind:event.kind,message:state.nodes[event.id]?.message}}};
+  }
+  const {step}=event;
+  return {...state,seq:event.seq,active:undefined,trace:[...state.trace,step],
+    nodes:{...state.nodes,[step.id]:settle(state.nodes[step.id],step)}};
+}
+
+/** Drop any step that started but never reported back. */
+const settled=(nodes:RunState['nodes'])=>Object.fromEntries(Object.entries(nodes).filter(([,n])=>n.status!=='running'));
+
+export function finishRun(state:RunState,{trace,failure}:RunResult):RunState {
+  const nodes:RunState['nodes']=settled(state.nodes);
+  if(failure?.node) nodes[failure.node]={status:'failed',message:failure.message};
+  return {...state,running:false,current:undefined,active:undefined,trace,failure,nodes};
+}
+
+export const stopRun=(state:RunState,error:string):RunState=>
+  ({...state,running:false,current:undefined,active:undefined,nodes:settled(state.nodes),error});

@@ -42,3 +42,22 @@ export function writeError(
   if (opts?.rethrowUnknown) throw e;
   return c.json({ error: (e as any)?.message ?? fallback }, (opts?.status ?? 400) as any);
 }
+
+/** Stream progress as server-sent events, then exactly one `done` or `error`. */
+export function eventStream(run: (send: (message: unknown) => void) => Promise<unknown>): Response {
+  const stream = new ReadableStream({
+    async start(controller) {
+      const encoder = new TextEncoder();
+      // The reader may already be gone; the work itself still finishes.
+      const send = (message: unknown) => {
+        try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(message)}\n\n`)); } catch { /* closed */ }
+      };
+      try { send({ type: 'done', result: await run(send) }); }
+      catch (e: any) { send({ type: 'error', error: String(e?.message ?? e).slice(0, 500) }); }
+      finally { try { controller.close(); } catch { /* closed */ } }
+    },
+  });
+  return new Response(stream, { headers: {
+    'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no',
+  } });
+}

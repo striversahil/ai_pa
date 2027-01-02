@@ -9,6 +9,13 @@ import { resolveTypedNode } from './typed-values';
 import { decide,eligible,loopItems,matches,route,validate } from './engine';
 import { sources,actions,trigger,outputs,context,type Source,type Data,type Step,type Graph,type Trace } from './registry';
 
+/** Reported as the walker reaches each step, so a canvas can follow a real run.
+ * mirror: founder-os_frontend/src/integrations/workflow-run.ts RunEvent */
+export type RunEvent=
+  |{type:'started';seq:number;id:string;kind:string;from?:string;port?:string}
+  |{type:'finished';seq:number;step:Trace};
+type Unnumbered<T>=T extends any?Omit<T,'seq'>:never;
+
 export function simulate(g:Graph,sample:Data) {
   const result=simulation(g,sample).next();
   check(result.done,'Unexpected CRM read in JSON simulation');
@@ -16,7 +23,7 @@ export function simulate(g:Graph,sample:Data) {
 }
 // Yield only read-only lookups when the user selected a CRM record. JSON
 // simulations stay synchronous and never touch the database or action services.
-export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=false):
+export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=false,emit?:(event:RunEvent)=>void):
   Generator<{node:Step;now:Date;state:Data},{trace:Trace[];input?:Data;output?:Data},Data> {
   validate(g,!until);
   const t = trigger(g), trace:Trace[]=[];
@@ -26,23 +33,39 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
   if (sample.customer&&t.source!=='customer') raw.customer = sample.customer;
   const data = context(t.source,raw,start);
   const loops:Loop[] = [];
-  let n:Step|undefined = t, guard = 0;
+  let n:Step|undefined = t, guard = 0, seq = 0;
+  let at:Step|undefined, via:{id:string;port:string}|undefined;
+  const report = (event:Unnumbered<RunEvent>) => emit?.({...event,seq:++seq} as RunEvent);
+  const arrive = (node:Step) => {
+    at=node;
+    const links=via?g.edges.filter(e=>e.from===via!.id&&e.to===node.id):[];
+    const link=links.find(e=>e.port===via!.port)||links[0];
+    if(node.kind!=='note') report({type:'started',id:node.id,kind:node.kind,...(link?{from:link.from,port:link.port}:{})});
+  };
   let state:Data = {...data,nodes:{}};
   let input:Data|undefined;
   const put = (extra:Data) => { state = {...state,...extra}; };
   const step = (node:Step,result:string,port:string,out:Data={port},outcome='ok'):Trace => {
     put({nodes:snapshot(state.nodes,node,out)});
     for(const loop of loops) (loop.visited??=[]).push(node.id);
-    return {id:node.id,kind:node.kind,at:now.toISOString(),result,port,output:JSON.stringify(out),...(outcome!=='ok'?{outcome}:{})};
+    const entry:Trace={id:node.id,kind:node.kind,at:now.toISOString(),result,port,output:JSON.stringify(out),...(outcome!=='ok'?{outcome}:{})};
+    via={id:node.id,port};
+    report({type:'finished',step:entry});
+    return entry;
   };
   const target = (node:Step,port:string) => outputs(g,node).find(e=>e.port===port)?.to;
+  const leave = (loop:Loop,failure?:string) => {
+    const next=finishItem(loop,state,failure);
+    via={id:loop.node,port:next.done?'done':loop.ports?.[loop.index]||'next'};
+    return next;
+  };
   const fail = (node:Step,message:string) => {
     trace.push(step(node,message,'error',{error:message}));
     for(let i=loops.length-1;i>=0;i--) {
       const loop=loops[i];
       if(loop.routes||loop.errors!=='continue') continue;
       loops.splice(i+1);
-      const next=finishItem(loop,state,message);
+      const next=leave(loop,message);
       if(next.done) loops.splice(i,1);
       put(next.patch);
       n=g.nodes.find(x=>x.id===next.id);
@@ -50,17 +73,19 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
     }
     return false;
   };
+  try {
   while (guard++ < 500) {
     if(input) return {trace,input,output:state.nodes[until]};
     if (!n) {
       if (!loops.length) break;
-      const next=finishItem(loops.at(-1)!,state);
+      const next=leave(loops.at(-1)!);
       if(next.done) loops.pop();
       put(next.patch);
       n=g.nodes.find(x=>x.id===next.id);
       continue;
     }
     if(n.id===until&&n.kind==='trigger'&&!testNode) return {trace,input:state};
+    arrive(n);
     if (!eligible(t,state,now)) { trace.push(step(n,'Exit condition met','')); break; }
     if(n.id===until) {
       if(!testNode) return {trace,input:state};
@@ -195,7 +220,7 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
         const missing = n.kind==='email'&&!resolveFieldSelection(n.toField||'email',state)?'email':['campaign','whatsapp'].includes(n.kind)&&!resolveFieldSelection(n.phoneField||'phone',state)?'phone':'';
         const selected=crm&&['task','notify'].includes(n.kind)&&n.recipient?yield {node:n,now,state}:{};
         const out=simulatedAction({...n,employee:selected.employee||recipient(n,state)},content,now,{...state,entityType:sources[t.source as Source]});
-        trace.push(step(n,`${missing?'Would hold · missing '+missing:'Preview'} · ${n.kind}: ${interpolate(n.subject||'',state)} ${content}`,'next',out));
+        trace.push(step(n,`${missing?'Would hold · missing '+missing:'Preview'} · ${n.kind}: ${interpolate(n.subject||'',state)} ${content}`,'next',out,missing?'held':'ok'));
       } catch (e:any) { if(!fail(n,e.message)) break; continue; }
       const id = target(n,'next'); n = g.nodes.find(x=>x.id===id); continue;
     }
@@ -204,5 +229,11 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
     trace.push(step(n,`Preview · ${n.kind}`,'next')); const id = target(n,'next'); n = g.nodes.find(x=>x.id===id);
   }
   check(guard<=500,'Simulation step limit reached');
+  } catch(e:any) {
+    // Keep what already ran: the caller shows completed steps and this failure.
+    const last=trace.at(-1);
+    if(at&&!(last?.id===at.id&&last.port==='error')) trace.push(step(at,String(e.message),'error',{error:String(e.message)}));
+    throw Object.assign(e,{trace,node:at?.id});
+  }
   return {trace,input,output:input?state.nodes[until]:undefined};
 }

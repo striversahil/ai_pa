@@ -2,7 +2,7 @@ import { pagedQuery,searchClause,type PageRequest } from '../../shared/paging';
 import { record } from '../ap-flow/messaging/audit';
 import { destination,requireInput as check } from '../ap-flow/messaging/pure';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
-import { UPDATE_FIELDS,fieldList,ops,sources,validate,nextSlot,trigger,type Data,type Graph } from './engine';
+import { UPDATE_FIELDS,fieldList,ops,sources,validate,nextSlot,trigger,type Data,type Graph,type RunEvent } from './engine';
 import { businessEvents,transitions } from './events';
 import { testDraft } from './preview';
 import { enrollment } from './runner';
@@ -132,9 +132,9 @@ async function controlRun(db:any,actor:string,input:Data,now:Date) {
   check(await record(db,actor,id,action,[db.prepare(`UPDATE hlp_workflow_run SET state=?,stamp=?,reason='' WHERE id=? AND state=? AND stamp=?`)
     .bind(state,now.toISOString(),id,r.state,r.stamp)]),'Execution changed');
 }
-export async function command(env:any,actor:string,input:Data,now=new Date()) {
+export async function command(env:any,actor:string,input:Data,now=new Date(),emit?:(event:RunEvent)=>void) {
   const {action,id,revision}=input,db=env.DB;
-  if(action==='test') return testDraft(db,input,now);
+  if(action==='test') return testDraft(db,input,now,emit);
   if(action==='validate') {
     try { validate(input.graph as Graph,true); return {valid:true,errors:[]} as any; }
     catch(e:any) { return {valid:false,errors:[String(e?.message||'Invalid workflow')]} as any; }

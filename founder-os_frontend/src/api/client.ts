@@ -21,6 +21,29 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return res.json();
 }
 
+/** POST whose response arrives as server-sent events (backend: http.ts#eventStream). */
+export async function* streamPost<T>(path: string, body: object, signal?: AbortSignal): AsyncGenerator<T> {
+  const res = await fetch(joinPath(path), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+  });
+  if (!res.ok || !res.body) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new Error(err.error || `HTTP ${res.status}`);
+  }
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const messages = buffer.split('\n\n');
+      buffer = messages.pop() ?? '';
+      for (const message of messages) if (message.startsWith('data: ')) yield JSON.parse(message.slice(6)) as T;
+      if (done) return;
+    }
+  } finally { void reader.cancel().catch(() => undefined); }
+}
+
 export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body?: any) => request<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
