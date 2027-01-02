@@ -1,9 +1,11 @@
 // shared/setting-counter.ts — an atomic integer counter on one `Setting` row.
 //
-// Compare-and-swap on the stored value (updateMany WHERE value = old), so two
-// concurrent allocations can never hand out the same number. Same algorithm
-// as the enquiry daily counter (modules/enquiries/store-prisma.ts
-// allocateDailyNo) — follow-up: move that one onto this helper.
+// The increment and the read are ONE SQL statement (`INSERT … ON CONFLICT DO
+// UPDATE … RETURNING`), so concurrent callers always receive distinct,
+// consecutive values. The old read → compare-and-swap loop gave up with
+// "could not allocate a number" after six lost races (e.g. first quotes of a
+// new month / parallel Create taps). Works on both D1 (SQLite) and Postgres;
+// the D1 shim translates $n params and NOW().
 import { prisma } from './prisma';
 
 const db = () => prisma as any;
@@ -21,19 +23,20 @@ export async function setCounterNext(key: string, next: number): Promise<void> {
   await db().setting.upsert({ where: { key }, update: { value }, create: { key, value } });
 }
 
-/** Increment and return the new value (1 for a fresh key). */
+/** Atomically increment and return the new value (1 for a fresh key). */
 export async function allocateCounter(key: string): Promise<number> {
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const cur: any = await db().setting.findUnique({ where: { key } }).catch(() => null);
-    try {
-      if (!cur) {
-        await db().setting.create({ data: { key, value: '1' } });
-        return 1;
-      }
-      const next = Math.max(0, Math.floor(Number(cur.value) || 0)) + 1;
-      const res = await db().setting.updateMany({ where: { key, value: String(cur.value) }, data: { value: String(next) } });
-      if (res?.count === 1) return next;
-    } catch { /* lost the race — retry */ }
+  try {
+    const rows = await db().$queryRawUnsafe(
+      `INSERT INTO "Setting" ("key", "value", "updatedAt") VALUES ($1, '1', NOW())
+       ON CONFLICT ("key") DO UPDATE
+         SET "value" = CAST("value" AS INTEGER) + 1, "updatedAt" = NOW()
+       RETURNING "value"`,
+      key,
+    ) as Array<{ value?: unknown }>;
+    const next = Number(rows?.[0]?.value);
+    if (!Number.isFinite(next) || next < 1) throw new Error('counter returned no value');
+    return Math.floor(next);
+  } catch (e) {
+    throw Object.assign(new Error(`could not allocate a number for ${key}`), { status: 503, cause: e });
   }
-  throw Object.assign(new Error(`could not allocate a number for ${key}`), { status: 503 });
 }
