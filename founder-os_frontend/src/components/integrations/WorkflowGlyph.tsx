@@ -19,5 +19,5 @@ export function glyph(name: string, size = 20) {
 /** A trigger shows what starts it; every other step shows its own kind. */
 export function stepIcon(n: Step) {
   if (n.kind !== 'trigger') return n.kind;
-  return n.source === 'input' ? 'manual' : n.mode === 'schedule' ? 'schedule' : n.source === 'inbox' ? 'whatsapp' : n.source === 'work' ? 'task' : n.source || 'trigger';
+  return n.mode === 'schedule' ? 'schedule' : n.source === 'input' ? 'manual' : n.source === 'inbox' ? 'whatsapp' : n.source === 'work' ? 'task' : n.source || 'trigger';
 }

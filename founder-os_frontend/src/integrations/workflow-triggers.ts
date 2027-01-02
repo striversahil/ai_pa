@@ -15,6 +15,16 @@ const RECORDS: Record<string, { one: string; many: string; icon: string }> = {
   inbox: { one: 'WhatsApp message', many: 'WhatsApp messages', icon: 'whatsapp' }, event: { one: 'business event', many: 'business events', icon: 'event' },
 };
 const STAGES: Record<string, string> = { status: 'status', rateStatus: 'rate status', stage: 'stage', pipelineStage: 'pipeline stage', priority: 'priority' };
+/** mirror: founder-os_backend/src/modules/workflows/schedule.ts INTERVALS */
+export const INTERVALS = [5, 10, 15, 20, 30, 60, 120, 180, 240, 360, 720];
+export const everyText = (minutes: number) => minutes < 60 ? `${minutes} minutes` : minutes === 60 ? 'hour' : `${minutes / 60} hours`;
+/** Whether moves between values of this field are recorded, so From and To can be used. */
+export const hasStageMoves = (library: Library, source?: string, field?: string) => !!library.stages?.[source || '']?.includes(field || '');
+export function scheduleText(t: Step): string {
+  const times = String(t.times || '').split(',').map(s => s.trim()).filter(Boolean).join(', ');
+  if (t.repeat === 'interval') return `Every ${everyText(Number(t.every) || 60)}${t.opens || t.closes ? `, ${t.opens || '00:00'}–${t.closes || '23:59'} IST` : ''}`;
+  return t.repeat === 'monthly' ? `Day ${String(t.dates || '').split(',').map(s => s.trim()).join(', ')} at ${times} IST` : `${times} IST`;
+}
 const article = (word: string) => `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`;
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const named = (source?: string) => RECORDS[source || ''] || { one: source || 'record', many: `${source || 'record'}s`, icon: 'event' };
@@ -31,17 +41,21 @@ export const recordName = (ref?: string) => !ref ? '—' : ref.startsWith('input
 
 export function triggerTitle(t: Step): string {
   const { one, many } = named(t.source);
+  if (t.mode === 'schedule') return 'On a schedule';
   if (recordFree(t.source)) return 'When run manually';
   if (t.mode === 'manual') return `When run on ${article(one)}`;
-  if (t.mode === 'schedule') return 'On a schedule';
   if (t.mode === 'business' || t.mode === 'handover') return t.eventType ? eventName(String(t.eventType)) : 'On a business event';
   if (t.source === 'inbox') return 'When a WhatsApp message arrives';
-  if (t.mode === 'changed') return `When ${one} ${STAGES[String(t.field)] || t.field} changes`;
+  if (t.mode === 'changed') {
+    const from = String(t.fromValue || '').trim(), to = String(t.toValue || '').trim(), what = `When ${one} ${STAGES[String(t.field)] || t.field}`;
+    return from || to ? `${what} moves${from ? ` from ${from}` : ''}${to ? ` to ${to}` : ''}` : `${what} changes`;
+  }
   return `When ${article(one)} is ${t.mode || 'created'}`;
 }
 export function triggerText(t: Step): string {
+  if (t.mode === 'schedule') return recordFree(t.source) ? scheduleText(t) : `${scheduleText(t)} · ${named(t.source).many}`;
   if (recordFree(t.source)) { const n = startFields(t).length; return n ? `Asks for ${n} field${n > 1 ? 's' : ''}` : 'No CRM record needed'; }
-  return t.mode === 'schedule' ? `${t.times || ''} IST · ${named(t.source).many}` : capital(named(t.source).many);
+  return capital(named(t.source).many);
 }
 
 export const manualTriggers = (): TriggerChoice[] => [
@@ -53,15 +67,22 @@ export const whatsappTrigger: TriggerChoice = { key: 'inbox', title: 'On WhatsAp
 /** Created, updated and stage changes for every CRM record type the server knows. */
 export function recordTriggers(library: Library): { title: string; entries: TriggerChoice[] }[] {
   return Object.keys(library.fields).filter(s => RECORDS[s] && !['payments', 'inbox', 'event'].includes(s)).map(source => {
-    const { one, icon } = named(source), fields = library.fields[source] || [];
+    const { one, icon } = named(source);
     const make = (key: string, title: string, text: string, trigger: Partial<Step>): TriggerChoice => ({ key: `${source}-${key}`, title, text, icon, words: `${one} crm event`, trigger: { source, ...trigger } });
     return { title: capital(named(source).many), entries: [
       make('created', `${capital(one)} created`, `Runs once for each new ${one}`, { mode: 'created' }),
-      ...Object.keys(STAGES).filter(f => fields.includes(f)).map(f => make(`changed-${f}`, `${capital(one)} ${STAGES[f]} changed`, `Runs when the ${STAGES[f]} moves to another value`, { mode: 'changed', field: f })),
+      ...Object.keys(STAGES).filter(f => hasStageMoves(library, source, f)).map(f => make(`changed-${f}`, `${capital(one)} ${STAGES[f]} changed`, `Runs on every change, or only when it moves from one ${STAGES[f]} to another`, { mode: 'changed', field: f })),
       make('updated', `${capital(one)} updated`, `Runs when any detail of ${article(one)} changes`, { mode: 'updated' }),
     ] };
   });
 }
+/** One run per set time, with no CRM record. */
+export const timedTriggers = (): TriggerChoice[] => {
+  const make = (key: string, title: string, text: string, trigger: Partial<Step>): TriggerChoice => ({ key, title, text, icon: 'schedule', words: 'time timer daily weekly cron', trigger: { source: 'input', mode: 'schedule', times: '10:00', days: '123456', ...trigger } });
+  return [make('timed-times', 'At set times', 'Runs once at each time you choose, on the days you choose', {}),
+    make('timed-interval', 'Every few minutes or hours', 'Runs again and again, with optional working hours', { repeat: 'interval', every: 60 }),
+    make('timed-monthly', 'On dates of the month', 'Runs on dates such as the 1st and 15th', { repeat: 'monthly', dates: '1' })];
+};
 export function scheduleTriggers(library: Library): TriggerChoice[] {
   return Object.keys(library.fields).filter(s => RECORDS[s] && !['inbox', 'event'].includes(s)).map(source => {
     const { many, icon } = named(source);

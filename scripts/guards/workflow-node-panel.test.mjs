@@ -6,8 +6,8 @@ import {join} from 'node:path';
 import {FRONTEND_SRC,bundleToFile,bundleWorkerToFile} from './_bundle.mjs';
 const load=file=>import(bundleToFile(join(FRONTEND_SRC,'integrations',file),{alias:{'@':FRONTEND_SRC}}));
 const cat=await load('workflow-catalog.ts'),trig=await load('workflow-triggers.ts'),ui=await load('workflows.ts');
-const be=await import(await bundleWorkerToFile([['validate,sources,fieldList','modules/workflows/engine.ts'],['businessEvents','modules/workflows/events.ts'],['AI_OPS,kinds','modules/workflows/registry.ts'],['INPUT_TYPES','modules/workflows/inputs.ts']]));
-const library={root:true,sandbox:false,ops:[],employees:[],workflows:[],updates:{},businessEvents:be.businessEvents,
+const be=await import(await bundleWorkerToFile([['validate,sources,fieldList','modules/workflows/engine.ts'],['businessEvents','modules/workflows/events.ts'],['AI_OPS,kinds,STAGE_FIELDS','modules/workflows/registry.ts'],['INTERVALS','modules/workflows/schedule.ts'],['INPUT_TYPES','modules/workflows/inputs.ts']]));
+const library={root:true,sandbox:false,ops:[],employees:[],workflows:[],updates:{},businessEvents:be.businessEvents,stages:be.STAGE_FIELDS,
   fields:Object.fromEntries(Object.keys(be.sources).map(s=>[s,be.fieldList(s)]))};
 const main=cat.mainShelf(library,'quotation'),all=cat.searchShelf(main,'');
 
@@ -28,7 +28,19 @@ test('every trigger offered is one the engine accepts',()=>{
     assert.ok(trig.triggerTitle(g.nodes[0])&&!/undefined/.test(trig.triggerTitle(g.nodes[0])+trig.triggerText(g.nodes[0])),e.title);
   }
   assert.ok(triggers.some(e=>e.trigger.source==='inbox'));
-  assert.deepEqual(trig.START_TYPES,be.INPUT_TYPES);
+  assert.deepEqual(trig.START_TYPES,be.INPUT_TYPES);assert.deepEqual(trig.INTERVALS,be.INTERVALS);
+  const stages=triggers.filter(e=>e.trigger.mode==='changed').map(e=>`${e.trigger.source}.${e.trigger.field}`);
+  assert.deepEqual(stages.sort(),Object.entries(be.STAGE_FIELDS).flatMap(([s,f])=>f.map(x=>`${s}.${x}`)).sort(),'a stage that is never recorded would never fire');
+});
+test('schedules and stage moves say what they do',()=>{
+  const t=x=>({id:'s',kind:'trigger',...x}),timed=trig.timedTriggers().map(c=>t(c.trigger));
+  assert.deepEqual(timed.map(trig.triggerTitle),Array(3).fill('On a schedule'));
+  assert.deepEqual(timed.map(trig.triggerText),['10:00 IST','Every hour','Day 1 at 10:00 IST']);
+  assert.equal(trig.triggerText(t({source:'quotation',mode:'schedule',times:'10:00,16:00'})),'10:00, 16:00 IST · quotations');
+  const move=x=>trig.triggerTitle(t({source:'enquiry',mode:'changed',field:'rateStatus',...x}));
+  assert.equal(move({}),'When enquiry rate status changes');
+  assert.equal(move({fromValue:'pending',toValue:'quoted'}),'When enquiry rate status moves from pending to quoted');
+  assert.equal(move({toValue:'quoted'}),'When enquiry rate status moves to quoted');
 });
 test('changing the trigger keeps its place and connections and drops old settings',()=>{
   const g=ui.starters('')[1],next=trig.setTrigger(g,trig.manualTriggers()[0].trigger);

@@ -15,7 +15,7 @@ export type ListRow={id:string;revision:number;name:string;live:number;enabled:n
   archived?:boolean;manual:number;workflow?:string;started?:string;state:string;ref:string;due:string;stamp:string;reason:string;error:string;node:string;trace:string};
 export type Graph={name:string;account:string;nodes:Step[];edges:{from:string;to:string;port:string}[]};
 export type Draft={id?:string;revision?:number;graph:Graph;rights?:string[];versions?:{revision:number;publishedAt:string}[];classification?:string};
-export type Library={sandbox:boolean;accounts?:string[];fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[];
+export type Library={sandbox:boolean;stages?:Record<string,string[]>;accounts?:string[];fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[];
   root?:boolean;empty?:boolean;roles?:{key:string;label:string}[];owners?:{id:string;name:string;email:string}[];
   workflows:{id:string;name:string;revision:number}[];updates:Record<string,string[]>;
   businessEvents?:Record<string,string[]>;transitions?:string[];templates?:WorkflowTemplate[];
@@ -54,10 +54,11 @@ export const getDraft=(id:string,revision='')=>api.get<Draft>(`${path}?kind=deta
 export const getAnalytics=(workflow='',days=30)=>api.get<Analytics>(`${path}?kind=analytics&workflow=${encodeURIComponent(workflow)}&days=${days}`);
 export const getHealth=()=>api.get<WorkflowHealth>(path+'?kind=health');
 export const getCases=(id:string)=>api.get<{name:string;sample:string}[]>(`${path}?kind=cases&id=${encodeURIComponent(id)}`);
+export const getStageValues=(source:string,field:string)=>api.get<string[]>(`${path}?kind=stageValues&source=${encodeURIComponent(source)}&field=${encodeURIComponent(field)}`);
 export const getFacets=()=>api.get<WorkflowFacets>(path+'?kind=folders');
 export const getDiff=(id:string,from='',to='')=>api.get<WorkflowDiff>(`${path}?kind=diff&id=${encodeURIComponent(id)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
 export const getDependencies=(id:string)=>api.get<WorkflowDependencies>(`${path}?kind=dependencies&id=${encodeURIComponent(id)}`);
-export const command=(action:string,params:object={})=>api.post<{id:string;revision:number;trace:Trace[];runId?:string;valid?:boolean;errors?:string[]}>(path,{action,...params});
+export const command=(action:string,params:object={})=>api.post<{id:string;revision:number;trace:Trace[];runId?:string;started?:number;valid?:boolean;errors?:string[]}>(path,{action,...params});
 export const getRun=(id:string)=>api.get<{rows:ListRow[]}>(`${path}?kind=runs&run=${encodeURIComponent(id)}`).then(page=>page.rows[0] as ListRow|undefined);
 export const CLASSIFICATIONS=['general-automation','task-automation','sla-policy','escalation-policy','notification-policy','event-resolution','sub-workflow'];
 export const labels:Record<string,string>={trigger:'Start',condition:'If / else',filter:'Filter records',wait:'Wait',wait_event:'Wait until condition',

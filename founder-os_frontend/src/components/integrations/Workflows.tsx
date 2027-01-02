@@ -5,7 +5,7 @@ import {Workflow,Play,Plus} from 'lucide-react';
 import { Button,Pager,Badge } from '@/components/ui';
 import { usePagedQuery } from '@/hooks/usePagedQuery';
 import { useLiveQuery } from '@/hooks/useLiveData';
-import {getFacets,getLibrary,path,getDraft,starters,templateLibrary,command,type Draft,type Graph,type Trace,type ListRow} from '@/integrations/workflows';
+import {getFacets,getLibrary,path,getDraft,getRun,starters,templateLibrary,command,type Draft,type Graph,type Trace,type ListRow} from '@/integrations/workflows';
 import { inputClass,selectClass } from './gateway-ui';
 import { WorkflowAccess } from './WorkflowAccess';
 import { WorkflowStarterRecipient } from './WorkflowStarterRecipient';
@@ -25,14 +25,14 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
   const q=usePagedQuery<ListRow>(path,{events:['integrations'],filters:{kind,group,...filters}});
   const lib=useLiveQuery(getLibrary,{events:[],deps:[]});
   const facets=useLiveQuery(getFacets,{events:['integrations'],deps:[]});
-  const [draft,open]=useState<Draft|null>(null),[error,warn]=useState(''),[busy,lock]=useState(false);
+  const [draft,open]=useState<Draft|null>(null),[error,warn]=useState(''),[told,tell]=useState(''),[busy,lock]=useState(false);
   const [proof,setProof]=useState(''),[starting,begin]=useState<ListRow>();
   const [legacy,setLegacy]=useState(false),[asking,ask]=useState<Graph>();
   const [selected,select]=useState<string[]>([]),[bulkFolder,setBulkFolder]=useState(''),[bulkLabel,setBulkLabel]=useState('');
   const [renameFrom,setRenameFrom]=useState(''),[renameTo,setRenameTo]=useState('');
   const [diff,compare]=useState<ListRow>(),[deps,depend]=useState<ListRow>(),[inspect,viewRun]=useState<ListRow>();
   async function act(fn:()=>Promise<unknown>) {
-    warn('');lock(true);try{await fn();q.refresh();}catch(e){warn(e instanceof Error?e.message:'Workflow unavailable');}finally{lock(false);}
+    warn('');tell('');lock(true);try{await fn();q.refresh();}catch(e){warn(e instanceof Error?e.message:'Workflow unavailable');}finally{lock(false);}
   }
   useEffect(()=>{
     if(!openId) return;
@@ -44,6 +44,13 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
     }).catch(e=>{if(live)warn(e instanceof Error?e.message:String(e));onOpened?.();}).finally(()=>{if(live)lock(false);});
     return ()=>{live=false;};
   },[openId]);
+  // Staging has no minute check, so a schedule or CRM event trigger is checked by hand.
+  async function checkNow(row:ListRow) {
+    const {started,runId}=await command('checkTrigger',{id:row.id});
+    if(!started) return tell(`${row.name}: nothing to run. ${row.slot?'No record matches its conditions.':'Nothing matching has happened since the last check.'}`);
+    tell(`${row.name}: started ${started} run${started>1?'s':''}. Nothing was sent.`);
+    const run=runId?await getRun(runId):undefined;if(run) viewRun(run);
+  }
   async function bulk(op:string,extra:Record<string,unknown>={}) {
     await act(async()=>{await command('bulk',{op,ids:selected,...extra});select([]);});
   }
@@ -84,7 +91,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
           <option value="">All classifications</option>{['general-automation','task-automation','sla-policy','escalation-policy','notification-policy','event-resolution','sub-workflow'].map(c=><option key={c} value={c}>{c.replace(/-/g,' ')}</option>)}
         </select>
         <select aria-label="Trigger source" className={`${selectClass} max-w-40`} value={filters.trigger||''} onChange={e=>set('trigger',e.target.value)}>
-          <option value="">All triggers</option>{['quotation','customer','enquiry','order','dispatch','payments','work','lead','inbox','event','input'].map(t=><option key={t} value={t}>{t==='input'?'manual, no record':t}</option>)}
+          <option value="">All triggers</option>{['quotation','customer','enquiry','order','dispatch','payments','work','lead','inbox','event','input'].map(t=><option key={t} value={t}>{t==='input'?'no CRM record':t}</option>)}
         </select>
         <label className="flex items-center gap-1"><input type="checkbox" checked={filters.failed==='1'} onChange={e=>set('failed',e.target.checked?'1':'')}/> Requires attention</label>
         <button className={`rounded px-2 py-1 ${filters.mine==='1'?'bg-indigo-500/15 text-indigo-500':''}`} onClick={()=>set('mine',filters.mine==='1'?'':'1')}>My workflows</button>
@@ -123,6 +130,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
         });}}/></label>
       </div></div>}
     {!!(error||q.error||lib.error)&&<p className="text-rose-500" role="alert">{String(error||q.error||lib.error)}</p>}
+    {!!told&&<p role="status" className="rounded-lg bg-indigo-500/10 p-2.5">{told}</p>}
     {q.loading&&!q.rows.length?<p>Loading…</p>:!q.rows.length&&<p className="p-6 text-center opacity-60">{flows?'No saved workflows yet.':'No executions here yet.'}</p>}
     {q.rows.map(row=>{
       const publish=row.rights.includes('publish'),run=row.rights.includes('run');
@@ -137,6 +145,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
             {archived?<Badge tone="neutral">Archived</Badge>:<Badge tone={row.enabled?'success':'neutral'}>{row.enabled?`Live v${row.live}`:row.live?'Paused':'Draft'}</Badge>}
             {!archived&&!!row.live&&publish&&(row.enabled?button('pause','Pause'):button('resume','Resume'))}
             {run&&!archived&&!!row.enabled&&row.manual===1&&<Button size="sm" icon={<Play size={13}/>} disabled={busy||!library} onClick={()=>begin(row)}>Run</Button>}
+            {run&&!archived&&!!row.enabled&&row.manual===0&&library?.sandbox&&<Button size="sm" icon={<Play size={13}/>} disabled={busy} title={row.slot?'Run as if its set time were now':'Look for matching CRM changes since the last check'} onClick={()=>void act(()=>checkNow(row))}>{row.slot?'Run as if due now':'Check now'}</Button>}
             {publish&&!archived&&button('archive','Archive')}
             {publish&&archived&&button('restore','Restore')}
             {root&&<Button size="sm" variant="secondary" onClick={()=>organize(row)}>Organize</Button>}

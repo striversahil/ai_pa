@@ -9,6 +9,7 @@ import { VisualNumberField } from './WorkflowVariableField';
 import { MESSAGING } from '@/integrations/workflow-catalog';
 import { recordFree,sourceFields,triggerTitle } from '@/integrations/workflow-triggers';
 import { StartFieldsEditor } from './WorkflowStartFields';
+import { ScheduleFields,StageMoveFields } from './WorkflowTriggerTiming';
 import { inputClass as input,selectClass as select,textareaClass } from './gateway-ui';
 
 const options=(items:string[])=>items.map(k=><option key={k} value={k}>{k}</option>);
@@ -50,7 +51,8 @@ export function Inspector({n,patch,source,library,account,nodes,connection,hideH
   const choose=(key:string,name:string,items:string[])=><label>{name}<select className={select} value={String(n[key]||'')} onChange={e=>edit(key,e.target.value)}>{options(items)}</select></label>;
   const toggle=(key:string,name:string)=><label><input type="checkbox" checked={!!n[key]} onChange={e=>edit(key,e.target.checked)}/> {name}</label>;
   const events=library.businessEvents?.[source]||[];
-  const modes=source==='payments'?['schedule','manual']:['created','updated','changed','schedule','manual',...(events.length?['business']:[])];
+  // A dispatch has no stored stage of its own, so a change on it would never fire.
+  const modes=source==='payments'?['schedule','manual']:['created','updated',...(library.stages?.[source]||n.mode==='changed'?['changed']:[]),'schedule','manual',...(events.length?['business']:[])];
   const transitions=library.transitions||['ACKNOWLEDGED','IN_PROGRESS','BLOCKED','DONE','CANCELLED','OPEN'];
   const employeeSelect=<label>Employee<select className={select} value={n.employee||''} onChange={e=>edit('employee',e.target.value)}><option value="">Choose recipient</option>{library.employees.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>;
   const recipientFields=(name:string)=>{
@@ -67,18 +69,17 @@ export function Inspector({n,patch,source,library,account,nodes,connection,hideH
   return <section className="space-y-3 text-xs [&_label]:block [&_label]:space-y-1">
     {!hideHeader&&<div className="flex items-center justify-between gap-2"><strong className="text-base">{labels[n.kind]}</strong>{n.kind!=='trigger'&&<label className="flex items-center gap-1 text-[10px]"><input type="checkbox" checked={!!n.disabled} onChange={e=>edit('disabled',e.target.checked)}/> Disabled</label>}</div>}
     {!hideName&&text('label','Node name')}
-    {free&&<><p><strong>{triggerTitle(n)}</strong> · starts from the Run button and needs no CRM record.</p><StartFieldsEditor n={n} patch={patch}/></>}
+    {free&&n.mode==='schedule'&&<><p>Runs once at each time below. It needs no CRM record; add <strong>Find CRM records</strong> next to work through a list.</p><ScheduleFields n={n} patch={patch}/></>}
+    {free&&n.mode!=='schedule'&&<><p><strong>{triggerTitle(n)}</strong> · starts from the Run button and needs no CRM record.</p><StartFieldsEditor n={n} patch={patch}/></>}
     {MESSAGING.includes(n.kind)&&<ConnectionField account={account} connection={connection}/>}
     {n.kind==='trigger'&&!free&&<>
-      <label>CRM source<select disabled={library.root===false} className={select} value={source} onChange={e=>patch({source:e.target.value,rules:[],mode:e.target.value==='payments'?'schedule':'created',field:'id',eventType:''})}>{options(Object.keys(library.fields))}</select></label>
+      <label>CRM source<select disabled={library.root===false} className={select} value={source} onChange={e=>patch({source:e.target.value,rules:[],mode:e.target.value==='payments'?'schedule':'created',field:library.stages?.[e.target.value]?.[0]||'id',eventType:'',fromValue:'',toValue:''})}>{options(Object.keys(library.fields))}</select></label>
       <label>Start when<select className={select} value={String(n.mode||'created')} onChange={e=>{const mode=e.target.value;patch({mode,...(mode==='business'?{eventType:n.eventType||events[0]||''}:{})});}}>{options(modes)}</select></label>
       {n.mode==='business'&&<label>Business event<select className={select} value={String(n.eventType||'')} onChange={e=>edit('eventType',e.target.value)}><option value="">Choose event</option>{events.map(k=><option key={k}>{k}</option>)}</select></label>}
-      {n.mode==='changed'&&choose('field','Field changes',fields.filter(f=>!f.includes('.')&&!['replied','slot','weekday'].includes(f)))}
-      {n.mode==='changed'&&toggle('includeCreated','Include newly created records')}
-      {n.mode==='schedule'&&<>{text('times','Time slots · IST (10:00,16:00)')}<div className="flex justify-between">{'SMTWTFS'.split('').map((day,i)=>{
-        const on=n.days?.includes(String(i));
-        return <button key={i} className={`size-7 rounded-full ${on?'bg-indigo-600 text-white':'bg-[var(--bg-input)]'}`} aria-pressed={on} onClick={()=>edit('days',on?n.days?.replace(String(i),''):(n.days||'')+i)}>{day}</button>;
-      })}</div></>}
+      {n.mode==='changed'&&<label>Field changes<select className={select} value={String(n.field||'')} onChange={e=>patch({field:e.target.value,fromValue:'',toValue:''})}>{options(fields.filter(f=>!/[.]/.test(f)&&!['replied','slot','weekday'].includes(f)))}</select></label>}
+      {n.mode==='changed'&&<StageMoveFields n={n} patch={patch} library={library}/>}
+      {n.mode==='changed'&&!n.fromValue&&!n.toValue&&toggle('includeCreated','Include newly created records')}
+      {n.mode==='schedule'&&<ScheduleFields n={n} patch={patch}/>}
       {toggle('once','Only once per record')}{toggle('stopReply','Stop on customer reply')}
       {source==='payments'&&toggle('onlyDue','Stop when overdue balance clears')}
       {text('cap','Recipient daily limit (1–10)','number')}
