@@ -1,6 +1,6 @@
 // Static workflow registry: sources, fields, node kinds and small pure helpers.
 // Kept separate from the interpreter so both stay under the file-size limit.
-import { kolkataDayString } from '../../shared/ist-time';
+export { nextSlot } from './schedule';
 
 export const sources = {
   event:'core_log',
@@ -26,6 +26,11 @@ export const fields = {
   dispatch:'id number client contact phone total region status invoiceFile salesperson createdAt',
   payments:'id client phone email region overdueAmount invoiceCount oldestDueDate advanceReceived totalReceivable status promisedDate customerId',
   inbox:'id phone client message type createdAt',
+};
+/** Stored stage fields whose moves are recorded. mirror: migrations/0311_workflow_stage_moves.sql */
+export const STAGE_FIELDS:Record<string,string[]> = {
+  quotation:['status'], customer:['status','pipelineStage'], lead:['status','stage'],
+  enquiry:['status','rateStatus','priority'], order:['status'], work:['status','priority'],
 };
 export const actions = ['whatsapp','campaign','email','task','notify'];
 export const kinds = ['trigger','condition','filter','router','switch','aggregate','transition','merge','sla','wait','wait_event','approval','foreach','run_workflow','stop','set_output','search','ai','update','note',...actions];
@@ -63,17 +68,6 @@ export function fieldList(source:Source|'input') {
   const keys = fields[source].split(' ');
   if (keys.includes('customerId')) keys.push(...fields.customer.split(' ').map(k=>'customer.'+k));
   return [...keys,'slot','weekday','replied'];
-}
-export function nextSlot(n:Step,after:Date) {
-  for (let offset=0;offset<=7;offset++) {
-    const day = kolkataDayString(new Date(after.getTime()+offset*86400000));
-    if (!n.days.includes(String(new Date(day).getUTCDay()))) continue;
-    for (const t of n.times.split(',').map((s:string)=>s.trim()).sort()) {
-      const at = new Date(`${day}T${t}:00+05:30`);
-      if (at>after) return at.toISOString();
-    }
-  }
-  throw new Error('No scheduled slot');
 }
 export function context(source:Source|'input',input:Data,started:string) {
   const local = new Date(Date.parse(started)+330*60000);

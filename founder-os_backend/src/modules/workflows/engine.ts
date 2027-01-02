@@ -8,6 +8,8 @@ export type { RunEvent } from './simulate';
 import { validateExtra } from './steps';
 import { checkEvent,transitions } from './events';
 import { recordFree,validateInputs } from './inputs';
+import { validateSchedule } from './schedule';
+import { validateStageMove } from './stage-moves';
 import { getPath,interpolate,validateReferences,type Loop } from './expressions';
 import { isExpressionValue,resolveTypedNode } from './typed-values';
 export { getPath,interpolate,resolveExpression } from './expressions';
@@ -40,10 +42,8 @@ export function validate(g:Graph,strict=true) {
   check(['created','updated','changed','schedule','manual','business','handover'].includes(start.mode),'Select a trigger');
   if (start.mode==='changed') check(base.includes(start.field) && !start.field.includes('.') && start.source!=='payments','Choose a stored field');
   if (start.source==='payments') check(['schedule','manual'].includes(start.mode),'Use a schedule for computed balances');
-  if (start.mode==='schedule') {
-    check(typeof start.times==='string' && start.times.split(',').every((s:string)=>time.test(s.trim())),'Use comma-separated HH:mm slots');
-    check(/^[0-6]+$/.test(start.days),'Choose weekdays');
-  }
+  if (start.mode==='schedule') validateSchedule(start);
+  validateStageMove(start);
   function validateRules(rules:Data[],fieldsFor:(f:string)=>boolean,depth=0) {
     check(depth<5 && Array.isArray(rules)&&rules.length && rules.length<=12,'Add a condition');
     for (const r of rules) {

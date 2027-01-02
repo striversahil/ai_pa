@@ -7,7 +7,7 @@ import { recipient } from './people';
 import { getPath,interpolate,namedOutputs,outputVars,snapshot,enterLoop,finishItem,resolveFieldSelection,type Loop } from './expressions';
 import { resolveTypedNode } from './typed-values';
 import { decide,eligible,loopItems,matches,route,validate } from './engine';
-import { recordFree,testInputs } from './inputs';
+import { recordFree,startedText,testInputs } from './inputs';
 import { closePaths,PATH_END,entityType,actions,trigger,outputs,context,type Data,type Step,type Graph,type Trace } from './registry';
 
 /** Reported as the walker reaches each step, so a canvas can follow a real run.
@@ -106,7 +106,7 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
       const changes = sample[key]?.[nodeId];
       if (changes) state = context(t.source,{...state,...changes},start);
     };
-    if (n.kind==='trigger') { trace.push(step(n,recordFree(t)?'Started manually':`${t.source} ${t.mode}`,'next',data)); n = g.nodes.find(x=>x.id===target(n!, 'next')); continue; }
+    if (n.kind==='trigger') { trace.push(step(n,startedText(t,data),'next',data)); n = g.nodes.find(x=>x.id===target(n!, 'next')); continue; }
     if(n.kind==='merge'||n.kind==='sla'||n.kind==='aggregate') {
       validateExtra(n,t.source);
       const extra=n.kind==='sla'&&crm?yield {node:n,now,state}:{};

@@ -29,7 +29,7 @@ export async function preparePublication(db:any,g:Graph,sandbox=false) {
       if(n.recipient==='field') check(n.employeePath,'Map the employee ID');
       if(['assignee','manager','head','departmentHead','taskAssignee'].includes(n.recipient)) check(t.source==='work','This recipient requires a task trigger');
       if(['department','team'].includes(n.recipient)) check(n.department,'Choose a department');
-      if(recordFree(t)) check(!['salesperson','owner','recordOwner','region'].includes(n.recipient),'Without a CRM record, choose a named person, role or department to notify');
+      if(recordFree(t)) check(!['salesperson','owner','recordOwner','region',...(t.mode==='schedule'?['actor']:[])].includes(n.recipient),'Without a CRM record, choose a named person, role or department to notify');
       if(n.recipient==='role') check(n.role,'Choose a role');
     }
   }

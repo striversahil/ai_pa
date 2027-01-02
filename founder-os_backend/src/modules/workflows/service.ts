@@ -2,6 +2,8 @@ import { pagedQuery,searchClause,type PageRequest } from '../../shared/paging';
 import { record } from '../ap-flow/messaging/audit';
 import { destination,requireInput as check } from '../ap-flow/messaging/pure';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
+import { STAGE_FIELDS } from './registry';
+import { stageMove } from './stage-moves';
 import { UPDATE_FIELDS,fieldList,ops,sources,validate,nextSlot,trigger,type Data,type Graph,type RunEvent } from './engine';
 import { businessEvents,transitions } from './events';
 import { testDraft } from './preview';
@@ -33,7 +35,7 @@ export async function library(env:any) {
       WHERE w.live IS NOT NULL AND w.enabled=1 AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)
       ORDER BY w.name LIMIT 100`).all(),
   ]);
-  return {sandbox:isolated(env),employees:employees.results,workflows:workflows.results,updates:UPDATE_FIELDS,ops,
+  return {sandbox:isolated(env),employees:employees.results,workflows:workflows.results,updates:UPDATE_FIELDS,ops,stages:STAGE_FIELDS,
     businessEvents,transitions,templates:slaTemplates(),
     features:{visualEditor:visualEditorEnabled(env)},
     nodeFields:fieldCatalog(),nodeOutputs,
@@ -174,7 +176,7 @@ export async function command(env:any,actor:string,input:Data,now=new Date(),emi
     await checkSubflows(db,graph,id,new Set([id]));
   }
   const slot=t.mode==='schedule'?nextSlot(t,now):'';
-  const writes=[db.prepare(`UPDATE hlp_workflow SET live=?,enabled=1,error='',slot=?,cursor=CASE WHEN ?='' THEN (SELECT IFNULL(MAX(rowid),0) FROM core_log) ELSE 0 END
+  const writes=[db.prepare(`UPDATE hlp_workflow SET live=?,enabled=1,error='',slot=?,cursor=CASE WHEN ?='' THEN (SELECT IFNULL(MAX(rowid),0) FROM ${stageMove(t)?'hlp_workflow_stage_move':'core_log'}) ELSE 0 END
     WHERE id=? AND revision=? AND ${resume?'enabled=0':'live IS NOT revision'}`).bind(resume?w.live:revision,slot,slot,id,revision)];
   if(!resume) writes.push(db.prepare(`INSERT OR IGNORE INTO hlp_workflow_version(workflow,revision,graph,publishedAt)
     SELECT id,revision,?,? FROM hlp_workflow WHERE id=? AND revision=? AND live=revision`).bind(JSON.stringify(graph),now.toISOString(),id,revision));

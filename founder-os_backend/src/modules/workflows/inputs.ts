@@ -7,11 +7,14 @@ import type { Data,Step } from './registry';
 export const INPUT_TYPES=['text','number','date','boolean'];
 /** A workflow that starts without any CRM record. */
 export const recordFree=(t:Step)=>t.source==='input';
+/** The trigger's line in a run or test. */
+export const startedText=(t:Step,data:Data)=>!recordFree(t)?`${t.source} ${t.mode}`:t.mode==='schedule'?`Started on schedule · ${data.slot} IST`:'Started manually';
 const accepts=(t:Step):Data[]=>Array.isArray(t.accepts)?t.accepts:[];
 const named=(f:Data)=>String(f.label||f.name);
 
 export function validateInputs(t:Step) {
-  if(recordFree(t)) check(t.mode==='manual','A workflow without a CRM record starts manually');
+  if(recordFree(t)) check(['manual','schedule'].includes(t.mode),'A workflow without a CRM record starts manually or on a schedule');
+  check(!recordFree(t)||t.mode==='manual'||!accepts(t).length,'A schedule cannot ask for values');
   check(t.accepts===undefined||Array.isArray(t.accepts)&&t.accepts.length<=20,'Ask for up to 20 fields');
   const names=accepts(t).map(f=>f?.name);
   check(names.every(n=>/^[a-zA-Z]\w{0,40}$/.test(String(n||'')))&&new Set(names).size===names.length,

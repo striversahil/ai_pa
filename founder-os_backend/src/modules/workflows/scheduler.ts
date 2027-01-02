@@ -1,6 +1,8 @@
 import { bindGatewayContext } from '../integrations/gateway';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
-import type { Data } from './engine';
+import { record } from '../ap-flow/messaging/audit';
+import { requireInput as check } from '../ap-flow/messaging/pure';
+import { trigger,type Data } from './engine';
 import { advance, enrollPage } from './runner';
 
 /** Carry a run that was just started, approved or retried as far as it can go now,
@@ -24,6 +26,31 @@ export async function drive(env:any,id:string,now:Date,budgetMs=15000) {
     if(!run) return;
     await advance(env,run,now);
   }
+}
+
+/** Staging has no cron. This does what the minute check would do for one workflow:
+ * finds what its trigger matches since the last check (a schedule counts as due now)
+ * and carries those runs on in the sandbox. */
+export async function checkTrigger(env:any,actor:string,id:string,now:Date) {
+  check(isolated(env),'Checking a trigger by hand works in the staging sandbox only');
+  const db=env.DB,read=()=>db.prepare(`SELECT w.id,w.cursor,w.slot,w.live,v.graph FROM hlp_workflow w
+    JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=w.live WHERE w.id=? AND w.enabled=1
+    AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)`).bind(id).first();
+  let w=await read();
+  const t=w&&trigger(JSON.parse(w.graph));
+  check(t&&!['manual','handover'].includes(t.mode),'Select a live workflow that starts by itself');
+  await record(db,actor,id,'check trigger',[db.prepare("UPDATE hlp_workflow SET error='' WHERE id=?").bind(id)]);
+  for(let i=0;i<20;i++) {
+    const cursor=w.cursor;
+    await enrollPage(db,w,now,t.mode==='schedule');
+    w=await read();
+    if(t.mode==='schedule'||!w||w.cursor===cursor) break;
+  }
+  const fresh=(await db.prepare(`SELECT id FROM hlp_workflow_run WHERE workflow=? AND state='waiting' AND node=? AND trace='[]'
+    ORDER BY rowid LIMIT 40`).bind(id,t.id).all()).results;
+  const end=Date.now()+15000;
+  for(const run of fresh) if(Date.now()<end) await drive(env,run.id,now,end-Date.now());
+  return {started:fresh.length,runId:fresh[0]?.id};
 }
 
 /** Minute-cron scheduler: enroll candidates, then proceed due executions with

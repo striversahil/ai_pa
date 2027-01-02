@@ -6,6 +6,7 @@ import { destination } from '../ap-flow/messaging/pure';
 import { sources,context,interpolate,matches,type Source,type Step,type Data } from './engine';
 import { taskLifecycle } from './events';
 import { recordFree } from './inputs';
+import { stageMove,stageMoves } from './stage-moves';
 import { pagedQuery,searchClause,type PageRequest } from '../../shared/paging';
 import { resolveTypedNode } from './typed-values';
 import { requireInput as check } from '../ap-flow/messaging/pure';
@@ -184,6 +185,7 @@ export async function candidates(db:any,t:Step,cursor:number,limit:number) {
       FROM core_log WHERE rowid>? AND eventType=? AND domain NOT IN ('database','api-access') ORDER BY rowid LIMIT ?`)
       .bind(cursor,t.eventType,limit).all()).results;
   }
+  if(stageMove(t)) return stageMoves(db,t,cursor,limit);
   if(t.mode==='schedule') return (await db.prepare(`SELECT rowid pos,id ref FROM ${sources[source]}
     WHERE rowid>? AND ${where[source]||'1'} ORDER BY rowid LIMIT ?`).bind(cursor,limit).all()).results;
   const privateId=['lead','inbox','work'].includes(source);

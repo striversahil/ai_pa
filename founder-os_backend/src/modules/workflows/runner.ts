@@ -13,7 +13,8 @@ import { route } from './engine';
 import { traceJson } from './operations';
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { resolveTypedNode,resolveTypedValue } from './typed-values';
-import { recordFree } from './inputs';
+import { recordFree,startedText } from './inputs';
+import { moved,stageMove } from './stage-moves';
 import { sandboxStep } from './sandbox';
 
 type Pending = {index:number;node:string;kind:string;enteredAt:string;iteration:string;outcome:string;error:string};
@@ -26,28 +27,31 @@ export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:st
   const t=trigger(JSON.parse(w.graph));
   return db.prepare(`INSERT OR IGNORE INTO hlp_workflow_run(id,workflow,revision,ref,occurrence,node,state,due,stamp,started,vars)
     SELECT ?,?,?,?,?,?,'waiting',?,?,?,? WHERE EXISTS (SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1 AND live=?)`)
-    .bind(id,w.id,w.live,ref,t.once?'once':occurrence,t.id,started,started,started,JSON.stringify(vars),w.id,w.live);
+    .bind(id,w.id,w.live,ref,t.once&&!recordFree(t)?'once':occurrence,t.id,started,started,started,JSON.stringify(vars),w.id,w.live);
 }
 
-export async function enrollPage(db:any,w:Data,now:Date) {
+/** `asIfDue` treats a schedule as due now and leaves its next time alone (sandbox check). */
+export async function enrollPage(db:any,w:Data,now:Date,asIfDue=false) {
   const t=trigger(JSON.parse(w.graph));
-  const scheduled=t.mode==='schedule';
-  if(['manual','handover'].includes(t.mode)||scheduled&&w.slot>now.toISOString()) return 0;
-  const page=await candidates(db,t,w.cursor,40);
+  const scheduled=t.mode==='schedule',moves=stageMove(t),slotNow=asIfDue?now.toISOString():w.slot;
+  if(['manual','handover'].includes(t.mode)||scheduled&&slotNow>now.toISOString()) return 0;
+  // Without a CRM record there is one run per set time; its ref never changes, so a repeated slot is ignored.
+  const page=scheduled&&recordFree(t)?[{pos:0,ref:`input:${w.id}`}]:await candidates(db,t,w.cursor,40);
   if(!scheduled&&!page.length) return 0;
   const writes:any[]=[];
   for(const item of page) {
     if(!item.ref) continue;
-    if(t.mode==='changed'&&!(t.includeCreated&&item.action==='created')&&!JSON.parse(item.changesJson||'{}')[changedField(t.source,t.field)]) continue;
-    const started=scheduled?w.slot:item.createdAt;
+    if(moves&&!moved(t,item)) continue;
+    if(t.mode==='changed'&&!moves&&!(t.includeCreated&&item.action==='created')&&!JSON.parse(item.changesJson||'{}')[changedField(t.source,t.field)]) continue;
+    const started=scheduled?slotNow:item.createdAt;
     if(scheduled||t.once) {
       const row=await current(db,t,item.ref,started,now);
       if(!row||!eligible(t,row,now)) continue;
     }
-    writes.push(enrollment(db,w,item.ref,scheduled?w.slot:item.eventId,started,t.mode==='business'?{event:item}:{}));
+    writes.push(enrollment(db,w,item.ref,scheduled?slotNow:item.eventId,started,t.mode==='business'?{event:item}:{}));
   }
   const done=scheduled&&page.length<40;
-  const slot=done?nextSlot(t,now):w.slot;
+  const slot=done&&!asIfDue?nextSlot(t,now):w.slot;
   writes.push(db.prepare(`UPDATE hlp_workflow SET cursor=?,slot=?,error='' WHERE id=? AND cursor=? AND slot=? AND live=? AND enabled=1`)
     .bind(done?0:page.at(-1).pos,slot,w.id,w.cursor,w.slot,w.live));
   await db.batch(writes);
@@ -114,7 +118,7 @@ export async function advance(env:any,run:Data,now:Date) {
         n=g.nodes.find(s=>s.id===next);continue;
       }
       if(kind==='trigger') {
-        push(n,recordFree(t)?'Started manually':`${t.source} ${t.mode}`,'next','ok','',data);
+        push(n,startedText(t,data),'next','ok','',data);
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
       }
       n=resolveTypedNode(n,data);

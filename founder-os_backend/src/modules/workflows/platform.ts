@@ -10,7 +10,8 @@ import type { Data,RunEvent } from './engine';
 import { health,reviewPage,resolveIssue,saveCase } from './operations';
 import { archiveWorkflow,bulkWorkflow,facets,renameFolder,workflowDependencies,workflowDiff } from './organization';
 import { convertRule } from './ops-convert';
-import { drive } from './scheduler';
+import { checkTrigger,drive } from './scheduler';
+import { stageValues } from './stage-moves';
 
 export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest) {
   const db=env.DB,kind=q.kind||'flows';
@@ -51,6 +52,7 @@ export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest)
   permit(me.isRoot);
   if(kind==='health') return health(db);
   if(['interventions','deliveries'].includes(kind)) return reviewPage(db,q,req);
+  if(kind==='stageValues') return stageValues(db,String(q.source),String(q.field));
   if(kind==='records') return previewRecords(db,q.source,req);
   if(kind==='inventory') return {...await inventory(db,req,new Date()),sandbox:isolated(env)};
   if(kind==='analytics') return analytics(db,q.workflow||'',Number(q.days||30));
@@ -74,7 +76,7 @@ export async function operate(env:any,me:MeResponse,input:Data,emit?:(event:RunE
   }
   if(!me.isRoot) {
     const run=['retry','suspend','cancel'].includes(action);
-    const right=run||action==='manual'?'run':['pause','resume','publish','archive','restore'].includes(action)?'publish':
+    const right=run||['manual','checkTrigger'].includes(action)?'run':['pause','resume','publish','archive','restore'].includes(action)?'publish':
       action==='save'?'edit':['test','validate'].includes(action)?'view':'';
     permit(right&&typeof id==='string'&&id);
     const row=await requireAccess(db,me,id,right,run);
@@ -100,6 +102,7 @@ export async function operate(env:any,me:MeResponse,input:Data,emit?:(event:RunE
   }
   if(['archive','restore'].includes(action)) return archiveWorkflow(db,actor,input);
   if(['shadow','editRoute','publishRoute','cutover','rollback'].includes(action)) return migrateRule(env,actor,input,new Date());
+  if(action==='checkTrigger') return checkTrigger(env,actor,id,new Date());
   if(action==='convert') return convertRule(env,actor,input,new Date());
   const result=await command(env,actor,input,new Date(),emit);
   // The start is saved; if carrying it on fails here, the minute cron picks it up.
