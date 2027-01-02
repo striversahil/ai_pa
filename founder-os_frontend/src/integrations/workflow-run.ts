@@ -59,6 +59,17 @@ export function stepRuns(tests:Record<string,StepTest>,graphKey:string,running?:
   return runs;
 }
 
+/** One line on how the test is going, for the panel's bar. */
+export function runSummary(run:RunState):string {
+  const total=run.trace.length,steps=`${total} step${total===1?'':'s'}`;
+  if(run.running) return `Running · ${steps} done`;
+  const reason=run.failure?.message||run.error;
+  if(reason) return `Failed · ${reason}`;
+  if(!total) return 'No test run yet';
+  const failed=run.trace.filter(step=>stepTone(step)==='failed').length;
+  return failed?`Failed · ${failed} of ${steps}`:`Passed · ${steps}`;
+}
+
 /** Drop any step that started but never reported back. */
 const settled=(nodes:RunState['nodes'])=>Object.fromEntries(Object.entries(nodes).filter(([,n])=>n.status!=='running'));
 

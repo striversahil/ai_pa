@@ -126,5 +126,6 @@ export function shortcut(e:KeyboardEvent,canvas=false):CanvasAction|undefined {
   else if(key==='f2') return 'rename';
   else if(key==='d') return 'toggle';
   else if(key==='p') return 'pin';
-  else if(key==='enter'&&!(e.target instanceof Element&&e.target.closest('button,a,summary'))) return 'open';
+  else if(key==='l') return 'panel';
+  else if(key==='enter'&&!(e.target instanceof Element&&e.target.closest('button,a,summary,[role=separator]'))) return 'open';
 }

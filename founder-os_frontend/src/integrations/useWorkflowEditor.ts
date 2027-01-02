@@ -48,6 +48,7 @@ export function useWorkflowEditor(initial:Graph,clear:()=>void,busy:boolean,read
   /** Everything the keyboard and the right-click menu can do to the selection. */
   function perform(action:CanvasAction,at?:{x:number;y:number}) {
     if(action==='find') {onFind?.();return;}
+    if(action==='panel') {onAction?.(action);return;}
     if(action==='all') {select(graph.nodes.map(n=>n.id));return;}
     if(action==='clear') {select([]);return;}
     if(busy) return;

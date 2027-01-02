@@ -4,7 +4,7 @@ import type { NodeRun } from './workflow-run';
 // What a right-click offers, by what was clicked and the state it is in.
 // Entries that cannot be used now stay in place, greyed out.
 export type CanvasAction='open'|'test'|'rename'|'toggle'|'pin'|'copy'|'paste'|'cut'|'duplicate'|'delete'|'layout'|'all'|'clear'
-  |'undo'|'redo'|'save'|'find'|'add'|'note'|'fit'|'insert';
+  |'undo'|'redo'|'save'|'find'|'add'|'note'|'fit'|'insert'|'panel';
 export type MenuEntry={id:CanvasAction;label:string;hint?:string;disabled?:boolean;divider?:boolean;danger?:boolean};
 export type MenuTarget={kind:'node'|'pane'|'edge';x:number;y:number};
 
