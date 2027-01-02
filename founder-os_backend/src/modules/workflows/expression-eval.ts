@@ -4,7 +4,9 @@
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { kolkataDayString } from '../../shared/ist-time';
 import type { Data } from './registry';
-import { parseExpression, type ExpressionVariable } from './expression-codec';
+import { parseExpression, variablePaths, type ExpressionVariable } from './expression-codec';
+import { applyCall, readField } from './expression-call';
+import { acceptsBlank, isCallText, isMethodName } from './expression-methods';
 import { SECRET_MASK, isSecretPath } from './preview-mask';
 
 // Legacy input.*, output.* and ai.* variables are stored as flat keys.
@@ -161,17 +163,23 @@ export function format(value: unknown, operation: string): any {
 }
 
 function evaluateVariable(variable: ExpressionVariable, data: Data): string {
-  const { path, operations, optional } = variable;
-  let value = getPath(data, path);
+  const { path, operations, optional, calls = [] } = variable;
+  let value = readField(data, path, getPath);
+  const empty = value == null || String(value).trim() === '', tolerant = acceptsBlank(calls[0]);
   const node = /^nodes\.([\w-]+)/.exec(path)?.[1];
   const fallback = operations.find((op) => op.startsWith('default:') || op.startsWith('coalesce:'));
-  if (fallback && (value == null || String(value).trim() === '')) value = fallback.slice(fallback.indexOf(':') + 1);
-  else if (optional && (value == null || String(value).trim() === '')) value = '';
+  if (tolerant) value ??= '';
+  else if (fallback && empty) value = fallback.slice(fallback.indexOf(':') + 1);
+  else if (optional && empty) value = '';
   else if (node) check(data.nodes && Object.hasOwn(data.nodes, node), `Node ${node} has no output on this path. Check its connection and branch.`);
-  check(value !== undefined, `Missing field: ${path}`);
-  if (!fallback && !optional) check(value !== null && (Array.isArray(value) || String(value).trim() !== ''), `Empty field: ${path}`);
+  const last = path.split('.').pop()!;
+  check(value !== undefined, `Missing field: ${path}${isMethodName(last) ? `. Add brackets: .${last}()` : ''}`);
+  if (!fallback && !optional && !tolerant) check(value !== null && (Array.isArray(value) || String(value).trim() !== ''), `Empty field: ${path}`);
+  // A blank field keeps its fallback; there is nothing to call a method on.
+  if (!empty || tolerant) for (const call of calls) value = applyCall(value, call, data, getPath);
+  if (calls.length && fallback && (value == null || value === '')) value = fallback.slice(fallback.indexOf(':') + 1);
   for (const op of operations) {
-    if (op.startsWith('default:') || op.startsWith('coalesce:')) continue;
+    if (isCallText(op) || op.startsWith('default:') || op.startsWith('coalesce:')) continue;
     value = format(value, op);
   }
   check(typeof value !== 'object' || Array.isArray(value) && false, `Select a field inside ${path}${Array.isArray(value) ? ' (for example [0].id)' : ''}`);
@@ -242,7 +250,8 @@ export function resolveExpression(text: string, data: Data, options: ResolveOpti
   const rendered = parsed.parts.map((part) => {
     if (part.type === 'text') return part.text;
     const node = /^nodes\.([\w-]+)/.exec(part.path)?.[1];
-    const masked = (options.maskPaths ?? true) && isSecretPath(part.path);
+    const masked = (options.maskPaths ?? true) && [...variablePaths(part), ...(part.calls || []).flatMap((call) =>
+      [call.name, ...(call.args || []).map((arg) => 'value' in arg ? String(arg.value) : '')])].some(isSecretPath);
     try {
       if (!part.valid) throw new Error(part.error || 'Invalid expression');
       const upstreamMissing = node && !(data.nodes && Object.hasOwn(data.nodes, node));

@@ -6,10 +6,13 @@ import { VisualFieldContext } from './WorkflowVisualContext';
 import { useFieldDrag, useFieldDrop } from './WorkflowFieldDrag';
 import { WorkflowVariablePicker } from './WorkflowVariablePicker';
 import { WorkflowVariableTransform } from './WorkflowVariableTransform';
+import { useSuggest } from './WorkflowSuggest';
+import { closeOpen, openAt, unfinished } from '@/integrations/workflow-suggest';
 import {
   formatVariable, insertVariableAt, parseExpression, plainFromTemplate, removeVariableAt,
   type ExpressionVariable,
 } from '@/integrations/workflow-expression';
+import { isCallText } from '@/integrations/workflow-methods';
 import { caretBox, chipClasses, dropOffset, placeCaret, serializeEditor, sourceOffset } from '@/integrations/workflow-expression-dom';
 
 type EditorKind = 'text' | 'number' | 'integer';
@@ -62,6 +65,22 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
   useEffect(() => { if (editIndex !== null && editIndex >= variables.length) setEditIndex(null); }, [editIndex, variables.length]);
   const fields = visual.fields;
   const pathLabel = (path: string) => fields.find((field) => field.path === path);
+  // Put text and caret in place together; the chips are redrawn from the value.
+  function place(next: string, caret: number) {
+    lastCaret.current = caret;
+    focusAfter.current = true;
+    changeRef.current(next);
+  }
+  const assist = useSuggest(fields, (item, from, to) => place(valueRef.current.slice(0, from) + item.insert + valueRef.current.slice(to), from + item.caret));
+  function offer(text: string) {
+    const caret = lastCaret.current, start = caret === null ? null : openAt(text, caret);
+    assist.update(start === null ? null : text.slice(start, caret!), start ?? 0);
+  }
+  function finishTyping() {
+    const done = closeOpen(valueRef.current, lastCaret.current ?? 0);
+    if (done) { assist.close(); place(done.text, done.caret); }
+    return !!done;
+  }
   const shortLabel = (path: string) => {
     const match = pathLabel(path);
     const raw = match?.label ? match.label.split('›').pop()!.trim() : path.split('.').pop() || path;
@@ -94,7 +113,10 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
         chip.title = `${parsed.parts.filter((part) => part.type === 'variable')[index]?.raw || ''}${variableResolution?.reason ? ` — ${variableResolution.reason}` : ''}`;
       });
     };
-    if (serializeEditor(el) === value && el.childNodes.length) { refresh(); return; }
+    // A hand-typed {{field}} becomes a chip as soon as it is closed.
+    const typed = [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && /{{[^{}]*}}/.test(node.textContent || ''));
+    if (serializeEditor(el) === value && el.childNodes.length && !typed) { refresh(); return; }
+    if (typed && document.activeElement === el) focusAfter.current = true;
     el.replaceChildren();
     let variableIndex = 0;
     for (const part of parsed.parts) {
@@ -113,7 +135,8 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
       chip.title = `${part.raw}${variableResolution?.reason ? ` — ${variableResolution.reason}` : ''}`;
       const text = document.createElement('span');
       text.className = 'max-w-[220px] truncate';
-      text.textContent = shortLabel(part.path) + (part.operations.length ? ' · fx' : '');
+      const calls = part.operations.filter(isCallText).join('');
+      text.textContent = shortLabel(part.path) + calls + (part.operations.length && !calls ? ' · fx' : '');
       chip.appendChild(text);
       const remove = document.createElement('button');
       remove.type = 'button';
@@ -195,6 +218,15 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
     else emit(fixedText);
   }
 
+  function typeFixed(next: string, caret: number | null) {
+    fixedDirty.current = true;
+    setFixedText(next);
+    if (!next.includes('{{')) { emit(next); return; }
+    savedVariable.current = next; // typing {{ starts an expression
+    setMode('variable');
+    place(next, caret ?? next.length);
+  }
+
   const rootRef = useRef<HTMLDivElement | null>(null);
   const { ref: dropRef, ...dropProps } = useFieldDrop(readOnly ? null : {
     over: (x, y) => setHover((old) => old && old.x === x && old.y === y ? old
@@ -226,14 +258,19 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
         const next = serializeEditor(event.currentTarget);
         rememberCaret();
         if (next !== valueRef.current) changeRef.current(next);
+        offer(next);
       }}
+      onBlur={() => { assist.close(); if (unfinished(valueRef.current)) { finishTyping(); focusAfter.current = false; } }}
       onFocus={() => { if (lastCaret.current === null) lastCaret.current = valueRef.current.length; }}
-      onKeyUp={rememberCaret}
-      onMouseUp={rememberCaret}
+      onKeyUp={(event) => { rememberCaret(); if (/^(Arrow(Left|Right)|Home|End)$/.test(event.key)) offer(valueRef.current); }}
+      onMouseUp={() => { rememberCaret(); offer(valueRef.current); }}
       onKeyDown={(event) => {
+        if (assist.onKeyDown(event)) return;
+        if (event.key === 'Enter' && finishTyping()) { event.preventDefault(); return; }
         if (event.key === 'Enter' && !multiline) event.preventDefault();
         if (event.key === 'Backspace' || event.key === 'Delete') requestAnimationFrame(rememberCaret);
       }} />
+    {assist.list}
     {hover && <div ref={caretRef} aria-hidden="true" data-testid="workflow-drop-caret" className="pointer-events-none absolute w-0.5 rounded-full bg-teal-500 shadow-[0_0_0_2px_rgba(20,184,166,.25)]" />}
   </div>;
 
@@ -257,12 +294,12 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
           emit(Number.isFinite(next) ? String(next) : raw);
         }} />
         : multiline
-          ? <textarea aria-label={label} disabled={readOnly} rows={4} className={`${textareaClass} ${glow}`} value={fixedText} onChange={(event) => { fixedDirty.current = true; setFixedText(event.target.value); emit(event.target.value); }} />
-          : <input aria-label={label} disabled={readOnly} className={`${inputClass} ${glow}`} value={fixedText} onChange={(event) => { fixedDirty.current = true; setFixedText(event.target.value); emit(event.target.value); }} />
+          ? <textarea aria-label={label} disabled={readOnly} rows={4} className={`${textareaClass} ${glow}`} value={fixedText} onChange={(event) => typeFixed(event.target.value, event.target.selectionStart)} />
+          : <input aria-label={label} disabled={readOnly} className={`${inputClass} ${glow}`} value={fixedText} onChange={(event) => typeFixed(event.target.value, event.target.selectionStart)} />
     ) : (
       <div key="variable" className="space-y-1.5">
         <div className="flex items-center justify-between gap-1">
-          <span className="text-[10px] opacity-60">Mix text and variables; drag a field from Input or use the picker.</span>
+          <span className="text-[10px] opacity-60">Drag a field here, or type {'{{'} then a dot for actions such as .toUpperCase()</span>
           <button type="button" disabled={readOnly} aria-expanded={pickerOpen} className="inline-flex shrink-0 items-center gap-1 text-indigo-500 disabled:opacity-50" onClick={() => { picker(!pickerOpen); setEditIndex(null); }}>
             <Braces size={13} /> Insert variable
           </button>
@@ -272,8 +309,9 @@ function VisualValueEditor({ label, value: rawValue, change, multiline = false, 
       </div>
     )}
     {hover && replaces && <p className="text-[10px] text-teal-700 dark:text-teal-300">Drop to replace this value</p>}
-    {mode === 'variable' && editIndex !== null && variables[editIndex] && !readOnly && <WorkflowVariableTransform source={value} index={editIndex} change={emit} onClose={() => setEditIndex(null)} />}
-    {mode === 'variable' && hasVariables && <div aria-live="polite" className={`rounded-lg p-2 whitespace-pre-wrap break-words ${
+    {mode === 'variable' && editIndex !== null && variables[editIndex] && !readOnly && <WorkflowVariableTransform source={value} index={editIndex} fields={fields} result={resolution?.variables?.[editIndex]} change={emit} onClose={() => setEditIndex(null)} />}
+    {mode === 'variable' && unfinished(value) ? <p className="rounded-lg bg-[var(--bg-input)] p-2 text-[11px] opacity-70">Pick a field, then type a dot to change it. Press Enter or type {'}}'} to finish.</p>
+      : mode === 'variable' && hasVariables && <div aria-live="polite" className={`rounded-lg p-2 whitespace-pre-wrap break-words ${
       resolution?.status === 'invalid' ? 'bg-rose-500/10 text-rose-600 dark:text-rose-300'
         : resolution?.status === 'resolved' ? 'bg-teal-500/10 text-teal-700 dark:text-teal-300'
           : 'bg-amber-500/10 text-amber-700 dark:text-amber-200'}`}>

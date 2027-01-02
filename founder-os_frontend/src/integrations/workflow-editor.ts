@@ -17,6 +17,12 @@ export function travel(editor:Editor,undo:boolean):Editor {
   return future.length?{past:[...past,current],current:future[0],future:future.slice(1)}:editor;
 }
 
+/** Point references at copied steps, in a bare path or anywhere inside {{ }}. */
+export function remapNodes(text:string,ids:Map<string,string>):string {
+  const swap=(part:string,pattern:RegExp)=>part.replace(pattern,(_all,before,kind,id)=>`${before}${kind}.${ids.get(id)??id}`);
+  return swap(text,/^()(nodes|ai)\.([\w-]+)(?=\.)/).replace(/{{[^{}]*}}/g,token=>swap(token,/(\$json\.|[^\w.-])(nodes|ai)\.([\w-]+)(?=\.)/g));
+}
+
 export function editSelection({graph,selection}:Frame,duplicate:boolean):Frame|null {
   const picked=graph.nodes.filter(n=>n.kind!=='trigger'&&selection.includes(n.id));
   if(!duplicate) {
@@ -32,8 +38,7 @@ export function editSelection({graph,selection}:Frame,duplicate:boolean):Frame|n
   // their original node and no external edges are stolen from the original.
   const copies=picked.map(n=>{
     const copy:Step=JSON.parse(JSON.stringify(n),(_,value)=>typeof value==='string'
-      ?value.replace(/({{\s*(?:\$json\.)?|^)(nodes|ai)\.([\w-]+)(?=\.)/g,
-        (_all,prefix,kind,id)=>`${prefix}${kind}.${ids.get(id)??id}`):value);
+      ?remapNodes(value,ids):value);
     return {...copy,id:ids.get(n.id)!,x:n.x+40,y:n.y+110};
   });
   const edges=graph.edges.filter(e=>ids.has(e.from)&&ids.has(e.to))
@@ -53,8 +58,7 @@ export function pasteClipboard(editor:Editor,clip:Clipboard):Editor|null {
   const ids=new Map(clip.nodes.map(n=>[n.id,crypto.randomUUID()]));
   const copies=clip.nodes.map(n=>{
     const copy:Step=JSON.parse(JSON.stringify(n),(_,value)=>typeof value==='string'
-      ?value.replace(/({{\s*(?:\$json\.)?|^)(nodes|ai)\.([\w-]+)(?=\.)/g,
-        (_all,prefix,kind,id)=>`${prefix}${kind}.${ids.get(id)??id}`):value);
+      ?remapNodes(value,ids):value);
     return {...copy,id:ids.get(n.id)!,x:n.x+40,y:n.y+110};
   });
   const edges=clip.edges.map(e=>({...e,from:ids.get(e.from)??e.from,to:ids.get(e.to)??e.to}));

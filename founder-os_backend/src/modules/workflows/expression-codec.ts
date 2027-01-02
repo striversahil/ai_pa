@@ -2,6 +2,8 @@
 // External workflows keep their existing string form; the visual editor maps
 // these parts to text and variable chips without changing untouched tokens.
 
+import { hasCalls, isCallText, parseChain, type Call } from './expression-methods';
+
 export const PATH_PATTERN = /^(?:\$json\.)?[\w-]+(?:\.[\w-]+|\[\d+\])*$/;
 const NAMED = 'upper|lower|capitalize|trim|json|length|count|first|last|unique|sort|reverse|number|numeric|boolean|round|floor|ceil|date|weekday';
 export const OPERATION_PATTERN = new RegExp(
@@ -15,6 +17,7 @@ export type ExpressionVariable = {
   path: string;
   operations: string[];
   optional: boolean;
+  calls?: Call[];
   valid: boolean;
   error?: string;
 };
@@ -27,10 +30,31 @@ export type ParsedExpression = {
 };
 
 export function formatVariable(path: string, operations: string[] = [], optional = false): string {
-  return `{{${path}${optional ? '?' : ''}${operations.length ? ' | ' + operations.join(' | ') : ''}}}`;
+  const calls = operations.filter(isCallText), pipes = operations.filter((op) => !isCallText(op));
+  return `{{${path}${optional ? '?' : ''}${calls.join('')}${pipes.length ? ' | ' + pipes.join(' | ') : ''}}}`;
+}
+
+/** `client.trim().toUpperCase() | default:none`: calls first, then older formats. */
+function parseCalls(raw: string): ExpressionVariable {
+  const shell = { type: 'variable' as const, raw: `{{${raw}}}`, operations: [], optional: false };
+  try {
+    const { path, optional, calls, rest } = parseChain(raw);
+    const operations = [...calls.map((call) => call.text), ...rest.split('|').slice(1).map((value) => value.trim())];
+    const older = parseVariable(`${path}${rest}`);
+    const error = older.error || (operations.length > 20 ? 'Use at most 20 steps in one expression.' : '');
+    return { ...shell, path, operations, optional, calls, valid: !error, ...(error ? { error } : {}) };
+  } catch (error) {
+    return { ...shell, path: raw.trim(), valid: false, error: `Invalid expression: ${error instanceof Error ? error.message : raw}` };
+  }
+}
+
+/** Every field a variable reads, including those used as arguments. */
+export function variablePaths(variable: ExpressionVariable): string[] {
+  return [variable.path, ...(variable.calls || []).flatMap((call) => (call.args || []).flatMap((arg) => 'path' in arg ? [arg.path] : []))];
 }
 
 export function parseVariable(raw: string): ExpressionVariable {
+  if (hasCalls(raw)) return parseCalls(raw);
   const [rawPath, ...operations] = raw.split('|').map((value) => value.trim());
   const optional = rawPath.endsWith('?');
   const path = optional ? rawPath.slice(0, -1) : rawPath;

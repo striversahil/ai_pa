@@ -1,6 +1,6 @@
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { format, getPath, interpolate } from './expression-eval';
-import { parseExpression } from './expression-codec';
+import { parseExpression, variablePaths } from './expression-codec';
 import { typedFieldKeys } from './typed-values';
 import type { Data, Graph, Step } from './engine';
 
@@ -66,7 +66,7 @@ export function validateReferences(g: Graph, n: Step) {
     check(parsed.valid, `${label}: ${parsed.errors[0] || 'invalid expression'}`);
     for (const part of parsed.parts) {
       if (part.type !== 'variable') continue;
-      checkPath(part.path);
+      variablePaths(part).forEach(checkPath);
     }
   }
   function fields(rows: Data[]) {
