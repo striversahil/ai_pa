@@ -8,7 +8,7 @@ const mod=await import(await bundleWorkerToFile([
   ['operate,readPlatform','modules/workflows/platform.ts'],['processWorkflows','modules/workflows/runner.ts'],
   ['command','modules/workflows/service.ts'],['notifyOnce','modules/workflows/delivery.ts'],
   ['routeOps,migrateRule,inboundAlert,overdueDigest','modules/workflows/ops.ts'],['applyRuleActions','modules/ops/outcomes.ts'],
-  ['getRuleForEdit','modules/ops/api.ts'],['initD1','shared/prisma-d1.ts'],
+  ['getRuleForEdit','modules/ops/api.ts'],['initD1,prisma','shared/prisma-d1.ts'],['sweepOverdue','modules/ops/overdue.ts'],
   ['kinds,portList','modules/workflows/engine.ts'],
 ]));
 const ui=await import(bundleToFile(join(FRONTEND_SRC,'integrations/workflows.ts'),{alias:{'@':FRONTEND_SRC}}));
@@ -168,6 +168,18 @@ test('Ops migration gates cutover on seven distinct matching days, honors versio
   assert.deepEqual(await mod.routeOps(db,[changed],e,[changed]),[changed]);
   await act('rollback',4,8);
   assert.deepEqual(await mod.routeOps(db,[rule],e,[rule]),[rule]);
+});
+test('overdue sweep passes hydrated D1 dates to the digest once per task per IST day',async()=>{
+  const {sql,db}=setup();
+  for(const [id,nextEscalationAt] of [['future','2999-01-01'],['past','2020-01-01'],['second','2020-01-02']]){
+    insertRow(sql,'core_action',{id,title:'Review '+id,assigneeId:'employee',status:'OPEN',nextEscalationAt});
+  }
+  const sweep=()=>mod.sweepOverdue(mod.prisma,[],1,db);
+  const result=await sweep();
+  assert.equal(result.emitted,1,result.error);
+  assert.equal((await sweep()).emitted,1,'advance beyond the previously notified page');
+  assert.equal((await sweep()).emitted,0);
+  assert.deepEqual(sql.prepare('SELECT body FROM core_notification ORDER BY rowid').all().map(r=>r.body),['Review past','Review second']);
 });
 test('built-in timers compare actual alerts, preserve recipients and deduplicate repeated submissions',async()=>{
   const {env,sql,db}=setup();

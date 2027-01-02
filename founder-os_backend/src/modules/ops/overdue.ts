@@ -12,6 +12,7 @@
 import { logger } from '../../shared/logger';
 import { getD1Database } from '../../shared/prisma-d1';
 import { logStatement, type LogEntry } from '../../shared/core-log';
+import { kolkataDayStartUtc, kolkataDayString } from '../../shared/ist-time';
 import { overdueDigest } from '../workflows/ops';
 
 export interface OverdueSummary {
@@ -23,7 +24,7 @@ export interface OverdueSummary {
 
 /** The IST day — the plan runs on IST dates, not the UTC day. */
 export function istToday(now: number = Date.now()): string {
-  return new Date(now + 330 * 60_000).toISOString().slice(0, 10);
+  return kolkataDayString(new Date(now));
 }
 
 /**
@@ -39,13 +40,31 @@ export async function sweepOverdue(
   const out: OverdueSummary = { checked: 0, due: 0, emitted: 0 };
   try {
     if (!db?.prepare) return out;
-    const today = istToday();
-    const where: Record<string, unknown> = { status: 'OPEN' };
+    const now = new Date(), today = istToday(+now);
+    const tomorrow = new Date(+kolkataDayStartUtc(now) + 86400000);
+    const where: Record<string, unknown> = { status: 'OPEN', nextEscalationAt: { lt: tomorrow } };
     const ids = (assigneeIds ?? []).map((x) => String(x || '').trim()).filter(Boolean);
     if (ids.length) where.assigneeId = { in: ids };
-    const actions: any[] = await p.coreAction.findMany({ where, take: limit });
-    out.checked = actions.length;
-    const due = actions.filter((a) => a.nextEscalationAt && String(a.nextEscalationAt).slice(0, 10) <= today);
+    // A full first page of already-emitted tasks must not hide later tasks.
+    // Page by stable ID and check ledger keys in bulk before spending the
+    // delivery budget. INSERT OR IGNORE below remains the concurrency fence.
+    const due: any[] = [];
+    while (due.length < limit) {
+      const actions: any[] = await p.coreAction.findMany({ where, orderBy: { id: 'asc' }, take: limit });
+      out.checked += actions.length;
+      // D1 hydrates this field as a Date. Its display string is not sortable.
+      const ready = actions.filter((a) => a.nextEscalationAt && +new Date(a.nextEscalationAt) < +tomorrow);
+      if (actions.length < limit) {
+        due.push(...ready.slice(0, limit - due.length));
+        break;
+      }
+      const keys = ready.map(a => `task.overdue:${a.id}:${today}`);
+      const seen = await db.prepare('SELECT id FROM core_log WHERE id IN (SELECT value FROM json_each(?))')
+        .bind(JSON.stringify(keys)).all();
+      const emitted = new Set(seen.results.map((r: { id: string }) => r.id));
+      due.push(...ready.filter((_, i) => !emitted.has(keys[i])).slice(0, limit - due.length));
+      where.id = { gt: actions[actions.length - 1].id };
+    }
     out.due = due.length;
     for (const a of due) {
       const eventId = `task.overdue:${a.id}:${today}`;
