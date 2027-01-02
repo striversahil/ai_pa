@@ -4,12 +4,13 @@
 import { useEffect, useState } from "react";
 import {
   AlertCircle, Building2, CloudOff, Layers, LogOut, MapPin, RefreshCw, ShieldCheck,
-  Smartphone, TriangleAlert, Wallet,
+  Smartphone, Wallet,
 } from "lucide-react";
 import { clearDevice, readDevice, saveDevice, type FieldStoredDevice } from "../../lib/storage";
 import { unpairDevice } from "../../lib/api";
 import { useFieldStore } from "../../hooks/useFieldStore";
 import { formatDateLabel, greeting, relativeTime } from "../../lib/format";
+import { geoErrorMessage } from "../../lib/geo";
 import { Avatar, Badge, Button, Card, EmptyState, Logo, Modal, Notice, Spinner } from "../UI";
 import PairScreen from "./PairScreen";
 import VisitTab from "./VisitTab";
@@ -22,6 +23,7 @@ export default function FieldApp() {
   const [refreshing, setRefreshing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [unpairing, setUnpairing] = useState(false);
+  const [geoIssue, setGeoIssue] = useState("");
   const store = useFieldStore(device);
   const me = store.me;
   const token = device?.token ?? "";
@@ -38,6 +40,7 @@ export default function FieldApp() {
         const lat = Number(pos.coords.latitude);
         const lon = Number(pos.coords.longitude);
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+        setGeoIssue("");
         const moved = !lastFix
           || Math.abs(lastFix.lat - lat) * 111000 > 100
           || Math.abs(lastFix.lon - lon) * 111000 * Math.cos((lat * Math.PI) / 180) > 100;
@@ -49,7 +52,7 @@ export default function FieldApp() {
           capturedAt: new Date(pos.timestamp || Date.now()).toISOString(),
         });
       },
-      () => undefined,
+      (err) => setGeoIssue(geoErrorMessage(err)),
       { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 },
     );
     return () => navigator.geolocation.clearWatch(watchId);
@@ -109,8 +112,10 @@ export default function FieldApp() {
 
   const firstName = me.member.name.split(" ")[0] || "there";
   const clientTypes = me.clientTypes ?? [];
-  const hasRegion = (me.regions?.length ?? 0) > 0 || !!me.posting;
-  const currentDistrict = store.location?.district || me.posting?.city || "";
+  const states = me.states ?? [];
+  const currentDistrict = store.location?.district || "";
+  const currentState = store.activeState || "";
+  const hasState = !!currentState;
   const currentRegion = store.location?.region || me.regions?.[0] || me.posting?.region || "";
   const pendingCount = store.queue.length;
   const syncingFailed = !!store.syncError;
@@ -136,7 +141,7 @@ export default function FieldApp() {
             <Avatar name={me.member.name} />
             <div>
               <strong>{me.member.name}</strong>
-              <small>{currentDistrict ? `${currentDistrict}${currentRegion ? ` · ${currentRegion}` : ""}` : "Detecting district…"}</small>
+              <small>{(currentDistrict || currentState) ? `${currentDistrict || currentState}${currentDistrict && currentState ? ` · ${currentState}` : ""}` : "Detecting location…"}</small>
             </div>
           </div>
           <button className="icon-btn" onClick={() => void refresh()} disabled={refreshing} aria-label="Refresh field log">
@@ -152,9 +157,9 @@ export default function FieldApp() {
         <p className="eyebrow">{greeting()} · {formatDateLabel(me.today)}</p>
         <h1>Hello, <em>{firstName}.</em></h1>
         <p className="field-sub">
-          {hasRegion
-            ? "Check in at the mill, file the visit, then check out. Your district is detected from location and everything works offline, syncing when the network returns."
-            : "Ask the Sales Controller to seat you on a region. Visits and expenses unlock as soon as it is set."}
+          {hasState
+            ? "Check in at the mill, file the visit, then check out. Your whole state's clients are available, your district is just a label, and everything works offline."
+            : "Choose the state you are working in below — all its clients and visits unlock without waiting for GPS or a region seat."}
         </p>
       </section>
 
@@ -162,23 +167,33 @@ export default function FieldApp() {
         <div className="posting-head">
           <div>
             <p className="eyebrow">Today · {formatDateLabel(me.today)}</p>
-            <h2>{currentDistrict ? <>{currentDistrict}<em>.</em></> : "Detecting your district…"}</h2>
+            <h2>{currentDistrict || currentState ? <>{currentDistrict || currentState}<em>.</em></> : "Detecting your location…"}</h2>
           </div>
-          <Badge tone={hasRegion ? "teal" : "warning"}>{hasRegion ? "Active" : "Awaiting"}</Badge>
+          <Badge tone={hasState ? "teal" : "warning"}>{hasState ? "Active" : "Choose state"}</Badge>
         </div>
-        {hasRegion ? (
-          <div className="posting-meta">
-            <div><span><MapPin size={14} /> Region</span><strong>{currentRegion || "—"}</strong><small>From your Sales seat</small></div>
-            <div><span><Building2 size={14} /> District</span><strong>{currentDistrict || "Detecting…"}</strong><small>Auto-detected from GPS</small></div>
-            <div><span><Layers size={14} /> Area</span><strong>{store.location?.area || store.location?.state || "—"}</strong><small>{store.location?.updatedAt ? `Updated ${relativeTime(store.location.updatedAt)}` : "Location not shared yet"}</small></div>
-            <div><span><Smartphone size={14} /> Client types</span><strong>{clientTypes.length} available</strong><small>Drives the extra questions</small></div>
+        <div className="posting-meta">
+          <div><span><MapPin size={14} /> Region</span><strong>{currentRegion || "—"}</strong><small>From your Sales seat</small></div>
+          <div>
+            <span><Building2 size={14} /> District</span>
+            <strong>{currentDistrict || "Detecting…"}</strong>
+            <small>{geoIssue ? geoIssue : "Shown as a label — never limits clients"}</small>
           </div>
-        ) : (
-          <div className="posting-warn">
-            <TriangleAlert size={16} />
-            <p><strong>Visits and expenses are locked.</strong> Ask the Sales Controller to seat you on a region.</p>
+          <div>
+            <span><Layers size={14} /> State</span>
+            <select
+              aria-label="Working state"
+              className="select"
+              value={store.stateOverride}
+              onChange={(e) => store.setActiveState(e.target.value)}
+              style={{ marginTop: 4, minHeight: 36 }}
+            >
+              <option value="">Auto-detect{currentState ? ` (${currentState})` : ""}</option>
+              {states.map((st) => <option key={st} value={st}>{st}</option>)}
+            </select>
+            <small>{currentState ? `Search & visits cover all of ${currentState}` : "Pick a state if GPS is unavailable"}</small>
           </div>
-        )}
+          <div><span><Smartphone size={14} /> Client types</span><strong>{clientTypes.length} available</strong><small>Drives the extra questions</small></div>
+        </div>
       </section>
 
       <nav className="field-nav" aria-label="Field log sections">
@@ -210,7 +225,7 @@ export default function FieldApp() {
         )}
       </div>
 
-      {hasRegion ? (
+      {hasState ? (
         <div className="stack gap-16">
           {tab === "visit"
             ? <VisitTab store={store} />
@@ -220,9 +235,9 @@ export default function FieldApp() {
         <Card className="form-card">
           <EmptyState
             icon={tab === "visit" ? <MapPin size={20} /> : <Wallet size={20} />}
-            title={`${tab === "visit" ? "Visits" : "Expenses"} unlock with a region`}
+            title="Choose your state to continue"
           >
-            Once the Sales Controller seats you on a region, the {tab === "visit" ? "visit form" : "daily expense form"} opens here.
+            Pick the state you are visiting above. Its complete client list loads for search, visits and expenses — no region seat needed.
           </EmptyState>
         </Card>
       )}

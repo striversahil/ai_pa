@@ -253,8 +253,9 @@ describe('phone post-checkout editing + offline attachments', () => {
     const card = readWeb('src/components/field/VisitSessionCard.tsx');
     assert.match(card, /Check out of/);
     const history = readWeb('src/components/field/VisitHistoryCard.tsx');
-    assert.match(history, /Edit visit details/);
-    assert.match(history, /Add visit details/);
+    assert.match(history, /Pending visits/);
+    assert.match(history, /Complete visit/);
+    assert.match(readWeb('src/components/field/VisitTab.tsx'), /filter\(\(s\) => s\.status === "completed" && !s\.visitId\)/);
     assert.match(readWeb('src/components/field/VisitForm.tsx'), /Photos, visiting cards/);
   });
 });

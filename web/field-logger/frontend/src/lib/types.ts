@@ -46,6 +46,7 @@ export interface FieldMe {
   posting: FieldPosting | null;
   regions: string[];
   districts: DistrictChoice[];
+  states: string[];
   clientTypes: string[];
   today: string;
 }
@@ -85,6 +86,7 @@ export interface ClientChoice {
   name: string;
   company: string;
   city: string;
+  state: string;
   region: string;
   typeBase: string;
   units?: ClientChoiceUnit[];
@@ -121,6 +123,8 @@ export interface FieldLocationInput {
   lon: number;
   accuracy?: number;
   capturedAt?: string;
+  state?: string;
+  district?: string;
 }
 
 export interface VisitSession {
@@ -158,6 +162,7 @@ export interface FieldBootstrap {
   schemas: Record<string, SchemaSection[]>;
   active: VisitSession | null;
   sessions: VisitSession[];
+  pendingVisits?: VisitSession[];
   visits?: PhoneVisit[];
   attachments?: VisitAttachment[];
   location?: FieldLocation | null;
@@ -171,10 +176,13 @@ export interface CheckInPayload {
   clientType?: string;
   unitId?: string;
   unitName?: string;
-  lat: number;
-  lon: number;
+  lat?: number;
+  lon?: number;
   accuracy?: number;
   capturedAt: string;
+  state?: string;
+  district?: string;
+  region?: string;
 }
 
 export interface CheckOutPayload {

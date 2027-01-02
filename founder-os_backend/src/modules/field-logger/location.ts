@@ -3,8 +3,8 @@
 // One row per staffer (FieldStaffLocation, mig 0261). The paired `fl_` token
 // proves who is sending; the dashboard scopes reads by region like postings.
 import { FieldError } from './pairing';
-import { detectDistrictForMember } from './district-detect';
-import { reverseGeocodeArea } from './reverse-geocode';
+import { detectFieldLocation, pickDistrictForState, resolveStateName } from './district-detect';
+import { reverseGeocodePlace } from './reverse-geocode';
 
 type Db = any;
 
@@ -58,8 +58,8 @@ export async function saveFieldLocation(
   db: Db,
   memberId: string,
   deviceId: string,
-  input: { lat?: unknown; lon?: unknown; accuracy?: unknown; capturedAt?: unknown },
-  member?: any,
+  input: { lat?: unknown; lon?: unknown; accuracy?: unknown; capturedAt?: unknown; state?: unknown; district?: unknown },
+  _member?: any,
 ): Promise<FieldLocation> {
   const lat = cleanCoord(input?.lat, -90, 90, 'Latitude');
   const lon = cleanCoord(input?.lon, -180, 180, 'Longitude');
@@ -67,19 +67,25 @@ export async function saveFieldLocation(
   const accuracy = Number.isFinite(rawAcc) ? Math.max(0, Math.min(100000, Math.round(rawAcc * 10) / 10)) : 0;
   const now = new Date().toISOString();
   const capturedAt = cleanCapturedAt(input?.capturedAt, now);
-  let district = '';
-  let region = '';
-  let state = '';
-  if (member) {
-    const detected = await detectDistrictForMember(db, member, lat, lon).catch(() => null);
-    if (detected?.ok) {
-      district = detected.district;
-      region = detected.region;
-      state = detected.state;
+  const [detected, place] = await Promise.all([
+    detectFieldLocation(db, lat, lon).catch(() => null),
+    reverseGeocodePlace(lat, lon).catch(() => ({ state: '', district: '', area: '' })),
+  ]);
+  // An explicit manual state pick is the scope; otherwise use GPS/reverse state.
+  const hinted = await resolveStateName(db, input?.state).catch(() => '');
+  let state = hinted || (detected?.ok ? detected.state : await resolveStateName(db, place.state).catch(() => ''));
+  let district = detected?.ok ? detected.district : '';
+  let region = detected?.ok ? detected.region : '';
+  if (state && (!detected?.ok || String(detected.state).toLowerCase() !== String(state).toLowerCase())) {
+    const pick = await pickDistrictForState(db, state, lat, lon, input?.district).catch(() => null);
+    if (pick) {
+      district = pick.district;
+      region = pick.region;
+      state = pick.state;
     }
   }
   // Best-effort locality/area; never block a location write on it.
-  const area = district ? await reverseGeocodeArea(lat, lon).catch(() => '') : '';
+  const area = place.area || '';
   await db.prepare(
     `INSERT INTO "FieldStaffLocation"
        (memberId, lat, lon, accuracy, capturedAt, updatedAt, deviceId, district, region, state, area)

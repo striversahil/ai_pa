@@ -306,14 +306,14 @@ describe('auto-detected district + live field location (mig 0282)', () => {
     }
     const loc = be('modules/field-logger/location.ts');
     assert.match(loc, /ON CONFLICT\(memberId\) DO UPDATE/);
-    assert.match(loc, /detectDistrictForMember/);
-    assert.match(loc, /reverseGeocodeArea/);
+    assert.match(loc, /detectFieldLocation/);
+    assert.match(loc, /reverseGeocodePlace/);
     const detect = be('modules/field-logger/district-detect.ts');
-    assert.match(detect, /allowedDistrictStops/);
-    assert.match(detect, /memberRegions/);
+    assert.match(detect, /allDistrictStops/);
+    assert.match(detect, /stateChoices/);
     assert.match(detect, /detectNearestDistrict/);
-    assert.match(detect, /outside-region/);
-    assert.match(detect, /resolveAllowedDistrict/);
+    assert.match(detect, /resolveStateName/);
+    assert.match(detect, /reverseGeocodePlace/);
     const route = be('worker/routes/field-logger.ts');
     assert.match(route, /app\.post\("\/api\/field-logger\/location"/);
     assert.match(route, /app\.get\("\/api\/field-logger\/clients"/);
@@ -333,12 +333,16 @@ describe('auto-detected district + live field location (mig 0282)', () => {
     assert.ok(!routes.includes('/api/sales/field/postings'), 'city posting route retired');
     const pairing = be('modules/field-logger/pairing.ts');
     assert.ok(pairing.includes('listActiveFieldStaff'));
-    const sessions = be('modules/field-logger/sessions.ts');
-    assert.match(sessions, /detectDistrictForMember/);
+    const sessions = be('modules/field-logger/sessions.ts') + '\n' + be('modules/field-logger/session-place.ts');
+    assert.match(sessions, /detectFieldLocation/);
+    assert.doesNotMatch(sessions, /outside your assigned region/);
+    const route = be('worker/routes/field-logger.ts');
+    assert.match(route, /listCustomerChoicesForState/);
+    assert.doesNotMatch(route, /outside your assigned regions/);
     const visits = be('modules/field-logger/visits.ts');
     assert.match(visits, /session\.region/);
     const customers = be('modules/field-reporting/customers.ts');
-    assert.match(customers, /listCustomerChoicesForDistrict/);
+    assert.match(customers, /listCustomerChoicesForState/);
     assert.match(customers, /customerTypesFromRow/);
     const consoleUi = fe('components/field-logger/PairingConsole.tsx');
     assert.match(consoleUi, /Pair phone/);
@@ -354,13 +358,15 @@ describe('auto-detected district + live field location (mig 0282)', () => {
     assert.ok(!existsSync(join(REPO_ROOT, 'web/field-logger/frontend/src/components/field/LiveVisitTools.tsx')));
     assert.match(web('src/lib/api.ts'), /\/api\/field-logger\/location/);
     assert.ok(!web('src/lib/api.ts').includes('/api/field-logger/next-visit'), 'next-visit call still in phone api');
-    assert.match(web('src/lib/api.ts'), /fetchDistrictClients/);
+    assert.match(web('src/lib/api.ts'), /fetchStateClients/);
     const checkin = web('src/components/field/CheckInCard.tsx');
-    assert.match(checkin, /clientsByDistrict/);
-    assert.match(checkin, /updateLocation/);
+    assert.match(checkin, /clientsByState/);
+    assert.match(checkin, /activeState/);
+    assert.doesNotMatch(checkin, /getFreshFix/, 'check-in must not wait for a fresh GPS fix');
     const store = web('src/hooks/useFieldStore.ts');
     assert.match(store, /detectLocalDistrict/);
-    assert.match(store, /clientsByDistrict/);
+    assert.match(store, /clientsByState/);
+    assert.match(store, /setActiveState/);
     const geo = web('src/lib/geo.ts');
     assert.match(geo, /detectLocalDistrict/);
   });
@@ -409,15 +415,17 @@ describe('field visit sessions + offline phone + routing failover (mig 0262)', (
     assert.match(readFileSync(join(BACKEND_DIR, 'src/shared/audit-catalog.ts'), 'utf8'), /fieldvisit\.checked_in/);
   });
 
-  it('bootstrap carries regions/districts/location so the phone can scope clients offline per district', () => {
+  it('bootstrap carries all districts/states/location so the phone can scope clients offline per state', () => {
     const bootstrap = be('modules/field-logger/bootstrap.ts');
-    assert.match(bootstrap, /allowedDistrictStops/);
+    assert.match(bootstrap, /allDistrictStops/);
+    assert.match(bootstrap, /stateChoices/);
     assert.match(bootstrap, /regions: memberRegions/);
     assert.match(bootstrap, /getFieldLocation/);
     assert.match(bootstrap, /location,/);
+    assert.match(bootstrap, /pendingVisits/);
     const store = web('src/hooks/useFieldStore.ts');
-    assert.match(store, /clientsByDistrict/);
-    assert.match(store, /loadDistrictClients/);
+    assert.match(store, /clientsByState/);
+    assert.match(store, /loadStateClients/);
   });
 
   it('makes the phone offline-first: shell cache, IDB queue, ordered sync, check-in gate', () => {
@@ -467,15 +475,17 @@ describe('field visit sessions + offline phone + routing failover (mig 0262)', (
     assert.match(fe('components/FieldStaffPanel.tsx'), /DraftDialog/);
   });
 
-  it('phone check-in is one button that captures the client location', () => {
+  it('phone check-in is one tap that saves its timestamp without waiting for GPS', () => {
     const card = web('src/components/field/CheckInCard.tsx');
     assert.ok(!card.includes('Use my location'), 'separate location button still present');
     assert.ok(!card.includes('Refresh location'), 'separate refresh location button still present');
     assert.match(card, /Check in at/);
-    assert.match(card, /getFreshFix\(\)/);
-    assert.match(card, /store\.updateLocation\(fix\)/);
+    assert.doesNotMatch(card, /getFreshFix/, 'check-in must not wait for a fresh GPS fix');
+    assert.doesNotMatch(card, /store\.updateLocation\(fix\)/, 'check-in must not await a server location write');
     assert.match(card, /store\.checkIn/);
-    assert.ok(!card.includes('disabled={!clientName || !fix}'), 'check-in still gated on a prior location capture');
+    assert.match(card, /capturedAt: new Date\(\)\.toISOString\(\)/);
+    const session = web('src/components/field/VisitSessionCard.tsx');
+    assert.doesNotMatch(session, /getBestEffortFix/, 'check-out must not wait for GPS');
   });
 });
 

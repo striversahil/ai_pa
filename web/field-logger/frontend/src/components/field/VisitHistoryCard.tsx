@@ -1,5 +1,5 @@
-// VisitHistoryCard — the field staffer's own checked-in visits, newest first.
-// Completed sessions can reopen their visit write-up until it is confirmed.
+// VisitHistoryCard — pending visits only: checked in and checked out, with no
+// visit report filed yet. Complete the write-up from here; filed visits hide.
 import { ClipboardList, Pencil, Plus } from "lucide-react";
 import { formatDateLabel, formatDateTime, statusMeta } from "../../lib/format";
 import { Badge, Card, EmptyState } from "../UI";
@@ -32,16 +32,16 @@ export default function VisitHistoryCard({ history, activeId, onEdit }: {
   return (
     <Card className="form-card">
       <div className="form-card-head">
-        <div><p className="eyebrow">Your record</p><h3>My visits</h3></div>
+        <div><p className="eyebrow">Needs completion</p><h3>Pending visits</h3></div>
         {history.length > 0 && <Badge tone="muted">{history.length}</Badge>}
       </div>
       {history.length === 0 ? (
-        <EmptyState icon={<ClipboardList size={20} />} title="No visits filed yet">
-          Your checked-in visits, times and review status will appear here.
+        <EmptyState icon={<ClipboardList size={20} />} title="No pending visits">
+          Checked-out visits without a filed visit report will appear here.
         </EmptyState>
       ) : (
         <div className="record-list">
-          {history.slice(0, 20).map((visit) => {
+          {history.slice(0, 50).map((visit) => {
             const meta = statusMeta(visit.status);
             const closed = (visit.rawStatus ?? (visit.status === "approved" ? "completed" : visit.status)) === "completed";
             const visitMeta = visit.visitStatus ? VISIT_STATUS[visit.visitStatus] : null;
@@ -67,12 +67,12 @@ export default function VisitHistoryCard({ history, activeId, onEdit }: {
                     {activeId === visit.id ? <Badge tone="teal">Open below</Badge> : null}
                     {canEditVisit ? (
                       <button type="button" className="chip-btn" onClick={() => onEdit?.(visit.id)}>
-                        <Pencil size={12} /> Edit visit details
+                        <Pencil size={12} /> Complete visit
                       </button>
                     ) : null}
                     {canAddVisit ? (
                       <button type="button" className="chip-btn" onClick={() => onEdit?.(visit.id)}>
-                        <Plus size={12} /> Add visit details
+                        <Plus size={12} /> Complete visit
                       </button>
                     ) : null}
                   </div>

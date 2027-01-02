@@ -77,6 +77,9 @@ export interface OfflineState {
   me?: FieldMe;
   clients?: ClientChoice[];
   clientsByDistrict?: Record<string, ClientChoice[]>;
+  clientsByState?: Record<string, ClientChoice[]>;
+  activeState?: string;
+  stateOverride?: string;
   location?: FieldLocation | null;
   schemas?: Record<string, SchemaSection[]>;
   session?: LocalSession | null;

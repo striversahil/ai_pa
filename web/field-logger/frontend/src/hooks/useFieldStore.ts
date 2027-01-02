@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FieldStoredDevice } from "../lib/storage";
 import {
   checkInVisit, checkOutVisit, submitVisit, updateVisit, cancelVisitSession,
-  fetchBootstrap, fetchDistrictClients, sendFieldLocation, uploadVisitAttachment,
+  fetchBootstrap, fetchStateClients, sendFieldLocation, uploadVisitAttachment,
   deleteVisitAttachment, ApiError,
 } from "../lib/api";
 import type {
@@ -61,6 +61,19 @@ function messageOf(e: unknown): string {
   return e instanceof Error ? e.message : "Request failed";
 }
 
+/** Active state: manual override wins, else the detected state, else seat. */
+function resolvedStateOf(base: OfflineState): string {
+  const override = String(base.stateOverride ?? "").trim();
+  if (override) return override;
+  const locationState = String(base.location?.state ?? "").trim();
+  if (locationState) return locationState;
+  const active = String(base.activeState ?? "").trim();
+  if (active) return active;
+  const city = String(base.me?.posting?.city ?? "").trim().toLowerCase();
+  const hit = (base.me?.districts ?? []).find((d) => d.district.toLowerCase() === city);
+  return hit?.state ?? "";
+}
+
 export type VisitSubmitInput = Omit<VisitPayload, "visitId" | "sessionId" | "millName" | "contacts"> & {
   contacts: VisitFormContact[];
 };
@@ -70,6 +83,9 @@ export interface FieldStore {
   me: FieldMe | null;
   clients: ClientChoice[];
   clientsByDistrict: Record<string, ClientChoice[]>;
+  clientsByState: Record<string, ClientChoice[]>;
+  activeState: string;
+  stateOverride: string;
   location: FieldLocation | null;
   schemas: Record<string, SchemaSection[]>;
   session: LocalSession | null;
@@ -84,11 +100,12 @@ export interface FieldStore {
   authBlocked: boolean;
   lastSyncAt: string | null;
   refreshBootstrap: () => Promise<void>;
-  loadDistrictClients: (district: string) => Promise<void>;
+  loadStateClients: (state: string) => Promise<void>;
   updateLocation: (fix: GeoFix) => Promise<void>;
+  setActiveState: (state: string) => void;
   saveForm: (form: VisitFormState) => void;
   editSession: (sessionId: string) => void;
-  checkIn: (input: { clientId?: string; clientName: string; clientType?: string; unitId?: string; unitName?: string; fix: GeoFix }) => Promise<void>;
+  checkIn: (input: { clientId?: string; clientName: string; clientType?: string; unitId?: string; unitName?: string; fix?: GeoFix | null; capturedAt?: string }) => Promise<void>;
   submitVisitForm: (input: VisitSubmitInput) => Promise<void>;
   addAttachment: (sessionId: string, file: File, kind: "photo" | "card" | "file") => Promise<void>;
   removeAttachment: (localId: string) => Promise<void>;
@@ -152,7 +169,7 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
   }, [commit]);
 
   const contactsForClient = useCallback((base: OfflineState, session: LocalSession): VisitFormContact[] => {
-    const all = [...(base.clients ?? []), ...Object.values(base.clientsByDistrict ?? {}).flat()];
+    const all = [...(base.clients ?? []), ...Object.values(base.clientsByDistrict ?? {}).flat(), ...Object.values(base.clientsByState ?? {}).flat()];
     const hit = session.clientId ? all.find((row) => row.id === session.clientId) : undefined;
     return contactsFromClient(hit?.contacts);
   }, []);
@@ -214,13 +231,32 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
     const form = session && local.formSessionId !== session.id
       ? (visitForms[session.id] ?? defaultForm(localToday(), session.clientType, contactsForClient(local, session)))
       : local.form;
+    const serverPending = out.pendingVisits
+      ?? (out.sessions ?? []).filter((row) => row.status === "completed" && !row.visitId);
+    const pendingById = new Map(serverPending.map((row) => [row.id, row as LocalSession]));
+    for (const row of local.history ?? []) {
+      if (row.status !== "completed" || row.visitId) continue;
+      const localRow = row as LocalSession;
+      if (!pendingById.has(row.id) || localRow.checkoutSync === "pending" || localRow.syncState === "pending") {
+        pendingById.set(row.id, localRow);
+      }
+    }
+    const history = [...pendingById.values()].sort((a, b) =>
+      String(b.createdAt || b.checkinAt || "").localeCompare(String(a.createdAt || a.checkinAt || "")));
+    const postingCity = String(out.me.posting?.city ?? "").trim().toLowerCase();
+    const postingState = (out.me.districts ?? []).find((d) => d.district.toLowerCase() === postingCity)?.state ?? "";
+    const nextActiveState = String(local.stateOverride ?? "").trim()
+      || String(out.location?.state ?? "").trim()
+      || String(local.activeState ?? "").trim()
+      || postingState;
     commit((prev) => ({
       ...prev,
       me: { ...out.me, today: localToday() },
       clients: out.clients ?? [],
       ...(out.location ? { location: out.location } : {}),
+      activeState: nextActiveState,
       schemas: out.schemas ?? {},
-      history: out.sessions ?? [],
+      history,
       session,
       visits,
       attachments,
@@ -232,48 +268,97 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
     }));
   }, [commit, contactsForClient]);
 
-  const loadDistrictClients = useCallback(async (district: string) => {
+  const loadStateClients = useCallback(async (state: string) => {
     const dev = deviceRef.current;
-    const name = String(district ?? "").trim();
+    const name = String(state ?? "").trim();
     if (!dev?.token || !name) return;
     const current = stateRef.current;
-    if (current?.clientsByDistrict?.[name]) return;
+    if (current?.clientsByState?.[name]) return;
     try {
-      const out = await fetchDistrictClients(dev.token, name);
+      const out = await fetchStateClients(dev.token, name);
       commit((prev) => ({
         ...prev,
-        clientsByDistrict: { ...(prev.clientsByDistrict ?? {}), [out.district || name]: out.clients ?? [] },
+        clientsByState: { ...(prev.clientsByState ?? {}), [out.state || name]: out.clients ?? [] },
       }));
-    } catch { /* offline keeps the cached districts */ }
+    } catch { /* offline keeps the cached states */ }
   }, [commit]);
 
   const updateLocation = useCallback(async (fix: GeoFix) => {
     const prev = stateRef.current;
     if (!prev) return;
-    const local = detectLocalDistrict(prev.me?.districts ?? [], fix.lat, fix.lon);
+    const override = String(prev.stateOverride ?? "").trim();
+    const stops = prev.me?.districts ?? [];
+    const local = detectLocalDistrict(override ? stops.filter((d) => d.state === override) : stops, fix.lat, fix.lon);
+    const chosenState = override || local?.state || prev.activeState || prev.location?.state || "";
     const now = new Date().toISOString();
     const loc: FieldLocation = {
       memberId: prev.me?.member.id ?? "", lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy,
       capturedAt: fix.capturedAt, updatedAt: now, deviceId: prev.me?.device.id ?? "",
       district: local?.district ?? "", region: local?.region ?? "",
-      state: local?.state ?? "",
+      state: chosenState,
       area: local?.district && prev.location?.district === local.district ? (prev.location?.area ?? "") : "",
     };
-    commit((cur) => ({ ...cur, location: loc }));
-    if (local?.district) void loadDistrictClients(local.district);
+    commit((cur) => ({ ...cur, location: loc, activeState: chosenState }));
+    if (chosenState) void loadStateClients(chosenState);
     const dev = deviceRef.current;
     if (dev?.token) {
       try {
         const out = await sendFieldLocation(dev.token, {
           lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy, capturedAt: fix.capturedAt,
+          ...(override ? { state: override } : {}),
         });
         if (out.location) {
-          commit((cur) => ({ ...cur, location: out.location }));
-          if (out.location.district) void loadDistrictClients(out.location.district);
+          commit((cur) => {
+            const locked = String(cur.stateOverride ?? "").trim();
+            return {
+              ...cur,
+              location: out.location,
+              activeState: locked || out.location.state || cur.activeState,
+            };
+          });
+          if (out.location.state) void loadStateClients(out.location.state);
         }
       } catch { /* offline keeps local detection */ }
     }
-  }, [commit, loadDistrictClients]);
+  }, [commit, loadStateClients]);
+
+  const setActiveState = useCallback((raw: string) => {
+    const prev = stateRef.current;
+    if (!prev) return;
+    const state = String(raw ?? "").trim();
+    if (state && (prev.me?.states ?? []).length && !(prev.me?.states ?? []).includes(state)) return;
+    const loc = prev.location;
+    let nextLoc = loc ?? null;
+    let nextState = state;
+    if (state) {
+      const stops = (prev.me?.districts ?? []).filter((d) => d.state === state);
+      const hasCoords = !!loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon) && (loc.lat !== 0 || loc.lon !== 0);
+      const pick = hasCoords && stops.length ? detectLocalDistrict(stops, loc!.lat, loc!.lon) : null;
+      if (loc) nextLoc = { ...loc, state, district: pick?.district ?? "", region: pick?.region ?? loc.region ?? "" };
+    } else {
+      const stops = prev.me?.districts ?? [];
+      const hasCoords = !!loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon) && (loc.lat !== 0 || loc.lon !== 0);
+      const pick = hasCoords ? detectLocalDistrict(stops, loc!.lat, loc!.lon) : null;
+      const postingCity = String(prev.me?.posting?.city ?? "").trim().toLowerCase();
+      const postingState = stops.find((d) => d.district.toLowerCase() === postingCity)?.state ?? "";
+      nextState = pick?.state ?? postingState ?? "";
+      if (loc) nextLoc = { ...loc, state: nextState, district: pick?.district ?? "", region: pick?.region ?? "" };
+    }
+    commit((cur) => ({
+      ...cur,
+      stateOverride: state,
+      activeState: nextState,
+      ...(nextLoc ? { location: nextLoc } : {}),
+    }));
+    if (nextState) void loadStateClients(nextState);
+    const dev = deviceRef.current;
+    if (dev?.token && nextLoc && Number.isFinite(nextLoc.lat) && Number.isFinite(nextLoc.lon) && (nextLoc.lat !== 0 || nextLoc.lon !== 0)) {
+      void sendFieldLocation(dev.token, {
+        lat: nextLoc.lat, lon: nextLoc.lon, accuracy: nextLoc.accuracy, capturedAt: nextLoc.capturedAt,
+        ...(state ? { state } : {}),
+      }).catch(() => undefined);
+    }
+  }, [commit, loadStateClients]);
 
   const syncNow = useCallback(async () => {
     const dev = deviceRef.current;
@@ -386,13 +471,14 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
     try {
       const out = await fetchBootstrap(dev.token);
       applyBootstrap(out);
-      if (out.location?.district) void loadDistrictClients(out.location.district);
+      const active = stateRef.current ? resolvedStateOf(stateRef.current) : "";
+      if (active) void loadStateClients(active);
       setAuthBlocked(false);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setAuthBlocked(true);
       throw e;
     }
-  }, [applyBootstrap, loadDistrictClients]);
+  }, [applyBootstrap, loadStateClients]);
 
   useEffect(() => {
     let alive = true;
@@ -415,7 +501,8 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
         const out = await fetchBootstrap(dev.token);
         if (!alive) return;
         applyBootstrap(out);
-        if (out.location?.district) void loadDistrictClients(out.location.district);
+        const active = stateRef.current ? resolvedStateOf(stateRef.current) : "";
+        if (active) void loadStateClients(active);
         setAuthBlocked(false);
       } catch (e) {
         if (alive && e instanceof ApiError && e.status === 401) setAuthBlocked(true);
@@ -489,19 +576,26 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
     }));
   }, [commit, contactsForClient]);
 
-  const checkIn: FieldStore["checkIn"] = useCallback(async ({ clientId, clientName, clientType, unitId, unitName, fix }) => {
+  const checkIn: FieldStore["checkIn"] = useCallback(async ({ clientId, clientName, clientType, unitId, unitName, fix, capturedAt }) => {
     const prev = stateRef.current;
     if (!prev || prev.session?.status === "active") throw new Error("You are already checked in");
     const id = newId();
     const now = new Date().toISOString();
+    const at = capturedAt || now;
     const posting = prev.me?.posting;
+    const activeState = String(prev.stateOverride ?? "").trim() || prev.activeState || prev.location?.state || resolvedStateOf(prev);
+    const hasFix = !!fix && Number.isFinite(fix.lat) && Number.isFinite(fix.lon)
+      && (fix.lat !== 0 || fix.lon !== 0);
+    const region = prev.location?.region ?? posting?.region ?? "";
+    const city = prev.location?.district || activeState || posting?.city || "";
     const session: LocalSession = {
       id, memberId: prev.me?.member.id ?? "", deviceId: prev.me?.device.id ?? "",
-      region: prev.location?.region ?? posting?.region ?? "", city: prev.location?.district ?? posting?.city ?? "",
+      region, city,
       clientId: clientId ?? "", clientName, clientType: clientType ?? "",
       unitId: unitId ?? "", unitName: unitName ?? "",
-      status: "active", checkinAt: fix.capturedAt || now, checkinReceivedAt: "",
-      checkinLat: fix.lat, checkinLon: fix.lon, checkinAccuracy: fix.accuracy,
+      status: "active", checkinAt: at, checkinReceivedAt: "",
+      checkinLat: hasFix ? fix!.lat : 0, checkinLon: hasFix ? fix!.lon : 0,
+      checkinAccuracy: hasFix ? fix!.accuracy : 0,
       checkoutAt: "", checkoutReceivedAt: "", checkoutLat: null, checkoutLon: null,
       checkoutAccuracy: null, checkoutGps: "", visitId: "", visitFiledAt: "",
       createdAt: now, updatedAt: now, syncState: "pending",
@@ -520,7 +614,9 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
       payload: {
         sessionId: id, clientId: clientId ?? "", clientName, clientType: clientType ?? "",
         unitId: unitId ?? "", unitName: unitName ?? "",
-        lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy, capturedAt: fix.capturedAt || now,
+        state: activeState, district: prev.location?.district ?? "", region,
+        ...(hasFix ? { lat: fix!.lat, lon: fix!.lon, accuracy: fix!.accuracy } : {}),
+        capturedAt: at,
       },
     });
   }, [commit, contactsForClient, queueAfter]);
@@ -667,21 +763,24 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
     const session = stateRef.current?.session;
     if (!session || session.status !== "active") throw new Error("No active check-in");
     const now = new Date().toISOString();
-    const capturedAt = fix?.capturedAt || now;
-    const gps = fix ? "ok" : "unavailable";
+    // Timestamp is the tap moment — GPS (if any) only enriches coordinates.
+    const capturedAt = now;
+    const hasFix = !!fix && Number.isFinite(fix.lat) && Number.isFinite(fix.lon)
+      && (fix.lat !== 0 || fix.lon !== 0);
+    const gps = hasFix ? "ok" : "unavailable";
     commit((cur) => ({
       ...cur,
       session: cur.session ? {
         ...cur.session, status: "completed", checkoutAt: capturedAt,
-        checkoutLat: fix?.lat ?? null, checkoutLon: fix?.lon ?? null,
-        checkoutAccuracy: fix?.accuracy ?? null, checkoutGps: gps, checkoutSync: "pending",
+        checkoutLat: hasFix ? fix!.lat : null, checkoutLon: hasFix ? fix!.lon : null,
+        checkoutAccuracy: hasFix ? fix!.accuracy : null, checkoutGps: gps, checkoutSync: "pending",
       } : cur.session,
     }));
     await queueAfter({
       id: newId(), kind: "checkout", sessionId: session.id, createdAt: now,
       payload: {
         sessionId: session.id, capturedAt, gps,
-        ...(fix ? { lat: fix.lat, lon: fix.lon, accuracy: fix.accuracy } : {}),
+        ...(hasFix ? { lat: fix!.lat, lon: fix!.lon, accuracy: fix!.accuracy } : {}),
       },
     });
   }, [commit, queueAfter]);
@@ -739,9 +838,13 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
   }, [setQueueBoth]);
 
   const me: FieldMe | null = state?.me ?? null;
+  const activeState = state ? resolvedStateOf(state) : "";
   return {
     ready, me, clients: state?.clients ?? [],
     clientsByDistrict: state?.clientsByDistrict ?? {},
+    clientsByState: state?.clientsByState ?? {},
+    activeState,
+    stateOverride: state?.stateOverride ?? "",
     location: state?.location ?? null,
     schemas: state?.schemas ?? {},
     session: state?.session ?? null, history: state?.history ?? [],
@@ -750,7 +853,7 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
     attachments: state?.attachments ?? [],
     queue, online, syncing, syncError, authBlocked,
     lastSyncAt: state?.lastSyncAt ?? null,
-    refreshBootstrap, loadDistrictClients, updateLocation, saveForm, editSession,
+    refreshBootstrap, loadStateClients, updateLocation, setActiveState, saveForm, editSession,
     checkIn, submitVisitForm, addAttachment, removeAttachment,
     checkOut, cancelSession, startNextVisit, retrySync, revertVisit, clearLocal,
   };

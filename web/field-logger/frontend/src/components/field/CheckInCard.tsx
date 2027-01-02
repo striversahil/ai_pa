@@ -1,10 +1,10 @@
 // CheckInCard — the gate for a field visit: pick the client, capture GPS, check in.
 // The visit form is never rendered until check-in exists.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, MapPin, Plus, Search } from "lucide-react";
 import type { FieldStore } from "../../hooks/useFieldStore";
 import type { ClientChoice } from "../../lib/types";
-import { getFreshFix, type GeoFix } from "../../lib/geo";
+import type { GeoFix } from "../../lib/geo";
 import { initials } from "../../lib/format";
 import { Badge, Button, Card, Field, Notice } from "../UI";
 
@@ -24,15 +24,18 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
   const [error, setError] = useState<string | null>(null);
 
   const detectedDistrict = store.location?.district || "";
-  const districtClients = detectedDistrict
-    ? (store.clientsByDistrict[detectedDistrict] ?? [])
-    : [];
+  const activeState = store.activeState || "";
+  const stateClients = activeState ? (store.clientsByState[activeState] ?? []) : [];
+
+  useEffect(() => {
+    if (activeState) void store.loadStateClients(activeState);
+  }, [activeState, store.loadStateClients]);
 
   const results = useMemo(() => {
     const term = q.trim().toLowerCase();
     if (term.length < 2 || picked) return [];
-    return districtClients.filter((c) => matchClient(c, term)).slice(0, 20);
-  }, [q, picked, districtClients]);
+    return stateClients.filter((c) => matchClient(c, term)).slice(0, 80);
+  }, [q, picked, stateClients]);
 
   const clientName = picked?.name ?? newName.trim();
 
@@ -58,9 +61,14 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
     setBusy(true);
     setError(null);
     try {
-      // The single check-in button captures a fresh GPS fix at the client.
-      const fix: GeoFix = await getFreshFix();
-      await store.updateLocation(fix);
+      // Timestamp at the tap; never wait for a fresh GPS fix or the network.
+      const loc = store.location;
+      const fresh = !!loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)
+        && (loc.lat !== 0 || loc.lon !== 0)
+        && Date.now() - Date.parse(loc.capturedAt || "") <= 10 * 60_000;
+      const fix: GeoFix | null = fresh && loc
+        ? { lat: loc.lat, lon: loc.lon, accuracy: loc.accuracy, capturedAt: loc.capturedAt }
+        : null;
       await store.checkIn({
         clientId: picked?.id,
         clientName,
@@ -68,6 +76,7 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
         unitId: pickedUnit?.id ?? "",
         unitName: pickedUnit?.name ?? "",
         fix,
+        capturedAt: new Date().toISOString(),
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not check in");
@@ -76,19 +85,18 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
     }
   };
 
-  const city = detectedDistrict || "detecting district";
-  const areaLabel = [detectedDistrict, store.location?.area, store.location?.state].filter(Boolean).join(" · ");
+  const city = detectedDistrict || activeState || "detecting location";
 
   return (
     <Card className="form-card">
       <div className="form-card-head">
         <div><p className="eyebrow">Step 1 · Check in</p><h3>Which client are you visiting?</h3></div>
-        <Badge tone={detectedDistrict ? "teal" : "warning"}><MapPin size={11} /> {city}</Badge>
+        <Badge tone={activeState ? "teal" : "warning"}><MapPin size={11} /> {city}</Badge>
       </div>
       <p className="muted" style={{ marginBottom: 12 }}>
-        {detectedDistrict
-          ? `Clients in ${areaLabel || detectedDistrict}. Pick the mill or business, then tap Check in — your location is captured automatically.`
-          : "Location is captured automatically when you check in — your current district and its clients appear here."}
+        {activeState
+          ? `Showing all clients in ${activeState}${detectedDistrict ? ` (detected district: ${detectedDistrict})` : ""}. Pick the mill or business, then tap Check in — the timestamp is saved instantly.`
+          : "Choose your state above to load its complete client list. You can check in without waiting for GPS."}
       </p>
 
       {picked ? (
@@ -102,27 +110,27 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
         </div>
       ) : (
         <>
-          {!detectedDistrict && (
+          {!activeState && (
             <div className="search-status" style={{ marginBottom: 8 }}>
-              Location is needed to detect your district and load its clients.
+              Pick your state from the card above to load its clients.
             </div>
           )}
           <div className="search-box">
             <Search size={16} />
             <input
               className="input"
-              placeholder={detectedDistrict ? `Search clients in ${detectedDistrict}…` : "Search client name…"}
+              placeholder={activeState ? `Search all clients in ${activeState}…` : "Search client name…"}
               value={isNew ? newName : q}
               onChange={(e) => { setIsNew(false); setQ(e.target.value); setNewName(e.target.value); }}
               enterKeyHint="search"
-              aria-label="Search clients in your detected district"
+              aria-label={activeState ? `Search all clients in ${activeState}` : "Search clients"}
             />
           </div>
           {!isNew && q.trim().length >= 2 && (
             <div className="search-results">
               {results.length === 0 && (
                 <div className="search-status">
-                  No match in {city}{store.online ? "." : " from the offline client list."}
+                  No match in {activeState || city}{store.online ? "." : " from the offline client list."}
                 </div>
               )}
               {results.map((hit) => (
@@ -170,14 +178,14 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
 
       <p className="muted" style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid rgba(16,24,40,0.08)", fontSize: 11.5 }}>
         <MapPin size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-        Your location is captured automatically when you tap Check in at the client.
+        The time is recorded the moment you tap Check in; GPS is added in the background when available.
       </p>
 
       {error && <Notice tone="error">{error}</Notice>}
       {store.syncError && <Notice tone="warning">Sync pending — {store.syncError}</Notice>}
       <div style={{ marginTop: 14 }}>
         <Button size="lg" className="btn-block" loading={busy} disabled={!clientName} icon={<MapPin size={18} />} onClick={() => void submit()}>
-          {busy ? "Locating & checking in…" : `Check in at ${clientName || "client"}`}
+          {busy ? "Checking in…" : `Check in at ${clientName || "client"}`}
         </Button>
       </div>
     </Card>

@@ -41,7 +41,11 @@ export default function VisitTab({ store }: { store: FieldStore }) {
   const history = useMemo(() => {
     const rows = [...store.history];
     if (session && !rows.some((r) => r.id === session.id)) rows.unshift(session);
-    return rows.map((s) => {
+    // "My visits" is now strictly the pending queue: checked in + checked out
+    // with no field-visit report filed yet. Complete them via the form.
+    return rows
+      .filter((s) => s.status === "completed" && !s.visitId)
+      .map((s) => {
       const v = s.visitId ? store.visits[s.visitId] : undefined;
       return {
         id: s.id,

@@ -1,15 +1,15 @@
 // bootstrap.ts — everything the phone needs to work through a visit offline.
 //
-// Posted-city client index + per-client-type form sections + active/recent
+// State catalogue + per-client-type form sections + active/recent/pending
 // sessions. The phone stores this in IndexedDB and falls back to it when the
 // network disappears; the server still re-validates every queued write.
 import { getAllowedTypeBases, listTypeSchemas } from '../master-data/type-bases';
 import { sectionsForTypes } from '../master-data/customer-schema';
 import { listCustomerChoicesForCity } from '../field-reporting/customers';
-import { allowedDistrictStops, memberRegions } from './district-detect';
+import { allDistrictStops, memberRegions, stateChoices } from './district-detect';
 import { getFieldLocation } from './location';
 import {
-  getActiveVisitSession, listVisitSessionsForMember,
+  getActiveVisitSession, listPendingVisitSessionsForMember, listVisitSessionsForMember,
 } from './sessions';
 import { listDrafts } from '../field-reporting/store';
 import { visitForPhone } from './visits';
@@ -37,9 +37,10 @@ export function schemaSections(schemas: any[], clientType: string): FieldSchemaS
 }
 
 export async function fieldMePayload(db: Db, member: any, device: any, posting: any) {
-  const [bases, stops] = await Promise.all([
+  const [bases, stops, states] = await Promise.all([
     getAllowedTypeBases().catch(() => []) as Promise<Array<{ base: string }>>,
-    allowedDistrictStops(db, member).catch(() => []),
+    allDistrictStops(db).catch(() => []),
+    stateChoices(db).catch(() => [] as string[]),
   ]);
   return {
     device: { id: String(device.id), label: device.label ?? null },
@@ -47,6 +48,7 @@ export async function fieldMePayload(db: Db, member: any, device: any, posting: 
     posting,
     regions: memberRegions(member),
     districts: stops,
+    states,
     clientTypes: bases.map((b) => String(b.base)),
     today: new Date().toISOString().slice(0, 10),
   };
@@ -54,12 +56,13 @@ export async function fieldMePayload(db: Db, member: any, device: any, posting: 
 
 export async function buildFieldBootstrap(db: Db, member: any, device: any, posting: any) {
   const me = await fieldMePayload(db, member, device, posting);
-  const [clients, schemas, active, sessions, location, drafts, attachments] = await Promise.all([
-    // Legacy fallback for an existing posting; new phones fetch by detected district.
+  const [clients, schemas, active, sessions, pendingVisits, location, drafts, attachments] = await Promise.all([
+    // Legacy fallback for an existing posting; new phones fetch by active state.
     posting?.city ? listCustomerChoicesForCity(String(posting.city)) : Promise.resolve([]),
     listTypeSchemas().catch(() => [] as any[]),
     getActiveVisitSession(db, String(member.id)).catch(() => null),
     listVisitSessionsForMember(db, String(member.id), 20).catch(() => []),
+    listPendingVisitSessionsForMember(db, String(member.id), 100).catch(() => []),
     getFieldLocation(db, String(member.id)).catch(() => null),
     listDrafts(db, { staffId: String(member.id), status: "all", limit: 20, page: 1 })
       .then((page) => page.rows.filter((row) => row.provider === "field-logger" && row.formId === "visit"))
@@ -84,6 +87,7 @@ export async function buildFieldBootstrap(db: Db, member: any, device: any, post
     schemas: byType,
     active,
     sessions,
+    pendingVisits,
     visits: drafts.map(visitForPhone),
     attachments,
     location,

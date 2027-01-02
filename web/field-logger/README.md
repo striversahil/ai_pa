@@ -2,9 +2,11 @@
 
 `https://field-logger.pages.dev` (project `field-logger`) — the phone surface
 for field staff. A staffer pairs the phone once with a 6-digit code from the
-Sales Dashboard (Sales → Controller → Field Logger pairing, posted to one
-region + city), then files client visits and daily expenses. The paired phone
-only ever sees the customers in the district auto-detected from its current GPS location.
+Sales Dashboard (Sales → Controller → Field Logger pairing), then files client
+visits and daily expenses. Clients are scoped by the **state** the staffer is
+working in (auto-detected, with a manual state fallback); the detected district
+is shown as a label only and never hides clients. The complete state client list
+is cached offline in IndexedDB.
 
 The Sales Dashboard keeps the console side (pairing, live locations, review queues,
 tour map, per-staff activity). This app is the field side. There is no login:
@@ -36,7 +38,7 @@ npx --yes wrangler@4 pages deploy dist --project-name field-logger --branch main
 
 ## Layout
 
-- `src/components/field/` — pair screen, home (district + tabs), visit tab (single Check-in button captures GPS), expense tab (compact per-head proof buttons, single Submit flow, no separate history card)
+- `src/components/field/` — pair screen, home (state selector + district label + tabs), visit tab (one-tap check-in/out saves its timestamp instantly, GPS best-effort; Pending visits lists checked-out visits with no report), expense tab (compact per-head proof buttons, single Submit flow, no separate history card)
 - `src/components/UI.tsx` — phone primitives ported from the Attendance app
 - `src/styles/` — warm paper + ink + teal theme, ported from `web/Attendence_System/frontend/src/styles/`
 - `src/lib/api.ts` — the only place this app calls the server

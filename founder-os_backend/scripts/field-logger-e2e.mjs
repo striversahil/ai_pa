@@ -84,8 +84,8 @@ await db.prepare('INSERT INTO HumanResourcesMember (id, name, salesType, salesRe
   .bind('f1', 'Field One', 'field_staff', '["R1"]', 1, 0).run();
 // One book row (a DIFFERENT mill): validates the client-type vocabulary and
 // keeps the e2e visit on the new-customer path.
-await db.prepare('INSERT INTO core_customer (id, companyName, customerTypeBase, customerTypesJson, status, region, district, cityVerified, cityZoho, phonesJson) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-  .bind('c1', 'Other Mill', 'Flour Mill', '["Flour Mill"]', 'active', 'R1', 'Gurugram', '', '', '[]').run();
+await db.prepare('INSERT INTO core_customer (id, companyName, customerTypeBase, customerTypesJson, status, region, state, district, cityVerified, cityZoho, phonesJson) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  .bind('c1', 'Other Mill', 'Flour Mill', '["Flour Mill"]', 'active', 'R1', 'Haryana', 'Gurugram', '', '', '[]').run();
 await db.prepare('INSERT INTO "SalesRegion" (id, code, states, districts, active) VALUES (?, ?, ?, ?, ?)')
   .bind('r1', 'R1', '[]', JSON.stringify(['Gurugram']), 1).run();
 await db.prepare('INSERT INTO "SalesGeoState" (stateKey, state, rawState, isUniqueAmongRegion, regions, cityCount, pincodeCount, payload, updatedAt, updatedBy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -133,7 +133,7 @@ const token = paired.json?.token;
 check('single-use code spent', (await call('POST', '/api/field-logger/pair', { body: { code: issued.json.code } })).status === 400);
 check('attendance-style token refused', (await call('GET', '/api/field-logger/me', { token: 'fc_deadbeef' })).status === 401);
 
-// 4. me + location detection + district-scoped search
+// 4. me + location detection + state-scoped search
 const me = await call('GET', '/api/field-logger/me', { token });
 check('me returns assigned region + districts + client types', me.status === 200
   && (me.json?.regions ?? []).includes('R1')
@@ -143,15 +143,15 @@ const schema = await call('GET', '/api/field-logger/schema?clientType=Flour%20Mi
 check('schema serves dynamic fields', schema.status === 200 && Array.isArray(schema.json?.sections));
 const loc = await call('POST', '/api/field-logger/location', { token, body: { lat: 28.46, lon: 77.03, accuracy: 25 } });
 check('location auto-detects district/region', loc.status === 200 && loc.json?.location?.district === 'Gurugram' && loc.json?.location?.region === 'R1', JSON.stringify(loc.json)?.slice(0, 180));
-const clients = await call('GET', '/api/field-logger/clients?district=Gurugram', { token });
-check('district clients include the master watch client with default type', clients.status === 200
+const clients = await call('GET', '/api/field-logger/clients?state=Haryana', { token });
+check('state clients include the master client with default type', clients.status === 200
   && (clients.json?.clients ?? []).some((c) => c.id === 'c1' && c.typeBase === 'Flour Mill'), JSON.stringify(clients.json)?.slice(0, 200));
-check('out-of-region district refused', (await call('GET', '/api/field-logger/clients?district=Atlantis', { token })).status === 403);
-const search = await call('GET', '/api/field-logger/customers/search?q=Other&district=Gurugram', { token });
-check('district-scoped search answers', search.status === 200 && Array.isArray(search.json?.results));
+check('unknown state is refused', (await call('GET', '/api/field-logger/clients?state=Atlantis', { token })).status === 400);
+const search = await call('GET', '/api/field-logger/customers/search?q=Other&state=Haryana', { token });
+check('state-scoped search answers', search.status === 200 && Array.isArray(search.json?.results));
 
-// 5. check-in → visit: idempotent, region/district from the detected session
-const sessionPayload = { sessionId: 'e2e-session-1', clientId: 'c1', clientName: 'Other Mill', clientType: 'Flour Mill', lat: 28.46, lon: 77.03, accuracy: 20, capturedAt: now };
+// 5. check-in → visit: idempotent, region/district from the active state session
+const sessionPayload = { sessionId: 'e2e-session-1', clientId: 'c1', clientName: 'Other Mill', clientType: 'Flour Mill', state: 'Haryana', district: 'Gurugram', lat: 28.46, lon: 77.03, accuracy: 20, capturedAt: now };
 const ci = await call('POST', '/api/field-logger/checkin', { token, body: sessionPayload });
 check('check-in detects region/district', ci.status === 201 && ci.json?.session?.region === 'R1' && ci.json?.session?.city === 'Gurugram', `status=${ci.status} ${JSON.stringify(ci.json)?.slice(0, 180)}`);
 const visit = { visitId: 'e2e-visit-1', sessionId: 'e2e-session-1', day: '2026-12-01', millName: 'E2E Test Mill', clientType: 'Flour Mill', keyContact: 'Ram', designation: 'Owner', phone: '9811111111', nextFollowUpAt: '2026-12-08', region: 'R9', city: 'Atlantis' };

@@ -138,10 +138,10 @@ export function sendFieldLocation(token: string, body: FieldLocationInput): Prom
   return request(token, "/api/field-logger/location", { method: "POST", body: JSON.stringify(body) });
 }
 
-export function fetchDistrictClients(token: string, district: string): Promise<{
-  district: string; region: string; state: string; clients: ClientChoice[];
+export function fetchStateClients(token: string, state: string): Promise<{
+  state: string; district: string; region: string; clients: ClientChoice[];
 }> {
-  return request(token, `/api/field-logger/clients?district=${encodeURIComponent(district)}`);
+  return request(token, `/api/field-logger/clients?state=${encodeURIComponent(state)}`);
 }
 
 export function submitExpense(token: string, body: ExpenseInput): Promise<{ expense: FieldExpense; created: boolean }> {

@@ -3,13 +3,13 @@
 // Offline phones create the session UUID themselves, so every write here is
 // idempotent: replaying a queued check-in/check-out returns the stored row
 // instead of creating a duplicate. The phone sends captured timestamps; the
-// server stores both capture time and receipt time. Region/city always come
-// from the staffer's posting, never the phone.
+// server stores both capture time and receipt time. Region/city come from the
+// active state + geography catalogue (with posting fallback), never a smuggled phone value.
 import { FieldError } from './pairing';
 import { cleanCapturedAt, cleanCoord } from './location';
 import { logFieldVisit } from '../field-reporting/audit';
 import { employeeDisplayName } from '../../shared/employee-name';
-import { detectDistrictForMember } from './district-detect';
+import { resolveVisitPlace } from './session-place';
 
 type Db = any;
 
@@ -118,6 +118,16 @@ export async function listVisitSessionsForMember(db: Db, memberId: string, limit
   return ((res?.results ?? []) as any[]).map(sessionJson);
 }
 
+/** Closed visits with no filed report — the phone's "Pending visits" list. */
+export async function listPendingVisitSessionsForMember(db: Db, memberId: string, limit = 100): Promise<FieldVisitSessionRow[]> {
+  const res: any = await db.prepare(
+    `SELECT ${COLUMNS} FROM "FieldVisitSession"
+      WHERE memberId = ? AND status = 'completed' AND visitId = ''
+      ORDER BY createdAt DESC LIMIT ?`,
+  ).bind(String(memberId), Math.max(1, Math.min(200, limit))).all().catch(() => ({ results: [] }));
+  return ((res?.results ?? []) as any[]).map(sessionJson);
+}
+
 export async function listVisitSessions(db: Db, memberIds: string[], limit = 200): Promise<FieldVisitSessionRow[]> {
   if (!memberIds.length) return [];
   const ids = memberIds.slice(0, 80);
@@ -140,6 +150,9 @@ export interface CheckInInput {
   lon?: unknown;
   accuracy?: unknown;
   capturedAt?: unknown;
+  state?: unknown;
+  district?: unknown;
+  region?: unknown;
 }
 
 export async function startVisitSession(
@@ -172,21 +185,9 @@ export async function startVisitSession(
   } else {
     unitName = '';
   }
-  const lat = cleanCoord(input?.lat, -90, 90, 'Latitude');
-  const lon = cleanCoord(input?.lon, -180, 180, 'Longitude');
-  const accuracy = cleanAccuracy(input?.accuracy);
-  const detected = await detectDistrictForMember(db, member, lat, lon).catch(() => null);
-  let region = detected?.ok ? detected.region : String(posting?.region ?? '').trim().toUpperCase();
-  let city = detected?.ok ? detected.district : String(posting?.city ?? '').trim();
-  if (!region || !city) {
-    if (detected && !detected.ok && detected.reason === 'no-region') {
-      throw new FieldError('No region is assigned to you — ask the Sales Controller to seat you on a region', 403);
-    }
-    if (detected && !detected.ok && detected.reason === 'outside-region') {
-      throw new FieldError('You are outside your assigned region — visit a district in your region', 403);
-    }
-    throw new FieldError('Could not detect your district — capture your location and try again', 422);
-  }
+  const place = await resolveVisitPlace(db, String(member.id), posting, input);
+  const { lat, lon, accuracy, region, city } = place;
+  const hasCoords = lat !== 0 || lon !== 0;
   const now = new Date().toISOString();
   const checkinAt = cleanCapturedAt(input?.capturedAt, now);
 
@@ -219,7 +220,7 @@ export async function startVisitSession(
   });
   await logFieldVisit({
     draftId: sessionId, sourceLabel: 'Field Logger', eventType: 'fieldvisit.checked_in',
-    actorName: employeeDisplayName(member), note: `Checked in at ${clientName} (${lat}, ${lon})`,
+    actorName: employeeDisplayName(member), note: `Checked in at ${clientName} (${hasCoords ? `${lat}, ${lon}` : 'no GPS'})`,
   }).catch(() => undefined);
   return { session, created: true };
 }

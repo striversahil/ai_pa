@@ -11,7 +11,7 @@ import { getViewerMe } from "../viewer";
 import { readBody } from "../http";
 import { deps } from "../context";
 import { campaignAccess, canManageRegion } from "../../modules/campaigns/access";
-import { searchCustomerChoices, listCustomerChoicesForDistrict } from "../../modules/field-reporting/customers";
+import { searchCustomerChoices, listCustomerChoicesForDistrict, listCustomerChoicesForState } from "../../modules/field-reporting/customers";
 import { listDrafts } from "../../modules/field-reporting/store";
 import { canAccessFieldRegion, fieldReportScope } from "../../modules/field-reporting/scope";
 import { listTypeSchemas } from "../../modules/master-data/type-bases";
@@ -26,7 +26,7 @@ import { loadSalesRegions } from "../../modules/sales-regions/regions";
 import { zoneForRegion } from "../../modules/customer-push/pure";
 import { routeFor } from "../../modules/campaigns/route";
 import { saveFieldLocation, getFieldLocation, listFieldLocations } from "../../modules/field-logger/location";
-import { detectDistrictForMember, memberRegions, resolveAllowedDistrict } from "../../modules/field-logger/district-detect";
+import { detectFieldLocation, memberRegions, resolveAnyDistrict, resolveStateName } from "../../modules/field-logger/district-detect";
 import { buildFieldBootstrap, fieldMePayload, schemaSections } from "../../modules/field-logger/bootstrap";
 
 function fieldError(c: any, e: unknown) {
@@ -145,7 +145,7 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
         let region = loc?.region ?? "";
         let state = loc?.state ?? "";
         if (loc && !district && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)) {
-          const detected = await detectDistrictForMember(c.env.DB, member, loc.lat, loc.lon).catch(() => null);
+          const detected = await detectFieldLocation(c.env.DB, loc.lat, loc.lon).catch(() => null);
           if (detected?.ok) { district = detected.district; region = detected.region; state = detected.state; }
         }
         rows.push({
@@ -296,18 +296,28 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
     } catch (e) { return fieldError(c, e); }
   });
 
-  // ── Phone door: district-scoped clients + visit intake ───────────────────
+  // ── Phone door: state-scoped clients + visit intake ──────────────────────
+  // District is only a display label; the complete state client book is the
+  // search/check-in scope, so a wrong border district never hides a client.
   app.get("/api/field-logger/clients", async (c) => {
     try {
-      const { member } = await authenticateFieldDevice(bearer(c));
-      const requested = String(c.req.query("district") ?? "").trim();
-      const stop = requested ? await resolveAllowedDistrict(c.env.DB, member, requested) : null;
-      if (requested && !stop) return c.json({ error: "That district is outside your assigned regions" }, 403);
-      const district = stop?.district ?? "";
-      if (!district) return c.json({ error: "District is required" }, 400);
+      await authenticateFieldDevice(bearer(c));
+      const requestedState = String(c.req.query("state") ?? "").trim();
+      const requestedDistrict = String(c.req.query("district") ?? "").trim();
+      const state = requestedState ? await resolveStateName(c.env.DB, requestedState) : "";
+      if (state) {
+        const stop = requestedDistrict ? await resolveAnyDistrict(c.env.DB, requestedDistrict, state) : null;
+        return c.json({
+          state, district: stop?.district ?? "", region: stop?.region ?? "",
+          clients: await listCustomerChoicesForState(state),
+        });
+      }
+      // Legacy district caller (older cached phone builds).
+      const stop = requestedDistrict ? await resolveAnyDistrict(c.env.DB, requestedDistrict) : null;
+      if (!stop) return c.json({ error: requestedState ? "That state is not in the geography map" : "State or district is required" }, 400);
       return c.json({
-        district, region: stop?.region ?? "", state: stop?.state ?? "",
-        clients: await listCustomerChoicesForDistrict(district),
+        district: stop.district, region: stop.region, state: stop.state,
+        clients: await listCustomerChoicesForDistrict(stop.district),
       });
     } catch (e) { return fieldError(c, e); }
   });
@@ -315,22 +325,17 @@ export function registerFieldLoggerRoutes(app: Hono<{ Bindings: Bindings }>): vo
   app.get("/api/field-logger/customers/search", async (c) => {
     try {
       const { member, posting } = await authenticateFieldDevice(bearer(c));
-      const requested = String(c.req.query("district") ?? "").trim();
-      let district = "";
-      if (requested) {
-        const stop = await resolveAllowedDistrict(c.env.DB, member, requested);
-        if (!stop) return c.json({ error: "That district is outside your assigned regions" }, 403);
-        district = stop.district;
-      } else {
+      const requestedState = String(c.req.query("state") ?? "").trim();
+      let state = requestedState ? await resolveStateName(c.env.DB, requestedState) : "";
+      if (!state) {
         const loc = await getFieldLocation(c.env.DB, String(member.id));
-        district = String(loc?.district || posting?.city || "");
-        if (district && memberRegions(member).length > 0) {
-          const stop = await resolveAllowedDistrict(c.env.DB, member, district);
-          district = stop?.district ?? "";
-        }
+        state = await resolveStateName(c.env.DB, loc?.state ?? "");
+        if (!state && loc?.district) state = (await resolveAnyDistrict(c.env.DB, loc.district))?.state ?? "";
+        if (!state && posting?.city) state = (await resolveAnyDistrict(c.env.DB, posting.city))?.state ?? "";
       }
-      const results = await searchCustomerChoices(String(c.req.query("q") ?? ""), district);
-      return c.json({ results, district });
+      if (!state) return c.json({ results: [], state: "", error: "State is required" }, 400);
+      const results = await searchCustomerChoices(String(c.req.query("q") ?? ""), state, "state");
+      return c.json({ results, state });
     } catch (e) { return fieldError(c, e); }
   });
 

@@ -13,7 +13,7 @@ export interface CustomerChoiceUnit {
   id: string; name: string; district: string; state: string; region: string;
 }
 export interface CustomerChoice {
-  id: string; name: string; company: string; city: string; region: string; typeBase: string;
+  id: string; name: string; company: string; city: string; state: string; region: string; typeBase: string;
   units?: CustomerChoiceUnit[];
   contacts?: ReportContact[];
 }
@@ -59,7 +59,7 @@ function rowContacts(row: any): ReportContact[] {
 function toChoice(row: any): CustomerChoice {
   return {
     id: text(row.id), name: text(row.companyName), company: text(row.companyName),
-    city: text(row.district), region: text(row.region), typeBase: primaryType(row),
+    city: text(row.district), state: text(row.state), region: text(row.region), typeBase: primaryType(row),
     contacts: rowContacts(row),
   };
 }
@@ -85,16 +85,18 @@ async function attachUnits(db: any, rows: CustomerChoice[]): Promise<CustomerCho
   return out;
 }
 
-export async function searchCustomerChoices(q: string, city = ""): Promise<CustomerChoice[]> {
+export async function searchCustomerChoices(q: string, scopeValue = "", scopeBy: "state" | "district" = "state"): Promise<CustomerChoice[]> {
   const db = masterDb();
   const term = text(q);
   if (!db || term.length < 2) return [];
   const like = "%" + term.replace(/[%_]/g, "") + "%";
-  // A paired phone only ever sees its auto-detected route-synced district.
-  const scope = text(city) ? 'AND "district" = ? ' : "";
-  const binds = text(city) ? [like, like, like, text(city)] : [like, like, like];
+  // State is the phone's access scope; district is never used to hide clients.
+  const scoped = text(scopeValue);
+  const column = scopeBy === "district" ? '"district"' : '"state"';
+  const scope = scoped ? `AND ${column} = ? ` : "";
+  const binds = scoped ? [like, like, like, scoped] : [like, like, like];
   const res = await db.prepare(
-    'SELECT "id","companyName","district","region","customerTypeBase","customerTypesJson",' +
+    'SELECT "id","companyName","district","state","region","customerTypeBase","customerTypesJson",' +
     '"contactPerson","designation","phonesJson","emailsJson","secondaryContactsJson" ' +
     'FROM core_customer WHERE "status" <> \'DELETED\' AND ' +
     '("companyName" LIKE ? OR "contactPerson" LIKE ? OR "phonesJson" LIKE ?) ' +
@@ -104,15 +106,28 @@ export async function searchCustomerChoices(q: string, city = ""): Promise<Custo
   return attachUnits(db, ((res?.results ?? []) as any[]).map(toChoice));
 }
 
-/** Compact district-scoped client index for the phone's offline check-in search. */
+const CHOICE_COLUMNS = '"id","companyName","district","state","region","customerTypeBase","customerTypesJson",' +
+  '"contactPerson","designation","phonesJson","emailsJson","secondaryContactsJson"';
+
+/** Complete client index for one state (phone offline check-in search). */
+export async function listCustomerChoicesForState(state: string): Promise<CustomerChoice[]> {
+  const db = masterDb();
+  const scope = text(state);
+  if (!db || !scope) return [];
+  const res: any = await db.prepare(
+    `SELECT ${CHOICE_COLUMNS} FROM core_customer WHERE "status" <> 'DELETED' AND "state" = ? ` +
+    'ORDER BY "companyName" ASC',
+  ).bind(scope).all().catch(() => ({ results: [] }));
+  return attachUnits(db, ((res?.results ?? []) as any[]).map(toChoice));
+}
+
+/** Compact district-scoped client index (legacy callers only). */
 export async function listCustomerChoicesForDistrict(district: string, limit = 1500): Promise<CustomerChoice[]> {
   const db = masterDb();
   const scope = text(district);
   if (!db || !scope) return [];
   const res: any = await db.prepare(
-    'SELECT "id","companyName","district","region","customerTypeBase","customerTypesJson",' +
-    '"contactPerson","designation","phonesJson","emailsJson","secondaryContactsJson" ' +
-    'FROM core_customer WHERE "status" <> \'DELETED\' AND "district" = ? ' +
+    `SELECT ${CHOICE_COLUMNS} FROM core_customer WHERE "status" <> 'DELETED' AND "district" = ? ` +
     'ORDER BY "companyName" ASC LIMIT ?',
   ).bind(scope, Math.max(1, Math.min(3000, limit))).all().catch(() => ({ results: [] }));
   return attachUnits(db, ((res?.results ?? []) as any[]).map(toChoice));

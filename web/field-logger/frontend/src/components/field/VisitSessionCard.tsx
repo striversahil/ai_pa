@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, Clock, FileText, LogOut, MapPin, RefreshCw, RotateCcw, XCircle } from "lucide-react";
 import type { FieldStore } from "../../hooks/useFieldStore";
 import type { LocalSession } from "../../lib/offline";
-import { coordLabel, getBestEffortFix } from "../../lib/geo";
+import { coordLabel, type GeoFix } from "../../lib/geo";
 import { formatDateTime } from "../../lib/format";
 import { Badge, Button, Card, Notice } from "../UI";
 
@@ -29,7 +29,14 @@ export default function VisitSessionCard({ store, session }: { store: FieldStore
     setCheckingOut(true);
     setError(null);
     try {
-      const fix = await getBestEffortFix(10000);
+      // Tap time is the checkout timestamp; use the latest known GPS without waiting.
+      const loc = store.location;
+      const fresh = !!loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)
+        && (loc.lat !== 0 || loc.lon !== 0)
+        && Date.now() - Date.parse(loc.capturedAt || "") <= 10 * 60_000;
+      const fix: GeoFix | null = fresh && loc
+        ? { lat: loc.lat, lon: loc.lon, accuracy: loc.accuracy, capturedAt: loc.capturedAt }
+        : null;
       await store.checkOut(fix);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not check out");
@@ -65,8 +72,10 @@ export default function VisitSessionCard({ store, session }: { store: FieldStore
           <span><Clock size={13} /> Check-in</span>
           <strong>{formatDateTime(session.checkinAt)}</strong>
           <small>
-            {inHref ? <a className="text-link" href={inHref} target="_blank" rel="noreferrer">{coordLabel(session.checkinLat, session.checkinLon)}</a>
-              : coordLabel(session.checkinLat, session.checkinLon)}
+            {session.checkinLat === 0 && session.checkinLon === 0
+              ? "GPS unavailable at check-in"
+              : inHref ? <a className="text-link" href={inHref} target="_blank" rel="noreferrer">{coordLabel(session.checkinLat, session.checkinLon)}</a>
+                : coordLabel(session.checkinLat, session.checkinLon)}
             {session.checkinAccuracy ? ` · ±${Math.round(session.checkinAccuracy)} m` : ""}
           </small>
         </div>
@@ -127,7 +136,7 @@ export default function VisitSessionCard({ store, session }: { store: FieldStore
             Check out of {session.clientName}
           </Button>
           <p className="muted" style={{ marginTop: 8, fontSize: 11, textAlign: "center" }}>
-            Check-out records your time and location (GPS is best-effort). You can still add or edit the visit details afterwards.
+            Check-out records your time immediately (GPS is best-effort). You can still add or edit the visit details afterwards.
           </p>
         </div>
       )}

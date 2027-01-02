@@ -42,10 +42,10 @@ export default function VisitForm({ store, session }: { store: FieldStore; sessi
     && q.sessionId === session.id && q.error)?.error;
 
   const clientContacts = useMemo(() => {
-    const all = [...store.clients, ...Object.values(store.clientsByDistrict ?? {}).flat()];
+    const all = [...store.clients, ...Object.values(store.clientsByDistrict ?? {}).flat(), ...Object.values(store.clientsByState ?? {}).flat()];
     const hit = session.clientId ? all.find((row) => row.id === session.clientId) : undefined;
     return contactsFromClient(hit?.contacts);
-  }, [store.clients, store.clientsByDistrict, session.clientId]);
+  }, [store.clients, store.clientsByDistrict, store.clientsByState, session.clientId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
