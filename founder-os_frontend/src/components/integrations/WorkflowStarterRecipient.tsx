@@ -7,7 +7,8 @@ export function WorkflowStarterRecipient({graph,library,use,close}:{graph:Graph;
   const [by,choose]=useState<'person'|'role'>('person'),[value,set]=useState('');
   const options=by==='person'?library.employees.map(e=>({value:e.id,label:e.name})):(library.roles||[]).map(r=>({value:r.key,label:r.label}));
   return <Modal title={`${graph.name} · who should be notified?`} onClose={close}>
-    <div className="space-y-4 text-xs">
+    {/* Room for the open picker, which the scrolling modal body would otherwise clip. */}
+    <div className="min-h-[24rem] space-y-4 text-xs">
       <p>This record does not name a person to notify, so choose one. You can change it later in the notification step.</p>
       <div className="flex gap-4" role="radiogroup" aria-label="Notify by">{(['person','role'] as const).map(k=><label key={k} className="flex items-center gap-2">
         <input type="radio" name="starter-recipient" checked={by===k} onChange={()=>{choose(k);set('');}}/>{k==='person'?'A person':'A role'}</label>)}</div>
