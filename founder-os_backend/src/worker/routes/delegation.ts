@@ -123,7 +123,7 @@ export function registerDelegationRoutes(app: Hono<{ Bindings: Bindings }>): voi
       const row = await updateMember(c.req.param('id') ?? '', {
         loginEmail: body?.loginEmail ?? null,
       });
-      notifyLive(c, { type: LiveEvent.HumanResources });
+      notifyLive(c, { type: LiveEvent.HumanResources, accessChanged: true });
       return c.json({ id: String((row as any)?.id ?? ''), loginEmail: (row as any)?.loginEmail ?? null });
     } catch (e) { return errorResponse(c, e); }
   });

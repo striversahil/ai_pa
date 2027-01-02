@@ -49,7 +49,12 @@ export function registerOrgRoutes(app: Hono<{ Bindings: Bindings }>): void {
         input: (body ?? {}) as any,
       });
       try { notifyLive(c, { type: LiveEvent.Telecalling }); } catch { /* non-fatal */ }
-      try { notifyLive(c, { type: LiveEvent.HumanResources }); } catch { /* non-fatal */ }
+      try {
+        notifyLive(c, {
+          type: LiveEvent.HumanResources,
+          ...(body && Object.prototype.hasOwnProperty.call(body, 'active') ? { accessChanged: true } : {}),
+        });
+      } catch { /* non-fatal */ }
       // Access may have changed — refresh sidebar/workspace lists that listen
       // for automation events (useWorkspaces), not just HR/telecalling.
       try { notifyLive(c, { type: LiveEvent.Automation }); } catch { /* non-fatal */ }

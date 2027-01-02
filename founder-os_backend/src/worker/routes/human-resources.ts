@@ -71,7 +71,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     const body = await readBody(c);
     try {
       const row = await createEmployee(body || {});
-      notifyLive(c, { type: LiveEvent.HumanResources });
+      notifyLive(c, { type: LiveEvent.HumanResources, accessChanged: true });
       return c.json(row, 201);
     } catch (e) { return errorResponse(c, e); }
   });
@@ -82,7 +82,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     const body = await readBody(c);
     try {
       const row = await updateEmployee(c.req.param('id') ?? '', body || {});
-      notifyLive(c, { type: LiveEvent.HumanResources });
+      notifyLive(c, { type: LiveEvent.HumanResources, accessChanged: true });
       return c.json(row);
     } catch (e) { return errorResponse(c, e); }
   });
@@ -92,7 +92,7 @@ export function registerHumanResourcesRoutes(app: Hono<{ Bindings: Bindings }>):
     if (a.error) return a.error;
     try {
       await deleteEmployee(c.req.param('id') ?? '');
-      notifyLive(c, { type: LiveEvent.HumanResources });
+      notifyLive(c, { type: LiveEvent.HumanResources, accessChanged: true });
       return c.json({ ok: true });
     } catch (e) { return errorResponse(c, e); }
   });

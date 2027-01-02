@@ -202,13 +202,16 @@ export async function getMe(store: AuthStore, sessionId: string | null): Promise
   }
   // Cross-isolate KV cache (60s): a cold isolate used to re-read session +
   // user + scopes + roles from D1 on every dashboard request. Invalidate on logout + role/scope saves below.
+  // Do NOT swallow infrastructure/cache errors into null: null means "no
+  // valid session" (401), while a D1/KV failure must surface as 5xx so the
+  // browser keeps the still-valid session instead of appearing logged out.
   const me = await cached<MeResponse | null>(authMeKey(sessionId), AUTH_ME_TTL_MS, async () => {
     const sess = await store.getSession(sessionId);
     if (!sess) return null;
     // One-shot batched read (user + scopes + roles + role→scopes) — the auth
     // gate runs on every request, so this collapses 5 D1 queries into 2.
     return meFromSnapshot(await store.getAuthSnapshot(sess.userId));
-  }).catch(() => null);
+  });
   if (!me) return null;
   getMeCache.set(sessionId, { me, expiresAt: Date.now() + GET_ME_CACHE_MS });
   return me;

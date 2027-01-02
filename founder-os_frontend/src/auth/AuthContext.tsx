@@ -1,9 +1,15 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { AuthUserMe, canView } from "./permissions";
 import { startViewAs, stopViewAs } from "@/api/auth-view-as";
 import { useLiveEvent } from "@/hooks/useLiveData";
+
+/** Background access revalidation is throttled: an HR access change (employee
+ *  active/loginEmail change) should refresh the UI, but a burst of events or
+ *  many tabs must never storm /api/auth/me. The server gate enforces inactivity
+ *  on every API request regardless. */
+const BACKGROUND_REFRESH_MS = 30_000;
 
 interface AuthContextValue {
   me: AuthUserMe | null;
@@ -19,11 +25,15 @@ interface AuthContextValue {
   exitViewAs: () => Promise<void>;
   /** Non-null when HR has deactivated this employee (server-enforced). */
   inactiveMessage: string | null;
-  /** Friendly auth notice (e.g. rate limited) shown on the login screen. */
+  /** Friendly transient notice (e.g. rate limited / session check failed). */
   authNotice: string | null;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function errorNotice(body: any, fallback: string): string {
+  return String(body?.error || fallback);
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<AuthUserMe | null>(null);
@@ -31,8 +41,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [viewAsBusy, setViewAsBusy] = useState(false);
   const [inactiveMessage, setInactiveMessage] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const meRef = useRef<AuthUserMe | null>(null);
+  meRef.current = me;
 
-  const refresh = useCallback(async () => {
+  const inFlight = useRef<Promise<void> | null>(null);
+  const backgroundTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastBackgroundAt = useRef(0);
+  const pendingBackground = useRef(false);
+
+  const applyMe = useCallback((next: AuthUserMe | null) => {
+    meRef.current = next;
+    setMe(next);
+  }, []);
+
+  const loadAuth = useCallback(async () => {
     try {
       const pre = typeof window !== "undefined"
         ? ((window as any).__fosPreload?.auth as Promise<{
@@ -47,25 +69,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (preloaded.ok && body?.user) {
             setInactiveMessage(null);
             setAuthNotice(null);
-            setMe(body as AuthUserMe);
+            applyMe(body as AuthUserMe);
             return;
           }
           if (preloaded.status === 403 && body?.code === "EMPLOYEE_INACTIVE") {
             setInactiveMessage(String(body?.error || "Your employee account is inactive in HR."));
             setAuthNotice(null);
-            setMe(null);
+            applyMe(null);
             return;
           }
           if (preloaded.status === 401) {
             setInactiveMessage(null);
             setAuthNotice(null);
-            setMe(null);
+            applyMe(null);
             return;
           }
           if (preloaded.status === 429) {
-            setInactiveMessage(null);
-            setAuthNotice(String(body?.error || "Too many requests — please wait a moment and try again."));
-            setMe(null);
+            // Transient rate limit: never drop an already valid session; on a
+            // first load show a retryable notice instead of a false login page.
+            if (!meRef.current) {
+              setInactiveMessage(null);
+              setAuthNotice(errorNotice(body, "Too many requests — please wait a moment and try again."));
+            }
             return;
           }
           // Network/5xx: fall through to one normal fetch.
@@ -75,36 +100,105 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         setInactiveMessage(null);
         setAuthNotice(null);
-        setMe(await res.json());
-      } else {
-        const body = await res.json().catch(() => null);
-        if (res.status === 403 && body?.code === "EMPLOYEE_INACTIVE") {
-          setInactiveMessage(String(body?.error || "Your employee account is inactive in HR."));
-          setAuthNotice(null);
-        } else {
-          setInactiveMessage(null);
-          setAuthNotice(res.status === 429
-            ? String(body?.error || "Too many requests — please wait a moment and try again.")
-            : null);
-        }
-        setMe(null);
+        applyMe(await res.json());
+        return;
+      }
+      const body = await res.json().catch(() => null);
+      if (res.status === 403 && body?.code === "EMPLOYEE_INACTIVE") {
+        setInactiveMessage(String(body?.error || "Your employee account is inactive in HR."));
+        setAuthNotice(null);
+        applyMe(null);
+        return;
+      }
+      if (res.status === 401) {
+        setInactiveMessage(null);
+        setAuthNotice(null);
+        applyMe(null);
+        return;
+      }
+      // 429 / 5xx / other transient errors: keep an existing session. Only a
+      // first load (no known user) needs a visible retryable notice.
+      if (!meRef.current) {
+        setInactiveMessage(null);
+        setAuthNotice(res.status === 429
+          ? errorNotice(body, "Too many requests — please wait a moment and try again.")
+          : "Session check failed — please retry.");
       }
     } catch {
-      setMe(null);
+      // Network failure is not a logout: keep the current session/user.
+      if (!meRef.current) {
+        setInactiveMessage(null);
+        setAuthNotice("Session check failed — check your connection and retry.");
+      }
     } finally {
       setLoading(false);
     }
+  }, [applyMe]);
+
+  const loadAuthRef = useRef(loadAuth);
+  loadAuthRef.current = loadAuth;
+
+  /** Single-flight: concurrent callers share one /api/auth/me request. */
+  const refresh = useCallback((): Promise<void> => {
+    if (inFlight.current) return inFlight.current;
+    const p = loadAuthRef.current().catch(() => undefined);
+    inFlight.current = p;
+    void p.finally(() => { if (inFlight.current === p) inFlight.current = null; });
+    return p;
   }, []);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  // HR deactivation/reactivation is enforced server-side; when HR saves an
-  // employee, re-check /api/auth/me so an open tab moves to the blocked screen
-  // (or back in) immediately.
+  const scheduleBackgroundRefresh = useCallback(() => {
+    if (!meRef.current) return;
+    const now = Date.now();
+    const wait = Math.max(0, BACKGROUND_REFRESH_MS - (now - lastBackgroundAt.current));
+    if (wait === 0) {
+      lastBackgroundAt.current = now;
+      void refresh();
+      return;
+    }
+    if (backgroundTimer.current) return;
+    backgroundTimer.current = setTimeout(() => {
+      backgroundTimer.current = null;
+      if (typeof document !== "undefined" && document.hidden) {
+        pendingBackground.current = true;
+        return;
+      }
+      lastBackgroundAt.current = Date.now();
+      void refresh();
+    }, wait);
+  }, [refresh]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (typeof document === "undefined" || document.hidden) return;
+      if (!pendingBackground.current) return;
+      pendingBackground.current = false;
+      scheduleBackgroundRefresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (backgroundTimer.current) {
+        clearTimeout(backgroundTimer.current);
+        backgroundTimer.current = null;
+      }
+    };
+  }, [scheduleBackgroundRefresh]);
+
+  // HR deactivation/reactivation is enforced server-side; only access-affecting
+  // roster saves carry `accessChanged: true` on the live event, so attendance /
+  // field-logger / task writes never trigger an auth refresh storm.
   useLiveEvent((e) => {
-    if (e?.type === "human-resources") void refresh();
+    if (e?.type !== "human-resources" || e?.accessChanged !== true) return;
+    if (typeof document !== "undefined" && document.hidden) {
+      pendingBackground.current = true;
+      return;
+    }
+    scheduleBackgroundRefresh();
   });
 
   const login = useCallback(() => {
@@ -117,8 +211,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     setInactiveMessage(null);
     setAuthNotice(null);
-    setMe(null);
-  }, []);
+    applyMe(null);
+  }, [applyMe]);
 
   /** Root only (the server enforces it). Read-only: the API refuses writes
    *  while the overlay is active, so nothing here can mutate the target. */

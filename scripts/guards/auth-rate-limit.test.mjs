@@ -11,9 +11,10 @@ const be = (...p) => readFileSync(join(BACKEND_DIR, ...p), 'utf8');
 const fe = (...p) => readFileSync(join(FRONTEND_SRC, ...p), 'utf8');
 const rate = await import(pathToFileURL(bundleToFile(join(BACKEND_DIR, 'src', 'worker', 'auth-rate-limit.ts'))).href);
 
-function makeContext(path, ip = '203.0.113.10') {
+function makeContext(path, ip = '203.0.113.10', extraHeaders = {}) {
   const headers = {};
   const reqHeaders = new Map([['cf-connecting-ip', ip]]);
+  for (const [k, v] of Object.entries(extraHeaders)) reqHeaders.set(String(k).toLowerCase(), v);
   return {
     headers,
     c: {
@@ -67,6 +68,46 @@ describe('auth rate limiter is scoped per route family', () => {
     await mw(other.c, async () => { passed = true; });
     assert.equal(passed, true, 'another IP has its own bucket');
   });
+
+  it('keys /api/auth/me by session so shared office IPs and tabs do not lock each other out', async () => {
+    const mw = rate.authRateLimit();
+    const sharedIp = '198.51.100.21';
+    for (let i = 0; i < 1200; i++) {
+      const { c } = makeContext('/api/auth/me', sharedIp, { cookie: 'fos_session=session-a' });
+      let passed = false;
+      await mw(c, async () => { passed = true; });
+      assert.equal(passed, true);
+    }
+    const blocked = makeContext('/api/auth/me', sharedIp, { cookie: 'fos_session=session-a' });
+    let passed = false;
+    const out = await mw(blocked.c, async () => { passed = true; });
+    assert.equal(passed, false);
+    assert.equal(out.status, 429);
+
+    const other = makeContext('/api/auth/me', sharedIp, { cookie: 'fos_session=session-b' });
+    let otherPassed = false;
+    await mw(other.c, async () => { otherPassed = true; });
+    assert.equal(otherPassed, true, 'another session on the same office IP has its own /me bucket');
+  });
+
+  it('prefers the Pages-forwarded x-fos-client-ip over a rewritten cf-connecting-ip', async () => {
+    const mw = rate.authRateLimit();
+    const proxyIp = '10.0.0.9';
+    for (let i = 0; i < 120; i++) {
+      const { c } = makeContext('/api/auth/google', proxyIp, { 'x-fos-client-ip': '203.0.113.30' });
+      let passed = false;
+      await mw(c, async () => { passed = true; });
+      assert.equal(passed, true);
+    }
+    const blocked = makeContext('/api/auth/google', proxyIp, { 'x-fos-client-ip': '203.0.113.30' });
+    const out = await mw(blocked.c, async () => {});
+    assert.equal(out.status, 429, 'real client exceeded its own login bucket');
+
+    const other = makeContext('/api/auth/google', proxyIp, { 'x-fos-client-ip': '203.0.113.31' });
+    let passed = false;
+    await mw(other.c, async () => { passed = true; });
+    assert.equal(passed, true, 'another real client behind the same proxy IP still logs in');
+  });
 });
 
 describe('auth + read-capture wiring', () => {
@@ -101,5 +142,27 @@ describe('auth + read-capture wiring', () => {
     assert.match(auth, /authNotice/);
     const login = fe('components', 'LoginScreen.tsx');
     assert.match(login, /authNotice/);
+    assert.match(login, /Retry session check/);
+  });
+
+  it('getMe propagates infrastructure errors instead of returning a false 401', () => {
+    const service = be('src/modules/auth/service.ts');
+    assert.doesNotMatch(service, /const me = await cached<MeResponse \| null>\([\s\S]*?\)\.catch\(\(\) => null\)/);
+    assert.match(service, /const me = await cached<MeResponse \| null>/);
+  });
+
+  it('AuthContext clears me only on 401, throttles access-change refreshes and ignores non-access HR events', () => {
+    const auth = fe('auth', 'AuthContext.tsx');
+    assert.match(auth, /BACKGROUND_REFRESH_MS = 30_000/);
+    assert.match(auth, /e\?\.type !== "human-resources" \|\| e\?\.accessChanged !== true/);
+    assert.match(auth, /if \(preloaded\.status === 401\)/);
+    assert.match(auth, /if \(res\.status === 401\)/);
+    assert.match(auth, /keep an existing session/);
+    assert.doesNotMatch(auth, /catch\s*\{\s*setMe\(null\)/, 'network errors must not log the user out');
+    assert.match(auth, /inFlight/);
+    const hrRoute = be('src/worker/routes/human-resources.ts');
+    assert.ok((hrRoute.match(/accessChanged: true/g) || []).length >= 3, 'member create/update/delete tag accessChanged');
+    assert.match(be('src/worker/routes/delegation.ts'), /accessChanged: true/);
+    assert.match(be('src/worker/routes/org.ts'), /accessChanged: true/);
   });
 });
