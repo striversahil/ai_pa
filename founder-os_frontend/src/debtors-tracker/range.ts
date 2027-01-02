@@ -10,6 +10,15 @@
  */
 import { todayIST } from "./promise";
 
+/** Longest historical comparison window the backend accepts.
+ *  MIRROR: founder-os_backend/src/automations/debtors-tracker/as-of.ts
+ *  AS_OF_MAX_SPAN_DAYS (366 * 5). Never send a `from` older than this. */
+export const DEBTORS_MAX_SPAN_DAYS = 366 * 5;
+
+export function isIsoDate(v: unknown): v is string {
+  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+}
+
 export interface DebtorsRange {
   /** Comparison date ("then"); null = live (no comparison). */
   from: string | null;
@@ -49,13 +58,16 @@ export function isLiveRange(range: DebtorsRange): boolean {
 
 /** Snapshot date actually requested (today when unset). */
 export function rangeTo(range: DebtorsRange, today = todayIST()): string {
-  return range.to && range.to < today ? range.to : today;
+  return isIsoDate(range.to) && range.to < today ? range.to : today;
 }
 
-/** Comparison date actually requested (null when it cannot be a comparison). */
+/** Comparison date actually requested (null when it cannot be a comparison).
+ *  Clamped to the backend-accepted window even if a caller bypassed normalizeRange. */
 export function rangeFrom(range: DebtorsRange, today = todayIST()): string | null {
   const to = rangeTo(range, today);
-  return range.from && range.from < to ? range.from : null;
+  if (!isIsoDate(range.from) || !(range.from < to)) return null;
+  const floor = addDaysIso(to, -DEBTORS_MAX_SPAN_DAYS);
+  return range.from < floor ? floor : range.from;
 }
 
 export interface RangePreset {
@@ -70,8 +82,12 @@ export interface RangePreset {
  * cannot speak before it); when absent, All time falls back to the FY start.
  */
 export function presetsFor(today: string, firstInvoiceDate?: string | null): RangePreset[] {
-  const allTimeFrom =
-    firstInvoiceDate && firstInvoiceDate < today ? firstInvoiceDate : fyStart(today);
+  const earliest =
+    firstInvoiceDate && isIsoDate(firstInvoiceDate) && firstInvoiceDate < today ? firstInvoiceDate : fyStart(today);
+  // "All time" must still respect the backend's 5-year comparison cap; clamp
+  // the preset instead of letting the API reject the whole dashboard.
+  const floor = addDaysIso(today, -DEBTORS_MAX_SPAN_DAYS);
+  const allTimeFrom = earliest < floor ? floor : earliest;
   return [
     { key: "live", label: "Live", from: null, to: null },
     { key: "today", label: "Today", from: addDaysIso(today, -1), to: today },
@@ -94,9 +110,11 @@ export function activePresetKey(range: DebtorsRange, today: string, firstInvoice
 
 /** Clamp a user-picked pair so the backend never has to reject it. */
 export function normalizeRange(next: DebtorsRange, today = todayIST()): DebtorsRange {
-  const to = next.to && next.to < today ? next.to : null;
+  const to = isIsoDate(next.to) && next.to < today ? next.to : null;
   const effectiveTo = to ?? today;
-  const from = next.from && next.from < effectiveTo ? next.from : null;
+  let from = isIsoDate(next.from) && next.from < effectiveTo ? next.from : null;
+  const floor = addDaysIso(effectiveTo, -DEBTORS_MAX_SPAN_DAYS);
+  if (from && from < floor) from = floor;
   return { from, to: to === today ? null : to };
 }
 
@@ -107,8 +125,21 @@ export function loadStoredRange(): DebtorsRange {
   try {
     const raw = globalThis?.localStorage?.getItem(STORAGE_KEY);
     if (!raw) return LIVE_RANGE;
-    const parsed = JSON.parse(raw) as DebtorsRange;
-    return normalizeRange({ from: parsed?.from ?? null, to: parsed?.to ?? null });
+    const parsed = JSON.parse(raw) as Partial<DebtorsRange> | null;
+    const from = parsed?.from ?? null;
+    const to = parsed?.to ?? null;
+    const today = todayIST();
+    const badShape = (from !== null && !isIsoDate(from)) || (to !== null && !isIsoDate(to));
+    const effectiveTo = isIsoDate(to) && to < today ? to : today;
+    const rawFrom = isIsoDate(from) && from < effectiveTo ? from : null;
+    const overCap = !!rawFrom && daysBetweenIso(rawFrom, effectiveTo) > DEBTORS_MAX_SPAN_DAYS;
+    if (badShape || overCap) {
+      // Stale range from an older build / previous All-time click: discard it
+      // so the first visit loads live instead of failing with a 400.
+      try { globalThis?.localStorage?.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+      return LIVE_RANGE;
+    }
+    return normalizeRange({ from, to }, today);
   } catch {
     return LIVE_RANGE;
   }

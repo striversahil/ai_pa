@@ -8,7 +8,7 @@
  * read-only historical snapshot.
  */
 import { todayIST } from "./promise";
-import { addDaysIso, monthStart } from "./range";
+import { addDaysIso, daysBetweenIso, DEBTORS_MAX_SPAN_DAYS, isIsoDate, monthStart } from "./range";
 
 export type PerformancePreset = "last_week" | "this_week" | "last_7" | "this_month" | "custom";
 export type FixedPerformancePreset = Exclude<PerformancePreset, "custom">;
@@ -25,10 +25,6 @@ export const PERFORMANCE_PRESETS: Array<{ key: FixedPerformancePreset; label: st
   { key: "last_7", label: "Last 7 days" },
   { key: "this_month", label: "This month" },
 ];
-
-function isIsoDate(v: unknown): v is string {
-  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
-}
 
 /** Monday of the week containing an ISO date (IST date-only, UTC maths). */
 export function mondayOfIso(iso: string): string {
@@ -60,6 +56,8 @@ export function normalizePerformancePeriod(next: PerformancePeriod, today = toda
   if (to > today) to = today;
   let from = isIsoDate(next.from) ? next.from : addDaysIso(to, -6);
   if (from > to) from = to;
+  const floor = addDaysIso(to, -DEBTORS_MAX_SPAN_DAYS);
+  if (from < floor) from = floor;
   return { preset, from, to };
 }
 
@@ -78,13 +76,19 @@ export function loadStoredPerformancePeriod(): PerformancePeriod | null {
   try {
     const raw = globalThis?.localStorage?.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PerformancePeriod>;
-    if (!isIsoDate(parsed?.from) || !isIsoDate(parsed?.to)) return null;
+    const parsed = JSON.parse(raw) as Partial<PerformancePeriod> | null;
+    const valid = isIsoDate(parsed?.from) && isIsoDate(parsed?.to);
+    const today = todayIST();
+    const toEffective = valid && parsed.to! > today ? today : parsed?.to;
+    if (!valid || daysBetweenIso(parsed!.from!, toEffective!) > DEBTORS_MAX_SPAN_DAYS) {
+      try { globalThis?.localStorage?.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+      return null;
+    }
     return normalizePerformancePeriod({
-      preset: (parsed.preset as PerformancePreset) ?? "custom",
-      from: parsed.from,
-      to: parsed.to,
-    });
+      preset: (parsed!.preset as PerformancePreset) ?? "custom",
+      from: parsed!.from!,
+      to: parsed!.to!,
+    }, today);
   } catch {
     return null;
   }
