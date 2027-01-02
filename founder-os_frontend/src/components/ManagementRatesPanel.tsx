@@ -10,6 +10,7 @@ import { isOpenSpecFlag, isSpecDraftPendingManagement, isSpecForwardedToSales } 
 import LoopCards from "@/components/LoopCards";
 import { ItemMediaStrip } from "@/components/EnquiryMediaStrip";
 import ItemQueries from "@/components/enquiry-threads/ItemQueries";
+import { useItemThreadsCtx } from "@/components/enquiry-threads/EnquiryThreadsProvider";
 import ItemPriceFacts from "@/components/management-rates-panel/ItemPriceFacts";
 import { enquiryStage } from "@/enquiry/stage";
 import KnownRatesPicker from "@/components/KnownRatesPicker";
@@ -33,6 +34,7 @@ export { RATE_STATUS_LABEL, fmtINR, ceil5 };
  *  Finalize PATCHes items + rateStatus='finalized'; the live event pushes the
  *  updated rates to Sales automatically (same useLiveQuery subscription). */
 export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, closedSummary = true, captureLeadNo = "" }: ManagementRatesPanelProps) {
+  const threadCtx = useItemThreadsCtx();
   const baseItems = Array.isArray(enquiry.items) ? enquiry.items : [];
   // Staged Product Line imports: known rates appended locally per item until
   // Save/Finalize commits them through buildItems — same gates, same stamps,
@@ -736,22 +738,25 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
       {(() => {
         const decided = items
           .map((it, i) => ({ it, i }))
-          .filter(({ it }) => it.finalRate !== undefined && it.finalRate !== null);
+          .filter(({ it, i }) => it.finalRate !== undefined && it.finalRate !== null && (!itemFilter || itemFilter(i)));
         if (decided.length === 0 || !closedSummary) return null;
+        const hasOpenQuery = quoteStage && decided.some(({ i }) => (threadCtx?.threads ?? []).some((t) => t.itemIndex === i && t.status === "open"));
+        const closedOpen = showClosed || hasOpenQuery;
         return (
           <div className="rounded-xl border border-[var(--border-card)] overflow-hidden">
-            <button type="button" onClick={() => setShowClosed((v) => !v)}
-              aria-expanded={showClosed}
+            <button type="button" onClick={() => { if (!hasOpenQuery) setShowClosed((v) => !v); }}
+              aria-expanded={closedOpen}
               className="flex w-full cursor-pointer items-center justify-between gap-2 border-0 bg-[var(--surface-sunken)] px-3 py-2.5 text-left">
               <span className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
                   Closed — decision made
                 </span>
                 <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">{decided.length}</span>
+                {hasOpenQuery && <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-extrabold text-violet-600 dark:text-violet-300">Open query</span>}
               </span>
-              <span className="text-[11px] font-bold text-[var(--text-tertiary)]">{showClosed ? "Hide ▴" : "Show ▾"}</span>
+              <span className="text-[11px] font-bold text-[var(--text-tertiary)]">{hasOpenQuery ? "Open for reply" : closedOpen ? "Hide ▴" : "Show ▾"}</span>
             </button>
-            {showClosed && (
+            {closedOpen && (
               <ul className="border-t border-[var(--border-card)] divide-y divide-[var(--border-card)]">
                 {decided.map(({ it, i }) => {
                   const rates = it.rates ?? [];
@@ -781,6 +786,7 @@ export default function ManagementRatesPanel({ enquiry, onSave, itemFilter, clos
                           <span className="text-[var(--text-tertiary)]">{historyDateChip(it.finalizedAt)}</span>
                         )}
                       </div>
+                      {quoteStage && <ItemQueries itemIndex={i} itemName={it.name} part="open" context={<ItemPriceFacts it={it} />} />}
                       {(vDisc > 0 || cDisc > 0) && (
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-semibold text-emerald-600 dark:text-emerald-400">
                           {vDisc > 0 && (

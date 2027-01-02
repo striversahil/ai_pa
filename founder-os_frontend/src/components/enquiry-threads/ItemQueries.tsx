@@ -35,10 +35,10 @@ export default function ItemQueries({ itemIndex, itemName = "", canAsk = true, c
   if (!ctx) return null;
   const { desk, enquiryId, threads, act } = ctx;
   const mine = threads.filter((t) => t.itemIndex === itemIndex);
-  // Management Review is an action list: once Management replies, the query
-  // waits on the other desk and drops out of Management's open-query view
-  // until that desk answers (founder ask 2026-12-17).
-  const open = mine.filter((t) => t.status === "open" && (desk !== "management" || isMyTurn(t, desk)));
+  // Every unresolved query stays visible to its desks until formally resolved;
+  // the card's badge shows whose turn it is (Management reply, Procurement
+  // reply, or awaiting Sales closure). Hidden queries are the bug fixed here.
+  const open = mine.filter((t) => t.status === "open");
   const resolved = mine.filter((t) => t.status === "resolved");
   if (part === "open") {
     if (open.length === 0) return null;

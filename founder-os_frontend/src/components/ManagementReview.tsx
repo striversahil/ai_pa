@@ -6,7 +6,6 @@ import { useLiveDashboard, useLiveEvent } from "@/hooks/useLiveData";
 import { useAuth } from "@/auth/AuthContext";
 import { PurchasePriceProvider, usePurchasePrices } from '@/enquiry/usePurchasePrices';
 import { useDeskInbox } from "@/enquiry-threads/useThreads";
-import { isMyTurn } from "@/enquiry-threads/types";
 import { Table, thClass, tdClass } from "@/components/ui/Table";
 import type { Enquiry } from "@/types";
 import { enquiryLabel, historyDateChip } from "@/types";
@@ -20,10 +19,10 @@ import { isManagementPending } from "./management-review/helpers";
 import ReviewDrawer from "./management-review/ReviewDrawer";
 import QuoteReturnReviewDrawer from "./core-quote/QuoteReturnReviewDrawer";
 import { ItemDeskSummary } from "./management-review/ItemDeskTabs";
-import { itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
-import { enquiryStage, STAGE_HINT, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
+import { ITEM_BUCKET_LABEL, itemBuckets, type ItemBucket } from "@/enquiry/item-desk";
+import { enquiryStage, isQuoteUnderReview, STAGE_HINT, STAGE_LABEL, type ReviewStage } from "@/enquiry/stage";
 import { filterBucket, filterReviewRows, reviewFilterCounts, type ReviewFilter } from "@/enquiry/review-filter";
-import StageBoard, { StageSummary } from "./management-review/StageBoard";
+import StageBoard from "./management-review/StageBoard";
 import { useQueriedEnquiries } from "@/enquiry-threads/useQueriedEnquiries";
 
 /** Union of the open sets by id, most-recent activity first. The server
@@ -58,20 +57,14 @@ export default function ManagementReview() {
   // Which stage tab is shown. Quote first: a desk reviewing quotations is
   // usually there to finish one, and Quote holds the send/amend work.
   const [reviewStage, setReviewStage] = useState<ReviewStage>("quote");
-  // Per-stage desk filter. Default "All": every pending row is visible; the
-  // other filters are lenses that also choose the drawer's item bucket.
-  const [stageFilters, setStageFilters] = useState<Record<ReviewStage, ReviewFilter>>({ lead: "all", quote: "all" });
-  // Queries with Sales and (privately) Procurement — Open = needs you first.
-  // (The old loop-based "Estimates Query" tab is retired, founder ask 2026-11-21.)
+  // Per-stage exclusive stage filter. Every item has exactly one current
+  // bucket; the chosen filter also seeds the drawer's item split.
+  const [stageFilters, setStageFilters] = useState<Record<ReviewStage, ReviewFilter>>({ lead: "query", quote: "query" });
+  // All unresolved queries stay visible to Management with a clear turn status
+  // (awaiting Management/Procurement reply or awaiting Sales closure).
   const inbox = useDeskInbox("management");
   const prices = usePurchasePrices();
-  // Management Review lists only queries that still owe Management a reply.
-  // An answered thread waits on Sales/Procurement and must drop out of every
-  // management query count, filter and item split (founder ask 2026-12-17).
-  const managementQueryThreads = useMemo(
-    () => inbox.open.filter((t) => isMyTurn(t, "management")),
-    [inbox.open],
-  );
+  const managementQueryThreads = useMemo(() => inbox.open, [inbox.open]);
 
   // ── Data layer: KV-cached server queues (flat D1 cost) ──
   // Active + Unprocessed + item-less arrive COMPLETE from the cached
@@ -81,7 +74,7 @@ export default function ManagementReview() {
   // busted on every write).
   const byActivity = (a: Enquiry, b: Enquiry): number =>
     String(b.updatedAt ?? b.createdAt ?? "").localeCompare(String(a.updatedAt ?? a.createdAt ?? ""));
-  type QueuesPayload = { active: Enquiry[]; unprocessed: Enquiry[]; empty: Enquiry[]; historyTotal: number; query: Enquiry[]; queryResolved: Enquiry[] };
+  type QueuesPayload = { active: Enquiry[]; unprocessed: Enquiry[]; empty: Enquiry[]; historyTotal: number; query: Enquiry[]; queryResolved: Enquiry[]; quoteReview: Enquiry[] };
   const queues = useLiveDashboard<QueuesPayload>(async () => {
     const res = await fetch("/api/enquiries/queues", { cache: "no-store" });
     if (!res.ok) throw new Error(`Load failed (HTTP ${res.status})`);
@@ -93,6 +86,7 @@ export default function ManagementReview() {
       historyTotal: Number(d.historyTotal ?? 0),
       query: Array.isArray(d.query) ? (d.query as any[]).map(toEnquiry) : [],
       queryResolved: Array.isArray(d.queryResolved) ? (d.queryResolved as any[]).map(toEnquiry) : [],
+      quoteReview: Array.isArray(d.quoteReview) ? (d.quoteReview as any[]).map(toEnquiry) : [],
     };
   }, { events: ["enquiries"], pollMs: 60000 });
   const queuesLoaded = queues.data != null;
@@ -275,6 +269,10 @@ export default function ManagementReview() {
     }
     return queueUnprocessed;
   }, [searchActive, searchRows, queueUnprocessed]);
+  const quoteReviewRows: Enquiry[] = useMemo(
+    () => [...(queues.data?.quoteReview ?? [])].sort(byActivity),
+    [queues.data],
+  );
   // Pending split (frontend-only lenses over the Unprocessed set — no server
   // change: the cached scan already ships every open row):
   //  - Pending from Sales: procurement flagged ANY item (open spec flag =
@@ -357,7 +355,7 @@ export default function ManagementReview() {
   // are fetched by id.
   const queueIds = useMemo(() => new Set(mergeOpen(
     queues.data?.active ?? [], queues.data?.unprocessed ?? [],
-    queues.data?.query ?? [], queues.data?.queryResolved ?? [], queues.data?.empty ?? [],
+    queues.data?.query ?? [], queues.data?.queryResolved ?? [], queues.data?.empty ?? [], queues.data?.quoteReview ?? [],
   ).map((e) => e.id)), [queues.data]);
   const queriedFetched = useQueriedEnquiries(
     useMemo(() => managementQueryThreads.map((t) => t.enquiryId), [managementQueryThreads]),
@@ -372,7 +370,7 @@ export default function ManagementReview() {
     const known = mergeOpen(
       queues.data?.active ?? [], queues.data?.unprocessed ?? [],
       queues.data?.query ?? [], queues.data?.queryResolved ?? [],
-      queues.data?.empty ?? [],
+      queues.data?.empty ?? [], queues.data?.quoteReview ?? [],
     );
     const byId = new Map([...known, ...queriedFetched].map((e) => [e.id, e]));
     return managementQueryThreads
@@ -380,10 +378,10 @@ export default function ManagementReview() {
       .filter((e): e is Enquiry => !!e);
   }, [managementQueryThreads, queues.data, queriedFetched]);
   const openEnquiries: Enquiry[] = useMemo(
-    () => (pending.length > 0 || salesBucket.length > 0 || procurementBucket.length > 0 || queriedSent.length > 0
-      ? mergeOpen(unprocessedEnquiries, pending, salesBucket, procurementBucket, queriedSent)
+    () => (pending.length > 0 || salesBucket.length > 0 || procurementBucket.length > 0 || queriedSent.length > 0 || quoteReviewRows.length > 0
+      ? mergeOpen(unprocessedEnquiries, pending, salesBucket, procurementBucket, queriedSent, quoteReviewRows)
       : []),
-    [unprocessedEnquiries, pending, salesBucket, procurementBucket, queriedSent],
+    [unprocessedEnquiries, pending, salesBucket, procurementBucket, queriedSent, quoteReviewRows],
   );
   // Search narrows BOTH stages at once (one box, one query).
   // A row is listed only when one of its items is actually pending — the
@@ -393,12 +391,12 @@ export default function ManagementReview() {
   // only (founder ask 2026-12-17); newest activity breaks ties.
   const stageRows = useMemo(() => {
     const q = searchQuery.trim();
-    const rank = (b: ReturnType<typeof itemBuckets>) =>
-      b.management.length ? 0 : b.procurement.length ? 1 : b.sales.length ? 2 : b.query.length ? 3 : 4;
+    const priority: ItemBucket[] = ["query", "sales", "procurement", "management", "review"];
+    const rank = (b: ReturnType<typeof itemBuckets>) => priority.findIndex((key) => b[key].length > 0);
     const ranked = openEnquiries
       .filter((e) => !q || matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]))
-      .map((e) => ({ e, r: rank(itemBuckets(e, managementQueryThreads, "management")) }))
-      .filter((x) => x.r < 4);
+      .map((e) => ({ e, r: rank(itemBuckets(e, managementQueryThreads)) }))
+      .filter((x) => x.r >= 0);
     return ranked.sort((a, b) => a.r - b.r || byActivity(a.e, b.e)).map((x) => x.e);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openEnquiries, searchQuery, agents, managementQueryThreads]);
@@ -411,13 +409,15 @@ export default function ManagementReview() {
     if (!q) return [];
     const pool = mergeOpen(
       queues.data?.active ?? [], queues.data?.unprocessed ?? [], queues.data?.query ?? [],
-      queues.data?.queryResolved ?? [], queues.data?.empty ?? [], hist.data?.rows ?? [], queriedFetched,
+      queues.data?.queryResolved ?? [], queues.data?.empty ?? [], queues.data?.quoteReview ?? [], hist.data?.rows ?? [], queriedFetched,
     );
     const local = pool.filter((e) => matchesEnquiryQuery(e, q, [agentNameOf((e as any).assignedAgentId)]));
     const all = mergeOpen(local, searchRows);
+    const priority: ItemBucket[] = ["query", "sales", "procurement", "management", "review"];
     const rank = (e: Enquiry) => {
-      const b = itemBuckets(e, managementQueryThreads, "management");
-      return b.management.length ? 0 : b.procurement.length ? 1 : b.sales.length ? 2 : b.query.length ? 3 : 4;
+      const b = itemBuckets(e, managementQueryThreads);
+      const found = priority.findIndex((key) => b[key].length > 0);
+      return found >= 0 ? found : priority.length;
     };
     return all.map((e) => ({ e, r: rank(e) })).sort((a, b) => a.r - b.r || byActivity(a.e, b.e)).map((x) => x.e);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -433,9 +433,9 @@ export default function ManagementReview() {
     () => filterReviewRows(reviewStage === "lead" ? leadStage : quoteStage, activeFilter, managementQueryThreads),
     [reviewStage, leadStage, quoteStage, activeFilter, managementQueryThreads],
   );
-  // Opening from a filter lands on that item bucket; All opens every item.
-  const drawerPreferred: ItemBucket | "all" = filterBucket(activeFilter);
-  const tabDesk: ItemBucket | null = drawerPreferred === "all" ? null : drawerPreferred;
+  // Opening from a filter lands on that exact item bucket in the drawer.
+  const drawerPreferred: ItemBucket = filterBucket(activeFilter);
+  const tabDesk: ItemBucket = drawerPreferred;
 
   // Writes use the sales-enquiry optimistic standard (the pre-paging
   // mechanism): paint instantly into the local queue sets, PATCH in the
@@ -463,6 +463,7 @@ export default function ManagementReview() {
     // server compute): a row can sit in Active AND Query at once.
     const inQuery = hasOpenQuery(r as any);
     const inQueryResolved = hasResolvedQuery(r as any);
+    const inQuoteReview = isQuoteUnderReview(r as any);
     queuesRef.current.setData((prev) => {
       if (!prev) return prev;
       const drop = (l: Enquiry[]) => (Array.isArray(l) ? l.filter((x) => x.id !== r.id) : l);
@@ -473,6 +474,7 @@ export default function ManagementReview() {
         empty: !inHist && !hasItems ? [r, ...drop(prev.empty ?? [])] : drop(prev.empty ?? []),
         query: inQuery ? [r, ...drop(prev.query ?? [])] : drop(prev.query ?? []),
         queryResolved: inQueryResolved ? [r, ...drop(prev.queryResolved ?? [])] : drop(prev.queryResolved ?? []),
+        quoteReview: inQuoteReview ? [r, ...drop(prev.quoteReview ?? [])] : drop(prev.quoteReview ?? []),
       };
     });
     histRef.current.setData((prev) => {
@@ -494,6 +496,7 @@ export default function ManagementReview() {
       (q?.active ?? []).find((x) => x.id === id) ??
       (q?.query ?? []).find((x) => x.id === id) ??
       (q?.queryResolved ?? []).find((x) => x.id === id) ??
+      (q?.quoteReview ?? []).find((x) => x.id === id) ??
       (q?.unprocessed ?? []).find((x) => x.id === id) ??
       (q?.empty ?? []).find((x) => x.id === id) ??
       (h?.rows ?? []).find((x) => x.id === id) ??
@@ -624,7 +627,7 @@ export default function ManagementReview() {
     );
   }
 
-  const allOpenRows = useMemo(() => [...pending, ...unprocessedEnquiries, ...visibleHistory], [pending, unprocessedEnquiries, visibleHistory]);
+  const allOpenRows = useMemo(() => [...pending, ...unprocessedEnquiries, ...quoteReviewRows, ...visibleHistory], [pending, unprocessedEnquiries, quoteReviewRows, visibleHistory]);
   const selQueued = selectedId ? allOpenRows.find((e) => e.id === selectedId) ?? null : null;
   const sel = selFull && selFull.id === selectedId
     ? (selQueued && isOlderCopy(selQueued, selFull) ? preserveItemMedia(selFull, selQueued) : selFull) : selQueued;
@@ -647,13 +650,23 @@ export default function ManagementReview() {
     return { done, total: loop.length };
   };
 
-  const renderEnquiryRows = (list: Enquiry[], mode: "active" | "pending" | "history") => list.map((e) => {
+  const stageStatusText = (e: Enquiry, focus: ItemBucket | null, done: number, total: number, held: number) => {
+    if (!focus) {
+      return `${total - done} awaiting decision · ${done}/${total} decided${held > 0 ? ` · ${held} held` : ""}`;
+    }
+    const buckets = itemBuckets(e, managementQueryThreads);
+    const count = buckets[focus].length;
+    return <><strong className="font-bold text-[var(--text-primary)]">{ITEM_BUCKET_LABEL[focus]}</strong> · {count} item{count === 1 ? "" : "s"}</>;
+  };
+
+  const renderEnquiryRows = (list: Enquiry[], mode: "active" | "pending" | "history", focus: ItemBucket | null) => list.map((e) => {
     const items = e.items ?? [];
     const { done, total } = loopProgress(e);
     const held = items.filter((it) => isOpenSpecFlag(it)).length;
     const latest = mode === "history"
       ? (items.map((it) => it.finalizedAt ?? "").sort().reverse()[0] || undefined)
       : undefined;
+    const buckets = itemBuckets(e, managementQueryThreads);
     return (
       <tr key={e.id} onClick={() => setSelectedId(e.id)}
         className="cursor-pointer transition-colors hover:bg-[var(--bg-input)]/40">
@@ -666,19 +679,14 @@ export default function ManagementReview() {
         </td>
         <td className={tdClass}>
           <ItemDeskSummary
-            buckets={itemBuckets(e, managementQueryThreads, "management")}
-            focus={tabDesk}
+            buckets={buckets}
+            focus={focus}
             total={items.length}
-            draftCount={items.filter((it) => isSpecDraftPendingManagement(it)).length} />
+            draftCount={focus === "sales" || !focus ? items.filter((it) => isSpecDraftPendingManagement(it)).length : 0} />
         </td>
         <td className={tdClass}>
           <span className="text-[11px] text-[var(--text-secondary)] whitespace-nowrap">
-            {mode === "active"
-              ? `${total - done} awaiting decision`
-                : mode === "pending"
-                  ? (held > 0 ? `${held} held — with sales` : "awaiting rates — with procurement")
-                  : `${done} decided`}
-            <span className="text-[var(--text-tertiary)]"> · {done}/{total} decided{held > 0 ? ` · ${held} held` : ""}</span>
+            {stageStatusText(e, focus, done, total, held)}
           </span>
         </td>
         <td className={tdClass}>
@@ -688,13 +696,14 @@ export default function ManagementReview() {
     );
   });
 
-  const renderEnquiryCards = (list: Enquiry[], mode: "active" | "pending" | "history") => list.map((e) => {
+  const renderEnquiryCards = (list: Enquiry[], mode: "active" | "pending" | "history", focus: ItemBucket | null) => list.map((e) => {
     const items = e.items ?? [];
     const { done, total } = loopProgress(e);
     const held = items.filter((it) => isOpenSpecFlag(it)).length;
     const latest = mode === "history"
       ? (items.map((it) => it.finalizedAt ?? "").sort().reverse()[0] || undefined)
       : undefined;
+    const buckets = itemBuckets(e, managementQueryThreads);
     return (
       <button key={e.id} type="button" onClick={() => setSelectedId(e.id)}
         className="w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-3 text-left transition-colors hover:bg-[var(--bg-input)]/40">
@@ -708,26 +717,21 @@ export default function ManagementReview() {
         <p className="mt-1.5 text-xs font-semibold text-[var(--text-primary)]">{e.clientCompany || "—"}</p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <ItemDeskSummary
-            buckets={itemBuckets(e, managementQueryThreads, "management")}
-            focus={tabDesk}
+            buckets={buckets}
+            focus={focus}
             total={items.length}
-            draftCount={items.filter((it) => isSpecDraftPendingManagement(it)).length} />
+            draftCount={focus === "sales" || !focus ? items.filter((it) => isSpecDraftPendingManagement(it)).length : 0} />
         </div>
         <p className="mt-2 text-[11px] text-[var(--text-secondary)]">
-          {mode === "active"
-            ? `${total - done} awaiting decision`
-            : mode === "pending"
-              ? (held > 0 ? `${held} held — with sales` : "awaiting rates — with procurement")
-              : `${done} decided`}
-          <span className="text-[var(--text-tertiary)]"> · {done}/{total} decided{held > 0 ? ` · ${held} held` : ""}</span>
+          {stageStatusText(e, focus, done, total, held)}
         </p>
       </button>
     );
   });
 
-  const enquiryTable = (list: Enquiry[], mode: "active" | "pending" | "history") => (
+  const enquiryTable = (list: Enquiry[], mode: "active" | "pending" | "history", focus: ItemBucket | null = null) => (
     <>
-      <div className="space-y-2 md:hidden">{renderEnquiryCards(list, mode)}</div>
+      <div className="space-y-2 md:hidden">{renderEnquiryCards(list, mode, focus)}</div>
       <div className="hidden md:block">
         <Table stickyFirst>
           <thead>
@@ -735,11 +739,11 @@ export default function ManagementReview() {
               <th className={thClass}>Enquiry</th>
               <th className={thClass}>Client</th>
               <th className={thClass}>Items</th>
-              <th className={thClass}>Decisions</th>
+              <th className={thClass}>Stage status</th>
               <th className={thClass}>Updated</th>
             </tr>
           </thead>
-          <tbody>{renderEnquiryRows(list, mode)}</tbody>
+          <tbody>{renderEnquiryRows(list, mode, focus)}</tbody>
         </Table>
       </div>
     </>
@@ -759,15 +763,9 @@ export default function ManagementReview() {
     </div>
   );
 
-  // Open queries whose enquiry sits in these rows — the number on the tab.
-  const queryCountFor = (rows: Enquiry[]) => {
-    const ids = new Set(rows.map((e) => e.id));
-    return managementQueryThreads.filter((t) => ids.has(t.enquiryId)).length;
-  };
-
   // The row table handed to each StageBoard (kept here so the row renderer
-  // and its helpers live in one place).
-  const StageRowTable = ({ rows }: { rows: Enquiry[] }) => enquiryTable(rows, "active");
+  // and its helpers live in one place). Only the chosen stage bucket is shown.
+  const StageRowTable = ({ rows }: { rows: Enquiry[] }) => enquiryTable(rows, "active", tabDesk);
 
   const info: Array<[string, string]> = sel ? ([
     ["Company", sel.clientCompany || ""],
@@ -792,7 +790,7 @@ export default function ManagementReview() {
         </span>
       </div>
 
-      {pending.length === 0 && historyTotal === 0 && salesBucket.length === 0 && procurementBucket.length === 0 && managementQueryThreads.length === 0 && inbox.resolved.length === 0 ? (
+      {pending.length === 0 && historyTotal === 0 && salesBucket.length === 0 && procurementBucket.length === 0 && managementQueryThreads.length === 0 && quoteReviewRows.length === 0 && inbox.resolved.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-10 text-center">
           <p className="text-lg font-bold text-[var(--text-primary)]">Nothing awaiting review 🎉</p>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">Rated items will appear here for markup + finalize automatically.</p>
@@ -824,7 +822,7 @@ export default function ManagementReview() {
                   </span>
                 )}
               </div>
-              {searchResults.length > 0 ? enquiryTable(searchResults, "active")
+              {searchResults.length > 0 ? enquiryTable(searchResults, "active", null)
                 : searching ? (
                   <div className="space-y-2" aria-busy="true">
                     {[0, 1, 2].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-[var(--bg-input)]" />)}
@@ -841,7 +839,6 @@ export default function ManagementReview() {
             <div role="tablist" aria-label="Review stage" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {(["lead", "quote"] as ReviewStage[]).map((s) => {
                 const rows = s === "lead" ? leadStage : quoteStage;
-                const qc = queryCountFor(rows);
                 const on = s === reviewStage;
                 return (
                   <button key={s} type="button" role="tab" aria-selected={on} onClick={() => setReviewStage(s)}
@@ -861,11 +858,6 @@ export default function ManagementReview() {
                         <span className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
                           rows.length > 0 ? "bg-red-500 text-white" : "bg-[var(--bg-input)] text-[var(--text-tertiary)]"
                         }`}>{rows.length}</span>
-                        {qc > 0 && (
-                          <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-xs font-bold text-violet-600 dark:text-violet-300" title="Open queries">
-                            {qc} quer{qc === 1 ? "y" : "ies"}
-                          </span>
-                        )}
                       </span>
                       <span className="mt-0.5 block text-xs font-medium text-[var(--text-secondary)]">{STAGE_HINT[s]}</span>
                     </span>
@@ -873,7 +865,6 @@ export default function ManagementReview() {
                 );
               })}
             </div>
-            <StageSummary rows={reviewStage === "lead" ? leadStage : quoteStage} />
           </div>
           {(() => {
             return (

@@ -103,10 +103,28 @@ describe('review stage split requires an actual quotation for Quote', () => {
     assert.equal(be.enquiryStage({}), 'lead');
   });
 
+  it('frontend and backend agree on Quote Stage active review', () => {
+    const cases = [
+      ['draft quote', { items: [priced('a')], quoteStatus: 'draft' }, true],
+      ['issued quote', { items: [priced('a')], quoteStatus: 'issued' }, true],
+      ['sent quote', { items: [priced('a')], quoteStatus: 'sent' }, false],
+      ['accepted quote', { items: [priced('a')], quoteStatus: 'accepted' }, false],
+      ['declined quote', { items: [priced('a')], quoteStatus: 'declined' }, false],
+      ['legacy sent marker', { items: [priced('a')], rateStatus: 'sent' }, false],
+      ['revision pulled to Lead', { items: [priced('a')], quoteStatus: 'issued', sentRevisionAt: '2026-12-24T00:00:00.000Z' }, false],
+      ['linked quote no status', { items: [priced('a')], quoteId: 'q-1' }, true],
+      ['no quote', { items: [priced('a')] }, false],
+    ];
+    for (const [label, e, expected] of cases) {
+      assert.equal(fe.isQuoteUnderReview(e), expected, `frontend: ${label}`);
+      assert.equal(be.isQuoteUnderReview(e), expected, `backend: ${label}`);
+    }
+  });
+
   it('management queue rows carry the quote link that drives the stage', () => {
     const cache = read(BACKEND_DIR, 'src', 'modules', 'enquiries', 'queues-cache.ts');
     assert.match(cache, /attachLocalQuoteState\(all/);
-    assert.match(cache, /MGMT_QUEUES_KEY = 'enquiries:queues:v6'/);
+    assert.match(cache, /MGMT_QUEUES_KEY = 'enquiries:queues:v7'/);
     const io = read(BACKEND_DIR, 'src', 'modules', 'enquiries', 'routes-parts', 'io.ts');
     assert.ok((io.match(/attachLocalQuoteState\(/g) ?? []).length >= 4, 'list + both single reads + PATCH echo');
   });

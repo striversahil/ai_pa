@@ -17,7 +17,7 @@ import React, { useMemo } from "react";
 import type { Enquiry } from "@/types";
 import { STAGE_LABEL, variationSummary, variationText, noVariation } from "@/enquiry/stage";
 import type { ReviewStage } from "@/enquiry/stage";
-import { REVIEW_FILTERS, type ReviewFilter } from "@/enquiry/review-filter";
+import { reviewFiltersFor, type ReviewFilter } from "@/enquiry/review-filter";
 
 const STAGE_TONE: Record<string, string> = {
   lead: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30",
@@ -62,17 +62,16 @@ export default function StageBoard(props: {
 }) {
   const { stage, rows, searching, filter, onFilter, counts, renderRows, onOpenEnquiry } = props;
   const Rows = renderRows;
-  const active = REVIEW_FILTERS.find((f) => f.key === filter);
+  const filters = reviewFiltersFor(stage);
+  const active = filters.find((f) => f.key === filter);
 
   return (
     <section className="space-y-2">
       {searching}
-      {/* Horizontal desk filters (founder ask 2026-12-17). "All" is the
-          default and lists every pending row in the stage; the others are
-          lenses over the same stage split. */}
+      {/* Exclusive stage filters: one item belongs to one bucket only. */}
       <div role="tablist" aria-label={`${STAGE_LABEL[stage]} filters`}
         className="flex flex-wrap gap-1.5 rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-1.5">
-        {REVIEW_FILTERS.map((f) => {
+        {filters.map((f) => {
           const on = filter === f.key;
           return (
             <button key={f.key} type="button" role="tab" aria-selected={on} title={f.hint}
@@ -92,14 +91,10 @@ export default function StageBoard(props: {
       {rows.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-card)] bg-[var(--bg-card)] p-8 text-center">
           <p className="text-sm font-bold text-[var(--text-primary)]">
-            {filter === "all" ? `Nothing in ${STAGE_LABEL[stage]}` : `Nothing under ${active?.label ?? "this filter"}`}
+            Nothing under {active?.label ?? "this filter"}
           </p>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            {filter === "all"
-              ? stage === "lead"
-                ? "Every active enquiry has a quotation — they are all in Quote Stage Review."
-                : "No quoted enquiry has pending work."
-              : "Switch to All to see every pending enquiry in this stage."}
+            Every item is in one current stage. Choose another stage tab to see its items.
           </p>
         </div>
       ) : (

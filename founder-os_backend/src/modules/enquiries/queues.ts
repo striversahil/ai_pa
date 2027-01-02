@@ -219,6 +219,17 @@ export function enquiryStage(e: {
   return hasLocalQuote(e) ? 'quote' : 'lead';
 }
 
+/** Quote Stage row whose local quotation is still under review (draft/issued,
+ *  or a linked quote without a status). Mirrors frontend stage.ts. */
+export function isQuoteUnderReview(e: any): boolean {
+  if (enquiryStage(e) !== 'quote') return false;
+  if (isDeadRequirement(e)) return false;
+  const status = String(e?.quoteStatus ?? '').trim().toLowerCase();
+  if (status === 'draft' || status === 'issued') return true;
+  if (status === 'sent' || status === 'accepted' || status === 'declined') return false;
+  return String(e?.rateStatus ?? '') !== 'sent' && !!String(e?.quoteId ?? '').trim();
+}
+
 export function isManagementPendingEnquiry(e: EnquiryShape): boolean {
   const items = (e as any).items ?? [];
   const reopened = isSentReopened(e as any);

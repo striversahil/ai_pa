@@ -12,6 +12,7 @@ const TONE: Record<ItemBucket, string> = {
   procurement: "bg-sky-600 text-white",
   management: "bg-[var(--color-brand-indigo)] text-white",
   query: "bg-violet-600 text-white",
+  review: "bg-cyan-600 text-white",
   closed: "bg-emerald-600 text-white",
 };
 

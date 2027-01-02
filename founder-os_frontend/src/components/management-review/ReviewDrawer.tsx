@@ -40,10 +40,13 @@ export default function ReviewDrawer(p: ReviewDrawerProps) {
   // shows Closed / decision made first with no bucket strip.
   const showTabs = enquiryStage(sel) === "lead";
   const items = sel.items ?? [];
-  const buckets = useMemo(() => itemBuckets(sel, p.threads, "management"), [sel, p.threads]);
+  const buckets = useMemo(() => itemBuckets(sel, p.threads), [sel, p.threads]);
   const [pick, setPick] = useState<ItemBucket | "all" | null>(null);
-  const active = showTabs ? (pick ?? (p.preferred === "all" ? "all" : defaultBucket(buckets, p.preferred))) : "all";
-  const shown = showTabs && active !== "all" ? new Set(buckets[active]) : null;
+  const preferred = p.preferred && p.preferred !== "all" ? p.preferred : null;
+  const active: ItemBucket | "all" = showTabs
+    ? (pick ?? (preferred ? defaultBucket(buckets, preferred) : "all"))
+    : (preferred ?? "all");
+  const shown = active !== "all" ? new Set(buckets[active]) : null;
   const revising = !!(sel as any).sentRevisionAt;
   // Lead Engine capture: the original unstructured text hides behind the
   // lead id instead of printing openly (2026-12-15).

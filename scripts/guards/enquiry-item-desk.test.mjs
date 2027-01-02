@@ -31,10 +31,11 @@ describe('enquiry item desk split', () => {
     assert.deepEqual(b.closed, [4, 5]);
   });
 
-  it('an open query thread puts the item on the desk it waits on', () => {
+  it('an open query thread puts the item ONLY in Open Queries', () => {
     const t = [{ enquiryId: 'e1', itemIndex: 4, status: 'open', waitingOn: 'management', waitingOnAll: ['management', 'procurement'] }];
     const bt = d.itemBuckets({ id: 'e1', items }, t);
-    assert.ok(bt.management.includes(4) && bt.procurement.includes(4) && !bt.closed.includes(4));
+    assert.deepEqual(bt.query, [4]);
+    assert.ok(!bt.management.includes(4) && !bt.procurement.includes(4) && !bt.closed.includes(4));
     const other = d.itemBuckets({ id: 'e2', items }, t);
     assert.ok(other.closed.includes(4), 'threads of another enquiry never count');
   });
@@ -82,14 +83,15 @@ describe('open queries are an item split inside the enquiry', () => {
     const b = d.itemBuckets({ id: 'e10', items: [{ name: 'X', rateAvailable: true, loops: [loop('spec', 'sales')] }] });
     assert.deepEqual([b.sales, b.procurement, b.management, b.query], [[], [], [], []]);
   });
-  it('a procurement fix-spec draft sits under Rates awaiting until management forwards it to Sales', () => {
+  it('spec not fixed — draft or transmitted — is Fix Spec only, never Rates Awaiting', () => {
     const draft = { id: 'd', items: [{ name: 'X', rates: [{ vendor: 'V', rate: 10 }], loops: [{ ...loop('spec', 'management'), openedBy: 'procurement' }] }] };
     const held = d.itemBuckets(draft, [], 'management');
-    assert.deepEqual(held.sales, [], 'Sales must not see the draft');
-    assert.deepEqual(held.procurement, [0], 'draft shows under Rates awaiting');
+    assert.deepEqual(held.sales, [0], 'draft spec awaiting confirmation is Fix Spec');
+    assert.deepEqual(held.procurement, [], 'must not also show under Rates awaiting');
     assert.deepEqual(held.management, [], 'a draft spec never reads as a Management decision');
     const sent = d.itemBuckets({ id: 'd', items: [{ name: 'X', rates: [{ vendor: 'V', rate: 10 }], loops: [{ ...loop('spec', 'sales'), openedBy: 'procurement' }] }] }, [], 'management');
-    assert.deepEqual(sent.sales, [0], 'transmitted spec moves to Fix spec');
+    assert.deepEqual(sent.sales, [0], 'transmitted spec stays Fix Spec');
+    assert.deepEqual(sent.procurement, [], 'spec not fixed never shows under Rates awaiting');
     assert.deepEqual(sent.management, [], 'transmitted spec is not a pending decision either');
   });
   it('a flagged line with rates is Fix spec, never Pending from Management (Enquiry No 16 - 14 DEC TL)', () => {
@@ -111,24 +113,25 @@ describe('open queries are an item split inside the enquiry', () => {
     assert.deepEqual(b16.procurement, [], 'has a rate, so nothing to source');
     assert.deepEqual(b16.closed, [], 'not decided — a spec is still open');
   });
-  it('management Open Queries drops a thread once management has replied', () => {
+  it('an answered query stays in Open Queries until Sales formally resolves it', () => {
     const e = { id: 'q', items: [{ name: 'A' }] };
     const waitingOnMgmt = [{ enquiryId: 'q', itemIndex: 0, status: 'open', waitingOn: 'management', waitingOnAll: ['management', 'procurement'] }];
     const waitingOnSales = [{ enquiryId: 'q', itemIndex: 0, status: 'open', waitingOn: 'sales', waitingOnAll: ['sales'] }];
-    assert.deepEqual(d.itemBuckets(e, waitingOnMgmt, 'management').query, [0]);
-    assert.deepEqual(d.itemBuckets(e, waitingOnSales, 'management').query, [], 'answered query drops out of management view');
-    assert.deepEqual(d.itemBuckets(e, waitingOnSales, 'management').sales, [], 'a sales query is not Fix-spec work');
+    assert.deepEqual(d.itemBuckets(e, waitingOnMgmt).query, [0]);
+    assert.deepEqual(d.itemBuckets(e, waitingOnSales).query, [0], 'open query stays visible awaiting Sales closure');
+    assert.deepEqual(d.itemBuckets(e, waitingOnSales).sales, [], 'a sales query is not Fix-spec work');
+    assert.deepEqual(d.itemBuckets(e, [{ ...waitingOnSales[0], status: 'resolved' }]).query, [], 'resolved query leaves Open Queries');
   });
-  it('management Open Queries only counts loop queries still held by management', () => {
-    const held = d.itemBuckets({ id: 'l', items: [{ name: 'A', loops: [loop('query', 'management')] }] }, [], 'management');
-    const forwarded = d.itemBuckets({ id: 'l', items: [{ name: 'A', loops: [loop('query', 'procurement')] }] }, [], 'management');
+  it('Open Queries includes every unresolved query loop regardless of holder', () => {
+    const held = d.itemBuckets({ id: 'l', items: [{ name: 'A', loops: [loop('query', 'management')] }] });
+    const forwarded = d.itemBuckets({ id: 'l', items: [{ name: 'A', loops: [loop('query', 'procurement')] }] });
     assert.deepEqual(held.query, [0]);
-    assert.deepEqual(forwarded.query, [], 'forwarded query is another desk turn');
+    assert.deepEqual(forwarded.query, [0], 'forwarded open query is still an open query');
   });
-  it('stage rows list only pending enquiries, management > rates > spec, and fetch queried rows by id', () => {
+  it('stage rows rank exclusive buckets and fetch queried rows by id', () => {
     const mr = read('components', 'ManagementReview.tsx');
-    assert.match(mr, /b\.management\.length \? 0 : b\.procurement\.length \? 1 : b\.sales\.length \? 2/);
-    assert.match(mr, /\.filter\(\(x\) => x\.r < 4\)/);
+    assert.match(mr, /\[\"query\", \"sales\", \"procurement\", \"management\", \"review\"\]/);
+    assert.match(mr, /\.filter\(\(x\) => x\.r >= 0\)/);
     assert.match(mr, /useQueriedEnquiries\(/);
   });
   it('the stage board has no flat inbox / Open enquiry detour', () => {
@@ -137,10 +140,72 @@ describe('open queries are an item split inside the enquiry', () => {
   });
   it('management opens unresolved queries under the item with purchase vs quoted price', () => {
     const iq = read('components', 'enquiry-threads', 'ItemQueries.tsx');
-    assert.match(iq, /desk === "management" \|\| isMyTurn/);
+    assert.match(iq, /const open = mine\.filter\(\(t\) => t\.status === "open"\)/);
     assert.match(read('components', 'ManagementRatesPanel.tsx'), /context=\{<ItemPriceFacts /);
+    assert.match(read('components', 'ManagementRatesPanel.tsx'), /<ItemQueries itemIndex=\{i\} itemName=\{it\.name\} part="open"/);
     const facts = read('components', 'management-rates-panel', 'ItemPriceFacts.tsx');
     assert.match(facts, /Purchase price/);
     assert.match(facts, /Quoted to sales/);
+  });
+});
+
+// Founder rule (2027-01-02): every item has exactly one current stage; no
+// duplicate listing across filters. Enquiry No 19 - 31 DEC TL is a finalized
+// sent quotation whose availability query was hidden by the closed section.
+describe('exclusive current item stages (2027-01-02)', () => {
+  it('Enquiry No 19 item goes to Open Queries only, never Rates/Management/Review/Closed', () => {
+    const e = {
+      id: 'e19', rateStatus: 'sent',
+      items: [{ name: '3 sooth 2" Bucket bolt', finalRate: 12, rates: [{ vendor: 'V', rate: 8 }] }],
+    };
+    const t = [{ enquiryId: 'e19', itemIndex: 0, status: 'open', waitingOn: 'management', waitingOnAll: ['management', 'procurement'] }];
+    const b = d.itemBuckets(e, t);
+    assert.deepEqual(b, { query: [0], sales: [], procurement: [], management: [], review: [], closed: [] });
+  });
+  it('spec not fixed wins over rates missing when both conditions hold', () => {
+    const item = { name: 'X', loops: [loop('spec', 'sales')] };
+    const b = d.itemBuckets({ id: 'e', items: [item] });
+    assert.deepEqual(b.sales, [0]);
+    assert.deepEqual(b.procurement, []);
+    assert.deepEqual(b.management, []);
+    assert.deepEqual(b.query, []);
+  });
+  it('rates awaiting wins over management decision until rates are cleared', () => {
+    const item = { name: 'X', rates: [] };
+    const b = d.itemBuckets({ id: 'e', items: [item] });
+    assert.deepEqual(b.procurement, [0]);
+    assert.deepEqual(b.management, []);
+  });
+  it('quote under review classifies finalized item as Active Review only; sent quote stays closed', () => {
+    const item = { name: 'X', rates: [{ vendor: 'V', rate: 8 }], finalRate: 12 };
+    const draft = d.itemBuckets({ id: 'e', quoteStatus: 'draft', items: [item] });
+    assert.deepEqual(draft.review, [0]);
+    assert.deepEqual(draft.closed, []);
+    const sent = d.itemBuckets({ id: 'e', rateStatus: 'sent', quoteStatus: 'sent', items: [item] });
+    assert.deepEqual(sent.review, []);
+    assert.deepEqual(sent.closed, [0]);
+  });
+  it('every item index appears in exactly one bucket across mixed conditions', () => {
+    const items = [
+      { name: 'query', finalRate: 12, rates: [{ vendor: 'V', rate: 8 }] },
+      { name: 'spec', rates: [] },
+      { name: 'rates', rates: [] },
+      { name: 'management', rates: [{ vendor: 'V', rate: 8 }] },
+      { name: 'review', rates: [{ vendor: 'V', rate: 8 }], finalRate: 12 },
+      { name: 'closed', rateAvailable: true },
+    ];
+    const t = [{ enquiryId: 'mix', itemIndex: 0, status: 'open', waitingOn: 'procurement' }];
+    const b = d.itemBuckets({ id: 'mix', quoteStatus: 'draft', items }, t);
+    const all = Object.values(b).flat().sort((x, y) => x - y);
+    assert.deepEqual(all, [0, 1, 2, 3, 4, 5]);
+    assert.equal(new Set(all).size, items.length);
+  });
+  it('management panel renders queries on finalized closed items and keeps all unresolved threads visible', () => {
+    const panel = read('components', 'ManagementRatesPanel.tsx');
+    const mr = read('components', 'ManagementReview.tsx');
+    assert.match(panel, /const hasOpenQuery = quoteStage && decided\.some/);
+    assert.match(panel, /<ItemQueries itemIndex=\{i\} itemName=\{it\.name\} part="open"/);
+    assert.match(mr, /const managementQueryThreads = useMemo\(\(\) => inbox\.open/);
+    assert.match(mr, /quoteReviewRows/);
   });
 });

@@ -50,15 +50,18 @@ describe('management review 2026-12-17', () => {
     assert.equal(drafts['0|B|2000'].final, '2500');
   });
 
-  it('stage filters map rows to the right desk lens', () => {
+  it('exclusive stage filters map each row to its one current stage', () => {
     const rows = [
       { id: 'a', items: [{ name: 'Draft', rates: [{ vendor: 'V', rate: 10 }], loops: [{ id: 'l', kind: 'spec', text: 'x', openedBy: 'procurement', holder: 'management', status: 'open', openedAt: now }] }] },
       { id: 'b', items: [{ name: 'Quoted', rates: [{ vendor: 'V', rate: 10 }] }] },
     ];
     const counts = filters.reviewFilterCounts(rows, []);
-    assert.equal(counts.all, 2);
-    assert.equal(counts.procurement, 1, 'draft sits under Rates awaiting');
-    assert.equal(counts.sales, 0, 'draft is not Fix spec yet');
-    assert.equal(filters.filterReviewRows(rows, 'procurement', []).length, 1);
+    assert.equal(counts.sales, 1, 'unfixed spec draft sits under Fix Spec');
+    assert.equal(counts.procurement, 0, 'spec draft never duplicates under Rates awaiting');
+    assert.equal(counts.management, 1, 'quoted unfinalized item waits on Management');
+    assert.equal(filters.filterReviewRows(rows, 'sales', []).length, 1);
+    assert.equal(filters.filterReviewRows(rows, 'procurement', []).length, 0);
+    assert.deepEqual(filters.reviewFiltersFor('lead').map((f) => f.key), ['query', 'sales', 'procurement', 'management']);
+    assert.deepEqual(filters.reviewFiltersFor('quote').map((f) => f.key), ['query', 'sales', 'procurement', 'management', 'review']);
   });
 });

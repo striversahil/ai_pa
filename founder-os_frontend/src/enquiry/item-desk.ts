@@ -1,118 +1,116 @@
-// enquiry/item-desk.ts — which desk owes the next move on each ITEM of an
-// enquiry (founder ask 2026-12-07: inside one enquiry, split the items into
-// Fix spec / Rates awaiting / Pending from Management).
+// enquiry/item-desk.ts — ONE exclusive current stage for every item in the
+// Management Review panel. Pure + sync.
 //
-// Pure + sync. Built ONLY from the queue predicates in ./queue and ./loops
-// (the same ones the desk queues use), plus the open query threads the desk
-// was served — never a second definition of "pending". An item may owe two
-// desks at once (a flagged spec that already carries quotes waits on sales
-// AND on the management decision); the buckets are lenses, like the tabs.
+// Founder rule (2027-01-02): an item appears under exactly ONE stage filter.
+// Priority when more than one condition is true:
+//   1. Open Queries (any unresolved thread / query loop)
+//   2. Fix Spec (open spec ask, including procurement drafts awaiting Management)
+//   3. Rates Awaiting (spec clear, procurement still owes rates)
+//   4. Management Rates Awaiting (vendor rates / internal rates / availability decision)
+//   5. Active Review (Quote Stage quotation still in review, nothing else pending)
+//   6. Completed / Closed
+//
+// The SAME buckets drive tab counts, row status chips, the drawer and the
+// item split — never a second definition of "pending" per view.
 import type { Enquiry, EnquiryItem } from "@/types";
-import { itemNeedsDecision, itemNeedsRates, isOpenSpecFlag, isSpecDraftPendingManagement, isSpecForwardedToSales } from "./queue";
+import { itemNeedsDecision, itemNeedsRates, isOpenSpecFlag } from "./queue";
 import { allLoops, openLoops } from "./loops";
+import { isQuoteUnderReview } from "./stage";
 
 export type ItemDesk = "sales" | "procurement" | "management";
-/** "query" is a lens, not a desk (founder ask 2026-12-17): items with an
- *  UNRESOLVED query, shown in the same split so management reads the
- *  question under its item. An item can be in "query" and a desk bucket. */
-export type ItemBucket = ItemDesk | "query" | "closed";
+export type ItemBucket = ItemDesk | "query" | "review" | "closed";
 export const ITEM_DESKS: readonly ItemDesk[] = ["sales", "procurement", "management"];
 
-// Founder naming (2026-12-16): name the WORK, not the desk — "Pending from
-// Sales" never said what sales had to do, and "Pending from Procurement"
-// misread as "they owe a rate" when the row could be them ASKING sales.
 export const ITEM_BUCKET_LABEL: Record<ItemBucket, string> = {
-  sales: "Fix spec",
-  procurement: "Rates awaiting",
-  management: "Pending from Management",
-  query: "Open queries",
-  closed: "Decided / closed",
+  query: "Open Queries",
+  sales: "Fix Spec",
+  procurement: "Rates Awaiting",
+  management: "Management Rates Awaiting",
+  review: "Active Review",
+  closed: "Completed / Closed",
 };
+
+/** Display priority: highest outstanding stage first. */
+export const ITEM_BUCKET_ORDER: readonly ItemBucket[] = [
+  "query", "sales", "procurement", "management", "review", "closed",
+];
 
 /** The slice of an open thread this needs (any desk's inbox row fits). */
 export interface ItemThreadShape {
   enquiryId: string;
   itemIndex: number;
   status: string;
-  waitingOn: string;
+  waitingOn?: string;
   waitingOnAll?: string[];
 }
 
-function threadWaits(threads: readonly ItemThreadShape[], enquiryId: string, i: number, viewDesk?: ItemDesk): Set<string> {
-  const out = new Set<string>();
-  for (const t of threads) {
-    if (t.status !== "open" || t.enquiryId !== enquiryId || t.itemIndex !== i) continue;
-    const waited = t.waitingOnAll?.length ? t.waitingOnAll : [t.waitingOn];
-    // The Management Review panel is an action list, not a conversation
-    // archive: a query Management has already answered waits on another desk
-    // and must not keep the enquiry in Management's pending split.
-    if (viewDesk && !waited.includes(viewDesk)) continue;
-    for (const d of waited) out.add(d);
-  }
-  return out;
+function hasOpenThread(threads: readonly ItemThreadShape[], enquiryId: string, itemIndex: number): boolean {
+  return threads.some((t) => t.enquiryId === enquiryId && t.itemIndex === itemIndex && t.status === "open");
 }
 
-/** Desks that owe the next move on one item (empty = nothing pending).
- *  `viewDesk` narrows query-driven work to the viewing desk: Management sees
- *  only queries still waiting on Management, never ones it already answered. */
-export function itemDesks(it: EnquiryItem, waits: Set<string> = new Set(), viewDesk?: ItemDesk): Set<ItemDesk> {
-  const out = new Set<ItemDesk>();
+/** The one current stage of one item. First match wins. */
+export function itemStage(
+  it: EnquiryItem,
+  options: { openQueryThread?: boolean; quoteUnderReview?: boolean } = {},
+): ItemBucket {
+  // 1. An open query owns the item until it is formally resolved.
+  if (options.openQueryThread || openLoops(it, "query").length > 0) return "query";
+
   const bypassed = !!it?.rateAvailable || !!(it as any)?.notAvailable;
-  // A bypassed item runs no quoting loop (mirror: backend queues.ts
-  // isBypassedItem) — a stranded open not-available ask must not keep it on
-  // Management's desk (Enquiry No 4 - 19 DEC TL).
-  const notAvailAsk = !(bypassed || !!(it as any)?.internalRates) && openLoops(it, "not_available").length > 0;
-  if (!bypassed) {
-    if (viewDesk === "management") {
-      // Fix spec: only after Management transmitted the draft to Sales.
-      if (isSpecForwardedToSales(it)) out.add("sales");
-      // A procurement spec draft sits with Management under Rates awaiting
-      // until confirmed/edited (founder ask 2026-12-17).
-      if (isSpecDraftPendingManagement(it) || itemNeedsRates(it)) out.add("procurement");
-      if (itemNeedsDecision(it) || notAvailAsk || openLoops(it, "query", "management").length > 0) out.add("management");
-    } else {
-      if (isOpenSpecFlag(it) || openLoops(it, undefined, "sales").length > 0) out.add("sales");
-      if ((itemNeedsRates(it) && !isOpenSpecFlag(it)) || openLoops(it, undefined, "procurement").length > 0) out.add("procurement");
-      if (itemNeedsDecision(it) || notAvailAsk || openLoops(it, undefined, "management").some((l) => l.kind !== "not_available")) out.add("management");
-    }
-  }
-  if (notAvailAsk) out.add("management");
-  for (const d of ITEM_DESKS) if (waits.has(d)) out.add(d);
-  return out;
+  // A bypassed line owes no spec/rate/decision work. It only remains under an
+  // active Quote Stage quotation for review; otherwise it is completed.
+  if (bypassed) return options.quoteUnderReview ? "review" : "closed";
+
+  // 2. Spec is not fixed yet — both procurement drafts awaiting Management
+  // confirmation and asks transmitted to Sales stay here, never Rates Awaiting.
+  if (isOpenSpecFlag(it)) return "sales";
+
+  // 3. Spec is clear; procurement still has to source / revise a rate.
+  if (itemNeedsRates(it)) return "procurement";
+
+  // 4. Vendor rates are in (or management sources internally) and Management
+  // must finalize pricing / approve a not-available decision.
+  const notAvailableAsk = !it?.internalRates && openLoops(it, "not_available").length > 0;
+  if (itemNeedsDecision(it) || notAvailableAsk) return "management";
+
+  // 5. A live Quote Stage quotation with no higher-priority work.
+  if (options.quoteUnderReview) return "review";
+
+  // 6. Everything required is done.
+  return "closed";
 }
 
 export type ItemBuckets = Record<ItemBucket, number[]>;
 
-/** Item indices per bucket for one enquiry. `viewDesk` narrows query work to
- *  the desk reading the split (Management Review passes "management"). */
-export function itemBuckets(e: Pick<Enquiry, "id" | "items">, threads: readonly ItemThreadShape[] = [], viewDesk?: ItemDesk): ItemBuckets {
-  const out: ItemBuckets = { sales: [], procurement: [], management: [], query: [], closed: [] };
+/** Exclusive item split for one enquiry: every item index appears once. */
+export function itemBuckets(
+  e: Pick<Enquiry, "id" | "items"> & Partial<Pick<Enquiry, "rateStatus" | "quoteStatus" | "quoteId" | "quoteNo" | "sentRevisionAt">>,
+  threads: readonly ItemThreadShape[] = [],
+  _viewDesk?: ItemDesk,
+): ItemBuckets {
+  const out: ItemBuckets = { query: [], sales: [], procurement: [], management: [], review: [], closed: [] };
+  const quoteUnderReview = isQuoteUnderReview(e as any);
   (e.items ?? []).forEach((it, i) => {
-    const waits = threadWaits(threads, e.id, i, viewDesk);
-    const desks = itemDesks(it, waits, viewDesk);
-    if (desks.size === 0) out.closed.push(i);
-    for (const d of desks) out[d].push(i);
-    const waitsOnView = viewDesk ? waits.has(viewDesk) : waits.size > 0;
-    const openQueryLoops = viewDesk ? openLoops(it, "query", viewDesk) : openLoops(it, "query");
-    if (waitsOnView || openQueryLoops.length > 0) out.query.push(i);
+    const stage = itemStage(it, {
+      openQueryThread: hasOpenThread(threads, e.id, i),
+      quoteUnderReview,
+    });
+    out[stage].push(i);
   });
   return out;
 }
 
-/** The bucket an enquiry opens on: the view's own desk when it has items,
- *  else unresolved queries (founder ask 2026-12-17), else the first
- *  non-empty desk, else closed. */
+/** The bucket an enquiry opens on: the view's own bucket when it has items,
+ *  else Open Queries first, then the display priority. */
 export function defaultBucket(b: ItemBuckets, preferred: ItemBucket | null): ItemBucket {
   if (preferred && b[preferred].length > 0) return preferred;
   if (b.query.length > 0) return "query";
-  return ITEM_DESKS.find((d) => b[d].length > 0) ?? "closed";
+  return ITEM_BUCKET_ORDER.find((bucket) => b[bucket].length > 0) ?? "closed";
 }
 
-/** Bucket order for the button row: the view's desk first, then open
- *  queries, the rest stable. */
+/** Bucket order for the drawer button row: the opened bucket first. */
 export function bucketOrder(preferred: ItemBucket | null): ItemBucket[] {
-  const all: ItemBucket[] = ["query", ...ITEM_DESKS, "closed"];
-  return preferred ? [preferred, ...all.filter((b) => b !== preferred)] : all;
+  return preferred ? [preferred, ...ITEM_BUCKET_ORDER.filter((b) => b !== preferred)] : [...ITEM_BUCKET_ORDER];
 }
 
 /** Latest answer SALES gave to a spec/size ask on this item (shown next to

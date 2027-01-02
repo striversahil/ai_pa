@@ -273,6 +273,7 @@ export function registerEnquiryRoutes(app: Hono<{ Bindings: Bindings }>): void {
         historyTotal: all.historyTotal,
         query: EnquiryRoutes.stripQueueMediaUrls(all.query),
         queryResolved: EnquiryRoutes.stripQueueMediaUrls(all.queryResolved),
+        quoteReview: EnquiryRoutes.stripQueueMediaUrls(all.quoteReview),
         computedAt: all.computedAt,
       });
     } catch (e: any) {

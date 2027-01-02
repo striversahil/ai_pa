@@ -29,11 +29,12 @@ import {
   hasOpenQuery,
   hasResolvedQuery,
   isSalesPendingEnquiry,
+  isQuoteUnderReview,
 } from './queues';
 import type { EnquiryStore } from './types';
 import { attachLocalQuoteState } from './quote-state';
 
-export const MGMT_QUEUES_KEY = 'enquiries:queues:v6';
+export const MGMT_QUEUES_KEY = 'enquiries:queues:v7';
 export const MGMT_QUEUES_TTL_MS = 60_000;
 /** With the database revision the copy is verified on every read, so its age
  *  only bounds how often the table is re-read from scratch. */
@@ -63,6 +64,8 @@ export interface ManagementQueues {
   salesPending: any[];
   /** Newest-touched quoted enquiries ("Quotation created" stage, capped). */
   salesQuoted: any[];
+  /** Quote Stage rows whose local quotation is still under active review. */
+  quoteReview: any[];
   computedAt: string;
 }
 
@@ -84,6 +87,7 @@ interface CachedQueues {
   queryResolved: string[];
   salesPending: string[];
   salesQuoted: string[];
+  quoteReview: string[];
   historyTotal: number;
   computedAt: string;
   /** EnquiryDataRev.rev read before the scan (null = unavailable). */
@@ -138,6 +142,7 @@ function partitionQueues(all: any[], rev: number | null): CachedQueues {
   const query = (all as any[]).filter((e) => hasOpenQuery(e as any));
   const queryResolved = (all as any[]).filter((e) => hasResolvedQuery(e as any));
   const salesPending = (all as any[]).filter((e) => isSalesPendingEnquiry(e as any));
+  const quoteReview = (all as any[]).filter((e) => isQuoteUnderReview(e));
   // "Quotation created" stage: the most recently touched quoted enquiries
   // (older ones are found by search — the list never pages the whole table).
   const salesQuoted = (all as any[])
@@ -156,6 +161,7 @@ function partitionQueues(all: any[], rev: number | null): CachedQueues {
     queryResolved: ids(queryResolved),
     salesPending: ids(salesPending),
     salesQuoted: ids(salesQuoted),
+    quoteReview: ids(quoteReview),
     historyTotal: history.length,
     computedAt: new Date().toISOString(),
     rev,
@@ -181,6 +187,7 @@ export async function getManagementQueues(store: EnquiryStore, defer?: Defer): P
     queryResolved: rows(c.queryResolved),
     salesPending: rows(c.salesPending ?? []),
     salesQuoted: rows(c.salesQuoted ?? []),
+    quoteReview: rows(c.quoteReview ?? []),
     computedAt: c.computedAt,
   };
 }

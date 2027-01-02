@@ -25,7 +25,7 @@
 // mirror: founder-os_backend/src/modules/enquiries/queues.ts#enquiryStage
 // (guard management-stage-split) — change both together.
 import { hasLocalQuote } from "@/core-quote/queue";
-import { isSentReopened, openLoops } from "./queue";
+import { isDeadRequirement, isSentReopened, openLoops } from "./queue";
 
 export type ReviewStage = "lead" | "quote";
 
@@ -60,6 +60,18 @@ export function enquiryStage(e: StageEnquiry | null | undefined): ReviewStage {
   if (isSentReopened((e ?? {}) as any)) return "lead";
   if (isSent(e)) return "quote";
   return hasLocalQuote(e) ? "quote" : "lead";
+}
+
+/** Quote Stage row whose local quotation is still under review (draft/issued,
+ *  or a linked quote without a status). Sent / accepted / declined quotes are
+ *  completed, and a dead requirement is never active. */
+export function isQuoteUnderReview(e: StageEnquiry | null | undefined): boolean {
+  if (enquiryStage(e) !== "quote") return false;
+  if (isDeadRequirement((e ?? {}) as any)) return false;
+  const status = String((e as any)?.quoteStatus ?? "").trim().toLowerCase();
+  if (status === "draft" || status === "issued") return true;
+  if (status === "sent" || status === "accepted" || status === "declined") return false;
+  return !isSent(e) && !!String((e as any)?.quoteId ?? "").trim();
 }
 
 export interface VariationSummary {

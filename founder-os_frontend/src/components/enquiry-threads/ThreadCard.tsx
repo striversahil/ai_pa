@@ -68,6 +68,13 @@ export default function ThreadCard({ thread: t, desk, onReply, onResolve, onReop
   const canSend = !busy && !draft.uploading && (!!text.trim() || draft.files.length > 0);
   const waiting = (t.waitingOnAll ?? [t.waitingOn]).filter((d) => d !== desk);
   const waitingLabel = waiting.length === 0 ? "the other side" : waiting.map((d) => DESK_LABEL[d]).join(" / ");
+  const lastHuman = [...t.messages].reverse().find((m) => !m.system);
+  const repliedAwaitingSales = !resolved && !myTurn && desk === "management"
+    && waiting.includes("sales") && t.openedBy === "sales" && lastHuman && lastHuman.by !== "sales";
+  const statusLabel = resolved ? "Resolved"
+    : myTurn ? (desk === "management" ? "Awaiting Management reply" : "Your reply")
+      : repliedAwaitingSales ? "Replied — awaiting Sales closure"
+        : `Waiting on ${waitingLabel}`;
 
   const run = (p: () => Promise<unknown>, clear = false) => {
     setBusy(true); setErr(null);
@@ -101,8 +108,8 @@ export default function ThreadCard({ thread: t, desk, onReply, onResolve, onReop
         </div>
         <span className="flex flex-shrink-0 items-center gap-1.5">
           {resolved ? <Badge tone="success" dot>Resolved</Badge>
-            : myTurn ? <Badge tone="brand" dot>Your reply</Badge>
-            : <Badge tone="neutral" dot>Waiting on {waitingLabel}</Badge>}
+            : myTurn ? <Badge tone="brand" dot>{statusLabel}</Badge>
+            : <Badge tone={repliedAwaitingSales ? "info" : "neutral"} dot>{statusLabel}</Badge>}
         </span>
       </button>
 
