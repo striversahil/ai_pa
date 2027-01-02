@@ -31,10 +31,8 @@ export default function VisitSessionCard({ store, session }: { store: FieldStore
     try {
       // Tap time is the checkout timestamp; use the latest known GPS without waiting.
       const loc = store.location;
-      const fresh = !!loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)
+      const fix: GeoFix | null = loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)
         && (loc.lat !== 0 || loc.lon !== 0)
-        && Date.now() - Date.parse(loc.capturedAt || "") <= 10 * 60_000;
-      const fix: GeoFix | null = fresh && loc
         ? { lat: loc.lat, lon: loc.lon, accuracy: loc.accuracy, capturedAt: loc.capturedAt }
         : null;
       await store.checkOut(fix);

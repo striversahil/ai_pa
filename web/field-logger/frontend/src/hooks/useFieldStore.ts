@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FieldStoredDevice } from "../lib/storage";
 import {
   checkInVisit, checkOutVisit, submitVisit, updateVisit, cancelVisitSession,
-  fetchBootstrap, fetchStateClients, sendFieldLocation, uploadVisitAttachment,
+  fetchBootstrap, fetchStateClients, fetchLegacyDistrictClients, sendFieldLocation, uploadVisitAttachment,
   deleteVisitAttachment, ApiError,
 } from "../lib/api";
 import type {
@@ -280,7 +280,21 @@ export function useFieldStore(device: FieldStoredDevice | null): FieldStore {
         ...prev,
         clientsByState: { ...(prev.clientsByState ?? {}), [out.state || name]: out.clients ?? [] },
       }));
-    } catch { /* offline keeps the cached states */ }
+    } catch (e) {
+      // Rolling deploy: an older Worker does not know ?state yet. Fall back to
+      // its district list without breaking check-in; state-wide access starts
+      // automatically once the Worker is promoted.
+      if (!(e instanceof ApiError) || (e.status !== 400 && e.status !== 404)) return;
+      const district = String(stateRef.current?.location?.district ?? "").trim();
+      if (!district) return;
+      try {
+        const legacy = await fetchLegacyDistrictClients(dev.token, district);
+        commit((prev) => ({
+          ...prev,
+          clientsByState: { ...(prev.clientsByState ?? {}), [name]: legacy.clients ?? [] },
+        }));
+      } catch { /* offline keeps the cached states */ }
+    }
   }, [commit]);
 
   const updateLocation = useCallback(async (fix: GeoFix) => {

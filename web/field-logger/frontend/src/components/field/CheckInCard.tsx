@@ -63,10 +63,10 @@ export default function CheckInCard({ store }: { store: FieldStore }) {
     try {
       // Timestamp at the tap; never wait for a fresh GPS fix or the network.
       const loc = store.location;
-      const fresh = !!loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)
+      // Use the latest known fix (even slightly stale) if present; a missing
+      // fix is also fine — the timestamp is what matters.
+      const fix: GeoFix | null = loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lon)
         && (loc.lat !== 0 || loc.lon !== 0)
-        && Date.now() - Date.parse(loc.capturedAt || "") <= 10 * 60_000;
-      const fix: GeoFix | null = fresh && loc
         ? { lat: loc.lat, lon: loc.lon, accuracy: loc.accuracy, capturedAt: loc.capturedAt }
         : null;
       await store.checkIn({

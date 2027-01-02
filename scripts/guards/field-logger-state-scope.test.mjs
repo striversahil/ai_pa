@@ -120,5 +120,6 @@ describe('field logger instant timestamps + pending-only visits (phone)', () => 
     const state = web('src', 'hooks', 'useFieldStore.ts');
     assert.match(state, /out\.pendingVisits/);
     assert.match(state, /clientsByState/);
+    assert.match(state, /fetchLegacyDistrictClients/, 'rolling deploy falls back while the production Worker is older');
   });
 });

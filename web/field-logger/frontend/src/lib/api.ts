@@ -144,6 +144,13 @@ export function fetchStateClients(token: string, state: string): Promise<{
   return request(token, `/api/field-logger/clients?state=${encodeURIComponent(state)}`);
 }
 
+/** Older Worker fallback: state endpoint not deployed yet; use its district list. */
+export function fetchLegacyDistrictClients(token: string, district: string): Promise<{
+  district: string; region: string; state: string; clients: ClientChoice[];
+}> {
+  return request(token, `/api/field-logger/clients?district=${encodeURIComponent(district)}`);
+}
+
 export function submitExpense(token: string, body: ExpenseInput): Promise<{ expense: FieldExpense; created: boolean }> {
   return request(token, "/api/field-logger/expenses", { method: "POST", body: JSON.stringify(body) });
 }
