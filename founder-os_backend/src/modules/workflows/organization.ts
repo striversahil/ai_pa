@@ -2,7 +2,7 @@ import type { MeResponse } from '../auth/types';
 import { requireInput as check } from '../ap-flow/messaging/pure';
 import { record } from '../ap-flow/messaging/audit';
 import { permit,requireAccess,visibility } from './access';
-import { command } from './service';
+import { CLASSIFICATIONS, command } from './service';
 import type { Data,Graph,Step } from './engine';
 
 const trimmed=(v:unknown,max:number)=>String(v??'').trim().slice(0,max);
@@ -172,4 +172,14 @@ export async function workflowDependencies(db:any,id:string) {
     if(scopes.length) parents.push({id:c.id,name:c.name,live:c.live,enabled:c.enabled,archived:await isArchived(db,c.id),scopes});
   }
   return {parents,children};
+}
+
+
+export async function renameFolder(env:any,actor:string,input:Data) {
+  const from=trimmed(input.from,64),to=trimmed(input.to,64);
+  check(from&&to&&from!==to,'Enter the existing and new folder names');
+  check(await env.DB.prepare('SELECT 1 FROM hlp_workflow WHERE folder=? LIMIT 1').bind(from).first(),'Folder not found');
+  const write=env.DB.prepare('UPDATE hlp_workflow SET folder=? WHERE folder=?').bind(to,from);
+  const changed=await record(env.DB,actor,'folders','rename workflow folder',[write],{from,to});
+  return {from,to,updated:changed};
 }

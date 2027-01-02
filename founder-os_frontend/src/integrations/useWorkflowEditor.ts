@@ -1,14 +1,14 @@
 import { useEffect,useRef,useState } from 'react';
 import type { EdgeChange,NodeChange } from '@xyflow/react';
-import { commit,editSelection,shortcut,travel,type Editor } from './workflow-editor';
+import { autoLayout as arrange,commit,copySelection,editSelection,pasteClipboard,shortcut,travel,type Clipboard,type Editor } from './workflow-editor';
 import type { Graph } from './workflows';
 
-export function useWorkflowEditor(initial:Graph,clear:()=>void,busy:boolean,readOnly=false) {
+export function useWorkflowEditor(initial:Graph,clear:()=>void,busy:boolean,readOnly=false,onSave?:()=>void,onFind?:()=>void) {
   const [editor,set]=useState<Editor>(()=>({past:[],future:[],current:{
     graph:initial,selection:[initial.nodes.find(n=>n.kind==='trigger')!.id],
   }}));
   const {graph,selection}=editor.current;
-  const root=useRef<HTMLDivElement>(null),moving=useRef(false);
+  const root=useRef<HTMLDivElement>(null),moving=useRef(false),clipboard=useRef<Clipboard|null>(null);
   function select(ids:string[]) {
     set(old=>({...old,current:{...old.current,selection:ids}}));
   }
@@ -55,14 +55,25 @@ export function useWorkflowEditor(initial:Graph,clear:()=>void,busy:boolean,read
       }
       if(action==='clear'&&!selection.length) return;
       e.preventDefault();e.stopPropagation();
-      if(busy||e.repeat) return;
+      if(action==='find') { onFind?.(); return; }
+      if(busy||e.repeat||readOnly) return;
+      if(action==='save') { onSave?.(); return; }
       if(action==='clear') select([]);
       if(action==='all') select(graph.nodes.map(n=>n.id));
       if(action==='undo'||action==='redo') history(action==='undo');
       if(action==='delete'||action==='duplicate') edit(action==='duplicate');
+      if(action==='copy') { const clip=copySelection({graph,selection}); if(clip) { clipboard.current=clip; } }
+      if(action==='cut') {
+        const clip=copySelection({graph,selection});if(clip) clipboard.current=clip;
+        if(clip) edit(false);
+      }
+      if(action==='paste'&&clipboard.current) {
+        set(old=>pasteClipboard(old,clipboard.current!)||old);clear();
+      }
     }
     window.addEventListener('keydown',onKey,true);
     return ()=>window.removeEventListener('keydown',onKey,true);
   });
-  return {root,graph,selection,select,update,history,edit,change,canUndo:!!editor.past.length,canRedo:!!editor.future.length};
+  function layout() { set(old=>commit(old,arrange(old.current.graph),old.current.selection));clear(); }
+  return {root,graph,selection,select,update,history,edit,change,layout,canUndo:!!editor.past.length,canRedo:!!editor.future.length};
 }

@@ -7,16 +7,52 @@ import { timeAt } from './calendar';
 // append and match combine snapshots already produced on that path.
 export function mergeOutput(n:Step,data:Data) {
   if(n.mode==='branch') return {port:'next'};
-  const left=getPath(data,n.left),right=getPath(data,n.right);
+  let left=getPath(data,n.left),right=getPath(data,n.right);
+  if(left===undefined&&n.mode==='append') left=[];
+  if(right===undefined&&n.mode==='append') right=[];
   check(Array.isArray(left)&&Array.isArray(right),'Merge needs two upstream arrays');
   check(left.length+right.length<=100,'Merge accepts up to 100 records');
-  const records=n.mode==='append'?[...left,...right]:n.mode==='position'?left.map((a,index)=>({left:a,right:right[index]??null})):left.flatMap(a=>{
-    const key=getPath(a,n.field);
-    if(key==null||key==='') return [];
-    return right.filter(b=>getPath(b,n.rightField||n.field)===key).map(b=>({left:a,right:b}));
-  });
-  check(records.length<=100,'Merge produced more than 100 rows. Narrow the match.');
-  return {records,count:records.length};
+  const mode=n.mode||'match';
+  let records:Data[];
+  if(mode==='append') records=[...left,...right];
+  else if(mode==='position') records=Array.from({length:Math.max(left.length,right.length)},(_,index)=>({left:left[index]??null,right:right[index]??null}));
+  else if(mode==='combine') {
+    // Combine selected fields from left/right into one row (duplicates resolved by policy).
+    const fields=Object.entries(n.fields||{}).length?Object.keys(n.fields||{}):[...new Set([...left,...right].flatMap(x=>Object.keys(x||{})))];
+    const rows=Math.max(left.length,right.length);
+    check(rows>0,'Choose arrays to combine');
+    records=Array.from({length:rows},(_,i)=>{
+      const out:Data={};const a=left[i]||{},b=right[i]||{};
+      for(const key of fields) {
+        const inLeft=a[key]!==undefined,inRight=b[key]!==undefined;
+        if(inLeft) out[key]=a[key];
+        else if(inRight) out[key]=b[key];
+        if(inLeft&&inRight&&n.duplicate==='rename') out[`right_${key}`]=b[key];
+        // keep and drop both retain the left value; drop simply omits the duplicate right field.
+      }
+      return out;
+    });
+  } else if(mode==='match') {
+    const duplicate=n.duplicate||'all';
+    records=left.flatMap(a=>{
+      const key=getPath(a,n.field);
+      if(key==null||key==='') return [];
+      const matches=right.filter(b=>getPath(b,n.rightField||n.field)===key);
+      if(duplicate==='first'&&matches.length) return [{left:a,right:matches[0]}];
+      if(duplicate==='drop'&&matches.length!==1) return [];
+      return matches.map(b=>({left:a,right:b}));
+    });
+    if(duplicate==='right') {
+      const seen=new Set<string>();
+      records=records.filter(r=>{const k=String(getPath(r.right,n.rightField||n.field));if(seen.has(k))return false;seen.add(k);return true;});
+    }
+  } else {
+    check(false,'Choose a merge strategy');
+    records=[];
+  }
+  const limit=Math.min(1000,Math.max(1,Number(n.limit||100)));
+  check(records.length<=limit,`Merge produced more than ${limit} rows. Narrow the match.`);
+  return {records,count:records.length,leftCount:left.length,rightCount:right.length,port:'next'};
 }
 
 export function validateExtra(n:Step,source:string) {
@@ -24,9 +60,11 @@ export function validateExtra(n:Step,source:string) {
     if(value!=null) check(Number.isInteger(value)&&value>=0&&value<=max,`Invalid retry or timeout on ${n.label||n.kind}`);
   }
   if(n.kind==='merge') {
-    check(['branch','append','match','position'].includes(n.mode),'Choose a merge strategy');
+    check(['branch','append','match','position','combine'].includes(n.mode),'Choose a merge strategy');
     if(n.mode!=='branch') check([n.left,n.right].every(p=>typeof p==='string'&&/^nodes\.[\w-]+\.records$/.test(p)),'Choose two upstream outputs');
     if(n.mode==='match') check(typeof n.field==='string'&&n.field.trim(),'Enter a match field');
+    if(n.mode==='combine'&&n.duplicate!==undefined) check(['keep','drop','rename'].includes(n.duplicate),'Choose duplicate field handling');
+    if(n.duplicate!==undefined&&!['all','first','drop','right','keep','rename'].includes(n.duplicate)) check(false,'Choose duplicate handling');
   }
   if(n.kind!=='sla') return;
   check(source==='work','SLA requires the work (CRM tasks) trigger');
@@ -53,18 +91,27 @@ export function simulatedAction(n:Step,body:string,now:Date,state:Data):Data {
 export function aggregate(n:Step,state:Data) {
   const rows=getPath(state,n.items);
   check(Array.isArray(rows)&&rows.length<=1000,'Choose an array of up to 1,000 records');
+  const fields=[n.field,...(Array.isArray(n.groupFields)?n.groupFields:[])].filter(Boolean) as string[];
+  const unique=n.uniqueField?new Set<string>():null;
   const groups=new Map<string,Data>();
   for(const row of rows) {
-    const key=n.field?getPath(row,n.field):'All';
-    check(key!=null&&typeof key!=='object','Missing grouping field');
-    const group=groups.get(String(key))||{key,count:0,total:0,records:[]};
+    if(unique&&n.uniqueField) {
+      const v=String(getPath(row,n.uniqueField)??'');
+      if(unique.has(v)) continue;unique.add(v);
+    }
+    const values=fields.map(f=>{const v=getPath(row,f);check(v!=null&&typeof v!=='object',`Missing grouping field ${f}`);return v;});
+    const key=fields.length?(fields.length===1?String(values[0]):JSON.stringify(values)):'All';
+    const group=groups.get(key)||{key,values,count:0,total:0,min:null,max:null,average:0,records:[]};
     group.count++;group.records.push(row);
-    if(n.amountField) group.total+=Number(getPath(row,n.amountField));
-    check(Number.isFinite(group.total),'Expected numeric amounts');
-    groups.set(String(key),group);
+    if(n.amountField) {
+      const amount=Number(getPath(row,n.amountField));check(Number.isFinite(amount),'Expected numeric amounts');
+      group.total+=amount;group.min=group.min===null?amount:Math.min(group.min,amount);
+      group.max=group.max===null?amount:Math.max(group.max,amount);group.average=group.total/group.count;
+    }
+    groups.set(key,group);
   }
-  const records=Array.from(groups.values());
-  return {records,count:records.length};
+  const records=Array.from(groups.values()).sort((a,b)=>b.total-a.total||b.count-a.count);
+  return {records,count:records.length,rows:rows.length};
 }
 
 export function slaPlan(n:Step,data:Data) {

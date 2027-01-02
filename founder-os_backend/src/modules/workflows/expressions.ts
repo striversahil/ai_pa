@@ -14,57 +14,141 @@ export function getPath(data:Data,path:string):any {
   return cur;
 }
 
-function format(value:unknown,operation:string) {
-  if(operation.startsWith('default:')) return value;
+function asArray(value:unknown,label:string):any[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value==='string') {
+    try { const v=JSON.parse(value); if (Array.isArray(v)) return v; } catch { /* not JSON */ }
+  }
+  check(false,`${label} expects an array`);
+}
+function truthy(value:unknown):boolean {
+  if (Array.isArray(value)) return value.length>0;
+  if (typeof value==='string') return !['','0','false','no','null','undefined'].includes(value.trim().toLowerCase());
+  return !!value;
+}
+function num(value:unknown):number {
+  const n=Number(value);check(Number.isFinite(n),'Expected a number');return n;
+}
+function dateValue(value:unknown):Date {
+  const at=new Date(typeof value==='number'?value:String(value));
+  check(Number.isFinite(at.getTime()),'Expected a date');return at;
+}
+function fieldOf(row:unknown,path:string):unknown {
+  return path ? getPath(row as Data,path) : row;
+}
+export function format(value:unknown,operation:string):any {
+  if(operation.startsWith('default:')||operation.startsWith('coalesce:')) return value;
   if(operation==='trim') return String(value).trim();
-  if(operation==='length'&&(typeof value==='string'||Array.isArray(value))) return value.length;
-  if(operation==='boolean') {
-    check(/^(true|false|1|0)$/i.test(String(value)),'Expected true or false');
-    return /^(true|1)$/i.test(String(value));
-  }
-  if(operation.startsWith('if:')) {
-    const [,yes,no]=operation.split(':');
-    check(yes&&no,'Use if:yes:no');
-    return format(value,'boolean')?yes:no;
-  }
-  if(operation.startsWith('sum:')&&Array.isArray(value)) {
-    const total=value.reduce((sum,row)=>sum+Number(getPath(row,operation.slice(4))),0);
-    check(Number.isFinite(total),'Expected numeric items');
-    return total;
+  if(operation==='upper') return String(value).toUpperCase();
+  if(operation==='lower') return String(value).toLowerCase();
+  if(operation==='capitalize') {const t=String(value);return t?t[0].toUpperCase()+t.slice(1).toLowerCase():'';}
+  if(operation==='length'||operation==='count') {
+    check(typeof value==='string'||Array.isArray(value),'Expected text or an array');
+    return value.length;
   }
   if(operation==='json') return JSON.stringify(value);
-  const delta=/^(days|minutes|weekdays):(-?\d+)$/.exec(operation);
-  if(delta||operation.startsWith('daysUntil:')) {
-    const at=new Date(String(value));
-    check(Number.isFinite(+at),'Expected a date');
+  if(operation==='first'||operation==='last') {
+    const list=asArray(value,operation);
+    return list.length?list[operation==='first'?0:list.length-1]:null;
+  }
+  if(operation==='unique') {
+    const list=asArray(value,'unique');
+    const seen=new Set<string>();
+    return list.filter(row=>{const key=JSON.stringify(row);if(seen.has(key))return false;seen.add(key);return true;});
+  }
+  if(operation==='sort'||operation==='reverse') {
+    const list=[...asArray(value,operation)];
+    if(operation==='reverse') return list.reverse();
+    return list.sort((a,b)=>String(a??'').localeCompare(String(b??''),undefined,{numeric:true}));
+  }
+  if(operation.startsWith('pluck:')) {
+    const field=operation.slice(6);check(field,'Name a field to pluck');
+    return asArray(value,'pluck').map(row=>fieldOf(row,field));
+  }
+  if(operation.startsWith('where:')) {
+    // where:field=value keeps rows whose path matches a literal value.
+    const [field,...rest]=operation.slice(6).split('=');const want=rest.join('=').toLowerCase();
+    check(field&&rest.length,'Use where:field=value');
+    return asArray(value,'where').filter(row=>String(fieldOf(row,field)??'').trim().toLowerCase()===want);
+  }
+  if(operation.startsWith('sum:')||operation.startsWith('avg:')||operation.startsWith('min:')||operation.startsWith('max:')) {
+    const [fn,field]=operation.split(':');const list=asArray(value,fn);
+    check(list.length,'Cannot aggregate an empty array');
+    const nums=list.map(row=>{const n=Number(fieldOf(row,field));check(Number.isFinite(n),'Expected numeric items');return n;});
+    if(fn==='sum') return nums.reduce((a,b)=>a+b,0);
+    if(fn==='avg') return nums.reduce((a,b)=>a+b,0)/nums.length;
+    if(fn==='min') return Math.min(...nums);
+    return Math.max(...nums);
+  }
+  if(operation.startsWith('join:')) {
+    const [,sep,...fieldParts]=operation.split(':');
+    const field=fieldParts.join(':');const list=asArray(value,'join');
+    return list.map(row=>String(field?fieldOf(row,field)??'':row??'')).join(sep);
+  }
+  if(operation.startsWith('contains:')||operation.startsWith('startsWith:')||operation.startsWith('endsWith:')||operation.startsWith('equals:')||operation.startsWith('notEquals:')) {
+    const [name,...rest]=operation.split(':');const needle=rest.join(':');
+    const text=Array.isArray(value)?value.join(','):String(value??'');
+    if(name==='contains') return text.toLowerCase().includes(needle.toLowerCase());
+    if(name==='startsWith') return text.toLowerCase().startsWith(needle.toLowerCase());
+    if(name==='endsWith') return text.toLowerCase().endsWith(needle.toLowerCase());
+    if(name==='equals') return text.toLowerCase()===needle.toLowerCase();
+    return text.toLowerCase()!==needle.toLowerCase();
+  }
+  if(operation.startsWith('replace:')) {
+    const rest=operation.slice(8), at=rest.indexOf(':');
+    check(at>=0,'Use replace:old:new');
+    return String(value??'').split(rest.slice(0,at)).join(rest.slice(at+1));
+  }
+  if(operation.startsWith('truncate:')) {
+    const max=Number(operation.slice(9));check(Number.isInteger(max)&&max>0&&max<=50000,'Invalid truncate length');
+    const text=String(value??'');return text.length>max?text.slice(0,max)+'…':text;
+  }
+  if(operation==='boolean') {
+    if(typeof value==='boolean') return value;
+    check(/^(true|false|1|0|yes|no)$/i.test(String(value)),'Expected true or false');
+    return /^(true|1|yes)$/i.test(String(value));
+  }
+  if(operation.startsWith('if:')) {
+    const [,yes='',no='']=operation.match(/^if:([^:]*):([\s\S]*)$/)||[];
+    check(yes!==undefined&&no!==undefined,'Use if:yes:no');
+    return truthy(value)?yes:no;
+  }
+  const delta=/^(days|hours|minutes|weekdays|months):(-?\d+)$/.exec(operation);
+  if(delta||operation.startsWith('daysUntil:')||operation.startsWith('daysBetween:')||operation.startsWith('hoursBetween:')) {
+    const at=dateValue(value);
     if(!delta) {
-      const end=Date.parse(operation.slice(10));check(Number.isFinite(end),'Expected an end date');
-      return (end-+at)/86400000;
+      const [name,...rest]=operation.split(':');const end=dateValue(rest.join(':'));
+      const diff=end.getTime()-at.getTime();
+      return name==='hoursBetween'?diff/3600000:diff/86400000;
     }
     const count=Number(delta[2]);
-    check(Math.abs(count)<=(delta[1]==='minutes'?525600:3660),'Date offset too large');
-    if(delta[1]!=='weekdays') return new Date(+at+count*(delta[1]==='minutes'?60000:86400000)).toISOString();
+    check(Math.abs(count)<=(delta[1]==='minutes'?525600:delta[1]==='hours'?8760:3660),'Date offset too large');
+    if(delta[1]==='minutes') return new Date(at.getTime()+count*60000).toISOString();
+    if(delta[1]==='hours') return new Date(at.getTime()+count*3600000).toISOString();
+    if(delta[1]==='days') return new Date(at.getTime()+count*86400000).toISOString();
+    if(delta[1]==='months') {const next=new Date(at.getTime());next.setUTCMonth(next.getUTCMonth()+count);return next.toISOString();}
     for(let left=Math.abs(count);left;) {
       at.setUTCDate(at.getUTCDate()+Math.sign(count));
       if(![0,6].includes(new Date(kolkataDayString(at)).getUTCDay())) left--;
     }
     return at.toISOString();
   }
-  if(operation==='upper') return String(value).toUpperCase();
-  if(operation==='lower') return String(value).toLowerCase();
-  if(operation==='date') {
-    const at=new Date(String(value));
-    check(Number.isFinite(at.getTime()),'Expected a date');
-    return kolkataDayString(at);
+  if(operation==='date') return kolkataDayString(dateValue(value));
+  if(operation==='weekday') return new Date(kolkataDayString(dateValue(value))).getUTCDay();
+  if(operation==='round'||operation==='floor'||operation==='ceil') {
+    const n=num(value);return operation==='round'?Math.round(n):operation==='floor'?Math.floor(n):Math.ceil(n);
   }
-  const operand=/^(add|multiply):\s*(-?\d+(?:\.\d+)?)$/.exec(operation);
-  check(operand||operation==='number'||operation==='numeric',`Unknown format “${operation}”. Use upper, lower, date, number, add:5 or multiply:2.`);
-  const n=Number(value);
-  check(Number.isFinite(n),'Expected a number');
-  if (!operand) return operation==='numeric'?n:n.toLocaleString('en-IN');
-  const result=operand[1]==='add'?n+Number(operand[2]):n*Number(operand[2]);
-  check(Number.isFinite(result),'Number out of range');
-  return result;
+  if(operation==='number'||operation==='numeric') {
+    const n=num(value);return operation==='numeric'?n:n.toLocaleString('en-IN');
+  }
+  const operand=/^(add|subtract|multiply|divide|modulo):\s*(-?\d+(?:\.\d+)?)$/.exec(operation);
+  if(operand) {
+    const n=num(value),v=Number(operand[2]);
+    check(operand[1]!=='divide'||v!==0,'Cannot divide by zero');
+    const result=operand[1]==='add'?n+v:operand[1]==='subtract'?n-v:operand[1]==='multiply'?n*v:operand[1]==='divide'?n/v:n%v;
+    check(Number.isFinite(result),'Number out of range');return result;
+  }
+  check(false,`Unknown format “${operation}”. Use default, if, date, number, upper and other supported transforms.`);
 }
 
 // Read-only paths and a bounded formatting pipeline, never evaluated as code.
@@ -75,19 +159,28 @@ export function interpolate(text:string,data:Data):string {
   check(!/{{|}}/.test(source.replace(pattern,'')),'Unmatched expression braces. Use {{field}}.');
   let size=0;
   return source.replace(pattern,(_,raw:string)=>{
-    const [path,...operations]=raw.split('|').map(v=>v.trim());
-    check(/^(?:\$json\.)?[\w-]+(?:\.[\w-]+|\[\d+\])*$/.test(path)&&operations.length<=6,`Invalid expression: {{${raw}}}. Select a field or use a dot path.`);
+    const [rawPath,...operations]=raw.split('|').map(v=>v.trim());
+    const optional=rawPath.endsWith('?');
+    const path=optional?rawPath.slice(0,-1):rawPath;
+    check(/^(?:\$json\.)?[\w-]+(?:\.[\w-]+|\[\d+\])*$/.test(path)&&operations.length<=10,`Invalid expression: {{${raw}}}. Select a field or use a dot path.`);
     let value=getPath(data,path);
     const node=/^nodes\.([\w-]+)/.exec(path)?.[1];
-    if(operations[0]?.startsWith('default:')&&(value==null||String(value).trim()==='')) value=operations[0].slice(8);
-    else if(node) check(data.nodes && Object.hasOwn(data.nodes,node),`Node ${node} has no output on this path. Check its connection and branch.`);
+    const fallback=operations.find(op=>op.startsWith('default:')||op.startsWith('coalesce:'));
+    if(fallback&&(value==null||String(value).trim()==='')) value=fallback.slice(fallback.indexOf(':')+1);
+    else if(optional&&(value==null||String(value).trim()==='')) value='';
+    else if(node) check(data.nodes&&Object.hasOwn(data.nodes,node),`Node ${node} has no output on this path. Check its connection and branch.`);
     check(value!==undefined,`Missing field: ${path}`);
-    check(value!==null&&(Array.isArray(value)||String(value).trim()!==''),`Empty field: ${path}`);
-    for(const op of operations) value=format(value,op);
-    check(typeof value!=='object',`Select a field inside ${path}${Array.isArray(value)?' (for example [0].id)':''}`);
-    size+=String(value).length;
+    if(!fallback&&!optional) check(value!==null&&(Array.isArray(value)||String(value).trim()!==''),`Empty field: ${path}`);
+    for(const op of operations) {
+      if(op.startsWith('default:')||op.startsWith('coalesce:')) continue;
+      value=format(value,op);
+    }
+    check(typeof value!=='object'||Array.isArray(value)&&false,`Select a field inside ${path}${Array.isArray(value)?' (for example [0].id)':''}`);
+    if(value===null||value===undefined) return '';
+    const rendered=typeof value==='object'?JSON.stringify(value):String(value);
+    size+=rendered.length;
     check(size<=90000,'Expression result is too large');
-    return String(value);
+    return rendered;
   });
 }
 
@@ -146,7 +239,7 @@ export function validateReferences(g:Graph,n:Step) {
       const [path,...ops]=raw.split('|').map(s=>s.trim());
       check(/^(?:\$json\.)?[\w-]+(?:\.[\w-]+|\[\d+\])*$/.test(path)&&ops.length<=6,`${n.label||n.kind}: invalid expression ${raw}`);
       checkPath(path);
-      for(const op of ops) check(/^(?:upper|lower|trim|json|length|date|number|numeric|boolean|(?:add|multiply):-?\d+(?:\.\d+)?|(?:days|minutes|weekdays):-?\d+|(?:sum|daysUntil|if|default):.+)$/.test(op),`${n.label||n.kind}: unknown format ${op}`);
+      for(const op of ops) check(/^(?:upper|lower|capitalize|trim|json|length|count|datetime|date|weekday|first|last|unique|sort|reverse|number|numeric|boolean|round|floor|ceil|(?:add|subtract|multiply|divide|modulo):\s*-?\d+(?:\.\d+)?|(?:days|hours|minutes|weekdays|months):-?\d+|(?:sum|avg|min|max|pluck|join|contains|startsWith|endsWith|equals|notEquals|replace|truncate|where|daysUntil|daysBetween|hoursBetween|if|default|coalesce):.+)$/.test(op),`${n.label||n.kind}: unknown format ${op}`);
     }
   }
   function fields(rows:Data[]) {for(const r of rows) if(r.rules) fields(r.rules);else if(r.field) checkPath(r.field);}

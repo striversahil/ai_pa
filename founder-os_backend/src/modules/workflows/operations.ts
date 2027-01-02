@@ -48,10 +48,18 @@ export async function resolveIssue(db:any,actor:string,input:Data) {
     const assignee=input.employee;
     if(assignee) {
       check(await db.prepare('SELECT id FROM HumanResourcesMember WHERE id=? AND active=1 AND deleted=0').bind(assignee).first(),'Choose an active employee');
+      const current=await db.prepare('SELECT taskId,workflow,assignee FROM hlp_workflow_intervention WHERE id=?').bind(id).first().catch(()=>null);
       writes.push(db.prepare(`UPDATE hlp_workflow_intervention SET assignee=?,updated=?,actor=?
         WHERE id=? AND updated=? AND resolved=''`).bind(assignee,stamp,actor,id,input.updated));
-    } else writes.push(db.prepare(`UPDATE hlp_workflow_intervention SET resolved=?,updated=?,resolution=?,actor=?
-      WHERE id=? AND updated=? AND resolved=''`).bind(stamp,stamp,note,actor,id,input.updated));
+      if(current) writes.push(db.prepare(`INSERT INTO hlp_workflow_intervention_history(id,intervention,taskId,workflow,actor,event,fromAssignee,toAssignee,note,createdAt)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(`${id}:assign:${stamp}:${Math.random().toString(36).slice(2)}`,id,current.taskId,current.workflow,actor,'reassigned',current.assignee||'',assignee,note,stamp));
+    } else {
+      const current=await db.prepare('SELECT taskId,workflow,assignee FROM hlp_workflow_intervention WHERE id=?').bind(id).first().catch(()=>null);
+      writes.push(db.prepare(`UPDATE hlp_workflow_intervention SET resolved=?,updated=?,resolution=?,actor=?
+        WHERE id=? AND updated=? AND resolved=''`).bind(stamp,stamp,note,actor,id,input.updated));
+      if(current) writes.push(db.prepare(`INSERT INTO hlp_workflow_intervention_history(id,intervention,taskId,workflow,actor,event,fromAssignee,toAssignee,note,createdAt)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(`${id}:resolve:${stamp}:${Math.random().toString(36).slice(2)}`,id,current.taskId,current.workflow,actor,'resolved',current.assignee||'',current.assignee||'',note,stamp));
+    }
   } else if(action==='reconcile') {
     // A receipt is proof of an existing delivery, never permission to send again.
     const match=await db.prepare(`SELECT d.token FROM hlp_workflow_delivery d JOIN hlp_workflow_receipt r ON d.token=r.token
@@ -84,6 +92,6 @@ export async function saveCase(db:any,actor:string,input:Data) {
 
 export function traceJson(value:Data) {
   const text=JSON.stringify(value);
-  if(text.length<=4096) return text;
-  return JSON.stringify({truncated:true,characters:text.length,preview:text.slice(0,3000)});
+  if(text.length<=50000) return text;
+  return JSON.stringify({truncated:true,characters:text.length,preview:text.slice(0,48000)});
 }

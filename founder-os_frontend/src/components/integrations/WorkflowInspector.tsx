@@ -42,13 +42,16 @@ export function Inspector({n,patch,source,library,account,nodes}:{n:Step;patch:P
   const recipientFields=(name:string)=>{
     const mode=String(n.recipient||'explicit');
     return <>
-      <label>{name}<select className={select} value={mode} onChange={e=>edit('recipient',e.target.value)}>{options(['explicit','field','assignee','actor','salesperson','manager','head'])}</select></label>
+      <label>{name}<select className={select} value={mode} onChange={e=>edit('recipient',e.target.value)}>{options(['explicit','field','assignee','actor','salesperson','manager','head','owner','recordOwner','taskAssignee','department','departmentHead','role','team','region','management'])}</select></label>
       {mode==='field'?<ExpressionField label="Employee ID field" value={String(n.employeePath||'')} change={v=>edit('employeePath',v)}/>:
-        mode==='explicit'?employeeSelect:<p>Resolved from the {mode==='actor'?'event actor':mode==='assignee'?'task assignee':mode==='salesperson'?'record salesperson':mode==='head'?'department head':'reporting manager'}.</p>}
+        mode==='explicit'?employeeSelect:<>
+        {mode==='department'||mode==='team'?<ExpressionField label="Department or team" value={String(n.department||'')} change={v=>edit('department',v)}/>:null}
+        {mode==='role'?<ExpressionField label="Role key" value={String(n.role||'')} change={v=>edit('role',v)}/>:null}
+        <p>Resolved dynamically from the CRM organization, task owner or event context. A missing or ambiguous recipient creates an assignment exception.</p></>}
     </>;
   };
   return <section className="space-y-3 text-xs [&_label]:block [&_label]:space-y-1">
-    <strong className="text-base">{labels[n.kind]}</strong>
+    <div className="flex items-center justify-between gap-2"><strong className="text-base">{labels[n.kind]}</strong>{n.kind!=='trigger'&&<label className="flex items-center gap-1 text-[10px]"><input type="checkbox" checked={!!n.disabled} onChange={e=>edit('disabled',e.target.checked)}/> Disabled</label>}</div>
     {text('label','Node name')}
     {n.kind==='trigger'&&<>
       <label>CRM source<select disabled={library.root===false} className={select} value={source} onChange={e=>patch({source:e.target.value,rules:[],mode:e.target.value==='payments'?'schedule':'created',field:'id',eventType:''})}>{options(Object.keys(library.fields))}</select></label>
@@ -78,7 +81,9 @@ export function Inspector({n,patch,source,library,account,nodes}:{n:Step;patch:P
       </>:n.kind==='aggregate'?<>{text('field','Group by field · blank for all')}{text('amountField','Sum field · optional')}<p>Each group returns key, count, total and records.</p></>:text('collect','Collect output path · e.g. nodes.task.id')}
     </>}
     {n.kind==='merge'&&<>
-      {choose('mode','Merge strategy',['branch','append','match','position'])}
+      {choose('mode','Merge strategy',['branch','append','match','position','combine'])}
+      {n.mode==='combine'&&choose('duplicate','Duplicate fields',['keep','drop','rename'])}
+      {n.mode==='match'&&choose('duplicate','Duplicate matches',['all','first','drop','right'])}
       {n.mode==='branch'?<p>Connect alternative paths here. The branch taken continues to the next step.</p>:<>
         <p>Run both lookups on this path before merging. Match returns pairs under left and right.</p>
         {['left','right'].map(k=><label key={k}>{k} records<select className={select} value={String(n[k]||'')} onChange={e=>edit(k,e.target.value)}>
@@ -105,7 +110,8 @@ export function Inspector({n,patch,source,library,account,nodes}:{n:Step;patch:P
       {!!n.headAfter&&<ExpressionField label="head escalation template" value={String(n.head||'')} change={v=>edit('head',v)}/>}
     </>}
     {n.kind==='transition'&&<>
-      <p>Changes the task status through the CRM task engine. Use a task trigger (manual, created or business).</p>
+      <p>Changes the task status through the CRM task engine. Use a task trigger, or map a Task ID from another CRM source.</p>
+      {source!=='work'&&text('taskId','Task ID path · e.g. item.id or nodes.search.records.0.id')}
       <label>New status<select className={select} value={String(n.to||'DONE')} onChange={e=>edit('to',e.target.value)}>{options(transitions)}</select></label>
       {text('body','Transition note')}
     </>}

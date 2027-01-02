@@ -82,6 +82,58 @@ export function previewRecords(db:any,source:Source,req:PageRequest) {
     from:sources[source],where:[where[source]||'',filter.sql],binds:filter.binds,orderBy:'rowid DESC',
   },req);
 }
+
+// Push simple, allow-listed predicates into SQL so large CRM tables are not
+// fetched row-by-row just to discard non-matching records. Computed or linked
+// fields still run through matches() after projection.
+function selectColumns(source:Source):Record<string,string> {
+  const out:Record<string,string>={};
+  for(const part of select[source].split(',')){
+    const pieces=part.trim().split(/\s+/),expr=pieces[0],alias=pieces[1]||pieces[0];
+    out[alias]=expr;out[alias.split('.').pop()||alias]=expr;
+  }
+  return out;
+}
+function pushdown(node:Step,source:Source,parent:Data,now:Date):{sql:string;binds:unknown[];complete:boolean}|null {
+  const rules:Data[]=node.rules||[];
+  if(!rules.length) return {sql:'1',binds:[],complete:true};
+  const cols=selectColumns(source);
+  const render=(r:Data,depth=0):{sql:string;binds:unknown[];complete:boolean}|null=>{
+    if(depth>4) return null;
+    if(r.rules) {
+      const kids=(r.rules as Data[]).map(x=>render(x,depth+1));
+      if(kids.some(k=>!k)) return {sql:'1',binds:[],complete:false};
+      const join=(r.join||'all')==='any'?' OR ':' AND ';
+      return {sql:`(${kids.map(k=>k!.sql).join(join)})`,binds:kids.flatMap(k=>k!.binds),complete:kids.every(k=>k!.complete)};
+    }
+    const field=String(r.field||'');
+    if(field.includes('.')||!cols[field]) return {sql:'1',binds:[],complete:false};
+    const col=cols[field],op=String(r.op||'');
+    if(op==='empty') return {sql:`coalesce(${col},'')=''`,binds:[],complete:true};
+    if(op==='present') return {sql:`coalesce(${col},'')<>''`,binds:[],complete:true};
+    const value=interpolate(String(r.value??''),parent).trim();
+    if(op==='contains'||op==='starts with') {
+      const pattern=op==='contains'?`%${value.toLowerCase()}%`:`${value.toLowerCase()}%`;
+      return {sql:`lower(coalesce(${col},'')) LIKE ?`,binds:[pattern],complete:true};
+    }
+    if(['equals','not equal','>','>=','<','<='].includes(op)) {
+      const cmp=op==='equals'?'=':op==='not equal'?'<>':op;
+      if(['>','>=','<','<='].includes(op)&&Number.isFinite(Number(value))&&/^(total|amount|overdueAmount|estimateCount|salesOrderCount|value)$/.test(field))
+        return {sql:`CAST(coalesce(${col},0) AS REAL) ${cmp} ?`,binds:[Number(value)],complete:true};
+      return {sql:`lower(coalesce(${col},'')) ${cmp} lower(?)`,binds:[value],complete:true};
+    }
+    if(op==='older days') {
+      const cutoff=new Date(now.getTime()-Number(value)*86400000).toISOString();
+      return {sql:`julianday(coalesce(${col},''))<=julianday(?)`,binds:[cutoff],complete:true};
+    }
+    if(op==='before'||op==='after') {
+      return {sql:`julianday(coalesce(${col},'')) ${op==='before'?'<':'>'} julianday(?)`,binds:[value],complete:true};
+    }
+    return null;
+  };
+  const rendered=render({rules,join:node.join||'all'});
+  return rendered&&rendered.complete?rendered:null;
+}
 export async function search(db:any,node:Step,now:Date,parent:Data={}) {
   const source=node.source as Source;
   check(source!=='event'&&Object.hasOwn(sources,source),'Choose a CRM search source');
@@ -91,6 +143,8 @@ export async function search(db:any,node:Step,now:Date,parent:Data={}) {
   for(;;){
     const filters=[where[source]||'1'],binds:any[]=[];
     if(id) {filters.push('id=?');binds.push(interpolate(id.value,parent));}
+    const pushed=pushdown(node,source,parent,now);
+    if(pushed){filters.push(`(${pushed.sql})`);binds.push(...pushed.binds);}
     if(cursor!==undefined) {filters.push(`rowid ${asc?'>':'<'} ?`);binds.push(cursor);}
     const {results}=await db.prepare(`SELECT rowid pos,${select[source]} FROM ${sources[source]}
       WHERE ${filters.join(' AND ')} ORDER BY rowid ${asc?'ASC':'DESC'} LIMIT 80`).bind(...binds).all();
@@ -100,7 +154,7 @@ export async function search(db:any,node:Step,now:Date,parent:Data={}) {
     const linked=new Map(customers.map((c:Data)=>[c.id,c]));
     for(const {pos,...row} of results){
       cursor=pos;
-      const data=await project(db,source,row,now);
+      const data=(source==='payments'||source==='dispatch'||source==='inbox')?await project(db,source,row,now):row;
       if(!data) continue;
       if(data.customerId) data.customer=linked.get(data.customerId)??null;
       if(source==='order') {data.email=data.customer?.email;data.phone=data.customer?.phone;}
@@ -120,7 +174,8 @@ export async function candidates(db:any,t:Step,cursor:number,limit:number) {
       JOIN core_action_event e ON e.rowid=CAST(substr(l.entityId,5) AS INTEGER)
       WHERE l.rowid>? AND l.domain='database' AND l.action='created' AND l.entityType='core_action_event'
       AND lower(e.eventType)=? ORDER BY l.rowid LIMIT ?`).bind(t.eventType,cursor,lifecycle,limit).all()).results;
-    return (await db.prepare(`SELECT rowid pos,entityId ref,id eventId,actorId,eventType,createdAt
+    // task.overdue and other task-domain signals live directly in core_log.
+    return (await db.prepare(`SELECT rowid pos,entityId ref,id eventId,actorId,eventType,createdAt,changesJson
       FROM core_log WHERE rowid>? AND eventType=? AND domain NOT IN ('database','api-access') ORDER BY rowid LIMIT ?`)
       .bind(cursor,t.eventType,limit).all()).results;
   }

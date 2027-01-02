@@ -5,7 +5,7 @@ import {Workflow,Plus} from 'lucide-react';
 import { Button,Pager,Badge } from '@/components/ui';
 import { usePagedQuery } from '@/hooks/usePagedQuery';
 import { useLiveQuery } from '@/hooks/useLiveData';
-import {getFacets,getLibrary,path,getDraft,starters,crmGraph,command,type Draft,type Trace,type ListRow} from '@/integrations/workflows';
+import {getFacets,getLibrary,path,getDraft,starters,templateLibrary,crmGraph,command,type Draft,type Trace,type ListRow} from '@/integrations/workflows';
 import { inputClass,selectClass } from './gateway-ui';
 import { WorkflowAccess } from './WorkflowAccess';
 import { WorkflowDiffView } from './WorkflowDiff';
@@ -25,6 +25,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
   const [proof,setProof]=useState(''),[ref,setRef]=useState('');
   const [legacy,setLegacy]=useState(false);
   const [selected,select]=useState<string[]>([]),[bulkFolder,setBulkFolder]=useState(''),[bulkLabel,setBulkLabel]=useState('');
+  const [renameFrom,setRenameFrom]=useState(''),[renameTo,setRenameTo]=useState('');
   const [diff,compare]=useState<ListRow>(),[deps,depend]=useState<ListRow>(),[inspect,viewRun]=useState<ListRow>();
   async function act(fn:()=>Promise<unknown>) {
     warn('');lock(true);try{await fn();q.refresh();}catch(e){warn(e instanceof Error?e.message:'Workflow unavailable');}finally{lock(false);}
@@ -72,6 +73,23 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
       <select aria-label="Filter label" className={`${selectClass} max-w-40`} value={filters.label||''} onChange={e=>set('label',e.target.value)}>
         <option value="">All labels</option>{facets.data?.labels.map(l=><option key={l.name} value={l.name}>#{l.name} · {l.count}</option>)}
       </select>
+      {flows&&<>
+        <select aria-label="Classification" className={`${selectClass} max-w-48`} value={filters.classification||''} onChange={e=>set('classification',e.target.value)}>
+          <option value="">All classifications</option>{['general-automation','task-automation','sla-policy','escalation-policy','notification-policy','event-resolution','sub-workflow'].map(c=><option key={c} value={c}>{c.replace(/-/g,' ')}</option>)}
+        </select>
+        <select aria-label="Trigger source" className={`${selectClass} max-w-40`} value={filters.trigger||''} onChange={e=>set('trigger',e.target.value)}>
+          <option value="">All triggers</option>{['quotation','customer','enquiry','order','dispatch','payments','work','lead','inbox','event'].map(t=><option key={t} value={t}>{t}</option>)}
+        </select>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={filters.failed==='1'} onChange={e=>set('failed',e.target.checked?'1':'')}/> Requires attention</label>
+        <button className={`rounded px-2 py-1 ${filters.mine==='1'?'bg-indigo-500/15 text-indigo-500':''}`} onClick={()=>set('mine',filters.mine==='1'?'':'1')}>My workflows</button>
+        <button className={`rounded px-2 py-1 ${filters.shared==='1'?'bg-indigo-500/15 text-indigo-500':''}`} onClick={()=>set('shared',filters.shared==='1'?'':'1')}>Shared with me</button>
+        <input aria-label="Used by employee" className={`${inputClass} max-w-44`} placeholder="Uses employee ID" defaultValue={filters.employee||''} onBlur={e=>set('employee',e.target.value.trim())}/>
+      </>}
+      {root&&flows&&<label className="flex items-center gap-1">Rename folder
+        <input aria-label="Folder to rename" className={`${inputClass} max-w-28`} placeholder="Old name" value={renameFrom} onChange={e=>setRenameFrom(e.target.value)}/>
+        <input aria-label="New folder name" className={`${inputClass} max-w-28`} placeholder="New name" value={renameTo} onChange={e=>setRenameTo(e.target.value)}/>
+        <button disabled={!renameFrom.trim()||!renameTo.trim()||busy} className="text-indigo-500" onClick={()=>void act(async()=>{await command('renameFolder',{from:renameFrom.trim(),to:renameTo.trim()});setRenameFrom('');setRenameTo('');facets.refresh();})}>Rename</button>
+      </label>}
       <button onClick={()=>{filter({});q.setQ('');select([]);}}>Clear filters</button>
     </div>
     {flows&&selected.length>0&&<div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-2">
@@ -91,7 +109,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
     </div>}
     {flows&&root&&<div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-4">
       <strong>Start from a recipe</strong><p className="mb-3 mt-1 opacity-70">Choose any example, then adjust the trigger, filters, timing and messages on the canvas.</p>
-      <div className="flex flex-wrap gap-2">{starters('').slice(1).filter(crmGraph).filter(g=>!group||g.nodes.some(n=>n.kind==='sla')===(group==='sla')).map(graph=><button key={graph.name} className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2 font-semibold hover:border-indigo-500" onClick={()=>open({graph})}>{graph.name}</button>)}
+      <div className="flex flex-wrap gap-2">{[...templateLibrary('').map(t=>({graph:t.graph,description:t.description,category:t.category})),...starters('').slice(1).filter(crmGraph).map(graph=>({graph,description:'',category:''}))].filter(v=>!group||(group==='sla'?v.category==='sla'||v.graph.nodes.some(n=>n.kind==='sla'):!v.graph.nodes.some(n=>n.kind==='sla'))).map(item=><button key={item.graph.name} title={item.description} className="rounded-lg border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-2 text-left font-semibold hover:border-indigo-500" onClick={()=>open({graph:item.graph})}>{item.graph.name}{item.description&&<span className="mt-0.5 block max-w-56 text-[10px] font-normal opacity-60">{item.description}</span>}</button>)}
         <label className="cursor-pointer p-2 text-indigo-500">Import JSON<input type="file" accept=".json" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void act(async()=>{
           if(file.size>75000)throw Error('File too large');
           const graph=JSON.parse(await file.text());
@@ -115,6 +133,7 @@ export function Workflows({kind='flows',account='',accounts=[],group='',embedded
             {publish&&!archived&&button('archive','Archive')}
             {publish&&archived&&button('restore','Restore')}
             {root&&<Button size="sm" variant="secondary" onClick={()=>organize(row)}>Organize</Button>}
+            <Button size="sm" variant="secondary" disabled={busy} onClick={()=>void act(async()=>{await command('duplicate',{id:row.id});})}>Duplicate</Button>
             <Button size="sm" disabled={busy||!library} onClick={()=>void act(async()=>open({...await getDraft(row.id),rights:row.rights}))}>{row.rights.includes('edit')?'Edit':'View'}</Button>
           </>:<>
             <Badge tone={row.state==='complete'?'success':'neutral'}>{row.state}</Badge>

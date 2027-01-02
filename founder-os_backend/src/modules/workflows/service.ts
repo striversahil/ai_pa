@@ -10,6 +10,16 @@ import { preparePublication } from './actions';
 import { current } from './records';
 import { visibility,permissions } from './access';
 import type { MeResponse } from '../auth/types';
+import { slaTemplates } from './templates';
+export const CLASSIFICATIONS=['general-automation','task-automation','sla-policy','escalation-policy','notification-policy','event-resolution','sub-workflow'] as const;
+export function classifyGraph(graph:Graph):string {
+  if(graph.nodes.some(n=>n.kind==='sla')) return 'sla-policy';
+  if(trigger(graph)?.mode==='handover') return 'event-resolution';
+  if(graph.nodes.some(n=>['run_workflow'].includes(n.kind))&&graph.nodes.every(n=>['trigger','run_workflow','set_output','stop','note'].includes(n.kind))) return 'sub-workflow';
+  if(graph.nodes.some(n=>['transition','task','foreach','update','merge','aggregate','filter','router','switch','wait','wait_event','search'].includes(n.kind))) return 'task-automation';
+  if(graph.nodes.some(n=>['notify','email','whatsapp','campaign'].includes(n.kind))) return 'notification-policy';
+  return 'general-automation';
+}
 
 export async function library(env:any) {
   const [employees,workflows]=await Promise.all([
@@ -19,7 +29,7 @@ export async function library(env:any) {
       ORDER BY w.name LIMIT 100`).all(),
   ]);
   return {sandbox:isolated(env),employees:employees.results,workflows:workflows.results,updates:UPDATE_FIELDS,ops,
-    businessEvents,transitions,
+    businessEvents,transitions,templates:slaTemplates(),
     fields:Object.fromEntries((Object.keys(sources) as (keyof typeof sources)[]).map(k=>[k,fieldList(k)]))};
 }
 async function checkSubflows(db:any,graph:Graph,selfId:string,seen:Set<string>,depth=0){
@@ -39,15 +49,20 @@ export async function page(db:any,req:PageRequest,kind:string,me?:MeResponse,fil
   const scope=visibility(me);
   const where=[scope.sql,search.sql,kind==='scheduled'?`r.state IN ('waiting','held','approval','paused')`:''];
   const binds=[...scope.binds,...search.binds];
-  for(const [key,column] of Object.entries({folder:'w.folder',owner:'w.ownerId',workflow:'w.id'})) {
+  for(const [key,column] of Object.entries({folder:'w.folder',owner:'w.ownerId',workflow:'w.id',classification:'w.classification'})) {
     if(filters[key]) {where.push(column+'=?');binds.push(filters[key]);}
   }
   if(filters.label) {where.push('EXISTS (SELECT 1 FROM json_each(w.labels) WHERE value=?)');binds.push(filters.label);}
+  if(filters.trigger) {where.push(`EXISTS (SELECT 1 FROM json_each(w.draft,'$.nodes') j WHERE json_extract(j.value,'$.kind')='trigger' AND json_extract(j.value,'$.source')=?)`);binds.push(filters.trigger);}
+  if(filters.failed==='1') where.push(`EXISTS (SELECT 1 FROM hlp_workflow_run fr WHERE fr.workflow=w.id AND fr.state IN ('held','uncertain'))`);
+  if(filters.mine==='1'&&me) {where.push('w.ownerId=?');binds.push(me.user.id);}
+  if(filters.shared==='1'&&me) {where.push('w.ownerId<>?');binds.push(me.user.id);}
+  if(filters.employee) {where.push(`w.draft LIKE ?`);binds.push(`%${String(filters.employee).replace(/[%_]/g,'')}%`);}
   if(filters.state) {
     where.push(flows?`(CASE WHEN w.live IS NULL THEN 'draft' WHEN w.enabled=1 THEN 'live' ELSE 'paused' END)=?`:'r.state=?');
     binds.push(filters.state);
   }
-  if(filters.group) where.push(`${filters.group==='sla'?'':'NOT '}EXISTS (SELECT 1 FROM json_each(w.draft,'$.nodes') j WHERE json_extract(j.value,'$.kind')='sla')`);
+  if(filters.group) where.push(filters.group==='sla'?`(w.classification='sla-policy' OR (w.classification='' AND EXISTS (SELECT 1 FROM json_each(w.draft,'$.nodes') j WHERE json_extract(j.value,'$.kind')='sla')))`:`NOT (w.classification='sla-policy' OR (w.classification='' AND EXISTS (SELECT 1 FROM json_each(w.draft,'$.nodes') j WHERE json_extract(j.value,'$.kind')='sla')))`);
   if(flows) {
     const archived="EXISTS (SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)";
     if(filters.archived==='1') where.push(archived);
@@ -55,7 +70,7 @@ export async function page(db:any,req:PageRequest,kind:string,me?:MeResponse,fil
   }
   const result=await pagedQuery<Data>(db,{
     from:(flows?'hlp_workflow w':'hlp_workflow_run r JOIN hlp_workflow w ON w.id=r.workflow')+' LEFT JOIN auth_user u ON u.id=w.ownerId',
-    select:`w.grants,w.ownerId,u.name ownerName,w.folder,w.labels,w.accessVersion,`+(flows?`w.id,w.name,w.live,w.enabled,w.slot,w.revision,w.error,w.updatedAt,
+    select:`w.grants,w.ownerId,u.name ownerName,w.folder,w.labels,w.accessVersion,w.classification,`+(flows?`w.id,w.name,w.live,w.enabled,w.slot,w.revision,w.error,w.updatedAt,
       EXISTS (SELECT 1 FROM hlp_workflow_archive ar WHERE ar.workflow=w.id) archived,
       (SELECT json_extract(v.graph,'$.nodes['||j.key||'].mode')='manual' FROM hlp_workflow_version v,json_each(v.graph,'$.nodes') j WHERE v.workflow=w.id AND v.revision=w.live AND json_extract(j.value,'$.kind')='trigger') manual,
       (SELECT COUNT(*) FROM hlp_workflow_run r WHERE r.workflow=w.id) runs,
@@ -78,14 +93,17 @@ export async function details(db:any,id:string,revision:string) {
   const versions=await db.prepare('SELECT revision,publishedAt FROM hlp_workflow_version WHERE workflow=? ORDER BY revision DESC').bind(id).all();
   const text=revision?(await db.prepare('SELECT graph FROM hlp_workflow_version WHERE workflow=? AND revision=?').bind(id,Number(revision)).first())?.graph:item.draft;
   check(text,'Unknown version');
-  return {id,revision:item.revision,graph:JSON.parse(text),versions:versions.results};
+  return {id,revision:item.revision,graph:JSON.parse(text),versions:versions.results,classification:item.classification||classifyGraph(JSON.parse(text))};
 }
 async function save(db:any,actor:string,input:Data,now:string) {
   validate(input.graph,false);
   const id=input.id||crypto.randomUUID();
-  const values=[input.graph.name,JSON.stringify(input.graph),now,id];
-  const write=input.id?db.prepare('UPDATE hlp_workflow SET name=?,draft=?,updatedAt=?,revision=revision+1 WHERE id=? AND revision=?').bind(...values,input.revision)
-    :db.prepare('INSERT INTO hlp_workflow(name,draft,updatedAt,id,revision,ownerId) VALUES(?,?,?,?,1,?)').bind(...values,actor);
+  const classification=classifyGraph(input.graph);
+  const write=input.id
+    ? db.prepare(`UPDATE hlp_workflow SET name=?,draft=?,updatedAt=?,revision=revision+1,classification=CASE WHEN classification='' THEN ? ELSE classification END WHERE id=? AND revision=?`)
+        .bind(input.graph.name,JSON.stringify(input.graph),now,classification,id,input.revision)
+    : db.prepare('INSERT INTO hlp_workflow(id,name,draft,revision,ownerId,updatedAt,classification) VALUES(?,?,?,1,?,?,?)')
+        .bind(id,input.graph.name,JSON.stringify(input.graph),actor,now,classification);
   check(await record(db,actor,id,'save workflow',[write]),'Draft changed elsewhere. Reopen it.');
   return {id,revision:input.id?input.revision+1:1};
 }
@@ -111,6 +129,10 @@ async function controlRun(db:any,actor:string,input:Data,now:Date) {
 export async function command(env:any,actor:string,input:Data,now=new Date()) {
   const {action,id,revision}=input,db=env.DB;
   if(action==='test') return testDraft(db,input,now);
+  if(action==='validate') {
+    try { validate(input.graph as Graph,true); return {valid:true,errors:[]} as any; }
+    catch(e:any) { return {valid:false,errors:[String(e?.message||'Invalid workflow')]} as any; }
+  }
   if(action==='save') return save(db,actor,input,now.toISOString());
   if(action==='pauseAll') return record(db,actor,'all','pause workflows',[db.prepare('UPDATE hlp_workflow SET enabled=0 WHERE enabled=1')]);
   if(['consent','retry','approve','suspend','cancel'].includes(action)) return controlRun(db,actor,input,now);

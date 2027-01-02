@@ -20,7 +20,7 @@ function setup(){
   const {sql,db}=sqliteD1(['core_log','core_quote','core_action','core_action_event','core_customer','core_notification',
     'core_domain_event','HumanResourcesMember','HumanResourcesSalaryTemplate','HumanResourcesShift','auth_user','auth_role',
     'hlp_event_rule','hlp_event_rule_action','hlp_ingested_data','auth_user_role','hlp_task_metadata']);
-  for(const file of ['0305_apflow_workflows','0306_workflow_advanced','0308_workflow_platform','0309_workflow_operations'])
+  for(const file of ['0305_apflow_workflows','0306_workflow_advanced','0308_workflow_platform','0309_workflow_operations','0310_workflow_enterprise'])
     sql.exec(readFileSync(join(BACKEND_DIR,'migrations',file+'.sql'),'utf8'));
   const batch=db.batch;
   db.batch=items=>items.every(s=>s.q.startsWith('SELECT'))?Promise.all(items.map(s=>s.all())):batch(items);

@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import { Badge, Button } from '@/components/ui';
 import { useLiveQuery } from '@/hooks/useLiveData';
-import { getAnalytics, type AnalyticsWorkflow } from '@/integrations/workflows';
+import { getAnalytics, getHealth, type AnalyticsWorkflow } from '@/integrations/workflows';
 import { selectClass } from './gateway-ui';
 
 const inr = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(Math.round(n || 0));
@@ -17,6 +17,7 @@ function Card({ label, value, hint }: { label: string; value: string | number; h
 export function WorkflowAnalytics() {
   const [days, setDays] = useState(30);
   const query = useLiveQuery(useCallback(() => getAnalytics('', days), [days]), { events: ['integrations'], deps: [days] });
+  const health = useLiveQuery(getHealth, { events: ['integrations'], deps: [] });
   const data = query.data;
   const workflows: AnalyticsWorkflow[] = data?.workflows || [];
   const totals = workflows.reduce((acc, w) => ({
@@ -47,6 +48,12 @@ export function WorkflowAnalytics() {
         <Card label="Failed sends" value={inr(totals.failed)} hint="WhatsApp + email receipts" />
         <Card label="Converted" value={inr(totals.converted)} hint={`₹${inr(totals.value)} · ${data.attributionWindowDays}d window`} />
       </div>
+      {health.data&&<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Card label="Event coverage" value={`${health.data.coverage}%`} hint={`${health.data.unclassified} unclassified rows`} />
+        <Card label="Delivery exceptions" value={health.data.outstanding} hint="Reserved notifications awaiting proof" />
+        <Card label="Execution backlog" value={health.data.backlog} hint={health.data.oldest?`Oldest ${new Date(health.data.oldest).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST`:'Nothing due'} />
+        <Card label="Retries / stalled" value={`${health.data.retrying} / ${health.data.stalled}`} hint="Automatic retry and recovery" />
+      </div>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Card label="SLA compliance" value={compliance === null ? '—' : `${compliance}%`} hint={`${inr(totals.met)} met · ${inr(totals.open)} running`} />
         <Card label="SLA breaches" value={inr(totals.breached)} hint="Completion deadline missed" />

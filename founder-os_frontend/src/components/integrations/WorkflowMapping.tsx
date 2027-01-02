@@ -23,17 +23,17 @@ function Records({source,choose}:{source:string;choose:(row:RecordChoice)=>void}
   </div>;
 }
 
-export function WorkflowMapping({graph,node,source,json,record,choose,children,keys,id,allowRecords=true}:{
-  id?:string;allowRecords?:boolean;
+export function WorkflowMapping({graph,node,source,json,record,choose,children,keys,id,allowRecords=true,onPin}:{
+  id?:string;allowRecords?:boolean;onPin?:(node:string,output:unknown)=>void;
   graph:Graph;node:string;source:string;json:string;record?:RecordChoice;choose:(r?:RecordChoice)=>void;children:ReactNode;keys:string[];
 }) {
   const [open,toggle]=useState(false);
   const {preview,error}=useWorkflowPreview(graph,node,json,record,id);
-  const [tab,setTab]=useState('settings'),[busy,setBusy]=useState(false);
+  const [busy,setBusy]=useState(false),[query,search]=useState(''),[inputView,setInputView]=useState<'schema'|'table'|'json'>('schema');
   const [test,setTest]=useState<{graph:Graph;json:string;record?:RecordChoice;result?:NodeTest;error?:string}>();
   const current=test?.graph===graph&&test.json===json&&test.record===record?test:undefined;
   async function runStep() {
-    setBusy(true);setTab('output');setTest(undefined);
+    setBusy(true);setTest(undefined);
     try {setTest({graph,json,record,result:await testStep(graph,node,json,record,id)});}
     catch(e) {setTest({graph,json,record,error:e instanceof Error?e.message:String(e)});}
     finally {setBusy(false);}
@@ -44,31 +44,49 @@ export function WorkflowMapping({graph,node,source,json,record,choose,children,k
   const options=new Map<string,string>();
   for(const f of preview?.fields||[]) options.set(f.path,f.value);
   for(const key of keys) if(!options.has(key)) options.set(key,'');
+  const q=query.trim().toLowerCase();
   const fields=[...options].map(([path,value])=>{
     const label=path.replace(/^nodes\.([\w-]+)\./,(_,id)=>`${names.get(id)||id} › `);
     return {path,label,value};
-  }).sort((a,b)=>rank(a.path)-rank(b.path));
+  }).sort((a,b)=>rank(a.path)-rank(b.path)).filter(f=>!q||`${f.label} ${f.value} ${f.path}`.toLowerCase().includes(q));
+  const pretty=current?.result?JSON.stringify(current.result.output,null,2):'';
+  let pinned=false;try {pinned=!!JSON.parse(json)?.pinned?.[node];}catch{/* invalid test JSON */}
   return <Mapping.Provider value={{fields,preview,error}}>
     <div className="space-y-2 rounded-xl border border-[var(--border-card)] p-2.5">
-      <div className="flex items-center gap-2 font-semibold"><Database size={14}/> Preview data
-        {allowRecords&&<button className="ml-auto text-indigo-500" onClick={()=>toggle(!open)}>{open?'Close':'Choose CRM record'}</button>}
+      <div className="flex flex-wrap items-center gap-2 font-semibold"><Database size={14}/> Preview data
+        {pinned&&<span className="rounded bg-violet-500/15 px-2 py-0.5 text-[10px] text-violet-500">Pinned data applied</span>}
+        <button className="ml-auto rounded-lg bg-indigo-500/10 px-3 py-1 text-indigo-500" disabled={busy} onClick={()=>void runStep()}>{busy?'Testing…':'Test step'}</button>
+        {allowRecords&&<button className="text-indigo-500" onClick={()=>toggle(!open)}>{open?'Close':'Choose CRM record'}</button>}
       </div>
       <p className="break-words">{record?`${source} · ${record.label||record.id}`:allowRecords?'Using test JSON. Choose a CRM record to preview real lookups.':'Test JSON · edit in Test workflow'}</p>
       {record&&<button className="text-indigo-500" onClick={()=>choose()}>Use test JSON</button>}
       {open&&<Records key={source} source={source} choose={r=>{choose(r);toggle(false);}}/>}
       {error&&<p role="alert" className="break-words text-rose-500">{error}</p>}
     </div>
-    <TabBar items={[{key:'input',label:'Input'},{key:'settings',label:'Settings'},{key:'output',label:'Output'}]} active={tab} onChange={setTab} ariaLabel="Node inspector"/>
-    <button className="w-full rounded-lg bg-indigo-500/10 p-2 font-semibold text-indigo-500" disabled={busy} onClick={()=>void runStep()}>{busy?'Testing…':'Test step'}</button>
-    {tab==='settings'?children:tab==='input'?<div className="space-y-1 break-all">
-      {fields.filter(f=>f.value).map(f=><div className="rounded-lg bg-[var(--bg-input)] p-2" key={f.path}><b>{f.label}</b><p>{f.value}</p></div>)}
-    </div>:<div className="space-y-2 break-words">
-      {current?.error?<p role="alert" className="text-rose-500">{current.error}</p>:current?.result?<>
-        <b className={current.result.step.port==='error'?'text-rose-500':''}>{current.result.step.result}</b>
-        <pre className="whitespace-pre-wrap break-all rounded-lg bg-[var(--bg-input)] p-2">{JSON.stringify(current.result.output,null,2)}</pre>
-        <details><summary>Full input</summary><pre className="whitespace-pre-wrap break-all">{JSON.stringify(current.result.input,null,2)}</pre></details>
-      </>:<p>Test this step with its upstream inputs. No writes or sends.</p>}
-    </div>}
+    <div className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
+      <section className="min-w-0 space-y-2 rounded-xl border border-[var(--border-card)] p-2">
+        <div className="flex items-center justify-between gap-1"><strong>Input</strong>
+          <div className="flex gap-1">{(['schema','table','json'] as const).map(v=><button key={v} aria-pressed={inputView===v} className={`rounded px-1.5 py-0.5 capitalize ${inputView===v?'bg-indigo-500/15 text-indigo-500':''}`} onClick={()=>setInputView(v)}>{v}</button>)}</div>
+        </div>
+        <input aria-label="Search input fields" className={inputClass} placeholder="Search input" value={query} onChange={e=>search(e.target.value)}/>
+        {inputView==='json'?<pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--bg-input)] p-2">{JSON.stringify(fields.reduce<Record<string,string>>((a,f)=>{a[f.path]=f.value;return a;},{}),null,2)}</pre>:
+          inputView==='table'?<div className="max-h-72 overflow-auto"><table className="w-full text-left text-[10px]"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>{fields.filter(f=>f.value).map(f=><tr key={f.path} className="border-t border-[var(--border-card)]"><td className="py-1 pr-1 align-top break-all">{f.label}</td><td className="py-1 break-all text-teal-600">{f.value}</td></tr>)}</tbody></table></div>:
+          <div className="max-h-72 space-y-1 overflow-auto break-all">{fields.filter(f=>f.value).map(f=><div className="flex justify-between gap-1 rounded-lg bg-[var(--bg-input)] p-1.5" key={f.path}><span className="break-all">{f.label}</span><span className="max-w-[45%] truncate text-teal-600" title={f.value}>{f.value}</span></div>)}{!fields.some(f=>f.value)&&<p className="opacity-60">No input values yet.</p>}</div>}
+      </section>
+      <section className="min-w-0 space-y-2 rounded-xl border border-[var(--border-card)] p-2">
+        <div className="flex items-center justify-between"><strong>Parameters</strong>{onPin&&current?.result&&<button className="text-[10px] text-violet-500" onClick={()=>onPin(node,current.result!.output)}>Pin output</button>}</div>
+        <div className="space-y-2">{children}</div>
+      </section>
+      <section className="min-w-0 space-y-2 rounded-xl border border-[var(--border-card)] p-2">
+        <div className="flex items-center justify-between"><strong>Output</strong>{pretty&&<button className="text-[10px] text-indigo-500" onClick={()=>void navigator.clipboard?.writeText(pretty)}>Copy JSON</button>}</div>
+        {current?.error?<p role="alert" className="break-words text-rose-500">{current.error}</p>:current?.result?<>
+          <b className={current.result.step.port==='error'?'text-rose-500':''}>{current.result.step.result}</b>
+          <p className="text-[10px] opacity-60">Execution · success · duration {current.result.step.duration != null ? `${current.result.step.duration}ms` : '—'} · branch {current.result.step.port}</p>
+          <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-[var(--bg-input)] p-2">{pretty}</pre>
+          <details><summary>Resolved input</summary><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(current.result.input,null,2)}</pre></details>
+        </>:<p className="opacity-60">Test this step to inspect its actual action result, receipts and duration.</p>}
+      </section>
+    </div>
   </Mapping.Provider>;
 }
 

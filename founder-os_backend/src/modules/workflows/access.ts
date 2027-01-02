@@ -39,6 +39,8 @@ export function delegatedGraph(graph:Graph,original:Graph) {
 
 export async function organize(db:any,actor:string,input:Data) {
   const {id,ownerId,grants,labels,folder,accessVersion}=input;
+  const classification=input.classification===undefined?undefined:String(input.classification);
+  if(classification!==undefined) check(['general-automation','task-automation','sla-policy','escalation-policy','notification-policy','event-resolution','sub-workflow'].includes(classification),'Choose a valid workflow classification');
   check(typeof ownerId==='string'&&typeof folder==='string'&&folder.length<=64&&Array.isArray(labels)&&labels.length<=15
     &&labels.every(s=>typeof s==='string'&&s.trim()&&s.length<=40),'Check folder and labels');
   check(grants&&typeof grants==='object'&&!Array.isArray(grants)&&Object.keys(grants).length<=50,'Invalid role grants');
@@ -52,15 +54,16 @@ export async function organize(db:any,actor:string,input:Data) {
   const values=[ownerId,folder.trim(),JSON.stringify([...new Set(labels.map(l=>l.trim()))]),JSON.stringify(grants)];
   const row=await db.prepare('SELECT * FROM hlp_workflow WHERE id=?').bind(id).first();
   check(row&&row.accessVersion===accessVersion,'Refresh workflow access');
-  if([row.ownerId,row.folder,row.labels,row.grants].every((v,i)=>v===values[i])) return 0;
+  const nextClass=classification===undefined?(row.classification||''):classification;
+  if([row.ownerId,row.folder,row.labels,row.grants,row.classification||''].every((v,i)=>v===(i===4?nextClass:values[i]))) return 0;
   if(Object.keys(grants).length||ownerId&&ownerId!==actor) {
     const graph=JSON.parse(row.draft);delegatedGraph(graph,graph);
     // The grant also exposes historical versions, traces and retry controls.
     const history=await db.prepare('SELECT graph FROM hlp_workflow_version WHERE workflow=?').bind(id).all();
     for(const v of history.results) delegatedGraph(JSON.parse(v.graph),graph);
   }
-  const write=db.prepare(`UPDATE hlp_workflow SET ownerId=?,folder=?,labels=?,grants=?,accessVersion=accessVersion+1
-    WHERE id=? AND revision=? AND accessVersion=?`).bind(...values,id,row.revision,accessVersion);
-  check(await record(db,actor,id,'organize workflow',[write],{ownerId,folder,labels,grants}),'Refresh workflow access');
+  const write=db.prepare(`UPDATE hlp_workflow SET ownerId=?,folder=?,labels=?,grants=?,classification=?,accessVersion=accessVersion+1
+    WHERE id=? AND revision=? AND accessVersion=?`).bind(...values,nextClass,id,row.revision,accessVersion);
+  check(await record(db,actor,id,'organize workflow',[write],{ownerId,folder,labels,grants,classification:nextClass}),'Refresh workflow access');
   return 1;
 }

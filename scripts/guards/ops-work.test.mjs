@@ -297,7 +297,7 @@ test('the sweep emits once per task per day on real SQLite', async () => {
   const bundleDir = join(BE, 'node_modules', '.cache', `guard-overdue-${process.pid}`);
   mkdirSync(bundleDir, { recursive: true });
   const od = await import(pathToFileURL(bundleToFile(join(BE, 'src', 'modules', 'ops', 'overdue.ts'), {
-    external: ['pino', 'pino-pretty', 'dotenv'],
+    external: ['pino', 'pino-pretty', 'dotenv', '@prisma/client'],
     define: { __dirname: '"/tmp/guard-void"' },
     outDir: bundleDir,
   })).href);

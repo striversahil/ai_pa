@@ -20,10 +20,12 @@ export function updateTargetId(g:Graph,n:Step,data:Data): string {
   return '';
 }
 export async function moveTask(env:any,n:Step,data:Data,run:Data) {
-  const result=await transitionTask(prisma as any,{actionId:data.id,to:n.to,by:`workflow:${run.workflow}`,note:n.body||'Workflow transition'});
+  const taskId=String(n.taskId?interpolate(String(n.taskId),data):data.id||data.entityId||'').trim();
+  check(taskId,'Missing task ID for transition');
+  const result=await transitionTask(prisma as any,{actionId:taskId,to:n.to,by:`workflow:${run.workflow}`,note:n.body||'Workflow transition'});
   check(result.ok,result.error||'Task transition rejected');
-  await recordTransitionMeta(env,data.id,result.to);
-  return {id:data.id,status:result.to,previous:result.from};
+  await recordTransitionMeta(env,taskId,result.to);
+  return {id:taskId,status:result.to,previous:result.from,entityType:'core_action',entityId:taskId};
 }
 export async function applyUpdate(env:any,g:Graph,n:Step,data:Data,run:Data) {
   const db = env.DB;

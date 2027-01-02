@@ -41,6 +41,60 @@ export function editSelection({graph,selection}:Frame,duplicate:boolean):Frame|n
   return {selection:[...ids.values()],graph:{...graph,nodes:[...graph.nodes,...copies],edges:[...graph.edges,...edges]}};
 }
 
+export type Clipboard={nodes:Step[];edges:Graph['edges']};
+export function copySelection({graph,selection}:Frame):Clipboard|null {
+  const picked=graph.nodes.filter(n=>n.kind!=='trigger'&&selection.includes(n.id));
+  if(!picked.length) return null;
+  const ids=new Set(picked.map(n=>n.id));
+  return {nodes:JSON.parse(JSON.stringify(picked)),edges:graph.edges.filter(e=>ids.has(e.from)&&ids.has(e.to)).map(e=>({...e}))};
+}
+export function pasteClipboard(editor:Editor,clip:Clipboard):Editor|null {
+  if(!clip?.nodes?.length) return null;
+  const ids=new Map(clip.nodes.map(n=>[n.id,crypto.randomUUID()]));
+  const copies=clip.nodes.map(n=>{
+    const copy:Step=JSON.parse(JSON.stringify(n),(_,value)=>typeof value==='string'
+      ?value.replace(/({{\s*(?:\$json\.)?|^)(nodes|ai)\.([\w-]+)(?=\.)/g,
+        (_all,prefix,kind,id)=>`${prefix}${kind}.${ids.get(id)??id}`):value);
+    return {...copy,id:ids.get(n.id)!,x:n.x+40,y:n.y+110};
+  });
+  const edges=clip.edges.map(e=>({...e,from:ids.get(e.from)??e.from,to:ids.get(e.to)??e.to}));
+  const graph={...editor.current.graph,nodes:[...editor.current.graph.nodes,...copies],edges:[...editor.current.graph.edges,...edges]};
+  return commit(editor,graph,[...ids.values()]);
+}
+export function insertOnEdge(graph:Graph,edge:Graph['edges'][number],node:Step):Graph {
+  const rest=graph.edges.filter(e=>!(e.from===edge.from&&e.port===edge.port&&e.to===edge.to));
+  return {...graph,nodes:[...graph.nodes,node],edges:[...rest,{from:edge.from,port:edge.port,to:node.id},{from:node.id,port:'next',to:edge.to}]};
+}
+export function autoLayout(graph:Graph):Graph {
+  const start=graph.nodes.find(n=>n.kind==='trigger');
+  if(!start) return graph;
+  const depth=new Map<string,number>([[start.id,0]]);
+  const queue=[start.id];
+  while(queue.length) {
+    const id=queue.shift()!;
+    for(const e of graph.edges.filter(e=>e.from===id)) if(!depth.has(e.to)) {depth.set(e.to,(depth.get(id)||0)+1);queue.push(e.to);}
+  }
+  const layers=new Map<number,Step[]>();
+  for(const n of graph.nodes) {
+    const d=depth.get(n.id)??1;
+    const layer=layers.get(d)||[];layer.push(n);layers.set(d,layer);
+  }
+  const positioned=new Map<string,{x:number;y:number}>();
+  for(const [d,nodes] of layers) nodes.forEach((n,i)=>positioned.set(n.id,{x:d*240,y:(i-(nodes.length-1)/2)*150}));
+  return {...graph,nodes:graph.nodes.map(n=>({...n,...positioned.get(n.id)}))};
+}
+export function renameNodeId(graph:Graph,from:string,to:string):Graph {
+  if(from===to||!to||!/^[a-z0-9_-]{1,80}$/i.test(to)) throw new Error('Use a valid node ID');
+  if(graph.nodes.some(n=>n.id===to)) throw new Error('That node ID already exists');
+  const pattern=new RegExp(`(\\b(?:nodes|ai)\\.)${from}(?=\\.)`,'g');
+  const rewritten:Graph=JSON.parse(JSON.stringify(graph),(_k,value:unknown)=>typeof value==='string'
+    ?value.replace(pattern,`$1${to}`):value);
+  return {
+    ...rewritten,
+    nodes:rewritten.nodes.map(n=>n.id===from?{...n,id:to}:n),
+    edges:rewritten.edges.map(e=>({from:e.from===from?to:e.from,to:e.to===from?to:e.to,port:e.port})),
+  };
+}
 export function shortcut(e:KeyboardEvent) {
   if(e.defaultPrevented||e.isComposing||e.altKey) return;
   if(e.target instanceof Element&&e.target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),[role=textbox],[role=combobox]')) return;
@@ -51,6 +105,12 @@ export function shortcut(e:KeyboardEvent) {
     if(key==='y') return 'redo';
     if(key==='d') return 'duplicate';
     if(key==='a') return 'all';
+    if(key==='c') return 'copy';
+    if(key==='v') return 'paste';
+    if(key==='x') return 'cut';
+    if(key==='s') return 'save';
+    if(key==='f') return 'find';
   } else if(key==='backspace'||key==='delete') return 'delete';
   else if(key==='escape') return 'clear';
+  else if(key==='/') return 'find';
 }

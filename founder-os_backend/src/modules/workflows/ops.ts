@@ -9,6 +9,8 @@ import type { EvalRow } from '../ops/conditions';
 import type { Data } from './engine';
 import { interpolate } from './expressions';
 import { notifyOnce } from './delivery';
+import { visualRule } from './ops-visual';
+import type { Graph } from './engine';
 
 const digest:Rule={id:'builtin:task-overdue',name:'Daily overdue task digest',eventType:'task.overdue',priority:0,
   enabled:true,condition:{},conditionHash:'',version:1,continueMatch:false,createdAt:'',updatedAt:'',note:'',
@@ -26,7 +28,14 @@ export function project(rule:Rule) {
   return {eventType:rule.eventType,condition:rule.condition,continueMatch:rule.continueMatch,
     priority:rule.priority,actions:rule.actions};
 }
-function evaluate(rule:Rule,route:Data,row:EvalRow):Rule {
+function evaluate(rule:Rule,route:Data,row:EvalRow,now=new Date()):Rule {
+  // Visual edits are the source of truth when the rule is linked to a workflow.
+  if(route.workflowGraph) {
+    try {
+      const graph=JSON.parse(route.workflowGraph) as Graph;
+      return visualRule(graph,rule,row as Data,now);
+    } catch { /* fall back to the pinned projection */ }
+  }
   const graph=JSON.parse(route.graph);
   const actions=graph.actions.map((a:Data)=>{
     const params={...a.params};
@@ -98,7 +107,7 @@ export async function routeOps(db:any,rules:Rule[],entry:EvalRow,legacy:Rule[],n
   if(!rules.length) return legacy;
   let results:Data[];
   try {
-    ({results}=await db.prepare(`SELECT w.* FROM hlp_workflow_ops w JOIN hlp_event_rule r ON r.id=w.ruleId
+    ({results}=await db.prepare(`SELECT w.*,(SELECT wf.draft FROM hlp_workflow wf WHERE wf.id=w.workflowId) workflowGraph FROM hlp_workflow_ops w JOIN hlp_event_rule r ON r.id=w.ruleId
       WHERE r.eventType=? AND r.enabled=1 AND w.mode!='legacy'`).bind(entry.eventType).all());
   } catch {return legacy;}
   if(!results.length) return legacy;
@@ -108,7 +117,7 @@ export async function routeOps(db:any,rules:Rule[],entry:EvalRow,legacy:Rule[],n
     if(!route||route.sourceVersion!==rule.version) return rule;
     if(route.mode==='shadow') shadows.push(route);
     else live.add(rule.id);
-    try {return evaluate(rule,route,entry);}
+    try {return evaluate(rule,route,entry,now);}
     catch {
       errors.add(rule.id);return rule;
     }

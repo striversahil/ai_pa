@@ -5,7 +5,7 @@ const WINDOW_DAYS = 30;
 export async function analytics(db:any,workflowId='',days=30) {
   const d = Math.max(0,Math.min(365,Number(days)||30));
   const since = d===0 ? '1970-01-01T00:00:00.000Z' : new Date(Date.now()-d*86400000).toISOString();
-  const wfs = (await db.prepare(`SELECT id,name,live FROM hlp_workflow WHERE (?='' OR id=?) ORDER BY name LIMIT 100`)
+  const wfs = (await db.prepare(`SELECT id,name,live FROM hlp_workflow WHERE (?='' OR id=?) ORDER BY name LIMIT 500`)
     .bind(workflowId,workflowId).all()).results as any[];
   const nowStamp = new Date().toISOString();
   const [runRows,actionRows,stepRows,daily,slaRows,escalationRows] = await Promise.all([
@@ -30,7 +30,7 @@ export async function analytics(db:any,workflowId='',days=30) {
       FROM hlp_workflow_run WHERE started>=? GROUP BY day ORDER BY day LIMIT 120`).bind(since).all(),
     db.prepare(`SELECT r.workflow,
         COUNT(*) tracked,
-        SUM(CASE WHEN r.state='waiting' THEN 1 ELSE 0 END) open,
+        SUM(CASE WHEN r.state IN ('waiting','approval','paused') THEN 1 ELSE 0 END) open,
         SUM(CASE WHEN json_extract(r.vars,'$.__policy.due') IS NOT NULL AND json_extract(r.vars,'$.__policy.due')<>'' AND a.completedAt IS NOT NULL
           AND datetime(a.completedAt)<=datetime(json_extract(r.vars,'$.__policy.due')) THEN 1 ELSE 0 END) met,
         SUM(CASE WHEN json_extract(r.vars,'$.__policy.due') IS NOT NULL AND json_extract(r.vars,'$.__policy.due')<>'' AND (
@@ -38,17 +38,21 @@ export async function analytics(db:any,workflowId='',days=30) {
           OR (a.completedAt IS NULL AND coalesce(a.status,'') NOT IN ('CANCELLED','DONE')
             AND datetime(json_extract(r.vars,'$.__policy.due'))<?)
         ) THEN 1 ELSE 0 END) breached,
-        SUM(CASE WHEN json_extract(r.vars,'$.__policy.ackDue') IS NOT NULL AND json_extract(r.vars,'$.__policy.ackDue')<>'' AND NOT EXISTS (
+        SUM(CASE WHEN json_extract(r.vars,'$.__policy.ackDue') IS NOT NULL AND json_extract(r.vars,'$.__policy.ackDue')<>''
+          AND datetime(json_extract(r.vars,'$.__policy.ackDue'))<datetime(?)
+          AND NOT EXISTS (
           SELECT 1 FROM core_action_event e WHERE e.actionId=r.ref AND e.eventType='acknowledged'
           AND datetime(e.createdAt)<=datetime(json_extract(r.vars,'$.__policy.ackDue'))) THEN 1 ELSE 0 END) missedAck,
         SUM(CASE WHEN json_extract(r.vars,'$.__policy.ackDue') IS NOT NULL AND json_extract(r.vars,'$.__policy.ackDue')<>'' AND EXISTS (
           SELECT 1 FROM core_action_event e WHERE e.actionId=r.ref AND e.eventType='acknowledged'
           AND datetime(e.createdAt)<=datetime(json_extract(r.vars,'$.__policy.ackDue'))) THEN 1 ELSE 0 END) ackMet,
         AVG(CASE WHEN a.completedAt IS NOT NULL AND json_extract(r.vars,'$.__policy.due') IS NOT NULL AND json_extract(r.vars,'$.__policy.due')<>''
-          THEN (julianday(a.completedAt)-julianday(r.started))*24 END) avgHours
+          THEN (julianday(a.completedAt)-julianday(r.started))*24 END) avgHours,
+        SUM(CASE WHEN json_extract(r.vars,'$.__policy.ackDue') IS NOT NULL AND json_extract(r.vars,'$.__policy.ackDue')<>''
+          AND EXISTS(SELECT 1 FROM core_action_event e WHERE e.actionId=r.ref AND e.eventType='acknowledged') THEN 1 ELSE 0 END) ackTracked
       FROM hlp_workflow_run r LEFT JOIN core_action a ON a.id=r.ref
       WHERE r.started>=? AND json_extract(r.vars,'$.__policy') IS NOT NULL
-      GROUP BY r.workflow`).bind(nowStamp,since).all(),
+      GROUP BY r.workflow`).bind(nowStamp,nowStamp,since).all(),
     db.prepare(`SELECT workflow, COUNT(*) escalations,
         SUM(CASE WHEN resolved<>'' THEN 1 ELSE 0 END) resolved
       FROM hlp_workflow_intervention WHERE opened>=? GROUP BY workflow`).bind(since).all(),

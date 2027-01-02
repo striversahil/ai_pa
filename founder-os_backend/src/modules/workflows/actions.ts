@@ -7,7 +7,7 @@ import { mediaUrl } from '../ap-flow/messaging/documents';
 import { createTasksForRule } from '../ops/tasks';
 import { notifyAndBroadcast } from '../ops/notify';
 import { taskOutput } from './steps';
-import { resolveRecipient } from './people';
+import { RECIPIENT_MODES, resolveRecipient } from './people';
 import { fieldList,getPath,interpolate,sources,trigger,type Data,type Graph,type Step } from './engine';
 
 const internal=(n:Step)=>['task','notify'].includes(n.kind);
@@ -21,9 +21,11 @@ export async function preparePublication(db:any,g:Graph) {
   for(const n of g.nodes.filter(n=>internal(n)||n.kind==='sla')) {
     if(!n.recipient||n.recipient==='explicit') await employee(db,n.employee);
     else {
-      check(['field','assignee','manager','head','actor','salesperson'].includes(n.recipient),'Invalid recipient strategy');
+      check(RECIPIENT_MODES.includes(n.recipient),'Invalid recipient strategy');
       if(n.recipient==='field') check(n.employeePath,'Map the employee ID');
-      if(['assignee','manager','head'].includes(n.recipient)) check(t.source==='work','This recipient requires a task trigger');
+      if(['assignee','manager','head','departmentHead','taskAssignee'].includes(n.recipient)) check(t.source==='work','This recipient requires a task trigger');
+      if(['department','team'].includes(n.recipient)) check(n.department,'Choose a department');
+      if(n.recipient==='role') check(n.role,'Choose a role');
     }
   }
   if(!outgoing.length) return;

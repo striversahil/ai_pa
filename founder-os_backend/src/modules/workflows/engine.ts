@@ -57,7 +57,11 @@ export function validate(g:Graph,strict=true) {
     visited.add(id); stack.add(id);
     const n = g.nodes.find(v=>v.id===id)!;
     validateExtra(n,start.source);
-    if(n.kind==='transition') check(start.source==='work'&&transitions.includes(n.to)&&['manual','created','business'].includes(start.mode),'Transition needs a manual, new or overdue task');
+    if(n.kind==='transition') {
+      check(transitions.includes(n.to),'Choose a valid task status');
+      check(start.source==='work'||!!n.taskId,'Transition needs a task trigger or a task ID mapping');
+      if(start.source==='work'&&!n.taskId) check(['manual','created','business'].includes(start.mode),'Transition needs a manual, new, business or overdue task');
+    }
     if(start.source==='work') check(n.kind!=='task','Task triggers cannot create more tasks');
     if (n.rules?.length || ['condition','filter','router','switch'].includes(n.kind)) validateRules(n.rules||[],f=>allowed(f,n)||(n.kind==='filter'&&allKnown.has(f)));
     if(['router','switch'].includes(n.kind)) check(n.rules.length===2,'Set exactly two route conditions');
@@ -89,6 +93,7 @@ export function validate(g:Graph,strict=true) {
     if (n.kind==='search') {
       check(n.source!=='event'&&Object.hasOwn(sources,n.source),'Choose a search source');
       check(Number.isInteger(n.limit)&&n.limit>=1&&n.limit<=50,'Search limit must be 1–50');
+      check(!n.filters || Array.isArray(n.filters),'Invalid search filters');
     }
     if (n.kind==='ai') {
       check(AI_OPS.includes(n.operation),'Choose an AI operation');
@@ -112,6 +117,7 @@ export function validate(g:Graph,strict=true) {
     }
     if (n.toField!==undefined) check(typeof n.toField==='string','Recipient field must be text');
     if (n.phoneField!==undefined) check(typeof n.phoneField==='string','Phone field must be text');
+    if (['task','notify','sla'].includes(n.kind) && n.recipient!==undefined) check(['explicit','field','assignee','actor','salesperson','manager','head','owner','recordOwner','taskAssignee','department','departmentHead','role','team','region','management'].includes(String(n.recipient)),'Choose a valid recipient strategy');
     if (n.kind==='email' || ['whatsapp','campaign'].includes(n.kind)) {
       if (['whatsapp','campaign'].includes(n.kind)) check(['quotation','followup','dispatch','payment','marketing'].includes(n.purpose),'Choose consent purpose');
     }
@@ -248,6 +254,12 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
     if(n.id===until) {
       if(!testNode) return {trace,input:state};
       input=state;
+    }
+    if(n.kind!=='trigger' && sample.pinned && Object.prototype.hasOwnProperty.call(sample.pinned,n.id)) {
+      const out = sample.pinned[n.id] as Data;
+      put({nodes:{...(state.nodes||{}),[n.id]:out}});
+      trace.push(step(n,'Pinned test data','next',out));
+      const id=target(n,'next');n=g.nodes.find(x=>x.id===id);continue;
     }
     const mergeChanges = (nodeId:string,key:string) => {
       const changes = sample[key]?.[nodeId];

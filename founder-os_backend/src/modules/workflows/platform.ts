@@ -8,7 +8,7 @@ import { analytics } from './analytics';
 import { isolated } from '../integrations/gateway/adapters/ap-flow';
 import type { Data } from './engine';
 import { health,reviewPage,resolveIssue,saveCase } from './operations';
-import { archiveWorkflow,bulkWorkflow,facets,workflowDependencies,workflowDiff } from './organization';
+import { archiveWorkflow,bulkWorkflow,facets,renameFolder,workflowDependencies,workflowDiff } from './organization';
 import { convertRule } from './ops-convert';
 
 export async function readPlatform(env:any,me:MeResponse,q:Data,req:PageRequest) {
@@ -73,7 +73,7 @@ export async function operate(env:any,me:MeResponse,input:Data) {
   if(!me.isRoot) {
     const run=['retry','suspend','cancel'].includes(action);
     const right=run||action==='manual'?'run':['pause','resume','publish','archive','restore'].includes(action)?'publish':
-      action==='save'?'edit':action==='test'?'view':'';
+      action==='save'?'edit':['test','validate'].includes(action)?'view':'';
     permit(right&&typeof id==='string'&&id);
     const row=await requireAccess(db,me,id,right,run);
     const original=JSON.parse(row.draft);
@@ -88,6 +88,14 @@ export async function operate(env:any,me:MeResponse,input:Data) {
     }
   }
   if(action==='organize') return organize(db,actor,input);
+  if(action==='renameFolder') { permit(me.isRoot); return renameFolder(env,actor,input); }
+  if(action==='duplicate') {
+    const row=await requireAccess(db,me,id,'view');
+    const name=String(row.name||'Workflow').slice(0,100)+' · copy';
+    const graph={...JSON.parse(row.draft),name};
+    if(!me.isRoot) delegatedGraph(graph,graph);
+    return command(env,actor,{action:'save',graph},new Date());
+  }
   if(['archive','restore'].includes(action)) return archiveWorkflow(db,actor,input);
   if(['shadow','editRoute','publishRoute','cutover','rollback'].includes(action)) return migrateRule(env,actor,input,new Date());
   if(action==='convert') return convertRule(env,actor,input,new Date());

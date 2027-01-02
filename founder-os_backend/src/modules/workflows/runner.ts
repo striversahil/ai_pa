@@ -27,7 +27,7 @@ export function enrollment(db:any,w:Data,ref:string,occurrence:string,started:st
     .bind(crypto.randomUUID(),w.id,w.live,ref,t.once?'once':occurrence,t.id,started,started,started,JSON.stringify(vars),w.id,w.live);
 }
 
-async function enrollPage(db:any,w:Data,now:Date) {
+export async function enrollPage(db:any,w:Data,now:Date) {
   const t=trigger(JSON.parse(w.graph));
   const scheduled=t.mode==='schedule';
   if(['manual','handover'].includes(t.mode)||scheduled&&w.slot>now.toISOString()) return 0;
@@ -52,7 +52,7 @@ async function enrollPage(db:any,w:Data,now:Date) {
   return writes.length-1;
 }
 
-async function advance(env:any,run:Data,now:Date) {
+export async function advance(env:any,run:Data,now:Date) {
   const db=env.DB,g:Graph=JSON.parse(run.graph),t=trigger(g);
   const stamp=new Date().toISOString();
   const claim=await db.prepare(`UPDATE hlp_workflow_run SET state='running',stamp=? WHERE id=? AND state='waiting' AND stamp=?
@@ -106,6 +106,11 @@ async function advance(env:any,run:Data,now:Date) {
       if(pending.length>=50) return await finish('waiting','Continuing batch',n.id);
       if(!eligible(t,data,now)) { push(n,'Exit condition met','','stopped'); return await finish('stopped','Record no longer eligible'); }
       const kind=n.kind;
+      if(n.disabled&&kind!=='trigger') {
+        push(n,'Disabled · skipped','next','skipped');
+        const next=target(g,n,'next')||outputs(g,n)[0]?.to;
+        n=g.nodes.find(s=>s.id===next);continue;
+      }
       if(kind==='trigger') {
         push(n,`${t.source} ${t.mode}`,'next','ok','',data);
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
@@ -344,58 +349,4 @@ async function advance(env:any,run:Data,now:Date) {
   }
 }
 
-export async function processWorkflows(env:any,now:Date) {
-  if(isolated(env)) return 0;
-  const db=env.DB;
-  bindGatewayContext({db,env});
-  const flows=await db.prepare(`SELECT w.id,w.cursor,w.slot,w.live,v.graph FROM hlp_workflow w
-    JOIN hlp_workflow_version v ON v.workflow=w.id AND v.revision=w.live WHERE w.enabled=1
-    AND NOT EXISTS(SELECT 1 FROM hlp_workflow_archive a WHERE a.workflow=w.id)`).all();
-  if(!flows.results.length) return 0;
-  await db.prepare(`UPDATE hlp_workflow_run SET state='stopped',reason='Approval timed out',stamp=?
-    WHERE state='approval' AND json_extract(vars,'$.__approval.expires')<=?`).bind(now.toISOString(),now.toISOString()).run();
-  let count=0;
-  for(const w of flows.results) {
-    try { count+=await enrollPage(db,w,now); }
-    catch(e:any) { await db.prepare('UPDATE hlp_workflow SET error=? WHERE id=?').bind(String(e.message).slice(0,180),w.id).run(); }
-  }
-  await db.prepare(`UPDATE hlp_workflow_run SET state='uncertain',reason='Interrupted execution; review before resending'
-    WHERE state='running' AND stamp<?`).bind(new Date(now.getTime()-900000).toISOString()).run();
-  // A moved-up deadline or closed task must wake the pinned SLA even when
-  // the original reminder is days away. Relative clocks ignore dueAt edits.
-  // Round-robin across workflows by due rank so one busy workflow cannot
-  // starve every other flow's due work. Single-workflow throughput stays 40.
-  const jobs=await db.prepare(`SELECT * FROM (
-      SELECT r.rowid rowPos,r.*,v.graph,ROW_NUMBER() OVER (
-        PARTITION BY r.workflow
-        ORDER BY (json_extract(r.vars,'$.__watch') IS NOT NULL) DESC,r.due,r.rowid
-      ) laneRank
-      FROM hlp_workflow_run r JOIN hlp_workflow w ON w.id=r.workflow
-      JOIN hlp_workflow_version v ON v.workflow=r.workflow AND v.revision=r.revision
-      WHERE w.enabled=1 AND r.state='waiting' AND (r.due<=? OR (
-        json_extract(r.vars,'$.__watch') IS NOT NULL AND (
-          (json_extract(r.vars,'$.__watch.reopen') IS NOT NULL AND EXISTS (
-            SELECT 1 FROM core_action a WHERE a.id=r.ref AND a.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS','BLOCKED')))
-          OR (json_extract(r.vars,'$.__watch.reopen') IS NULL AND NOT EXISTS (
-            SELECT 1 FROM core_action a WHERE a.id=r.ref AND a.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS','BLOCKED')
-            AND a.status=coalesce(json_extract(r.vars,'$.__watch.status'),a.status)
-            AND coalesce(a.assigneeId,'')=coalesce(json_extract(r.vars,'$.__watch.owner'),'')
-            AND (json_extract(r.vars,'$.__watch.relative') OR coalesce(a.dueAt,'')=json_extract(r.vars,'$.__watch.dueAt'))
-          ))
-        )))
-    ) WHERE laneRank<=40
-    ORDER BY (json_extract(vars,'$.__watch') IS NOT NULL) DESC,laneRank,due,rowPos LIMIT 40`).bind(now.toISOString()).all();
-  // Parallelize across records, not competing writes to the same record.
-  const lanes=new Map<string,Data[]>();
-  for(const r of jobs.results) {
-    if(!lanes.has(r.ref)) lanes.set(r.ref,[]);
-    lanes.get(r.ref)!.push(r);
-  }
-  const work=[...lanes.values()];
-  for(let i=0;i<work.length;i+=4) {
-    await Promise.all(work.slice(i,i+4).map(async lane=>{
-      for(const r of lane) await advance(env,r,now);
-    }));
-  }
-  return count+jobs.results.length;
-}
+export { processWorkflows } from './scheduler';

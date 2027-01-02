@@ -14,8 +14,24 @@ export async function notifyOnce(env:any,key:string,item:NotifyItem,runId='') {
     db.prepare(`INSERT OR IGNORE INTO hlp_workflow_receipt(token,item,runId) VALUES(?,?,?)`).bind(key,JSON.stringify(item),runId),
   ]);
   if(!claim.meta.changes) {
-    const prior=await db.prepare('SELECT state FROM hlp_workflow_delivery WHERE token=?').bind(key).first();
+    const prior=await db.prepare('SELECT state,stamp FROM hlp_workflow_delivery WHERE token=?').bind(key).first();
     if(prior?.state==='sent') return 0;
+    // Reconciliation: if the reserved notification provably exists, mark the
+    // reservation sent instead of resending. Never resend an unproven deliver.
+    const receipt=await db.prepare('SELECT item FROM hlp_workflow_receipt WHERE token=?').bind(key).first();
+    const saved=receipt?.item?JSON.parse(receipt.item):item;
+    const proof=await db.prepare(`SELECT n.id FROM core_notification n WHERE n.employeeId=?
+      AND n.title=substr(?,1,200) AND n.body=substr(coalesce(?,''),1,1000)
+      AND coalesce(n.actionId,'')=? AND coalesce(n.entityId,'')=? AND julianday(n.createdAt)>=julianday(?) LIMIT 1`)
+      .bind(saved.employeeId,saved.title||'',saved.body||'',saved.actionId||'',
+        saved.entityId||saved.actionId||'',prior?.stamp||stamp).first().catch(()=>null);
+    if(proof) {
+      await db.batch([
+        db.prepare(`UPDATE hlp_workflow_delivery SET state='sent' WHERE token=? AND state='reserved'`).bind(key),
+        db.prepare(`UPDATE hlp_workflow_receipt SET notificationId=?,note='Reconciled existing notification' WHERE token=? AND notificationId IS NULL`).bind(proof.id,key),
+      ]);
+      return 0;
+    }
     throw new Error('Notification already reserved; review delivery before retrying');
   }
   if(!await notifyAndBroadcast(env,[item])) throw new Error('Unconfirmed notification; review delivery');
@@ -47,7 +63,11 @@ export async function advanceSla(env:any,n:Step,data:Data,now:Date,vars:Data,run
   const plan=slaPlan(n,{...input,calendar:state.calendar});
   const done:string[]=state.due===plan.due?state.done:[];
   Object.assign(state,{due:plan.due,ackDue:plan.ackDue,done});
-  const output={...plan,done};
+  const ackEvent=plan.ackDue?await env.DB.prepare(`SELECT 1 FROM core_action_event WHERE actionId=? AND eventType='acknowledged' LIMIT 1`).bind(data.id).first().catch(()=>null):null;
+  const ackState=!plan.ackDue?'not_configured':ackEvent?'met':data.status!=='OPEN'?'closed':now.toISOString()<=plan.ackDue?'running':'breached';
+  const completionState=!plan.due?'not_configured':!['OPEN','ACKNOWLEDGED','IN_PROGRESS','BLOCKED'].includes(String(data.status))?'closed':now.toISOString()<=plan.due?'running':done.includes('breach')?'breached':'due';
+  const clocks={acknowledgement:{due:plan.ackDue||'',state:ackState},completion:{due:plan.due||'',state:completionState}};
+  const output={...plan,done,clocks,ackState,completionState};
   vars.__policy={...output,owner:data.assigneeId,original:state.original};
   if(!plan.due&&n.reopen) {
     state.closedAt=now.toISOString();
@@ -80,7 +100,10 @@ export async function advanceSla(env:any,n:Step,data:Data,now:Date,vars:Data,run
       WHERE resolved='' AND stage<excluded.stage`).bind(id,run.id,data.id,run.workflow,run.revision,clock,
         state.original||'',next.employee,stage,due,now.toISOString(),now.toISOString());
     await record(env.DB,'',data.id,'workflow intervention',[write],{clock,stage,run:run.id,employee:next.employee});
-    const intervention=await env.DB.prepare('SELECT resolved,stage,assignee FROM hlp_workflow_intervention WHERE id=?').bind(id).first();
+    const intervention=await env.DB.prepare('SELECT resolved,stage,assignee,opened FROM hlp_workflow_intervention WHERE id=?').bind(id).first();
+    await env.DB.prepare(`INSERT OR IGNORE INTO hlp_workflow_intervention_history(id,intervention,taskId,workflow,actor,event,fromAssignee,toAssignee,note,createdAt)
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM hlp_workflow_intervention_history WHERE intervention=? AND event=? AND toAssignee=?)`)
+      .bind(`${id}:open:${stage}`,id,data.id,run.workflow,'workflow',`stage-${stage}-opened`,state.original||'',next.employee,next.stage,now.toISOString(),id,`stage-${stage}-opened`,next.employee).run().catch(()=>undefined);
     if(intervention.resolved||intervention.stage!==stage||intervention.assignee!==next.employee) {
       done.push(next.stage);
       return {output,message:'Intervention already handled',wake:now.toISOString()};
