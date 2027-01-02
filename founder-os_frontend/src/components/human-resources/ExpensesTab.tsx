@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { DataTable } from "../ui/DataTable";
 import type { DataColumn } from "../ui/DataTable";
@@ -11,7 +11,8 @@ import {
   type ExpenseType, type HrDashboardData, type HrExpense, type HrFundTxn,
 } from "@/hr/types";
 import { jsonRequest, readError } from "@/hr/api";
-import { dateLabel, isOwnExpense, money } from "@/hr/format";
+import { currentMonthIST, dateLabel, isOwnExpense, money, monthLabel, shortDate } from "@/hr/format";
+import { expenseMonths, filterExpensesByMonth, summarizeExpenses } from "@/hr/expenses";
 
 function SummaryCard({ label, amount, count, tone }: { label: string; amount: number; count: number; tone: string }) {
   return (
@@ -33,6 +34,7 @@ export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
   onRefresh: () => void;
 }) {
   const [type, setType] = useState<ExpenseType>("fixed");
+  const [monthFilter, setMonthFilter] = useState<string>("all");
   const [form, setForm] = useState<{ open: boolean; expense: HrExpense | null }>({ open: false, expense: null });
   const [deleting, setDeleting] = useState<HrExpense | null>(null);
   const [fundForm, setFundForm] = useState<{ open: boolean; topup: HrFundTxn | null }>({ open: false, topup: null });
@@ -40,14 +42,27 @@ export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // The complete ledger (all months), independent of the HR dashboard's global
+  // month picker. Older cached payloads without `all` fall back to the month rows.
+  const allRows = useMemo(
+    () => data.expenses.all ?? [...data.expenses.fixed, ...data.expenses.variable, ...data.expenses.fieldStaff],
+    [data.expenses],
+  );
+  const months = useMemo(() => expenseMonths(allRows), [allRows]);
+  useEffect(() => {
+    if (monthFilter !== "all" && !months.includes(monthFilter)) setMonthFilter("all");
+  }, [monthFilter, months]);
+  const activeMonth = monthFilter === "all" || months.includes(monthFilter) ? monthFilter : "all";
+  const filtered = useMemo(() => filterExpensesByMonth(allRows, activeMonth), [allRows, activeMonth]);
   const lists: Record<ExpenseType, HrExpense[]> = {
-    fixed: data.expenses.fixed,
-    variable: data.expenses.variable,
-    field_staff: data.expenses.fieldStaff,
+    fixed: filtered.filter((r) => r.expenseType === "fixed"),
+    variable: filtered.filter((r) => r.expenseType === "variable"),
+    field_staff: filtered.filter((r) => r.expenseType === "field_staff"),
   };
   const list = lists[type];
-  const summary = data.expenses.summary;
+  const summary = useMemo(() => summarizeExpenses(filtered), [filtered]);
   const fund = data.fund ?? { topups: [], summary: { topupTotal: 0, officeTotal: 0, balance: 0, topupCount: 0 } };
+  const formMonth = activeMonth === "all" ? currentMonthIST() : activeMonth;
 
   const columns: DataColumn<HrExpense>[] = [
     {
@@ -68,7 +83,7 @@ export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
       render: (r) => <span className="text-zinc-500">{r.category ?? "—"}</span>,
     },
     { key: "amount", label: "Amount", align: "right", sortValue: (r) => r.amount, render: (r) => <span className="font-bold">{money(r.amount)}</span> },
-    { key: "date", label: "Date", sortValue: (r) => r.expenseDate ?? "", render: (r) => <span className="text-zinc-500">{dateLabel(r.expenseDate)}</span> },
+    { key: "date", label: "Date", sortValue: (r) => r.expenseDate ?? "", render: (r) => <span className="text-zinc-500">{shortDate(r.expenseDate)}</span> },
     {
       key: "paid", label: "Paid with", sortValue: (r) => r.paymentMode ?? "",
       render: (r) => <span className="text-zinc-500">{r.paymentMode ? PAYMENT_MODE_LABEL[r.paymentMode] : "—"}</span>,
@@ -148,7 +163,21 @@ export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
             );
           })}
         </div>
-        <button onClick={() => setForm({ open: true, expense: null })} className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-xs font-bold text-white">Add expense</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500">
+            Month
+            <select
+              aria-label="Expense month filter"
+              value={activeMonth}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              className="h-8 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 outline-none focus:border-indigo-500"
+            >
+              <option value="all">All months</option>
+              {months.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+            </select>
+          </label>
+          <button onClick={() => setForm({ open: true, expense: null })} className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-xs font-bold text-white">Add expense</button>
+        </div>
       </div>
 
       {err && <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs text-rose-500">{err}</div>}
@@ -160,7 +189,9 @@ export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
         storeKey="hr.expenses.columns"
         minWidth={900}
         pageSize={50}
-        empty={`No ${EXPENSE_TYPE_LABEL[type].toLowerCase()} expenses recorded for ${data.expenses.month}.`}
+        empty={activeMonth === "all"
+          ? `No ${EXPENSE_TYPE_LABEL[type].toLowerCase()} expenses recorded.`
+          : `No ${EXPENSE_TYPE_LABEL[type].toLowerCase()} expenses recorded for ${monthLabel(activeMonth)}.`}
       />
 
       {fund.topups.length > 0 && (
@@ -195,7 +226,7 @@ export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
       {form.open && (
         <ExpenseFormModal
           expense={form.expense}
-          month={month}
+          month={formMonth}
           initialType={type}
           onClose={() => setForm({ open: false, expense: null })}
           onSaved={onRefresh}
@@ -205,7 +236,7 @@ export default function ExpensesTab({ data, month, canManage, me, onRefresh }: {
       <ConfirmDialog
         open={!!deleting}
         title="Delete expense?"
-        message={<>Delete <b>{deleting?.title}</b> ({deleting ? money(deleting.amount) : ""}) from {data.expenses.month}?</>}
+        message={<>Delete <b>{deleting?.title}</b> ({deleting ? money(deleting.amount) : ""}) from {deleting?.expenseMonth ? monthLabel(deleting.expenseMonth) : monthLabel(data.expenses.month)}?</>}
         confirmLabel="Delete"
         busy={busy}
         onConfirm={remove}

@@ -904,6 +904,8 @@ export interface HrDashboardData {
     fixed: HrExpense[];
     variable: HrExpense[];
     fieldStaff: HrExpense[];
+    /** Complete ledger (all months, date-desc). Optional for cached older payloads. */
+    all?: HrExpense[];
     summary: HrExpenseSummary;
   };
   fund: {

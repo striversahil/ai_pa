@@ -2,9 +2,11 @@
 
 HR delegation task list + fixed/variable/field-staff expense tracker + daily-item inventory. Deterministic, no LLM.
 Tasks are ad-hoc (created with an assignee, due date/time and priority); there
-is no recurring template or rollover engine. Expenses are a simple monthly
-ledger classified as `fixed`, `variable` or `field_staff` (field staff expenses are
-recorded as a filter, not tied to a roster member).
+is no recurring template or rollover engine. Expenses are a ledger classified as
+`fixed`, `variable` or `field_staff` (field staff expenses are recorded as a filter,
+not tied to a roster member). The dashboard keeps the selected-month summary and
+month arrays, and also ships `expenses.all` (every non-deleted row, date-desc) so the
+Expenses tab reconciles all months with its own month filter (default All months).
 
 Files:
 

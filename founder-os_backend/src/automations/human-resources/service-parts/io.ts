@@ -73,7 +73,7 @@ export async function computeDashboard(today: string, month: string, scope: HrSc
   const nowTime = istTimeStr();
   const isAdmin = !scope || scope.isAdmin;
   const self = scope?.scope ?? null;
-  const [rosterRaw, taskRaw, expenseRaw, fundRaw, lifetimeOfficeRaw, inventory, leaveRequests] = await Promise.all([
+  const [rosterRaw, taskRaw, allExpenseRaw, fundRaw, inventory, leaveRequests] = await Promise.all([
     prisma.humanResourcesMember.findMany({ where: { deleted: false }, orderBy: { order: 'asc' } }) as Promise<any[]>,
     prisma.humanResourcesTask.findMany({
       where: { deleted: false },
@@ -81,21 +81,18 @@ export async function computeDashboard(today: string, month: string, scope: HrSc
       orderBy: [{ dueDate: 'asc' }, { dueTime: 'asc' }],
       take: 1000,
     }).catch(() => []) as Promise<any[]>,
+    // The complete expense ledger, never month-scoped: the Expenses tab
+    // reconciles all recorded rows (all months), while the month summary below
+    // stays scoped to the dashboard's selected month for existing badges.
     prisma.humanResourcesExpense.findMany({
-      where: { deleted: false, expenseMonth: month },
+      where: { deleted: false },
       orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
-      take: 1000,
     }).catch(() => []) as Promise<any[]>,
     // Lifetime funding ledger (never month-scoped — funding isn't monthly).
     prisma.humanResourcesFundTxn.findMany({
       where: { deleted: false },
       orderBy: [{ txnDate: 'desc' }, { createdAt: 'desc' }],
       take: 1000,
-    }).catch(() => []) as Promise<any[]>,
-    // Lifetime office spend: fixed + variable only; field_staff never touches the balance.
-    prisma.humanResourcesExpense.findMany({
-      where: { deleted: false, expenseType: { in: ['fixed', 'variable'] } },
-      take: 5000,
     }).catch(() => []) as Promise<any[]>,
     getInventorySnapshot(month).catch(() => ({ month, items: [], categories: [], summary: { itemCount: 0, lowStockCount: 0, outOfStockCount: 0, movementCount: 0, stockValue: 0 } })),
     // Leave applications waiting for an HR decision — the tab badge. Never
@@ -120,6 +117,8 @@ export async function computeDashboard(today: string, month: string, scope: HrSc
     windowedTasks, today, (id) => doneWindow.get(id)?.at ?? '',
   );
 
+  const allExpenses = allExpenseRaw.map(expenseJson);
+  const expenseRaw = allExpenseRaw.filter((e) => e.expenseMonth === month);
   const fixed = expenseRaw.filter((e) => e.expenseType === 'fixed').map(expenseJson);
   const variable = expenseRaw.filter((e) => e.expenseType === 'variable').map(expenseJson);
   const fieldStaff = expenseRaw.filter((e) => e.expenseType === 'field_staff').map(expenseJson);
@@ -128,10 +127,13 @@ export async function computeDashboard(today: string, month: string, scope: HrSc
   const fieldStaffTotal = fieldStaff.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
   // Office balance (lifetime): all funding received minus all fixed+variable
-  // spend. Derived, never stored — editing either side corrects it.
+  // spend (field_staff never touches the balance). Derived, never stored —
+  // editing either side corrects it.
   const topups = fundRaw.map(fundTxnJson);
   const topupTotal = topups.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-  const officeTotal = lifetimeOfficeRaw.reduce((sum, e) => sum + (Number(e?.amount) || 0), 0);
+  const officeTotal = allExpenses
+    .filter((e) => e.expenseType === 'fixed' || e.expenseType === 'variable')
+    .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
   const roster = rosterRaw
     .filter((r) => r.active !== false)
@@ -179,6 +181,7 @@ export async function computeDashboard(today: string, month: string, scope: HrSc
       fixed,
       variable,
       fieldStaff,
+      all: allExpenses,
       summary: {
         fixedTotal: Math.round(fixedTotal * 100) / 100,
         variableTotal: Math.round(variableTotal * 100) / 100,
