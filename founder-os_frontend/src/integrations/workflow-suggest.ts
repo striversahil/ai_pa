@@ -97,7 +97,9 @@ export function suggest(before: string, fields: SuggestField[]): Suggestions | n
     const named = (field: SuggestField) => plain(field.path).toLowerCase();
     const found = fields.filter((field) => named(field) !== query && (named(field).includes(query) || field.label.toLowerCase().includes(query)));
     const first = found.filter((field) => named(field).startsWith(query));
-    items.push(...[...first, ...found.filter((field) => !first.includes(field))].map(fieldItem));
+    // Start's fields can be reached by two paths; offer the short one once.
+    const labels = new Set<string>();
+    items.push(...[...first, ...found.filter((field) => !first.includes(field))].filter((field) => !labels.has(field.label) && !!labels.add(field.label)).map(fieldItem));
     if (query && 'now'.startsWith(query) && query !== 'now') items.unshift({ kind: 'field', type: 'date', label: 'Now', detail: 'Current date and time', insert: 'now', caret: 3 });
   }
   const dot = place.depth ? null : /^([\s\S]*)\.\s*(\w*)$/.exec(token);

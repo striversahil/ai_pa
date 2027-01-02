@@ -116,6 +116,7 @@ test('typing offers fields, then only the methods that fit the value before the 
     {path:'nodes.find.records.0.name',label:'Find › Name',value:'One',type:'text'},{path:'later',label:'Later'}];
   const at=text=>su.suggest(text,fields),names=text=>at(text)?.items.map(i=>i.insert)||[];
   assert.deepEqual(names('cli'),['client']);
+  assert.deepEqual(su.suggest('cli',[...fields,{path:'nodes.s.client',label:'Start › Client'}]).items.map(i=>i.insert),['client'],'one field, listed once');
   assert.ok(names('client.').includes('toUpperCase()')&&!names('client.').includes('round(2)'));
   assert.deepEqual(names('total.ro'),['round(2)']);assert.equal(at('total.ro').from,6);
   assert.equal(names('createdAt.')[0],'format("dd MMM yyyy")');
