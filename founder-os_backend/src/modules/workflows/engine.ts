@@ -6,8 +6,9 @@ export { aiOptions,flattenAi,validateAiResult } from './model-output';
 import { aggregate,describeMerge,mergeOutput,slaPlan,simulatedAction,validateExtra } from './steps';
 import { recipient } from './people';
 import { checkEvent,transitions } from './events';
-import { getPath,interpolate,namedOutputs,outputVars,snapshot,enterLoop,finishItem,validateReferences,type Loop } from './expressions';
-export { getPath,interpolate } from './expressions';
+import { getPath,interpolate,namedOutputs,outputVars,snapshot,enterLoop,finishItem,validateReferences,resolveFieldSelection,type Loop } from './expressions';
+import { isExpressionValue,resolveTypedNode } from './typed-values';
+export { getPath,interpolate,resolveExpression } from './expressions';
 import { sources,fields,actions,kinds,AI_OPS,UPDATE_FIELDS,ops,trigger,outputs,portList,fieldList,nextSlot,context,chunk,type Source,type Data,type Step,type Graph,type Trace } from './registry';
 export { sources,fields,actions,kinds,AI_OPS,UPDATE_FIELDS,ops,trigger,outputs,portList,fieldList,nextSlot,context,chunk } from './registry';
 export type { Source,Data,Step,Graph,Trace } from './registry';
@@ -69,13 +70,13 @@ export function validate(g:Graph,strict=true) {
     if(n.kind==='filter') check(typeof n.items==='string'&&allowedPath(n.items),'Choose an array to filter');
     if (n.kind==='wait_event') {
       validateRules(n.rules||[],f=>allowed(f,n));
-      check(Number.isInteger(n.timeout)&&n.timeout>=1&&n.timeout<=3650&&['minutes','hours','days'].includes(n.timeoutUnit),'Invalid wait timeout');
+      check((isExpressionValue(n.timeout)||(Number.isInteger(n.timeout)&&n.timeout>=1&&n.timeout<=3650))&&['minutes','hours','days'].includes(n.timeoutUnit),'Invalid wait timeout');
     }
-    if (n.kind==='wait') check(Number.isInteger(n.amount)&&n.amount>=0 && n.amount<=3650 && ['minutes','hours','days','business days'].includes(n.unit) && (!n.time||time.test(n.time)) && (!n.anchor||allowed(n.anchor)),'Invalid delay');
+    if (n.kind==='wait') check((isExpressionValue(n.amount)||(Number.isInteger(n.amount)&&n.amount>=0&&n.amount<=3650)) && ['minutes','hours','days','business days'].includes(n.unit) && (!n.time||time.test(n.time)) && (!n.anchor||allowed(n.anchor)),'Invalid delay');
     if (n.kind==='foreach') {
       check(typeof n.items==='string'&&allowedPath(n.items),'Choose an array source for each item');
-      check(!n.batchSize || (Number.isInteger(n.batchSize)&&n.batchSize>=1&&n.batchSize<=50),'Batch size must be 1–50');
-      check(!n.maxItems || (Number.isInteger(n.maxItems)&&n.maxItems>=1&&n.maxItems<=1000),'Item limit must be 1–1000');
+      check(!n.batchSize || isExpressionValue(n.batchSize) || (Number.isInteger(n.batchSize)&&n.batchSize>=1&&n.batchSize<=50),'Batch size must be 1–50');
+      check(!n.maxItems || isExpressionValue(n.maxItems) || (Number.isInteger(n.maxItems)&&n.maxItems>=1&&n.maxItems<=1000),'Item limit must be 1–1000');
       check(!n.errorPolicy || ['stop','continue'].includes(n.errorPolicy),'Choose how failed items are handled');
       if(n.skipRules!==undefined) {
         check(Array.isArray(n.skipRules),'Invalid skip conditions');
@@ -92,7 +93,7 @@ export function validate(g:Graph,strict=true) {
     }
     if (n.kind==='search') {
       check(n.source!=='event'&&Object.hasOwn(sources,n.source),'Choose a search source');
-      check(Number.isInteger(n.limit)&&n.limit>=1&&n.limit<=50,'Search limit must be 1–50');
+      check((isExpressionValue(n.limit)||(Number.isInteger(n.limit)&&n.limit>=1&&n.limit<=50)),'Search limit must be 1–50');
       check(!n.filters || Array.isArray(n.filters),'Invalid search filters');
     }
     if (n.kind==='ai') {
@@ -157,7 +158,7 @@ export function matches(n:Data,data:Data,now:Date,bindings=data):boolean {
   return n.join==='any'?n.rules.some(test):n.rules.every(test);
 }
 export function decide(g:Graph,n:Step,data:Data,now:Date) {
-  const yes = matches(n,data,now);
+  n=resolveTypedNode(n,data);const yes = matches(n,data,now);
   const port = n.kind==='condition'?(yes?'yes':'no'):'next';
   const next = outputs(g,n).find(e=>e.port===port)?.to;
   let due = now;
@@ -189,6 +190,7 @@ export function route(g:Graph,n:Step,data:Data,now:Date,loops:Loop[]) {
   return {id:routes[0],ports};
 }
 export function loopItems(n:Step,list:any,data:Data,now:Date,batchSize?:number) {
+  n=resolveTypedNode(n,data);
   const all:Data[]=Array.isArray(list)?list:[];
   let items=all;
   if(n.skipRules?.length) items=items.filter(it=>!matches({rules:n.skipRules,join:n.skipJoin}, {...data,item:it}, now));
@@ -219,10 +221,10 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
   let state:Data = {...data,nodes:{}};
   let input:Data|undefined;
   const put = (extra:Data) => { state = {...state,...extra}; };
-  const step = (node:Step,result:string,port:string,out:Data={port}):Trace => {
+  const step = (node:Step,result:string,port:string,out:Data={port},outcome='ok'):Trace => {
     put({nodes:snapshot(state.nodes,node,out)});
     for(const loop of loops) (loop.visited??=[]).push(node.id);
-    return {id:node.id,kind:node.kind,at:now.toISOString(),result,port};
+    return {id:node.id,kind:node.kind,at:now.toISOString(),result,port,output:JSON.stringify(out),...(outcome!=='ok'?{outcome}:{})};
   };
   const target = (node:Step,port:string) => outputs(g,node).find(e=>e.port===port)?.to;
   const fail = (node:Step,message:string) => {
@@ -255,12 +257,14 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
       if(!testNode) return {trace,input:state};
       input=state;
     }
+    if(n.kind!=='trigger'&&n.disabled){trace.push(step(n,'Disabled · skipped','next',{port:'next'},'skipped'));const next=target(n,'next')||outputs(g,n)[0]?.to;n=next?g.nodes.find(x=>x.id===next):undefined;continue;}
     if(n.kind!=='trigger' && sample.pinned && Object.prototype.hasOwnProperty.call(sample.pinned,n.id)) {
       const out = sample.pinned[n.id] as Data;
       put({nodes:{...(state.nodes||{}),[n.id]:out}});
       trace.push(step(n,'Pinned test data','next',out));
       const id=target(n,'next');n=g.nodes.find(x=>x.id===id);continue;
     }
+    n=resolveTypedNode(n,state);
     const mergeChanges = (nodeId:string,key:string) => {
       const changes = sample[key]?.[nodeId];
       if (changes) state = context(t.source,{...state,...changes},start);
@@ -331,8 +335,11 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
       continue;
     }
     if(n.kind==='transition') {
-      trace.push(step(n,`Would change ${state.status} to ${n.to}`,'next',{id:state.id,previous:state.status,status:n.to}));
-      put({status:n.to});const id=target(n,'next');n=g.nodes.find(x=>x.id===id);continue;
+      try {
+        const taskId=String(n.taskId?interpolate(String(n.taskId),state):state.id||state.entityId||'').trim();check(taskId,'Missing task ID for transition');
+        const out={id:taskId,previous:state.status,status:n.to,entityType:state.entityType||'core_action',entityId:taskId};trace.push(step(n,`Would change ${state.status} to ${n.to}`,'next',out));
+        put({status:n.to});const id=target(n,'next');n=g.nodes.find(x=>x.id===id);continue;
+      } catch(e:any) { if(!fail(n!,e.message)) throw e; continue; }
     }
     if (n.kind==='update') {
       try {
@@ -376,7 +383,7 @@ export function* simulation(g:Graph,sample:Data,until='',crm=false,testNode=fals
           values[key] = field.startsWith('fixed:')?field.slice(6):getPath(state,field);
         }
         const content = interpolate(n.template?.body_text||n.body||n.templateId||'Choose template',values);
-        const missing = n.kind==='email'&&!getPath(state,n.toField||'email')?'email':['campaign','whatsapp'].includes(n.kind)&&!getPath(state,n.phoneField||'phone')?'phone':'';
+        const missing = n.kind==='email'&&!resolveFieldSelection(n.toField||'email',state)?'email':['campaign','whatsapp'].includes(n.kind)&&!resolveFieldSelection(n.phoneField||'phone',state)?'phone':'';
         const selected=crm&&['task','notify'].includes(n.kind)&&n.recipient?yield {node:n,now,state}:{};
         const out=simulatedAction({...n,employee:selected.employee||recipient(n,state)},content,now,{...state,entityType:sources[t.source as Source]});
         trace.push(step(n,`${missing?'Would hold · missing '+missing:'Preview'} · ${n.kind}: ${interpolate(n.subject||'',state)} ${content}`,'next',out));

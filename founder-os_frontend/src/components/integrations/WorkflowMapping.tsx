@@ -6,6 +6,8 @@ import { usePagedQuery } from '@/hooks/usePagedQuery';
 import { labels,path,type Graph } from '@/integrations/workflows';
 import { testStep,useWorkflowPreview,type NodeTest,type Preview,type RecordChoice } from '@/integrations/useWorkflowPreview';
 import { inputClass,textareaClass } from './gateway-ui';
+import { VisualFieldContext } from './WorkflowVisualContext';
+import { VisualExpressionField } from './WorkflowVariableField';
 
 type Binding={fields:{path:string;label:string;value:string}[];preview?:Preview;error?:string};
 const Mapping=createContext<Binding>({fields:[]});
@@ -90,7 +92,13 @@ export function WorkflowMapping({graph,node,source,json,record,choose,children,k
   </Mapping.Provider>;
 }
 
-export function ExpressionField({label,value,change,multiline=false}:{
+export function ExpressionField(props:{label:string;value:string;change:(value:string)=>void;multiline?:boolean}) {
+  const visual=useContext(VisualFieldContext);
+  if(visual) return <VisualExpressionField {...props}/>;
+  return <LegacyExpressionField {...props}/>;
+}
+
+function LegacyExpressionField({label,value,change,multiline=false}:{
   label:string;value:string;change:(value:string)=>void;multiline?:boolean;
 }) {
   const {preview,fields,error}=useContext(Mapping);

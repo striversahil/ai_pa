@@ -2,6 +2,7 @@ import { requireInput as check } from '../ap-flow/messaging/pure';
 import { getPath,interpolate } from './expressions';
 import type { Data,Step } from './engine';
 import { timeAt } from './calendar';
+import { isExpressionValue,resolveTypedNode } from './typed-values';
 
 // Branches are exclusive. A join continues the branch actually taken;
 // append and match combine snapshots already produced on that path.
@@ -57,7 +58,7 @@ export function mergeOutput(n:Step,data:Data) {
 
 export function validateExtra(n:Step,source:string) {
   for(const [value,max] of [[n.expires,525600],[n.retries,5],[n.retryMinutes,1440]]) {
-    if(value!=null) check(Number.isInteger(value)&&value>=0&&value<=max,`Invalid retry or timeout on ${n.label||n.kind}`);
+    if(value!=null) check(isExpressionValue(value)||(Number.isInteger(value)&&value>=0&&value<=max),`Invalid retry or timeout on ${n.label||n.kind}`);
   }
   if(n.kind==='merge') {
     check(['branch','append','match','position','combine'].includes(n.mode),'Choose a merge strategy');
@@ -70,11 +71,12 @@ export function validateExtra(n:Step,source:string) {
   check(source==='work','SLA requires the work (CRM tasks) trigger');
   check(!n.clock||['continuous','company','shift'].includes(n.clock),'Invalid SLA calendar');
   if(n.clock==='company') check(n.open&&n.close&&n.open!==n.close,'Set company opening and closing times');
-  if(n.ackMinutes) check(Number.isSafeInteger(n.ackMinutes)&&n.ackMinutes>0&&n.ackMinutes<=525600,'Invalid acknowledgement time');
+  const typedOk=(v:unknown,min:number,max:number)=>isExpressionValue(v)||(Number.isSafeInteger(v)&&Number(v)>=min&&Number(v)<=max);
+  if(n.ackMinutes) check(typedOk(n.ackMinutes,1,525600),'Invalid acknowledgement time');
   if(n.ackBody) check(typeof n.ackBody==='string'&&n.ackBody.length<=1000,'Enter the acknowledgement template');
-  if(n.headAfter) check(Number.isSafeInteger(n.headAfter)&&n.headAfter>n.after,'Head escalation must follow manager escalation');
+  if(n.headAfter) check(isExpressionValue(n.headAfter)||isExpressionValue(n.after)||Number(n.headAfter)>Number(n.after),'Head escalation must follow manager escalation');
   if(n.head) check(typeof n.head==='string'&&n.head.length<=1000,'Enter the head escalation template');
-  check([n.before,n.after,n.minutes].every(m=>Number.isSafeInteger(m)&&m>=0&&m<=525600)&&n.after>0,'Check SLA offsets in minutes');
+  check([n.before,n.after,n.minutes].every(m=>typedOk(m,0,525600))&&(isExpressionValue(n.after)||n.after>0),'Check SLA offsets in minutes');
   check([n.reminder,n.breach,n.escalation].every(s=>typeof s==='string'&&s.trim()&&s.length<=1000),'Enter all three SLA templates');
 }
 
@@ -115,6 +117,7 @@ export function aggregate(n:Step,state:Data) {
 }
 
 export function slaPlan(n:Step,data:Data) {
+  n=resolveTypedNode(n,data);
   if(!['OPEN','ACKNOWLEDGED','IN_PROGRESS','BLOCKED'].includes(data.status)) return {due:'',alerts:[],ackDue:'',status:'closed',done:[] as string[]};
   const due=n.minutes?timeAt(n,data,n.minutes):Date.parse(data.dueAt);
   check(Number.isFinite(due),'Task has no valid due date. Set a deadline in minutes.');

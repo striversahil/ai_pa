@@ -1,6 +1,7 @@
 import { type Library,type Rule,type Step } from '@/integrations/workflows';
 import { Conditions,type Patch } from './WorkflowConditions';
 import { ExpressionField } from './WorkflowMapping';
+import { VisualNumberField } from './WorkflowVariableField';
 import { inputClass as input,selectClass as select,textareaClass } from './gateway-ui';
 
 const options=(items:string[])=>items.map(k=><option key={k} value={k}>{k}</option>);
@@ -26,7 +27,7 @@ export function AdvancedConfig({n,patch,library,fields}:{n:Step;patch:Patch;libr
     <p>Rechecks on every cron tick. Branch <b>received</b> when matched, otherwise <b>timeout</b>.</p>
     <Conditions group={{rules:n.rules,join:n.join}} patch={patch} fields={fields} ops={library.ops}/>
     <div className="grid grid-cols-2 gap-2">
-      <label>Timeout<input className={input} type="number" min={1} value={String(n.timeout??2)} onChange={e=>edit('timeout',Number(e.target.value))}/></label>
+      <VisualNumberField label="Timeout" value={(n.timeout as number|string|undefined)??2} change={value=>edit('timeout',value)}/>
       <label>Unit<select className={select} value={n.timeoutUnit||'days'} onChange={e=>edit('timeoutUnit',e.target.value)}>{options(['minutes','hours','days'])}</select></label>
     </div>
   </>;
@@ -34,15 +35,15 @@ export function AdvancedConfig({n,patch,library,fields}:{n:Step;patch:Patch;libr
     <label>CRM source<select className={select} value={n.source||'customer'} onChange={e=>patch({source:e.target.value,rules:[]})}>{options(Object.keys(library.fields))}</select></label>
     <p>Finds matching records and exposes them as <code>records</code> for a For each node. Limit 1–50.</p>
     <Conditions group={{rules:n.rules,join:n.join}} patch={patch} fields={library.fields[n.source||'customer']||[]} ops={library.ops}/>
-    <label>Limit<input className={input} type="number" min={1} max={50} value={String(n.limit??20)} onChange={e=>edit('limit',Number(e.target.value))}/></label>
+    <VisualNumberField label="Limit" value={(n.limit as number|string|undefined)??20} change={value=>edit('limit',value)}/>
     <label>Order<select className={select} value={String(n.sort||'newest')} onChange={e=>edit('sort',e.target.value)}>{options(['newest','oldest'])}</select></label>
   </>;
   if (n.kind==='foreach') {
     const skipRules=(n.skipRules as Rule[]|undefined)||[];
     return <>
       <div className="grid grid-cols-2 gap-2">
-        <label>Batch size<input className={input} type="number" min={1} max={50} value={String(n.batchSize??1)} onChange={e=>edit('batchSize',Number(e.target.value))}/></label>
-        <label>Item limit · 0 = all<input className={input} type="number" min={1} max={1000} value={String(Number(n.maxItems||0))} onChange={e=>edit('maxItems',Math.max(0,Number(e.target.value)))}/></label>
+        <VisualNumberField label="Batch size" value={(n.batchSize as number|string|undefined)??1} change={value=>edit('batchSize',value)}/>
+        <VisualNumberField label="Item limit · 0 = all" value={(n.maxItems as number|string|undefined)??0} change={value=>edit('maxItems',typeof value==='number'?Math.max(0,value):value)}/>
       </div>
       <label>When an item fails<select className={select} value={String(n.errorPolicy||'stop')} onChange={e=>edit('errorPolicy',e.target.value)}>{options(['stop','continue'])}</select></label>
       <p>Each iteration exposes <code>{'{{item}}'}</code>, <code>{'{{item.field}}'}</code> and <code>{'{{index}}'}</code>. <b>stop</b> pauses the run for review; <b>continue</b> records the failure and moves to the next item. Connect <b>next</b> to the repeated body and <b>done</b> after the loop. Use Collect in the inspector to save per-item results.</p>

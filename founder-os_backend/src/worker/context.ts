@@ -63,6 +63,8 @@ export type Bindings = {
   ALLOWED_ORIGINS?: string;
   /** Synthetic read audit toggle: 'off' disables database.read/api.read writes. */
   EVENT_READ_CAPTURE?: string;
+  /** Staged rollout switch for the visual workflow builder. Defaults to off. */
+  WORKFLOW_VISUAL_EDITOR?: string;
   TOKEN_WEBHOOK_KEY?: string;
   LINKEDIN_CLIENT_ID?: string;
   LINKEDIN_CLIENT_SECRET?: string;

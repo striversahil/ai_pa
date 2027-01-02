@@ -5,6 +5,7 @@ import { labels,type Library,type Step } from '@/integrations/workflows';
 import { Conditions,type Patch } from './WorkflowConditions';
 import { AdvancedConfig } from './WorkflowAdvancedConfig';
 import { ExpressionField } from './WorkflowMapping';
+import { VisualNumberField } from './WorkflowVariableField';
 import { inputClass as input,selectClass as select,textareaClass } from './gateway-ui';
 
 const options=(items:string[])=>items.map(k=><option key={k} value={k}>{k}</option>);
@@ -28,11 +29,13 @@ function TemplateFields({account,n,patch,fields,sandbox}:{account:string;n:Step;
   </>;
 }
 
-export function Inspector({n,patch,source,library,account,nodes}:{n:Step;patch:Patch;source:string;library:Library;account:string;nodes:Step[]}) {
+export function Inspector({n,patch,source,library,account,nodes,hideHeader=false,hideName=false}:{n:Step;patch:Patch;source:string;library:Library;account:string;nodes:Step[];hideHeader?:boolean;hideName?:boolean}) {
   const fields=library.fields[source]||[];
   const lists=nodes.filter(s=>s.id!==n.id&&['search','merge','aggregate','foreach','filter'].includes(s.kind));
   const edit=(key:string,value:unknown)=>patch({[key]:value});
-  const text=(key:string,name:string,type='text')=><label>{name}<input className={input} type={type} value={String(n[key]??'')} onChange={e=>edit(key,type==='number'?Number(e.target.value):e.target.value)}/></label>;
+  const text=(key:string,name:string,type='text')=>type==='number'
+    ? <VisualNumberField label={name} value={n[key] as number|string|undefined} change={value=>edit(key,value)}/>
+    : <label>{name}<input className={input} type={type} value={String(n[key]??'')} onChange={e=>edit(key,e.target.value)}/></label>;
   const choose=(key:string,name:string,items:string[])=><label>{name}<select className={select} value={String(n[key]||'')} onChange={e=>edit(key,e.target.value)}>{options(items)}</select></label>;
   const toggle=(key:string,name:string)=><label><input type="checkbox" checked={!!n[key]} onChange={e=>edit(key,e.target.checked)}/> {name}</label>;
   const events=library.businessEvents?.[source]||[];
@@ -51,8 +54,8 @@ export function Inspector({n,patch,source,library,account,nodes}:{n:Step;patch:P
     </>;
   };
   return <section className="space-y-3 text-xs [&_label]:block [&_label]:space-y-1">
-    <div className="flex items-center justify-between gap-2"><strong className="text-base">{labels[n.kind]}</strong>{n.kind!=='trigger'&&<label className="flex items-center gap-1 text-[10px]"><input type="checkbox" checked={!!n.disabled} onChange={e=>edit('disabled',e.target.checked)}/> Disabled</label>}</div>
-    {text('label','Node name')}
+    {!hideHeader&&<div className="flex items-center justify-between gap-2"><strong className="text-base">{labels[n.kind]}</strong>{n.kind!=='trigger'&&<label className="flex items-center gap-1 text-[10px]"><input type="checkbox" checked={!!n.disabled} onChange={e=>edit('disabled',e.target.checked)}/> Disabled</label>}</div>}
+    {!hideName&&text('label','Node name')}
     {n.kind==='trigger'&&<>
       <label>CRM source<select disabled={library.root===false} className={select} value={source} onChange={e=>patch({source:e.target.value,rules:[],mode:e.target.value==='payments'?'schedule':'created',field:'id',eventType:''})}>{options(Object.keys(library.fields))}</select></label>
       <label>Start when<select className={select} value={String(n.mode||'created')} onChange={e=>{const mode=e.target.value;patch({mode,...(mode==='business'?{eventType:n.eventType||events[0]||''}:{})});}}>{options(modes)}</select></label>
@@ -120,8 +123,8 @@ export function Inspector({n,patch,source,library,account,nodes}:{n:Step;patch:P
     {['task','notify'].includes(n.kind)&&recipientFields('Recipient')}
     {n.kind==='task'&&text('hours','Due in hours','number')}
     {n.kind==='email'&&<ExpressionField label="Subject" value={n.subject||''} change={subject=>patch({subject})}/>}
-    {n.kind==='email'&&text('toField','Recipient field (blank = email; e.g. item.email)')}
-    {n.kind==='whatsapp'&&text('phoneField','Phone field (blank = phone; e.g. item.phone)')}
+    {n.kind==='email'&&<ExpressionField label="Recipient email field (blank = email)" value={String(n.toField||'')} change={toField=>edit('toField',toField)}/>}
+    {n.kind==='whatsapp'&&<ExpressionField label="Phone field (blank = phone)" value={String(n.phoneField||'')} change={phoneField=>edit('phoneField',phoneField)}/>}
     {['email','task','notify'].includes(n.kind)&&<ExpressionField label={n.kind==='task'?'Task title':'Text'} multiline value={n.body||''} change={body=>patch({body})}/>}
     {['campaign','whatsapp'].includes(n.kind)&&<>
       {choose('purpose','Consent purpose',n.kind==='campaign'?['marketing']:['quotation','followup','payment','dispatch','marketing'])}

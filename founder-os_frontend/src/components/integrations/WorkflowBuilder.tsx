@@ -3,14 +3,18 @@ import { useEffect,useState,useRef,useMemo } from 'react';
 import { ReactFlow,Background,Controls,MiniMap,Handle,Position,MarkerType } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Clock3,GitBranch,Zap,Mail,MessageCircle,Megaphone,Bell,SquareCheck,StickyNote,Octagon,Hand,Undo2,Redo2,Play,Plus,
-  Sparkles,Repeat,Hourglass,Database,Pencil,Workflow as WorkflowIcon,Braces,Merge,AlarmClock,ListFilter,LayoutGrid,Search } from 'lucide-react';
+  Sparkles,Repeat,Hourglass,Database,Pencil,Workflow as WorkflowIcon,Braces,Merge,AlarmClock,ListFilter,LayoutGrid,Search,
+  CheckCircle2,XCircle,MinusCircle,Power,Maximize2,X } from 'lucide-react';
 import { Button,Modal } from '@/components/ui';
 import { useUnsavedWork } from '@/hooks/useUnsavedWork';
 import { command,crmGraph,crmNode,getCases,getDraft,labels,makeStep,ports,type Draft,type Graph,type Library,type Step,type Trace } from '@/integrations/workflows';
 import { useWorkflowEditor } from '@/integrations/useWorkflowEditor';
 import { edgeId,insertOnEdge } from '@/integrations/workflow-editor';
-import { testInput,type RecordChoice } from '@/integrations/useWorkflowPreview';
+import { testInput,type NodeTest,type RecordChoice } from '@/integrations/useWorkflowPreview';
 import { WorkflowMapping } from './WorkflowMapping';
+import { WorkflowNodeEditor } from './WorkflowNodeEditor';
+import { WorkflowCanvasEdge } from './WorkflowCanvasEdge';
+import { WorkflowRunConsole } from './WorkflowRunConsole';
 import { Inspector } from './WorkflowInspector';
 import { inputClass,selectClass,textareaClass } from './gateway-ui';
 
@@ -35,17 +39,40 @@ function tileText(n:Step) {
   if(n.kind==='approval') return n.body||'approval';
   return n.template?.name||n.subject||n.body||n.purpose||labels[n.kind];
 }
-function Tile({data}:{data:{step:Step;active:boolean;hit:boolean}}) {
+type TileData={step:Step;active:boolean;hit:boolean;visual?:boolean;traceInfo?:Trace;onEdit?:()=>void};
+const nodeStatus=(n:Step,data:TileData)=>({
+  tone:data.traceInfo?(data.traceInfo.port==='error'||['error','held','uncertain'].includes(String(data.traceInfo.outcome||''))?'failed':data.traceInfo.outcome==='skipped'?'skipped':['waiting','approval','paused'].includes(String(data.traceInfo.outcome||''))||data.traceInfo.kind==='wait'?'waiting':'success'):n.disabled?'disabled':'idle',
+  icon:data.traceInfo?(data.traceInfo.port==='error'||['error','held','uncertain'].includes(String(data.traceInfo.outcome||''))?<XCircle size={16}/>:data.traceInfo.outcome==='skipped'?<MinusCircle size={16}/>:['waiting','approval','paused'].includes(String(data.traceInfo.outcome||''))||data.traceInfo.kind==='wait'?<Clock3 size={16}/>:<CheckCircle2 size={16}/>):n.disabled?<Power size={14}/>:null,
+  ring:data.active?'ring-2 ring-indigo-500':data.hit?'ring-2 ring-teal-500':'',
+});
+function Tile({data}:{data:TileData}) {
   const n:Step=data.step;
-  return <div className={`w-[205px] rounded-2xl border border-[var(--border-card)] p-3 shadow-sm ${n.kind==='note'?'bg-amber-100 text-slate-800':'bg-[var(--bg-card)]'} ${data.active?'ring-2 ring-indigo-500':data.hit?'ring-2 ring-teal-500':''}`}>
+  const status=nodeStatus(n,data);
+  if(data.visual) {
+    const statusColor=status.tone==='failed'?'text-rose-500':status.tone==='success'?'text-teal-500':status.tone==='waiting'?'text-amber-500':'text-slate-400';
+    const border=status.tone==='failed'?'border-rose-500/60':status.tone==='success'?'border-teal-500/60':status.tone==='waiting'?'border-amber-500/60':status.tone==='skipped'||status.tone==='disabled'?'border-dashed border-slate-400/50':'border-[var(--border-card)]';
+    return <div className={`group flex w-[196px] flex-col items-center ${n.disabled?'opacity-65':''}`}>
+      <div className={`relative w-[182px] rounded-2xl border-2 bg-[var(--bg-card)] p-3 shadow-sm transition ${border} ${status.ring} ${n.kind==='note'?'bg-amber-100 text-slate-800':''}`}>
+        {!['trigger','note'].includes(n.kind)&&<Handle type="target" position={Position.Left} style={{height:12,width:12,background:'var(--text-tertiary)'}}/>}
+        <div className="flex items-center gap-2">{symbol(n.kind)}<div className="min-w-0 flex-1"><div className="text-[9px] uppercase tracking-wider opacity-60">{labels[n.kind]}</div><div className="truncate text-[10px] opacity-70">{tileText(n)}</div></div></div>
+        {data.onEdit&&<button type="button" aria-label={`Edit ${n.label||n.kind}`} title="Open node editor" className="absolute -right-2 -top-2 rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] p-1.5 text-indigo-500 opacity-0 shadow-sm transition hover:bg-indigo-500 hover:text-white focus:opacity-100 group-hover:opacity-100" onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();data.onEdit?.();}}><Pencil size={12}/></button>}
+        {status.icon&&<span className={`absolute -bottom-2 -right-2 rounded-full border border-[var(--border-card)] bg-[var(--bg-card)] p-0.5 leading-none ${statusColor}`}>{status.icon}</span>}
+        {ports(n.kind).map((k,i,list)=>{const fail=['no','error','timeout'].includes(k);
+          return <Handle title={k} key={k} id={k} type="source" position={Position.Right} style={{top:`${(i+.5)/list.length*100}%`,height:12,width:12,background:fail?'#e56e58':k==='done'?'#d99a1e':'#089e91'}}/>;})}
+      </div>
+      <span className="mt-1.5 max-w-[192px] truncate rounded-md bg-[var(--bg-card)] px-2 py-0.5 text-center text-[11px] font-medium shadow-sm">{n.label||labels[n.kind]}</span>
+    </div>;
+  }
+  return <div className={`group w-[205px] rounded-2xl border border-[var(--border-card)] p-3 shadow-sm ${n.kind==='note'?'bg-amber-100 text-slate-800':'bg-[var(--bg-card)]'} ${data.active?'ring-2 ring-indigo-500':data.hit?'ring-2 ring-teal-500':''}`}>
     {!['trigger','note'].includes(n.kind)&&<Handle type="target" position={Position.Left}/>}
-    <div className="flex items-center gap-2">{symbol(n.kind)}<div className="min-w-0"><div className="text-[9px] uppercase tracking-wider opacity-60">{labels[n.kind]}</div><strong className="block truncate text-xs">{n.label||tileText(n)}</strong></div></div>
+    <div className="flex items-center gap-2">{symbol(n.kind)}<div className="min-w-0"><div className="text-[9px] uppercase tracking-wider opacity-60">{labels[n.kind]}</div><strong className="block truncate text-xs">{n.label||tileText(n)}</strong></div>{data.onEdit&&<button type="button" aria-label={`Edit ${n.label||n.kind}`} title="Open node editor" className="ml-auto rounded p-1 text-indigo-500 opacity-0 hover:bg-indigo-500/10 focus:opacity-100 group-hover:opacity-100" onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();data.onEdit?.();}}><Pencil size={13}/></button>}</div>
     {n.label&&<p className="mt-1 truncate text-[10px] opacity-70">{tileText(n)}</p>}
     {ports(n.kind).map((k,i,list)=>{const fail=['no','error','timeout'].includes(k);
       return <Handle title={k} key={k} id={k} type="source" position={Position.Right} style={{top:`${(i+.5)/list.length*100}%`,height:11,width:11,background:fail?'#e56e58':k==='done'?'#d99a1e':'#089e91'}}/>;})}
   </div>;
 }
 const nodeTypes={step:Tile};
+const edgeTypes={step:WorkflowCanvasEdge};
 const sample={now:'2027-01-04T10:00:00+05:30',client:'Example Industries',number:'TEST-1',status:'sent',total:150000,createdAt:'2027-01-04T10:00:00+05:30',email:'test@example.com',phone:null,overdueAmount:75000,replied:false,changes:{}};
 export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;library:Library;accounts:string[];close:()=>void}) {
   const [draft,setDraft]=useState(initial),[choice,choose]=useState<RecordChoice>();
@@ -56,6 +83,11 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const [busy,lock]=useState(false),[notice,say]=useState(''),[trace,show]=useState<Trace[]>([]);
   const [findOpen,setFindOpen]=useState(false),[findQuery,setFindQuery]=useState('');
   const [validation,setValidation]=useState<{valid:boolean;errors:string[]}|null>(null);
+  const visual=library.features?.visualEditor===true;
+  const [editing,setEditing]=useState<string|undefined>();
+  const [libraryOpen,setLibraryOpen]=useState(false);
+  const [insertTarget,setInsertTarget]=useState<string|undefined>();
+  const [nodeTests,setNodeTests]=useState<Record<string,{graphKey:string;result?:NodeTest;error?:string}>>({});
   const [cases,casesSet]=useState<{name:string;sample:string}[]>([]),[caseName,caseTitle]=useState('');
   useEffect(()=>{if(!draft.id||!testing)return;let live=true;getCases(draft.id).then(rows=>{if(live)casesSet(rows);}).catch(()=>undefined);return()=>{live=false;};},[draft.id,testing]);
   const recoveryKey=`workflow-draft:${initial.id||`new:${initial.graph.name}`}`;
@@ -72,7 +104,7 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
   const active=selection.length===1?selection[0]:undefined;
   const source=g.nodes.find(n=>n.kind==='trigger')!.source!;
   const record=choice?.source===source?choice:undefined;
-  const flow=useRef<{screenToFlowPosition:(p:{x:number;y:number})=>{x:number;y:number}}|null>(null);
+  const flow=useRef<{screenToFlowPosition:(p:{x:number;y:number})=>{x:number;y:number};fitView?:()=>void}|null>(null);
   const chosen=g.nodes.find(n=>n.id===active);
   const connections=g.edges.filter(e=>selection.includes(edgeId(e))).length;
   const selectedEdge=selection.length===1?g.edges.find(e=>edgeId(e)===selection[0]):undefined;
@@ -93,11 +125,22 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     const node=makeStep(kind,crypto.randomUUID(),p.x,p.y);
     update({...g,nodes:[...g.nodes,node]},[node.id]);test(false);
   }
-  function insertBetween(kind:string) {
-    if(!selectedEdge||!canEdit) return;
-    const from=g.nodes.find(n=>n.id===selectedEdge.from),to=g.nodes.find(n=>n.id===selectedEdge.to);
+  function insertBetween(kind:string,target?:string) {
+    const edge=target?g.edges.find(e=>edgeId(e)===target):selectedEdge;
+    if(!edge||!canEdit||!Object.hasOwn(labels,kind)||kind==='trigger'||(crmOnly&&!crmNode(kind))) return;
+    const from=g.nodes.find(n=>n.id===edge.from),to=g.nodes.find(n=>n.id===edge.to);
     const node=makeStep(kind,crypto.randomUUID(),((from?.x||0)+(to?.x||240))/2,((from?.y||0)+(to?.y||0))/2);
-    update(insertOnEdge(g,selectedEdge,node),[node.id]);test(false);
+    update(insertOnEdge(g,edge,node),[node.id]);test(false);setInsertTarget(undefined);setLibraryOpen(false);
+  }
+  function startInsert(target?:string) {
+    const id=target??(selectedEdge?edgeId(selectedEdge):undefined);
+    if(!id||!canEdit) return;
+    editor.select([id]);setInsertTarget(id);setLibraryOpen(true);
+  }
+  function addFromLibrary(kind:string) {
+    if(insertTarget) {insertBetween(kind,insertTarget);return;}
+    add(kind);
+    if(visual)setLibraryOpen(false);
   }
   function pinOutput(node:string,output:unknown) {
     try {
@@ -105,6 +148,12 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       fixture(JSON.stringify({...data,pinned:{...(data.pinned||{}),[node]:output}},null,2));
       say(`Pinned output for ${node}. It will be reused when testing previews.`);
     } catch { say('Test JSON is invalid; fix it before pinning output'); }
+  }
+  function unpinOutput(node:string) {
+    try {
+      const data=JSON.parse(json);const pinned={...(data.pinned||{})};delete pinned[node];
+      fixture(JSON.stringify({...data,pinned},null,2));say(`Unpinned output for ${node}`);
+    } catch { say('Test JSON is invalid; fix it before unpinning output'); }
   }
   function findNext() {
     const q=findQuery.trim().toLowerCase();if(!q) return;
@@ -115,7 +164,11 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     try { const result=await command('validate',{graph:g}) as unknown as {valid:boolean;errors:string[]};setValidation({valid:!!result.valid,errors:result.errors||[]});review(true); }
     catch(e){setValidation({valid:false,errors:[e instanceof Error?e.message:'Validation failed']});review(true);}
   }
-  const nodes=useMemo(()=>g.nodes.map(n=>({id:n.id,type:'step',selected:selection.includes(n.id),position:{x:n.x,y:n.y},data:{step:n,active:selection.includes(n.id),hit:trace.some(s=>s.id===n.id)}})),[g,selection,trace]);
+  const openEditor=(id:string)=>{if(!visual)return;editor.select([id]);setEditing(id);setLibraryOpen(false);};
+  const nodes=useMemo(()=>g.nodes.map(n=>{
+    const traceInfo=[...trace].reverse().find(s=>s.id===n.id);
+    return {id:n.id,type:'step',selected:selection.includes(n.id),position:{x:n.x,y:n.y},data:{step:n,active:selection.includes(n.id),hit:!!traceInfo,visual,traceInfo,onEdit:visual?()=>openEditor(n.id):undefined}};
+  }),[g,selection,trace,visual]);
   async function run(fn:()=>Promise<void>) {
     lock(true);say('');try{await fn();}catch(e){say(e instanceof Error?e.message:'Could not complete action');}finally{lock(false);}
   }
@@ -154,11 +207,13 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
       <button title="Redo" disabled={!editor.canRedo} onClick={()=>editor.history(false)}><Redo2 size={16}/></button>
       <button title="Find node (Ctrl/⌘ F)" onClick={()=>setFindOpen(!findOpen)}><Search size={15}/></button>
       {canEdit&&<button title="Auto-arrange nodes" disabled={busy} onClick={editor.layout}><LayoutGrid size={15}/></button>}
-      {canEdit&&selectedEdge&&<button title="Insert a step on the selected connection" className="rounded bg-indigo-500/10 px-2 py-1 text-indigo-500" onClick={()=>insertBetween('wait')}>Insert wait</button>}
+      {visual&&<button title="Fit workflow to canvas" onClick={()=>flow.current?.fitView?.()}><Maximize2 size={15}/></button>}
+      {canEdit&&selectedEdge&&(!visual?<button title="Insert a step on the selected connection" className="rounded bg-indigo-500/10 px-2 py-1 text-indigo-500" onClick={()=>insertBetween('wait')}>Insert wait</button>
+        :<button title="Insert a step on the selected connection" className="rounded bg-indigo-500/10 px-2 py-1 text-indigo-500" onClick={()=>startInsert()}>Insert step…</button>)}
       {!!draft.versions?.length&&<select className={`${selectClass} max-w-32`} value="" onChange={e=>{const v=e.target.value;if(v)void run(async()=>update((await getDraft(draft.id!,v)).graph));}}><option value="">Restore…</option>{draft.versions.map(v=><option key={v.revision} value={v.revision}>Version {v.revision}</option>)}</select>}
       <a className="px-2" download="workflow.json" href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(g,null,2))}`}>Export</a>
       {canEdit&&<Button size="sm" variant="secondary" disabled={busy||!dirty} onClick={()=>void run(save)}>Save draft</Button>}
-      <Button size="sm" variant="secondary" icon={<Play size={13}/>} onClick={()=>test(!testing)}>{testing?'Configure':'Test workflow'}</Button>
+      <Button size="sm" variant="secondary" icon={<Play size={13}/>} onClick={()=>test(!testing)}>{visual?(testing?'Hide test console':'Test workflow'):(testing?'Configure':'Test workflow')}</Button>
       {canPublish&&<Button size="sm" disabled={busy||dirty||library.sandbox||!!draft.versions?.some(v=>v.revision===draft.revision)} onClick={()=>void openReview()}>Publish & activate</Button>}
     </header>
     {findOpen&&<div className="flex items-center gap-2 border-b border-[var(--border-card)] bg-[var(--bg-input)] px-4 py-2"><Search size={13}/><input autoFocus aria-label="Find a node" className={`${inputClass} max-w-64`} placeholder="Find node by name, ID or type" value={findQuery} onChange={e=>setFindQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')findNext();if(e.key==='Escape')setFindOpen(false);}}/><button className="text-indigo-500" onClick={findNext}>Find next</button><button className="ml-auto" onClick={()=>setFindOpen(false)}>Close</button></div>}
@@ -179,30 +234,43 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
     {recovery&&<div role="status" className="flex flex-wrap items-center gap-3 bg-amber-500/10 px-4 py-2 text-amber-700">Unsaved draft recovered from {new Date(recovery.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})} IST.
       <Button size="sm" variant="secondary" onClick={()=>{update(recovery.graph);setRecovery(null);}}>Restore draft</Button>
       <button onClick={()=>{localStorage.removeItem(recoveryKey);setRecovery(null);}}>Discard recovery</button></div>}
-    <div ref={root} className="flex min-h-0 flex-1">
-      {canEdit&&<aside className="w-48 space-y-2 overflow-auto p-3"><strong>Node library</strong><p className="text-[10px] opacity-60">Drag or click to add</p>
+    <div ref={root} className="relative flex min-h-0 flex-1">
+      {canEdit&&(!visual||libraryOpen)&&<aside className={visual
+        ?'absolute bottom-2 left-2 top-2 z-20 w-56 space-y-2 overflow-auto rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] p-3 shadow-xl'
+        :'w-48 space-y-2 overflow-auto p-3'}>
+        <div className="flex items-center justify-between gap-2"><strong>Node library</strong>{visual&&<button type="button" aria-label="Close node library" onClick={()=>{setLibraryOpen(false);setInsertTarget(undefined);}}><X size={13}/></button>}</div>
+        <p className="text-[10px] opacity-60">{insertTarget?'Choose a step to insert on this connection':'Drag or click to add'}</p>
+        {insertTarget&&<button type="button" className="text-[10px] text-indigo-500" onClick={()=>setInsertTarget(undefined)}>Cancel insert</button>}
         <input className={inputClass} type="search" placeholder="Search nodes" aria-label="Search nodes" value={query} onChange={e=>search(e.target.value)}/>
         {Object.keys(labels).slice(1).filter(k=>(!crmOnly||crmNode(k))&&!(source==='work'&&k==='task')&&!(library.root===false&&k==='run_workflow')
-          &&`${k} ${labels[k]} ${{wait:'delay',foreach:'loop',condition:'branch',sla:'reminder breach escalation',notify:'notification'}[k]||''}`.toLowerCase().includes(query.trim().toLowerCase())).map(k=><button key={k} className="flex w-full items-center gap-2 rounded-xl p-1 text-left hover:bg-indigo-500/10" draggable onDragStart={e=>e.dataTransfer.setData('application/workflow',k)} onClick={()=>add(k)}>{symbol(k)}{labels[k]}</button>)}
+          &&`${k} ${labels[k]} ${{wait:'delay',foreach:'loop',condition:'branch',sla:'reminder breach escalation',notify:'notification'}[k]||''}`.toLowerCase().includes(query.trim().toLowerCase())).map(k=><button key={k} className="flex w-full items-center gap-2 rounded-xl p-1 text-left hover:bg-indigo-500/10" draggable onDragStart={e=>e.dataTransfer.setData('application/workflow',k)} onClick={()=>addFromLibrary(k)}>{symbol(k)}{labels[k]}</button>)}
         {!crmOnly&&<label>Connection<select className={selectClass} value={g.account} onChange={e=>update({...g,account:e.target.value})}><option value="">CRM only</option>{accounts.map(a=><option key={a}>{a}</option>)}</select></label>}
       </aside>}
-      <div className="min-w-0 flex-1 bg-[var(--bg-input)]" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();add(e.dataTransfer.getData('application/workflow'),flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}));}}>
-        <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} nodes={nodes} fitView minZoom={0.15} maxZoom={1.5} deleteKeyCode={null}
-          nodesDraggable={canEdit} nodesConnectable={canEdit} onInit={instance=>{flow.current=instance;}} onNodesChange={change} onEdgesChange={change}
-          multiSelectionKeyCode={['Shift','Control','Meta']} selectionKeyCode={null}
-          onConnect={c=>{const port=c.sourceHandle||'next';if(g.edges.some(e=>e.from===c.source&&e.port===port&&e.to!==c.target)&&!window.confirm('Replace the existing connection from this output?'))return;update({...g,edges:[...g.edges.filter(e=>e.from!==c.source||e.port!==port),{from:c.source,to:c.target,port}]});}}
-          onEdgeDoubleClick={(_,edge)=>update({...g,edges:g.edges.filter(e=>edgeId(e)!==edge.id)})}
-          edges={g.edges.map(e=>{
-            const id=edgeId(e),selected=selection.includes(id);
-            return {id,selected,source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,
-              animated:trace.some(s=>s.id===e.from&&s.port===e.port),
-              style:{stroke:selected?'var(--color-accent)':['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:selected?4:2},
-              markerEnd:{type:MarkerType.ArrowClosed}};
-          })}>
-          <Background gap={21}/><Controls/><MiniMap pannable zoomable/>
-        </ReactFlow>
+      <div className="flex min-w-0 flex-1 flex-col bg-[var(--bg-input)]">
+        <div className="relative min-h-0 flex-1" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const kind=e.dataTransfer.getData('application/workflow');if(!kind)return;add(kind,flow.current?.screenToFlowPosition({x:e.clientX,y:e.clientY}));if(visual){setLibraryOpen(false);setInsertTarget(undefined);}}}>
+          {visual&&canEdit&&!libraryOpen&&<button type="button" className="absolute left-3 top-3 z-[5] inline-flex items-center gap-1 rounded-xl border border-[var(--border-card)] bg-[var(--bg-card)] px-3 py-1.5 font-semibold text-indigo-500 shadow-sm hover:border-indigo-500" onClick={()=>{setLibraryOpen(true);setInsertTarget(undefined);}}><Plus size={14}/> Add step</button>}
+          {visual&&!libraryOpen&&<div className="pointer-events-none absolute bottom-3 left-1/2 z-[5] -translate-x-1/2 rounded-lg bg-[var(--bg-card)]/90 px-3 py-1 text-[10px] opacity-70 shadow-sm">Double-click a node to configure · drag a field into a Variable input · + inserts a step</div>}
+          <ReactFlow key={draft.id||'draft'} nodeTypes={nodeTypes} edgeTypes={visual?edgeTypes:undefined} nodes={nodes} edges={g.edges.map(e=>{
+              const id=edgeId(e),selected=selection.includes(id);
+              return {id,selected,type:visual?'step':undefined,data:visual?{canEdit,onInsert:(target:string)=>startInsert(target)}:undefined,
+                source:e.from,target:e.to,sourceHandle:e.port,label:e.port==='next'?'':e.port,
+                animated:trace.some(s=>s.id===e.from&&s.port===e.port),
+                style:{stroke:selected?'var(--color-accent)':['no','error','timeout'].includes(e.port)?'#e56e58':e.port==='done'?'#d99a1e':'#089e91',strokeWidth:selected?4:2},
+                markerEnd:{type:MarkerType.ArrowClosed}};
+            })} fitView minZoom={0.15} maxZoom={1.5} deleteKeyCode={null}
+            nodesDraggable={canEdit} nodesConnectable={canEdit} onInit={instance=>{flow.current=instance;}} onNodesChange={change} onEdgesChange={change}
+            onNodeDoubleClick={(_,node)=>openEditor(node.id)} multiSelectionKeyCode={['Shift','Control','Meta']} selectionKeyCode={null}
+            onConnect={c=>{const port=c.sourceHandle||'next';if(g.edges.some(e=>e.from===c.source&&e.port===port&&e.to!==c.target)&&!window.confirm('Replace the existing connection from this output?'))return;update({...g,edges:[...g.edges.filter(e=>e.from!==c.source||e.port!==port),{from:c.source,to:c.target,port}]});}}
+            onEdgeDoubleClick={(_,edge)=>update({...g,edges:g.edges.filter(e=>edgeId(e)!==edge.id)})}>
+            <Background gap={21}/><Controls showInteractive={false}/><MiniMap pannable zoomable style={visual?{width:130,height:80}:undefined}/>
+          </ReactFlow>
+        </div>
+        {visual&&testing&&<WorkflowRunConsole json={json} setJson={value=>{fixture(value);show([]);}} record={record} choose={next=>{choose(next);show([]);}} source={source} busy={busy} trace={trace} sandbox={library.sandbox} crmOnly={crmOnly}
+          onSimulate={()=>void run(async()=>{show([]);show((await command('test',{id:draft.id,...testInput(g,json,record)})).trace);})}
+          cases={cases} caseName={caseName} setCaseName={caseTitle} onSaveCase={()=>void run(saveCase)} onRemoveCase={name=>void run(()=>removeCase(name))}
+          onLoadCase={loadCase} onSelectTrace={target=>editor.select([target])} onOpenNode={openEditor} onClose={()=>test(false)} />}
       </div>
-      <aside className={`${chosen?"w-[760px] max-w-[68vw]":"w-[340px]"} space-y-4 overflow-auto border-l border-[var(--border-card)] p-4`}>
+      {!visual&&<aside className={`${chosen?"w-[760px] max-w-[68vw]":"w-[340px]"} space-y-4 overflow-auto border-l border-[var(--border-card)] p-4`}>
         {testing?<><strong>Testing playground</strong><p>Simulated time · no sends or CRM writes. {!record&&<>Use changes with a wait node ID to change fields after that delay. Child workflows use outputs.{'<nodeId>'}. {!crmOnly&&<>Sandbox AI uses ai.{'<nodeId>'}.</>}</>}</p>
           {record?<p>CRM · {record.label||record.id} <button className="text-indigo-500" onClick={()=>{choose(undefined);show([]);}}>Use test JSON</button></p>:
             <textarea aria-label="Test JSON" rows={16} className={`${textareaClass} font-mono`} value={json} onChange={e=>{fixture(e.target.value);show([]);}}/>}
@@ -222,7 +290,10 @@ export function WorkflowBuilder({initial,library,accounts,close}:{initial:Draft;
           </WorkflowMapping>:<p>{connections?(selection.length===1?'Connection selected':`${selection.length} selected · Start is protected`):selection.length?`${selection.length} nodes selected · Start is protected`:'Select a node to configure it.'}</p>}
           {canEdit&&(canCopy||connections>0)&&<div className="flex gap-3">{canCopy&&<button onClick={()=>editor.edit(true)}><Plus size={13} className="inline"/> Duplicate</button>}<button className="text-rose-500" onClick={()=>editor.edit(false)}>Remove {chosen?'node':'selection'}</button></div>}
         </>}
-      </aside>
+      </aside>}
+      {visual&&editing&&g.nodes.some(n=>n.id===editing)&&<WorkflowNodeEditor key={editing} id={draft.id} graph={g} node={g.nodes.find(n=>n.id===editing)!} source={source} library={library} json={json} record={record} choose={r=>{choose(r);show([]);}} allowRecords={library.root!==false} canEdit={canEdit}
+        storedTest={nodeTests[editing]} onTest={next=>setNodeTests(old=>{const copy={...old};if(next)copy[editing]=next;else delete copy[editing];return copy;})}
+        onPatch={p=>update({...g,nodes:g.nodes.map(n=>n.id===editing?{...n,...p}:n)})} onClose={()=>setEditing(undefined)} onPin={pinOutput} onUnpin={unpinOutput} />}
     </div>
     <footer className="border-t border-[var(--border-card)] p-2 text-center opacity-70">Shift + click to select · Ctrl/⌘ C/V/X copy, paste, cut · Ctrl/⌘ D duplicate · Ctrl/⌘ S save draft · Ctrl/⌘ F find · Delete remove · Ctrl/⌘ Z undo · Double-click a line to remove · Times in IST</footer>
   </Modal>;

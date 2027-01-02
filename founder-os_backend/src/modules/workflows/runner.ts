@@ -13,6 +13,7 @@ import { namedOutputs,outputVars,snapshot,enterLoop,finishItem,type Loop } from 
 import { route } from './engine';
 import { traceJson } from './operations';
 import { requireInput as check } from '../ap-flow/messaging/pure';
+import { resolveTypedNode,resolveTypedValue } from './typed-values';
 
 type Pending = {index:number;node:string;kind:string;enteredAt:string;iteration:string;outcome:string;error:string};
 const parse = <T,>(raw:unknown,fallback:T):T => { try { const v=JSON.parse(String(raw??'')); return (v??fallback) as T; } catch { return fallback; } };
@@ -115,6 +116,7 @@ export async function advance(env:any,run:Data,now:Date) {
         push(n,`${t.source} ${t.mode}`,'next','ok','',data);
         n=g.nodes.find(s=>s.id===target(g,n!, 'next')); continue;
       }
+      n=resolveTypedNode(n,data);
       if(kind==='condition') {
         const yes=matches(n,data,now), port=yes?'yes':'no';
         push(n,port,port,port); const id=target(g,n,port); n=g.nodes.find(s=>s.id===id); continue;
@@ -287,11 +289,13 @@ export async function advance(env:any,run:Data,now:Date) {
         const latest=await current(db,t,run.ref,run.started,now,dataVars(vars));
         if(canonical(latest)!==canonical(data)) return await finish('held','Record changed during preparation',n.id);
         const day=kolkataDayString(now);
+        const cap=resolveTypedValue(t.cap??2,data,'integer','Recipient daily limit');
+        check(cap>=1&&cap<=10,'Daily cap must be 1–10');
         const reserved=await db.prepare(`INSERT OR IGNORE INTO hlp_workflow_action(id,runId,recipient,day,channel,template)
           SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM hlp_workflow WHERE id=? AND enabled=1)
           AND EXISTS(SELECT 1 FROM hlp_workflow_run WHERE id=? AND state='running' AND stamp=?)
           AND (?='' OR (SELECT COUNT(*) FROM hlp_workflow_action WHERE recipient=? AND day=?)<?)`)
-          .bind(action.key,run.id,action.recipient,day,action.channel,action.template,run.workflow,run.id,stamp,action.recipient,action.recipient,day,t.cap||2).run();
+          .bind(action.key,run.id,action.recipient,day,action.channel,action.template,run.workflow,run.id,stamp,action.recipient,action.recipient,day,cap).run();
         if(!reserved.meta.changes) return await finish('held','Paused, duplicate or daily limit',n.id);
         sent=true;
         const receipt=await action.submit();

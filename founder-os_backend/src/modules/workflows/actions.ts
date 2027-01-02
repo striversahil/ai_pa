@@ -9,6 +9,8 @@ import { notifyAndBroadcast } from '../ops/notify';
 import { taskOutput } from './steps';
 import { RECIPIENT_MODES, resolveRecipient } from './people';
 import { fieldList,getPath,interpolate,sources,trigger,type Data,type Graph,type Step } from './engine';
+import { resolveTypedNode } from './typed-values';
+import { resolveFieldSelection } from './expressions';
 
 const internal=(n:Step)=>['task','notify'].includes(n.kind);
 const clientFor=(g:Graph)=>call<ApflowClient>('ap_flow',{instanceKey:g.account});
@@ -53,6 +55,7 @@ export async function preparePublication(db:any,g:Graph) {
 
 // All reads/checks happen before reserving the irreversible send. Never retry an ambiguous submission.
 export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data,loopKey='') {
+  n=resolveTypedNode(n,data);
   const source=trigger(g).source as keyof typeof sources;
   const entity={entityType:sources[source],entityId:run.ref};
   const key=`wf-${run.id}-${n.id}${loopKey?'-'+loopKey:''}`;
@@ -79,7 +82,7 @@ export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data,lo
   }
   const client=await clientFor(g);
   if(n.kind==='email') {
-    const to=String((n.toField?getPath(data,n.toField):data.email)||'').trim().toLowerCase();
+    const to=String((n.toField?resolveFieldSelection(n.toField,data):data.email)||'').trim().toLowerCase();
     check(/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(to),'Missing or invalid email');
     const body={name:n.label||g.name,to,subject:interpolate(n.subject,data),textBody:interpolate(n.body,data)};
     return {key,recipient:to,channel:'email',template:n.subject||'',submit:async()=>{
@@ -87,7 +90,7 @@ export async function prepareAction(env:any,g:Graph,n:Step,data:Data,run:Data,lo
       check(result.campaign?.id,'Missing campaign receipt');return `email:${result.campaign.id}`;
     }};
   }
-  const phone=destination(n.phoneField?getPath(data,n.phoneField):data.phone);
+  const phone=destination(n.phoneField?resolveFieldSelection(n.phoneField,data):data.phone);
   check(phone,'Missing or invalid WhatsApp phone');
   if(n.purpose==='payment') check(data.overdueAmount>0,'Balance has cleared');
   if(['quotation','followup'].includes(n.purpose)) check(data.status==='sent','Quotation is no longer sent');

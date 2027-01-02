@@ -11,6 +11,10 @@ import { current } from './records';
 import { visibility,permissions } from './access';
 import type { MeResponse } from '../auth/types';
 import { slaTemplates } from './templates';
+import { fieldCatalog } from './input-fields';
+import { visualEditorEnabled } from './flags';
+import { nodeOutputs } from './expressions';
+import { isExpressionValue } from './typed-values';
 export const CLASSIFICATIONS=['general-automation','task-automation','sla-policy','escalation-policy','notification-policy','event-resolution','sub-workflow'] as const;
 export function classifyGraph(graph:Graph):string {
   if(graph.nodes.some(n=>n.kind==='sla')) return 'sla-policy';
@@ -30,6 +34,8 @@ export async function library(env:any) {
   ]);
   return {sandbox:isolated(env),employees:employees.results,workflows:workflows.results,updates:UPDATE_FIELDS,ops,
     businessEvents,transitions,templates:slaTemplates(),
+    features:{visualEditor:visualEditorEnabled(env)},
+    nodeFields:fieldCatalog(),nodeOutputs,
     fields:Object.fromEntries((Object.keys(sources) as (keyof typeof sources)[]).map(k=>[k,fieldList(k)]))};
 }
 async function checkSubflows(db:any,graph:Graph,selfId:string,seen:Set<string>,depth=0){
@@ -156,7 +162,7 @@ export async function command(env:any,actor:string,input:Data,now=new Date()) {
   validate(graph);
   const t=trigger(graph);
   const cap=t.cap===undefined?2:t.cap;
-  check(Number.isInteger(cap)&&cap>=1&&cap<=10,'Daily cap must be 1–10');
+  check(isExpressionValue(t.cap)||(Number.isInteger(cap)&&cap>=1&&cap<=10),'Daily cap must be 1–10');
   if(!resume) {
     await preparePublication(db,graph);
     await checkSubflows(db,graph,id,new Set([id]));

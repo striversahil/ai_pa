@@ -25,6 +25,8 @@ service = "ap-flow"
 # production until D1 capacity + core_log retention are reviewed (architecture
 # §12.1-12.2). Business events and physical row-change triggers remain active.
 EVENT_READ_CAPTURE = "off"
+# Visual workflow editor rollout (default off in production; staging only).
+WORKFLOW_VISUAL_EDITOR = "off"
 
 [triggers]
 # Router pattern: ONE `* * * * *` Cron Trigger (free plan, ≤3 allowed per worker).
@@ -121,6 +123,7 @@ workers_dev = true
 [env.staging.vars]
 AUTH_PUBLIC_ORIGIN = "https://founder-os-frontend-staging.pages.dev"
 EVENT_READ_CAPTURE = "on"
+WORKFLOW_VISUAL_EDITOR = "on"
 
 [env.staging.triggers]
 crons = []

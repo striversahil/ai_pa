@@ -18,7 +18,10 @@ export type Draft={id?:string;revision?:number;graph:Graph;rights?:string[];vers
 export type Library={sandbox:boolean;fields:Record<string,string[]>;ops:string[];employees:{id:string;name:string}[];
   root?:boolean;empty?:boolean;roles?:{key:string;label:string}[];owners?:{id:string;name:string;email:string}[];
   workflows:{id:string;name:string;revision:number}[];updates:Record<string,string[]>;
-  businessEvents?:Record<string,string[]>;transitions?:string[];templates?:WorkflowTemplate[]};
+  businessEvents?:Record<string,string[]>;transitions?:string[];templates?:WorkflowTemplate[];
+  features?:{visualEditor?:boolean};nodeFields?:Record<string,WorkflowFieldSpec[]>;nodeOutputs?:Record<string,string[]>};
+export type WorkflowFieldSpec={key:string;label:string;kind:string;capability:string;modes:('fixed'|'variable')[];
+  control:string;options?:string[];required?:boolean;secret?:boolean};
 export type WorkflowTemplate={key:string;name:string;description:string;category:string;graph:Graph};
 export type Trace={id:string;kind:string;at:string;port:string;result:string;iteration?:string;outcome?:string;input?:string;output?:string;duration?:number};
 export type AnalyticsWorkflow={id:string;name:string;source:string;runs:number;complete:number;stopped:number;needsReview:number;

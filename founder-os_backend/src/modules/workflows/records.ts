@@ -6,6 +6,7 @@ import { destination } from '../ap-flow/messaging/pure';
 import { sources,context,interpolate,matches,type Source,type Step,type Data } from './engine';
 import { taskLifecycle } from './events';
 import { pagedQuery,searchClause,type PageRequest } from '../../shared/paging';
+import { resolveTypedNode } from './typed-values';
 import { requireInput as check } from '../ap-flow/messaging/pure';
 
 // Static projections only. Neither a graph nor a fixture supplies SQL identifiers.
@@ -135,10 +136,12 @@ function pushdown(node:Step,source:Source,parent:Data,now:Date):{sql:string;bind
   return rendered&&rendered.complete?rendered:null;
 }
 export async function search(db:any,node:Step,now:Date,parent:Data={}) {
+  node=resolveTypedNode(node,parent);
   const source=node.source as Source;
   check(source!=='event'&&Object.hasOwn(sources,source),'Choose a CRM search source');
   const id=node.join!=='any'&&node.rules?.find((r:Data)=>r.field==='id'&&r.op==='equals'&&!r.rules);
-  const records:Data[]=[],limit=node.limit||20,asc=node.sort==='oldest';
+  const records:Data[]=[],limit=Number(node.limit||20),asc=node.sort==='oldest';
+  check(Number.isInteger(limit)&&limit>=1&&limit<=50,'Search limit must be 1–50');
   let cursor:number|undefined;
   for(;;){
     const filters=[where[source]||'1'],binds:any[]=[];

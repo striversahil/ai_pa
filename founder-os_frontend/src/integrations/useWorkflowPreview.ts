@@ -2,9 +2,13 @@ import { useEffect,useState } from 'react';
 import { api } from '@/api/client';
 import { path,type Graph,type Trace } from './workflows';
 
+export type PreviewVariable={
+  raw:string;path:string;operations:string[];optional:boolean;
+  state:'resolved'|'invalid'|'unavailable';value:string;reason?:string;masked?:boolean;
+};
 export type Preview={
-  fields:{path:string;value:string}[];
-  rendered:{text:string;value?:string;error?:string}[];
+  fields:{path:string;value:string;type?:string;masked?:boolean}[];
+  rendered:{text:string;value?:string;error?:string;status?:PreviewVariable['state'];variables?:PreviewVariable[]}[];
 };
 export type RecordChoice={source:string;id:string;label:string};
 
